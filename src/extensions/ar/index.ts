@@ -16,7 +16,7 @@ import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
 import { pictureTime, type OcrReader } from '../../ppocr-reader.ts';
 import { developerMode } from '../../dom.ts';
 import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../app/tracking.ts';
-import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
+import { createArSession, boardOf, detectionGate, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
 import type { OcrRuntime } from '../../ppocr.ts';
 import type { YoloxHost } from '../../yolox-host.ts';
 import { attrs, type ExtensionContext } from '../host.ts';
@@ -132,13 +132,13 @@ const arOrt = (): Promise<OcrRuntime> => (arOrtLoad ||= (async () => {
   arOrtLoad = null;
   throw e;
 }));
-let arYolox: Promise<YoloxHost> | null = null, arYoloxNow: YoloxHost | null = null;
+let arYolox: Promise<YoloxHost> | null = null, arYoloxNow: YoloxHost | null = null, arWorkerFailed = false, detectBusy = false;
 const arYoloxHost = (): Promise<YoloxHost> => {
-  if (arYoloxNow?.broken) arYoloxNow = arYolox = null;
+  if (arYoloxNow?.broken) [arYoloxNow, arYolox, arWorkerFailed] = [null, null, true];
   return (arYolox ||= (async () => {
     fetchOrt('ort.wasm.min.js', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm');
     const { openYoloxHost } = await load(import.meta.url, () => import('../../yolox-host.ts'));
-    return (arYoloxNow = await openYoloxHost(arOrt));
+    return (arYoloxNow = await openYoloxHost(arOrt, !arWorkerFailed));
   })().catch((e) => {
     arYolox = null;
     throw e;
@@ -297,6 +297,10 @@ function arLayer(mine: number) {
   const dock = h('div', 'ar-dock', attrs(h('div', 'ar-info', infoMain, infoSub), { role: 'status' })), layer = h('div', 'ar-layer', boxes, arrow, dock);
   root.append(layer);
   const nowS = () => nowMs() / 1000, pushRing = (a: number[], v: number) => (a.push(v) > 20 && a.shift());
+  // While a detection is under way, all that reads, moves or draws the tracks waits (labels would blink, a reading miss its
+  // vehicle); a tick it held up runs right after it.
+  const gate = detectionGate();
+  let tickWaits = false;
   let phase: ArPhase | null = null, gen = 0, phaseAt = 0, phaseChecked = 0, ses: ArSession | null = null, ride: ArRide | null = null, dueTimer = 0;
   const setPhase = (ph: ArPhase | null) => {
     arNow = ph;
@@ -311,24 +315,19 @@ function arLayer(mine: number) {
     const loadDue = () => {
       if (!stopId || g !== gen) return;
       const n = ++dueAsked;
-      fetchDue({ at: { case: 'station', value: String(stopId) }, after: 900, before: 300, to: toId ? String(toId) : undefined, limit: 80 }).then((d) => {
+      fetchDue({ at: { case: 'station', value: String(stopId) }, after: 900, before: 300, to: toId ? String(toId) : undefined, limit: 80 }).then((d) => gate.after(() => {
         if (g !== gen || n < dueApplied) return;
         if (!d) return s.boardFailed(nowS());
         dueApplied = n;
         s.board(boardOf(d, nowS()));
-      }, () => { if (g === gen) s.boardFailed(nowS()); });
+      }), () => gate.after(() => { if (g === gen) s.boardFailed(nowS()); }));
     };
     loadDue();
     dueTimer = window.setInterval(loadDue, 15000);
   };
   setPhase(arPhase());
-  // While the detector's worker looks at a picture, what reads, moves or draws the tracks waits, as when it held up the page:
-  // they are the ones before that picture (labels would blink, a reading miss its vehicle), and AR's limits are set for it.
-  let detecting = false, tickWaits = false;
-  const waitingForDetection: (() => void)[] = [], afterDetection = (f: () => void) => void (detecting ? waitingForDetection.push(f) : f());
   let turn: ArShift = { dx: 0, dy: 0 }, pan = 0, motionAt = 0;
   const onMotion = (ev: Event) => {
-    if (detecting) return;
     const r = (ev as DeviceMotionEvent).rotationRate, t = performance.now(), dt = motionAt ? Math.min(0.1, (t - motionAt) / 1000) : 0;
     motionAt = t;
     if (!r) return;
@@ -344,14 +343,15 @@ function arLayer(mine: number) {
       box: [w.box.x0 / d.width, w.box.y0 / d.height, (w.box.x1 - w.box.x0) / d.width, (w.box.y1 - w.box.y0) / d.height] as ArBox,
     }));
     const s = ses;
-    afterDetection(() => {
+    gate.after(() => {
       if (s !== ses) return;
       const now = nowS();
       pushRing(ocrAge, now - at);
       s.words(texts, at, now);
     });
   };
-  window.addEventListener('devicemotion', onMotion);
+  const onMotionInTurn = (ev: Event) => gate.after(() => onMotion(ev));
+  window.addEventListener('devicemotion', onMotionInTurn);
   window.addEventListener('scan:words', onWords);
   let detName = '', detRetry = 0, detFails = 0, dbgText: HTMLElement | null = null, saveBtn: HTMLElement | null = null;
   const offerFile = (file: File, name: string, share: boolean) => {
@@ -401,13 +401,14 @@ function arLayer(mine: number) {
     }
     while (crops.length && crops[0].at < now - 10) crops.shift();
   };
-  let ocrBusy = false, ocrNext = 0, ocrState = 'loading', busy = false, lastDetect = 0;
+  let ocrBusy = false, ocrNext = 0, ocrState = 'loading', lastDetect = 0;
   const readDisplays = async () => {
-    if (!ses || ocrBusy || detecting || Date.now() < ocrNext || !video.videoWidth) return;
+    if (!ses || ocrBusy || gate.under || Date.now() < ocrNext || !video.videoWidth) return;
     ocrBusy = true;
     const g = gen, s = ses;
     try {
       const reader = await arDisplayReader();
+      if (gate.under) await gate.over();
       ocrState = reader ? 'ready' : 'unavailable';
       if (!reader || arSession !== mine) return void (ocrNext = Date.now() + 5000);
       if (g !== gen) return;
@@ -421,12 +422,11 @@ function arLayer(mine: number) {
       ctx.drawImage(video, x0, y0, w, hh, 0, 0, w, hh);
       const t0 = performance.now();
       const words = await reader.read({ data: ctx.getImageData(0, 0, w, hh).data, width: w, height: hh }, { width: vw, height: vh, x: x0, y: y0 });
+      if (gate.under) await gate.over();
       const ms = performance.now() - t0;
       pushRing(ocrMs, ms);
       ocrNext = Date.now() + Math.max(200, ms);
-      afterDetection(() => {
-        if (arSession === mine && g === gen) s.words(words.map((x) => ({ text: x.text, box: x.box, score: x.score })), capturedAt, nowS());
-      });
+      if (arSession === mine && g === gen) s.words(words.map((x) => ({ text: x.text, box: x.box, score: x.score })), capturedAt, nowS());
     } catch { ocrNext = Date.now() + 1000; } finally { ocrBusy = false; }
   };
   const draw = (now: number) => {
@@ -462,8 +462,8 @@ function arLayer(mine: number) {
     else if (ph.kind === 'ride') say(...rideText(ph.ride, nowMs()));
     else if (ph.kind === 'walk') say(`Walk to ${ph.label}`, dist == null ? 'Turn on location for the way' : where);
     else say("You're there", ph.label);
-    tickWaits = detecting;
-    if (!detecting || Date.now() - lastDetect > 1000) draw(now);
+    tickWaits = gate.under;
+    if (!gate.under || Date.now() - lastDetect > 1000) draw(now);
     readDisplays();
     if (dbgText) {
       const ls = ses ? ses.labels(now) : [];
@@ -472,31 +472,34 @@ function arLayer(mine: number) {
         + ` · motion ${arMotion}${!ses || ses.derotation().on ? '' : ' (gyro shift off)'}${fresh ? '' : ' · compass not ready'}\n`
         + (ls.length ? ls.map((l) => `#${l.track} ${l.kind} ${l.reason}`).join(' · ') : 'no vehicles');
     }
-    if (!ses || busy || Date.now() - lastDetect < 330 || !video.videoWidth || Date.now() < detRetry) return;
-    busy = true;
+    if (!ses || detectBusy || Date.now() - lastDetect < 330 || !video.videoWidth || Date.now() < detRetry) return;
+    detectBusy = true;
     const g = gen, s = ses;
     try {
       const model = await arDetector();
       if (!model) return void (detRetry = Date.now() + 15000);
       if (arSession !== mine || g !== gen) return;
       lastDetect = Date.now();
-      detecting = true;
-      const t0 = performance.now(), at = nowS(), shift = turn, panned = pan, dets: ArDet[] = await model.detect(video);
-      [detName, turn, pan] = [model.name, { dx: turn.dx - shift.dx, dy: turn.dy - shift.dy }, pan - panned];
-      pushRing(detectMs, performance.now() - t0);
-      if (arSession !== mine || g !== gen) return;
-      s.detections(dets, at, motionAt ? shift : null, motionAt ? panned : null);
-      keepCrops(at);
-      draw(nowS());
-      detFails = 0;
+      await gate.run(async () => {
+        const t0 = performance.now(), at = nowS(), shift = turn, panned = pan, dets: ArDet[] = await model.detect(video);
+        [detName, turn, pan] = [model.name, { dx: turn.dx - shift.dx, dy: turn.dy - shift.dy }, pan - panned];
+        pushRing(detectMs, performance.now() - t0);
+        if (arSession !== mine || g !== gen) return;
+        s.detections(dets, at, motionAt ? shift : null, motionAt ? panned : null);
+        keepCrops(at);
+        draw(nowS());
+        detFails = 0;
+      });
     } catch (e) {
-      if (++detFails >= 3) {
+      if (arYoloxNow?.broken) { // the worker, not the model: the same model goes on, on the page
+        console.warn('AR: the vehicle detector\'s worker failed', e);
+        arModel = null;
+      } else if (++detFails >= 3) {
         console.warn('AR: the vehicle detector keeps failing', e);
         [detRetry, detFails, arModel, detBroken] = [Date.now() + (detBroken ? 15000 : 2000), 0, null, true];
       }
     } finally {
-      busy = detecting = false;
-      waitingForDetection.splice(0).forEach((f) => f());
+      detectBusy = false;
       if (tickWaits) frame();
     }
   };
@@ -507,7 +510,7 @@ function arLayer(mine: number) {
     clearInterval(dueTimer);
     [gen, ses] = [gen + 1, null];
     window.removeEventListener('scan:words', onWords);
-    window.removeEventListener('devicemotion', onMotion);
+    window.removeEventListener('devicemotion', onMotionInTurn);
     layer.remove();
     if (arSession !== mine) arBody(false);
   };

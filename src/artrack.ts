@@ -277,6 +277,22 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
   };
 }
 export type ArSession = ReturnType<typeof createArSession>;
+/** Keeps the order the page had when a detection held it up: what comes while one is under way waits until its boxes are in. */
+export function detectionGate() {
+  let under = false;
+  const held: (() => void)[] = [], after = (f: () => void): void => void (under ? held.push(f) : f());
+  return {
+    after, get under() { return under; },
+    over: () => new Promise<void>((r) => after(r)),
+    async run(detect: () => Promise<void>) {
+      under = true;
+      try { await detect(); } finally {
+        under = false;
+        held.splice(0).forEach((f) => f());
+      }
+    },
+  };
+}
 export const boardOf = (d: DueResponse, at: number): ArBoard => ({
   at, complete: d.complete === true,
   entries: (d.due || []).filter((x) => x.line && x.headsign).map((x) => ({

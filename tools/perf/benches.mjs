@@ -206,7 +206,7 @@ async function cmdAr(argv) {
         // what the page's thread did from the tap until every reader had its first picture (open…), then with AR running (run…)
         const ready = await page.evaluate(() => performance.now());
         await wait(watchMs);
-        const { row, made, entries } = await page.evaluate(([v, ready]) => {
+        const { row, made, entries } = await page.evaluate(([v, ready, watchMs]) => {
           const t = window.__ar, ms = (x) => (x ? Math.round(x - t.tap) : null);
           const thread = (k, from, to) => {
             const d = window.__lt.filter(([at]) => at >= from && at < to).map((x) => x[1]), late = t.frames.map((x, i) => x - t.frames[i - 1]).filter((x, i) => t.frames[i] >= from && t.frames[i] < to && x > 50);
@@ -214,12 +214,12 @@ async function cmdAr(argv) {
           };
           return {
             row: Object.fromEntries([...['screen', 'video', 'layer', 'info', 'box', 'words'].map((k) => [k, ms(t[k])]), ...Object.entries(t.runs).map(([k, a]) => [k, ms(a[0])]),
-              ...thread('open', t.tap, ready), ...thread('run', ready, Infinity), ...Object.entries(t.runs).map(([k, a]) => [`${k}Runs`, a.filter((x) => x >= ready).length])]),
+              ...thread('open', t.tap, ready), ...thread('run', ready, ready + watchMs), ...Object.entries(t.runs).map(([k, a]) => [`${k}Runs`, a.filter((x) => x >= ready && x < ready + watchMs).length])]),
             made: t.made,
             entries: v ? performance.getEntriesByType('resource').filter((e) => e.startTime >= t.tap)
               .map((e) => [e.name.replace(/^https?:\/\/[^/]+\//, '').slice(0, 80), Math.round(e.startTime - t.tap), Math.round(e.responseEnd - t.tap)]) : [],
           };
-        }, [verbose, ready]);
+        }, [verbose, ready, watchMs]);
         log('sessions made (input, from, to):', JSON.stringify(made));
         for (const [n, a, b] of entries) log('  ', a, '→', b, n);
         emit(all, { ...row, errors });

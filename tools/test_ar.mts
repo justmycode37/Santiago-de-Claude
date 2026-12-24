@@ -2,14 +2,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createArSession, type ArBoard, type ArBoardEntry, type ArBox, type ArEvent, type ArLabelKind, type ArRide, type ArText } from '../src/artrack.ts';
+import { createArSession, detectionGate, type ArBoard, type ArBoardEntry, type ArBox, type ArEvent, type ArLabelKind, type ArRide, type ArText } from '../src/artrack.ts';
 import { ARCORE as A, type ArCandidate, type ArDetection, type ArExpectation, type ArReading } from '../src/arcore.ts';
 import {
   PPOCR_LATIN_CHARS, PPOCR_LIMITS, YOLOX_MODELS, ctcDecode, dbBoxes, detInput,
   modelBytes, pictureTime, recInput, resizeRegion, yoloxDecode, yoloxInput,
 } from '../src/ppocr.ts';
 import { hfOldKey } from '../src/util.ts';
-import { ROOT, SRC_URL, assert, check, eq, finish, group, loadMod, near, test, testAsync, tick, withGlobals } from './test-util.mts';
+import { ROOT, SRC_URL, assert, check, defer, eq, finish, group, loadMod, near, test, testAsync, tick, withGlobals } from './test-util.mts';
 
 group('AR tracking (artrack.ts)');
 const SD = '2026-11-24', OR = 'Ostermundigen, Rüti', WT = 'Wabern, Tram-Endstation', OS = 'Bern, Ostring', WB = 'Bern, Wankdorf Bahnhof';
@@ -315,6 +315,36 @@ test('Display bench (data & data-holdout) matches Swift Linux numbers and phone 
   }
 });
 
+await testAsync('A detection in a worker: what comes meanwhile is applied after its boxes, in its order, before the next one starts', async () => {
+  const gate = detectionGate(), said: string[] = [], one = defer<void>(), hear = (what: string) => gate.after(() => void said.push(what));
+  hear('before');
+  const run = gate.run(() => one.p.then(() => void said.push('boxes')));
+  ['motion', 'reading', 'board'].forEach(hear);
+  const reader = gate.over().then(() => said.push('reader goes on'));
+  eq([said, gate.under], [['before'], true]);
+  one.res();
+  await run;
+  hear('after');
+  await reader;
+  eq([said, gate.under], [['before', 'boxes', 'motion', 'reading', 'board', 'reader goes on', 'after'], false]);
+  const failed = gate.run(() => Promise.reject(new Error('worker'))).catch(() => said.push('failed'));
+  hear('held by a failed one');
+  await failed;
+  eq([said.slice(-2), gate.under], [['held by a failed one', 'failed'], false]);
+  // a reading before the board that comes after it: a board never makes an old picture a fresh one
+  const late = defer<void>(), g2 = detectionGate(), [held, plain] = [createArSession(RIDE), createArSession(RIDE)], box = B(0.2);
+  for (const s of [held, plain]) s.detections([{ box, score: 0.9, cls: 'bus' }], 1);
+  const second = g2.run(async () => (await late.p, held.detections([{ box, score: 0.9, cls: 'bus' }], 1.4)));
+  g2.after(() => held.words(displayOn(box, ...RUTI), 1.2, 1.6));
+  g2.after(() => held.board({ at: 1.6, entries: BASE, complete: true }));
+  late.res();
+  await second;
+  plain.detections([{ box, score: 0.9, cls: 'bus' }], 1.4);
+  plain.words(displayOn(box, ...RUTI), 1.2, 1.6);
+  plain.board({ at: 1.6, entries: BASE, complete: true });
+  eq(held.labels(1.6), plain.labels(1.6));
+});
+
 group('PP-OCR & YOLOX');
 const solid = (w: number, h: number, rgba: [number, number, number, number]) => {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -403,7 +433,7 @@ await testAsync('YOLOX host: detects in its worker, on the page where that canno
   }
   const pageRun = { InferenceSession: { create: async () => ({ inputNames: ['images'], run: async () => ({ out: { data: new Float32Array(3549 * 85), dims: [] } }) }) }, Tensor: class {} };
   let onPage = 0;
-  const open = () => openYoloxHost(async () => (onPage++, pageRun)), rgba = () => new Uint8ClampedArray(416 * 416 * 4), model = new ArrayBuffer(8);
+  const open = (inWorker = true) => openYoloxHost(async () => (onPage++, pageRun), inWorker), rgba = () => new Uint8ClampedArray(416 * 416 * 4), model = new ArrayBuffer(8);
   const fails = (p: Promise<unknown>) => p.then(() => '', (e: Error) => e.message), found = [{ box: [0, 0, 1, 1], score: 0.9, cls: 'bus' }];
   const g = globalThis as Record<string, unknown>, document = { baseURI: 'http://localhost/' }, quiet = { ...console, warn: () => {} };
   await withGlobals({ Worker: FakeWorker, document, __YOLOX_WORKER__: 'yolox-worker.js', __ORT_DIST__: 'ort/', self: g, console: quiet }, async () => {
@@ -419,10 +449,14 @@ await testAsync('YOLOX host: detects in its worker, on the page where that canno
     const b = await open();
     await b.open(model);
     eq([b.where, b.broken, (await b.detect(rgba(), 1, 416, 416)).found, onPage, workers[1].terminated], ['page', false, [], 1, true]);
+    Object.assign(answers, { model: () => ({}), detect: () => ({ error: 'no inference' }) });
+    const c = await open();
+    await c.open(model);
+    eq([await fails(c.detect(rgba(), 1, 416, 416)), c.broken, workers[2].terminated, (await open(false)).where, workers.length], ['no inference', true, true, 'page', 3]);
     answers.runtime = () => ({ error: 'no script' });
-    eq([(await open()).where, workers[2].terminated, onPage], ['page', true, 2]);
+    eq([(await open()).where, workers[3].terminated, onPage], ['page', true, 3]);
     g.Worker = undefined;
-    eq([(await open()).where, workers.length, onPage], ['page', 3, 3]);
+    eq([(await open()).where, workers.length, onPage], ['page', 4, 4]);
   });
 });
 

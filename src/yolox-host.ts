@@ -36,37 +36,39 @@ async function workerHost(): Promise<YoloxHost> {
   };
   const ask = (a: Ask, seconds = 60, transfer: Transferable[] = []) => new Promise<YoloxAnswer>((resolve, reject) => {
     if (broken) return reject(new Error(broken));
+    const id = ++nextId;
+    worker.postMessage({ ...a, id }, transfer);
     // Seconds counted, not one timeout: after a phone's sleep that one is over before the worker can answer.
-    const id = ++nextId, timer = setInterval(() => --seconds || fail('YOLOX worker stuck'), 1000);
+    const timer = setInterval(() => --seconds || fail('YOLOX worker stuck'), 1000);
     waiting.set(id, (m) => {
       clearInterval(timer);
       waiting.delete(id);
       m.error ? reject(new Error(m.error)) : resolve(m);
     });
-    worker.postMessage({ ...a, id }, transfer);
   });
   worker.onmessage = ({ data: a }: MessageEvent<YoloxAnswer>) => waiting.get(a.id)?.(a);
   worker.onerror = (e) => {
     e.preventDefault();
     fail(e.message || 'YOLOX worker failed');
   };
+  const orFail = (e: unknown) => (fail(String(e)), Promise.reject(e));
   await ask({ type: 'runtime', ortDist: ortDist(), threads: self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1 })
-    .catch((e) => (fail(String(e)), Promise.reject(e)));
+    .catch(orFail);
   return {
     where: 'worker', get broken() { return !!broken; }, release: () => fail('YOLOX worker released'),
     open: async (model) => void await ask({ type: 'model', model }),
     detect: async (rgba, r, width, height) => {
-      const a = await ask({ type: 'detect', rgba: rgba.buffer as ArrayBuffer, r, width, height }, 10, [rgba.buffer]);
+      const a = await ask({ type: 'detect', rgba: rgba.buffer as ArrayBuffer, r, width, height }, 10, [rgba.buffer]).catch(orFail);
       return { found: a.found!, ms: a.ms! };
     },
   };
 }
-export async function openYoloxHost(pageRuntime: () => Promise<OcrRuntime>): Promise<YoloxHost> {
+export async function openYoloxHost(pageRuntime: () => Promise<OcrRuntime>, inWorker = true): Promise<YoloxHost> {
   const onPage = async (why?: unknown) => {
     if (why) console.warn('YOLOX: no worker, detecting on the page', why);
     return pageHost(await pageRuntime());
   };
-  let host = await (typeof __YOLOX_WORKER__ === 'string' && typeof Worker === 'function' ? workerHost().catch(onPage) : onPage());
+  let host = await (inWorker && typeof __YOLOX_WORKER__ === 'string' && typeof Worker === 'function' ? workerHost().catch(onPage) : onPage());
   return {
     get where() { return host.where; }, get broken() { return host.broken; }, release: () => host.release(), detect: (...a) => host.detect(...a),
     async open(model) {

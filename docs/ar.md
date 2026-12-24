@@ -95,7 +95,7 @@ It also counts the page's tasks over 50 ms. With the detector on the page, each 
 (December 2026, built site, headless Chromium on a desktop, page slowed 4×, medians of 3): 25 → 7 of them in 8 s of AR (4.5 → 0.6 s),
 30 → 7 while it opens (8.2 → 0.9 s), as many detections, and the same boxes to the last digit on 66 photos of stops.
 While the worker looks at a picture, what reads, moves or draws the tracks waits for it, as it did when the page was held up
-(`detecting` in `arLayer()`), so the limits of `artrack.ts` still fit.
+(`detectionGate()`), so the limits of `artrack.ts` still fit.
 
 ## The decision logic
 
