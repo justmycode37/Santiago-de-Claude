@@ -164,8 +164,10 @@ nonisolated struct MapDolly: Sendable {
             if case .along(let view, let at, let isSeen, _) = rail { rail = .along(view: view, at: place.map(Self.at) ?? at, isSeen: isSeen || place != nil, pace: nil) }
             return
         }
-        easing.step(dt)
-        roomEasing.step(dt)
+        // (a frame that took long is not made up for: what glides goes on from where it was last seen)
+        let glides = min(dt, Self.longest)
+        easing.step(glides)
+        roomEasing.step(glides)
         guard case .along(let view, let was, let isSeen, let pace) = rail, let place else { return }
         let p = Self.at(place)
         guard isSeen else {
@@ -190,4 +192,6 @@ nonisolated struct MapDolly: Sendable {
     private static func at(_ c: CLLocationCoordinate2D) -> SIMD2<Double> { SIMD2((c.longitude + 180) / 360, MapFit.mercatorY(c.latitude)) }
     /// Metres it may be off from one frame to the next without being taken for a correction; metres a second nothing on the ground goes faster than.
     private static let slack = 0.7, fastest = 100.0
+    /// Seconds a glide goes on by in one frame, at most.
+    private static let longest = 1 / 30.0
 }

@@ -72,6 +72,16 @@ struct MapDollyTests {
         #expect(abs(Self.metres(d.shot) - 20 * t) < 0.05)
     }
 
+    /// The sheet's page takes a while to be made: the frame after it is no jump, and the vehicle is on its place in it.
+    @Test func aLongFrameIsNoJump() {
+        var d = MapDolly(Self.shot(0), insets: SIMD4(60, 0, 100, 0), at: 0)
+        d.goAlong(zoom: Self.zoom, heading: 0, pitch: 0, takes: 0.9)
+        _ = film(&d, from: 0, seconds: 3) { 20 * $0 }
+        d.set(insets: SIMD4(60, 0, 450, 0))
+        d.move(to: 3.4, place: Self.at(68))
+        #expect(d.insets[2] < 140 && abs(Self.metres(d.shot) - 68) < 0.05)
+    }
+
     /// What follows the traveller sends it on again and again: an even pace, there in time.
     @Test func evenMovesGoOnFromOneToTheNext() {
         var d = MapDolly(Self.shot(0), insets: .zero, at: 0), all: [Double] = [0]
