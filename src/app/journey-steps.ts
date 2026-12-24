@@ -318,7 +318,7 @@ export function buildSteps(conn: Journey, destTitle: string) {
 export function applyLiveTimes(steps: JourneyStep[]) {
   let end: number | null = null, there: number | null = null, prev: JourneyStep | null = null;
   const off = (st: JourneyWalkStep, from: JourneyRide, t = prev?.type === 'ride' && prev.s === from && there != null ? there : liveMs(from.to, 'arr')) =>
-    (t != null ? t + (st.engineWalks?.[0]?.waitS || (st.via === 'to' && prev?.type === 'ride' ? stayAtStop(prev, prev.s.stops.length - 1) : 0)) * 1000 : t);
+    (t != null ? t + (st.engineWalks?.[0]?.waitS || (st.via === 'to' && prev?.type === 'ride' && prev.vias ? stayAtStop(prev, prev.s.stops.length - 1) : 0)) * 1000 : t);
   for (const st of steps) {
     if (st.type === 'ride') Object.assign(st, { t0: liveMs(st.s.from, 'dep'), t1: (end = liveMs(st.s.to, 'arr')) });
     else if (st.type === 'change') Object.assign(st, { t0: liveMs(st.prev.to, 'arr'),

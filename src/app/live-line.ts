@@ -6,7 +6,7 @@ import { gpsOn, recentFixList, takenFix, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { endAt, fmtTime, hasForecast, lateMin, liveMs, movedOff, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viasAt, viaStayAt,
   type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
-import { askViasDone, atFirstVia, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, walkingGrade } from './tracking.ts';
+import { askViasDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, walkingGrade } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
@@ -147,7 +147,7 @@ export function replan() {
     journey.join = null; // (another way for you, not onto your friend's trip again)
     leaveFromHere();
     void startJourney(journey.dest!, true, undefined, undefined, undefined, back);
-  }, atFirstVia());
+  }, true);
 }
 let progressQueued = false;
 export function scheduleProgress() {

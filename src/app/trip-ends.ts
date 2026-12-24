@@ -217,13 +217,17 @@ export function showVias() {
   viaMarkers.forEach((m, i) => setMarker(m, vias[i] ?? null));
   updateWhenChip();
 }
+/** New vias that wait for the answer about one you rode past (asked anew with each). */
+let adding: { via: JourneyVia | null; vs: JourneyVia[] } | null = null;
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */
 export function putVia(v: JourneyVia, more = false) {
   const vias = viasOf(journey.via), at = more ? null : pointOf('via') as JourneyVia | null;
   if (at) return void setVia({ ...v, stayS: at.stayS });
   // (one you rode past is not gone back to for the new one)
-  const { via } = journey;
-  if (vias.length < MAX_VIAS) askViasDone(false, () => journey.via === via, (been) => setVia(chainVias([...vias.slice(been), v])));
+  const { via } = journey, vs = [...(adding?.via === via ? adding.vs : []), v];
+  if (vias.length + vs.length > MAX_VIAS) return;
+  adding = { via, vs };
+  askViasDone(false, () => journey.via === via, (been) => ((adding = null), setVia(chainVias([...vias.slice(been), ...vs]))));
 }
 export function setVia(v: JourneyVia | null, plan = true): true {
   const was = journey.via;

@@ -1215,6 +1215,27 @@ group('29: Several vias');
   await clickBtn('Yes');
   deepEq([titles(S.journey.via), stays(bodies.at(-1))], ['Shop', '[1800]'], '29n. Yes: only the new one');
 
+  const t35 = await planned(SJ.chainVias([lunch]) as Via);
+  await walkThere(t35);
+  await fix(200, 0, (t35 + 1100) * 1000);
+  await fix(320, 0, (t35 + 1140) * 1000);
+  answer = through(nowSec());
+  TE.putVia({ ...shop }, true);
+  TE.putVia({ ...stop }, true);
+  await settle(2);
+  await clickBtn('Yes');
+  eq(titles(S.journey.via), 'Shop,Bern, Wankdorf', '29t. two added before the answer: both kept');
+
+  const near: Via = { ...shop, lngLat: at(320, 0) }, t36 = await planned(SJ.chainVias([lunch, near, stop]) as Via);
+  await walkThere(t36);
+  await fix(200, 0, (t36 + 1100) * 1000);
+  await fix(320, 0, (t36 + 1140) * 1000);
+  await replan(through(nowSec()));
+  await clickBtn('Yes');
+  check(shown() && said.at(-1)!.includes('Shop?') && !bodies.length, '29u. at the second, the first behind you: asks about both');
+  await clickBtn('Yes');
+  eq(stays(bodies.at(-1)), '[0]');
+
   // Two stations with a stay each at one change; and a place, then a station walked to from it
   const qM = quay('m', at(400, -1000), 'Bern, Markt'), qX = quay('x', at(400, -1200), 'Bern, Kreuz'), M: Via = { title: 'Markt', lngLat: at(400, -1000), stayS: 1200, kanteId: 'st:m' }, X: Via = { title: 'Kreuz', lngLat: at(400, -1200), stayS: 1200, kanteId: 'st:x' };
   const trip = (legs: (t: number) => Leg[]) => (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'n', dep: t, arr: t + 5000, durationS: 5000, transfers: 1, walkS: 400, walkM: 500, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
