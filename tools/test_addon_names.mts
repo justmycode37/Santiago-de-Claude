@@ -36,6 +36,7 @@ const { journeyEl } = installSheetMocks(body, el, {
   'last-way-home.ts': { wayBack: () => null },
   'platforms.ts': { platformKey: () => '', addMapTap: () => nothing, platformPopup, PLATFORMS: new Map([['8599999', { mode: 'train', name: STATION }]]) },
   'terrain.ts': { overDraped: () => undefined },
+  '../extensions/ski/day-sheet.ts': { startDay: nothing }, // (its own page parts are not loaded here)
   'pill.ts': { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, keepShown: nothing, leaveFromHere: nothing, nearTrips: async () => null, renderBar: nothing,
     renderJourney: nothing, retryJourney: nothing, startJourney: nothing, tripKey: () => '', updatePillTimes: nothing, updateProgress: nothing },
   'ride-detect.ts': { RIDE_DETECT: { rank: () => ({ ranked: [], pace: 'still' }), recentFixes: () => [], headingOf: () => null, snapshot: () => null } },

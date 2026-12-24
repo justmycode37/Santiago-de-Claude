@@ -87,6 +87,34 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   where you are, moving with each fix. Back, Escape and its ✕ close it. Where area boxes overlap, it is the map that
   has you on it. Where the company publishes only a PDF or a map page, the button opens that in a new tab.
 
+## Ski day (`src/extensions/ski/day.ts`, `day-sheet.ts`)
+
+**Ski day**, in the search's Nearby row (the `search.categories` extension point): pick a ski area, and a sheet says
+which valley station to go to, when to leave, which lifts are open and the last way home. It starts from the trip's
+start, else from you; the day is today before 08:00, else tomorrow; at the lift by 09:00. All three can be changed there.
+
+- **Which station** (`valleys`): the feet of lifts with a stop within 800 m (all, where
+  none has one: Braunwald, up its funicular), those that reach at least a quarter of
+  the runs that the best one reaches (`skiReach`: every run and lift you can get to on skis and lifts, with up to
+  300 m on foot at the top of a gondola or cable car, as in Oberterzen). So a small part on its own never wins by a
+  minute: Tschentenalp reaches 6 km, Oey 88. Feet a run leads on down from (mid stations) are left out. At most 5
+  are planned to, one request each: gondolas and cable cars, then chairs, then drag lifts; those by a railway stop
+  first; then the longest.
+- **The best one** (`rankTrips`): the one you can leave last for and still be there in time; of those within 10
+  minutes of it, one that reaches clearly more, then one with fewer changes. Too late for today, **Plan from now**
+  takes the one you are at first. A lift known to be closed on the day planned comes last.
+- **Which lifts are open**: from LiftRadar, as below. With Lift busyness off, nothing is asked until you tap **Check
+  which lifts are open**; the same once an hour per area holds. Where LiftRadar has no resort it says that it is not
+  known; for another day, that today's status says nothing about that day.
+- **The last way home**: `lastConnection` (`src/last-connection.ts`), from the station picked to where you started,
+  one request.
+- **Show the journey** and the **Last way home** row open the very journey the sheet speaks of, from the same start; Back
+  leads by the list of journeys to the sheet. Times are the journeys' own (`connStart`), so the walk to the platform counts.
+
+Limits: only lifts in the ski data count. Railways that take skiers up (the Parsennbahn from Davos, the Gornergrat)
+are not in it, so for Parsenn it offers Klosters only. Where two lifts leave from one place (Le Châble), it is named
+after the longer one.
+
 ## Your speed, measured (`src/extensions/mtb/route.ts`)
 
 Off until switched on: **Track my skiing speed** in Settings › Add-ons › Ski areas (`ext:ski:track`). While it is on

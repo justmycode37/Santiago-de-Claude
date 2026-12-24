@@ -34,7 +34,7 @@ export interface BaseLeg { kind: string; name: string; what?: string; m: number;
 export interface BaseRoute { s: number; m: number; legs: BaseLeg[]; hardest: string | number }
 type PaintProp = 'line-opacity' | 'circle-opacity' | 'circle-stroke-opacity' | 'text-opacity';
 export interface SportApi<A extends BaseArea> {
-  areas: () => AreaInfo[]; loaded: Map<string, A>; areasAt: (p: LL, m?: number) => AreaInfo[]; ask: (list: AreaInfo[]) => boolean;
+  areas: () => AreaInfo[]; loaded: Map<string, A>; load: (id: string) => Promise<A | null>; areasAt: (p: LL, m?: number) => AreaInfo[]; ask: (list: AreaInfo[]) => boolean;
   redrawAreas: () => void; replan: (fit: boolean) => void; panelOpen: () => boolean; syncSpeed: () => void; clearMine: () => void; here: () => LL | null;
 }
 export interface SportConfig<A extends BaseArea, R extends BaseRoute> {
@@ -671,7 +671,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (isOpen()) syncSpeed();
   }
   const api: SportApi<A> = {
-    areas: () => areas, loaded, areasAt: areasAtHere, ask, panelOpen: isOpen, syncSpeed, clearMine, here: () => s.here,
+    areas: () => areas, loaded, load: loadArea, areasAt: areasAtHere, ask, panelOpen: isOpen, syncSpeed, clearMine, here: () => s.here,
     redrawAreas() {
       s.shownIds = '';
       showAreasInView();
@@ -740,7 +740,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (s.gone && top === id) {
       s.gone = false;
       s.layer?.closed();
-    } else if (top === 'hikes' || top === 'places' || top === otherId) giveWay(false);
+    } else if (top === 'hikes' || top === 'skiday' || top === 'places' || top === otherId) giveWay(false);
   }));
   ctx.contribute('journey.planned', ({ req }) => {
     if (req !== s.tripReq) return;

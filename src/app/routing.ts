@@ -205,7 +205,8 @@ export function rowSteps(conn: Journey, destTitle: string): JourneyStep[] {
   for (const st of own) {
     const plan = isFoot(st) && st.lines?.length ? s3Plan(st) : null;
     if (plan) void stationWalk(st as FootStep, plan, true).then((res) => {
-      if (!res || journey.options !== options) return;
+      if (!res) return;
+      if (journey.options !== options) return void rowsOf.delete(conn); // (built anew, and timed, when shown again)
       Object.assign(st, { lines: res.lines, walks: res.walks, floors: res.floors, _rowTimed: true });
       timeWalk(st as FootStep, res.walks, own);
       rowsQueued ||= requestAnimationFrame(() => {
