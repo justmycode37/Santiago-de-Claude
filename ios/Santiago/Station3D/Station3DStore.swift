@@ -55,7 +55,8 @@ final class Station3DStore {
 
     init(_ request: Station3DRequest, settings: SettingsStore, kante: KanteClient = .shared) {
         self.request = request; self.settings = settings; self.kante = kante
-        title = request.title ?? Station3DCatalog.entry(for: request.stationID)?.name ?? String(localized: "Station")
+        // (made again with every look at the screen, on the main actor: the lists are not read for it, `open` does that)
+        title = request.title ?? Station3DCatalog.ready.flatMap { Station3DCatalog.entry(for: request.stationID, in: $0)?.name } ?? String(localized: "Station")
     }
 
     var isLayout: Bool { model?.layout != nil }
@@ -68,7 +69,9 @@ final class Station3DStore {
     func open(look: StationLook, still: Bool, textScale: CGFloat) async {
         phase = .loading
         self.look = look
-        guard let key = Station3DCatalog.viewKey(for: request.stationID) else {
+        let (found, name) = await Self.find(request.stationID)
+        if request.title == nil, let name { title = name }
+        guard let key = found else {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
             return
         }
@@ -127,6 +130,9 @@ final class Station3DStore {
         IndoorNavigator.shared.closed(by: self)
     }
 
+    @concurrent private static func find(_ station: String) async -> (key: String?, name: String?) {
+        (Station3DCatalog.viewKey(for: station), Station3DCatalog.entry(for: station)?.name)
+    }
     private func level(of end: Station3DPoint, in m: Station3D.Model) -> Double? {
         if let l = end.level { return l }
         guard let ref = end.ref else { return nil }

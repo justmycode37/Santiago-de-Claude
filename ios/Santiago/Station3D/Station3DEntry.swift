@@ -79,7 +79,10 @@ private struct StationsAhead: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { await Station3DCatalog.refresh() }
+            .task {
+                await Station3DCatalog.warm()
+                await Station3DCatalog.refresh()
+            }
             .task(id: app.journeys.selected?.id) {
                 guard addons.isEnabled(.station3D), app.journeys.selected != nil else { return }
                 try? await Task.sleep(for: .seconds(2.5))

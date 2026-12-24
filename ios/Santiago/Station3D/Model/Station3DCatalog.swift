@@ -54,6 +54,15 @@ nonisolated enum Station3DCatalog {
         }
     }
 
+    /// The lists if they are read by now: for the main actor, which does not wait for them.
+    static var ready: Index? {
+        guard lock.try() else { return nil }
+        defer { lock.unlock() }
+        return current
+    }
+    /// Reads the lists, off the main actor, before something on it needs them.
+    @concurrent static func warm() async { _ = index }
+
     static var entries: [Entry] { index.lists.models }
 
     /// Other names the big stations go by (folded: lower case, no accents), for look-ups by name.
@@ -79,8 +88,7 @@ nonisolated enum Station3DCatalog {
     }
 
     /// The model's key for a station id, UIC number, model key or name; nil when the station has no model.
-    static func modelKey(for station: String) -> String? {
-        let i = index
+    static func modelKey(for station: String, in i: Index = Station3DCatalog.index) -> String? {
         if i.keys.contains(station) { return station }
         if let u = uic(of: station) { return i.lists.uics[u] }
         return i.key(named: station)
@@ -97,9 +105,9 @@ nonisolated enum Station3DCatalog {
     /// What the 3D view can show of a station: its model, else its layout.
     static func viewKey(for station: String) -> String? { modelKey(for: station) ?? layoutKey(for: station) }
 
-    static func entry(for station: String) -> Entry? {
-        guard let key = modelKey(for: station) else { return nil }
-        return entries.first { $0.key == key }
+    static func entry(for station: String, in i: Index = Station3DCatalog.index) -> Entry? {
+        guard let key = modelKey(for: station, in: i) else { return nil }
+        return i.lists.models.first { $0.key == key }
     }
 
     static func fold(_ s: String) -> String {

@@ -84,6 +84,14 @@ final class Station3DTests: XCTestCase {
         XCTAssertNil(Station3DCatalog.viewKey(for: "8599999"))
     }
 
+    func testTheListsAreThereOnceReadAhead() async throws {
+        await Station3DCatalog.warm()
+        let i = try XCTUnwrap(Station3DCatalog.ready)
+        XCTAssertTrue(i === Station3DCatalog.index, "read once")
+        XCTAssertEqual(Station3DCatalog.entry(for: "8507000", in: i)?.name, Station3DCatalog.entry(for: "bern")?.name)
+        XCTAssertNil(Station3DCatalog.entry(for: "8507000", in: .init(.init())))
+    }
+
     func testNewListsAreChecked() throws {
         let old = Station3DCatalog.Lists(models: [.init(key: "bern", name: "Bern", uic: "8507000")], uics: ["8507000": "bern"], layouts: [])
         let l = try XCTUnwrap(Station3DCatalog.merged(uics: ["8507000": "bern", "8500001": "new-one", "x": "bern", "8500002": "../../etc"], layouts: ["8500016", "zz"], into: old))
