@@ -12,9 +12,10 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `via`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
 | `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `Map/MapTopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
-| `TimetablePage.swift` | What the timetable's page has of its own (see below): `PageBar`, `PageTitle`, `TimetableStart`, `TimetableRow` |
-| `JourneysScreen.swift` | The trip's journeys, over the map (`Views/JourneyRow`) and on the page (`isPage`), saved ones, joining, every state without journeys |
+| `TimetablePage.swift` | What the timetable's page has of its own (see below): `PageBar`, `PageTitle`, `TimetableStart` |
+| `JourneysScreen.swift` | The trip's journeys, over the map and on the page (`isPage`), saved ones, joining, every state without journeys |
 | `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare. Beside a longer name than Start ("Next at 12:34", "Join this trip") and on a screen 320 points wide sharing and saving are in ••• too; from the largest ordinary text size on the filled button has a line of its own |
+| `Views/JourneyRow.swift` | A journey in the list, one row for the page and the sheet: from when to when and how long, the legs and the platform, and in grey what else is worth knowing. The legs stay on one line while they fit, first closer together, then without the minutes of the two shortest walks (`ChainFit`); then they take a second line |
 | `Views/JourneyHeader.swift` | The head of both: the name, the round arrow, the round ✕; `ownHeader()` takes the navigation bar away and keeps the swipe back |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
 | `Views/FareMenu.swift` | What the trip costs, over the buttons of a journey (`FarePrice`, as soon as it is certain, asked for again once the network is back; with trip history on and no live fare, in grey the price of the last trip on this way), its details, and the sheet to keep what was paid (`fareSheet`) |
@@ -41,8 +42,8 @@ one: from where the traveller is, leaving now, by no stop on the way (`TripHost.
 **How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
 journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
 
-**The recommended one.** The chosen journey has a quiet grey ground with the accent at its edge, on the page as over the map (`ChosenMark`); until another is chosen it is the
-recommended one. For "arrive by" that stands below the earlier ones: a new list goes to it, once (`JourneyStore.bestToShow`).
+**The recommended one.** Over the map the row of the journey that is drawn there has the map's small symbol beside how long it takes (`isOnMap`; VoiceOver: "Shown on the
+map", selected); on the page, with no map beside it, no row is marked. Until another is chosen it is the recommended one. For "arrive by" that stands below the earlier ones: a new list goes to it, once (`JourneyStore.bestToShow`).
 
 **For VoiceOver.** Once a search the traveller asked for has ended, the list says so: "5 journeys found, the first at 12:04", or why there are none
 (`JourneyStore.tellOutcome`); after "Earlier" and "Later" how many more there are. Nothing is said of what the app asks for by itself, unless they wait for it.
