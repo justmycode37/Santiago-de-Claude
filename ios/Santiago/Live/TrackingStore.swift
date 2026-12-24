@@ -25,7 +25,11 @@ final class TrackingStore {
     private(set) var isLive = false
     /// The live times shown are old: without a network, in a tunnel, or because nothing has come for a while.
     private(set) var stale: StaleTimes?
-    private(set) var drawing = TripDrawing()
+    /// The step they are on. (`place` moves with every fix: a list of steps that read it would be built again every second.)
+    private(set) var currentStep: Int?
+    /// For the map: how far they are, and the walks that go another way than planned, by the journey's parts.
+    private(set) var mapProgress: JourneyMapParts.Progress?
+    private(set) var mapWays: [Int: [CLLocationCoordinate2D]] = [:]
     /// "Looks like you're on the 12 to Bern".
     private(set) var offer: RideOfferText?
     /// "Have you been to …?", before a new way leaves the via out.
@@ -242,7 +246,8 @@ final class TrackingStore {
         (loop, follower, planned, watch, own, near) = (nil, nil, nil, nil, nil, [:])
         (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
-        (share, isByPosition, isArrived, isLive, isReplanning, drawing) = (0, false, false, false, false, TripDrawing())
+        (share, isByPosition, isArrived, isLive, isReplanning) = (0, false, false, false, false)
+        (currentStep, mapProgress, mapWays) = (nil, nil, [:])
         (riding, firstUnboarded, anotherWayBy) = ([], 0, nil)
         app.journeys.followedID = nil
         app.location.onFix = nil
@@ -296,6 +301,7 @@ final class TrackingStore {
         let g = f.guidance(now: now, edges: edges), at = f.progress(now: now), step = place?.i
         if guidance != g { guidance = g }
         if place != at { place = at }
+        set(\.currentStep, at?.i)
         set(\.isByPosition, f.activeTrack(now: now) != nil)
         set(\.isArrived, f.track?.arrived == true)
         set(\.isLive, f.isLive(now: now))
@@ -303,9 +309,8 @@ final class TrackingStore {
         set(\.riding, f.riding)
         set(\.firstUnboarded, f.firstUnboarded(now: now))
         set(\.share, (f.share(now: now) * 500).rounded() / 500)
-        if drawnVersion != f.version, let planned { (drawnVersion, drawing.ways) = (f.version, f.mapWays(planned: planned)) }
-        let p = f.mapProgress(now: now)
-        if drawing.progress != p { drawing.progress = p }
+        if drawnVersion != f.version, let planned { (drawnVersion, mapWays) = (f.version, f.mapWays(planned: planned)) }
+        set(\.mapProgress, f.mapProgress(now: now))
         // (its times move with every fix on a rerouted walk: for the list every few seconds are enough)
         if isNews || step != at?.i || now - tripAt > 10 {
             tripAt = now

@@ -20,10 +20,7 @@ struct TrackingScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
                         VStack(alignment: .leading, spacing: 20) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                if let g = tracking.guidance { NowHead(guidance: g) }
-                                if let s = tracking.stale { QuietLine(text: Text(verbatim: s.text), symbol: s.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
-                            }
+                            TripNowHead()
                             hint
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
@@ -71,7 +68,7 @@ struct TrackingScreen: View {
     private func steps(_ trip: JourneyTimeline) -> some View {
         var c = SheetContext(app: app, store: app.journeys, journey: trip.journey, now: Date(timeIntervalSince1970: tracking.now))
         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
-        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.place?.i)
+        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.currentStep)
     }
 
     /// What keeps the app from saying where to go and when to get off, and the way to change it; the first one that is so.
@@ -121,6 +118,18 @@ struct TrackingScreen: View {
         } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
             app.map.show(at, zoom: 18)
         } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: 17) }
+    }
+}
+
+/// What to do now, and that the live times are old. (Its metres change with every fix: read here, the steps below are not built again for them.)
+private struct TripNowHead: View {
+    @Environment(TrackingStore.self) private var tracking
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let g = tracking.guidance { NowHead(guidance: g) }
+            if let s = tracking.stale { QuietLine(text: Text(verbatim: s.text), symbol: s.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
+        }
     }
 }
 

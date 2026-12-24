@@ -378,6 +378,21 @@ final class LiveSessionTests: XCTestCase {
         await until("nothing is old") { tracking.stale == nil }
     }
 
+    /// They go on every second, on the same step: what lists the steps hears nothing of it.
+    func testOnTheSameStepTheListOfStepsIsLeftAlone() async throws {
+        list("a", in: -5)
+        tracking.start(journeyID: "a")
+        await until("they are on the train") { tracking.currentStep == 0 && tracking.mapProgress != nil }
+        nonisolated(unsafe) var isTold = false
+        withObservationTracking { _ = tracking.currentStep } onChange: { isTold = true }
+        let place = tracking.place, progress = tracking.mapProgress
+        await until("they have gone on") { tracking.place != place && tracking.mapProgress != progress }
+        XCTAssertFalse(isTold)
+        tracking.stop()
+        XCTAssertNil(tracking.currentStep)
+        XCTAssertNil(tracking.mapProgress)
+    }
+
     /// In a pocket and without an answer of the engine: the train has gone by its timetable, and they are still far from it on the way there.
     /// (At the stop itself it may just be late: there only a measured departure counts, `testWhenABusHasGoneWithoutThem`.)
     func testAMissedRideIsSaidWithoutTheEngine() async throws {
@@ -415,7 +430,7 @@ final class LiveSessionTests: XCTestCase {
         await until("the trip has it") { tracking.trip?.steps[0].isStations == true }
         XCTAssertEqual(app.journeys.timelines["a"]?.steps[0].isStations, true)
         XCTAssertEqual(tracking.trip?.steps[0].walkS, app.journeys.timelines["a"]?.steps[0].walkS)
-        XCTAssertFalse(tracking.drawing.ways.isEmpty, "the map draws it")
+        XCTAssertFalse(tracking.mapWays.isEmpty, "the map draws it")
         // another platform
         let was = try XCTUnwrap(tracking.trip?.steps[0].walkS), leg = try XCTUnwrap(tracking.trip?.rides[0].legs[0])
         await rides.tell(.with { r in

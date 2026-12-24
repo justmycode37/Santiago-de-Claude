@@ -3,11 +3,6 @@ import Foundation
 
 /// The followed journey for the map, by the journey's parts (`Journey.parts`, what the map draws): where the traveller is, and the
 /// walks that go another way than planned.
-nonisolated struct TripDrawing: Sendable {
-    var progress: JourneyMapParts.Progress?
-    var ways: [Int: [CLLocationCoordinate2D]] = [:]
-}
-
 nonisolated extension TripFollower {
     /// In steps of 10 m: the line behind them need not be drawn anew for less.
     func mapProgress(now: Double) -> JourneyMapParts.Progress? {
