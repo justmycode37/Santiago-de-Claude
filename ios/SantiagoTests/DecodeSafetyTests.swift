@@ -476,7 +476,7 @@ import Testing
         }
     }
 
-    /// Encodes a boolean flag sequence in Draco's binary rANS (`DracoFlags`) format, matching `gen.py`.
+    /// Encodes a boolean flag sequence in Draco's binary rANS (`DracoFlags`) format.
     private func encodeDracoFlags(_ bits: [Bool], zero: Int = 128) -> [UInt8] {
         let one = 256 - zero
         var x = 4096
@@ -504,11 +504,11 @@ import Testing
     /// - Removing `newPoint` (`m.points < most`), closing `made < faces`, raw zigzag `total * size <= left`,
     ///   or method-4 crease `uIdx + foundN <= crLen` individually triggers an ASan heap-buffer-overflow (RED).
     /// - Removing the closing-triangle check (`p == before(a)`) together with the `parted()` capacity guard
-    ///   triggers an ASan heap-buffer-overflow on the `makeClosingOverflow` (`gen.py`) cases (RED); while
+    ///   triggers an ASan heap-buffer-overflow on the `makeClosingOverflow` cases (RED); while
     ///   `p == before(a)` is intact, it shields `parted()` from receiving non-3-gon closing triangles.
     /// - `Step.s` and `order.visit` guards are defense-in-depth checks kept alongside the topology invariants.
     @Test func dracoTargetedHostileGuardBreaches() throws {
-        // A. Exact `gen.py` hostile mesh (closing triangle with `p != before(a)` + seam-parted `out.points >= cornerCount` overflow):
+        // A. Hostile closing-triangle mesh (`p != before(a)` + seam-parted `out.points >= cornerCount` overflow):
         //    previously segfaulted even WITHOUT ASan on K=400, M=100 (and overflows ASan immediately on K=1, M=1).
         func makeClosingOverflow(k: Int, m: Int) -> [UInt8] {
             var steps: [Int] = []
@@ -533,86 +533,90 @@ import Testing
         // A2. Invalid 4-gon closing triangle without seam parting (`byDegree: true`): rejected immediately by the
         //     closing-triangle check `p == m.at(C.beforePos(a))` (if that check is removed alone, `attributes()` still
         //     rejects the resulting unvisited corner with `badCorner`).
-        let breach677 = makeWalk0Draco(
+        let closingNonTriangle = makeWalk0Draco(
             written: 12, faces: 4, steps: [7, 5, 5], startsZeroProb: 1,
             seams: 0, cornerParted: false, byDegree: true,
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 144)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach677.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try closingNonTriangle.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
-        // B. Guard 520 (`newPoint`: `m.points < most`): written=2, splits=0 => most=2, Step.e tries to allocate 3 points.
-        let breach520 = makeWalk0Draco(
+        // B. `newPoint` guard (`m.points < most`): written=2, splits=0 => most=2, Step.e tries to allocate 3 points.
+        let newPointOverflow = makeWalk0Draco(
             written: 2, faces: 1, steps: [7], splits: 0,
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 36)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach520.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try newPointOverflow.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
-        // C. Guard 671 (closing loop: `made < faces`): single triangle [7] has a valid 3-gon boundary (`p == before(a)` passes 677!),
-        //    so with faces=1 and starts=true, removing 671 immediately overflows `pointP[3]` under ASan.
-        let breach671 = makeWalk0Draco(
+        // C. Closing-loop face-cap guard (`made < faces`): single triangle [7] has a valid 3-gon boundary (`p == before(a)` passes),
+        //    so with faces=1 and starts=true, removing the `made < faces` guard overflows `pointP[3]` under ASan.
+        let closingFaceCap = makeWalk0Draco(
             written: 3, faces: 1, steps: [7], startsZeroProb: 1,
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 36)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach671.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try closingFaceCap.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
         // D. `Step.s` + seam-parted (`order(byDegree: true/false)`): exercises Step.s vertex merge and parted traversal.
-        let breachStepS = makeWalk0Draco(
+        let stepSParted = makeWalk0Draco(
             written: 9, faces: 3, steps: [7, 7, 1],
             seams: 1, seamZeroProb: 1, cornerParted: true, byDegree: true,
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 108)
         )
-        Self.checkDraco(breachStepS, position: 0, batch: nil)
-        let breachStepSNoDeg = makeWalk0Draco(
+        Self.checkDraco(stepSParted, position: 0, batch: nil)
+        let stepSPartedNoDeg = makeWalk0Draco(
             written: 9, faces: 3, steps: [7, 7, 1],
             seams: 1, seamZeroProb: 1, cornerParted: true, byDegree: false,
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 108)
         )
-        Self.checkDraco(breachStepSNoDeg, position: 0, batch: nil)
+        Self.checkDraco(stepSPartedNoDeg, position: 0, batch: nil)
 
-        // E. Guard 1101 (uncompressed zigzag: `total * size <= bytes.left` and `(1...4).contains(size)`):
-        //    3 vertices * 3 parts * 4 bytes = 36 bytes required, only 4 bytes supplied!
-        let breach1101Short = makeWalk0Draco(
+        // E. Uncompressed zigzag guard (`total * size <= bytes.left` and `(1...4).contains(size)`):
+        //    3 vertices * 3 parts * 4 bytes = 36 bytes required, only 4 bytes supplied.
+        let rawZigzagShort = makeWalk0Draco(
             written: 3, faces: 1, steps: [7],
             posCoding: 1, posType: 5,
             posPayload: [UInt8(bitPattern: Int8(-2)), 0, 4, 1, 2, 3, 4]
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach1101Short.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try rawZigzagShort.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
-        let breach1101BadSize = makeWalk0Draco(
+        let rawZigzagBadSize = makeWalk0Draco(
             written: 3, faces: 1, steps: [7],
             posCoding: 1, posType: 5,
             posPayload: [UInt8(bitPattern: Int8(-2)), 0, 5] + [UInt8](repeating: 0, count: 64)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach1101BadSize.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try rawZigzagBadSize.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
-        // F. Guard 1326 (`predict` method 4 creases: `uIdx + foundN <= crLen`):
+        // F. `predict` method-4 crease guard (`uIdx + foundN <= crLen`):
         //    3 adjacent faces [7, 5, 5] (E, R, R) => 5 vertices; vertices 3 and 4 each find 1 parallelogram (`foundN=1`),
-        //    so `u0` reads `cr0[0]` then `cr0[1]` past the 1-byte `cr0` allocation (`cn0=0`) -> ASan overflow if 1326 is removed!
+        //    so `u0` reads `cr0[0]` then `cr0[1]` past the 1-byte `cr0` allocation (`cn0=0`) -> ASan overflow without the guard.
         var method4Payload: [UInt8] = [4, 1, 0, 1] + [UInt8](repeating: 0, count: 15) // method=4, wrap=1, compressed=0, size=1, 15 deltas
         method4Payload += [0, 0, 0, 0] // cn0=0, cn1=0, cn2=0, cn3=0 (too short for two foundN=1 queries!)
         method4Payload += le32(0) + le32(100) // low=0, high=100
         let method4Post = leF32(0) + leF32(0) + leF32(0) + leF32(10) + [10]
-        let breach1326 = makeWalk0Draco(
+        let method4CreaseOverflow = makeWalk0Draco(
             written: 5, faces: 3, steps: [7, 5, 5], byDegree: true,
             posCoding: 2, posType: 9, posPayload: method4Payload, posPostBytes: method4Post
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach1326.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            try method4CreaseOverflow.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
     }
 
     /// Finding 2: every Double -> Int conversion in `BuildingRoofs` must guard NaN, ±Inf, and 1e20 (traps in `sampleGrid` without fix!).
     @Test func buildingRoofsHandlesNonFiniteAndHugeCoordinates() {
-        let roof = BuildingRoofs([
+        func makeRoofs(_ tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)]) -> BuildingRoofs {
+            let xyz = tris.flatMap { [$0.0, $0.1, $0.2] }, corners = (0..<xyz.count).map(Int32.init)
+            return xyz.withUnsafeBufferPointer { xp in corners.withUnsafeBufferPointer { cp in BuildingRoofs(xyz: xp, corners: cp) } }
+        }
+        let roof = makeRoofs([
             (SIMD3(0.0, 0.0, 10.0), SIMD3(10.0, 0.0, 10.0), SIMD3(0.0, 10.0, 10.0)),
         ])
         let hostileWalls: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] = [
@@ -632,7 +636,7 @@ import Testing
         #expect(roof.top(SIMD2(.infinity, -.infinity)) == -.infinity)
 
         // Constructing BuildingRoofs with NaN/±Inf/huge triangles must also never trap.
-        let badRoof = BuildingRoofs([
+        let badRoof = makeRoofs([
             (SIMD3(.nan, 0, 10), SIMD3(10, 0, 10), SIMD3(0, 10, 10)),
             (SIMD3(1e20, 0, 10), SIMD3(1e20 + 10, 0, 10), SIMD3(1e20, 10, 10)),
             (SIMD3(-1e308, 0, 10), SIMD3(1e308, 0, 10), SIMD3(0, 10, 10)),

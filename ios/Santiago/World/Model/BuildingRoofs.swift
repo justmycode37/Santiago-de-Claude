@@ -8,39 +8,6 @@ nonisolated struct BuildingRoofs {
     private let wide: Int, deep: Int
     private var tops: [Float]
 
-    init(_ triangles: some Collection<(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)>) {
-        var lowX = Double.infinity, lowY = Double.infinity, highX = -Double.infinity, highY = -Double.infinity
-        for t in triangles {
-            let p0 = t.0, p1 = t.1, p2 = t.2
-            lowX = min(lowX, min(p0.x, min(p1.x, p2.x)))
-            lowY = min(lowY, min(p0.y, min(p1.y, p2.y)))
-            highX = max(highX, max(p0.x, max(p1.x, p2.x)))
-            highY = max(highY, max(p0.y, max(p1.y, p2.y)))
-        }
-        let hasValid = !triangles.isEmpty && lowX.isFinite && lowY.isFinite && highX.isFinite && highY.isFinite
-        let rawSizeX = hasValid ? highX - lowX : 0.0
-        let rawSizeY = hasValid ? highY - lowY : 0.0
-        let validSizes = hasValid && rawSizeX.isFinite && rawSizeY.isFinite && rawSizeX >= 0 && rawSizeY >= 0
-        let sizeX = validSizes ? rawSizeX : 0.0
-        let sizeY = validSizes ? rawSizeY : 0.0
-        fromX = validSizes ? lowX : 0.0
-        fromY = validSizes ? lowY : 0.0
-        step = max(0.5, max(sizeX, sizeY) / 1000)
-        invStep = 1.0 / step
-        let wD = sizeX / step, dD = sizeY / step
-        wide = (wD.isFinite && wD >= 0 && wD <= 2000) ? Int(wD) + 1 : 1
-        deep = (dD.isFinite && dD >= 0 && dD <= 2000) ? Int(dD) + 1 : 1
-        tops = [Float](repeating: -.infinity, count: wide * deep)
-        guard validSizes else { return }
-        let fx = fromX, fy = fromY, inv = invStep, w = wide, dH = deep
-        tops.withUnsafeMutableBufferPointer { buf in
-            guard let ptr = buf.baseAddress else { return }
-            for t in triangles {
-                Self.rasterize(t.0, t.1, t.2, fromX: fx, fromY: fy, invStep: inv, wide: w, deep: dH, into: ptr)
-            }
-        }
-    }
-
     /// Zero-copy initializer directly from `BuildingMesh`'s vertex and corner arrays.
     init(xyz: UnsafeBufferPointer<SIMD3<Double>>, corners: UnsafeBufferPointer<Int32>) {
         let cornerCount = corners.count
