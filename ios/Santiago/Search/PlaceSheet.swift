@@ -34,7 +34,7 @@ struct PlaceSheet: View {
         }
         .sheetHead {
             if let list {
-                SheetHeader(Text(verbatim: SearchWords.string(list.title)), onBack: { app.back() }, onClose: { close(); search.closeList() })
+                SheetHeader(Text(verbatim: SearchWords.string(list.title)), back: SheetBack("Back to the list") { app.back() }, onClose: { close(); search.closeList() })
             }
         }
         .accessibilityAction(.escape) { app.back() }

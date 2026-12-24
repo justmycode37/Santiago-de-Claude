@@ -292,12 +292,12 @@ struct RoundButton: View {
     /// - Parameter haptic: nil where what comes of the tap is felt
     init(_ icon: WebIcon, size: CGFloat = 36, glyph: CGFloat = 18, line: CGFloat? = 2.4, ground: Color = Palette.tonal, ink: Color = Palette.ink, haptic: Haptic? = .select,
          label: LocalizedStringKey, floats: Bool = false, action: @escaping () -> Void) {
-        (sign, self.label, self.size, self.haptic, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, size, haptic, action)
+        (sign, self.label, self.haptic, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, haptic, action)
         look = Look(size: size, ground: floats ? Palette.surface : ground, ink: ink, floats: floats)
     }
     /// With a symbol of the system's, yellow where it is what the card is mostly opened for: for a screen that is not made anew yet.
     init(_ symbol: String, label: LocalizedStringKey, isMain: Bool = false, action: @escaping () -> Void) {
-        (sign, self.label, size, haptic, self.action) = (AnyView(Image(systemName: symbol).font(.system(size: 15, weight: .semibold))), label, 36, .select, action)
+        (sign, self.label, haptic, self.action) = (AnyView(Image(systemName: symbol).font(.system(size: 15, weight: .semibold))), label, .select, action)
         look = Look(size: 36, ground: isMain ? Palette.brand : Palette.tonal, ink: isMain ? Palette.onBrand : Palette.ink, floats: false)
     }
 

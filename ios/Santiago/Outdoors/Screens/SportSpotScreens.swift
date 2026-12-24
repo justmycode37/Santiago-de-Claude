@@ -14,7 +14,7 @@ struct SportLiftCard: View {
         let store = outdoors.store(sport)
         if let area = store.loaded[areaID], area.lifts.indices.contains(index) {
             let lift = area.lifts[index], kind = sport.liftName(lift.kind)
-            SportCard(name: lift.name ?? kind, line: $1) {
+            SportCard(name: lift.name ?? kind, line: store.kindLine(lift.name == nil ? nil : kind, in: areaID)) {
                 if store.lifts?.isOn == true { state(store, area).padding(.top, 6) }
                 if lift.unconfirmed { Text("Bikes: check with the operator").type(15).foregroundStyle(Palette.barText).padding(.top, 6) }
                 if let end = store.lift(index, in: areaID) { store.wayThere(end, sport == .ski ? "Ski to this lift" : "Ride to this lift", app, search) }
@@ -49,7 +49,7 @@ struct SportPlaceCard: View {
         let store = outdoors.store(sport)
         if let area = store.loaded[areaID], area.places.indices.contains(index) {
             let place = area.places[index]
-            SportCard(name: place.name, line: $1) {
+            SportCard(name: place.name, line: store.kindLine(sport.placeName(place.kind), in: areaID)) {
                 if let end = store.place(index, in: areaID) { store.wayThere(end, sport == .ski ? "Ski here" : "Ride here", app, search) }
                 Button("Start here") { app.startWay(store, at: place.name, place.point) }.buttonStyle(.mapCardWide(isMain: false))
             }
@@ -65,7 +65,7 @@ private struct SportCard<Content: View>: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        FittedScroll(most: app.screen.size.height * 0.52) {
+        FittedScroll(most: min(app.screen.size.height * 0.52, 420)) {
             VStack(alignment: .leading, spacing: 0) {
                 MapCardHead(name: Text(verbatim: name), line: line) {}
                 content
