@@ -46,7 +46,7 @@ struct PlaceSheet: View {
             .animation(.smooth, value: details)
         }
         .softEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.isPeeking ? 0 : 1) }
+        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details) }
         .cardHead { head }
         .ownHeader()
         .accessibilityAction(.escape, close)
@@ -102,7 +102,20 @@ struct PlaceSheet: View {
         if photo != nil || current.info?[PlaceInfo.osmID] != nil || current.kanteID?.hasPrefix("poi:") == true { PlaceAttribution(photo: photo) }
     }
 
-    private func close() { app.path.removeAll { $0 == .place(place) || $0 == .place(current) } }
+    private func close() { app.close(place, current) }
+}
+
+extension AppModel {
+    /// Closes a place's card. (A dropped pin has got a name meanwhile: `SearchStore.latest`.)
+    func close(_ place: AppPlace, _ now: AppPlace) { path.removeAll { $0 == .place(place) || $0 == .place(now) } }
+}
+
+extension SearchStore {
+    /// "Directions" on a place's card.
+    func directions(to place: AppPlace) {
+        if let hp = place.historyPlace, place.kind != .pin { history.record(place: hp) }
+        plan(to: place)
+    }
 }
 
 /// A place's symbol in a thin ring, at the head of its card.
@@ -126,10 +139,7 @@ private struct PlaceCardActions: View {
     var body: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
-                Button {
-                    if let hp = place.historyPlace, place.kind != .pin { search.history.record(place: hp) }
-                    search.plan(to: place)
-                } label: {
+                Button { search.directions(to: place) } label: {
                     Label("Directions", systemImage: AppSymbol.directions).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
                 }
                 .mainButton()

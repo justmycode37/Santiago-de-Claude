@@ -47,11 +47,9 @@ struct MapPickHint: View {
             Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
             Button("Cancel") { search.leavePicking() }.buttonStyle(.chip())
         }
-        .frame(minHeight: 48)
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 10)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // (the sheet is as high as the field)
+        .padding(.leading, 24)
+        .padding(.trailing, 20)
+        .modifier(SmallCardPlace())
         .task { AccessibilityNotification.ScreenChanged().post() }
     }
 }

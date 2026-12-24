@@ -64,14 +64,13 @@ struct HikesScreen: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 0)
-        .opacity(app.isPeeking ? 0 : 1)
         .softEdges() // (and no bar at the foot: with an `EmptyView` in one the list gets no taps)
         .cardHead {
             VStack(spacing: 0) {
                 SheetHeader(Text("Hikes"), subtitle: Text("Signed routes in Switzerland and your own"), onClose: { app.close(.hikes) }) {
                     RoundButton("square.and.arrow.down", label: "Import a GPX file") { picksFile = true }
                 }
-                if !app.isPeeking { HikeSearchField(text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8) }
+                HikeSearchField(text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8)
             }
         }
         .ownHeader()
