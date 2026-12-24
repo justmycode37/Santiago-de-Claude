@@ -254,17 +254,17 @@ struct JourneysScreen: View {
             made.rows[i].alert?.text = texts.shown(text)
             made.rows[i].isAlertTranslated = texts.isTranslated(text)
         }
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: JourneyTile.gap) {
             ForEach(made.rows) { row in
                 if let day = row.day {
-                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 16).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 10).accessibilityAddTraits(.isHeader)
                 }
-                if row.day == nil, row.id != made.rows.first?.id { Rectangle().fill(Palette.line).frame(height: 0.5) }
                 Button { open(row.id) } label: {
                     JourneyRow(row: row, isOnMap: !isPage && store.selected?.id == row.id, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
                 }
-                .buttonStyle(.row)
+                .buttonStyle(PressFade())
                 .contextMenu { menu(row) }
+                .contentShape(.contextMenuPreview, JourneyTile.shape)
                 .id(JourneyAnchor(id: row.id))
             }
             if made.hidden > 0 {
@@ -299,9 +299,9 @@ struct JourneysScreen: View {
                 Text(line: "\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
                 Label("Walking directions", systemImage: "figure.walk").labelStyle(TightLabel()).foregroundStyle(Palette.accentInk).padding(.top, 6)
             }
-            .padding(.vertical, 12)
+            .journeyTile()
         }
-        .buttonStyle(.row)
+        .buttonStyle(PressFade())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }

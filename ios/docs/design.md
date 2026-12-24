@@ -44,11 +44,11 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 
 | | Light | Dark | Increase Contrast | For |
 |---|---|---|---|---|
-| `accent`, `accentInk` | Petrol `#176B87` | Petrol `#65B5CE` | `#0F4C61` · `#9AD8EB` | what can be tapped or is chosen, switches, the way and its end on the map, live and open (`live`, `pin`) |
+| `accent`, `accentInk` | Petrol `#176B87` | Petrol `#65B5CE` | `#0F4C61` · `#9AD8EB` | what can be tapped or is chosen, switches, the way and its end on the map, live and open (`live`, `pin`), when to leave on a journey's tile |
 | `onAccent` | White | Midnight `#151515` | | text and symbols on the accent |
 | `page` | Milk `#F6F6F6` | Midnight `#151515` | `#DEDEDE` · black | behind the cards of a grouped list |
 | `card` | White | Charcoal `#212121` | White · `#333333` | a card, a place's disc on the map |
-| `tile` | Milk `#F6F6F6` | Charcoal `#212121` | `#DEDEDE` · `#3A3A3A` | a card on `sheet` (Now) |
+| `tile` | Milk `#F6F6F6` | Charcoal `#212121` | `#DEDEDE` · `#3A3A3A` | a card on `sheet` (Now, a journey in the list) |
 | `quiet` | Cloud `#E5E5E5`, 60 % | Iron `#444444`, 55 % | `#D6D6D6` · `#4A4A4A` | behind a field, a chip or a grey button |
 | `sheet` | White | Midnight `#151515` | | the pages Now and Explore, the sheet at its full height (lower it is glass) |
 | `chosen` | `#EBEBEB` | `#383838` | `#949494` · `#6B6B6B` | the pill of the chosen tab |
