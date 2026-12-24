@@ -128,6 +128,7 @@ struct JourneyMapPartsTests {
         }
         var ride = Fx.ride("ic", line: Fx.ic, headsign: "Olten", from: calls[0], to: calls[3], via: [calls[1], calls[2]])
         ride.ride.path = Self.encode((0...400).map { at(Double($0) / 10) })
+        ride.ride.pathAt = [0, 60, 200, 400]
         let door = c(7.4390, 46.95), there = c(at(40).longitude + 0.001, 46.95)
         return Journey(Fx.journey("a", [
             Fx.walk(.access, dep: times[0] - 300, arr: times[0] - 60, geometry: Self.encode([door, at(0)]), from: door, to: at(0)), ride,
@@ -232,6 +233,30 @@ struct JourneyMapPartsTests {
         d.show(nil)
         (isNone, isNew) = (d.takeNew().isEmpty, d.lay([step: led], of: rides))
         #expect(isNone && !isNew)
+    }
+
+    /// Followed, the journey learns of another platform on the day: its train goes there, and its line with it. Its tunnels are shares of that line and looked for again.
+    @Test func theLineGoesToAnotherPlatform() throws {
+        var d = JourneyMapDrawing(), journey = train()
+        d.show(journey)
+        let first = d.takeNew(), step = try #require(first.keys.first), ride = try #require(first[step]), way = JourneyGeometry.ridePath(ride)
+        var rides = d.takeRides().count, again = d.takeRides().count
+        #expect(rides == 1 && again == 0)
+        var isNew = d.lay([step: LiveLine(way.map { LiveGeo.offset($0, east: 0, north: 20) }, cum: LiveGeo.cumKm(way))], of: first)
+        (rides, again) = (d.takeRides().count, d.takeRides().count)
+        #expect(isNew && rides == 1 && again == 0, "a way that is laid anew")
+        // (as the store has it: the ride's own stops change, the plan's legs stay)
+        guard case .ride(var live) = journey.parts[step] else { Issue.record("no ride"); return }
+        var calls = live.legs[0].calls
+        let quay = LiveGeo.offset(calls[2].quay.pos.coordinate, east: 0, north: 12)
+        (calls[2].quay.pos, calls[2].quay.label) = (Kante_V1_Coord(quay), "9")
+        live.apply(.with { $0.calls = calls }, leg: 0)
+        journey.parts[step] = .ride(live)
+        d.show(journey)
+        let asked = d.takeNew()
+        #expect(asked[step].flatMap(JourneyGeometry.rideStops)?.contains { LiveGeo.distM($0.place, quay) < 0.1 } == true)
+        isNew = d.lay([step: LiveLine(way.map { LiveGeo.offset($0, east: 0, north: 40) }, cum: LiveGeo.cumKm(way))], of: first)
+        #expect(!isNew, "what was looked for with the platform before")
     }
 
     @Test func anotherStepIsDrawnAtOnce() {
