@@ -160,7 +160,23 @@ final class MapModel {
     }
 
     /// It follows nothing any more, by its own will: `onLost` is not called.
-    func releaseCamera(_ owner: AnyObject) { if self.owner?.object.object === owner { self.owner = nil } }
+    func releaseCamera(_ owner: AnyObject) {
+        guard self.owner?.object.object === owner else { return }
+        self.owner = nil
+        host?.stay()
+    }
+
+    /// The camera goes along with something that moves by itself (a vehicle), frame by frame: it stays in the middle of the free part, also while the
+    /// sheet goes up or down. A pinch keeps it, nearer or further.
+    /// - Parameters:
+    ///   - zoom: nil: as near as the map is
+    ///   - by: who has the camera (`takeCamera`); `setCamera(…, by:)` or losing it ends this
+    ///   - place: where it is, asked in every frame; nil: nobody knows, the camera waits
+    func goAlong(zoom: Double? = nil, by follower: AnyObject, with place: @escaping () -> CLLocationCoordinate2D?) {
+        guard hasCamera(follower) else { return }
+        viewChosen = true
+        run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(zoom: zoom, place) } }
+    }
 
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
 
@@ -170,6 +186,7 @@ final class MapModel {
     private func endFollowing() {
         guard let was = owner else { return }
         owner = nil
+        host?.stay()
         was.onLost()
     }
 

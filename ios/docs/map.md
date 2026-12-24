@@ -58,8 +58,11 @@ app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear)        
 app.map.follow = .location                     // .none, .location, .heading
 ```
 
-- Nothing has to allow for the sheet: `insets` (set by `MapPage` from `app.sheetHeight`) are MapLibre's content inset, so
-  the middle, `fit` and the map's source keep clear of it and move up with it.
+- Nothing has to allow for the sheet: the middle, `fit` and the map's source keep clear of `insets` (set by `MapPage` from `app.sheetHeight`).
+- **The sheet does not move the map.** Where nobody has sent it anywhere the ground stays as the sheet goes up or down, tilted too. Three things move with
+  it, as softly as it does: what the camera goes along with, what it was sent to in the last second, and a stop or place that is chosen and would
+  be under the sheet (`MapHost.keepInSight`). MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
+- All moves but flights are `MapDolly`'s (pure, tested), a frame at a time: from the place and at the pace the camera has, whatever comes in between.
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
@@ -78,8 +81,12 @@ A camera that follows something has the map for itself, until anything else move
 ```swift
 app.map.takeCamera(self, losesTo: [.pan]) { [weak self] in self?.following = false }   // a pinch keeps following, nearer
 app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear, by: self)     // once a second; nothing without the camera
+app.map.goAlong(by: self) { [weak self] in self?.placeNow }                            // or: asked in every frame, it stays in the middle
 app.map.releaseCamera(self)                                                            // when it stops by itself
 ```
+
+`goAlong` is for what moves by itself and is drawn frame by frame (a vehicle). It stands still on the screen while the ground goes by; where it turns
+out to be somewhere else than thought, the camera eases over; let go, it comes softly to a stand.
 
 `app.map.isCovered` says that nobody sees the map (the sheet pulled all the way up, Settings, the AR camera): what moves on
 it stands still meanwhile. `MapPage` sets it.
@@ -204,7 +211,8 @@ vehicle is, how its parts lie along the way, who waits behind whom.
   has come to rest: until then each keeps its place, a new one comes last (`SpokenOrder`).
 - While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
   parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
-  On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one.
+  On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one; more often while one
+  is followed, or it would tremble where it stands on the screen (`VehicleLayer.stands`).
 
 It is all Core Animation layers on one `MapGround`, pictures drawn once and then only moved. A display link runs whenever a
 vehicle is known, the map is near enough and somebody sees it; it draws as seldom as nobody sees a difference
