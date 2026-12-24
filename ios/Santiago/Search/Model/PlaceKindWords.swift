@@ -2,7 +2,7 @@ import Foundation
 
 /// The kinds of place the engine and swisstopo name in English, one by one ("Pharmacy · 120 m · Neuengasse 15"), and what the
 /// restaurants serve. The app's language has them in the string catalog, which takes the words from here
-/// (scripts/build-string-catalog.mjs). The engine's list is in kante/engine/crates/search/src/sources.rs; a kind that is not
+/// (scripts/build-string-catalog.mjs), and what the places on the map are called there. The engine's list is in kante/engine/crates/search/src/sources.rs; a kind that is not
 /// here (a rare tag of OpenStreetMap) stays in English.
 nonisolated enum PlaceKindWords {
     static let all: Set<String> = [
@@ -56,5 +56,15 @@ nonisolated enum PlaceKindWords {
         "Tibetan", "Ethiopian", "Eritrean", "African", "American", "Mexican", "Burger", "Steak house", "Barbecue", "Chicken", "Fish",
         "Seafood", "Fondue", "Sandwich", "Salad", "Breakfast", "Coffee shop", "Cake", "Crepe", "Vegan", "Vegetarian", "Vegan options",
         "Vegetarian options",
+        // On the map (src/map-layers.ts), where it has another word than the search
+        "Public toilet", "Public toilet (Nette Toilette)", "Water point", "Shower", "Defibrillator (AED)", "Emergency phone",
+        "Blood donation", "Public bookcase", "Free Wi-Fi", "Internet café", "Social services", "Social centre",
+        "Child and family protection", "Youth services", "Elderly care", "Job centre", "Charity", "NGO", "Give box", "City office",
+        "Cantonal office", "Federal office", "Polling station", "Post box", "Phone charging", "Public phone", "Food sharing", "Bench",
+        "Waiting room", "Cash machine (ATM)", "Money transfer", "Grocery", "Daycare", "Children’s services", "Secondary school",
+        "Vocational school", "Bike share (Velospot)", "Bike station", "Bike repair station", "Bike tube vending machine", "EV charging",
+        "Bus or tram stop", "Ticket machine", "Ticket validator", "Railway station", "Platform sector sign", "Station facilities",
+        "Recycling centre", "Disability services", "Tactile safety line", "Talking information point", "Sports facility", "Public art",
+        "Allotment gardens", "Coworking space", "Milestone", "Sight", "IT services",
     ]
 }

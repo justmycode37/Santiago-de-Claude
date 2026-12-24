@@ -25,6 +25,11 @@ nonisolated enum SearchWords {
     /// No line starts with a "·"; in very large text (`stacked`) each part has a line of its own.
     static func join(_ parts: [String], stacked: Bool = false) -> String { parts.joined(separator: stacked ? "\n" : "\u{A0}· ") }
 
+    /// The short facts of a place on the map, "Fee CHF 1.00 · Eurokey" (the price is the data's own).
+    static func facts(_ facts: [String]) -> String {
+        join(facts.map { $0.hasPrefix("Fee ") ? String(localized: "Fee \(String($0.dropFirst(4)))") : string($0) })
+    }
+
     /// One part: "Closed", "Pharmacy", "Tram, Bus", "Restaurant, Italian", "Closes 18:30", "Opens Mon 08:00".
     static func part(_ s: String) -> String {
         if s.first?.isNumber == true, s.hasSuffix(" m") || s.hasSuffix(" km") { return s.replacingOccurrences(of: " ", with: "\u{A0}") } // (a number stays with its unit)

@@ -1,32 +1,90 @@
 import SwiftUI
+import UIKit
 
-/// What lies under it blurs out towards the edge of the screen, without a line where that begins: the map under the clock and the
-/// buttons. Lists have the system's own for this (`softEdges`).
+/// The soft edge of the screen where nothing scrolls, over the map: what lies there gets a little blurred and sinks into the page's colour,
+/// so that clock and tabs stay easy to read and nobody notices an effect. How far: `EdgeReach`. What scrolls has the system's own
+/// (`softEdges()`), which looks the same.
 struct EdgeBlur: View {
-    var edge: VerticalEdge = .top
+    let edge: VerticalEdge
+    let span: EdgeReach.Span
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     var body: some View {
-        let from: UnitPoint = edge == .top ? .top : .bottom, to: UnitPoint = edge == .top ? .bottom : .top
         ZStack {
-            // (two layers, the second shorter: the blur grows towards the edge)
-            layer(.ultraThinMaterial, from, to, full: 0.35, clear: 1)
-            layer(.regularMaterial, from, to, full: 0.2, clear: 0.75)
-            if isOpaque { Palette.sheet.mask(LinearGradient(colors: [.black, .clear], startPoint: from, endPoint: to)) }
+            if !isOpaque { Backdrop(edge: edge, span: span) }
+            LinearGradient(stops: Self.places.map { p in
+                .init(color: Palette.sheet.opacity(span.share(at: span.end * (1 - p)) * (isOpaque ? 1 : EdgeReach.colour)), location: p)
+            }, startPoint: edge == .top ? .bottom : .top, endPoint: edge == .top ? .top : .bottom)
         }
+        .frame(height: span.end)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func layer(_ material: Material, _ from: UnitPoint, _ to: UnitPoint, full: CGFloat, clear: CGFloat) -> some View {
-        Rectangle().fill(material)
-            .mask(LinearGradient(stops: [.init(color: .black, location: full), .init(color: .black.opacity(0.5), location: (full + clear) / 2), .init(color: .clear, location: clear)],
-                                 startPoint: from, endPoint: to))
+    /// From the inner end to the edge of the screen.
+    fileprivate static let places: [CGFloat] = (0...12).map { CGFloat($0) / 12 }
+
+    private struct Backdrop: UIViewRepresentable {
+        let edge: VerticalEdge
+        let span: EdgeReach.Span
+
+        func makeUIView(context: Context) -> EdgeBlurView { EdgeBlurView(edge) }
+        func updateUIView(_ view: EdgeBlurView, context: Context) { view.span = span }
+        func sizeThatFits(_ proposal: ProposedViewSize, uiView: EdgeBlurView, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
     }
 }
 
 extension View {
-    /// Content that scrolls under a bar or the edge of a sheet blurs out softly. Put what stays there (a field, the main button) in
-    /// a `safeAreaBar`, which gets the same.
+    /// What scrolls gets softer and paler line by line under the edges of the screen and under what stays there: the system's own soft
+    /// effect, on every page the same. Put it on the scroll view or list itself, and what stays (a header, the main button) after it in a
+    /// `safeAreaBar`: it goes by their height.
     func softEdges() -> some View { scrollEdgeEffectStyle(.soft, for: .all) }
+}
+
+/// Room in a `safeAreaBar` for what stands over the page anyway, the round buttons, the strip and the tabs. (It is not empty: the system
+/// has its effect only where something is in a bar.)
+struct BarRoom: View {
+    let height: CGFloat
+    var body: some View {
+        Text(verbatim: "·").foregroundStyle(.clear).frame(maxWidth: .infinity).frame(height: height).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// The blur under it: two (`HeldBlur`), the stronger coming in where the other is there already, so that no word is seen sharp and blurred
+/// at once.
+final class EdgeBlurView: UIView {
+    var span = EdgeReach.Span(end: 0, full: 0) { didSet { if span != oldValue { showSpan() } } }
+
+    private let edge: VerticalEdge
+    /// Each comes in over a part of the edge's own curve.
+    private let blurs: [(view: HeldBlur, from: CGFloat, to: CGFloat)] = [(HeldBlur(radius: EdgeReach.radius * 0.4, isStill: true), 0, 0.5), (HeldBlur(radius: EdgeReach.radius, isStill: true), 0.3, 1)]
+
+    init(_ edge: VerticalEdge) {
+        self.edge = edge
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isHidden = Self.isLeftOut
+        for b in blurs { addSubview(b.view) }
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for b in blurs where b.view.frame != bounds { b.view.frame = bounds }
+    }
+
+    private func showSpan() {
+        let inner = CGPoint(x: 0.5, y: edge == .bottom ? 0 : 1), outer = CGPoint(x: 0.5, y: edge == .bottom ? 1 : 0)
+        for b in blurs {
+            b.view.fade(from: inner, to: outer, EdgeBlur.places.map { EdgeReach.part(span.share(at: span.end * (1 - $0)), from: b.from, to: b.to) })
+        }
+    }
+
+    #if DEBUG
+    /// `-santiago.no-edge-blur YES`: what it costs over the map, scene "map-meter".
+    private static let isLeftOut = UserDefaults.standard.bool(forKey: "santiago.no-edge-blur")
+    #else
+    private static let isLeftOut = false
+    #endif
 }

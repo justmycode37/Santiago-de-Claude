@@ -14,7 +14,7 @@ struct JourneyRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            pair {
+            JourneyRowPair {
                 Text(verbatim: row.title)
                     .font(.title3.bold())
                     .foregroundStyle(row.cancelled ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.primary))
@@ -22,13 +22,13 @@ struct JourneyRow: View {
             } trailing: {
                 Text("\(Text("Arrive").font(.subheadline).foregroundStyle(.secondary)) \(Text(verbatim: row.arrive).font(.title3.bold()).monospacedDigit())")
             }
-            pair {
+            JourneyRowPair {
                 JourneyChainView(chain: row.chain)
             } trailing: {
                 Text(verbatim: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 3 : 1)
             }
             if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
-            if row.board != nil || row.flag != nil || row.crowd != nil {
+            if row.board != nil || row.flag != nil || row.skipped != nil || row.crowd != nil {
                 WrapLayout(spacing: 12, lineSpacing: 4) {
                     if let b = row.board {
                         HStack(spacing: 5) {
@@ -37,23 +37,11 @@ struct JourneyRow: View {
                             PlatformSign(platform: b.platform)
                         }
                     }
-                    if let text = row.flagText, let flag = row.flag {
-                        Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }.labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(flag.color ?? Palette.warn)
-                    }
-                    if let crowd = row.crowd { CrowdWord(level: crowd).foregroundStyle(.secondary) }
+                    JourneyRowFlags(row: row)
                 }
                 .font(.subheadline)
             }
-            if let alert = row.alert {
-                Label { Text(verbatim: alert.text).lineLimit(size.isAccessibilitySize ? 3 : 1) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
-                    .labelStyle(TightLabel())
-                    .font(.subheadline)
-                    .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
-            }
-            if let outside = row.outside {
-                Label { Text(verbatim: outside) } icon: { Image(systemName: "thermometer.medium") }
-                    .labelStyle(TightLabel()).font(.subheadline).foregroundStyle(.secondary)
-            }
+            JourneyRowNotes(row: row)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(row.gone ? 0.55 : 1)
@@ -75,9 +63,15 @@ struct JourneyRow: View {
         }
         if let marks { drawn.matchedGeometryEffect(id: "chosen", in: marks) } else { drawn }
     }
+}
 
-    /// Side by side; the second under the first with very large text, or where the first needs the width.
-    @ViewBuilder private func pair(@ViewBuilder _ leading: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
+/// Side by side; the second under the first with very large text, or where the first needs the width.
+struct JourneyRowPair<Leading: View, Trailing: View>: View {
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let trailing: () -> Trailing
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         layout {
             leading().frame(maxWidth: size.isAccessibilitySize ? nil : .infinity, alignment: .leading)
@@ -86,8 +80,43 @@ struct JourneyRow: View {
     }
 }
 
+/// "No longer stops at Olten", "Tight connection", and how full it is expected to be.
+struct JourneyRowFlags: View {
+    let row: JourneyRowModel
+
+    var body: some View {
+        if let skipped = row.skipped { flag(skipped, Palette.alert) }
+        if let text = row.flagText, let level = row.flag { flag(text, level.color ?? Palette.warn) }
+        if let crowd = row.crowd { CrowdWord(level: crowd).foregroundStyle(.secondary) }
+    }
+
+    private func flag(_ text: String, _ color: Color) -> some View {
+        Label { Text(verbatim: text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+            .labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(color)
+    }
+}
+
+/// A notice about the journey, and how long it is outside when that is asked for.
+struct JourneyRowNotes: View {
+    let row: JourneyRowModel
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        if let alert = row.alert {
+            Label { Text(verbatim: alert.text).lineLimit(size.isAccessibilitySize ? 3 : 1) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                .labelStyle(TightLabel())
+                .font(.subheadline)
+                .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
+        }
+        if let outside = row.outside {
+            Label { Text(verbatim: outside) } icon: { Image(systemName: "thermometer.medium") }
+                .labelStyle(TightLabel()).font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// Where a friend is met: their trip dashed above, yours joining it, and the words.
-private struct MeetingLine: View {
+struct MeetingLine: View {
     let meeting: Meeting
     let scale: JoinScale?
 

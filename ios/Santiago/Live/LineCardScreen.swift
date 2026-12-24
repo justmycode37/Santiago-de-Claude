@@ -15,6 +15,7 @@ struct LineCardScreen: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
         }
+        .softEdges()
         .safeAreaBar(edge: .bottom, spacing: 0) {
             TimelineView(.periodic(from: .now, by: 3)) { _ in nearest }
         }
@@ -23,7 +24,7 @@ struct LineCardScreen: View {
             guard live.followedKey == nil, let all = live.line?.vehicles, !all.isEmpty else { return }
             app.map.fit(all.map(NearVehicles.at), maxZoom: 15.5)
         }
-        .onDisappear { if !app.path.contains(.line) { live.show(line: nil) } }
+        .onDisappear { if !app.mapPath.contains(.line) { live.show(line: nil) } }
     }
 
     private func content(_ line: LineSearch.Group) -> some View {

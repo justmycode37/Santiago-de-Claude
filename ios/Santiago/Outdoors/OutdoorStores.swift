@@ -27,12 +27,20 @@ final class Outdoors {
         bikePlaces = SportPlaceActions(app: app, store: bike)
     }
 
-    /// The piste map over everything (`AppModel.uncover` closes it).
-    func show(_ map: OpenMap) { app.pisteMap = map }
+    /// Shows a piste map over everything (`AppModel.uncover` closes it).
+    func show(_ map: OpenMap) { openMap = map }
 
     func store(_ sport: Sport) -> SportStore { sport == .ski ? ski : bike }
     var sports: [(store: SportStore, trip: SportTripPlanner, places: SportPlaceActions, addon: Addon)] { [(ski, skiTrip, skiPlaces, .ski), (bike, bikeTrip, bikePlaces, .mtb)] }
 
+    /// The piste map open over everything.
+    var openMap: OpenMap? { get { app.pisteMap } set { app.pisteMap = newValue } }
+    /// Asked for in a sheet that has to go first (the map's layers).
+    @ObservationIgnored var nextMap: OpenMap?
+    func openNextMap() {
+        guard let next = nextMap else { return }
+        (openMap, nextMap) = (next, nil)
+    }
     struct OpenMap: Identifiable {
         var area: SportAreaInfo
         var map: PisteMap
@@ -42,7 +50,7 @@ final class Outdoors {
     /// Around a trail or an area on the map: clear of the map's buttons.
     static let mapPadding: CGFloat = 64
 
-    /// The add-ons' layers, under the journey (MapScreen).
+    /// The add-ons' layers, under the journey (MapPage).
     func addLayers(_ app: AppModel) {
         app.map.add(HikeMapLayer(app: app, store: hikes))
         for s in [ski, bike] { app.map.add(SportMapLayer(app: app, store: s)) }
@@ -94,7 +102,7 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: app.location.location) { _, _ in readFixes() }
             // (the day's kilometres, and which piste you are on)
             .onChange(of: addons.isEnabled(.ski) || addons.isEnabled(.mtb), initial: true) { _, on in app.location.want(on ? [.measure] : [], for: "outdoors") }
-            .onChange(of: app.path) { old, new in follow(old, new) }
+            .onChange(of: app.paths) { old, new in follow(old.everywhere, new.everywhere) }
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
@@ -132,15 +140,17 @@ struct OutdoorStores: ViewModifier {
     private func showWay(_ s: SportStore) {
         let route = SheetRoute.outdoor(.way(s.sport))
         if s.isShown {
-            if !app.path.contains(route) { app.open(route) }
-        } else if app.path.contains(route) {
-            app.path.removeAll { $0 == route }
+            if !app.mapPath.contains(route) { app.open(route) }
+        } else {
+            app.paths.removeAll { $0 == route }
         }
     }
 
     /// A GPX file was opened: its page, over the list.
     private func showHike() {
-        guard let hike = outdoors.hikes.shown, !app.path.contains(.outdoor(.hike(hike.id))) else { return }
+        guard let hike = outdoors.hikes.shown, !app.mapPath.contains(.outdoor(.hike(hike.id))) else { return }
+        app.freeMap(ofList: true)
+        app.page = .map
         app.path = [.outdoor(.hikes), .outdoor(.hike(hike.id))]
         app.searching = false
         if app.detent == .peek { app.detent = .half }
@@ -158,7 +168,7 @@ struct OutdoorStores: ViewModifier {
             outdoors.hikes.closeList()
             outdoors.hikes.close()
         }
-        app.path.removeAll { if case .outdoor(let r) = $0 { return !isOn(r) } else { return false } }
+        app.paths.removeAll { if case .outdoor(let r) = $0 { return !isOn(r) } else { return false } }
         updateTrip()
     }
 

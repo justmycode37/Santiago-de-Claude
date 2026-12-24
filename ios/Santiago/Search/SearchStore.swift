@@ -34,6 +34,8 @@ final class SearchStore {
     var assigning: SavedRole?
     /// It is waiting for a tap on the map.
     var pickingOnMap: SavedRole?
+    /// The page to go back to once it has one.
+    @ObservationIgnored var pageBefore: AppPage?
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
     /// The spot was tapped, and what stands there is being looked up.
@@ -100,12 +102,17 @@ final class SearchStore {
         SearchScenes.store = self
         #endif
         mapReturn = MapReturn(map: app.map)
+        app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
         app.closeSearchPage = { [weak self] in
             defer { self?.page = nil }
             return self?.page != nil
         }
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
-        history.whenCleared = { PlaceImages.forget(); OutsideMemory.clear() }
+        history.whenCleared = {
+            PlaceImages.forget()
+            NowKept.forget()
+            OutsideMemory.clear()
+        }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
         KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
         savedTrips = SavedTrips(app)
@@ -335,10 +342,24 @@ final class SearchStore {
     /// Plans a trip of before again, leaving now.
     func plan(from: AppPlace, to: AppPlace) { if let ends { showJourneys(ends.choose(from: from, to: to)) } }
 
+    /// A place put into the trip's start or destination on its card or the timetable; what is chosen there besides stays. False, and said
+    /// so, where both would be one spot.
+    @discardableResult
+    func fill(start: Bool, with place: AppPlace) -> Bool { filled(ends?.fill(start: start, with: place)) }
+
+    /// Both ends of a trip of before, on the timetable.
+    @discardableResult
+    func fill(from: AppPlace, to: AppPlace) -> Bool { filled(ends?.fill(from: from, to: to)) }
+
+    private func filled(_ isTrip: Bool?) -> Bool {
+        if isTrip == false { flash(Self.sameEnds) }
+        return isTrip == true
+    }
+
     private func showJourneys(_ isTrip: Bool) {
         guard isTrip else { return flash(Self.sameEnds) }
         clearPins()
-        if let app, app.path.last != .journeys { app.open(.journeys) }
+        app?.open(.journeys)
     }
 
     /// A place is where the trip starts: planned at once when it has a destination, else that is asked for.
@@ -348,10 +369,11 @@ final class SearchStore {
         setQuery("")
         if app.to != nil {
             clearPins()
-            if app.path.last != .journeys { app.open(.journeys) }
+            app.open(.journeys)
         } else {
             app.popToRoot()
-            flash(String(localized: "Your trip starts at \(place.name). Where to?"))
+            app.searching = true
+            flash(String(localized: "Your trip starts at \(place.name). Where to?"), .hint)
         }
     }
 
@@ -432,6 +454,7 @@ final class SearchStore {
         noticeCount += 1
         notice = SearchNotice(id: noticeCount, text: text, kind: kind, undo: undo)
         AccessibilityNotification.Announcement(text).post()
+        if let h = kind.haptic { Haptics.play(h) }
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(undo == nil ? 3 : 6))
@@ -450,7 +473,11 @@ final class SearchStore {
 
 /// What `SearchStore.flash` says.
 struct SearchNotice: Identifiable {
-    enum Kind { case info, done }
+    /// Something is in the way; it is done; what to do next, or what the app found by itself.
+    enum Kind {
+        case info, done, hint
+        var haptic: Haptic? { switch self { case .info: .warning; case .done: .success; case .hint: nil } }
+    }
     var id: Int
     var text: String
     var kind: Kind
@@ -495,6 +522,7 @@ extension SavedTrips {
 }
 
 extension AppModel: TripHost {
+    var isTripOpen: Bool { path.contains(where: \.isTrip) }
     func resetTime() { (journeys.query, journeys.via) = (.init(), nil) }
 }
 

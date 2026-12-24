@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The one place that carries out what opens the app from outside (`AppLink`): once the sheet is up, with whatever lay over it (Settings,
+/// The one place that carries out what opens the app from outside (`AppLink`): once the first screen is up, with whatever lay over it (Settings,
 /// the camera, the tour) closed, and what starts at your position only after the app's question about it is answered and with a position of now.
 @Observable
 final class AppRouter {
@@ -24,7 +24,7 @@ final class AppRouter {
 
     /// Whether what waits can be carried out now. (Without anything waiting it reads nothing, so nobody is drawn again for it.)
     func isReady(_ app: AppModel, _ search: SearchStore) -> Bool {
-        guard let link = waiting?.link, app.sheetHeight > 0, !app.wantsOnboarding else { return false }
+        guard let link = waiting?.link, app.isUp, !app.wantsOnboarding else { return false }
         return !(app.askingLocation && needsPosition(link, search))
     }
 
@@ -39,7 +39,7 @@ final class AppRouter {
         if addons.isEnabled(addon) { open(link) } else if !app.path.contains(.addons) { forAddon = nil }
     }
 
-    func go(_ app: AppModel, _ search: SearchStore, _ addons: Addons, _ hikes: HikeStore) {
+    func go(_ app: AppModel, _ search: SearchStore, _ addons: Addons, _ outdoors: Outdoors) {
         task?.cancel()
         search.sharedTask?.cancel()
         task = Task {
@@ -47,7 +47,7 @@ final class AppRouter {
             // (closing the tour may bring the question about the position: then it waits on)
             guard !Task.isCancelled, isReady(app, search), let link = waiting?.link else { return }
             waiting = nil
-            if let addon = link.addon { openPage(link, of: addon, app, search, addons, hikes) } else { await carryOut(link, app, search) }
+            if let addon = link.addon { openPage(link, of: addon, app, search, addons, outdoors.hikes) } else { await carryOut(link, app, search) }
         }
     }
 
@@ -65,9 +65,9 @@ final class AppRouter {
         case .event(let id): app.open(.event(id))
         case .hikes: app.open(.outdoor(.hikes))
         case .hike(let id):
-            app.open(.outdoor(.hikes))
-            // (one of somebody else's own hikes is not here: the list, as on the web)
-            if id.hasPrefix("s:") || hikes.mine.contains(where: { $0.id == id }) { app.open(.outdoor(.hike(id))) }
+            // (one of somebody else's own hikes is not here: the list, as on the web. A hike opens on the map: no list is left behind on this page)
+            let isHere = id.hasPrefix("s:") || hikes.mine.contains { $0.id == id }
+            app.open(.outdoor(isHere ? .hike(id) : .hikes))
         case .go, .share, .journey: break
         }
     }
@@ -95,7 +95,6 @@ final class AppRouter {
             if !search.openRecent(id) { search.flash(String(localized: "That trip is no longer in your search history.")) }
         case .go(.search(let q)):
             app.searching = true
-            app.detent = .large
             search.setQuery(q)
             if q.isEmpty { search.wantsField += 1 }
         case .go(.board(let uic)):

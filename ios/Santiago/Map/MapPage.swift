@@ -1,9 +1,9 @@
 import CoreLocation
 import SwiftUI
 
-/// The map under everything. Each feature draws its own layer (Map/Layers/): the journey, the live vehicles, places and
-/// events, search pins (docs/map.md).
-struct MapScreen: View {
+/// The Map page: the map to all four edges, 3D included; what stands over it is the shell's (App/Shell) and `MapTopBar`. Each feature
+/// draws its own layer (Map/Layers/): the journey, the live vehicles, places and events, search pins (docs/map.md).
+struct MapPage: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(LiveVehiclesStore.self) private var live
@@ -16,8 +16,17 @@ struct MapScreen: View {
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
 
     var body: some View {
-        MapCanvas(map: app.map)
+        MapCanvas(map: app.map, isBehind: app.isBehind(.map))
             .ignoresSafeArea()
+            .overlay {
+                VStack(spacing: 0) {
+                    EdgeBlur(edge: .top, span: EdgeReach.top)
+                    Spacer(minLength: 0)
+                    EdgeBlur(edge: .bottom, span: EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight))
+                        .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
+                }
+                .ignoresSafeArea()
+            }
             .onGeometryChange(for: Screen.self) {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
@@ -25,6 +34,7 @@ struct MapScreen: View {
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
             .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
+            .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in
@@ -38,17 +48,21 @@ struct MapScreen: View {
             .onAppear(perform: addLayers)
     }
 
-    /// What the sheet and the top of the screen cover, with room above the sheet for the map's credit. Pulled all the way up the
+    /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room above for the map's credit. Pulled all the way up the
     /// sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.52) + 16, right: screen.trailing)
+        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
+        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: foot + 16, right: screen.trailing)
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)
     private var isCovered: Bool {
-        app.showAR || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetHeight >= screen.height - screen.top - 24)
+        app.page != .map || app.searching || app.menu.isOpen || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
     }
+
+    /// (not under a sheet: over its upper edge a strip of the map is seen)
+    private var isAway: Bool { app.page != .map || app.showAR || app.station3D != nil || outdoors.openMap != nil }
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
@@ -75,7 +89,9 @@ struct MapScreen: View {
 /// The map view in SwiftUI.
 struct MapCanvas: UIViewRepresentable {
     let map: MapModel
+    /// Another page is on show: its markers are not VoiceOver's then. (`accessibilityHidden` around it does not reach them.)
+    var isBehind = false
 
     func makeUIView(context: Context) -> MapCanvasView { map.hostView().view }
-    func updateUIView(_ view: MapCanvasView, context: Context) {}
+    func updateUIView(_ view: MapCanvasView, context: Context) { view.accessibilityElementsHidden = isBehind }
 }

@@ -37,6 +37,7 @@ struct TrackingScreen: View {
                     .padding(.bottom, 24)
                 }
                 .sceneScroll()
+                .softEdges()
                 .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
             } else if wasFollowed {
                 SheetNote("This journey has ended", symbol: "flag.checkered").frame(maxHeight: .infinity, alignment: .top)
@@ -47,7 +48,7 @@ struct TrackingScreen: View {
         }
         // (the way back is on the bar over the map; VoiceOver has its own gesture for it)
         .toolbar(tracking.follows(journeyID) ? .hidden : .automatic, for: .navigationBar)
-        .accessibilityAction(.escape) { if app.path.last == .tracking(journeyID) { app.path.removeLast() } }
+        .accessibilityAction(.escape) { if app.mapPath.last == .tracking(journeyID) { app.paths[.map].removeLast() } }
         .onAppear {
             if !wasFollowed { tracking.start(journeyID: journeyID) }
             wasFollowed = wasFollowed || tracking.follows(journeyID)
@@ -60,7 +61,7 @@ struct TrackingScreen: View {
         .onChange(of: tracking.journeyID) { _, _ in focus = nil }
         .onDisappear {
             app.journeys.focusedPart = nil
-            if app.detent == .peek, !app.path.isEmpty { app.detent = .half }
+            if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
         }
     }
 
@@ -92,7 +93,7 @@ struct TrackingScreen: View {
         tracking.stop()
         leave()
     }
-    private func leave() { app.path.removeAll { $0 == .tracking(journeyID) } }
+    private func leave() { app.paths[.map].removeAll { $0 == .tracking(journeyID) } }
 
     /// A step on the map; the map comes back to the traveller with "Recenter".
     private func show(_ f: StepFocus?) {
@@ -148,6 +149,7 @@ private struct TripButtons: View {
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
     @State private var shareSheet: ShareItems?
     @State private var shareFailed = false
@@ -157,7 +159,7 @@ private struct TripButtons: View {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
                 if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff, !tracking.gpsRough {
-                    glass(Text("Recenter")) { tracking.camera.start() }.accessibilityLabel("Back to where you are")
+                    glass(Text("Recenter")) { Haptics.play(.select); tracking.camera.start() }.accessibilityLabel("Back to where you are")
                 }
             }
             if title == nil { Spacer(minLength: 0) }
@@ -169,7 +171,7 @@ private struct TripButtons: View {
         .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
         .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
-        } message: { Text("The engine could not keep the journey for a link. Try again in a moment.") }
+        } message: { Text("There is no link to the journey right now. Try again in a moment.") }
     }
 
     /// The one filled button, where there is one thing to do.
@@ -190,6 +192,13 @@ private struct TripButtons: View {
             if !tracking.isArrived { Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }.disabled(tracking.isReplanning) }
             Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
             if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
+            if addons.isEnabled(.ar), !tracking.isArrived {
+                Button("AR camera", systemImage: "camera.viewfinder") {
+                    app.arContext = ARGuidanceContext(journey: trip.journey.api, destinationName: trip.destination)
+                    app.showAR = true
+                }
+                .accessibilityLabel("AR camera for the whole trip: your stop, your vehicle and the way")
+            }
         } label: {
             RoundGlassLabel("ellipsis")
         }

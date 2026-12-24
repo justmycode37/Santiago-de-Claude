@@ -61,7 +61,7 @@ private struct RideCard: View {
     }
 
     private var classes: some View {
-        Picker("Your class", selection: Binding(get: { store.travelClass }, set: { store.choose(travelClass: $0) })) {
+        Picker("Your class", selection: Binding(get: { store.travelClass }, set: { Haptics.play(.select); store.choose(travelClass: $0) })) {
             Text("1st", comment: "first class").tag(1).accessibilityLabel("1st class")
             Text("2nd", comment: "second class").tag(2).accessibilityLabel("2nd class")
         }

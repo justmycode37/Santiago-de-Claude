@@ -152,6 +152,13 @@ final class LiftStates {
         return (String(localized: "\(states.count(where: \.self)) of \(states.count) lifts open"), "infosnow via LiftRadar · \(LiftRadar.asOf(s.updated, now: now()))")
     }
 
+    /// How many are open; nil: nothing is known.
+    func openCount(_ area: SportArea) -> Int? {
+        guard isOn, let s = fresh(area.id) else { return nil }
+        let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
+        return states.isEmpty ? nil : states.count(where: \.self)
+    }
+
     /// Whether a lift is open; nil: not known.
     func isOpen(_ area: String, _ lift: Int) -> Bool? { isOn ? fresh(area).flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil } : nil }
 
