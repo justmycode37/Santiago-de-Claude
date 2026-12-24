@@ -27,11 +27,11 @@ import UniformTypeIdentifiers
         }
     }
 
-    /// A photo from above that is white all over.
-    private nonisolated static let white: Data = {
+    /// A photo from above that is black all over: with the fields of the flat map being red and blue, only the ground without a picture, which is grey, has green in it.
+    private nonisolated static let black: Data = {
         let out = NSMutableData(), n = 256
         let g = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        g.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        g.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
         g.fill(CGRect(x: 0, y: 0, width: n, height: n))
         let to = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)!
         CGImageDestinationAddImage(to, g.makeImage()!, nil)
@@ -80,13 +80,15 @@ import UniformTypeIdentifiers
             guard url.path.contains("swissimage"), n.count == 3 else { return (Data(), 404) }
             guard let photos else { throw URLError(.notConnectedToInternet) }
             try await photos.pass(n[0], n[1], n[2])
-            return (white, 200)
+            return (black, 200)
         })
     }
     /// Seconds that are only used up when something does not come at all: on a busy Mac all takes many times longer.
     private static let long = 300.0
     private nonisolated static let bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.449)
     private static let side = 120.0
+    /// So much of the bare ground in a colour is still none: the flat map's fields and the haze have a little green in them too.
+    private static let faint = 0.35
     /// A flat map of red and blue fields.
     private static func isRed(_ p: SIMD2<Double>) -> Bool { (Int((p.x / side).rounded(.down)) + Int((p.y / side).rounded(.down))) & 1 == 0 }
 
@@ -174,14 +176,16 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
-    /// Where there is least of red and of blue on the screen, and how much.
+    /// How much of a colour is the ground without a picture.
+    private func bareness(_ c: SIMD3<Double>, _ p: WorldPicture) -> Double { c.y / Double(GroundPicture.plain(p.renderer.context.look).y) }
+    /// Where the ground without a picture shows most on the screen, and how much of it.
     private func barest(_ p: WorldPicture) -> (share: Double, at: CGPoint) {
-        var least = (1.0, CGPoint.zero)
+        var most = (0.0, CGPoint.zero)
         for x in [0.0, 2, 401] + Array(stride(from: 9.0, to: 402, by: 16)) { for y in [872.0, 873] + Array(stride(from: 61.0, to: 874, by: 16)) {
-            let at = CGPoint(x: x, y: y), c = p.colour(at)
-            if max(c.x, c.z) < least.0 { least = (max(c.x, c.z), at) }
+            let at = CGPoint(x: x, y: y), share = bareness(p.colour(at), p)
+            if share > most.0 { most = (share, at) }
         } }
-        return least
+        return most
     }
 
     /// All is there and the flat map is hidden; then the camera is somewhere else at once. The flat map comes back under the world, and goes again.
@@ -198,12 +202,12 @@ import UniformTypeIdentifiers
         for _ in 0..<40 {
             await p.draw(there)
             frames += 1
-            if barest(p).share < 0.42 { bare.append(frames) }
+            if barest(p).share > Self.faint { bare.append(frames) }
         }
         let isDone = await p.rest(there, within: Self.long) {
             gate.letOne()
             frames += 1
-            if barest(p).share < 0.42 { bare.append(frames) }
+            if barest(p).share > Self.faint { bare.append(frames) }
             return !shows && told.count > 1 && r.context.ground?.pictures == .all
         }
         #expect(isDone && told == [true, false, true] && r.blend == 1)
@@ -211,14 +215,14 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
-    /// How much of the screen has the flat map's colours and not the white of the photos; and the places without either.
+    /// How much of the screen has the flat map's colours and not the black of the photos; and the places without either.
     private func shown(_ p: WorldPicture) -> (flat: Double, bare: Int) {
         var all = 0, flat = 0, bare = 0
         for x in stride(from: 9.0, to: 402, by: 16) { for y in stride(from: 61.0, to: 874, by: 16) {
             let c = p.colour(CGPoint(x: x, y: y))
             all += 1
             if abs(c.x - c.z) > 0.2 { flat += 1 }
-            if max(c.x, c.z) < 0.42 { bare += 1 }
+            if bareness(c, p) > Self.faint { bare += 1 }
         } }
         return (Double(flat) / Double(all), bare)
     }
@@ -289,24 +293,22 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
-    /// The photos come one by one, over the flat map's picture: in no frame is there a place without either, not even faintly. (Red, blue and white, and all
-    /// between, have more of red or of blue in them than the ground without a picture has.)
+    /// The photos come one by one, over the flat map's picture: in no frame is there a place without either, not even faintly.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func nothingIsBareWhileThePhotosCome() async throws {
         let gate = Gate()
         guard let p = try await world(photos: gate) else { return }
-        let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80), bare = GroundPicture.plain(r.context.look)
-        var least: [(share: Double, at: CGPoint)] = [], few = 0
+        let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
+        var most: [(share: Double, at: CGPoint)] = [], few = 0
         let isDone = await p.rest(camera, within: Self.long) {
             guard r.blend > 0, let g = r.context.ground else { return false }
-            least.append(barest(p))
+            most.append(barest(p))
             if g.pictures == .few { few += 1 }
             gate.letOne()
             return g.pictures == .all && r.blend == 1 && (r.frame?.rise ?? 0) >= WorldFrame.rise(pitch: 55)
         }
         #expect(isDone && few > 5, "it was there before its photos")
-        let worst = try #require(least.enumerated().min { $0.element.share < $1.element.share })
-        #expect(Double(max(bare.x, bare.z)) < 0.36)
-        #expect(worst.element.share > 0.42, "in frame \(worst.offset) of \(least.count), at \(worst.element.at)")
+        let worst = try #require(most.enumerated().max { $0.element.share < $1.element.share })
+        #expect(worst.element.share < Self.faint, "in frame \(worst.offset) of \(most.count), at \(worst.element.at)")
         r.context.feed.rest()
     }
 }

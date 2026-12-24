@@ -271,7 +271,7 @@ final class ShellHostTests: XCTestCase {
 
         // a vehicle that is followed: a way out at every height
         app.path = [.vehicle("1|2")]
-        for detent in [PresentationDetent.mid, .low, .full] {
+        for detent in SheetDetent.allCases {
             app.detent = detent
             var found: [String] = []
             for _ in 0..<40 where found != ["Stop following"] {
@@ -303,8 +303,6 @@ enum VoiceOverTree {
     }
 
     static func labels(in window: UIWindow) -> [String] { elements(of: window).compactMap(\.accessibilityLabel) }
-    /// Where the first of that name is (in the window, which fills the screen).
-    static func frame(of names: Set<String>, in window: UIWindow) -> CGRect? { elements(of: window).first { $0.accessibilityLabel.map(names.contains) == true }?.accessibilityFrame }
 
     private static func elements(of o: NSObject) -> [NSObject] {
         if o.accessibilityElementsHidden { return [] }

@@ -72,7 +72,7 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
-            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["logWalk", "status"], "DemoMapView.swift": ["style"], "MapMeter.swift": ["report", "text"], "MapSpeed.swift": ["text"],
+            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["logWalk", "status"], "DemoMapView.swift": ["style"], "MapMeter.swift": ["report", "text"], "MapSpeed.swift": ["text", "report"],
             "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried"], "StationShader.swift": ["source"], // (Metal)
             "ShaderTimes.swift": ["report"],
             "OwnName.swift": ["english"], // (kept and compared, never shown)

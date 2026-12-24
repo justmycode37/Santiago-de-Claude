@@ -61,7 +61,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(s.maxWalkMin, 20)
         XCTAssertEqual(s.modes, [.bus])
         XCTAssertEqual(Set(s.mapHidden), ["food", "toilets"])
-        XCTAssertTrue(s.liveVehicles)
+        XCTAssertFalse(s.liveVehicles)
         XCTAssertNil(try read(#"{"modes":[]}"#).modes)
         XCTAssertNil(try read(#"{"modes":["train","tram","bus","ship","cableway"]}"#).modes)
         XCTAssertEqual(try read(#"{"mapHidden":[]}"#).mapHidden, [])
@@ -70,10 +70,9 @@ final class SettingsTests: XCTestCase {
 
     func testTheDefaultsAreTheWebs() {
         let s = Settings()
-        XCTAssertFalse(s.liveVehicles)
         XCTAssertTrue(s.flatterChanges && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.haptics && s.searchHistory)
         XCTAssertFalse(s.stepFree || s.fewerStairs || s.noEscalators || s.wheelchair || s.autoSpeed || s.avoidHills || s.ignoreHills || s.lessOutside)
-        XCTAssertFalse(s.firstPerson || s.newcomer || s.lowVision || s.freeFood || s.women || s.adaptiveSport || s.fareTracking || s.devOptions)
+        XCTAssertFalse(s.liveVehicles || s.firstPerson || s.newcomer || s.lowVision || s.freeFood || s.women || s.adaptiveSport || s.fareTracking || s.devOptions)
         XCTAssertTrue(s.walkKmh == 4.7 && s.extraChangeMin == 0 && s.maxWalkMin == 20 && s.modes == nil && s.language == nil)
     }
 

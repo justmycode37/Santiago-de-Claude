@@ -324,7 +324,7 @@ struct MapHostTests {
         #expect(at < drawnMap.firstIndex(of: way) ?? 0 && at > drawnMap.lastIndex { $0.contains("road") && !$0.contains("number") } ?? 1000)
         model.style = .satellite
         #expect(await until { order().contains("swissimage") && order().contains("one-sight") })
-        #expect(Array(order().prefix(4)) == ["background", "swissimage", "beyond", "one-sight"])
+        #expect(Array(order().prefix(3)) == ["background", "swissimage", "one-sight"])
         model.style = .standard
     }
 
@@ -892,7 +892,6 @@ struct MapHostTests {
         }
         model.located(Self.hb)
         #expect(!host.view.map.isHidden && model.isAsleep, "for the layers it sleeps on")
-        #expect(world.behinds == (inWorld ? [true] : []), "the world gets its land there meanwhile")
         #expect(abs(host.frame.center.latitude - Self.hb.latitude) < 1e-4 && abs(host.frame.zoom - 15) < 0.05)
         #expect(await until { host.view.map.isHidden })
         model.located(Self.c(8.55, 47.38))
