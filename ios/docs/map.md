@@ -273,7 +273,9 @@ The map is to look like Santiago's, not like Apple Maps: a pale ground with few 
 
 - The ground is swisstopo's light base map as on the web, in the app's colours (`ground-colours.json`: name, light, dark), without its
   stops, or its satellite pictures with names, where rails are white: red is trouble. Our names are white there too, with the dark edge of swisstopo's. The choice is kept, as the web app's `mapView`.
-  Where no picture has come from the network for six seconds a notice says so, once (`PictureWatch`), but not while a trip is followed.
+  Where nothing of what is on the screen has a picture and none has come for six seconds, from the network or the cache, a notice says so,
+  once (`PictureWatch`), but not while a trip is followed. It goes by the single tiles: MapLibre asks the network for one from the cache
+  too, but holds that back until it expires.
 - A station is a small square, a stop a dot, both in the accent with the name beside them in the same colour.
 - The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
   something found.
