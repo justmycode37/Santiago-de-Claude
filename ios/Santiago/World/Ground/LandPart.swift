@@ -22,6 +22,10 @@ final class LandPart: WorldPart, WorldGround {
     init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) { picture = GroundPicture(memory: pictures) }
 
     var isThere: Bool { !tree.runs.isEmpty }
+    /// Whether `build(_:)` precomputed both `land-gpu` and `ground-page` cache versions off-main (exposed for tests).
+    var hasPrecomputedCacheVersions: Bool { landGPUVersion != nil && picture.hasPrecomputedStyleHashes }
+    /// Wishes chosen in the latest `prepare` frame (exposed for tests).
+    var lastWishes: [TileQueue.Wish] { tree.wishes }
     /// How far the land that is drawn may be from the finest that is there: metres for each metre from the eye.
     private(set) var slack = 0.0
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }

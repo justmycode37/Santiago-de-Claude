@@ -217,8 +217,8 @@ import Testing
         }
     }
 
-    /// Low Data Mode applies before LandPart's first request; 429/Retry-After pauses the whole host at once; bare 503 backs off the failing tile and pauses the host only after 3 in a row (2 s, then longer).
-    @Test @MainActor func lowDataModeCapsFirstFrameAndBusyPausesWholeHost() async throws {
+    /// Low Data Mode applies before LandPart's first request; 429/Retry-After pauses the whole host at once; bare 503 backs off the failing tile and pauses the host only after 3 in a row (2 s, then longer), never reset by local/disk hits.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func lowDataModeCapsFirstFrameAndBusyPausesWholeHost() async throws {
         // 1. 429 (`TileFeed.Busy`) pauses every source on 3d.geo.admin.ch immediately while vectortiles continues.
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-hostpause-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -258,15 +258,15 @@ import Testing
         q.finish(j0[0], .unavailable, now: 10)
         let sib1 = q.start(now: 10, upTo: 1, maxSlow: 0, matching: { $0.source == 1 })
         #expect(sib1.count == 1, "a single bare 503 must not pause the whole host")
-        // 2nd bare 503 on tile 1: still no host pause.
+        // 2nd bare 503 on tile 1: still no host pause; a local/disk completion must NOT reset the bare-503 streak!
         let j1 = q.start(now: 10, upTo: 1, maxSlow: 0, matching: { $0.source == 0 })
         #expect(j1.first?.key.x == 1, "failed tile 0 must be backed off and not asked first again")
         q.finish(j1[0], .unavailable, now: 10)
-        // 3rd bare 503 in a row -> pauses 3d.geo.admin.ch for 2 s (until t=12), vectortiles keeps running!
+        q.finish(sib1[0], .tile, now: 10, fromNetwork: false)
+        // 3rd bare 503 in a row -> pauses 3d.geo.admin.ch for 2 s (until t=12) despite the disk hit, while vectortiles keeps running!
         let j2 = q.start(now: 10, upTo: 1, maxSlow: 0, matching: { $0.source == 0 })
         #expect(j2.first?.key.x == 2)
         q.finish(j2[0], .unavailable, now: 10)
-        q.finish(sib1[0], .failed, now: 10)
         #expect(q.start(now: 11, upTo: 4, maxSlow: 0, matching: { $0.source == 0 || $0.source == 1 }).isEmpty, "3rd bare 503 must pause host for 2 s")
         #expect(q.start(now: 11, upTo: 1, maxSlow: 0, matching: { $0.source == 2 }).count == 1, "other host must stay unpaused")
         // At t=12, host unpauses; a 4th consecutive bare 503 extends the host pause to 4 s (until t=16).
@@ -305,7 +305,7 @@ import Testing
         }
 
         // 3. WorldContext.lean updates feed.isConstrained immediately (even before the first LandPart.prepare frame).
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let leanFolder = FileManager.default.temporaryDirectory.appending(path: "load-firstlean-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: leanFolder) }
         let leanFeed = TileFeed(folder: leanFolder, fetch: { _ in (Data(), 404) })
@@ -672,9 +672,9 @@ import Testing
         #expect(predictedMin > nearBuildingRank, "predicted deeper terrain (\(predictedMin)) must rank behind first near buildings (\(nearBuildingRank))")
     }
 
-    /// `LandStore` persists pre-baked GPU-layout meshes on disk so a warm store uploads child geometry immediately, opens `LandSheet` off the main thread (accounting for its memory), and renders through `LandTree.choose`.
-    @Test @MainActor func landStoreCachesGPULayoutMeshesForWarmStart() async throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+    /// `LandStore` persists pre-baked GPU-layout meshes on disk, holds baked children until their parent is in `slots`, opens `LandSheet` off-main, enforces `limit` after warm sheet attach, and renders through `LandTree.choose`.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landStoreCachesGPULayoutMeshesForWarmStart() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-gpu-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -738,8 +738,8 @@ import Testing
     }
 
     /// Corrupt baked `land-gpu` files (NaN header, out-of-range index, out-of-range part) and damaged source tiles alongside a valid baked file never trap and fall back cleanly.
-    @Test @MainActor func damagedBakedLandAndSourceFallBackWithoutCrash() async throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func damagedBakedLandAndSourceFallBackWithoutCrash() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-bad-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -835,8 +835,8 @@ import Testing
     }
 
     /// A two-triangle lake tile has empty sixteenths with `low = +∞, high = -∞` (`LandMesh.init`); `parseBaked` must accept it instead of rejecting and deleting it on every warm visit.
-    @Test @MainActor func bakedLandCacheAcceptsTwoTriangleLakeTileWithEmptyParts() async throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func bakedLandCacheAcceptsTwoTriangleLakeTileWithEmptyParts() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-lake-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -900,8 +900,8 @@ import Testing
     }
 
     /// Calling `LandStore.clear(_:)` keeps overview tiles (z6–z9), so an in-flight off-main `LandSheet` for a retained overview tile must still attach (guarded by slot `serial`, not `generation`).
-    @Test @MainActor func clearKeepsPendingSheetForRetainedOverviewTile() async throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func clearKeepsPendingSheetForRetainedOverviewTile() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-serial-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -948,8 +948,8 @@ import Testing
     // MARK: Piece 4 — Kept rendered ground pages (LZ4) + background prefetch
 
     /// `GroundMaker` caches rendered map pages on disk (LZ4) and unpacks them on a subsequent offline visit without fetching or decoding vector tiles.
-    @Test @MainActor func groundMakerUnpacksCachedPagesWithoutVectorTiles() async throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundMakerUnpacksCachedPagesWithoutVectorTiles() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-cache-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1047,8 +1047,8 @@ import Testing
     }
 
     /// `prepare()` never reads style JSON files or computes bridge/cut fingerprints on the main thread: versions are precomputed off-main in `LandPart.build()` and `BridgeFile.init()`.
-    @Test @MainActor func prepareUsesPrecomputedCacheVersionsWithoutReadingFiles() async throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func prepareUsesPrecomputedCacheVersionsWithoutReadingFiles() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
 
         // 1. Precompute hashes off-main via `resolvedStyleHashes()`.
@@ -1076,16 +1076,17 @@ import Testing
         let b2 = try #require(BridgeFile(try BridgeTests.file([BridgeTests.across, BridgeTests.Piece(way: 3, id: 2, line: BridgeTests.across.line.map { $0 + SIMD3(100, 0, 0) })])))
         #expect(b1.fingerprint != 0 && b1.fingerprint != b2.fingerprint)
 
-        // 3. `LandPart.build()` precomputes both `LandStore.resolvedGPUVersion()` and `GroundMaker.resolvedStyleHashes()` off-main.
+        // 3. `LandPart.build()` itself populates both `landGPUVersion` and `picture` style hashes off-main (checked directly on `part`).
         let part = LandPart(pictures: 8 << 20)
+        #expect(!part.hasPrecomputedCacheVersions)
         try await part.build(gpu)
-        let landVer = await LandStore.resolvedGPUVersion()
-        #expect(landVer != 0)
+        #expect(part.hasPrecomputedCacheVersions, "LandPart.build() must install precomputed land-gpu and ground-page versions")
     }
 
-    /// Orphaned `early` / `earlySheets` land children are purged when their parent reports `nothing(at:)` or when wishes change (`pruneEarly`).
-    @Test @MainActor func earlyLandClearsOnMissingParentAndPrune() async throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+    /// Orphaned `early` / `earlySheets` land children purge on `nothing(at:)` and `pruneEarly`, pause at 32 with hysteresis down to 16, and wire end-to-end through `LandPart.prepare` (including skipping prediction on `!due` frames).
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func earlyLandClearsOnMissingParentAndPrune() async throws {
+        await WorldIndex.app?.warm()
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let parent = LandGrid.key(6, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
         let child = LandGrid.child(parent, 0)
         let grand = LandGrid.child(child, 1)
@@ -1109,47 +1110,265 @@ import Testing
         store.pruneEarly(keeping: [TileKey(Int(parent.level), Int(parent.x) + 1, Int(parent.y))])
         #expect(store.earlyCount == 0 && !store.isComing(child))
 
-        // Filling `early` at Bern stops deeper prediction there without churning, and jumping to Zürich prunes Bern's buffered tiles so prediction resumes within one ask.
+        // Hysteresis: pause prediction at 32 (`maxEarly`), STAY paused while draining to 17, resume at 16 (`resumeEarly`).
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
         let bernZ10 = LandGrid.key(10, bern)
         let dummyBlob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), bernZ10).blob()
-        // 32 z13 descendants strictly under `bernZ10` (which is missing from `slots`).
-        for i in 0..<LandStore.maxEarly {
-            let k = TileKey(13, Int(bernZ10.x) * 8 + (i % 8), Int(bernZ10.y) * 8 + (i / 8))
-            store.put(k, dummyBlob, gpu, now: { 3 }) {}
-        }
+        let z13Keys = (0..<LandStore.maxEarly).map { TileKey(13, Int(bernZ10.x) * 8 + ($0 % 8), Int(bernZ10.y) * 8 + ($0 / 8)) }
+        for k in z13Keys { store.put(k, dummyBlob, gpu, now: { 3 }) {} }
         #expect(store.isEarlyFull)
-        // A deeper z14 tile arriving while `early` is full of z13 tiles must NOT evict any z13 tile.
+        // Deeper z14 tile arriving while `early` is full of z13 tiles must NOT evict any z13 tile.
         let deepExtra = TileKey(14, Int(bernZ10.x) * 16, Int(bernZ10.y) * 16)
         store.put(deepExtra, dummyBlob, gpu, now: { 3 }) {}
-        #expect(!store.isComing(deepExtra) && store.isComing(TileKey(13, Int(bernZ10.x) * 8, Int(bernZ10.y) * 8)))
+        #expect(!store.isComing(deepExtra) && store.isComing(z13Keys[0]))
+        // Prune down to 17 tiles: hysteresis must keep `isEarlyFull == true` (no oscillation at 32).
+        store.pruneEarly(keeping: Set(z13Keys.prefix(LandStore.resumeEarly + 1)))
+        #expect(store.isEarlyFull, "prediction pause must hold until early drains to resumeEarly (16)")
+        // Prune one more down to 16 tiles: prediction resumes cleanly.
+        store.pruneEarly(keeping: Set(z13Keys.prefix(LandStore.resumeEarly)))
+        #expect(!store.isEarlyFull, "prediction must resume once early drains to 16")
 
-        var slots: [TileKey: LandSlot] = [:]
+        // End-to-end wiring through `LandPart.prepare`: full `early` at Bern stops deeper prediction without churning,
+        // jumping to Zürich prunes Bern's tiles inside `LandPart.prepare` and resumes prediction, and `!due` frames skip prediction.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "landpart-early-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = LandPart(pictures: 8 << 20)
+        try await part.build(gpu)
         for place in [bern, zurich] {
             var k = LandGrid.key(9, place)
             var chain: [TileKey] = []
             while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
-            for tileKey in chain.reversed() where slots[tileKey] == nil {
-                let s = try LandTests.sheet(tileKey, 2, low: 500, high: 600) { _, _ in 540 }
-                slots[tileKey] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+            for tileKey in chain.reversed() where part.store.slots[tileKey] == nil {
+                let b = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), tileKey).blob()
+                part.store.put(tileKey, b, gpu, now: { 0 }) {}
+                for _ in 0..<200 where part.store.slots[tileKey]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
             }
         }
-        let bernFrame = WorldFrame(MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
-        var tree = LandTree()
-        tree.choose(bernFrame, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
-        #expect(tree.wishes.contains { $0.key == bernZ10 })
-        #expect(tree.wishes.allSatisfy { $0.key.level <= 10 }, "must not predict deeper levels whose parents are missing while early is full")
-        // Pruning at Bern keeps all 32 buffered tiles because their missing ancestor `bernZ10` is still wished -> zero churn!
-        store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
-        #expect(store.isEarlyFull, "buffered tiles whose missing parent is still wished must stay so Bern does not churn")
+        for k in z13Keys { part.store.put(k, dummyBlob, gpu, now: { 3 }) {} }
+        #expect(part.store.isEarlyFull)
 
-        // Jump to Zürich (looking north-east away from Bern): one prune immediately drops Bern's 32 tiles and re-enables prediction!
-        let zurichFrame = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 11)
-        tree.choose(zurichFrame, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
-        store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
-        #expect(!store.isEarlyFull && store.earlyCount == 0, "jumping to another city must immediately drop old buffered tiles")
-        tree.choose(zurichFrame, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
-        #expect(tree.wishes.contains { $0.key.level >= 14 }, "prediction must resume at the new city within one ask")
+        let bernFrame = WorldFrame(MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
+        _ = part.prepare(bernFrame, ctx)
+        #expect(part.lastWishes.contains { $0.key == bernZ10 })
+        #expect(part.lastWishes.allSatisfy { $0.key.level <= 10 }, "LandPart.prepare must disable prediction while early is full")
+        #expect(part.store.isEarlyFull, "LandPart.prepare pruneEarly must keep Bern's tiles while bernZ10 is still wished")
+
+        // Jump to Zürich (`due` frame at t=10.2): `LandPart.prepare` prunes Bern's 32 tiles -> `isEarlyFull` clears!
+        let zurichFrame1 = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.2)
+        _ = part.prepare(zurichFrame1, ctx)
+        #expect(!part.store.isEarlyFull && part.store.earlyCount == 0, "LandPart.prepare must drop Bern's buffered tiles after jumping to Zürich")
+
+        // Next `due` frame at Zürich (t=10.4): prediction resumes automatically!
+        let zurichFrame2 = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.4)
+        _ = part.prepare(zurichFrame2, ctx)
+        #expect(part.lastWishes.contains { $0.key.level >= 14 }, "LandPart.prepare must resume predicting deeper tiles at Zürich")
+
+        // Immediate non-`due` frame (t=10.41, < 0.1 s later, same store.version): prediction must NOT run on non-due frames!
+        let zurichNonDue = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.41)
+        _ = part.prepare(zurichNonDue, ctx)
+        #expect(part.lastWishes.allSatisfy { $0.key.level <= 10 }, "non-due frames must skip virtual prediction to stay within 0.3 ms prepare budget")
+        feed.rest()
+    }
+
+    /// `GroundMaker` honours `isBusy` (deferring look/ask to the next frame), shares the bridge-free coarse page shelf below `BridgePart.level` even while `decks == nil` (`awaitsDecks`), deletes corrupt LZ4 pages, and clears `cacheMissed` once repacked.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundMakerHonoursIsBusyCoarseDeckShelfAndCorruptLZ4() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-busy-decks-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
+        let coarseKey = TileKey(14, Int(LocalFrame.x(bern.longitude) * Double(1 << 14)), Int(LocalFrame.y(bern.latitude) * Double(1 << 14)))
+        let fineKey = TileKey(BridgePart.level, Int(LocalFrame.x(bern.longitude) * Double(1 << BridgePart.level)), Int(LocalFrame.y(bern.latitude) * Double(1 << BridgePart.level)))
+        let precomputed = await GroundMaker.resolvedStyleHashes()
+
+        // 1. `isBusy: true` must defer missing-tile look and `feed.want` to the next frame and return `true`.
+        let busyFeed = TileFeed(folder: folder, fetch: { _ in try await Task.sleep(for: .seconds(5)); return (Data(), 200) })
+        let busyCtx = WorldContext(gpu: gpu, feed: busyFeed)
+        let busyMaker = GroundMaker()
+        busyMaker.styleHashes = precomputed
+        #expect(busyMaker.build(gpu))
+        // Wait briefly for initial async TileShelf dir scan so `isOnDisk` knows the empty folder has no cache hit.
+        _ = busyMaker.prepare(.map(dark: false, decks: false), [], frame, busyCtx, isBusy: true)
+        try await Task.sleep(for: .milliseconds(30))
+        let wantsNext = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: true)
+        #expect(wantsNext && !busyFeed.isBusy, "GroundMaker.prepare must honour isBusy by deferring look/ask and requesting another frame")
+        _ = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: false)
+        #expect(busyFeed.isBusy, "GroundMaker.prepare must ask for missing tiles on the next non-busy frame")
+        busyMaker.clear()
+        busyFeed.rest()
+
+        // 2. Seed a cached coarse page (level 14 < BridgePart.level) under `decks: false`.
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let seedFeed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let seedCtx = WorldContext(gpu: gpu, feed: seedFeed)
+        let seedMaker = GroundMaker()
+        seedMaker.styleHashes = precomputed
+        #expect(seedMaker.build(gpu))
+        let coarseWishes = [GroundPages.Wish(key: coarseKey, rank: 10)]
+        var seeded: (key: TileKey, buffer: any MTLBuffer)?
+        for _ in 0..<200 where seeded == nil {
+            seedFeed.deliver()
+            _ = seedMaker.prepare(.map(dark: false, decks: false), coarseWishes, frame, seedCtx, isBusy: false)
+            seeded = seedMaker.next(coarseWishes)
+            if seeded == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(seeded?.key == coarseKey)
+        var pageFile: URL?
+        for _ in 0..<200 where pageFile == nil {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("ground-page-2-") }) {
+                let f = dir.appending(path: "\(coarseKey.level)-\(coarseKey.x)-\(coarseKey.y)")
+                if FileManager.default.fileExists(atPath: f.path) { pageFile = f }
+            }
+            if pageFile == nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        let cachedFile = try #require(pageFile)
+        seedMaker.clear()
+        seedFeed.rest()
+
+        // 3. Offline `GroundMaker` with `kind = .map(dark: false, decks: true)` and `decks == nil` (as while `world.awaitsDecks` holds):
+        //    must immediately serve coarse level 14 from `ground-page-2-*` WITHOUT opening a `ground-page-4-*` shelf for level 17!
+        for sub in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            where sub.lastPathComponent.hasPrefix("base-") || sub.lastPathComponent.hasPrefix("relief-") {
+            try? FileManager.default.removeItem(at: sub)
+        }
+        let deckFeed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        let deckCtx = WorldContext(gpu: gpu, feed: deckFeed)
+        let deckMaker = GroundMaker()
+        deckMaker.styleHashes = precomputed
+        #expect(deckMaker.build(gpu))
+        let bothWishes = [GroundPages.Wish(key: coarseKey, rank: 10), GroundPages.Wish(key: fineKey, rank: 20)]
+        var hit: (key: TileKey, buffer: any MTLBuffer)?
+        for _ in 0..<200 where hit == nil {
+            deckFeed.deliver()
+            _ = deckMaker.prepare(.map(dark: false, decks: true), bothWishes, frame, deckCtx, isBusy: false)
+            hit = deckMaker.next(bothWishes)
+            if hit == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(hit?.key == coarseKey, "coarse pages (< BridgePart.level) must load from bridge-free shelf while decks == nil")
+        #expect(deckMaker.openPageShelfCount == 1, "fine deck shelf must not open with bridges=0 while decks == nil")
+        #expect(deckFeed.counts.network == 0 && deckFeed.counts.failed == 0)
+        deckMaker.clear()
+        deckFeed.rest()
+
+        // 4. Corrupt LZ4 payload inside a valid `TileBlob` header must be deleted from disk on unpack failure,
+        //    re-rendered from vector tiles, and `cacheMissed` must clear once `packPage` saves the repaired page.
+        var badWriter = TileBlob.Writer()
+        badWriter.add([UInt8]([0xde, 0xad, 0xbe, 0xef, 0x00, 0x01, 0x02, 0x03]))
+        try badWriter.blob().data.write(to: cachedFile, options: .atomic)
+        let corruptSize = (try FileManager.default.attributesOfItem(atPath: cachedFile.path)[.size] as? Int) ?? 0
+
+        let repairFeed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let repairCtx = WorldContext(gpu: gpu, feed: repairFeed)
+        let repairMaker = GroundMaker()
+        repairMaker.styleHashes = precomputed
+        #expect(repairMaker.build(gpu))
+        var repaired: (key: TileKey, buffer: any MTLBuffer)?
+        for _ in 0..<300 where repaired == nil {
+            repairFeed.deliver()
+            _ = repairMaker.prepare(.map(dark: false, decks: false), coarseWishes, frame, repairCtx, isBusy: false)
+            repaired = repairMaker.next(coarseWishes)
+            if repaired == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(repaired?.key == coarseKey)
+        // Wait for `packPage` to finish writing the repaired page and clearing `cacheMissed`.
+        for _ in 0..<200 where repairMaker.isCacheMissed(coarseKey) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!repairMaker.isCacheMissed(coarseKey), "cacheMissed must clear once packPage writes the repaired page")
+        let repairedSize = (try? FileManager.default.attributesOfItem(atPath: cachedFile.path)[.size] as? Int) ?? 0
+        #expect(repairedSize > corruptSize, "corrupt LZ4 file must be deleted and replaced by valid packed page")
+        repairMaker.clear()
+        repairFeed.rest()
+    }
+
+    /// `TileShelf.remove(_:)` immediately clears staged `ShelfJournal` entries and cancels pending `writeAsync` tasks so deleted tiles never resurrect and overlapping writes stay ordered.
+    @Test func tileShelfRemoveCancelsPendingWriteAndOrdersOverlaps() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "shelf-journal-\(UUID().uuidString)")
+        let copied = FileManager.default.temporaryDirectory.appending(path: "shelf-journal-copy-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.removeItem(at: copied)
+        }
+        let shelf = TileShelf(folder: folder, name: "order", version: 1, limit: 10_000_000)
+        var wA = TileBlob.Writer(); wA.add([UInt8](repeating: 0xAA, count: 256))
+        var wB = TileBlob.Writer(); wB.add([UInt8](repeating: 0xBB, count: 512))
+        let blobA = try wA.blob(), blobB = try wB.blob()
+
+        // 1. Removing a key right after `writeAsync` must clear `read`/`isOnDisk` immediately AND prevent disk resurrection.
+        let k1 = TileKey(10, 1, 1)
+        shelf.writeAsync(k1, blobA)
+        shelf.remove(k1)
+        #expect(shelf.read(k1) == nil && shelf.isOnDisk(k1) != true, "remove() must immediately clear pending journal entry")
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(shelf.read(k1) == nil && shelf.isOnDisk(k1) != true, "pending writeAsync must never resurrect a removed tile")
+
+        // 2. Overlapping `writeAsync` calls on the same key must land with the latest value (`blobB`), never out of order.
+        let k2 = TileKey(10, 2, 2)
+        for _ in 0..<8 {
+            shelf.writeAsync(k2, blobA)
+            shelf.writeAsync(k2, blobB)
+        }
+        let targetFile = folder.appending(path: "order-1/10-2-2")
+        for _ in 0..<200 where !FileManager.default.fileExists(atPath: targetFile.path) { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+        try FileManager.default.copyItem(at: folder, to: copied)
+        let fresh = TileShelf(folder: copied, name: "order", version: 1, limit: 10_000_000)
+        guard case let .tile(onDisk) = fresh.read(k2) else { Issue.record("expected tile on disk"); return }
+        #expect(onDisk.size(0) == 512, "overlapping writeAsync calls must persist the latest payload (512 B), got \(onDisk.size(0))")
+    }
+
+    /// Attaching an off-main `LandSheet` to a warm baked tile enforces `LandStore.limit` by evicting older unused tiles.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func warmSheetAttachEnforcesLandStoreLimit() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-drop-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let parent = LandGrid.key(6, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
+        let c0 = LandGrid.child(parent, 0), c1 = LandGrid.child(parent, 1)
+        let pBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { _, _ in 540 }), parent).blob()
+        let c0Blob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { _, _ in 550 }), c0).blob()
+        let c1Blob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { _, _ in 560 }), c1).blob()
+
+        // Seed baked files for parent, c0, and c1.
+        let cold = LandStore()
+        cold.configureCache(folder: folder)
+        cold.put(parent, pBlob, gpu, now: { 1 }) {}
+        for _ in 0..<200 where cold.slots[parent]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.put(c0, c0Blob, gpu, now: { 2 }) {}
+        cold.put(c1, c1Blob, gpu, now: { 2 }) {}
+        for _ in 0..<200 where cold.slots[c0]?.sheet == nil || cold.slots[c1]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        var bakedReady = false
+        for _ in 0..<200 where !bakedReady {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
+                bakedReady = FileManager.default.fileExists(atPath: dir.appending(path: "\(c1.level)-\(c1.x)-\(c1.y)").path)
+            }
+            if !bakedReady { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        #expect(bakedReady)
+
+        // Warm store: load parent + c0 at frame 1, advance frame past eviction window (> 8 frames), set limit tight enough
+        // that c1's GPU slice fits beside c0, but adding c1's off-main LandSheet pushes `bytes > limit` and must evict c0!
+        let warm = LandStore()
+        warm.configureCache(folder: folder)
+        warm.put(parent, pBlob, gpu, now: { 1 }) {}
+        for _ in 0..<200 where warm.slots[parent]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        warm.put(c0, c0Blob, gpu, now: { 2 }) {}
+        for _ in 0..<200 where warm.slots[c0]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let c0Slot = try #require(warm.slots[c0])
+        let c0Place = try #require(warm.places[c0Slot.place])
+        let c0Sheet = try #require(c0Slot.sheet)
+        // Mark c0 as used > 8 frames ago so it is eligible for eviction once c1's off-main LandSheet attaches.
+        warm.used([c0Slot.place], gpu.ring.frame - 20)
+        warm.limit = warm.bytes + c0Place.slice.bytes + c0Sheet.bytes / 2
+        warm.put(c1, c1Blob, gpu, now: { 3 }) {}
+        for _ in 0..<200 where warm.slots[c1]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(warm.bytes <= warm.limit, "warm off-main LandSheet attach must call drop(to: limit) (bytes=\(warm.bytes) limit=\(warm.limit))")
+        #expect(warm.slots[c0] == nil && warm.slots[c1]?.sheet != nil, "older unused child c0 must be evicted when c1's sheet pushes over limit")
     }
 }

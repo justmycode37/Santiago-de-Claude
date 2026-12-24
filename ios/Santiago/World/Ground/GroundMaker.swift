@@ -55,6 +55,8 @@ final class GroundMaker {
     private var warmingStyleHashes = false
     /// Count of opened page cache shelves (exposed for tests).
     var openPageShelfCount: Int { pageShelves.count }
+    /// Whether `key` is currently marked as a cache miss (exposed for tests).
+    func isCacheMissed(_ key: TileKey) -> Bool { cacheMissed.contains(key) }
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
 
