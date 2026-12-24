@@ -1,4 +1,5 @@
 """Pictures of a vehicle's faces, drawn like the drawings in a data sheet: in metres, straight on, z up."""
+import re
 import numpy as np
 import skia
 
@@ -82,7 +83,11 @@ class Canvas:
 
     def line(self, points, width, colour, smooth=False, **k): return self._draw(self._poly(points, closed=False, smooth=smooth), colour, width=width, **k)
 
-    def path(self, svg, colour, glass=0.0, **k): """An SVG path in metres (z up)."""; return self._draw(skia.ParsePath.FromSVGString(svg), colour, glass, **k)
+    def path(self, svg, colour, glass=0.0, **k):
+        """An SVG path in metres (z up), of M, L, C, Q and Z with absolute places."""
+        p = skia.Path(); go = {'M': p.moveTo, 'L': p.lineTo, 'C': p.cubicTo, 'Q': p.quadTo, 'Z': p.close}
+        for c, n in re.findall(r'([MLCQZ])([^MLCQZ]*)', svg): go[c](*map(float, n.replace(',', ' ').split()))
+        return self._draw(p, colour, glass, **k)
 
     def circle(self, x, z, r, colour, glass=0.0, **k): p = skia.Path(); p.addCircle(x, z, r); return self._draw(p, colour, glass, **k)
 
