@@ -9,7 +9,7 @@ import Testing
 struct BridgeTests {
     struct Piece {
         var way: UInt8
-        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0
+        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, isCut = false
         var line: [SIMD3<Double>]
     }
     struct Body {
@@ -29,7 +29,7 @@ struct BridgeTests {
             let p = l.map { frame.place(SIMD2($0.x, $0.y)) }
             return [steps(p.map { Int(($0.longitude * 4e6).rounded()) }), steps(p.map { Int(($0.latitude * 4e6).rounded()) }), steps(l.map { Int(($0.z * 100).rounded()) })]
         }
-        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 }, pieces.map(\.structure), pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
+        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) }, pieces.map(\.structure), pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
         all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 }] + columns(bodies.flatMap(\.line))
         all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
         let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 })
@@ -250,6 +250,37 @@ struct BridgeTests {
         #expect(bare(.roads, [SIMD2(0, 300), SIMD2(0, 300), SIMD2(3, 300)]) == [1..<3], "one of three metres is one all the same")
     }
 
+    /// Where no map has a bridge (Feldstrasse in Zug) the rails over the underpass are the deck's: the ground's picture has them only before and behind it, and the road below is no tunnel any more.
+    @Test func whatAnUnknownBridgeLeavesOnTheLand() throws {
+        let deck = Piece(way: 0, width: 3, isCut: true, line: [SIMD3(-10, 0, 424.5), SIMD3(10, 0, 424.5)]), i = try Self.index([deck]), square = BridgeIndex.key(Self.middle, 14), cuts = i.cuts(in: square)
+        #expect(cuts == [0] && i.cuts(in: TileKey(14, Int(square.x) + 1, Int(square.y))) == [])
+        func left(_ ways: BridgeFile.Ways, _ line: [SIMD2<Double>]) -> [ClosedRange<Double>]? { i.left(ways, by: cuts, line.count) { Self.frame.place(line[$0]) } }
+        let rails = try #require(left(.rails, [SIMD2(-100, 0.5), SIMD2(0, 0.5), SIMD2(100, 0.5)]))
+        #expect(rails.count == 2 && rails[0].lowerBound == 0 && abs(rails[0].upperBound - 0.9) < 0.03 && abs(rails[1].lowerBound - 1.1) < 0.03 && rails[1].upperBound == 2, "\(rails)")
+        #expect(left(.rails, [SIMD2(-8, 0), SIMD2(8, 0)]) == [], "all of it is on the deck")
+        #expect(left(.rails, [SIMD2(-100, 6), SIMD2(100, 6)]) == nil, "the track beside it is not")
+        #expect(left(.roads, [SIMD2(-100, 0), SIMD2(100, 0)]) == nil && left(.rails, [SIMD2(0, -50), SIMD2(0, 50)]) == nil)
+        func isUnder(_ line: [SIMD2<Double>]) -> Bool { i.isUnder(cuts, line.count) { Self.frame.place(line[$0]) } }
+        #expect(isUnder([SIMD2(0, -50), SIMD2(0, 50)]) && !isUnder([SIMD2(30, -50), SIMD2(30, 50)]))
+        // A bridge the maps know of is left out by its own name (`bare`).
+        #expect(try Self.index([Piece(way: 0, line: deck.line)]).cuts(in: square) == [])
+    }
+
+    /// Feldstrasse in Zug: a train goes straight over the road, 6.9 m above it, on each of the tracks, and one on the road stays below.
+    @Test func feldstrasseHasItsBridge() throws {
+        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        // (the middle of the crossing; the tracks run to the north and a little to the east)
+        let place = CLLocationCoordinate2D(latitude: 47.17995, longitude: 8.51651)
+        let decks = i.cuts(in: BridgeIndex.key(place, 16)).filter { k in i.file.points[i.file.pieces[k].points].contains { let p = BridgeFile.place($0); return hypot((p.latitude - place.latitude) * 111_320, (p.longitude - place.longitude) * 75_700) < 30 } }
+        #expect(decks.count >= 4, "\(decks.count) tracks")
+        for k in decks {
+            let r = i.file.pieces[k].points, a = i.file.points[r.lowerBound], b = i.file.points[r.upperBound - 1], p = BridgeFile.place(BridgeFile.Point((a.x + b.x) / 2, (a.y + b.y) / 2, 0)), along = SIMD2(Double(b.x - a.x) * 0.68, Double(b.y - a.y))
+            let s = try #require(i.on(.rails, at: p, toward: along))
+            #expect(abs(i.height(s, at: p) { _ in 417.6 } - 424.5) < 0.4)
+            #expect(i.carries(.roads, at: p, toward: SIMD2(along.y, -along.x)) == nil)
+        }
+    }
+
     /// Two tracks side by side lie on one body, which carries them: it is under both, and theirs has no underside of its own.
     @Test func twoTracksShareABody() throws {
         let a = [SIMD3(-100, 2, 540.0), SIMD3(100, 2, 540)], b = a.map { SIMD3($0.x, -2, 540.3) }
@@ -262,7 +293,7 @@ struct BridgeTests {
     @Test func theAppsFileIsThere() throws {
         let f = try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))), i = BridgeIndex(f)
         #expect(f.pieces.count > 55_000 && f.bodies.count > 1000)
-        for (lat, lon, way, height, off) in [(46.95061, 7.44848, .road, 545.0, 5.0), (46.68095, 9.67598, .narrow, 1052.5, 2.5), (47.38508, 8.51704, .road, 411, 5)] as [(Double, Double, BridgeFile.Way, Double, Double)] {
+        for (lat, lon, way, height, off) in [(46.95061, 7.44848, .road, 545.0, 5.0), (46.68095, 9.67598, .narrow, 1052.5, 2.5), (47.38508, 8.51704, .road, 411, 5), (46.94845, 7.45875, .road, 520, 1)] as [(Double, Double, BridgeFile.Way, Double, Double)] {
             var best = Double.infinity, found = 0.0
             i.each(at: CLLocationCoordinate2D(latitude: lat, longitude: lon), room: 2) { s in if f.pieces[s.piece].way == way, s.beside < best { (best, found) = (s.beside, s.height) } }
             #expect(abs(found - height) < off, "\(found) for \(height)")
