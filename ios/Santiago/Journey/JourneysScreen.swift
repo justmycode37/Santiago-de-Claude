@@ -50,9 +50,7 @@ struct JourneysScreen: View {
         }
         .sceneScroll()
         .softEdges()
-        .safeAreaBar(edge: .top, spacing: 0) {
-            header
-        }
+        .cardHead { header }
         .ownHeader(swipesBack: isPage || hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
         .refreshable {
             pulled = true

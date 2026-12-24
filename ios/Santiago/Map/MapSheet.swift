@@ -68,7 +68,7 @@ struct MapSheet: View {
 
     @ViewBuilder private var ground: some View {
         if let pick = search.pickingOnMap {
-            Color.clear.safeAreaBar(edge: .top, spacing: 0) { MapPickHint(pick: pick) }.toolbar(.hidden, for: .navigationBar)
+            Color.clear.cardHead { MapPickHint(pick: pick) }.toolbar(.hidden, for: .navigationBar)
         } else if let list = search.list {
             PlaceListView(list: list).opacity(app.detent == .peek ? 0 : 1).toolbar(.hidden, for: .navigationBar)
         } else if let route = app.mapPath.first ?? first {

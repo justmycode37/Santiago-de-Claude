@@ -8,7 +8,7 @@ The feel is that of the ChatGPT app: little on the screen at once, floating roun
 outline symbols, one filled button at most.
 
 - **Edges get soft, they do not end.** What scrolls under a header, a field or a button at the bottom gets a little blurred and sinks into the page's colour, so gently that
-  nobody notices an effect: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)`; never a bar with a background, a divider or
+  nobody notices an effect: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)` (the head of a card in a `cardHead`); never a bar with a background, a divider or
   a hard edge. More: [layout.md](layout.md).
 - **Space in place of lines.** Rows are held apart by room (at least 52 pt high, 20 pt at the sides); separators only in long lists of the same kind
   (departures, stops), thin and in `line`.

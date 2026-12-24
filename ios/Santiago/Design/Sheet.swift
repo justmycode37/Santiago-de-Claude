@@ -42,6 +42,22 @@ extension SheetHeading where Trailing == EmptyView {
     init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
 }
 
+extension View {
+    /// Puts the head of a card with none of the system's bars over what scrolls. In the sheet over the map it stands at the sheet's own upper
+    /// edge and not on the safe area: there is nothing up there to keep clear of, and SwiftUI can leave the head on one from when the sheet
+    /// was still on its way up, with an empty strip over the title.
+    func cardHead(@ViewBuilder _ head: () -> some View) -> some View { modifier(CardHead(head: head())) }
+}
+
+private struct CardHead<Head: View>: ViewModifier {
+    let head: Head
+    @Environment(\.page) private var page
+
+    func body(content: Content) -> some View {
+        content.safeAreaBar(edge: .top, spacing: 0) { head }.ignoresSafeArea(.container, edges: page == .map ? .top : [])
+    }
+}
+
 /// The head of a card in the sheet (a place, a stop, a list): a large name, a grey line, and the buttons at its end, the
 /// last of them the close button. Cards that go deeper use the navigation bar instead.
 struct SheetHeader<Actions: View>: View {

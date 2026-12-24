@@ -92,6 +92,11 @@ enum JourneyScenes {
         "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },
         "timetable-via": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip) },
         "timetable-pick-on-map": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },
+        "timetable-map": { app, trip in // "Show on map" on the page: the sheet comes up with the journeys in it
+            app.page = .now
+            await list(app, trip)
+            app.showOnMap()
+        },
         "timetable-step": { app, trip in // a step tapped on the page: over the map
             app.page = .now
             await one(app, trip)
