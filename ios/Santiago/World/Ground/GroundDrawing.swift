@@ -52,11 +52,15 @@ actor GroundDrawing {
             return read[name]
         }
         let tiles = ["base": open(base, false), "relief": open(relief, true)]
-        while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
+        // 4 parallel workers × 2 tiles = 8 parsed tiles across all workers, matching the original single-worker memory ceiling.
+        while read.count > 2, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
         Self.draw(page, up: up, style, dark, decks: page.level >= BridgePart.level ? decks : nil, memory.to) { tiles[$0] ?? nil }
         Self.water(memory.to, style.water)
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
+
+    /// Frees parsed vector tiles cached on this worker (called on memory pressure or backgrounding).
+    func clear() { read = [:] }
 
     /// What of a bridge of the flat map no deck carries, as ranges of the layer's points.
     private static func bare(_ f: VectorTile.Feature, _ layer: VectorTile.Layer, _ decks: BridgeIndex, _ page: TileKey, _ up: Int) -> [Range<Int>] {

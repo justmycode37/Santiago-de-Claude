@@ -29,7 +29,34 @@ final class LandStore {
     /// Incremented on `clear(_:)` so in-flight disk/GPU loads from before a clear never land afterward.
     private var generation = 0
 
-    private nonisolated static var gpuVersion: Int { (DatedSet.land.start.day % 10_000_000) * 1000 + LandMesh.version * 100 + cuts.count % 100 }
+    /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon so any change invalidates stale GPU-layout tiles.
+    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut]) -> Int {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
+        @inline(__always) func mixString(_ s: String) { for b in s.utf8 { mix(UInt64(b)) }; mix(0xff) }
+        mix(UInt64(bitPattern: Int64(day)))
+        mixString(version)
+        mix(UInt64(bitPattern: Int64(meshVersion)))
+        mixString(build)
+        mix(UInt64(cuts.count))
+        for c in cuts {
+            mix(c.most.map { $0.bitPattern } ?? 0x1111_1111_1111_1111)
+            mix(c.least.map { $0.bitPattern } ?? 0x2222_2222_2222_2222)
+            for p in c.inner { mix(p.x.bitPattern); mix(p.y.bitPattern) }
+            for p in c.outer { mix(p.x.bitPattern); mix(p.y.bitPattern) }
+        }
+        let folded = Int((h ^ (h >> 32)) & 0x7fff_ffff)
+        return folded == 0 ? 1 : folded
+    }
+
+    private nonisolated static var appBuild: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "")-\(info?["CFBundleVersion"] as? String ?? "")"
+    }
+
+    private nonisolated static var gpuVersion: Int {
+        cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts)
+    }
 
     /// Enables the companion pre-baked GPU-layout disk cache in `folder` (120 MB; combined with `LandSource` 130 MB = 250 MB budget).
     func configureCache(folder: URL) {
@@ -38,8 +65,30 @@ final class LandStore {
     }
 
     func used(_ places: [Int], _ frame: Int) { for p in places { uses[p] = frame } }
-    func nothing(at k: TileKey) { empty.insert(k) }
+    func nothing(at k: TileKey) {
+        empty.insert(k)
+        dropEarly(under: k)
+    }
     func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil || earlySheets[k] != nil }
+    /// Count of buffered tiles awaiting a parent, exposed for tests.
+    var earlyCount: Int { early.count + earlySheets.count }
+
+    /// Drops buffered children that are no longer wanted (e.g. after a jump or cancelled parent) so `early` never leaks.
+    func pruneEarly(keeping wanted: Set<TileKey>) {
+        guard !early.isEmpty || !earlySheets.isEmpty else { return }
+        for k in Array(early.keys) where !wanted.contains(k) { early[k] = nil; earlySheets[k] = nil }
+        for k in Array(earlySheets.keys) where early[k] == nil { earlySheets[k] = nil }
+    }
+
+    private func dropEarly(under ancestor: TileKey) {
+        for k in Array(early.keys) where k == ancestor || (k.level > ancestor.level && LandGrid.parent(k, up: Int(k.level - ancestor.level)) == ancestor) {
+            early[k] = nil
+            earlySheets[k] = nil
+        }
+        for k in Array(earlySheets.keys) where k == ancestor || (k.level > ancestor.level && LandGrid.parent(k, up: Int(k.level - ancestor.level)) == ancestor) {
+            earlySheets[k] = nil
+        }
+    }
 
     /// Copies a tile over, away from the main thread; nothing draws from it before that is done.
     /// On warm visits the GPU-layout mesh is mapped from disk and copied straight to the GPU without waiting for its parent.
@@ -118,11 +167,16 @@ final class LandStore {
         guard slots[key] == nil, !busy.contains(key) else { return }
         let aboveSlot = slots[LandGrid.parent(key)]
         guard key.level == LandTree.first || aboveSlot?.sheet != nil else {
+            if early.count >= 32, let deepest = early.keys.max(by: { $0.level < $1.level }) {
+                early[deepest] = nil
+                earlySheets[deepest] = nil
+            }
             early[key] = blob
             if earlySheets[key] == nil {
+                let gen = generation
                 Task { [weak self] in
                     guard let opened = await Self.open(key, blob) else { return }
-                    guard let self, self.slots[key] == nil, self.early[key] != nil else { return }
+                    guard let self, self.generation == gen, self.slots[key] == nil, self.early[key] != nil else { return }
                     self.earlySheets[key] = opened
                 }
             }
@@ -240,6 +294,8 @@ final class LandStore {
     /// Gives back the tiles that were of no use for longest, down to so many bytes: never one of the last frames, never one with a child that is there.
     /// - Parameter all: also the last frames', but for the overview in the app
     private func drop(to size: Int, _ gpu: WorldGPU, all: Bool = false) {
+        let earlyBytes = earlySheets.values.reduce(0) { $0 + $1.own }
+        if bytes + earlyBytes > size, !earlySheets.isEmpty { earlySheets = [:] }
         guard bytes > size else { return }
         let last = all ? Int.max : gpu.ring.frame - 8, first = all ? LandSource.inside : LandTree.first
         // (one is of use whenever its children are, so they come before it)

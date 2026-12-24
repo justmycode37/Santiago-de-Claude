@@ -559,12 +559,17 @@ import Testing
             if coldReady == nil { try await Task.sleep(for: .milliseconds(5)) }
         }
         #expect(coldReady?.key == pageKey)
-        // Wait for the detached LZ4 packPage task to persist the rendered page file on disk.
-        let pageFile = folder.appending(path: "ground-page-2-2/\(pageKey.level)-\(pageKey.x)-\(pageKey.y)")
-        for _ in 0..<200 where !FileManager.default.fileExists(atPath: pageFile.path) {
-            try await Task.sleep(for: .milliseconds(10))
+        // Wait for the detached LZ4 packPage task to persist the rendered page file on disk under the hashed ground-page-2-* folder.
+        var pageFile: URL?
+        for _ in 0..<200 where pageFile == nil {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("ground-page-2-") }) {
+                let f = dir.appending(path: "\(pageKey.level)-\(pageKey.x)-\(pageKey.y)")
+                if FileManager.default.fileExists(atPath: f.path) { pageFile = f }
+            }
+            if pageFile == nil { try await Task.sleep(for: .milliseconds(10)) }
         }
-        #expect(FileManager.default.fileExists(atPath: pageFile.path))
+        #expect(pageFile != nil)
 
         // Open a brand-new maker + offline feed on the same folder (with vector tiles deleted) to prove LZ4 page cache serves it alone.
         for sub in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -584,6 +589,68 @@ import Testing
         }
         #expect(warmReady?.key == pageKey)
         #expect(warmFeed.counts.network == 0 && warmFeed.counts.failed == 0 && warmFeed.counts.disk == 0)
+
+        // Cancelling an in-flight cached page load (e.g. after a jump) must still wake a frame via `feed.arrived()`.
+        let jumpFeed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        var woke = 0
+        jumpFeed.arrived = { woke += 1 }
+        let jumpCtx = WorldContext(gpu: gpu, feed: jumpFeed)
+        let jumpMaker = GroundMaker()
+        #expect(jumpMaker.build(gpu))
+        _ = jumpMaker.prepare(kind, wishes, frame, jumpCtx, isBusy: false)
+        // Immediately jump away (empty wishes cancels the in-flight cached unpack).
+        _ = jumpMaker.prepare(kind, [], frame, jumpCtx, isBusy: false)
+        for _ in 0..<100 where woke == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(woke > 0, "cancelling an in-flight cached ground page must still wake a frame")
+        jumpMaker.clear()
+    }
+
+    /// Cache version keys for both `ground-page` and `land-gpu` change whenever style files, bridge data, landmark cuts (even with same count), or app build number change.
+    @Test func cacheVersionsInvalidateOnInputsOrAppUpdate() throws {
+        let s1 = Data(#"{"layers":["a"]}"#.utf8), s2 = Data(#"{"layers":["b"]}"#.utf8)
+        let gBase = GroundMaker.cacheVersion(look: 2, styleData: [s1], bridgeFingerprint: 10, build: "1.0-100")
+        let gStyle = GroundMaker.cacheVersion(look: 2, styleData: [s2], bridgeFingerprint: 10, build: "1.0-100")
+        let gBridge = GroundMaker.cacheVersion(look: 2, styleData: [s1], bridgeFingerprint: 11, build: "1.0-100")
+        let gBuild = GroundMaker.cacheVersion(look: 2, styleData: [s1], bridgeFingerprint: 10, build: "1.0-101")
+        #expect(gBase != gStyle && gBase != gBridge && gBase != gBuild)
+
+        let polyA = [[7.44, 46.94], [7.45, 46.94], [7.45, 46.95], [7.44, 46.95]]
+        let polyB = [[7.44, 46.94], [7.46, 46.94], [7.46, 46.95], [7.44, 46.95]]
+        let cutA = try #require(LandCut(most: 550, least: nil, polygon: polyA))
+        let cutB = try #require(LandCut(most: 550, least: nil, polygon: polyB))
+        let lBase = LandStore.cacheVersion(day: 20250101, version: "1.43646.0", meshVersion: 7, build: "1.0-100", cuts: [cutA])
+        let lMovedCut = LandStore.cacheVersion(day: 20250101, version: "1.43646.0", meshVersion: 7, build: "1.0-100", cuts: [cutB])
+        let lBuild = LandStore.cacheVersion(day: 20250101, version: "1.43646.0", meshVersion: 7, build: "1.0-101", cuts: [cutA])
+        let lVer = LandStore.cacheVersion(day: 20250101, version: "1.44000.0", meshVersion: 7, build: "1.0-100", cuts: [cutA])
+        #expect(lBase != lMovedCut, "moving a landmark cut with the same cut count must invalidate land-gpu")
+        #expect(lBase != lBuild && lBase != lVer)
+    }
+
+    /// Orphaned `early` / `earlySheets` land children are purged when their parent reports `nothing(at:)` or when wishes change (`pruneEarly`).
+    @Test @MainActor func earlyLandClearsOnMissingParentAndPrune() async throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let parent = LandGrid.key(6, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
+        let child = LandGrid.child(parent, 0)
+        let grand = LandGrid.child(child, 1)
+        let childBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { _, _ in 540 }), child).blob()
+        let grandBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { _, _ in 540 }), grand).blob()
+
+        let store = LandStore()
+        store.put(child, childBlob, gpu, now: { 1 }) {}
+        store.put(grand, grandBlob, gpu, now: { 1 }) {}
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(store.earlyCount > 0)
+
+        // Marking parent absent must drop all buffered descendants under it.
+        store.nothing(at: parent)
+        #expect(store.earlyCount == 0 && !store.isComing(child) && !store.isComing(grand))
+
+        // Re-buffer child, then prune wishes without child -> must drop immediately.
+        store.put(child, childBlob, gpu, now: { 2 }) {}
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(store.earlyCount > 0)
+        store.pruneEarly(keeping: [parent])
+        #expect(store.earlyCount == 0 && !store.isComing(child))
     }
 
     /// `WorldPrefetch` deduplicates nearby places, skips non-Swiss locations, keeps ranks strictly behind visible tiles (>= 50_000), and disables completely in Low Data Mode.
