@@ -18,6 +18,7 @@ import { developerMode } from '../../dom.ts';
 import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../app/tracking.ts';
 import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
 import type { OcrRuntime } from '../../ppocr.ts';
+import type { YoloxHost } from '../../yolox-host.ts';
 import { attrs, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
 import { nowMs, toNow } from '../../now.ts';
@@ -109,11 +110,12 @@ export function closeAr(): void {
   arBody(false);
   releaseReaderLater();
 }
+const fetchOrt = (...files: string[]) => files.forEach((f) => fetch(ortDist() + f, { mode: 'cors', credentials: 'same-origin' }).catch(() => {}));
 let arOrtLoad: Promise<OcrRuntime> | null = null;
 const arOrt = (): Promise<OcrRuntime> => (arOrtLoad ||= (async () => {
   const dist = ortDist();
   if (!window.ort) {
-    ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'].forEach((f) => fetch(dist + f, { mode: 'cors', credentials: 'same-origin' }).catch(() => {}));
+    fetchOrt('ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm');
     await new Promise<void>((ok, fail) => {
       const s = Object.assign(document.createElement('script'), { src: dist + 'ort.wasm.min.js', onload: () => ok() });
       s.onerror = () => {
@@ -130,20 +132,34 @@ const arOrt = (): Promise<OcrRuntime> => (arOrtLoad ||= (async () => {
   arOrtLoad = null;
   throw e;
 }));
+let arYolox: Promise<YoloxHost> | null = null, arYoloxNow: YoloxHost | null = null;
+const arYoloxHost = (): Promise<YoloxHost> => {
+  if (arYoloxNow?.broken) arYoloxNow = arYolox = null;
+  return (arYolox ||= (async () => {
+    fetchOrt('ort.wasm.min.js', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm');
+    const { openYoloxHost } = await load(import.meta.url, () => import('../../yolox-host.ts'));
+    return (arYoloxNow = await openYoloxHost(arOrt));
+  })().catch((e) => {
+    arYolox = null;
+    throw e;
+  }));
+};
 let arModel: Promise<ArDetector | null> | null = null, detFetched: Promise<void> = Promise.resolve(), detBroken = false;
 function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8' : AR_DET === 'nano' || detBroken ? 'nano' : 'tiny_int8'): Promise<ArDetector | null> {
   if (arModel) return arModel;
   let fetched = () => {};
   detFetched = new Promise<void>((r) => { fetched = r; });
   return (arModel = (async () => {
-    const rtLoad = arOrt(), stop = new AbortController();
-    rtLoad.catch(() => stop.abort());
-    const yx = await load(import.meta.url, () => import('../../ppocr.ts'));
+    const hostLoad = arYoloxHost(), stop = new AbortController();
+    hostLoad.catch(() => stop.abort());
+    const yx = await load(import.meta.url, () => import('../../yolox-host.ts'));
     const r = await fetch(new URL(yx.YOLOX_MODELS[which].file, document.baseURI).href, { signal: stop.signal });
     if (!r.ok) throw new Error(`yolox_${which}.onnx: HTTP ${r.status}`);
     const bytes = await r.arrayBuffer();
     fetched();
-    const rt = await rtLoad, session = await yx.loadYolox(rt, bytes, which), side = yx.YOLOX_SIDE, took: number[] = [];
+    const host = await hostLoad, side = yx.YOLOX_SIDE, took: number[] = [];
+    await yx.checkYolox(bytes, which);
+    await host.open(bytes);
     const ctx = Object.assign(document.createElement('canvas'), { width: side, height: side }).getContext('2d', { willReadFrequently: true })!;
     Object.assign(ctx, { imageSmoothingEnabled: true, imageSmoothingQuality: 'high', fillStyle: 'rgb(114,114,114)' });
     return {
@@ -152,15 +168,13 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
         const t0 = performance.now(), opening0 = readerOpening, opened0 = readerOpened, vw = video.videoWidth, vh = video.videoHeight, s = Math.min(side / vw, side / vh);
         ctx.fillRect(0, 0, side, side);
         ctx.drawImage(video, 0, 0, Math.round(vw * s), Math.round(vh * s));
-        const found = (await yx.yoloxDetectLetterboxed(rt, session, ctx.getImageData(0, 0, side, side).data, s, vw, vh, 0.3))
-          .map((b) => ({ box: b.box as ArBox, score: b.score, cls: b.cls }));
+        const rgba = ctx.getImageData(0, 0, side, side).data, drawMs = performance.now() - t0, { found, ms } = await host.detect(rgba, s, vw, vh);
         if (which !== 'nano' && AR_DET === 'auto' && took.length < DET_PROBE && !(opening0 > 0 || readerOpening > 0 || readerOpened !== opened0)) {
-          took.push(performance.now() - t0);
+          took.push(drawMs + ms);
           if (took.length === DET_PROBE && avg(took.slice(2)) > DET_SLOW_MS) {
             console.info('AR: YOLOX-tiny too slow here, switching to nano');
             [detBroken, arModel] = [true, null];
             arDetector('nano');
-            (session as { release?: () => Promise<void> }).release?.().catch(() => {});
           }
         }
         return found;
@@ -308,8 +322,13 @@ function arLayer(mine: number) {
     dueTimer = window.setInterval(loadDue, 15000);
   };
   setPhase(arPhase());
+  // While the detector's worker looks at a picture, what reads, moves or draws the tracks waits, as when it held up the page:
+  // they are the ones before that picture (labels would blink, a reading miss its vehicle), and AR's limits are set for it.
+  let detecting = false, tickWaits = false;
+  const waitingForDetection: (() => void)[] = [], afterDetection = (f: () => void) => void (detecting ? waitingForDetection.push(f) : f());
   let turn: ArShift = { dx: 0, dy: 0 }, pan = 0, motionAt = 0;
   const onMotion = (ev: Event) => {
+    if (detecting) return;
     const r = (ev as DeviceMotionEvent).rotationRate, t = performance.now(), dt = motionAt ? Math.min(0.1, (t - motionAt) / 1000) : 0;
     motionAt = t;
     if (!r) return;
@@ -324,9 +343,13 @@ function arLayer(mine: number) {
       text: w.text, score: Math.max(0.5, Math.min(1, w.conf / 100)),
       box: [w.box.x0 / d.width, w.box.y0 / d.height, (w.box.x1 - w.box.x0) / d.width, (w.box.y1 - w.box.y0) / d.height] as ArBox,
     }));
-    const now = nowS();
-    pushRing(ocrAge, now - at);
-    ses.words(texts, at, now);
+    const s = ses;
+    afterDetection(() => {
+      if (s !== ses) return;
+      const now = nowS();
+      pushRing(ocrAge, now - at);
+      s.words(texts, at, now);
+    });
   };
   window.addEventListener('devicemotion', onMotion);
   window.addEventListener('scan:words', onWords);
@@ -380,7 +403,7 @@ function arLayer(mine: number) {
   };
   let ocrBusy = false, ocrNext = 0, ocrState = 'loading', busy = false, lastDetect = 0;
   const readDisplays = async () => {
-    if (!ses || ocrBusy || Date.now() < ocrNext || !video.videoWidth) return;
+    if (!ses || ocrBusy || detecting || Date.now() < ocrNext || !video.videoWidth) return;
     ocrBusy = true;
     const g = gen, s = ses;
     try {
@@ -401,7 +424,9 @@ function arLayer(mine: number) {
       const ms = performance.now() - t0;
       pushRing(ocrMs, ms);
       ocrNext = Date.now() + Math.max(200, ms);
-      if (arSession === mine && g === gen) s.words(words.map((x) => ({ text: x.text, box: x.box, score: x.score })), capturedAt, nowS());
+      afterDetection(() => {
+        if (arSession === mine && g === gen) s.words(words.map((x) => ({ text: x.text, box: x.box, score: x.score })), capturedAt, nowS());
+      });
     } catch { ocrNext = Date.now() + 1000; } finally { ocrBusy = false; }
   };
   const draw = (now: number) => {
@@ -437,7 +462,8 @@ function arLayer(mine: number) {
     else if (ph.kind === 'ride') say(...rideText(ph.ride, nowMs()));
     else if (ph.kind === 'walk') say(`Walk to ${ph.label}`, dist == null ? 'Turn on location for the way' : where);
     else say("You're there", ph.label);
-    draw(now);
+    tickWaits = detecting;
+    if (!detecting || Date.now() - lastDetect > 1000) draw(now);
     readDisplays();
     if (dbgText) {
       const ls = ses ? ses.labels(now) : [];
@@ -454,6 +480,7 @@ function arLayer(mine: number) {
       if (!model) return void (detRetry = Date.now() + 15000);
       if (arSession !== mine || g !== gen) return;
       lastDetect = Date.now();
+      detecting = true;
       const t0 = performance.now(), at = nowS(), shift = turn, panned = pan, dets: ArDet[] = await model.detect(video);
       [detName, turn, pan] = [model.name, { dx: turn.dx - shift.dx, dy: turn.dy - shift.dy }, pan - panned];
       pushRing(detectMs, performance.now() - t0);
@@ -467,11 +494,16 @@ function arLayer(mine: number) {
         console.warn('AR: the vehicle detector keeps failing', e);
         [detRetry, detFails, arModel, detBroken] = [Date.now() + (detBroken ? 15000 : 2000), 0, null, true];
       }
-    } finally { busy = false; }
+    } finally {
+      busy = detecting = false;
+      waitingForDetection.splice(0).forEach((f) => f());
+      if (tickWaits) frame();
+    }
   };
   const tick = setInterval(frame, 100);
   const cleanup = () => {
     clearInterval(tick);
+    tickWaits = false;
     clearInterval(dueTimer);
     [gen, ses] = [gen + 1, null];
     window.removeEventListener('scan:words', onWords);

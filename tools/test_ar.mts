@@ -9,7 +9,7 @@ import {
   modelBytes, pictureTime, recInput, resizeRegion, yoloxDecode, yoloxInput,
 } from '../src/ppocr.ts';
 import { hfOldKey } from '../src/util.ts';
-import { ROOT, assert, check, eq, finish, group, near, test, testAsync, tick, withGlobals } from './test-util.mts';
+import { ROOT, SRC_URL, assert, check, eq, finish, group, loadMod, near, test, testAsync, tick, withGlobals } from './test-util.mts';
 
 group('AR tracking (artrack.ts)');
 const SD = '2026-11-24', OR = 'Ostermundigen, Rüti', WT = 'Wabern, Tram-Endstation', OS = 'Bern, Ostring', WB = 'Bern, Wankdorf Bahnhof';
@@ -389,6 +389,41 @@ test('YOLOX input letterbox, decode/NMS, and ONNX SHA-256', () => {
   assert(inp.data[0] === 50 && inp.data[n] === 100 && inp.data[2 * n] === 200 && inp.data[300 * 416 + 10] === 114 && boxes.length === 1 && boxes[0].cls === 'bus');
   for (const m of ['nano', 'tiny_int8'] as const)
     assert(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, YOLOX_MODELS[m].file))).digest('hex') === YOLOX_MODELS[m].sha256, m);
+});
+
+await testAsync('YOLOX host: detects in its worker, on the page where that cannot open the model, and says when the worker is gone', async () => {
+  const workers: FakeWorker[] = [], answers: Record<string, (() => object) | null> = {}, { openYoloxHost } = await loadMod('yolox-host.ts', SRC_URL);
+  class FakeWorker {
+    onmessage: ((e: { data: object }) => void) | null = null;
+    onerror: ((e: { message: string; preventDefault(): void }) => void) | null = null;
+    terminated = false;
+    constructor() { workers.push(this); }
+    postMessage(a: { type: string; id: number }) { queueMicrotask(() => answers[a.type] && this.onmessage?.({ data: { id: a.id, ...answers[a.type]!() } })); }
+    terminate() { this.terminated = true; }
+  }
+  const pageRun = { InferenceSession: { create: async () => ({ inputNames: ['images'], run: async () => ({ out: { data: new Float32Array(3549 * 85), dims: [] } }) }) }, Tensor: class {} };
+  let onPage = 0;
+  const open = () => openYoloxHost(async () => (onPage++, pageRun)), rgba = () => new Uint8ClampedArray(416 * 416 * 4), model = new ArrayBuffer(8);
+  const fails = (p: Promise<unknown>) => p.then(() => '', (e: Error) => e.message), found = [{ box: [0, 0, 1, 1], score: 0.9, cls: 'bus' }];
+  const g = globalThis as Record<string, unknown>, document = { baseURI: 'http://localhost/' }, quiet = { ...console, warn: () => {} };
+  await withGlobals({ Worker: FakeWorker, document, __YOLOX_WORKER__: 'yolox-worker.js', __ORT_DIST__: 'ort/', self: g, console: quiet }, async () => {
+    Object.assign(answers, { runtime: () => ({}), model: () => ({}), detect: () => ({ found, ms: 7 }) });
+    const a = await open();
+    await a.open(model);
+    eq([a.where, await a.detect(rgba(), 1, 416, 416), onPage, model.byteLength], ['worker', { found, ms: 7 }, 0, 8]);
+    answers.detect = null;
+    const under = [a.detect(rgba(), 1, 416, 416), a.detect(rgba(), 1, 416, 416)].map(fails);
+    workers[0].onerror!({ message: 'crashed', preventDefault() {} });
+    eq([await Promise.all(under), await fails(a.detect(rgba(), 1, 416, 416)), a.broken, workers[0].terminated], [['crashed', 'crashed'], 'crashed', true, true]);
+    answers.model = () => ({ error: 'no memory' });
+    const b = await open();
+    await b.open(model);
+    eq([b.where, b.broken, (await b.detect(rgba(), 1, 416, 416)).found, onPage, workers[1].terminated], ['page', false, [], 1, true]);
+    answers.runtime = () => ({ error: 'no script' });
+    eq([(await open()).where, workers[2].terminated, onPage], ['page', true, 2]);
+    g.Worker = undefined;
+    eq([(await open()).where, workers.length, onPage], ['page', 3, 3]);
+  });
 });
 
 group('Scan thumbnails & stopvision route');
