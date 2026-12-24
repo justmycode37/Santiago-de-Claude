@@ -170,6 +170,9 @@ struct ExplorePage: View {
     private func keepUpToDate() async {
         guard isShown else { return }
         await events.load()
+        #if DEBUG
+        if ExploreScenes.isWaiting { store.patience = .seconds(3600) }
+        #endif
         let ask = ExploreStore.engine(app), ski = outdoors.ski
         var openLifts: ((String) async -> Int?)?
         if asksLifts { openLifts = { (id: String) async -> Int? in await ski.openLifts(id) } }
@@ -376,6 +379,9 @@ extension ExploreData.Trip {
 extension ExploreStore {
     /// Asks the engine as the journeys do, with the traveller's settings.
     static func engine(_ app: AppModel) -> Ask {
+        #if DEBUG
+        if ExploreScenes.isWaiting { return { _, _, _ in try await Task.sleep(for: .seconds(3600)); return .none } }
+        #endif
         let engine = JourneyEngine(app.kante)
         return { to, from, at in
             let settings = app.settings.settings
