@@ -38,6 +38,7 @@ final class LandPart: WorldPart, WorldGround {
         self.world = world
         let feed = world.feed, gpu = world.gpu
         if source == nil {
+            store.configureCache(folder: feed.folderURL)
             source = feed.add(LandSource()) { [weak self] key, blob in
                 guard let self else { return }
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }

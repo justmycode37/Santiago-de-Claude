@@ -2,6 +2,7 @@
 import CoreGraphics
 import CoreLocation
 import Foundation
+import Metal
 import os
 import simd
 import Testing
@@ -288,5 +289,77 @@ import Testing
         let tSrc = TreeSource()
         #expect(tSrc.url(TileKey(TreeGrid.level, 0, 0)) == nil)
         #expect(tSrc.url(TreeGrid.key(CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))) != nil)
+    }
+
+    // MARK: Piece 3 — Parallel multi-level terrain descent + GPU-layout disk cache
+
+    /// `LandTree.choose` predicts missing descendant levels in a single pass so terrain loads in parallel instead of level-by-level.
+    @Test @MainActor func landTreePredictsDescendantsInOnePass() throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
+        // With empty slots, virtual descent immediately requests z6..z10 in one pass.
+        var tree = LandTree()
+        tree.choose(f, error: 0.5, slots: [:], empty: [])
+        let emptyLevels = Set(tree.wishes.map { Int($0.key.level) })
+        #expect(emptyLevels.contains(6) && emptyLevels.contains(9) && emptyLevels.contains(10))
+
+        // Once z6..z9 overview tiles are loaded, one single choose() immediately requests z10..z15+ in parallel, coarse-first.
+        var slots: [TileKey: LandSlot] = [:]
+        var k = LandGrid.key(9, bern)
+        var chain: [TileKey] = []
+        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
+        for tileKey in chain.reversed() {
+            let s = try LandTests.sheet(tileKey, 2, low: 500, high: 600) { _, _ in 540 }
+            slots[tileKey] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+        }
+        for y in LandGrid.bounds(LandTree.first).y { for x in LandGrid.bounds(LandTree.first).x {
+            let rk = TileKey(LandTree.first, x, y)
+            if slots[rk] == nil {
+                let s = try LandTests.sheet(rk, 2, low: 500, high: 600) { _, _ in 540 }
+                slots[rk] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+            }
+        } }
+        tree.choose(f, error: 0.5, slots: slots, empty: [])
+        let deepLevels = Set(tree.wishes.map { Int($0.key.level) })
+        #expect(deepLevels.contains(10) && deepLevels.contains(12) && deepLevels.contains(14) && deepLevels.contains(15))
+        let z10Min = tree.wishes.filter { $0.key.level == 10 }.map(\.rank).min() ?? .infinity
+        let z15Min = tree.wishes.filter { $0.key.level == 15 }.map(\.rank).min() ?? 0
+        #expect(z10Min < z15Min, "coarse levels must rank ahead of finer levels")
+    }
+
+    /// `LandStore` persists pre-baked GPU-layout meshes so a warm store loads child tiles directly without waiting for their parent.
+    @Test @MainActor func landStoreCachesGPULayoutMeshesForWarmStart() async throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-gpu-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let parent = LandGrid.key(6, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
+        let child = LandGrid.child(parent, 0)
+        let parentBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { x, y in 520 + 80 * x + 40 * y }), parent).blob()
+        let childBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { x, y in 540 + 60 * x + 20 * y }), child).blob()
+
+        // Cold store writes both tiles and asynchronously bakes GPU-layout cache.
+        let cold = LandStore()
+        cold.configureCache(folder: folder)
+        var coldDone = 0
+        cold.put(parent, parentBlob, gpu, now: { 1 }) { coldDone += 1 }
+        for _ in 0..<200 where cold.slots[parent] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.put(child, childBlob, gpu, now: { 2 }) { coldDone += 1 }
+        for _ in 0..<200 where cold.slots[child] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(cold.slots[child] != nil && coldDone == 2)
+
+        // Warm store loads child directly from pre-baked GPU-layout cache even BEFORE parent is present!
+        let warm = LandStore()
+        warm.configureCache(folder: folder)
+        warm.put(child, childBlob, gpu, now: { 3 }) {}
+        for _ in 0..<200 where warm.slots[child] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let warmSlot = try #require(warm.slots[child])
+        #expect(warmSlot.key == child && warmSlot.steps.most > 0)
+        // Lazy LandSheet height query still returns the exact mesh height.
+        let mid = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (warmSlot.rect.north + warmSlot.rect.south)))) * 180 / .pi,
+                                         longitude: (warmSlot.rect.west + warmSlot.rect.east) * 180 - 180)
+        let h = try #require(warm.height(at: mid))
+        #expect(h > 530 && h < 640)
     }
 }
