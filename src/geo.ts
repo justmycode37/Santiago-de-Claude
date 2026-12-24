@@ -55,11 +55,44 @@ export function projectOnSeg(p: Ll, a: Ll, b: Ll, kx = kxAt(p[1])): { d: number;
   const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * M_PER_DEG, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * M_PER_DEG, t = segT(ax, ay, dx, dy);
   return { d: Math.hypot(ax + dx * t, ay + dy * t), t };
 }
-export function projectOnto(pts: readonly Ll[], cum: ArrayLike<number>, p: Ll, from = -Infinity): { km: number; d: number; i: number } | null {
+export const BLOCK = 32;
+const boxes = new WeakMap<readonly Ll[], Float64Array>();
+/** West, south, east, north of a line asked about again and again, and never changed, then (from 4 + j / 8) of the BLOCK segments from each j-th: kept. */
+export function boxesOf(pts: readonly Ll[]): Float64Array {
+  const had = boxes.get(pts);
+  if (had) return had;
+  const b = new Float64Array(4 + 4 * Math.ceil((pts.length - 1) / BLOCK));
+  const box = (at: number, i0: number, i1: number) => {
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+    for (let i = i0; i <= i1; i++) [w, s, e, n] = [Math.min(w, pts[i][0]), Math.min(s, pts[i][1]), Math.max(e, pts[i][0]), Math.max(n, pts[i][1])];
+    b.set([w, s, e, n], at);
+  };
+  box(0, 0, pts.length - 1);
+  for (let k = 4, i = 0; k < b.length; k += 4, i += BLOCK) box(k, i, Math.min(i + BLOCK, pts.length - 1));
+  return boxes.set(pts, b).get(pts)!;
+}
+/** The square of the metres from `p` to the box at `at`: nothing in it is nearer. */
+export function boxD2(b: Float64Array, at: number, p: Ll, kx: number): number {
+  const x = Math.max(b[at] - p[0], p[0] - b[at + 2], 0) * kx, y = Math.max(b[at + 1] - p[1], p[1] - b[at + 3], 0) * M_PER_DEG;
+  return x * x + y * y;
+}
+/** `near`: `boxesOf(pts)`, for a line asked about often. The same answer, without measuring the blocks too far to hold it. */
+export function projectOnto(pts: readonly Ll[], cum: ArrayLike<number>, p: Ll, from = -Infinity, near?: Float64Array): { km: number; d: number; i: number } | null {
   if (pts.length === 1) return from <= 0 ? { km: 0, d: distM(p, pts[0]), i: 0 } : null;
-  const kx = kxAt(p[1]);
+  const kx = kxAt(p[1]), last = pts.length - 1, skips = near && cum[last] >= 0; // (not with a point that is no place)
   let km = 0, d = 0, i = -1, far = Infinity;
-  for (let j = 0; j < pts.length - 1; j++) {
+  if (skips) {
+    for (let j = BLOCK; j < last + BLOCK; j += BLOCK) { // no further than the nearest of the blocks' ends
+      const q = pts[Math.min(j, last)], x = (q[0] - p[0]) * kx, y = (q[1] - p[1]) * M_PER_DEG;
+      if (cum[Math.min(j, last)] >= from) far = Math.min(far, x * x + y * y);
+    }
+    far = (Math.sqrt(far) + 1e-6) ** 2;
+  }
+  for (let j = 0; j < last; j++) {
+    if (skips && j % BLOCK === 0 && (cum[Math.min(j + BLOCK, last)] < from || boxD2(near, 4 + j / 8, p, kx) > far)) {
+      j += BLOCK - 1;
+      continue;
+    }
     if (cum[j + 1] < from) continue;
     const a = pts[j], b = pts[j + 1], ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * M_PER_DEG, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * M_PER_DEG;
     const span = cum[j + 1] - cum[j], t = segT(ax, ay, dx, dy, from > cum[j] && span > 0 ? (from - cum[j]) / span : 0), x = ax + dx * t, y = ay + dy * t;

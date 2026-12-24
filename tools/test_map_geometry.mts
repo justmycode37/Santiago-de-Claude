@@ -404,10 +404,11 @@ test('projectOnto: the nearest point of every segment, the first of equals, not 
   };
   for (let n = 0; n < 2000; n++) {
     const way: LngLat[] = [O];
-    for (let i = 0, k = 1 + Math.floor(rnd() * 30); i < k; i++) way.push(rnd() < 0.15 ? way.at(-1)! : G.offset(way.at(-1)!, (rnd() - 0.4) * 80, (rnd() - 0.5) * 80));
+    for (let i = 0, k = 1 + Math.floor(rnd() * 150); i < k; i++) way.push(rnd() < 0.15 ? way.at(-1)! : G.offset(way.at(-1)!, (rnd() - 0.4) * 80, (rnd() - 0.5) * 80));
     if (n % 4 === 0) way.push(...way.slice().reverse()); // there and back: every point twice
     const cum = G.cumKm(way), p = G.offset(way[Math.floor(rnd() * way.length)], (rnd() - 0.5) * 100, (rnd() - 0.5) * 100), from = n % 3 ? cum.at(-1)! * rnd() * 1.1 : -Infinity;
-    eq(G.projectOnto(way, cum, p, from), plain(way, cum, p, from));
+    const want = plain(way, cum, p, from);
+    eq([G.projectOnto(way, cum, p, from), G.projectOnto(way, cum, p, from, G.boxesOf(way))], [want, want]);
   }
 });
 finish('map_geometry');

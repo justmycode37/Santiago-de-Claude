@@ -10,7 +10,7 @@ import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
 import { developerMode, mk } from '../dom.ts';
-import { bearingDeg, boxAround, cumKm, cumOf, distKm, distM, kxAt, lengthKm, mercX, mercY, pointAtKm, projectOnSeg, projectOnto, tileKey } from '../geo.ts';
+import { bearingDeg, boxAround, boxesOf, cumKm, cumOf, distKm, distM, kxAt, lengthKm, mercX, mercY, pointAtKm, projectOnSeg, projectOnto, tileKey } from '../geo.ts';
 import type { Fix } from '../gps-filter.ts';
 import { hillStart, type HillCue, type StreetSegment } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
@@ -185,7 +185,7 @@ function noteRolling(st: JourneyRideStep, kmIn: number) {
   if (v != null && v < ROLLING.speed / 2) return;
   const maxAcc = v != null && v >= ROLLING.speed ? ROLLING.maxAccMoving : ROLLING.maxAcc;
   const on = fixes.filter((f) => f.t > last - ROLLING.windowMs && f.acc <= maxAcc && toNow(f.t) >= (st.t0 ?? 0) - 60000).flatMap((f) => {
-    const q = projectOnto(st.path, cum, f.ll);
+    const q = projectOnto(st.path, cum, f.ll, undefined, boxesOf(st.path));
     return q && q.d <= Math.max(30, f.acc) + 10 ? [{ t: f.t, acc: f.acc, m: q.km * 1000 }] : [];
   });
   const z = on.at(-1), k = z ? on.findLastIndex((f) => z.t - f.t >= ROLLING.ms) : -1;

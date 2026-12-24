@@ -1,6 +1,6 @@
 import { courseOf } from '../compass.ts';
 import type { Fix } from '../gps-filter.ts';
-import { M_PER_DEG, bearingDeg, cumOf, distM, kxAt, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
+import { BLOCK, bearingDeg, boxD2, boxesOf, cumOf, distM, kxAt, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
 
 export type RideFix = Fix;
 export interface RideStop { seq: number; km: number; arr: number | null; dep: number | null }
@@ -14,16 +14,6 @@ export const RIDE = {
   peakSpeed: 6.5, peakMs: 15000, stillMs: 45000, stillM: 40, maxAgeMs: 20000, nearShare: 0.8, forwardShare: 0.7,
   maxBackKm: 0.08, gapLive: [90, 180], gapTimetable: [150, 240], boardSlackS: 90, rivalS: 40, confirmMs: 15000, confirmGapMs: 90000,
 };
-const boxOf = new WeakMap<LngLat[], number[]>();
-function wayBox(cs: LngLat[]): number[] {
-  const had = boxOf.get(cs);
-  if (had) return had;
-  const box = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of cs) [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
-  return boxOf.set(cs, box).get(cs)!;
-}
-/** Surely further than `m` metres from all of the way (a metre to spare for rounding): not worth measuring. */
-const clearOf = ([w, s, e, n]: number[], [x, y]: LngLat, m: number) => Math.max(w - x, x - e) * kxAt(y) > m + 1 || Math.max(s - y, y - n) * M_PER_DEG > m + 1;
 const turnDeg = (x: number, y: number, d = Math.abs(((x - y) % 360 + 360) % 360)) => Math.min(d, 360 - d);
 const headingOf = (win: RideFix[]) => courseOf(win, { withinMs: 20000, maxAcc: 50, minM: 30, courseMinV: 1 })?.deg ?? null;
 const stopArr = (x: RideStop) => x.arr ?? x.dep!, stopDep = (x: RideStop) => x.dep ?? x.arr!, timedStops = (s: RideStop[]) => s.filter((x) => x.arr != null || x.dep != null);
@@ -64,8 +54,12 @@ export function vehicleKmAt(stops: RideStop[], t: number): number | null {
 export function passes(cs: LngLat[], cum: number[], p: LngLat, tol: number): { km: number; d: number }[] {
   const out: { km: number; d: number }[] = [];
   let cur: { km: number; d: number } | null = null;
-  if (clearOf(wayBox(cs), p, tol)) return out;
-  for (let j = 0, kx = kxAt(p[1]); j < cs.length - 1; j++) {
+  const boxes = boxesOf(cs), kx = kxAt(p[1]), far = (tol + 1e-6) ** 2;
+  for (let j = 0; j < cs.length - 1; j++) {
+    if (j % BLOCK === 0 && boxD2(boxes, 4 + j / 8, p, kx) > far) {
+      [cur, j] = [null, j + BLOCK - 1];
+      continue;
+    }
     const { d, t } = projectOnSeg(p, cs[j], cs[j + 1], kx);
     if (d > tol) cur = null;
     else if (!cur) out.push(cur = { km: cum[j] + t * (cum[j + 1] - cum[j]), d });
@@ -84,15 +78,15 @@ function withVehicle(win: RideFix[], c: RideCandidate, pr: { km: number; d: numb
 }
 export function match(all: RideFix[], c: RideCandidate, now: number): RideMatch | null {
   if (c.path.length < 2 || c.stops.length < 2 || all.length < 2) return null;
-  const cum = cumOf(c.path), box = wayBox(c.path), tol = (f: RideFix) => Math.min(90, Math.max(40, f.acc + 30));
-  const k0 = all.findIndex((f) => !clearOf(box, f.ll, tol(f)) && (projectOnto(c.path, cum, f.ll)?.d ?? Infinity) <= tol(f)), win = k0 >= 0 ? all.slice(k0) : [];
+  const cum = cumOf(c.path), boxes = boxesOf(c.path), tol = (f: RideFix) => Math.min(90, Math.max(40, f.acc + 30));
+  const k0 = all.findIndex((f) => !(boxD2(boxes, 0, f.ll, kxAt(f.ll[1])) > (tol(f) + 1e-6) ** 2) && (projectOnto(c.path, cum, f.ll, undefined, boxes)?.d ?? Infinity) <= tol(f)), win = k0 >= 0 ? all.slice(k0) : [];
   if (k0 < 0 || (k0 > 0 && !motion(win, now))) return null;
   const dispKm = distM(win[0].ll, win.at(-1)!.ll) / 1000;
   const chains = passes(c.path, cum, win[0].ll, tol(win[0])).map((first) => {
     const pr = [first];
     for (const f of win.slice(1)) {
-      const fwd = projectOnto(c.path, cum, f.ll, pr.at(-1)!.km - RIDE.maxBackKm);
-      const any = !fwd || fwd.d > tol(f) ? projectOnto(c.path, cum, f.ll) : null, q = any && (!fwd || any.d < fwd.d) ? any : fwd;
+      const fwd = projectOnto(c.path, cum, f.ll, pr.at(-1)!.km - RIDE.maxBackKm, boxes);
+      const any = !fwd || fwd.d > tol(f) ? projectOnto(c.path, cum, f.ll, undefined, boxes) : null, q = any && (!fwd || any.d < fwd.d) ? any : fwd;
       if (!q) return null;
       pr.push(q);
     }
