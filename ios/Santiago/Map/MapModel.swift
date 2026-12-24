@@ -101,7 +101,9 @@ final class MapModel {
     var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
     var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
-    var isSeen: Bool { !isCovered && !isAsleep }
+    /// The app is in the background (a followed trip goes on there). `MapHost` says so.
+    var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
+    var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
 
     /// Goes on once the map is seen: at once when it is.
     func comesInSight() async {
