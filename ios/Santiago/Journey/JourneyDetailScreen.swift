@@ -135,7 +135,7 @@ struct JourneyDetailScreen: View {
     private func instead(of j: Journey, _ c: SheetContext) -> JourneyActions.Instead {
         let list = store.journeys.filter { store.join?.meetings[$0.id]?.offered != false }
         let spans = Dictionary(list.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } }, uniquingKeysWith: { a, _ in a })
-        return JourneyListModel.next(list.compactMap { store.timelines[$0.id] }, insteadOf: j.id, spans: spans, c).map { .next($0.id, at: $0.clock) } ?? .others
+        return JourneyListModel.next(list.compactMap { store.timelines[$0.id] }, insteadOf: j.id, spans: spans, by: store.deadline, c).map { .next($0.id, at: $0.clock) } ?? .others
     }
 
     // MARK: The map
@@ -323,7 +323,7 @@ private struct JourneyActions: View {
     private func showOthers() {
         Haptics.play(.select)
         app.showJourneyList()
-        Task { await store.findLater() }
+        Task { await store.findOthers() }
     }
     private func join() { store.joinTrip(); app.showJourneyList() }
 }

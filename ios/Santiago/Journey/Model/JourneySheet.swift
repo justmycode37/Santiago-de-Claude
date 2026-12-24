@@ -366,7 +366,7 @@ nonisolated extension JourneyTimeline {
         let works = stops.filter { $0.planned || $0.spareS >= 0 }, planned = stops.first(where: \.planned) ?? works[0]
         let folds = works.count > 2, ends = stops[stops.count - 1].alight.stopName == leg.headsign
         let spare = spare(at: i, now: c.now), warning = spare.flatMap { $0.easy ? nil : SpareLine($0) }, feats = features(i, c)
-        func isOff(_ r: JourneyRide) -> Bool { r.trouble(now: Date(timeIntervalSince1970: c.now)) == .cancelled }
+        func isOff(_ r: JourneyRide) -> Bool { r.trouble() == .cancelled }
         func row(_ s: Kante_V1_ChangeStop, last: Bool) -> LadderItem.Row {
             let arr = s.alight.live(arrival: true), dep = s.board.live(arrival: false), works = s.planned || s.spareS >= 0
             let gone = !works && dep != nil && arr != nil && dep! < arr!, here = s.alight.stopName, board = s.board.stopName
@@ -465,7 +465,7 @@ nonisolated extension JourneyTimeline {
                          } : [],
                          turn: turn.map { .init(time: SheetTime(stops[$0.k], arrival: true), text: $0.splits ? String(localized: "Train splits at") : String(localized: "at", comment: "before a stop’s name"), stop: stops[$0.k].stopName, splits: $0.splits) })
         }
-        let trouble = r.trouble(aboard: c.riding.contains(n), now: Date(timeIntervalSince1970: c.now)), boarding = !aboard && i >= c.firstUnboarded
+        let trouble = r.trouble(aboard: c.riding.contains(n)), boarding = !aboard && i >= c.firstUnboarded
         var notes = onward.filter { !$0.splits }.map { StepNote(text: String(localized: "Stay on board, it goes on as"), line: $0.line, name: $0.to) }
         if let viaK { notes.append(StepNote(icon: .stay, text: String(localized: "Via"), name: stops[viaK].stopName, time: clock(stops[viaK].live(arrival: true) ?? stops[viaK].live(arrival: false)))) }
         if let m = c.meeting, r.legs.contains(where: { $0.tripID == m.tripID }) { notes.append(StepNote(icon: .join, text: String(localized: "Together from"), name: m.stop, time: clock(m.at))) }

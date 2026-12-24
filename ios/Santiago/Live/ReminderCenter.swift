@@ -33,7 +33,7 @@ final class ReminderCenter: NSObject {
     init(center: NoticeCenter = SystemNotices(), defaults: UserDefaults = .standard, now: @escaping () -> Double) {
         (self.center, self.defaults, self.now) = (center, defaults, now)
         func kept<V: Decodable>(_ key: String, _: V.Type) -> V? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(V.self, from: $0) } }
-        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { $0.at > now() ? $0 : nil } }
+        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { max($0.at, $0.ends) > now() ? $0 : nil } }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
                               stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
         super.init()
@@ -124,6 +124,11 @@ final class ReminderCenter: NSObject {
     func syncLeave(_ t: JourneyTimeline) {
         guard rules.leave != nil else { return }
         run(rules.syncLeave(t, now: now()))
+    }
+
+    /// Whether a notification says at once that a ride of `t` is off, so that nothing else has to.
+    func saysOff(_ t: JourneyTimeline) -> Bool {
+        !isDenied && rules.leave?.trouble == nil && rules.isLeaveMoving(now: now()) && rules.isLeave(of: t) && TripReminders.offNotice(t) != nil
     }
 
     func takeBack(_ l: TripReminders.Leave) { run(rules.dropLeave(ofTrip: l.trip)) }

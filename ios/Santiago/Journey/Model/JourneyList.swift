@@ -118,10 +118,9 @@ nonisolated extension JourneyTimeline {
     /// The first ride that does not run any more or leaves out the traveller's stop, and what of it (on board, the rest of the trip still counts).
     private func trouble(_ c: SheetContext) -> (ride: JourneyRide, what: RideTrouble)? {
         guard !c.onboard else { return nil }
-        let now = Date(timeIntervalSince1970: c.now)
         var first: (ride: JourneyRide, what: RideTrouble)?
         for (n, r) in rides.enumerated() {
-            guard let what = r.trouble(aboard: c.riding.contains(n), now: now) else { continue }
+            guard let what = r.trouble(aboard: c.riding.contains(n)) else { continue }
             if what == .cancelled { return (r, what) }
             if first == nil { first = (r, what) }
         }
@@ -200,15 +199,21 @@ nonisolated enum JourneyListModel {
         return (rows, list.count - shown.count)
     }
 
-    /// What to take instead of the journey `id` that does not run: the first of the list that leaves after now and can be made, and when it leaves.
-    static func next(_ list: [JourneyTimeline], insteadOf id: String, spans: [String: TripSpan] = [:], _ c: SheetContext) -> (id: String, clock: String)? {
-        for t in list where t.journey.id != id && !t.rides.isEmpty {
+    /// What to take instead of the journey `id` that does not run, and when it leaves: of the list what leaves after now and can be made, the first
+    /// after that journey; where there is none, the last before it. "05:12 tomorrow" where that is not today.
+    /// - Parameter deadline: when they want to be there; one that is later than that comes last
+    static func next(_ list: [JourneyTimeline], insteadOf id: String, spans: [String: TripSpan] = [:], by deadline: Double? = nil, _ c: SheetContext) -> (id: String, clock: String)? {
+        func leaves(_ t: JourneyTimeline) -> Double { spans[t.journey.id]?.start ?? t.start }
+        let was = list.first { $0.journey.id == id }.map(leaves) ?? c.now
+        let ways = list.filter { t in
             var own = c
             (own.onboard, own.meeting, own.span) = (false, nil, spans[t.journey.id] ?? TripSpan())
-            let leaves = own.span.start ?? t.start
-            if leaves > c.now, t.canBeMade(own) { return (t.journey.id, SwissTime.clock(UInt32(leaves))) }
-        }
-        return nil
+            return t.journey.id != id && !t.rides.isEmpty && leaves(t) > c.now && t.canBeMade(own)
+        }.sorted { leaves($0) < leaves($1) }
+        let inTime = ways.filter { t in deadline.map { (spans[t.journey.id]?.end ?? t.end) <= $0 } ?? true }
+        guard let t = inTime.first(where: { leaves($0) >= was }) ?? inTime.last ?? ways.first(where: { leaves($0) >= was }) ?? ways.last else { return nil }
+        let at = Date(timeIntervalSince1970: leaves(t)), now = Date(timeIntervalSince1970: c.now), clock = SwissTime.clock(at.kanteSeconds)
+        return (t.journey.id, SwissTime.calendar.isDate(at, inSameDayAs: now) ? clock : "\(clock) \(SwissTime.dayLabel(at, now: now, inSentence: true))")
     }
 
     /// Set where nothing later came since the timetable ends: "No later journeys: the timetable ends on Sat 12 Dec."

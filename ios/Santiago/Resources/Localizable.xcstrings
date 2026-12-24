@@ -44385,6 +44385,28 @@
         }
       }
     },
+    "The %@ at %@ from %@ is running after all.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ um %2$@ ab %3$@ fährt doch."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de %2$@, départ %3$@ : circule finalement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ delle %2$@ da %3$@: circola comunque."
+          }
+        }
+      }
+    },
     "The %@ at %@ from %@ leaves from Bay %@, not %@.": {
       "localizations": {
         "de": {
@@ -44469,6 +44491,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ delle %2$@ da %3$@: non ferma più a %4$@. Apri l’app per un’altra soluzione."
+          }
+        }
+      }
+    },
+    "The %@ at %@ from %@ stops at %@ after all.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ um %2$@ ab %3$@ hält doch in %4$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de %2$@, départ %3$@ : s’arrête finalement à %4$@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ delle %2$@ da %3$@: ferma comunque a %4$@."
           }
         }
       }
@@ -45794,24 +45838,24 @@
         }
       }
     },
-    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at.": {
+    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at. While the app is open, also the trains of a journey you have set a reminder for.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen."
+            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen. Solange die App offen ist, auch die Züge einer Verbindung, für die Sie eine Erinnerung eingestellt haben."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez."
+            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez. Tant que l’application est ouverte, aussi les trains d’un trajet pour lequel vous avez réglé un rappel."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta, e quelle che apri. Anche i veicoli e i treni che segui o guardi."
+            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta, e quelle che apri. Anche i veicoli e i treni che segui o guardi. Finché l’app è aperta, anche i treni di un viaggio per cui hai impostato un promemoria."
           }
         }
       }
@@ -54257,6 +54301,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il viaggio verso %@ non è più stato trovato"
+          }
+        }
+      }
+    },
+    "Your journey works after all": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Verbindung klappt doch"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre trajet est de nouveau possible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo viaggio è di nuovo possibile"
           }
         }
       }

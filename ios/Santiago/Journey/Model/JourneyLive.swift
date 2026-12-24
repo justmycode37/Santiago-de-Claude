@@ -12,9 +12,9 @@ nonisolated extension JourneyRide {
     /// Your stop on it that is left out now: where you get on (not once you are on board), else where you get off.
     func skippedStop(aboard: Bool) -> RideTrouble? { !aboard && from.skipped ? .from : to.skipped ? .to : nil }
 
-    /// `now`: only trips fresh enough count; nil: whatever was heard last.
-    func trouble(aboard: Bool = false, now: Date? = nil) -> RideTrouble? {
-        let off = legs.indices.contains { n in legs[n].cancelled || (now.map { live[n].fresh(now: $0) } ?? live[n].trip)?.cancelled == true }
+    /// By what was heard last, however long ago: a cancellation stays until a newer answer says otherwise, without a signal too.
+    func trouble(aboard: Bool = false) -> RideTrouble? {
+        let off = legs.indices.contains { n in legs[n].cancelled || live[n].trip?.cancelled == true }
         return off ? .cancelled : skippedStop(aboard: aboard)
     }
 
@@ -38,14 +38,32 @@ nonisolated extension JourneyTimeline {
     /// The live times matter from half an hour before the start to half an hour after the end.
     func isLiveTime(now: Double) -> Bool { now > start - 1800 && now < end + 1800 }
 
+    /// Before that a journey with a reminder to leave is asked for this often: who hears two hours ahead that a ride is cancelled has the most of it.
+    static let earlyS = 300.0
+    /// When a journey with a reminder is asked for again, in seconds: early on at the latest as its live times begin to matter.
+    func awaitedS(now: Double) -> Double { min(Self.earlyS, max(Self.pollS, start - 1800 - now)) }
+
     struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
+    typealias LiveAnswer = (ask: LiveAsk, trip: Kante_V1_Trip?)
     /// The trips to ask for again: of the rides that are not over for two minutes yet.
-    func toAsk(now: Double) -> [LiveAsk] {
-        guard isLiveTime(now: now) else { return [] }
+    /// - Parameter isEarly: also long before the start
+    func toAsk(now: Double, isEarly: Bool = false) -> [LiveAsk] {
+        guard isLiveTime(now: now) || (isEarly && now < start) else { return [] }
         return rides.enumerated().filter { ($0.element.to.live(arrival: true) ?? 0) > now - 120 }.flatMap { i, r in
             r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }
         }
     }
+
+    /// Puts what the engine has answered on it (nil: nothing came).
+    mutating func take(_ answers: [LiveAnswer], at: Date) {
+        for (a, trip) in answers {
+            if let trip { apply(trip, ride: a.ride, leg: a.leg, at: at) } else { noteFailure(ride: a.ride, leg: a.leg) }
+        }
+        _ = requay()
+        applyLiveTimes(now: at.timeIntervalSince1970)
+    }
+    /// Its trips have been answered for, at some time.
+    func hasHeard(ride n: Int) -> Bool { rides.indices.contains(n) && rides[n].live.allSatisfy { $0.trip != nil } }
 
     /// Set where the live times shown are old: nothing came for 75 s, or the phone is offline.
     func stale(now: Date, offline: Bool, asking: Bool = false) -> String? {
@@ -184,8 +202,9 @@ nonisolated struct LiveNews: Sendable {
         }
     }
 
-    /// The news of the rides as they are now; `aboard`: whether the traveller is on ride `n`.
-    mutating func changes(_ rides: [JourneyRide], now: Date, aboard: (Int) -> Bool = { _ in false }) -> [String] {
+    /// The news of the rides as they are now; `aboard`: whether the traveller is on ride `n`; `isOffSaid`: a notification says which ride is
+    /// cancelled or leaves out their stop, and it is not said twice.
+    mutating func changes(_ rides: [JourneyRide], now: Date, isOffSaid: Bool = false, aboard: (Int) -> Bool = { _ in false }) -> [String] {
         guard rides.count == said.count else { self = LiveNews(rides); return [] }
         var news: [String] = []
         let t = now.timeIntervalSince1970
@@ -197,8 +216,8 @@ nonisolated struct LiveNews: Sendable {
             let riding = skip == .to && last.skip != .to && (r.to.live(arrival: true) ?? 0) > t
             if (dep == nil || dep! < t - 60) && !riding { said[i] = Said(late: late, platform: platform, cancelled: off, skip: skip); continue }
             let name = Self.name(r.line)
-            if off { if !last.cancelled { news.append(String(localized: "\(name) is cancelled.")) } }
-            else if let skip { if skip != last.skip { news.append(String(localized: "\(name) no longer stops at \((skip == .from ? r.from : r.to).stopName).")) } }
+            if off { if !last.cancelled, !isOffSaid { news.append(String(localized: "\(name) is cancelled.")) } }
+            else if let skip { if skip != last.skip, !isOffSaid { news.append(String(localized: "\(name) no longer stops at \((skip == .from ? r.from : r.to).stopName).")) } }
             else if let dep, !(unsure && last.cancelled) {
                 if let platform, let was = last.platform, platform != was { news.append(QuayText.Kind(r.line).nowLeaves(name, from: platform)) }
                 if abs(late - last.late) >= 2 {
