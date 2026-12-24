@@ -93,7 +93,7 @@ final class Outdoors {
 }
 
 /// Puts the outdoor stores into the environment and tells them where you are, what the map shows, which add-ons are on and what
-/// journeys were planned. One line in SantiagoApp: `.outdoorStores(app)`, inside `.addonStores(app)`.
+/// journeys were planned. One line in SantiagoApp: `.outdoorStores(app)`, inside `.addonStores(app, search)`.
 struct OutdoorStores: ViewModifier {
     let app: AppModel
     @State private var outdoors: Outdoors

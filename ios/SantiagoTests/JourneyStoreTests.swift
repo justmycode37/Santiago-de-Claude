@@ -237,7 +237,7 @@ final class JourneyStoreTests: XCTestCase {
         b.id = "b"
         answer(Fx.direct("a", dep: 10), b)
         await plan()
-        app.path = [.events]
+        app.path = [.stations3D]
         store.select(id: "a")
         let l = reminder(try XCTUnwrap(store.timelines["b"])), ride = try XCTUnwrap(store.timelines["b"]?.rides.first), call = ride.from
         engine.trip = { r in
@@ -1001,7 +1001,7 @@ final class JourneyStoreTests: XCTestCase {
             app.path = [route]
             XCTAssertTrue(store.isOpen, "\(route)")
         }
-        app.path = [.journeys, .journeyDetail("a"), .events]
+        app.path = [.journeys, .journeyDetail("a"), .stations3D]
         XCTAssertFalse(store.isOpen, "something was opened over it")
         app.path = [.journeys, .journeyDetail("a")]
         XCTAssertTrue(store.isOpen)

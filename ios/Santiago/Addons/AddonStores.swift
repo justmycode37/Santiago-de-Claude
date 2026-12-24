@@ -2,7 +2,7 @@ import MapKit
 import SwiftUI
 
 /// Puts the add-on stores into the environment, feeds the walking-pace measuring and keeps what they draw on the map in step with the camera, the settings
-/// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`.
+/// and which add-ons are on. One line in SantiagoApp: `.addonStores(app, search)`.
 struct AddonStores: ViewModifier {
     let app: AppModel
     let search: SearchStore
