@@ -156,6 +156,9 @@ final class MapModel {
 
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
 
+    /// The map goes along with something: the traveller's dot, a trip, a vehicle.
+    var isFollowing: Bool { follow != .none || owner?.object.object != nil }
+
     private func endFollowing() {
         guard let was = owner else { return }
         owner = nil

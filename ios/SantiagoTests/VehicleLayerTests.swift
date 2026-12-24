@@ -169,6 +169,9 @@ struct VehicleLayerTests {
         #expect(abs(after.midY - before.midY - way) < 2, "its frame goes with the map: \(before) → \(after), the map by \(way)")
         #expect(elements().count == 2 && elements().allSatisfy { e in was.contains { $0 === e } })
         #expect(was[0].accessibilityActivate() && source.openVehicle == "near")
+        // moved to the other one, the map has that first once it rests
+        model.setCamera(center: Self.at(60, 100), duration: 0)
+        #expect(await until { spoken() == ["far", "near"] })
     }
 
     @Test func theOpenOneLiesOnTop() async {
