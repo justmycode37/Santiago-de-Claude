@@ -123,6 +123,15 @@ The times it runs by are given in the phone's clock, which may be off (`ClockShi
 
 Home Screen widgets, controls and Siri go into the same target: a folder of their own in `SantiagoWidgets/` and a line in `SantiagoWidgets.swift`.
 
+## A vehicle
+
+Its card opens, and the map goes along with it: from a list nearer, from a tap on the map as near as it is. It keeps to the middle of what the sheet leaves
+free. A pan or a turn of the map ends that, a pinch does not; "Follow" at the head of the card, which stays in sight, brings it back. Where the live map
+does not have it, the camera glides after where its times put it. Nothing is felt by itself.
+
+`dev.sh shot vehicle-trace out.png --wait 45 -- -santiago.trace /path/file.csv` follows a real train while its card goes down and up, and writes where
+it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
+
 ## Unlike the web
 
 - "Get off" comes again where the train is much later than it said; on the web it comes once.
@@ -136,5 +145,5 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 ## Looking at it
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
-`-timetable`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
+`-timetable`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
 The Live Activity's states are previews in `TripLiveActivity.swift`. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.
