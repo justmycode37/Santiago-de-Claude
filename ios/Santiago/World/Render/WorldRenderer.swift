@@ -54,6 +54,8 @@ final class WorldRenderer {
     private(set) var cpu = 0.0
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
+    /// Seconds between the last two frames.
+    private var interval = 0.0
 
     private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture, away: any MTLTexture, isStored: Bool }
 
@@ -198,8 +200,7 @@ final class WorldRenderer {
         drawn = true
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
-        cpu = CACurrentMediaTime() - began
-        numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step, context)
+        (cpu, interval) = (CACurrentMediaTime() - began, step)
     }
 
     /// The land and the buildings keep what they can have again up to limits of their own, together all there is: whoever comes later finds
@@ -230,6 +231,7 @@ final class WorldRenderer {
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
         guard drawn, let compose, let targets, let frame else { return }
+        let began = CACurrentMediaTime()
         let quality = context.quality, size = SIMD2(Float(targets.picture.width), Float(targets.picture.height))
         var part = part, soft = WorldSoftness(clip: frame.clip, part: part, size: size, focal: Float(frame.focal * frame.scale) * Float(quality.resolution),
                                               blend: Float(blend), taps: quality.isLight ? 8 : 20)
@@ -245,6 +247,8 @@ final class WorldRenderer {
         e.setVertexBuffer(gpu.ring.buffer, offset: known, index: 0)
         let map = WorldOver(pixels: size, scale: Float(frame.scale), blend: Float(blend))
         for p in parts { p.over(e, frame, context, map) }
+        // (here a frame ends: what is drawn over the picture counts too)
+        numbers.add(cpu: cpu + CACurrentMediaTime() - began, gpu: gpu.ring.gpuTime, interval: interval, context)
     }
 
     /// The next frame: at once, or when the slowest of what moves is worth it.
