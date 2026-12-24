@@ -20,6 +20,8 @@ final class LandStore {
     private var busy: Set<TileKey> = []
     /// Tiles that came before the one above them.
     private var early: [TileKey: TileBlob] = [:]
+    /// When there last was no room for a tile.
+    private(set) var full = -Double.infinity
 
     func used(_ places: [Int], _ frame: Int) { for p in places { uses[p] = frame } }
     func nothing(at k: TileKey) { empty.insert(k) }
@@ -42,7 +44,7 @@ final class LandStore {
             }
             let vertices = sheet.points * MemoryLayout<LandVertex>.stride, size = vertices + sheet.corners * (sheet.short ? 2 : 4)
             drop(to: limit - size - own, gpu)
-            guard let slice = gpu.arena.take(size) else { return }
+            guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
             let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: sheet.points), triangles: slice.contents + vertices)
             let steps = await Self.copy(sheet, above, to)
             bytes += slice.bytes + own

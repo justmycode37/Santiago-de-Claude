@@ -196,7 +196,7 @@ final class StationPart: WorldPart, WorldRails {
             if stands != s.isUp { s.isUp = stands; laid(s); world.replace(station: s.row, read.keys[s.row] ?? [], stands, by: s.place) }
             if s.away < most * 1.1 { s.wanted = now }
         }
-        guard coming.count < 3, now - full > 2 else { return }
+        guard coming.count < 3, now - full > world.gpu.arena.pause else { return }
         let room = limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
         let land = onLand ? (world.ground as? LandPart)?.store : nil
         if onLand {

@@ -152,7 +152,7 @@ final class WorldRenderer {
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
-        makeRoom(began)
+        makeRoom(began, isStill: isStill)
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
         // The flat map is back under the world a few degrees before it is seen: it reads a part of its tiles again (6 of 27, measured).
         let hides = camera.pitch > (covers ? Self.hides.lowerBound : Self.hides.upperBound)
@@ -205,14 +205,23 @@ final class WorldRenderer {
 
     /// The land and the buildings keep what they can have again up to limits of their own, together all there is: whoever comes later finds
     /// no room. Then both give a block's worth back, every two seconds at most, and a map that stands still goes on until all have asked again.
-    private func makeRoom(_ now: Double) {
-        if gpu.arena.isShort, now - roomAt > 2 {
-            (gpu.arena.isShort, roomAt) = (false, now)
-            parts.forEach { $0.makeRoom(WorldArena.block) }
+    /// Is all that there is in the picture, they ask less and less often, until the map moves.
+    private func makeRoom(_ now: Double, isStill: Bool) {
+        let arena = gpu.arena
+        if !isStill { arena.pause = WorldArena.soonest }
+        if arena.isShort || arena.isRefused, now - roomAt >= arena.pause {
+            let before = arena.going
+            if arena.isShort { parts.forEach { $0.makeRoom(WorldArena.block) } }
+            (gaveRoom, asksAgain, roomAt) = (arena.going > before, true, now)
+            arena.pause = gaveRoom || !isStill ? WorldArena.soonest : min(WorldArena.latest, arena.pause * 2)
+            (arena.isShort, arena.isRefused) = (false, false)
         }
-        if gpu.arena.isShort || now - roomAt < 2.5 { context.soon(0.25) }
+        guard arena.isShort || arena.isRefused || asksAgain else { return }
+        let left = roomAt + arena.pause + 0.1 - now
+        if left <= 0 { asksAgain = false }
+        context.soon(gaveRoom && left > 0 ? min(0.25, left) : max(0.25, left))
     }
-    private var roomAt = -Double.infinity
+    private var roomAt = -Double.infinity, gaveRoom = false, asksAgain = false
 
     private func cover(_ all: Bool) {
         covers = all
@@ -268,6 +277,7 @@ final class WorldRenderer {
     func shrink() {
         context.isSeen = blend > 0
         parts.forEach { $0.shrink() }
+        gpu.arena.pause = WorldArena.soonest
         targets = nil
         free()
         // (what the frames on their way still read is free only after the last of them)

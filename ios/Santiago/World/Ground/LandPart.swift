@@ -45,10 +45,10 @@ final class LandPart: WorldPart, WorldGround {
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         // (what is wanted changes slowly: asked ten times a second, or when something came; never left out at the end)
-        let due = frame.time - asked > 0.1 || seen != store.version
+        let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
         if let source, due {
             (asked, seen) = (frame.time, store.version)
-            let list = tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
+            let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
             if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); feed.want(source, list) }
         }
         let paints = picture.prepare(frame, world, store, isBusy: due)
@@ -58,7 +58,7 @@ final class LandPart: WorldPart, WorldGround {
         world.triangles += tree.triangles
         world.calls += tree.runs.count
         // (only for what was not asked for yet: what is on its way wakes the map when it comes, and what cannot be had lets it rest)
-        if !due, tree.wishes.contains(where: { !wanted.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
+        if !due, !isFull, tree.wishes.contains(where: { !wanted.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
         return paints || tree.moving
     }
 

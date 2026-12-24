@@ -135,7 +135,7 @@ final class LandmarkPart: WorldPart {
 
     /// Unpacks a level away from the main thread; the coarsest one first, which is there at once. - Parameter l: nil: the file, too
     private func load(_ s: Standing, _ l: Int?, _ world: WorldContext) {
-        guard !s.isLoading, ProcessInfo.processInfo.systemUptime - s.full > 2 else { return }
+        guard !s.isLoading, ProcessInfo.processInfo.systemUptime - s.full > world.gpu.arena.pause else { return }
         s.isLoading = true
         let files: Files = files, known = s.model?.file, name = s.entry.id + ".slm"
         Task { [weak self, weak world] in

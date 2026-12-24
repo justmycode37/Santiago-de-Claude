@@ -163,6 +163,37 @@ import Testing
         #expect(wants.slice != nil && keeps.asked == 1 && arena.held <= arena.limit)
     }
 
+    /// All there is is in the picture and nothing can be given back: on a map at rest it is asked for less and less often, and soon again once the map moves.
+    @MainActor @Test func aFullMapComesToRest() async throws {
+        final class Keeps: WorldPart {
+            var slices: [WorldArena.Slice] = [], asked = 0
+            func build(_ gpu: WorldGPU) async throws { while let s = gpu.arena.take(4 << 20) { slices.append(s) } }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+            func makeRoom(_ bytes: Int) { asked += 1 }
+        }
+        final class Wants: WorldPart {
+            var full = -Double.infinity, tries = 0
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool {
+                guard f.time - full > w.gpu.arena.pause else { return false }
+                tries += 1
+                if w.gpu.arena.take(6 << 20) == nil { full = f.time }
+                return false
+            }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        let keeps = Keeps(), wants = Wants(), at = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(at, height: 540)); $0.add(keeps); $0.add(wants) }
+        let p = try #require(made), c = p.camera(at.latitude, at.longitude, 16, 60), arena = p.renderer.gpu.arena
+        var wanted = true, frames = 0
+        p.renderer.wantsFrame = { wanted = true }
+        let began = ContinuousClock.now
+        while began.duration(to: .now) < .seconds(3.5) { if wanted { wanted = false; frames += 1; await p.draw(c) } else { try await Task.sleep(for: .milliseconds(10)) } }
+        #expect(frames <= 6 && wants.tries == 2 && keeps.asked == 2 && arena.pause == 4, "\(frames) frames, \(wants.tries) tries, \(arena.pause) s")
+        await p.draw(p.camera(at.latitude + 0.001, at.longitude, 16, 60))
+        #expect(arena.pause == WorldArena.soonest)
+    }
+
     /// Too much for the chip's own memory: less is drawn, for a while with a copy outside; and it is said once, not for ever.
     @Test func aLostFrameTakesAStepDown() {
         var b = Budget()
