@@ -36546,6 +36546,28 @@
         }
       }
     },
+    "Santiago cannot read your data yet. Close the app and open it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago kann Ihre Daten noch nicht lesen. Schliessen Sie die App und öffnen Sie sie wieder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago ne peut pas encore lire vos données. Fermez l’app et rouvrez-la."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago non può ancora leggere i tuoi dati. Chiudi l’app e riaprila."
+          }
+        }
+      }
+    },
     "Santiago does not know this stop.": {
       "localizations": {
         "de": {
