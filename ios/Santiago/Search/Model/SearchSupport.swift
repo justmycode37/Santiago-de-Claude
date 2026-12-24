@@ -81,22 +81,13 @@ nonisolated extension LatLon {
 nonisolated enum Distance {
     // (rounded half up, as the web does)
     private static func tenths(_ m: Double) -> String { String(format: "%.1f km", (m / 100 + 0.5).rounded(.down) / 10) }
-    private static func tens(_ m: Double) -> Int { Int((m / 10 + 0.5).rounded(.down)) * 10 }
+    static func tens(_ m: Double) -> Int { Int((m / 10 + 0.5).rounded(.down)) * 10 }
 
     /// The place search's words (src/places.ts `formatDistance`): "120 m", "1.4 km", "12 km".
     static func place(_ m: Double) -> String {
         if m < 950 { return "\(max(10, tens(m))) m" }
         if m < 9950 { return tenths(m) }
         return "\(Int((m / 1000 + 0.5).rounded(.down))) km"
-    }
-
-    /// The same as it is shown, in the language of the app: "120 מ׳". (The others are parts of texts that are kept and compared.)
-    static func shown(_ m: Double) -> String {
-        guard !AppText.language.isOwn else { return place(m) }
-        let (value, unit, digits): (Double, UnitLength, Int) = m < 950 ? (Double(max(10, tens(m))), .meters, 0)
-            : m < 9950 ? ((m / 100 + 0.5).rounded(.down) / 10, .kilometers, 1) : ((m / 1000 + 0.5).rounded(.down), .kilometers, 0)
-        return Measurement(value: value, unit: unit).formatted(
-            .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(digits)).locale(AppText.locale)).locale(AppText.locale))
     }
 
     /// The other rows' (src/util.ts `fmtDist`): "850 m", "1.2 km" (to 10 m, at least 10 m).
