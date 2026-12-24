@@ -4,6 +4,9 @@ import XCTest
 final class SavePlaceTests: XCTestCase {
     private let app = XCUIApplication()
 
+    /// (the app starts more than once, or the Mac has much to do)
+    override func setUp() { executionTimeAllowance = 180 }
+
     @MainActor private func open(_ scene: String) {
         app.launchEnvironment["SANTIAGO_SCENE"] = scene
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
