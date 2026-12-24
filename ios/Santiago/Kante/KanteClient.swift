@@ -230,9 +230,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
 }
 
 /// An answer as it comes in: what the server says of it, then its bytes in the pieces the network has them in.
-private nonisolated enum AnswerPart: Sendable { case response(URLResponse), data(Data) }
+nonisolated enum AnswerPart: Sendable { case response(URLResponse), data(Data) }
 
-private nonisolated extension URLSession {
+nonisolated extension URLSession {
     /// (`bytes(for:)` hands over one byte at a time)
     func parts(for request: URLRequest) -> AsyncThrowingStream<AnswerPart, Error> {
         AsyncThrowingStream { continuation in
