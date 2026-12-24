@@ -238,6 +238,33 @@ struct VehicleLayoutTests {
         #expect(VehicleTrack.close(tracks).map { [$0.0, $0.1] } == [[0, 2]])
     }
 
+    /// A train that stands is not laid anew on the resting map, but in each frame in which it goes over to another platform's track: else it would stay as pale as it was in the first of them.
+    @Test func oneThatGoesOverToAnotherTrackIsLaidInEachFrame() throws {
+        let layout = VehicleLayout(), make = VehicleMake.of(mode: .rail, category: "IC", operator: "SBB", name: "IC 1")
+        func placed(_ north: Double, _ t: Double) throws -> VehicleLayout.Placed {
+            let stop = at(0, north)
+            var hop = VehicleHop(from: stop, to: stop, dep: 0, arr: 0, nextSeq: 2, point: stop, mode: .rail)
+            hop.behind = way(at(-2000, north), stop)
+            let v = MapVehicle(id: "train", hop: hop, make: make, line: ShownLine(category: "IC", number: "1"), headsign: "")
+            layout.step([v], at: t, clock: t)
+            return try #require(layout.place([v], clock: t, slack: 0.5) { _, _ in .yes }.first)
+        }
+        let stands = try placed(0, 10)
+        #expect(try placed(0, 10.05).stamp == stands.stamp)
+        var stamps = [stands.stamp], strengths: [Double] = [], t = 10.1, p = try placed(12, t)
+        while p.shown.change != nil, t < 12 {
+            stamps.append(p.stamp)
+            strengths.append(p.shown.strength)
+            t += 0.05
+            p = try placed(12, t)
+        }
+        #expect(strengths.count > 8 && Set(stamps).count == strengths.count + 1, "\(stamps)")
+        #expect(strengths.min()! < 0.1 && zip(strengths, strengths.dropFirst()).allSatisfy { $0 != $1 }, "\(strengths)")
+        #expect(p.shown.strength == 1 && !stamps.contains(p.stamp))
+        #expect(LiveGeo.distM(p.shown.coordinate, at(0, 12)) < 0.1)
+        #expect(try placed(12, t + 0.05).stamp == p.stamp && placed(12, t + 0.1).stamp == p.stamp, "then it rests again")
+    }
+
     /// The way back begins where the way there ends: it does not lie on itself.
     @Test func aTrainThatTurnsRoundIsAsLongAsBefore() throws {
         let stop = at(0), back = VehicleHop(from: stop, to: stop, dep: 100, arr: 0, nextSeq: 2, point: stop,
