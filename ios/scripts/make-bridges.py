@@ -195,7 +195,7 @@ def pieces(cache):
 
 
 def with_lines(found, rail, road):
-    """The pieces as the survey's own lines have them where the tiles' mesh gave another line (rails more than half a metre off, or several lines for one), and those the tiles lack."""
+    """The pieces as the survey's own lines have them where the tiles' mesh gave another line (rails more than half a metre off, several lines for one, more than a metre too high or low, or one that goes on over the next bridge, which then is there twice), and those the tiles lack."""
     lines = {int(v): (l, i) for l in (road, rail) for i, v in enumerate(l.t["id"])}
     several, out, done, mended = collections.Counter(p[1] for p in found), [], set(), 0
     for p in found:
@@ -206,7 +206,7 @@ def with_lines(found, rail, road):
             if np.hypot(*(q[:, :2].mean(0) - m[:, :2].mean(0))) < 500:
                 k = bridge_gaps.at(q, np.linspace(0, bridge_gaps.run(q)[-1], 9)) if several[p[1]] < 2 else None
                 off = max(np.hypot(*(nearest_on(v, m) - v)[:2]) for v in k[1:-1]) if k is not None else math.inf
-                if off > 0.5 and (p[2] in (RAIL, NARROW, TRAM) or several[p[1]] > 1):
+                if off > 0.5 and (p[2] in (RAIL, NARROW, TRAM) or several[p[1]] > 1) or p[2] not in (PATH, STAIRS) and bridge_gaps.apart(m, q) > 1 or bridge_gaps.run(m)[-1] > bridge_gaps.run(q)[-1] + 5:
                     if p[1] in done: continue
                     done.add(p[1])
                     mended += 1

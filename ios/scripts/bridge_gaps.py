@@ -86,6 +86,17 @@ def at(line, s):
     return np.column_stack([np.interp(s, r, line[:, c]) for c in range(3)])
 
 
+def apart(mesh, line, winds=False):
+    """How much higher or lower than the survey's line the mesh's is anywhere: where bridges cross, the top of the upper one was taken for the lower one's, or the other way round.
+    `winds`: a ramp that turns over itself is compared with its own winding, the nearest in height of those at the place."""
+    q = at(line, np.linspace(0, r := run(line)[-1], max(5, int(r / 3)))[1:-1])
+    w = at(mesh, np.linspace(0, r := run(mesh)[-1], max(9, int(r))))
+    d = np.hypot(q[:, None, 0] - w[None, :, 0], q[:, None, 1] - w[None, :, 1])
+    j = np.where(d < d.min(1)[:, None] + 1, np.abs(w[None, :, 2] - q[:, None, 2]), np.inf).argmin(1) if winds else d.argmin(1)
+    # (what is beyond one of its ends is not on it)
+    return np.abs(w[j, 2] - q[:, 2])[(d[np.arange(len(q)), j] < 6) & (j > 0) & (j < len(w) - 1)].max(initial=0)
+
+
 def _heights(places, ask, name=None):
     """Asked for at most once: what is known is in the cache folder."""
     of = zlib.crc32(np.round(places[:, :2], 1).tobytes())
@@ -179,7 +190,7 @@ class Decks:
         t = np.clip(far, 0, long)
         q, past = a + d * (t / long)[:, None] - p[x], np.abs(far - t)
         # (its own may be shorter than the survey's line)
-        out[x[(np.hypot(q[:, 0], q[:, 1]) < np.where(its, OWN, beside[x])) & (np.abs(q[:, 2]) < np.where(its, 3, off)) & (~its | (past < ONTO))]] = True
+        out[x[(np.hypot(q[:, 0], q[:, 1]) < np.where(its, OWN, beside[x])) & (np.abs(q[:, 2]) < np.where(its, 2, off)) & (~its | (past < ONTO))]] = True
         return out
 
     def carried(self, lines, of, p, rails):
