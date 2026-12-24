@@ -55,12 +55,14 @@ final class TrafficPart: WorldPart {
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        let l = try await gpu.library(TrafficShader.source), m = try await gpu.library(ModelShader.source)
-        bodies = try await gpu.pipeline(m, "modelVertex", "modelFragment")
-        shades = try await gpu.pipeline(m, "shadeVertex", "shadeFragment", blend: .over)
         let roster = roster
-        models.build(gpu, roster: await Task.detached { roster() }.value)
-        program = try await gpu.pipeline(l, "coachVertex", "coachFragment")
+        async let read = Task.detached { roster() }.value
+        async let plain = gpu.library(TrafficShader.source), real = gpu.library(ModelShader.source)
+        let l = try await plain, m = try await real
+        async let coach = gpu.pipeline(l, "coachVertex", "coachFragment"), body = gpu.pipeline(m, "modelVertex", "modelFragment"), shade = gpu.pipeline(m, "shadeVertex", "shadeFragment", blend: .over)
+        (bodies, shades) = (try await body, try await shade)
+        models.build(gpu, roster: await read)
+        program = try await coach
     }
 
     // What `prepare` works with, kept from frame to frame.
