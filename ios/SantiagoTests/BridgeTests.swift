@@ -145,7 +145,9 @@ struct BridgeTests {
         func feet(_ pieces: [Piece]) throws -> [Double] {
             let c = Self.corners(try Self.mesh(try Self.index(pieces), land)).filter { $0.v.tone == BridgeMesh.body && $0.p.z < 519 }
             #expect(c.allSatisfy { abs($0.p.z - 517.5) < 0.1 && abs($0.p.y) < 4 })
-            return Set(c.map { ($0.p.x / 10).rounded() * 10 }).sorted()
+            // (the middle of each: its corners are less than 6 m apart)
+            let x = Set(c.map(\.p.x)).sorted()
+            return x.reduce(into: [[Double]]()) { if let last = $0.last?.last, $1 - last < 6 { $0[$0.count - 1].append($1) } else { $0.append([$1]) } }.map { ($0.first! + $0.last!) / 2 }
         }
         let all = try feet([long])
         #expect(all.count > 8 && zip(all, all.dropFirst()).allSatisfy { $1 - $0 < 46 })
