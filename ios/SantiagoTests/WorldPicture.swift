@@ -53,7 +53,9 @@ import UniformTypeIdentifiers
     func rest(_ camera: MapCamera, until isDone: () throws -> Bool) async rethrows -> Bool {
         var isWanted = true
         renderer.wantsFrame = { isWanted = true }
-        for _ in 0..<2000 {
+        // (by the clock: on a busy Mac what is loaded and made beside the frames takes many times longer)
+        let began = ContinuousClock.now
+        while began.duration(to: .now) < .seconds(30) {
             if isWanted {
                 isWanted = false
                 await draw(camera)

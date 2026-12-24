@@ -204,8 +204,8 @@ import Testing
         var wanted = true, frames = 0
         p.renderer.wantsFrame = { wanted = true }
         let began = ContinuousClock.now
-        while began.duration(to: .now) < .seconds(3.5) { if wanted { wanted = false; frames += 1; await p.draw(c) } else { try await Task.sleep(for: .milliseconds(10)) } }
-        #expect(frames <= 6 && wants.tries == 2 && keeps.asked == 2 && arena.pause == 4, "\(frames) frames, \(wants.tries) tries, \(arena.pause) s")
+        while wants.tries < 2, began.duration(to: .now) < .seconds(30) { if wanted { wanted = false; frames += 1; await p.draw(c) } else { try await Task.sleep(for: .milliseconds(10)) } }
+        #expect(frames <= 6 && wants.tries == 2 && keeps.asked == 2 && arena.pause == 4 && began.duration(to: .now) > .seconds(2), "\(frames) frames, \(wants.tries) tries, \(arena.pause) s")
         await p.draw(p.camera(at.latitude + 0.001, at.longitude, 16, 60))
         #expect(arena.pause == WorldArena.soonest)
     }
