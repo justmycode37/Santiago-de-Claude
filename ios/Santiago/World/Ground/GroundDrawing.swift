@@ -69,6 +69,7 @@ actor GroundDrawing {
     private var styles: [Bool: GroundStyle]
     private var read: [Name: Read] = [:]
     private var count = 0
+    private static let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     init(_ styles: [Bool: GroundStyle] = [:]) { self.styles = styles }
 
@@ -138,16 +139,32 @@ actor GroundDrawing {
     }
 
     private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, decks: BridgeIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
-        let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = Self.srgbSpace
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
-        func colour(_ v: SIMD4<Float>) -> CGColor { CGColor(colorSpace: space, components: [CGFloat(v.x), CGFloat(v.y), CGFloat(v.z), CGFloat(v.w)])! }
+        var colorCache: [SIMD4<Float>: CGColor] = [:]
+        colorCache.reserveCapacity(32)
+        @inline(__always) func colour(_ v: SIMD4<Float>) -> CGColor {
+            if let cached = colorCache[v] { return cached }
+            let made = CGColor(colorSpace: space, components: [CGFloat(v.x), CGFloat(v.y), CGFloat(v.z), CGFloat(v.w)])!
+            colorCache[v] = made
+            return made
+        }
         c.setFillColor(colour(style.ground))
         c.fill(CGRect(x: 0, y: 0, width: n, height: n))
         // From the north-west down, as the tiles count.
         c.translateBy(x: 0, y: CGFloat(n))
         c.scaleBy(x: 1, y: -1)
-        let times = Double(1 << up), corner = SIMD2(Double(Int(page.x) & (1 << up - 1)), Double(Int(page.y) & (1 << up - 1))) * side - Double(GroundPages.margin)
+        let times = Double(1 << up), cornerX = Double(Int(page.x) & (1 << up - 1)) * side - Double(GroundPages.margin)
+        let cornerY = Double(Int(page.y) & (1 << up - 1)) * side - Double(GroundPages.margin)
+        let fullD = Double(n)
+
+        var lastFillColor: SIMD4<Float>? = style.ground
+        var lastStrokeColor: SIMD4<Float>? = nil
+        var lastLineWidth = -1.0
+        var lastDash: [CGFloat] = []
+        var dashBuf: [CGFloat] = []
+        dashBuf.reserveCapacity(8)
 
         // (metres of a pixel of this page)
         let metres = GroundPages.rect(page).width / side * LocalFrame.equatorM / cosh(.pi * (1 - 2 * (Double(page.y) + 0.5) / Double(1 << Int(page.level))))
@@ -167,16 +184,20 @@ actor GroundDrawing {
             }()
             guard !takes.isEmpty else { continue }
             let scale = side * times / Double(layer.extent)
-            func at(_ p: SIMD2<Int32>) -> CGPoint { CGPoint(x: Double(p.x) * scale - corner.x, y: Double(p.y) * scale - corner.y) }
             if !l.isArea {
                 c.setLineCap(l.cap == "round" ? .round : l.cap == "square" ? .square : .butt)
                 c.setLineJoin(l.join == "round" ? .round : l.join == "bevel" ? .bevel : .miter)
                 c.setMiterLimit(2)
             }
             let bend = l.bend / metres
+            let useBend = bend > 0.7
+            let tight = 3.0 / metres
             for n in takes {
-                let isOpen = n < 0, k = isOpen ? ~n : n, f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
-                guard high.x > -room, high.y > -room, low.x < Double(GroundPages.full) + room, low.y < Double(GroundPages.full) + room else { continue }
+                let isOpen = n < 0, k = isOpen ? ~n : n, f = layer.features[Int(k)]
+                let lowX = Double(f.low.x) * scale - cornerX, lowY = Double(f.low.y) * scale - cornerY
+                let highX = Double(f.high.x) * scale - cornerX, highY = Double(f.high.y) * scale - cornerY
+                let room = 40.0
+                guard highX > -room, highY > -room, lowX < fullD + room, lowY < fullD + room else { continue }
                 // (what a deck carries is painted on that; a bridge that is not drawn for itself stays in the picture, or the road would stop at the river)
                 var lines = layer.lines[f.lines], from = layer.points
                 if let decks, isWay, layer.value(f, "brunnel") == .text("bridge") {
@@ -202,33 +223,245 @@ actor GroundDrawing {
                     guard width > 0.05 else { continue }
                 }
                 guard v.w > 0.01 else { continue }
-                c.beginPath()
-                let soft = bend > 0.7 ? CGMutablePath() : nil
-                for points in lines {
-                    if let soft { Self.bent(points, from, bend, tight: 3 / metres, isRing: f.kind == .area, soft, at); if f.kind == .area { soft.closeSubpath() }; continue }
-                    c.move(to: at(from[points.lowerBound]))
-                    // (what is nearer than a third of a pixel is the same point)
-                    var last = from[points.lowerBound]
-                    for j in points.dropFirst() {
-                        let p = from[j], d = p &- last
-                        if j < points.upperBound - 1, Double(max(abs(d.x), abs(d.y))) * scale < 0.35 { continue }
-                        c.addLine(to: at(p))
-                        last = p
+
+                var hasDash = false
+                if !l.isArea {
+                    dashBuf.removeAll(keepingCapacity: true)
+                    if case let .list(d)? = l.dash?.value(scene) {
+                        for item in d {
+                            if let num = item.number { dashBuf.append(CGFloat(max(0.1, num * width))) }
+                        }
+                        hasDash = !dashBuf.isEmpty
                     }
-                    if f.kind == .area { c.closePath() }
                 }
-                if let soft { c.addPath(soft) }
+
+                let isRing = f.kind == .area
+                let clipPad = max(40.0, (l.isArea ? 2.0 : width * 2.5) + (useBend ? bend : 0.0) + 4.0)
+                let clipMin = -clipPad, clipMax = fullD + clipPad
+                let checkSubBox = lines.count > 1
+
+                c.beginPath()
+                var anyEmitted = false
+                from.withUnsafeBufferPointer { fromBuf in
+                    guard let fromP = fromBuf.baseAddress else { return }
+                    let fromCount = fromBuf.count
+                    for pts in lines {
+                        let lo = pts.lowerBound, hi = pts.upperBound
+                        guard lo >= 0, hi <= fromCount, lo < hi else { continue }
+                        if checkSubBox && !Self.subpathHitsBox(lo, hi, fromP, scale: scale, cornerX: cornerX, cornerY: cornerY, clipMin: clipMin, clipMax: clipMax) {
+                            continue
+                        }
+                        if isRing {
+                            if useBend {
+                                if Self.emitBentRing(lo, hi, fromP, scale: scale, cornerX: cornerX, cornerY: cornerY, bend: bend, tight: tight, into: c) {
+                                    c.closePath()
+                                    anyEmitted = true
+                                }
+                            } else {
+                                Self.emitStraightRing(lo, hi, fromP, scale: scale, cornerX: cornerX, cornerY: cornerY, into: c)
+                                c.closePath()
+                                anyEmitted = true
+                            }
+                        } else if useBend {
+                            if Self.emitBentLineFull(lo, hi, fromP, scale: scale, cornerX: cornerX, cornerY: cornerY, bend: bend, tight: tight, into: c) {
+                                anyEmitted = true
+                            }
+                        } else if !hasDash {
+                            if Self.emitStraightLineClipped(lo, hi, fromP, scale: scale, cornerX: cornerX, cornerY: cornerY, clipMin: clipMin, clipMax: clipMax, into: c) {
+                                anyEmitted = true
+                            }
+                        } else {
+                            Self.emitStraightLineFull(lo, hi, fromP, scale: scale, cornerX: cornerX, cornerY: cornerY, into: c)
+                            anyEmitted = true
+                        }
+                    }
+                }
+                guard anyEmitted else { continue }
+
                 if l.isArea {
-                    c.setFillColor(colour(v))
+                    if lastFillColor != v {
+                        c.setFillColor(colour(v))
+                        lastFillColor = v
+                    }
                     c.fillPath()
                 } else {
-                    c.setStrokeColor(colour(v))
-                    c.setLineWidth(width)
-                    if case let .list(d)? = l.dash?.value(scene) { c.setLineDash(phase: 0, lengths: d.compactMap(\.number).map { max(0.1, $0 * width) }) } else { c.setLineDash(phase: 0, lengths: []) }
+                    if lastStrokeColor != v {
+                        c.setStrokeColor(colour(v))
+                        lastStrokeColor = v
+                    }
+                    if lastLineWidth != width {
+                        c.setLineWidth(width)
+                        lastLineWidth = width
+                    }
+                    if dashBuf != lastDash {
+                        c.setLineDash(phase: 0, lengths: dashBuf)
+                        lastDash = dashBuf
+                    }
                     c.strokePath()
                 }
             }
         }
+    }
+
+    @inline(__always)
+    private static func subpathHitsBox(
+        _ lo: Int, _ hi: Int, _ fromP: UnsafePointer<SIMD2<Int32>>,
+        scale: Double, cornerX: Double, cornerY: Double, clipMin: Double, clipMax: Double
+    ) -> Bool {
+        var rMinX = Int32.max, rMaxX = Int32.min, rMinY = Int32.max, rMaxY = Int32.min
+        var j = lo
+        while j < hi {
+            let p = fromP[j]
+            if p.x < rMinX { rMinX = p.x }; if p.x > rMaxX { rMaxX = p.x }
+            if p.y < rMinY { rMinY = p.y }; if p.y > rMaxY { rMaxY = p.y }
+            j &+= 1
+        }
+        return Double(rMaxX) * scale - cornerX >= clipMin && Double(rMinX) * scale - cornerX <= clipMax
+            && Double(rMaxY) * scale - cornerY >= clipMin && Double(rMinY) * scale - cornerY <= clipMax
+    }
+
+    @inline(__always)
+    private static func emitStraightRing(
+        _ lo: Int, _ hi: Int, _ fromP: UnsafePointer<SIMD2<Int32>>,
+        scale: Double, cornerX: Double, cornerY: Double, into c: CGContext
+    ) {
+        let p0 = fromP[lo]
+        c.move(to: CGPoint(x: Double(p0.x) * scale - cornerX, y: Double(p0.y) * scale - cornerY))
+        var last = p0
+        let lastIdx = hi &- 1
+        var j = lo &+ 1
+        while j < hi {
+            let p = fromP[j]
+            if j < lastIdx {
+                let dx = (p.x &- last.x).magnitude, dy = (p.y &- last.y).magnitude
+                if Double(dx > dy ? dx : dy) * scale < 0.35 { j &+= 1; continue }
+            }
+            c.addLine(to: CGPoint(x: Double(p.x) * scale - cornerX, y: Double(p.y) * scale - cornerY))
+            last = p
+            j &+= 1
+        }
+    }
+
+    @inline(__always)
+    private static func emitStraightLineFull(
+        _ lo: Int, _ hi: Int, _ fromP: UnsafePointer<SIMD2<Int32>>,
+        scale: Double, cornerX: Double, cornerY: Double, into c: CGContext
+    ) {
+        emitStraightRing(lo, hi, fromP, scale: scale, cornerX: cornerX, cornerY: cornerY, into: c)
+    }
+
+    /// Emits only segments of an unclosed undashed straight line whose bbox intersects `[clipMin, clipMax]^2`.
+    /// Every artificial start/end lies strictly outside `[clipMin, clipMax]^2`, preserving exact pixels inside `[0, full)`.
+    @inline(__always)
+    private static func emitStraightLineClipped(
+        _ lo: Int, _ hi: Int, _ fromP: UnsafePointer<SIMD2<Int32>>,
+        scale: Double, cornerX: Double, cornerY: Double,
+        clipMin: Double, clipMax: Double, into c: CGContext
+    ) -> Bool {
+        let p0 = fromP[lo]
+        var last = p0
+        var px = Double(p0.x) * scale - cornerX, py = Double(p0.y) * scale - cornerY
+        let lastIdx = hi &- 1
+        var j = lo &+ 1
+        var inRun = false, emitted = false
+        while j < hi {
+            let p = fromP[j]
+            if j < lastIdx {
+                let dx = (p.x &- last.x).magnitude, dy = (p.y &- last.y).magnitude
+                if Double(dx > dy ? dx : dy) * scale < 0.35 { j &+= 1; continue }
+            }
+            let qx = Double(p.x) * scale - cornerX, qy = Double(p.y) * scale - cornerY
+            let hit = (px > qx ? px : qx) >= clipMin && (px < qx ? px : qx) <= clipMax
+                   && (py > qy ? py : qy) >= clipMin && (py < qy ? py : qy) <= clipMax
+            if hit {
+                if !inRun {
+                    c.move(to: CGPoint(x: px, y: py))
+                    inRun = true
+                }
+                c.addLine(to: CGPoint(x: qx, y: qy))
+                emitted = true
+            } else {
+                inRun = false
+            }
+            px = qx; py = qy; last = p
+            j &+= 1
+        }
+        return emitted
+    }
+
+    private static func emitBentRing(
+        _ lo: Int, _ hi: Int, _ all: UnsafePointer<SIMD2<Int32>>,
+        scale: Double, cornerX: Double, cornerY: Double,
+        bend: Double, tight: Double, into c: CGContext
+    ) -> Bool {
+        let n = hi - lo
+        guard n > 2 else { return false }
+        @inline(__always) func pt(_ idx: Int) -> SIMD2<Double> {
+            let q = all[idx]
+            return SIMD2(Double(q.x) * scale - cornerX, Double(q.y) * scale - cornerY)
+        }
+        let first = pt(lo)
+        var a = pt(hi &- 1), p = first
+        let start = (a + p) * 0.5
+        c.move(to: CGPoint(x: start.x, y: start.y))
+        let tightBend = min(tight, bend)
+        for j in 0..<n {
+            let b = j &+ 1 < n ? pt(lo &+ j &+ 1) : first
+            let u = a - p, v = b - p, lu = simd_length(u), lv = simd_length(v)
+            if lu < 0.3 || lv < 0.3 {
+                if lu >= 0.3 { c.addLine(to: CGPoint(x: p.x, y: p.y)); a = p }
+                p = b
+                continue
+            }
+            let turn = -simd_dot(u, v) / (lu * lv), d = min(turn < 0.26 ? tightBend : bend, lu * 0.5, lv * 0.5)
+            if turn > 0.9999 || d < 0.4 {
+                c.addLine(to: CGPoint(x: p.x, y: p.y))
+            } else {
+                let from = p + u / lu * d, to = p + v / lv * d
+                c.addLine(to: CGPoint(x: from.x, y: from.y))
+                c.addQuadCurve(to: CGPoint(x: to.x, y: to.y), control: CGPoint(x: p.x, y: p.y))
+            }
+            (a, p) = (p, b)
+        }
+        return true
+    }
+
+    private static func emitBentLineFull(
+        _ lo: Int, _ hi: Int, _ all: UnsafePointer<SIMD2<Int32>>,
+        scale: Double, cornerX: Double, cornerY: Double,
+        bend: Double, tight: Double, into c: CGContext
+    ) -> Bool {
+        let n = hi - lo
+        guard n > 1 else { return false }
+        @inline(__always) func pt(_ idx: Int) -> SIMD2<Double> {
+            let q = all[idx]
+            return SIMD2(Double(q.x) * scale - cornerX, Double(q.y) * scale - cornerY)
+        }
+        var a = pt(lo), p = pt(lo &+ 1)
+        c.move(to: CGPoint(x: a.x, y: a.y))
+        let tightBend = min(tight, bend)
+        if n > 2 {
+            for j in 1..<(n &- 1) {
+                let b = pt(lo &+ j &+ 1)
+                let u = a - p, v = b - p, lu = simd_length(u), lv = simd_length(v)
+                if lu < 0.3 || lv < 0.3 {
+                    if lu >= 0.3 { c.addLine(to: CGPoint(x: p.x, y: p.y)); a = p }
+                    p = b
+                    continue
+                }
+                let turn = -simd_dot(u, v) / (lu * lv), d = min(turn < 0.26 ? tightBend : bend, lu * 0.5, lv * 0.5)
+                if turn > 0.9999 || d < 0.4 {
+                    c.addLine(to: CGPoint(x: p.x, y: p.y))
+                } else {
+                    let from = p + u / lu * d, to = p + v / lv * d
+                    c.addLine(to: CGPoint(x: from.x, y: from.y))
+                    c.addQuadCurve(to: CGPoint(x: to.x, y: to.y), control: CGPoint(x: p.x, y: p.y))
+                }
+                (a, p) = (p, b)
+            }
+        }
+        c.addLine(to: CGPoint(x: p.x, y: p.y))
+        return true
     }
 
     /// A line or a ring whose corners are bends, of at most `bend` pixels before and after each; where it turns by more than some 75° of `tight`: that is a corner, and only its tip goes.
