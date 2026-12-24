@@ -51,7 +51,8 @@ Without Home and Work one quiet row offers them; with one of them, the other, un
 
 `NearbyDepartures` asks for the boards of the three nearest stops every 30 seconds while the page is on show (every minute in Low Power Mode), and at once when the page comes back or is pulled down; `NearbyBoard` says what of one is shown: the next
 of each line and direction, four a stop, each until half a minute after it has left. A board older than a minute, or one that could not be renewed, is shown with
-its time and without the live dot until a fresh one is there.
+its time and without the live dot until a fresh one is there, and without a network with "No connection". Once the network is back it asks at once; a stop
+that had no answer at all has a "Try again".
 
 ## Standing still
 
