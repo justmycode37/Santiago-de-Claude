@@ -814,6 +814,17 @@ final class LiveSessionTests: XCTestCase {
         await until("it is at the step under way") { scrolled() > 200 }
         app.detent = .half
         await until("that step alone again") { !shows("Aarau") && scrolled() < 5 }
+
+        // a part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide
+        live.tracking.camera.pause()
+        app.journeys.focusedPart = 1
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(app.journeys.focusedPart, 1)
+        live.tracking.camera.start()
+        await until("the whole trip is on the map") { app.journeys.focusedPart == nil }
+        app.journeys.focusedPart = 1
+        window.rootViewController = UIViewController()
+        await until("and after the guide") { app.journeys.focusedPart == nil }
     }
 
     /// Nobody knows yet where they are: the map waits at the trip's first place, never over the whole of it, and goes once a position comes.
