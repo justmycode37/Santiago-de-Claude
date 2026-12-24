@@ -2,6 +2,7 @@ import Compression
 import CoreGraphics
 import Foundation
 import Metal
+import os
 import simd
 
 /// Makes the pages of the ground's picture in the background: from swisstopo's aerial pictures, from a disk cache of
@@ -49,51 +50,67 @@ final class GroundMaker {
     private var pageShelves: [Int: TileShelf] = [:]
     private var cacheFolder: URL?
     private var cacheMissed: Set<TileKey> = []
+    /// Style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads or hashes style JSON.
+    var styleHashes: StyleHashes?
+    private var warmingStyleHashes = false
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
 
+    nonisolated struct StyleHashes: Equatable, Sendable { let light: UInt64, dark: UInt64 }
+
     private nonisolated static let pageCacheFormat = 2
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
+    private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(folder: URL?, hashes: StyleHashes)?>(initialState: nil)
 
-    /// Deterministic FNV-1a cache version hashing format, look, style files, bridge data, and app build so any update invalidates stale cached pages.
-    nonisolated static func cacheVersion(format: Int = pageCacheFormat, look: Int, styleData: [Data], bridgeFingerprint: UInt64, build: String) -> Int {
+    /// Fast deterministic FNV-1a hash of raw file bytes in 64-bit chunks.
+    nonisolated static func hashData(_ data: Data?) -> UInt64 {
+        guard let data else { return 0 }
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
-        @inline(__always) func mixBytes(_ data: Data) {
-            mix(UInt64(data.count))
-            data.withUnsafeBytes { raw in
-                for b in raw { mix(UInt64(b)) }
-            }
+        mix(UInt64(data.count))
+        data.withUnsafeBytes { raw in
+            let n = raw.count
+            var i = 0
+            while i + 8 <= n { mix(raw.loadUnaligned(fromByteOffset: i, as: UInt64.self)); i += 8 }
+            while i < n { mix(UInt64(raw[i])); i += 1 }
         }
+        return h
+    }
+
+    /// Reads and hashes `ground-light.json` and `ground-dark.json` once off the main thread so `prepare()` never touches style files.
+    @concurrent nonisolated static func resolvedStyleHashes() async -> StyleHashes {
+        let folder = GroundDrawing.folder
+        if let cached = styleHashCache.withLock({ $0 }), cached.folder == folder { return cached.hashes }
+        let hashes = StyleHashes(light: hashData(GroundDrawing.file("ground-light")), dark: hashData(GroundDrawing.file("ground-dark")))
+        styleHashCache.withLock { $0 = (folder, hashes) }
+        return hashes
+    }
+
+    /// Deterministic FNV-1a cache version combining format, look, precomputed style hash, precomputed bridge fingerprint, and app build.
+    nonisolated static func cacheVersion(format: Int = pageCacheFormat, look: Int, styleHash: UInt64, bridgeFingerprint: UInt64, build: String) -> Int {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
         mix(UInt64(bitPattern: Int64(format)))
         mix(UInt64(bitPattern: Int64(look)))
+        mix(styleHash)
         mix(bridgeFingerprint)
         for b in build.utf8 { mix(UInt64(b)) }
         mix(0xff)
-        for d in styleData { mixBytes(d) }
         let folded = Int((h ^ (h >> 32)) & 0x7fff_ffff)
         return folded == 0 ? 1 : folded
     }
 
-    private nonisolated static var appBuild: String {
-        let info = Bundle.main.infoDictionary
-        return "\(info?["CFBundleShortVersionString"] as? String ?? "")-\(info?["CFBundleVersion"] as? String ?? "")"
+    /// Convenience overload hashing style buffers directly (for tests).
+    nonisolated static func cacheVersion(format: Int = pageCacheFormat, look: Int, styleData: [Data], bridgeFingerprint: UInt64, build: String) -> Int {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for d in styleData { h ^= hashData(d); h &*= 0x0000_0100_0000_01b3 }
+        return cacheVersion(format: format, look: look, styleHash: h, bridgeFingerprint: bridgeFingerprint, build: build)
     }
 
-    private static func bridgeFingerprint(of index: BridgeIndex?) -> UInt64 {
-        guard let file = index?.file else { return 0 }
-        var h: UInt64 = 0xcbf2_9ce4_8422_2325
-        @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
-        mix(UInt64(BridgeFile.version))
-        mix(UInt64(file.pieces.count))
-        mix(UInt64(file.points.count))
-        mix(UInt64(file.bodies.count))
-        for p in file.pieces {
-            mix(UInt64(p.id))
-            mix(UInt64(p.way.rawValue) | (UInt64(p.points.lowerBound) << 8) | (UInt64(p.points.count) << 36))
-        }
-        return h
-    }
+    private nonisolated static let appBuild: String = {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "")-\(info?["CFBundleVersion"] as? String ?? "")"
+    }()
 
     func build(_ gpu: WorldGPU) -> Bool {
         free = (0..<6).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
@@ -124,17 +141,27 @@ final class GroundMaker {
         guard kind != .photo, let folder = cacheFolder else { return nil }
         let look = kind.look
         if let existing = pageShelves[look] { return existing }
-        let styleName: String
+        // Never read or hash style JSON synchronously on the main thread; warm off-main if not precomputed by `LandPart.build()`.
+        guard let hashes = styleHashes else {
+            if !warmingStyleHashes {
+                warmingStyleHashes = true
+                Task { [weak self] in
+                    let resolved = await Self.resolvedStyleHashes()
+                    self?.styleHashes = resolved
+                }
+            }
+            return nil
+        }
+        let styleHash: UInt64
         let usesDecks: Bool
         switch kind {
         case .photo: return nil
         case let .map(dark, decks):
-            styleName = dark ? "ground-dark" : "ground-light"
+            styleHash = dark ? hashes.dark : hashes.light
             usesDecks = decks
         }
-        let styles = GroundDrawing.file(styleName).map { [$0] } ?? []
-        let bridges = usesDecks ? Self.bridgeFingerprint(of: decks) : 0
-        let version = Self.cacheVersion(look: look, styleData: styles, bridgeFingerprint: bridges, build: Self.appBuild)
+        let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) : 0
+        let version = Self.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: bridges, build: Self.appBuild)
         let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 20_000_000)
         pageShelves[look] = shelf
         return shelf

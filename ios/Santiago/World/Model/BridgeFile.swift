@@ -40,6 +40,8 @@ nonisolated struct BridgeFile: Sendable {
     private(set) var points: [Point] = [], spines: [Point] = []
     /// Centimetres a body reaches to the left and to the right of its line.
     private(set) var sides: [SIMD2<Int32>] = []
+    /// Deterministic FNV-1a hash of the raw file bytes, computed once off the main thread on load.
+    let fingerprint: UInt64
     static let version = 1
     /// What there can be: round Switzerland and the heights of its land, as `Point` counts; and centimetres of a width.
     private static let there = [5 * 4_000_000...12 * 4_000_000, 45 * 4_000_000...48 * 4_000_000, 0...500_000], widest = 10_000
@@ -49,8 +51,23 @@ nonisolated struct BridgeFile: Sendable {
         guard file.count > 12, file.starts(with: Array("SNBR".utf8)) else { return nil }
         let head = file.withUnsafeBytes { (Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))), Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))) }
         guard head.0 == Self.version, head.1 > 8, head.1 < 64 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
+        fingerprint = Self.hash(file)
         let isWhole = raw.withUnsafeBytes { read(Columns($0)) }
         guard isWhole else { return nil }
+    }
+
+    private static func hash(_ data: Data) -> UInt64 {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
+        mix(UInt64(Self.version))
+        mix(UInt64(data.count))
+        data.withUnsafeBytes { raw in
+            let n = raw.count
+            var i = 0
+            while i + 8 <= n { mix(raw.loadUnaligned(fromByteOffset: i, as: UInt64.self)); i += 8 }
+            while i < n { mix(UInt64(raw[i])); i += 1 }
+        }
+        return h
     }
 
     /// The columns of the file one after the other, each with its length before it.

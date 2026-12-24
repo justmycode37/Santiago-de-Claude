@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import Metal
+import os
 
 /// The tiles of the land on the graphics chip, in parts of the world's big buffers.
 final class LandStore {
@@ -63,14 +64,34 @@ final class LandStore {
         return "\(info?["CFBundleShortVersionString"] as? String ?? "")-\(info?["CFBundleVersion"] as? String ?? "")"
     }
 
+    private nonisolated static let versionCache = OSAllocatedUnfairLock<Int?>(initialState: nil)
+
+    /// Computes and caches the `land-gpu` version (including `landmarks.json` cuts) off the main thread once per app start.
+    @concurrent nonisolated static func resolvedGPUVersion() async -> Int {
+        if let cached = versionCache.withLock({ $0 }) { return cached }
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts)
+        return versionCache.withLock { existing in
+            if let existing { return existing }
+            existing = v
+            return v
+        }
+    }
+
     private nonisolated static var gpuVersion: Int {
-        cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts)
+        if let cached = versionCache.withLock({ $0 }) { return cached }
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts)
+        return versionCache.withLock { existing in
+            if let existing { return existing }
+            existing = v
+            return v
+        }
     }
 
     /// Enables the companion pre-baked GPU-layout disk cache in `folder` (120 MB; combined with `LandSource` 130 MB = 250 MB budget).
-    func configureCache(folder: URL) {
+    /// Pass `version` precomputed off the main thread via `resolvedGPUVersion()` so `prepare()` never reads `landmarks.json`.
+    func configureCache(folder: URL, version: Int? = nil) {
         guard gpuShelf == nil else { return }
-        gpuShelf = TileShelf(folder: folder, name: "land-gpu", version: Self.gpuVersion, limit: 120_000_000)
+        gpuShelf = TileShelf(folder: folder, name: "land-gpu", version: version ?? Self.gpuVersion, limit: 120_000_000)
     }
 
     func used(_ places: [Int], _ frame: Int) { for p in places { uses[p] = frame } }

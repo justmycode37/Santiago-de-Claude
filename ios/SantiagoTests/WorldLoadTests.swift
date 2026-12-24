@@ -855,7 +855,9 @@ import Testing
         let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
         let coldFeed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let coldCtx = WorldContext(gpu: gpu, feed: coldFeed)
+        let precomputedHashes = await GroundMaker.resolvedStyleHashes()
         let coldMaker = GroundMaker()
+        coldMaker.styleHashes = precomputedHashes
         #expect(coldMaker.build(gpu))
         var coldReady: (key: TileKey, buffer: any MTLBuffer)?
         for _ in 0..<200 where coldReady == nil {
@@ -885,6 +887,7 @@ import Testing
         let warmFeed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
         let warmCtx = WorldContext(gpu: gpu, feed: warmFeed)
         let warmMaker = GroundMaker()
+        warmMaker.styleHashes = precomputedHashes
         #expect(warmMaker.build(gpu))
         var warmReady: (key: TileKey, buffer: any MTLBuffer)?
         for _ in 0..<200 where warmReady == nil {
@@ -902,6 +905,7 @@ import Testing
         jumpFeed.arrived = { woke += 1 }
         let jumpCtx = WorldContext(gpu: gpu, feed: jumpFeed)
         let jumpMaker = GroundMaker()
+        jumpMaker.styleHashes = precomputedHashes
         #expect(jumpMaker.build(gpu))
         _ = jumpMaker.prepare(kind, wishes, frame, jumpCtx, isBusy: false)
         // Immediately jump away (empty wishes cancels the in-flight cached unpack).
@@ -930,6 +934,47 @@ import Testing
         let lVer = LandStore.cacheVersion(day: 20250101, version: "1.44000.0", meshVersion: 7, build: "1.0-100", cuts: [cutA])
         #expect(lBase != lMovedCut, "moving a landmark cut with the same cut count must invalidate land-gpu")
         #expect(lBase != lBuild && lBase != lVer)
+    }
+
+    /// `prepare()` never reads style JSON files or computes bridge/cut fingerprints on the main thread: versions are precomputed off-main in `LandPart.build()` and `BridgeFile.init()`.
+    @Test @MainActor func prepareUsesPrecomputedCacheVersionsWithoutReadingFiles() async throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let oldFolder = GroundDrawing.folder
+        defer { GroundDrawing.folder = oldFolder }
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+
+        // 1. Precompute hashes off-main via `resolvedStyleHashes()`, then remove `GroundDrawing.folder` before `prepare()`.
+        let precomputed = await GroundMaker.resolvedStyleHashes()
+        #expect(precomputed.light != 0 && precomputed.dark != 0 && precomputed.light != precomputed.dark)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-precomp-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
+        let pageKey = TileKey(14, Int(LocalFrame.x(bern.longitude) * Double(1 << 14)), Int(LocalFrame.y(bern.latitude) * Double(1 << 14)))
+
+        // With `styleHashes == nil` and an unreadable folder, `prepare()` must NOT synchronously read style files or create a stale zero-hash cache folder.
+        GroundDrawing.folder = FileManager.default.temporaryDirectory.appending(path: "nonexistent-\(UUID().uuidString)")
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let maker = GroundMaker()
+        #expect(maker.build(gpu))
+        _ = maker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: pageKey, rank: 10)], frame, ctx, isBusy: false)
+        let subsBefore = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        #expect(!subsBefore.contains { $0.hasPrefix("ground-page-") }, "prepare() must not synchronously hash or open page shelves before off-main styleHashes are ready")
+        maker.clear()
+
+        // 2. `BridgeFile.fingerprint` is computed once on `BridgeFile.init` from raw file bytes and changes when bridge bytes change.
+        let b1 = try #require(BridgeFile(try BridgeTests.file([BridgeTests.across])))
+        let b2 = try #require(BridgeFile(try BridgeTests.file([BridgeTests.across, BridgeTests.Piece(way: 3, id: 2, line: BridgeTests.across.line.map { $0 + SIMD3(100, 0, 0) })])))
+        #expect(b1.fingerprint != 0 && b1.fingerprint != b2.fingerprint)
+
+        // 3. `LandPart.build()` precomputes both `LandStore.resolvedGPUVersion()` and `GroundMaker.resolvedStyleHashes()` off-main.
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let part = LandPart(pictures: 8 << 20)
+        try await part.build(gpu)
+        let landVer = await LandStore.resolvedGPUVersion()
+        #expect(landVer != 0)
     }
 
     /// Orphaned `early` / `earlySheets` land children are purged when their parent reports `nothing(at:)` or when wishes change (`pruneEarly`).

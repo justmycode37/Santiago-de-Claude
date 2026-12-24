@@ -10,6 +10,7 @@ final class LandPart: WorldPart, WorldGround {
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
+    private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1
     /// Points the land may be off when there is room for all of it.
@@ -30,9 +31,14 @@ final class LandPart: WorldPart, WorldGround {
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
-        await WorldIndex.app?.warm()
+        async let indexWarm: ()? = WorldIndex.app?.warm()
+        async let gpuVersion = LandStore.resolvedGPUVersion()
+        async let styleHashes = GroundMaker.resolvedStyleHashes()
         try picture.build(gpu)
         pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
+        _ = await indexWarm
+        landGPUVersion = await gpuVersion
+        picture.configure(styleHashes: await styleHashes)
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -40,7 +46,7 @@ final class LandPart: WorldPart, WorldGround {
         let feed = world.feed, gpu = world.gpu
         if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if source == nil {
-            store.configureCache(folder: feed.folderURL)
+            store.configureCache(folder: feed.folderURL, version: landGPUVersion)
             source = feed.add(LandSource()) { [weak self] key, blob in
                 guard let self else { return }
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
