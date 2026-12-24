@@ -20,6 +20,9 @@ final class MapHost: NSObject {
         (isReady, isClosed) = (false, true)
         settling?.cancel()
         hiding?.cancel()
+        glideLink?.invalidate()
+        glideLink = nil
+        (glides, settles) = ([:], [:])
         stopDolly()
     }
 
@@ -283,7 +286,7 @@ final class MapHost: NSObject {
 
     private func startDriver() {
         guard driver == nil else { driver?.isPaused = false; return }
-        let l = CADisplayLink(target: LinkTarget { [weak self] in self?.driven() }, selector: #selector(LinkTarget.fire))
+        let l = CADisplayLink(target: LinkTarget(self) { $0.driven() }, selector: #selector(LinkTarget.fire(_:)))
         l.add(to: .main, forMode: .common)
         driver = l
         pace()
@@ -803,6 +806,8 @@ final class MapHost: NSObject {
     /// Those on their way to another height of the ground (`SignGround`).
     private var settles: [ObjectIdentifier: PlacedMarker] = [:]
     private var glideLink: CADisplayLink?
+    /// (for the tests)
+    var isGliding: Bool { glideLink != nil }
 
     private func glide(_ a: PlacedMarker, to c: CLLocationCoordinate2D, _ duration: TimeInterval) {
         a.coordinate = c
@@ -814,7 +819,7 @@ final class MapHost: NSObject {
 
     private func startGliding() {
         guard !glides.isEmpty || !settles.isEmpty, glideLink == nil else { return }
-        let l = CADisplayLink(target: LinkTarget { [weak self] in self?.glided() }, selector: #selector(LinkTarget.fire))
+        let l = CADisplayLink(target: LinkTarget(self) { $0.glided() }, selector: #selector(LinkTarget.fire(_:)))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         l.add(to: .main, forMode: .common)
         glideLink = l
@@ -911,7 +916,7 @@ final class MapHost: NSObject {
         if !stays { a.land = (SignGround(sea: world.land(at: c)), c, version) } else if a.land!.version != version {
             let now = CACurrentMediaTime()
             a.land!.version = version
-            a.land!.ground.set(sea: world.land(at: c), softly: a.view?.isHidden == false && !UIAccessibility.isReduceMotionEnabled, at: now)
+            a.land!.ground.set(sea: world.land(at: c), softly: a.view?.isHidden == false && !model.isAsleep && !UIAccessibility.isReduceMotionEnabled, at: now)
             if a.land!.ground.isMoving(at: now) {
                 settles[ObjectIdentifier(a)] = a
                 startGliding()
@@ -1444,9 +1449,11 @@ private extension UIEdgeInsets {
 }
 
 private final class LinkTarget: NSObject {
-    private let run: () -> Void
-    init(_ run: @escaping () -> Void) { self.run = run }
-    @objc func fire() { run() }
+    private weak var host: MapHost?
+    private let run: (MapHost) -> Void
+    init(_ host: MapHost, _ run: @escaping (MapHost) -> Void) { (self.host, self.run) = (host, run) }
+    /// (a link lives until it is ended: without the map nobody else would)
+    @objc func fire(_ link: CADisplayLink) { if let host { run(host) } else { link.invalidate() } }
 }
 
 extension MapHost: MLNMapViewDelegate {

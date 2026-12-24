@@ -27,6 +27,19 @@ struct SignGroundTests {
         #expect(abs(try #require(g.seen(at: 0.15)) - half) < 0.001 && g.seen(at: 0.5) == 436)
     }
 
+    /// Tiles go on coming in with the same height here: it does not begin anew with each.
+    @Test func theSameHeightAgainChangesNothing() throws {
+        var g = SignGround(sea: 462), alone = g
+        g.set(sea: 434, softly: true, at: 0)
+        alone.set(sea: 434, softly: true, at: 0)
+        for k in 1...29 {
+            let now = Double(k) / 100
+            g.set(sea: 434, softly: true, at: now)
+            #expect(g.seen(at: now) == alone.seen(at: now) && g.isMoving(at: now))
+        }
+        #expect(g.seen(at: 0.3) == 434 && !g.isMoving(at: 0.3))
+    }
+
     @Test func isThereAtOnceWhereNothingIsToMove() {
         var g = SignGround(sea: 462)
         g.set(sea: 434, softly: false, at: 0)

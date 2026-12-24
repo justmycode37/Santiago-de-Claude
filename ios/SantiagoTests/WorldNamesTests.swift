@@ -394,17 +394,27 @@ struct WorldNamesTests {
         let height = Mutex(800.0)
         func now() -> Double { height.withLock { $0 } }
     }
-    /// On a map at rest frames follow until the name is there.
+    /// On a map at rest frames follow until the name is there; in the first of them it is still where it was.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameIsSeenAtItsNewHeight() async throws {
         let part = NamePart(), ground = Ground()
         let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800, heights: { _ in ground.now() })); $0.add(part) }
         let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
         #expect(await p.rest(camera) { part.isSettled && Self.letters(p, at: 0) > 0.4 })
-        ground.height.withLock { $0 += 43 }
+        let higher = 172.0
+        ground.height.withLock { $0 += higher }
         _ = part.stand(beside: [], labels: [CGRect(x: 0, y: 0, width: 4, height: 4)])
-        // (20 points higher)
-        let up = try #require(p.renderer.frame.map { 43 * MapCamera.pointsPerMetre($0.middle.latitude, 15) * sin(50 * .pi / 180) })
-        #expect(await p.rest(camera) { Self.letters(p, at: -up) > 0.4 && Self.letters(p, at: 0) < 0.1 }, "\(Self.letters(p, at: -up))")
+        // (some 80 points higher, and nearer to the eye)
+        let tilt = 50 * Double.pi / 180, away = 874 / MapZoom.viewPerDistance, h = try #require(p.renderer.frame.map { higher * MapCamera.pointsPerMetre($0.middle.latitude, 15) })
+        let up = h * sin(tilt) * away / (away - h * cos(tilt))
+        #expect(up > 70)
+        var first: (there: Double, was: Double)?
+        #expect(await p.rest(camera) {
+            // (`places` has the height it goes to from the frame on in which it sets out)
+            if first == nil, part.places.first?.z == Float(800 + higher) { first = (Self.letters(p, at: -up), Self.letters(p, at: 0)) }
+            return Self.letters(p, at: -up) > 0.4 && Self.letters(p, at: 0) < 0.1
+        }, "\(Self.letters(p, at: -up))")
+        let f = try #require(first)
+        #expect(f.was > 0.4 && f.there < 0.1, "\(f)")
     }
 
     /// The same name further along the street, or in a part of the map that is there already, takes nobody's place; close by it does. And far above, a street's name is not left standing.

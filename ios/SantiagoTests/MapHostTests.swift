@@ -354,6 +354,18 @@ struct MapHostTests {
         #expect(await until { stop.land?.ground.isMoving(at: CACurrentMediaTime()) == false })
         #expect(await until { (stop.view?.center.y ?? coarse) > coarse + 10 })
         #expect(stop.land?.ground.seen(at: CACurrentMediaTime()) == 60)
+        #expect(await until { !host.isGliding })
+        // on a map that sleeps it is there at once
+        model.isAsleep = true
+        (world.sea, world.landVersion) = (90, 3)
+        host.heightsChanged()
+        #expect(stop.land?.ground.seen(at: CACurrentMediaTime()) == 90 && !host.isGliding)
+        model.isAsleep = false
+        (world.sea, world.landVersion) = (50, 4)
+        host.heightsChanged()
+        #expect(host.isGliding)
+        host.close()
+        #expect(!host.isGliding, "nothing goes on for a map that has gone")
     }
 
     /// The world draws the ground's names: it is told where the map's own signs and their names are, seen from their places, from when the map begins to tilt.

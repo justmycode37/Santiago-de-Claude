@@ -452,7 +452,7 @@ actor NameMaker {
             var s = Standing(name: n.name, key: n.picture.key, style: n.style, side: side, height: a.land(n.name.at) ?? f.shift, came: isNew ? Self.soon : old!.came, left: nil)
             if !isNew, !a.isCalm, let old {
                 // (finer land still comes while it is on its way: it goes on from where it is)
-                if s.height == old.height { (s.off, s.moved) = (old.off, old.moved) } else if case let off = old.seen(at: f.time) - s.height, abs(off) > SignGround.least { (s.off, s.moved) = (off, Self.soon) }
+                if s.height == old.height { (s.off, s.moved) = (old.off, old.moved) } else if case let off = old.seen(at: f.time) - s.height, abs(off) > SignGround.least { _ = off }
             }
             standing[n.name.id] = s
         }
