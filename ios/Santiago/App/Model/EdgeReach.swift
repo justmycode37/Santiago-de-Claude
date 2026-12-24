@@ -25,8 +25,9 @@ nonisolated enum EdgeReach {
     /// The blur's radius at the very edge, and how much of the page's colour is over it there.
     static let radius: CGFloat = 5, colour: CGFloat = 0.86
 
-    /// It ends beside the round buttons, which stand on their own glass.
-    static let top = Span(end: 90, full: 26)
+    /// It ends beside the round buttons, which stand on their own glass, and is full behind the upper part of the clock.
+    /// - Parameter safe: what the system keeps for the clock, less on an iPhone with a home button
+    static func top(safe: CGFloat) -> Span { Span(end: safe + 28, full: safe * 0.42) }
     /// - Parameters:
     ///   - tabs: up to the top of the tabs
     ///   - strip: how high the strip over them is
