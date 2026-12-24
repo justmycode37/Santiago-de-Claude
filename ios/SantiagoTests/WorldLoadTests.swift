@@ -1378,4 +1378,49 @@ import Testing
         #expect(warm.bytes <= warm.limit, "warm off-main LandSheet attach must call drop(to: limit) (bytes=\(warm.bytes) limit=\(warm.limit))")
         #expect(warm.slots[c0] == nil && warm.slots[c1]?.sheet != nil, "older unused child c0 must be evicted when c1's sheet pushes over limit")
     }
+
+    /// A `.busy` pause marks the tile failed and pauses network fetches on that host, while stored/bundled local tiles on the same host still load immediately.
+    @Test func busyHostPauseBacksOffFailedTileWithoutBlockingLocalLane() async throws {
+        // 1. `TileQueue`: `.busy` marks the tile failed, blocks normal `start`, yet allows `ignorePause: true` (local lane).
+        var q = TileQueue()
+        q.host = [0: "3d.geo.admin.ch"]
+        let netKey = TileKey(10, 1, 1), localKey = TileKey(10, 2, 2)
+        let netJob = TileQueue.Job(source: 0, key: netKey), localJob = TileQueue.Job(source: 0, key: localKey)
+        q.want(0, [TileQueue.Wish(key: netKey, rank: 1), TileQueue.Wish(key: localKey, rank: 2)])
+        #expect(q.start(now: 0, upTo: 1, maxSlow: 0) { _ in true } == [netJob])
+        q.finish(netJob, .busy(300), now: 0)
+        // Normal network start is paused until t = 300.
+        #expect(q.start(now: 1, upTo: 2, maxSlow: 0) { _ in true }.isEmpty)
+        // Local lane ignores the host pause and starts `localJob` (while `netJob` stays backed off until t = 2).
+        #expect(q.start(now: 1, upTo: 2, maxSlow: 0, ignorePause: true) { _ in true } == [localJob])
+        q.finish(localJob, .tile, now: 1, fromNetwork: false)
+
+        // 2. End-to-end `TileFeed`: after a 429 `Busy(seconds: 300)` on a network tile, a bundled local tile on the same host still delivers immediately.
+        struct BundledBusySource: TileSource {
+            let name = "busy-local", version = 1, networkHost = "3d.geo.admin.ch"
+            let bundledKey: TileKey
+            func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/test/\(k.level)/\(k.x)/\(k.y)") }
+            func hasInside(_ k: TileKey) -> Bool { k == bundledKey }
+            func inside(_ k: TileKey) -> Data? { k == bundledKey ? Data([1, 2, 3, 4]) : nil }
+            func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8](data)); return try w.blob()
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "busy-local-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var delivered: [TileKey] = []
+        let feed = TileFeed(folder: folder, fetch: { _ in throw TileFeed.Busy(seconds: 300) })
+        let src = feed.add(BundledBusySource(bundledKey: localKey)) { k, blob in if blob != nil { delivered.append(k) } }
+        feed.want(src, [TileQueue.Wish(key: netKey, rank: 1)])
+        for _ in 0..<80 where feed.counts.failed == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(feed.counts.failed == 1, "429 busy response must record a failure and pause the host")
+        // Now ask for the bundled local tile on the exact same paused host; it must deliver without waiting 300 s!
+        feed.want(src, [TileQueue.Wish(key: netKey, rank: 1), TileQueue.Wish(key: localKey, rank: 2)])
+        for _ in 0..<100 where !delivered.contains(localKey) {
+            feed.deliver()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(delivered.contains(localKey), "bundled/disk tile on a paused host must load immediately via the local lane")
+        feed.rest()
+    }
 }
