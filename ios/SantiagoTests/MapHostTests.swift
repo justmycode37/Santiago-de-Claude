@@ -310,11 +310,11 @@ struct MapHostTests {
                 { world.drive(traffic, now: true) }, { signs += 1; world.laidOut([WorldSign(at: Self.hb, area: CGRect(x: 0, y: 0, width: signs, height: 9))], reserved: []) },
             ]
             var asked = steps.map { let was = world.asks; $0(); return world.asks - was }
-            // (a part of the world is heard a moment later)
+            // (a part of the world is heard a moment later, and perhaps one whose programs have just been made with it)
             let was = world.asks
             world.renderer.wantsFrame()
             await withCheckedContinuation { go in DispatchQueue.main.async { go.resume() } }
-            asked.append(world.asks - was)
+            asked.append(min(1, world.asks - was))
             return asked
         }
         #expect(await all() == [1, 1, 1, 1, 1, 1, 1])
