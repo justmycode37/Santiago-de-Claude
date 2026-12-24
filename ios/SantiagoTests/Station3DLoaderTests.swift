@@ -80,6 +80,34 @@ final class Station3DLoaderTests: XCTestCase {
         XCTAssertEqual(try there(), ["bern.js"])
     }
 
+    /// The made-up station as one of the catalogue's, on disk.
+    private func put(_ key: String) throws {
+        try Data(Station3DFixture.script.replacingOccurrences(of: #""key":"_fixture""#, with: "\"key\":\"\(key)\"").utf8).write(to: dir.appendingPathComponent("\(key).js"))
+    }
+    private func inMemory(_ key: String) async -> Bool {
+        // (not on disk any more and nothing for it on the web: what comes was in memory)
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(key).js"))
+        Stub.body = portal
+        return (try? await loader.model(key)) != nil
+    }
+
+    func testShortOfMemoryTheStationOnScreenStays() async throws {
+        for k in ["bern", "zurich"] { try put(k); _ = try await loader.model(k) }
+        await loader.letGo(keeping: "bern")
+        let bern = await inMemory("bern"), zurich = await inMemory("zurich")
+        XCTAssertTrue(bern); XCTAssertFalse(zurich)
+        await loader.letGo()
+        let still = await inMemory("bern")
+        XCTAssertFalse(still)
+    }
+
+    func testFewStationsAreKeptInMemory() async throws {
+        let keys = Array(Station3DCatalog.index.keys.sorted().prefix(7))
+        for k in keys { try put(k); _ = try await loader.model(k) }
+        let last = await inMemory(keys[6]), second = await inMemory(keys[1]), first = await inMemory(keys[0])
+        XCTAssertTrue(last); XCTAssertTrue(second); XCTAssertFalse(first)
+    }
+
     func testAPortalPageIsNotKept() async {
         Stub.body = portal
         Stub.mime = "text/html"

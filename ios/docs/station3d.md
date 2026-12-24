@@ -45,6 +45,10 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
   what was there stays and works until the new one is ready. Whatever is asked for goes into `StationSceneController.wish`, which every
   build reads whole, so a build overtaken by a tap loses nothing; `settle` then goes on from where the traveller is by that time.
   Putting a finished build in its place takes the main actor some 10 to 20 ms of processor time on the Mac (Zürich HB, Bern).
+- **Opening.** The station is laid out once, off the main actor, by the first `rebuild`; the trains' coaches are asked for beside
+  the station's files. `Station3DCatalog.warm()` reads the lists ahead: on the main actor use them where they are read (`ready`).
+- **Memory.** Kept are six stations' files, four prepared graphs and 64 answers of each kind (`AnswerCache`), the ones used last.
+  `StationMemory` lets go of them on a memory warning and 20 seconds after the app left the screen; the station on screen stays.
 - **Position.** `IndoorNavigator` feeds GPS, compass, steps and air pressure to the filter while a view is open and for ten
   minutes after. `IndoorNavigator.shared.sign(text)` takes what the AR camera reads. Nothing leaves the phone.
   Out of sight the sensors rest, also while a followed journey keeps the app running. Only the view opened last counts (`opened(_:day:by:)`).
@@ -57,7 +61,8 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
 - `StationSceneTests` taps while a build is held back. It runs on the Mac too: `scripts/test-logic.sh --filter StationSceneTests`.
 - `scripts/station3d-fixture.mjs` writes the made-up station of `Station3DTests`.
 - Scenes: `station-bern`, `station-zurich`, `station-walk`, `station-tram`, `station-firstperson`, `station-layout`,
-  `station:<uic>`. After a colon, with commas: `step=2`, `floor=-1`, `floors`, `eye`, `play`, `low`, `half`, `large`, `close`.
+  `station:<uic>`. After a colon, with commas: `step=2`, `floor=-1`, `floors`, `eye`, `play`, `low`, `half`, `large`, `close`,
+  `words` (all that can stand under a coach).
 
 ## Different from the web
 

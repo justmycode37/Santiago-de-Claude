@@ -84,6 +84,28 @@ final class Station3DTests: XCTestCase {
         XCTAssertNil(Station3DCatalog.viewKey(for: "8599999"))
     }
 
+    /// Read ahead off the main thread, once; whoever only looks whether they are there does not read them.
+    func testTheListsAreThereOnceReadAhead() async throws {
+        let reads = Reads(), shelf = Station3DCatalog.Shelf {
+            reads.add()
+            return .init(models: [.init(key: "bern", name: "Bern", uic: "8507000")], uics: ["8507000": "bern"], layouts: [])
+        }
+        XCTAssertNil(shelf.ready)
+        XCTAssertEqual(reads.onMain, [])
+        await shelf.warm()
+        let i = try XCTUnwrap(shelf.ready)
+        XCTAssertTrue(i === shelf.index)
+        XCTAssertEqual(reads.onMain, [false])
+        XCTAssertEqual(Station3DCatalog.entry(for: "8507000", in: i)?.name, "Bern")
+        XCTAssertNil(Station3DCatalog.entry(for: "8503000", in: i))
+    }
+    nonisolated private final class Reads: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Bool] = []
+        var onMain: [Bool] { lock.withLock { all } }
+        func add() { lock.withLock { all.append(Thread.isMainThread) } }
+    }
+
     func testNewListsAreChecked() throws {
         let old = Station3DCatalog.Lists(models: [.init(key: "bern", name: "Bern", uic: "8507000")], uics: ["8507000": "bern"], layouts: [])
         let l = try XCTUnwrap(Station3DCatalog.merged(uics: ["8507000": "bern", "8500001": "new-one", "x": "bern", "8500002": "../../etc"], layouts: ["8500016", "zz"], into: old))
@@ -234,6 +256,48 @@ final class Station3DTests: XCTestCase {
         XCTAssertEqual(end, r.points.last)
         let mid = r.point(at: Double(r.length) / 2)
         XCTAssertEqual(mid.level, -1, accuracy: 0.01)   // half way it is in the underpass
+    }
+
+    // MARK: - What is kept
+
+    func testTheValueNotUsedForTheLongestGoesFirst() {
+        var kept = RecentValues<Int>(limit: 2)
+        kept["a"] = 1; kept["b"] = 2
+        XCTAssertEqual(kept["a"], 1)
+        kept["c"] = 3
+        XCTAssertNil(kept["b"]); XCTAssertEqual(kept["a"], 1); XCTAssertEqual(kept["c"], 3)
+        kept["c"] = 4
+        XCTAssertEqual(kept.count, 2, "the same name takes no second place")
+        kept["a"] = nil
+        kept["d"] = 5
+        XCTAssertEqual(kept["c"], 4); XCTAssertEqual(kept["d"], 5)
+        kept.letGo { $0 == "c" }
+        XCTAssertEqual(kept.count, 1); XCTAssertEqual(kept["c"], 4)
+        kept.letGo()
+        XCTAssertEqual(kept.count, 0)
+        kept["e"] = 6; kept["f"] = 7; kept["g"] = 8
+        XCTAssertEqual(kept.count, 2); XCTAssertNil(kept["e"])
+    }
+
+    /// Four prepared graphs are kept; short of memory, only that of the station on screen.
+    func testFewPreparedGraphsAreKept() {
+        func station(_ key: String) -> Station3D.Model { var m = F; m.key = key; return m }
+        defer { StationRouter.letGo() }
+        let first = StationRouter.prepare(station("s0"))
+        for i in 1...3 { _ = StationRouter.prepare(station("s\(i)")) }
+        XCTAssertTrue(StationRouter.prepare(station("s0")) === first, "used again: the newest")
+        let second = StationRouter.prepare(station("s1"))
+        _ = StationRouter.prepare(station("s4")) // (s2 goes)
+        XCTAssertTrue(StationRouter.prepare(station("s0")) === first)
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        for i in 5...7 { _ = StationRouter.prepare(station("s\(i)")) }
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        XCTAssertFalse(StationRouter.prepare(station("s0")) === first)
+
+        StationRouter.letGo(keeping: "s1")
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        StationRouter.letGo(keeping: "s") // (another station, however its name begins)
+        XCTAssertFalse(StationRouter.prepare(station("s1")) === second)
     }
 
     // MARK: - The play-through

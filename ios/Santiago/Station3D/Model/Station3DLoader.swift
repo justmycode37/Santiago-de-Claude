@@ -24,20 +24,22 @@ nonisolated final class Station3DLoader: Sendable {
     private struct Layout: Sendable { var model: Station3D.Model; var solid: Station3D.Solid }
     /// What is loaded or being loaded: a file asked for twice is read once. Few stations are kept in memory.
     private actor Memory<Value: Sendable> {
-        private var tasks: [String: Task<Value, Error>] = [:]
-        private var order: [String] = []
+        // (a journey's stations are read ahead from the first on: too few here, and the first would be gone when it is opened)
+        private var tasks = RecentValues<Task<Value, Error>>(limit: 6)
+        private var loading: Set<String> = []
         func value(_ key: String, _ make: @escaping @Sendable @concurrent () async throws -> Value) async throws -> Value {
-            order.removeAll { $0 == key }
-            order.append(key)
             if let t = tasks[key] { return try await t.value }
             let t = Task { try await make() }
             tasks[key] = t
-            if order.count > 6 { tasks[order.removeFirst()] = nil }
+            loading.insert(key)
+            defer { loading.remove(key) }
             do { return try await t.value } catch {
-                if tasks[key] == t { tasks[key] = nil; order.removeAll { $0 == key } }
+                if tasks[key] == t { tasks[key] = nil }
                 throw error
             }
         }
+        /// (what is being loaded stays: it is waited for)
+        func letGo(keeping station: String?) { tasks.letGo { $0 == station || loading.contains($0) } }
     }
     private let models = Memory<Station3D.Model>()
     private let solids = Memory<Station3D.Solid>()
@@ -52,6 +54,13 @@ nonisolated final class Station3DLoader: Sendable {
         self.session = session
         self.limit = limit
         self.directory = directory ?? Self.defaultDirectory
+    }
+
+    /// Lets go of the stations in memory, but for one (its key). They are still on disk.
+    func letGo(keeping station: String? = nil) async {
+        await models.letGo(keeping: station)
+        await solids.letGo(keeping: station)
+        await layouts.letGo(keeping: station)
     }
 
     /// The walking model (`<key>.js`) of a station; for "rail-<uic>" its layout, which has no walking graph.

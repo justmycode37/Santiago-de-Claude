@@ -33,7 +33,8 @@ final class Station3DStore {
     private(set) var rides: [StationRide] = []
     private(set) var travelClass = UserDefaults.standard.integer(forKey: classKey) == 1 ? 1 : 2
     private static let classKey = "santiago.station3d.class"
-    @ObservationIgnored private let planner = CoachPlanner { try? await Station3DLoader.shared.model($0) }
+    @ObservationIgnored private let loader: Station3DLoader
+    @ObservationIgnored private let planner: CoachPlanner
     @ObservationIgnored private var asked = 0
     private struct Doors: Equatable { var from: StationRouter.StopRef?; var to: StationRouter.StopRef? }
     @ObservationIgnored private var aimed: Doors?
@@ -53,9 +54,11 @@ final class Station3DStore {
     @ObservationIgnored private var lastStepAt = 0.0
     @ObservationIgnored private var work: [Task<Void, Never>] = []
 
-    init(_ request: Station3DRequest, settings: SettingsStore, kante: KanteClient = .shared) {
-        self.request = request; self.settings = settings; self.kante = kante
-        title = request.title ?? Station3DCatalog.entry(for: request.stationID)?.name ?? String(localized: "Station")
+    init(_ request: Station3DRequest, settings: SettingsStore, kante: KanteClient = .shared, loader: Station3DLoader = .shared) {
+        self.request = request; self.settings = settings; self.kante = kante; self.loader = loader
+        planner = CoachPlanner { try? await loader.model($0) }
+        // (made again with every look at the screen, on the main actor: the lists are not read for it, `open` does that)
+        title = request.title ?? Station3DCatalog.ready.flatMap { Station3DCatalog.entry(for: request.stationID, in: $0)?.name } ?? String(localized: "Station")
     }
 
     var isLayout: Bool { model?.layout != nil }
@@ -68,13 +71,16 @@ final class Station3DStore {
     func open(look: StationLook, still: Bool, textScale: CGFloat) async {
         phase = .loading
         self.look = look
-        guard let key = Station3DCatalog.viewKey(for: request.stationID) else {
+        let (found, name) = await Self.find(request.stationID)
+        if request.title == nil, let name { title = name }
+        guard let key = found else {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
             return
         }
+        let trains = loadTrains()
         do {
-            async let m = Station3DLoader.shared.model(key)
-            async let s = Station3DLoader.shared.solid(key)
+            async let m = loader.model(key)
+            async let s = loader.solid(key)
             let (model, solid) = try await (m, s)
             title = request.title ?? model.name
             var sources: [String] = []
@@ -105,8 +111,10 @@ final class Station3DStore {
             // (light turned to dark meanwhile)
             await c.setLook(self.look)
             if model.layout == nil { choices = await Self.choices(model, day: request.day) }
+            // (closed meanwhile: the trains' tasks would come after `close`, and nobody would end them)
+            try Task.checkCancellation()
             phase = .ready
-            startTrains()
+            startTrains(trains)
         } catch is CancellationError {} catch Station3DLoader.LoadError.unknownStation {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
         } catch {
@@ -127,6 +135,9 @@ final class Station3DStore {
         IndoorNavigator.shared.closed(by: self)
     }
 
+    @concurrent private static func find(_ station: String) async -> (key: String?, name: String?) {
+        (Station3DCatalog.viewKey(for: station), Station3DCatalog.entry(for: station)?.name)
+    }
     private func level(of end: Station3DPoint, in m: Station3D.Model) -> Double? {
         if let l = end.level { return l }
         guard let ref = end.ref else { return nil }
@@ -218,7 +229,14 @@ final class Station3DStore {
 
     private var plan: CoachPlanner.Settings { .init(travelClass: travelClass, prefs: prefs) }
 
-    private func startTrains() {
+    /// Asks for the trains' coaches while the station is still being read and built. (Closed meanwhile, the answers are kept
+    /// for a while: `TrainFormationStore`.)
+    private func loadTrains() -> [StationTrain.Role: Task<TrainShown, Never>] {
+        var all: [StationTrain.Role: Task<TrainShown, Never>] = [:]
+        for t in StationRide.rides(of: request).map(\.train) where t.isTrain { all[t.role] = Task { await TrainFormationStore.shared.load(t) } }
+        return all
+    }
+    private func startTrains(_ loading: [StationTrain.Role: Task<TrainShown, Never>]) {
         guard let model, let controller else { return }
         rides = StationRide.rides(of: request)
         guard !rides.isEmpty else { return }
@@ -227,7 +245,9 @@ final class Station3DStore {
         overviewAgain()
         for r in rides where r.train.isTrain {
             work.append(Task {
-                let shown = await TrainFormationStore.shared.load(r.train)
+                guard var shown = await loading[r.id]?.value, !Task.isCancelled else { return }
+                // (it could not be had while the station was being read: once more, with the question about the coach)
+                if shown.retry { shown = await TrainFormationStore.shared.load(r.train) }
                 guard !Task.isCancelled else { return }
                 update(r.id) { $0.shown = shown }
                 await door(of: r.id)
@@ -302,7 +322,7 @@ final class Station3DStore {
 
     /// Follows where you are, for as long as the view is open.
     func trackUser(_ location: LocationService) async {
-        guard let model else { return }
+        guard !Task.isCancelled, let model else { return }
         if isLayout {
             // (a layout has no floors to tell apart: the position as it comes, on the journey's way)
             while !Task.isCancelled {
@@ -322,6 +342,26 @@ final class Station3DStore {
         }
     }
 }
+
+#if DEBUG
+extension Station3DStore {
+    /// Every word a coach can have under it, in place of the trains' own coaches: for the scene `station-walk:large,words`.
+    func showWords() {
+        guard let model else { return }
+        work.forEach { $0.cancel() }
+        for i in rides.indices where rides[i].train.isTrain {
+            let coaches = (0..<6).map { n in
+                var c = TrainCoach(id: "\(n)", pos: n + 1, number: n + 1, sectors: [["A", "A", "B", "B", "C", "C"][n]], classes: n < 3 ? .first : .second, kind: .coach, length: 26.5)
+                (c.business, c.declassed, c.closed, c.bike) = (n == 0, n == 1 || n == 2, n == 3, n == 5)
+                return c
+            }
+            rides[i].shown = TrainShown(train: rides[i].train, coaches: coaches, sectors: ["A", "B", "C"])
+            rides[i].planned = true
+            rides[i].place(in: model)
+        }
+    }
+}
+#endif
 
 extension Settings {
     /// The settings as the walks through a station use them, for the day closures count for.

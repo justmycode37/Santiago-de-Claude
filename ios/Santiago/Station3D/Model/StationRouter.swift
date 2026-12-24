@@ -194,17 +194,19 @@ nonisolated enum StationRouter {
     }
 
     private static let prepLock = NSLock()
-    nonisolated(unsafe) private static var prepCache: [String: Prepared] = [:]
+    /// (each holds its station's model: as many as a journey with two or three changes goes through)
+    nonisolated(unsafe) private static var prepCache = RecentValues<Prepared>(limit: 4)
 
     static func prepare(_ model: Station3D.Model) -> Prepared {
         let id = "\(model.key)|\(model.built)|\(model.graph.nodes.count)|\(model.graph.edges.count)"
         if let P = prepLock.withLock({ prepCache[id] }) { return P }
         let P = build(model)
-        prepLock.withLock {
-            if prepCache.count > 12 { prepCache.removeAll() }
-            prepCache[id] = P
-        }
+        prepLock.withLock { prepCache[id] = P }
         return P
+    }
+    /// Lets go of the prepared graphs, but for that of a station (its model's key). One that is needed again is made again.
+    static func letGo(keeping key: String? = nil) {
+        prepLock.withLock { prepCache.letGo { id in key.map { id.hasPrefix("\($0)|") } ?? false } }
     }
 
     private static func build(_ model: Station3D.Model) -> Prepared {
