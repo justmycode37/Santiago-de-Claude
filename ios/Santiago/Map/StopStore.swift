@@ -24,10 +24,10 @@ final class StopStore: StopDirectory {
         return index
     }
 
-    /// The nearest stops within a kilometre (the web's NEAREST_M), by their nearest edge.
-    func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] {
+    /// The nearest stops, by their nearest edge.
+    func nearestStops(to c: CLLocationCoordinate2D, count: Int, within metres: Double) async -> [NearbyStop] {
         guard let pack = await load()?.pack else { return [] }
-        return pack.stops(near: c, within: 1000).prefix(count).map { near in
+        return pack.stops(near: c, within: metres).prefix(count).map { near in
             let e = near.stop.edges[near.edge]
             return NearbyStop(id: String(near.stop.uic), name: near.stop.name, coordinate: e.coordinate, distance: near.distance)
         }

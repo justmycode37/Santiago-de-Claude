@@ -23,7 +23,12 @@ nonisolated struct NearbyStop: Identifiable, Hashable, Sendable {
 
 /// Knows where the stops are (Map/ brings the timetable's stops with their edges).
 protocol StopDirectory: AnyObject {
-    func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop]
+    /// - Parameter metres: none further than this
+    func nearestStops(to c: CLLocationCoordinate2D, count: Int, within metres: Double) async -> [NearbyStop]
+}
+
+extension StopDirectory {
+    func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] { await nearestStops(to: c, count: count, within: NearbyDepartures.nearM) }
 }
 
 /// The departures of the three stops nearest to you (src/app/home.ts): the next vehicle of each line and direction, four a stop, asked
@@ -42,10 +47,14 @@ final class NearbyDepartures {
 
     private(set) var stops: [Stop] = []
     private(set) var phase: Phase = .loading
+    /// The stops are those of a rough place: how far they are nobody knows.
+    private(set) var isRough = false
 
     @ObservationIgnored private let ask: @Sendable (NearbyStop) async throws -> [BoardDeparture]
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var anchor: CLLocationCoordinate2D?
+    /// How wide the place is that they were asked for, in metres; nil: exact.
+    @ObservationIgnored private var circle: Double?
     @ObservationIgnored private var refreshed: ContinuousClock.Instant? // (not the app's clock, which can jump)
     /// The last board of each stop. (Not observed: a new one that says the same only makes it younger.)
     @ObservationIgnored private var kept: [String: NearbyBoard] = [:]
@@ -53,6 +62,10 @@ final class NearbyDepartures {
     private var changes = 0
     @ObservationIgnored private var version = 0
 
+    /// How far from an exact place stops are near it, in metres (the web's NEAREST_M).
+    static let nearM = 1000.0
+    /// So far from the middle of a rough place stops are looked for, however wide it is: that middle can be on a lake.
+    private static let farthestM = 5000.0
     /// Moving by less than this keeps the stops.
     private static let moved = 65.0
     /// Seconds between two questions.
@@ -72,9 +85,40 @@ final class NearbyDepartures {
     var backAfter: Double { stops.contains(where: \.failed) ? 0 : Self.justS }
 
     /// "Try again" at a stop without departures: it is shown as looked for until the answer is there.
-    func again(_ s: Stop, near c: CLLocationCoordinate2D?, directory: StopDirectory?) async {
+    func again(_ s: Stop, near c: CLLocationCoordinate2D? = nil, directory: StopDirectory?) async {
+        guard directory != nil, c != nil || isStarted else { return }
         if let i = stops.firstIndex(where: { $0.id == s.id }) { stops[i].failed = false }
         await refresh(near: c, directory: directory, force: true)
+    }
+
+    /// While the page is on show: renewed again and again, where the traveller is by then. Not known, it is looked for as `HereLook` says.
+    func run(_ finder: HereFinder, _ location: LocationService, directory: () -> StopDirectory?, rest: ((Double) async -> Void)? = nil) async {
+        let rest = rest ?? { await location.rest($0) }
+        finder.update(location)
+        // (a moment for the new fix: the last one may be from another town)
+        for _ in 0..<Int(StartPosition.waitS) where location.isAuthorized && finder.place == .looking && !Task.isCancelled {
+            await rest(HereLook.lookS)
+            finder.update(location)
+        }
+        var after = backAfter
+        while !Task.isCancelled {
+            await refresh(finder, location, directory: directory(), after: after)
+            after = Self.every
+            await rest(isStarted ? left(of: after) : HereLook.pauseS(finder.place))
+        }
+    }
+
+    /// What is left of so many seconds since the last answers (a good place may have ended the rest just before).
+    private func left(of seconds: Double) -> Double { refreshed.map { min(seconds, max(1, seconds - $0.duration(to: .now) / .seconds(1))) } ?? seconds }
+
+    /// For the stops near the traveller, or those in the circle they are in. (Where the place is lost on the way, in a tunnel, those of before stay:
+    /// they are nearer than such a circle says. But not where they lie outside of it: that is another town.)
+    func refresh(_ finder: HereFinder, _ location: LocationService, directory: StopDirectory?, after: Double = NearbyBoard.everyS, force: Bool = false) async {
+        finder.update(location)
+        if case .rough(let at, let within) = finder.place,
+           isRough || !location.isPrecise || anchor.map({ LatLon($0).metres(to: at) > within }) ?? true {
+            await refresh(near: at.coordinate, within: within, directory: directory, after: after, force: force)
+        } else { await refresh(near: location.goodFix?.coordinate, directory: directory, after: after, force: force) }
     }
 
     /// The last board read of a stop; nil while none has come.
@@ -84,19 +128,25 @@ final class NearbyDepartures {
     }
 
     /// Renews what is shown for the stops near `c`: when it moved, when it is older than `after` seconds, or when asked to. nil, not known
-    /// where that is just now: those of before.
-    func refresh(near c: CLLocationCoordinate2D?, directory: StopDirectory?, after: Double = NearbyBoard.everyS, force: Bool = false) async {
-        guard let directory, let c = c ?? anchor else { return }
+    /// where that is just now: those of before. `within`: only the stops so near, in metres, as `c` is no more than the middle of a rough place.
+    func refresh(near place: CLLocationCoordinate2D?, within: Double? = nil, directory: StopDirectory?, after: Double = NearbyBoard.everyS, force: Bool = false) async {
+        guard let directory, let c = place ?? anchor else { return }
+        let within = place == nil ? circle : within
         let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
-        let hasMoved = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ?? true
+        let hasMoved = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ?? true || (within == nil) != (circle == nil)
         if !hasMoved, !force, let refreshed, refreshed.duration(to: .now) < .seconds(after) { return }
         version += 1
         let request = version
-        anchor = c
+        let was = (anchor, circle)
+        (anchor, circle) = (c, within)
         if stops.isEmpty, phase != .loading, hasMoved { phase = .loading }
-        let near = await directory.nearestStops(to: c, count: 3)
+        let near = await directory.nearestStops(to: c, count: 3, within: within.map { min($0, Self.farthestM) } ?? Self.nearM)
         guard request == version else { return }
-        guard !Task.isCancelled else { return anchor = nil } // (left while it was looked up: anew when the page is back)
+        guard !Task.isCancelled else { // (left while it was looked up: anew when the page is back)
+            ((anchor, circle), refreshed) = (was, nil)
+            return
+        }
+        if isRough != (within != nil) { isRough = within != nil }
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         if !near.elementsEqual(stops, by: { $0.looksLike($1.stop) }) {
             stops = near.map { s in Stop(stop: s, failed: stops.first { $0.id == s.id }?.failed ?? false) }
@@ -154,12 +204,16 @@ extension LargeHeading where Trailing == EmptyView {
 struct NearbyDeparturesView: View {
     @Environment(AppModel.self) private var app
     let model: NearbyDepartures
+    let finder: HereFinder
     let isOnShow: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             LargeHeading("From here")
+            if model.isRough { RoughPlaceLine() }
             switch model.phase {
+            case .loading where finder.place == .missing:
+                QuietRow(symbol: "location.slash", title: Text("No location found"), detail: Text("Search for a stop or a place instead.")) { app.searching = true }
             case .loading: NearbySkeleton()
             case .noStops:
                 Text("No stops near you").foregroundStyle(.secondary).padding(.vertical, 12)
@@ -167,8 +221,8 @@ struct NearbyDeparturesView: View {
                 MinuteView(isOn: isOnShow, goes: model.stops.flatMap { model.board($0)?.goes(after: AppClock.now) ?? [] }) { now in
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(model.stops) { s in
-                            NearbyStopSection(entry: s, board: model.board(s), now: now, isOnline: app.journeys.isOnline) {
-                                Task { await model.again(s, near: app.location.goodFix?.coordinate, directory: app.stops) }
+                            NearbyStopSection(entry: s, board: model.board(s), now: now, isOnline: app.journeys.isOnline, isRough: model.isRough) {
+                                Task { await model.again(s, directory: app.stops) }
                             }
                         }
                     }
@@ -178,15 +232,32 @@ struct NearbyDeparturesView: View {
         // (it looks where you are by itself: a task for each new place would ask many times a minute in a moving train. The connection
         // lost or back: at once, so that the note is right and the departures are live again)
         .task(id: [isOnShow, app.journeys.isOnline]) {
-            guard isOnShow else { return }
-            // (a moment for the new fix: the last one may be from another town)
-            if app.location.isAuthorized { _ = await StartPosition.wait { app.location.goodFix != nil } }
-            var after = model.backAfter
-            while !Task.isCancelled {
-                await model.refresh(near: app.location.goodFix?.coordinate, directory: app.stops, after: after)
-                after = NearbyDepartures.every
-                try? await Task.sleep(for: .seconds(model.isStarted ? after : 1))
+            if isOnShow { await model.run(finder, app.location, directory: { app.stops }) }
+        }
+    }
+}
+
+/// Under "From here" while the stops are those of a rough place. Where "Precise Location" is off, a tap asks for it until the app is left (for good
+/// it is switched on in Settings, where the row above the cards goes).
+private struct RoughPlaceLine: View {
+    @Environment(AppModel.self) private var app
+
+    private var line: some View { QuietLine(text: Text("Your location is only approximate"), symbol: "location") }
+
+    var body: some View {
+        if app.location.isPrecise { line.padding(.vertical, 4) } else {
+            Button { app.location.askForPrecise(to: .plan) } label: {
+                HStack(spacing: 6) {
+                    line
+                    Image(systemName: "chevron.forward").font(.caption.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(PressFade())
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Use exact location")
         }
     }
 }
@@ -198,6 +269,7 @@ private struct NearbyStopSection: View {
     let board: NearbyBoard?
     let now: Date
     let isOnline: Bool
+    let isRough: Bool
     let again: () -> Void
 
     var body: some View {
@@ -206,8 +278,7 @@ private struct NearbyStopSection: View {
                 HStack(spacing: 6) {
                     Text(verbatim: entry.stop.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
-                    Text(verbatim: Distance.shown(entry.stop.shownDistance))
-                        .font(.subheadline)
+                    if !isRough { Text(verbatim: Distance.shown(entry.stop.shownDistance)).font(.subheadline) }
                     Image(systemName: "chevron.forward").font(.footnote.weight(.medium))
                 }
                 .foregroundStyle(.secondary)
