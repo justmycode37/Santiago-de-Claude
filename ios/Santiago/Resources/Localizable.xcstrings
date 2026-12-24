@@ -13801,24 +13801,24 @@
         }
       }
     },
-    "Draws the map. It gets the parts you look at. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.": {
+    "Draws the map. It gets the parts you look at, in 3D also for the land, buildings and trees there. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeichnet die Karte. swisstopo erhält die Kartenausschnitte, die Sie ansehen. Für unterwegs ohne Netz erhält swisstopo auch das Gebiet bis etwa 2,5 km um Sie herum und das Gebiet entlang einer Reise, der Sie folgen. Mit dem Add-on «Wandern»: die Wanderungen, die Sie suchen, und den Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
+            "value": "Zeichnet die Karte. swisstopo erhält die Kartenausschnitte, die Sie ansehen, in 3D auch für das Gelände, die Gebäude und die Bäume dort. Für unterwegs ohne Netz erhält swisstopo auch das Gebiet bis etwa 2,5 km um Sie herum und das Gebiet entlang einer Reise, der Sie folgen. Mit dem Add-on «Wandern»: die Wanderungen, die Sie suchen, und den Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dessine la carte. swisstopo reçoit les parties que vous regardez. Pour les moments sans réseau, il reçoit aussi la zone jusqu’à environ 2,5 km autour de vous et celle le long d’un voyage que vous suivez. Avec l’extension Randonnée : les randonnées que vous cherchez et le tracé d’une randonnée ouverte, même l’une des vôtres, pour son profil d’altitude."
+            "value": "Dessine la carte. swisstopo reçoit les parties que vous regardez, en 3D aussi pour le relief, les bâtiments et les arbres. Pour les moments sans réseau, il reçoit aussi la zone jusqu’à environ 2,5 km autour de vous et celle le long d’un voyage que vous suivez. Avec l’extension Randonnée : les randonnées que vous cherchez et le tracé d’une randonnée ouverte, même l’une des vôtres, pour son profil d’altitude."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disegna la mappa. Riceve le parti che guardi. Per quando non c’è rete riceve anche la zona fino a circa 2,5 km intorno a te e quella lungo un viaggio che segui. Con l’estensione Escursioni: le escursioni che cerchi e il tracciato di un’escursione aperta, anche una tua, per il profilo altimetrico."
+            "value": "Disegna la mappa. Riceve le parti che guardi, in 3D anche per il terreno, gli edifici e gli alberi. Per quando non c’è rete riceve anche la zona fino a circa 2,5 km intorno a te e quella lungo un viaggio che segui. Con l’estensione Escursioni: le escursioni che cerchi e il tracciato di un’escursione aperta, anche una tua, per il profilo altimetrico."
           }
         }
       }
@@ -30203,6 +30203,28 @@
         }
       }
     },
+    "Numbers of the map in 3D": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zahlen der Karte in 3D"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiffres de la carte en 3D"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numeri della mappa in 3D"
+          }
+        }
+      }
+    },
     "OK": {
       "localizations": {
         "de": {
@@ -30294,6 +30316,28 @@
         }
       }
     },
+    "Of the last time on this iPhone. Tap to copy; nothing is sent.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vom letzten Mal auf diesem iPhone. Zum Kopieren tippen; nichts wird gesendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De la dernière fois sur cet iPhone. Touchez pour copier ; rien n’est envoyé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dell’ultima volta su questo iPhone. Tocca per copiare; non viene inviato nulla."
+          }
+        }
+      }
+    },
     "Off": {
       "localizations": {
         "de": {
@@ -30312,6 +30356,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disattivato"
+          }
+        }
+      }
+    },
+    "Off because the app closed unexpectedly while the map was in 3D. You can switch it on again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus, weil die App unerwartet geschlossen wurde, während die Karte in 3D war. Sie können es wieder einschalten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivé, car l’app s’est fermée de façon inattendue pendant que la carte était en 3D. Vous pouvez le réactiver."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disattivato perché l’app si è chiusa inaspettatamente mentre la mappa era in 3D. Puoi riattivarlo."
+          }
+        }
+      }
+    },
+    "Off because the map did not run smoothly in 3D on this iPhone. You can switch it on again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus, weil die Karte in 3D auf diesem iPhone nicht flüssig lief. Sie können es wieder einschalten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivé, car la carte en 3D n’était pas fluide sur cet iPhone. Vous pouvez le réactiver."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disattivato perché la mappa in 3D non era fluida su questo iPhone. Puoi riattivarlo."
           }
         }
       }
@@ -50395,6 +50483,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Piatti vegetariani"
+          }
+        }
+      }
+    },
+    "Version": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versione"
           }
         }
       }

@@ -33,6 +33,8 @@ protocol WorldPart: AnyObject {
     func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver)
     /// The system is short of memory, or the map is flat for a while: give back what can be had again.
     func shrink()
+    /// What it shows of the picture's nearer part is there: the flat map may give way. Asked after `prepare`.
+    var isReady: Bool { get }
     /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
     func makeRoom(_ bytes: Int)
 }
@@ -42,6 +44,7 @@ extension WorldPart {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
     func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver) {}
     func shrink() {}
+    var isReady: Bool { true }
     func makeRoom(_ bytes: Int) {}
 }
 

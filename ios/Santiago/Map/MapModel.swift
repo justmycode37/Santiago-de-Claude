@@ -101,14 +101,42 @@ final class MapModel {
     var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
     var isAsleep = false
-    /// Whether there is a world in 3D to look across: until then the map opens flat, and "3D" only tilts it.
+    /// Whether there is a world in 3D to look across: without it the map opens flat, and "3D" only tilts it.
     #if DEBUG
-    static let has3D = UserDefaults.standard.bool(forKey: "santiago.world") // `dev.sh shot … -- -santiago.world YES`
+    // (`dev.sh shot … -- -santiago.world NO`; the tests ask for it where they need it)
+    static let has3D = UserDefaults.standard.object(forKey: "santiago.world") == nil ? NSClassFromString("XCTestCase") == nil : UserDefaults.standard.bool(forKey: "santiago.world")
     #else
-    static let has3D = false
+    static let has3D = true
     #endif
     /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
-    var in3D = MapModel.has3D { didSet { if in3D != oldValue { host?.tiltChanged() } } }
+    var in3D = MapModel.has3D {
+        didSet {
+            guard in3D != oldValue else { return }
+            if in3D { fall = nil }
+            host?.tiltChanged()
+        }
+    }
+    /// Why the map is flat although nobody chose that; nil once 3D is on again. The setting says so.
+    private(set) var fall: WorldDiary.Fall? { didSet { defaults.set(fall?.rawValue, forKey: Self.fallKey) } }
+    private static let fallKey = "santiago.world.fall"
+
+    /// The iPhone does not keep up with the world, however little is drawn of it.
+    func giveUp3D() {
+        guard in3D else { return }
+        in3D = false
+        fall = .slow
+    }
+
+    /// At the start: the app was gone the last time while 3D was on the screen. Then the map begins flat.
+    func startAgain() -> Bool {
+        #if DEBUG
+        if DebugScene.requested != nil { return false } // (the app is ended in the middle of every scene)
+        #endif
+        guard Self.has3D, WorldDiary.fell(in: defaults) else { return false }
+        in3D = false
+        fall = .ended
+        return true
+    }
     /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
@@ -160,7 +188,23 @@ final class MapModel {
     }
 
     /// It follows nothing any more, by its own will: `onLost` is not called.
-    func releaseCamera(_ owner: AnyObject) { if self.owner?.object.object === owner { self.owner = nil } }
+    func releaseCamera(_ owner: AnyObject) {
+        guard self.owner?.object.object === owner else { return }
+        self.owner = nil
+        host?.stay()
+    }
+
+    /// The camera goes along with something that moves by itself (a vehicle), frame by frame: it stays in the middle of the free part, also while the
+    /// sheet goes up or down. A pinch keeps it, nearer or further.
+    /// - Parameters:
+    ///   - zoom: nil: as near as the map is
+    ///   - by: who has the camera (`takeCamera`); `setCamera(…, by:)` or losing it ends this
+    ///   - place: where it is, asked in every frame; nil: nobody knows, the camera waits
+    func goAlong(zoom: Double? = nil, by follower: AnyObject, with place: @escaping () -> CLLocationCoordinate2D?) {
+        guard hasCamera(follower) else { return }
+        viewChosen = true
+        run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(zoom: zoom, place) } }
+    }
 
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
 
@@ -170,6 +214,7 @@ final class MapModel {
     private func endFollowing() {
         guard let was = owner else { return }
         owner = nil
+        host?.stay()
         was.onLost()
     }
 
@@ -310,6 +355,7 @@ final class MapModel {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        fall = defaults.string(forKey: Self.fallKey).flatMap(WorldDiary.Fall.init)
         style = defaults.string(forKey: Self.styleKey).flatMap(MapStyleChoice.init) ?? .standard
         if let p = defaults.array(forKey: Self.placeKey) as? [Double], p.count == 2,
            case let c = CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), Self.switzerland.contains(c) {
@@ -345,6 +391,12 @@ final class MapModel {
         pending = []
         for m in moves { m(host) }
     }
+
+    #if DEBUG
+    /// The place in the middle of the free part and where a place is on the screen, in the frame drawn last (`VehicleTrace`).
+    var debugMiddle: CLLocationCoordinate2D { host.map { $0.view.coordinate(at: CGPoint(x: $0.freeRect.midX, y: $0.freeRect.midY)) } ?? center }
+    func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? { host?.projection()?.point(c) }
+    #endif
 
     func settled(_ v: MapViewport) { viewport = v }
     func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }

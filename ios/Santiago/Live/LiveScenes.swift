@@ -57,6 +57,7 @@ enum LiveScenes {
             guard let v = vehicles?.vehicles.first(where: { $0.live }) ?? vehicles?.vehicles.first else { return }
             app.open(.vehicle(v.id))
         },
+        "vehicle-trace": { app, _ in if let vehicles { await VehicleTrace.run(app, vehicles) } },
         "vehicle-full": { app, _ in await all["vehicle"]!(app, ""); app.detent = .large },
         "line": { app, text in
             app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 14, animated: false)

@@ -20,7 +20,7 @@ nonisolated final class VehicleBodies {
 
     init(paths: HopPaths = HopPaths(capacity: 3000)) { self.paths = paths }
 
-    private struct Place { var line: LiveLine; var middle: Double; var half: Double; var next: LiveLine?; var behind: LiveLine? }
+    private struct Place { var line: LiveLine; var middle: Double; var half: Double; var next: LiveLine?; var behind: LiveLine?; var rail: Bool }
 
     private static func isRail(_ v: VehicleHop) -> Bool {
         switch v.mode { case .rail, .tram, .metro, .funicular, .rack: true; default: false }
@@ -73,14 +73,41 @@ nonisolated final class VehicleBodies {
         let nextPath = v.onward.flatMap { $0.way.start <= 0 ? $0.way.path : nil }
         let came = before?.way?.path != nil ? before?.way : v.behind, behindPath = came.flatMap { $0.end >= 1 ? $0.path : nil }
         let start = mark(v, at: v.from), end = mark(v, at: v.to), (a, b) = VehicleMotion.span(v.way)
-        let next = nextPath.flatMap { line($0, from: end) }, behind = behindPath.flatMap { line($0, to: start) }
-        guard let h = stand ? next ?? behind : v.way?.path.flatMap({ line($0, from: a == 0 ? start : nil, to: b == 1 ? end : nil) }) else { return nil }
+        var next = nextPath.flatMap { line($0, from: end) }, behind = behindPath.flatMap { line($0, to: start) }
+        let now = stand ? nil : v.way?.path.flatMap { line($0, from: a == 0 ? start : nil, to: b == 1 ? end : nil) }
+        // (a train that turns round stands along the way it came, and leaves with its rear on what lay before its front)
+        if let n = next, let l = stand ? behind : now, Self.turnsBack(l, n) { next = nil }
+        if let l = behind, let now, Self.turnsBack(l, now) { behind = nil }
+        guard let h = stand ? next ?? behind : now else { return nil }
         let onBehind = stand && next == nil, onward = !stand && b >= 1 ? next : nil, rear = onBehind ? nil : behind, total = h.lengthKm
         let km = stand ? (onBehind ? total : 0) : (b > a ? (VehicleMotion.clamp01(f) - a) / (b - a) : 0) * total
-        var c = km - (back + inset(v, share: f, length: length)) / 1000
+        var c = km - inset(v, share: f, length: length) / 1000
         if !rail, rear == nil, !onBehind { c = half + Self.ease(c - half, half) }
         if !rail, onward == nil, !v.goesOn { let last = max(half, total - half); c = last - Self.ease(last - c, half) }
-        return Place(line: h, middle: c, half: half, next: onward, behind: rear)
+        return Place(line: h, middle: c - back / 1000, half: half, next: onward, behind: rear, rail: rail)
+    }
+
+    /// One way ends where the next begins, back the way it came.
+    private static func turnsBack(_ a: LiveLine, _ b: LiveLine) -> Bool {
+        let p = a.points[a.points.count - 1]
+        guard let q = a.point(atKm: a.lengthKm - 0.03), let r = b.point(atKm: 0.03) else { return false }
+        let u = LiveGeo.xy(p, from: q), v = LiveGeo.xy(r, from: b.points[0])
+        return u.x * v.x + u.y * v.y < -0.5 * hypot(u.x, u.y) * hypot(v.x, v.y)
+    }
+
+    /// Past the end of a way (or before its start), a point every 25 m and the last `km` on: rails go on in the curve they were in.
+    private static func beyond(_ h: LiveLine, start: Bool, km: Double, rail: Bool) -> [CLLocationCoordinate2D] {
+        let total = h.lengthKm, zero = start ? h.points[0] : h.points[h.points.count - 1]
+        func back(_ d: Double) -> (x: Double, y: Double) { LiveGeo.xy(LiveGeo.pointAt(h.points, h.cum, km: start ? d : total - d), from: zero) }
+        let chord = min(0.08, total / 2), a = back(chord), b = back(2 * chord), l = max(hypot(a.x, a.y), 0.01)
+        let first = atan2(-a.y, -a.x), before = atan2(a.y - b.y, a.x - b.x)
+        var bend = rail && chord > 0.04 ? remainder(first - before, 2 * .pi) / l : 0
+        bend = min(max(bend, -1 / 250), 1 / 250)
+        let way = first + bend * l / 2, m = km * 1000, n = max(1, bend == 0 ? 1 : Int((m / 25).rounded(.up)))
+        return (1...n).map { k in
+            let d = m * Double(k) / Double(n), t = way + bend * d / 2
+            return LiveGeo.offset(zero, east: cos(t) * d, north: sin(t) * d)
+        }
     }
 
     /// The point km along a line, straight on beyond its ends.
@@ -92,10 +119,10 @@ nonisolated final class VehicleBodies {
         return CLLocationCoordinate2D(latitude: p.latitude + (q.latitude - p.latitude) * u, longitude: p.longitude + (q.longitude - p.longitude) * u)
     }
 
-    private static func stretch(_ h: LiveLine, _ a: Double, _ b: Double, next: LiveLine?, behind: LiveLine?) -> [CLLocationCoordinate2D] {
+    private static func stretch(_ h: LiveLine, _ a: Double, _ b: Double, next: LiveLine?, behind: LiveLine?, rail: Bool) -> [CLLocationCoordinate2D] {
         let total = h.lengthKm
-        if b < 0, let behind { return stretch(behind, behind.lengthKm + a, behind.lengthKm + b, next: h, behind: nil) }
-        if a > total, let next { return stretch(next, a - total, b - total, next: nil, behind: h) }
+        if b < 0, let behind { return stretch(behind, behind.lengthKm + a, behind.lengthKm + b, next: h, behind: nil, rail: rail) }
+        if a > total, let next { return stretch(next, a - total, b - total, next: nil, behind: h, rail: rail) }
         var out: [CLLocationCoordinate2D] = []
         func span(_ line: LiveLine, _ from: Double, _ to: Double, end: CLLocationCoordinate2D?) {
             var k = LiveGeo.segAt(line.cum, from)
@@ -108,12 +135,18 @@ nonisolated final class VehicleBodies {
         if a < 0, let behind {
             out.append(point(on: behind, km: behind.lengthKm + a))
             span(behind, behind.lengthKm + a, .infinity, end: h.points[0])
+        } else if a < 0, b > 0 {
+            out = beyond(h, start: true, km: -a, rail: rail).reversed()
+            out.append(h.points[0])
         } else {
             out.append(point(on: h, km: a))
         }
         if b > total, let next {
             span(h, a, b, end: h.points.last)
             span(next, 0, b - total, end: point(on: next, km: b - total))
+        } else if b > total, a < total {
+            span(h, max(a, 0), total, end: h.points.last)
+            out += beyond(h, start: false, km: b - total, rail: rail)
         } else {
             span(h, a, b, end: point(on: h, km: b))
         }
@@ -121,9 +154,10 @@ nonisolated final class VehicleBodies {
     }
 
     /// The line a vehicle `length` metres long lies along, from its rear to its front, `back` metres behind its place.
-    func body(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double = 0) -> [CLLocationCoordinate2D]? {
+    /// `ahead`: and as many metres of its way past its front.
+    func body(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double = 0, ahead: Double = 0) -> [CLLocationCoordinate2D]? {
         place(v, share: f, length: length, before: before, back: back).map { p in
-            Self.stretch(p.line, p.middle - p.half, p.middle + p.half, next: p.next, behind: p.behind)
+            Self.stretch(p.line, p.middle - p.half, p.middle + p.half + ahead / 1000, next: p.next, behind: p.behind, rail: p.rail)
         }
     }
 }

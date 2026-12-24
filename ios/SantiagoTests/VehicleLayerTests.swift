@@ -77,6 +77,32 @@ struct VehicleLayerTests {
         #expect(await until { host.frame.pitch == 0 && off("a", Self.at(20, 60)) == 0 })
     }
 
+    /// In the world in 3D they stand on the land, not on the plane through the middle of the screen; with a mountain before them they are gone, but for the chosen one.
+    @Test func theyStandOnTheLandAndGoBehindIt() async throws {
+        let c = Self.at(0, 60)
+        await start(["a": c], zoom: 17, pitch: 45)
+        let world = MapHostTests.World("world")
+        func reach(_ height: Double) -> Double? {
+            guard let p = host.projection()?.point(c, height: height) else { return nil }
+            return layer.hits(at: p).first { $0.target == "a" }?.distance
+        }
+        #expect(await until { reach(0) == 0 })
+        (world.sea, world.landVersion) = (40, 1)
+        host.world = world
+        host.heightsChanged()
+        #expect(reach(40) == 0 && reach(0) == nil)
+        // From further away, too, where it is a badge.
+        model.setCamera(zoom: 14.7, duration: 0)
+        #expect(await until { host.frame.zoom < 14.8 && reach(40) == 0 })
+        world.land = { _ in true }
+        #expect(await until { reach(40) == nil })
+        source.focusedVehicle = "a"
+        #expect(await until { reach(40) == 0 })
+        // The flat map has it where it was.
+        (source.focusedVehicle, host.world) = (nil, nil)
+        #expect(await until { reach(0) == 0 })
+    }
+
     // MARK: Behind the camera
 
     @Test func noPartComesFromBehindTheCamera() async throws {

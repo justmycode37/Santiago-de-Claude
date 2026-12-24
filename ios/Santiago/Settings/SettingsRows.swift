@@ -137,3 +137,24 @@ struct SpeedSlider: View {
         .padding(.vertical, 6)
     }
 }
+
+/// What the map in 3D did on this iPhone the last time, to be copied by hand: nothing is sent.
+struct DiaryRow: View {
+    let line: String
+    @State private var isCopied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = line
+            Haptics.play(.success)
+            withAnimation { isCopied = true }
+        } label: {
+            HStack(spacing: 8) {
+                SettingLabel(title: "Numbers of the map in 3D", note: "Of the last time on this iPhone. Tap to copy; nothing is sent.", value: Text(verbatim: line).font(.caption2), symbol: "gauge.with.dots.needle.33percent")
+                Spacer(minLength: 0)
+                Image(systemName: isCopied ? "checkmark" : "doc.on.doc").foregroundStyle(.secondary).contentTransition(.symbolEffect(.replace)).accessibilityHidden(true)
+            }
+        }
+        .tint(.primary)
+    }
+}

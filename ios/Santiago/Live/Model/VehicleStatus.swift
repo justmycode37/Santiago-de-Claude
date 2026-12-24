@@ -79,37 +79,6 @@ nonisolated enum VehicleStatus {
     }
 }
 
-/// The camera on a vehicle: aimed a little ahead of it, by how fast it goes on the map, so that it stays in the middle while the
-/// camera is on its way.
-nonisolated struct VehicleCam: Sendable {
-    static let zoom = 16.0, firstS = 0.9, everyS = 0.3, glideS = 0.52, jumpKm = 0.3
-
-    private var last: (p: CLLocationCoordinate2D, t: Double)?
-    private var velocity = (lat: 0.0, lon: 0.0)
-    private var isFirst = true, next = 0.0
-    init() {}
-
-    struct Move: Sendable { var center: CLLocationCoordinate2D; var isFirst: Bool }
-
-    /// `t`: seconds of a clock that only goes on. Where to move to, when it is time to.
-    mutating func follow(_ p: CLLocationCoordinate2D, at t: Double) -> Move? {
-        if let l = last, t > l.t {
-            let dt = t - l.t, a = min(1, dt / 0.25)
-            if LiveGeo.distKm(l.p, p) > Self.jumpKm { velocity = (0, 0) } else {
-                velocity.lat += ((p.latitude - l.p.latitude) / dt - velocity.lat) * a
-                velocity.lon += ((p.longitude - l.p.longitude) / dt - velocity.lon) * a
-            }
-        }
-        last = (p, t)
-        guard isFirst || t >= next else { return nil }
-        defer { isFirst = false }
-        next = t + (isFirst ? Self.firstS + 0.05 : Self.everyS)
-        return isFirst ? Move(center: p, isFirst: true) : Move(center: .init(latitude: p.latitude + velocity.lat * Self.glideS, longitude: p.longitude + velocity.lon * Self.glideS), isFirst: false)
-    }
-    /// The app was away: from here on anew.
-    mutating func resume() { (last, next, velocity) = (nil, 0, (0, 0)) }
-}
-
 nonisolated extension QuayInfo {
     /// A stop of a trip that is no ride of a journey: what the engine says of its platform.
     init(_ stop: Kante_V1_StopCall, line: ShownLine) {

@@ -192,6 +192,9 @@ nonisolated struct WorldAnchor: Sendable {
     /// `from`: nil: nobody saw the world when it began.
     private var flight: (from: Double?, to: Double, over: CLLocationCoordinate2D?, began: Double, takes: Double, evenly: Bool)?
     private var due: Rest?
+    /// How much of its height the world has, 0…1, besides what the tilt says: it grows out of a flat map that lies tilted already.
+    var grown = 1.0
+    private func rise(_ c: MapCamera) -> Double { grown * WorldFrame.rise(pitch: c.pitch) }
     /// The height in the middle is not finely known yet: the plane goes along with what is known of it.
     private(set) var isLoose = true
 
@@ -256,10 +259,10 @@ nonisolated struct WorldAnchor: Sendable {
         }
         place = camera.middle
         // The last resort, softly: out of the way of land that comes near, and back down more slowly; never inside it.
-        let under = Self.under(WorldFrame(camera, anchor: at, shift: shift), land: land), room = Self.clearance * 0.8
+        let under = Self.under(WorldFrame(camera, anchor: at, shift: shift, rise: rise(camera)), land: land), room = Self.clearance * 0.8
         raised = max(under - room, raised + (under - raised) * (1 - exp(-min(step, 0.1) / (under > raised ? 0.08 : 0.4))))
         if under == 0, raised < 0.05 { raised = 0 }
-        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, scale: scale, time: time, step: step), flight == nil && stray < 0.05 && abs(raised - under) < 0.05)
+        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, rise: rise(camera), scale: scale, time: time, step: step), flight == nil && stray < 0.05 && abs(raised - under) < 0.05)
     }
 
     /// How far the eye would be inside the land with some room: only where `highest(…)` was not enough.
@@ -272,7 +275,7 @@ nonisolated struct WorldAnchor: Sendable {
     /// plane go with it, so that the picture stays the same to the pixel. The caller moves the map there without an animation.
     /// - Returns: nil: it is right as it is, or the middle is sky
     mutating func rest(_ camera: MapCamera, land: (CLLocationCoordinate2D) -> Double?) -> Rest? {
-        guard let at = frame, flight == nil, !isLoose, camera.pitch > WorldFrame.flat else { return nil }
+        guard let at = frame, flight == nil, !isLoose, grown == 1, camera.pitch > WorldFrame.flat else { return nil }
         let f = WorldFrame(camera, anchor: at, shift: shift)
         // (the middle of the map, wherever on the screen edges set aside put it)
         guard let p = f.point(SIMD3(at.metres(camera.middle), 0)), let hit = f.meet(p, land: land) else { return nil }

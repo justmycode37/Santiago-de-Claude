@@ -445,13 +445,74 @@ struct MapHostTests {
 
     @Test func whatTheSheetCoversIsNotTheMiddle() async {
         #expect(await until { layer.settled > 0 })
-        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
         func at(_ c: CLLocationCoordinate2D) -> CGPoint { host.view.point(for: c) }
-        // what was in the middle stays there, now that of the free part
+        // where the map was sent a moment ago comes to the middle of what is free now
+        model.setCamera(center: Self.hb, zoom: 15, duration: 0)
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
         #expect(await until { abs(at(Self.hb).y - (60 + 474) / 2) < 3 && abs(at(Self.hb).x - 201) < 3 })
         let trip = [Self.c(8.50, 47.36), Self.c(8.58, 47.40)]
         model.fit(trip, maxZoom: 17)
         #expect(await until { trip.map(at).allSatisfy { CGRect(x: 0, y: 60, width: 402, height: 414).contains($0) } })
+    }
+
+    /// The sheet goes up and down over a map that was not sent anywhere: the ground stays where it is, tilted or not, and the middle is that of
+    /// what is free.
+    @Test(arguments: [0.0, 45]) func theGroundStaysUnderTheSheet(pitch: Double) async throws {
+        #expect(await until { layer.settled > 0 })
+        model.setCamera(center: Self.hb, zoom: 15, pitch: pitch, duration: 0)
+        try await Task.sleep(for: .seconds(1.3))
+        let there = [Self.hb, Self.c(8.545, 47.382), Self.c(8.536, 47.375)], before = there.map(host.view.point(for:)), settled = layer.settled
+        for foot in [120.0, 260, 450] {
+            model.insets.bottom = foot
+            for (c, p) in zip(there, before) { let now = host.view.point(for: c); #expect(hypot(now.x - p.x, now.y - p.y) < 0.5) }
+        }
+        #expect(await until { layer.settled > settled })
+        let middle = host.view.point(for: model.center)
+        #expect(abs(middle.x - 201) < 1 && abs(middle.y - host.freeRect.midY) < 1)
+        // a move from there begins with what is free now
+        model.setCamera(zoom: 16, duration: 0)
+        #expect(abs(host.view.point(for: model.center).y - host.freeRect.midY) < 2)
+    }
+
+    /// Only what is chosen comes out from under the sheet, and what the traveller has moved away from does not.
+    @Test func whatIsChosenComesOutFromUnderTheSheet() async throws {
+        #expect(await until { layer.settled > 0 })
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
+        model.setCamera(center: Self.hb, zoom: 15, duration: 0)
+        try await Task.sleep(for: .seconds(1.3))
+        let low = host.view.coordinate(at: CGPoint(x: 120, y: 700))
+        layer.surface.setMarkers([marker("stop", low) { $0.selected = true }])
+        #expect(abs(host.view.point(for: low).y - 700) < 1, "it is seen as it is")
+        model.insets.bottom = 450
+        let p = host.view.point(for: low)
+        #expect(abs(p.y - host.freeRect.midY) < 2 && abs(p.x - 120) < 2)
+    }
+
+    /// The traveller stands still in the middle, and the sheet comes up: they stay in the middle of what is free.
+    @Test func whoIsFollowedStaysInTheMiddleAboveTheSheet() async throws {
+        #expect(await until { layer.settled > 0 })
+        model.located(Self.hb)
+        model.follow = .location
+        try await Task.sleep(for: .seconds(1.3))
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 450, right: 0)
+        #expect(await until { abs(host.view.point(for: Self.hb).y - host.freeRect.midY) < 2 })
+        #expect(model.follow == .location)
+    }
+
+    /// The camera goes along with something, and lets it go.
+    @Test func itGoesAlongUntilAnythingElseMovesTheMap() async {
+        #expect(await until { layer.settled > 0 })
+        final class Follower { var lost = 0 }
+        let follower = Follower(), at = Self.c(8.55, 47.38)
+        model.goAlong(by: follower) { at }
+        #expect(!model.isFollowing, "not without the camera")
+        model.takeCamera(follower, losesTo: [.pan]) { follower.lost += 1 }
+        model.goAlong(zoom: 16, by: follower) { at }
+        #expect(LiveGeo.distM(host.frame.center, at) < 1 && abs(host.frame.zoom - 16) < 0.01)
+        model.gesture(.zoom)
+        #expect(model.isFollowing && follower.lost == 0)
+        model.gesture(.pan)
+        #expect(!model.isFollowing && follower.lost == 1)
     }
 
     /// What was fitted before the sheet came up is fitted again to what is left; not once a finger has moved the map.
