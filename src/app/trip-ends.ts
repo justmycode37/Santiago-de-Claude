@@ -182,13 +182,18 @@ const fillStay = (select: HTMLSelectElement, text: HTMLElement, stayS: number) =
 let viaRows: HTMLElement[] = [];
 /** One of several vias: the arrow changes places with the one above (the first: below), a tap on its name or stay sets the stay. */
 function viaRowOf(via: JourneyVia, i: number, all: JourneyVia[]): HTMLElement {
-  const move = toks.via.cloneNode(true) as HTMLButtonElement, clear = clears.via.cloneNode(true) as HTMLButtonElement, select = viaStay.cloneNode(true) as HTMLSelectElement;
+  const move = toks.via.cloneNode(true) as HTMLButtonElement, clear = clears.via.cloneNode(true) as HTMLButtonElement, select = document.createElement('select');
+  // (its words written anew, not copied: on the page they may be translated already)
+  select.append(...[...viaStay.options].filter((o) => !o.dataset.own).map((o) => new Option(+o.value ? kDur(+o.value) : 'No stay', o.value)));
+  attr(select, 'aria-label', 'Minimum stay at the via stop');
+  attr(clear, 'aria-label', 'Remove the via stop');
   const name = nameSpan(via.title), stay = h('small'), j = i ? i - 1 : 1;
-  const change = (vias: JourneyVia[], at = -1, sel = '') => (setVia(chainVias(vias)), (viaRows[at]?.querySelector<HTMLElement>(sel) ?? byId('viaChip')).focus({ preventScroll: true }));
+  const change = (vias: JourneyVia[], at = -1, sel = '') => (setVia(chainVias(vias)), journey.dest || viaDropped(journey.via), (viaRows[at]?.querySelector<HTMLElement>(sel) ?? byId('viaChip')).focus({ preventScroll: true }));
   attr(stay, 'aria-hidden', 'true');
   name.id = `viaName${i}`;
   move.className = 'pin-tok';
   move.disabled = all.length < 2;
+  attr(move, 'aria-label', 'Via stop');
   if (!move.disabled) {
     move.innerHTML = `<span class="${i ? 'up' : 'down'}">${icon('up')}</span>`;
     attr(move, 'aria-label', i ? 'Move the via stop up' : 'Move the via stop down');

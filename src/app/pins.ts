@@ -129,7 +129,7 @@ function openPinMenu(lngLat: LngLat) {
 }
 export function pinTap(lngLat: LngLat) {
   if (S.pick) return inSwitzerland(lngLat) ? (((fn) => (armPin(null), fn(lngLat), true))(S.pick)) : (showToast('Pins can only be placed in Switzerland.'), true);
-  if (S.armed) return ((f) => (armPin(null), dropPin(f, lngLat), true))(S.armed);
+  if (S.armed) return ((f, more) => (armPin(null), dropPin(f, lngLat, undefined, more), true))(S.armed, S.armed === 'via' && !!journey.via && !pointOf('via')); // (armPin() ends adding one more)
   return pinMenu.isOpen() && (Date.now() > S.quiet && pinMenu.remove(), true);
 }
 export function start() {

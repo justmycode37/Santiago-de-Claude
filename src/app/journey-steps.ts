@@ -115,6 +115,8 @@ const stayBefore = (st: JourneyChangeStep) => (!st.vias ? 0 : viasAt(st).reduce(
 /** At the via this change walks to: `end`, but not before the stay where you got off (at `arr`) and the walk. */
 const walkedTo = (st: JourneyChangeStep, arr: number, end: number, stayS = stayBefore(st)) =>
   (stayS && !st.got ? Math.max(end, arr + (stayS + (st.walkS ?? (st.walkMin || 0) * 60)) * 1000) : end);
+/** The stay of the vias at the ride's stop `k`, in a journey through several. */
+const stayAtStop = (st: JourneyRideStep, k: number) => (st.vias || []).reduce((sum, x) => sum + (x.k === k ? viasOf(journey.via).at(-x.n)?.stayS || 0 : 0), 0);
 const walkStay = (st: JourneyStep) => viasAt(st)[0]?.stayS || 0;
 export const footEnd = (st: JourneyStep): LngLat | undefined => st.lines?.[st.lines.length - 1]?.at(-1);
 export const AT_STOP_KM = 0.05, PLATFORM_KM = { train: 0.3, other: 0.1 };
@@ -136,32 +138,31 @@ function placeVias(steps: JourneyStep[], vias: JourneyVia[]) {
     return !!d && d[j] <= Math.min(...d);
   };
   let from = 0, past = -1;
+  const stopOf = (v: JourneyVia): { i: number; k?: number } | null => {
+    if (!v.kanteId?.startsWith('st:')) return null;
+    const here = (c: { quay?: { stationId?: string } | null } | null | undefined) => c?.quay?.stationId === v.kanteId;
+    for (let i = from; i < steps.length; i++) {
+      const st = steps[i];
+      if (st.type === 'change' && (here(st.prev.to) || here(st.next.from) || st.engineWalks?.some((x) => here(x.to)))) return { i };
+      if (st.type !== 'ride') continue;
+      const k = st.s.stops.findIndex((c, x) => (i > from || x > past) && here(c)), last = k === st.s.stops.length - 1;
+      // (ridden past, with a stay to come; or the change after this ride has it)
+      if (k >= 0 && !(v.stayS && k && !last) && !(last && steps[i + 1]?.type === 'change')) return { i, k };
+    }
+    return null;
+  };
   for (const [j, v] of vias.entries()) {
-    const n = vias.length - j, put = (i: number, at: Omit<StepVia, 'n'>) => steps[i].vias!.push({ n, ...at }), w = steps.findIndex((st, i) => i >= from && isWalk(st, j));
-    if (w >= 0) {
+    const n = vias.length - j, put = (i: number, at: Omit<StepVia, 'n'>) => steps[i].vias!.push({ n, ...at });
+    const w = steps.findIndex((st, i) => i >= from && isWalk(st, j)), stop = stopOf(v);
+    if (w >= 0 && !(stop && stop.i < w - 1)) { // (else those are the walks of a later visit)
       put(w, { walk: steps[w].via });
       if (steps[w].via === 'to') steps[w].toName = v.title;
       const on = steps[w].via === 'to' && steps[w + 1]?.via === 'from' && isWalk(steps[w + 1], j);
       if (on) put(w + 1, { walk: 'from' });
       [from, past] = [w + (on ? 2 : 1), -1];
-      continue;
-    }
-    if (!v.kanteId?.startsWith('st:')) continue;
-    const here = (c: { quay?: { stationId?: string } | null } | null | undefined) => c?.quay?.stationId === v.kanteId;
-    for (let i = from; i < steps.length; i++) {
-      const st = steps[i];
-      if (st.type === 'change' && (here(st.prev.to) || here(st.next.from) || st.engineWalks?.some((x) => here(x.to)))) {
-        put(i, {});
-        [from, past] = [i, -1];
-        break;
-      }
-      if (st.type !== 'ride') continue;
-      const k = st.s.stops.findIndex((c, x) => (i > from || x > past) && here(c)), last = k === st.s.stops.length - 1;
-      // (ridden past, with a stay to come; or the change after this ride has it)
-      if (k < 0 || (v.stayS && k && !last) || (last && steps[i + 1]?.type === 'change')) continue;
-      put(i, { k });
-      [from, past] = [i, k];
-      break;
+    } else if (stop) {
+      put(stop.i, stop.k != null ? { k: stop.k } : {});
+      [from, past] = [stop.i, stop.k ?? -1];
     }
   }
 }
@@ -317,7 +318,7 @@ export function buildSteps(conn: Journey, destTitle: string) {
 export function applyLiveTimes(steps: JourneyStep[]) {
   let end: number | null = null, there: number | null = null, prev: JourneyStep | null = null;
   const off = (st: JourneyWalkStep, from: JourneyRide, t = prev?.type === 'ride' && prev.s === from && there != null ? there : liveMs(from.to, 'arr')) =>
-    (t != null ? t + (st.engineWalks?.[0]?.waitS || 0) * 1000 : t);
+    (t != null ? t + (st.engineWalks?.[0]?.waitS || (st.via === 'to' && prev?.type === 'ride' ? stayAtStop(prev, prev.s.stops.length - 1) : 0)) * 1000 : t);
   for (const st of steps) {
     if (st.type === 'ride') Object.assign(st, { t0: liveMs(st.s.from, 'dep'), t1: (end = liveMs(st.s.to, 'arr')) });
     else if (st.type === 'change') Object.assign(st, { t0: liveMs(st.prev.to, 'arr'),
@@ -370,9 +371,7 @@ export function viaSpareOf(steps: readonly JourneyStep[], i: number) {
   const ref = st.via === 'to' ? endAt(st) : steps[i - 1] && endAt(steps[i - 1]);
   if (ref == null) return null;
   const at = st.via === 'to' ? free(ref) : st.reroute ? st.reroute.eta + Math.max(0, free(ref) - nowMs()) : free(ref) + footS(st) * 1000;
-  // (a stay at the station it walks to, where the ride leaves)
-  const board = (r!.vias || []).reduce((sum, { n, k }) => sum + (k === 0 ? viasOf(journey.via).at(-n)?.stayS || 0 : 0), 0);
-  return spareFrom((dep - at) / 1000 - board, !!st.walkEst);
+  return spareFrom((dep - at) / 1000 - stayAtStop(r!, 0), !!st.walkEst);
 }
 export const stepCoords = (st: JourneyStep) => [...(st.lines || []).flat(), ...(st.path || []), ...((st.points?.filter(Boolean) as LngLat[]) || []),
   ...(st.board ? [st.board] : []), ...(st.alight ? [st.alight] : []),

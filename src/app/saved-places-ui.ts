@@ -184,7 +184,7 @@ function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos)), id = first?.s.from.quay?.stationId;
   const v = s.via && viaStep(journey.steps, s.via.kanteId, viasOf(s.via).length), before = !!v?.walk && v.i < journey.steps.indexOf(first!);
-  const viaFirst = !!s.via && ((!!s.via.kanteId && s.via.kanteId === id) || before);
+  const viaFirst = !!s.via && (viasOf(s.via).some((x) => !!x.kanteId && x.kanteId === id) || before);
   const station = first && ll0 && ll0.every(Number.isFinite) && !viaFirst && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const dep = station ? first.t0! : journeyStart(), { via, ...rest } = s, description = journeyDescription().replace(/^\S+/, fmtTime(dep));
   const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') && { kanteId: id }) } : s.from;

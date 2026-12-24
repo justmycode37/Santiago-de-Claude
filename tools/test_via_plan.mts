@@ -1234,6 +1234,19 @@ group('29: Several vias');
   clock = (t33 - 60) * 1000;
   eq(Math.round(STEPS.viaSpareOf(S.journey.steps, 1)!.s), 60, '29p. a stay at the stop walked to from a place counts too');
 
+  const cafe: Via = { title: 'Café', lngLat: at(400, -1300), stayS: 600 }, toCafe = [at(400, -1000), at(400, -1300)], back = [...toCafe].reverse();
+  const t34 = await planned(SJ.chainVias([M, cafe]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    walkLeg(WalkKind.TO_VIA, toCafe, t + 660 + 1200, 240), walkLeg(WalkKind.FROM_VIA, back, t + 660 + 1200 + 240 + 600, 240, qM), ride('B', qM, t + 660 + 1200 + 240 + 600 + 240 + 60, qU, t + 4200)]));
+  clock = (t34 - 60) * 1000;
+  const to = S.journey.steps[2] as unknown as { t0: number };
+  deepEq([(to.t0 - t34 * 1000) / 1000, Math.round(STEPS.viaSpareOf(S.journey.steps, 3)!.s)], [660 + 1200, 60], '29r. a stay where the ride ends comes before the walk to the next via');
+
+  // Out and back: the same station again at the end, with a walk only then
+  const again = await planned(SJ.chainVias([{ ...M, stayS: 300 }, { ...stop, stayS: 300 }, { ...M, stayS: 300 }]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    ride('B', qM, t + 1080, qT, t + 1380), ride('C', qT, t + 1800, qM, t + 2100), walkLeg(WalkKind.FROM_VIA, toCafe, t + 2400, 240)]));
+  const kinds = S.journey.steps.map((st: { type: string }) => st.type).join();
+  deepEq([again > 0, kinds, (SJ.viasOf(S.journey.via) as Via[]).map((v) => STEPS.viaStep(S.journey.steps, v.kanteId, SJ.viasOf(v).length)?.i)], [true, 'walk,ride,change,ride,change,ride,walk,arrive', [2, 4, 6]], '29s. a station gone through twice: each visit in its place');
+
   const ends = { title: 'Start', lngLat: O };
   await planned(all);
   S.searchState.tripStart = ends;

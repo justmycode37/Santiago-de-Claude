@@ -5,7 +5,7 @@ import { startJourney } from '../app/pill.ts';
 import { connBroken, connEnd, connStart, placeRow, queueSheet, refreshList, rideCancelled } from '../app/sheet-content.ts';
 import { chainIcon, h, kBadge, kBtn, kIcon, kSaid, nameSpan } from '../app/sheet.ts';
 import { fmtTime, liveMs, stopName } from '../app/journey-steps.ts';
-import { sameEnds, showDestinationJourney } from '../app/trip-ends.ts';
+import { sameEnds, setVia, showDestinationJourney } from '../app/trip-ends.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { AlertKind, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { nowMs } from '../now.ts';
@@ -577,21 +577,22 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (!s.theres.has(o)) planThere(trip, at);
     const t = s.theres.get(o);
     if (!t?.done) return null;
-    let best: { c: Journey; area: string; ride: number; arr: number; stop: StopCall } | null = null;
+    let best: { c: Journey; area: string; ride: number; arr: number; stop: StopCall; dropped: boolean } | null = null;
     for (const x of t.tops) for (const [k, f] of x.on && x.from ? x.from : []) {
       const got = f.on ? firstIn(f.on, at, ok) : firstIn(x.on!, at, (c) => {
         const q = lastStop(c)?.quay;
         return !!q && quayKey(q) === k && ok(c);
       });
       const arr = got && (f.on ? got.arr : rideEnd(got.c) + (x.stayS || 0) * 1000) + f.s * 1000;
-      if (got && arr && openAt(arr - f.s * 1000) && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr, stop: f.stop };
+      if (got && arr && openAt(arr - f.s * 1000) && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr, stop: f.stop, dropped: !!x.dropped && !f.on };
     }
     const direct = firstIn(o, at, ok);
     if (!best || (direct && direct.arr - best.arr < 60_000)) return null;
-    const { stop, area: areaId } = best;
+    const { stop, area: areaId, dropped } = best;
     return optionCard(`${id}-there`, `${verb} there from ${stopName(stop)}`, () => {
       if (!s.layer || journey.options !== o) return;
       const pos = ll(stop.quay!.pos);
+      if (dropped && journey.via?.next) setVia(chainVias(viasOf(journey.via).slice(0, -1)), false); // (the last one is where this goes; a single one is left out)
       if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
       Object.assign(s, {
         thereTrip: { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), on: journey.via },

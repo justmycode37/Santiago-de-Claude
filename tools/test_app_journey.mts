@@ -1068,13 +1068,17 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
     on = () => this;
     isOpen = () => false;
   }
+  let adding = false;
+  const put: boolean[] = [];
   await withGlobals({ document: { getElementById: fakeEl, createElement: fakeEl, body: fakeEl() } }, () =>
     withMocks([
       ['maplibre-gl', { Popup }, 'pkg'], ['map.ts', { map: {} }], ['walk-pace.ts', { WALK_PACE: { drawing: () => false } }, SRC_URL],
       ['overlays.ts', { setMenu: nothing }], ['toast.ts', { showToast: nothing }, SRC_URL], ['location.ts', { inSwitzerland: () => true }],
-      ['search.ts', { PIN_ART: () => '', destMarker: {}, form: fakeEl(), inputs: {}, startMarker: {}, toks: {} }],
+      ['search.ts', { PIN_ART: () => '', destMarker: {}, form: fakeEl(), inputs: {}, startMarker: {}, toks: { from: fakeEl(), via: fakeEl(), to: fakeEl() } }],
       ['search-pins.ts', { pins: {} }], ['platforms.ts', { platformPopup: new Popup() }], ['journey-map.ts', { journeyEl: fakeEl() }],
-      ['trip-ends.ts', stub(['blurSearch', 'closeEmptyVia', 'closeSearch', 'pointOf', 'setField', 'setPlanOpen', 'setStart', 'putVia', 'showDestinationJourney', 'showVias'])],
+      ['trip-ends.ts', stub(['blurSearch', 'closeSearch', 'setField', 'setPlanOpen', 'setStart', 'showDestinationJourney', 'showVias'], {
+        closeEmptyVia: () => void (adding = false), pointOf: () => (adding ? null : (journey as { via?: object }).via), putVia: (_v: unknown, more: boolean) => put.push(more),
+      })],
       ['sheet.ts', { setDetent: nothing, sheetDetent: 'mid' }], ['sheet-content.ts', { renderSheet: nothing }],
       ['state.ts', { journey, searchState: {} }], ['journey-steps.ts', { viasAt: () => [] }], ['engine.ts', { KANTE: { has: (f: string) => f === 'via_place' } }, SRC_URL],
       ['places.ts', { PlaceSearch: null }, SRC_URL], ['dom.ts', { mk: fakeEl }, SRC_URL],
@@ -1084,7 +1088,7 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
       }, SRC_URL],
       ['announce.ts', { tick: nothing }, SRC_URL],
     ], async () => {
-      const { pinMenuItems } = await import(new URL('pins.ts?pin', APP_URL).href);
+      const { pinMenuItems, armPin, pinTap } = await import(new URL('pins.ts?pin', APP_URL).href);
       const labels = () => (pinMenuItems([8.0, 46.01]) as Item[]).map((x) => x.label).join(' · ');
       const ski = () => [{ label: 'Start here', pin: 'from', run: nothing }, { label: 'Ski here', pin: 'to', run: nothing }];
       const mtb = () => [{ label: 'Ride from here', pin: 'from', run: nothing }, { label: 'Ride here', pin: 'to', run: nothing }];
@@ -1105,6 +1109,12 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
         Object.assign(journey, { via: next });
         eq(labels(), want, 'three vias at most');
       }
+      Object.assign(journey, { via: v });
+      for (adding of [true, false]) {
+        armPin('via');
+        pinTap([8.0, 46.01]);
+      }
+      eq(put.join(), 'true,false', 'a tap on the map sets one more via, or moves the only one');
       Object.assign(journey, { via: null });
       journey.dest = null;
       addons = [ski];
