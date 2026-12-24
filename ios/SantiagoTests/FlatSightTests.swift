@@ -43,8 +43,8 @@ import UniformTypeIdentifiers
     private nonisolated final class Gate: Sendable {
         private struct State { var open = 0, waiting: [CheckedContinuation<Void, Never>] = [], refused: [Int: Int] = [:] }
         private let state = Mutex(State())
-        /// All come at once, but for the finer ones of the place in the middle: those cannot be had. The page there is made of one of them however coarse all is, so
-        /// always one is lacking, whatever comes first.
+        /// All come at once, but for the finer ones of the place in the middle: those cannot be had. With so little room for pages the one there is of level 15 or 16, as
+        /// the photos come in; both are made of such photos, and what comes in its place, two levels coarser, is not.
         let lacksOne: Bool
         init(lacksOne: Bool = false) { self.lacksOne = lacksOne }
         /// How many times the same one was asked for in vain.
@@ -52,7 +52,7 @@ import UniformTypeIdentifiers
         func pass(_ level: Int, _ x: Int, _ y: Int) async throws {
             if lacksOne {
                 let at = LocalFrame(FlatSightTests.bern), n = Double(1 << level)
-                if level >= 15, x == Int(at.x * n), y == Int(at.y * n) {
+                if level >= 16, x == Int(at.x * n), y == Int(at.y * n) {
                     state.withLock { $0.refused[level, default: 0] += 1 }
                     throw URLError(.notConnectedToInternet)
                 }
