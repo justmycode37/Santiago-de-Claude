@@ -119,3 +119,15 @@ nonisolated struct RegionKey: Equatable {
         lat = q(r.center.latitude); lon = q(r.center.longitude); dLat = q(r.span.latitudeDelta); dLon = q(r.span.longitudeDelta)
     }
 }
+
+extension Addons {
+    /// nil: no add-on that is on puts something on the map.
+    var overlays: MapOverlays? { MapOverlays(events: isEnabled(.events), places: isEnabled(.places)) }
+
+    /// "Events and places" on or off; switched on where none can be seen, it says why.
+    func toggleOverlays(_ app: AppModel, _ search: SearchStore) {
+        app.overlaysOn.toggle()
+        guard app.overlaysOn, let hint = overlays?.hint(showsTrip: app.showsJourney, hidden: app.settings.settings.mapHidden, zoom: app.map.zoom) else { return }
+        search.flash(hint, .hint)
+    }
+}

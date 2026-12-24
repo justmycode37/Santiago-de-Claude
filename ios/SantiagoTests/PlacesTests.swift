@@ -270,16 +270,18 @@ final class PlacesTests: XCTestCase {
 
     /// "Events and places" is on and none is there: why, one reason at a time.
     func testWhyTheMapShowsNone() {
-        func hint(trip: Bool = false, hidden: [String] = MapGroup.defaultHidden, events: Bool = true, places: Bool = true, zoom: Double = 14) -> OverlayHint? {
-            OverlayHint(showsTrip: trip, hidden: hidden, events: events, places: places, zoom: zoom)
+        func hint(trip: Bool = false, hidden: [String] = MapGroup.defaultHidden, of overlays: MapOverlays = .both, zoom: Double = 14) -> String? {
+            overlays.hint(showsTrip: trip, hidden: hidden, zoom: zoom)
         }
         let all = MapGroup.allCases.map(\.rawValue)
         XCTAssertNil(hint())
         XCTAssertNil(hint(zoom: PlaceLayout.minZoom))
-        XCTAssertEqual(hint(zoom: 12.4), .zoom)
-        XCTAssertEqual(hint(hidden: all, zoom: 9), .noKind)
-        XCTAssertEqual(hint(trip: true, hidden: all, zoom: 9), .trip)
-        XCTAssertEqual(hint(hidden: ["events"], places: false), .noKind, "only the add-on whose kind is off is there")
-        XCTAssertNil(hint(hidden: all.filter { $0 != "water" }, events: false))
+        XCTAssertEqual(hint(zoom: 12.4), "Zoom into a town or neighbourhood to see events and places.")
+        XCTAssertEqual(hint(hidden: all, zoom: 9), "Nothing is switched on under “Events and places” in Settings.")
+        XCTAssertEqual(hint(trip: true, hidden: all, of: .events, zoom: 9), "Events come back when you end the journey.")
+        XCTAssertNotNil(hint(hidden: ["events"], of: .events), "only the add-on whose kind is off is there")
+        XCTAssertNil(hint(hidden: all.filter { $0 != "water" }, of: .places))
+        XCTAssertNil(MapOverlays(events: false, places: false))
+        XCTAssertEqual(MapOverlays(events: false, places: true), .places)
     }
 }

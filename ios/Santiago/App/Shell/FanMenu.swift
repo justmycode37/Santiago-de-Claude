@@ -7,11 +7,12 @@ enum FanMenu { case closed, open, views }
 struct FanMenuButton: View {
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
+    @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
     @AccessibilityFocusState private var isFocused: Bool
 
     private enum Item: Hashable { case events, addons, settings, views }
-    private var items: [Item] { (addons.isEnabled(.events) || addons.isEnabled(.places) ? [.events] : []) + [.addons, .settings, .views] }
+    private var items: [Item] { (addons.overlays == nil ? [] : [.events]) + [.addons, .settings, .views] }
     private var isOpen: Bool { app.menu != .closed }
     private static let step: CGFloat = 54
 
@@ -50,7 +51,7 @@ struct FanMenuButton: View {
     @ViewBuilder private func button(_ item: Item) -> some View {
         switch item {
         case .events:
-            Fab(WebIcon.Bar.events, label: "Events and places", isOn: app.overlaysOn) { app.overlaysOn.toggle(); app.menu = .closed }
+            Fab(WebIcon.Bar.events, label: title(.events), isOn: app.overlaysOn) { addons.toggleOverlays(app, search); app.menu = .closed }
         case .addons: Fab(WebIcon.Bar.addons, label: "Add-ons") { app.openSettings(at: .addons) }
         case .settings: Fab(WebIcon.Bar.settings, label: "Settings") { app.openSettings() }
         case .views: Fab(WebIcon.Bar.views, label: "Views") { app.menu = app.menu == .views ? .open : .views }
@@ -67,7 +68,7 @@ struct FanMenuButton: View {
     }
     private func title(_ item: Item) -> LocalizedStringKey {
         switch item {
-        case .events: "Events and places"
+        case .events: "\(addons.overlays?.name ?? "")"
         case .addons: "Add-ons"
         case .settings: "Settings"
         case .views: "Views"
