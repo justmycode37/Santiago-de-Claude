@@ -84,9 +84,6 @@ final class Outdoors {
         var id: URL { map.url }
     }
 
-    /// Around a trail or an area on the map: clear of the map's buttons.
-    static let mapPadding: CGFloat = 64
-
     /// The add-ons' layers, under the journey (MapPage).
     func addLayers(_ app: AppModel) {
         app.map.add(HikeMapLayer(app: app, store: hikes))

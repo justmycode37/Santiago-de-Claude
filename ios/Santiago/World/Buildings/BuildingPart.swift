@@ -109,9 +109,6 @@ final class BuildingPart: WorldPart {
         store.move(to: new, gpu)
     }
 
-    /// What the trees need of the draws, who come after.
-    private static let after = 60
-
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
         chosen = (frame.eye, frame.look, now)
@@ -129,9 +126,9 @@ final class BuildingPart: WorldPart {
             if c.away <= reach { near.append(c.away) }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - Self.after), now: crowd)
-        // (the land and the landmarks are counted by now; the trees come after)
-        let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
+        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls), now: crowd)
+        // (the land and the landmarks are counted by now)
+        let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
         for c in store.cells.values {
             let stands = c.fade.level != nil

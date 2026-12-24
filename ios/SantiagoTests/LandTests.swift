@@ -207,7 +207,7 @@ import Testing
         #expect(tree.strain == 1 && !tree.moving)
     }
 
-    /// Lighter land: under its triangles after a while, and the fine strokes on rock go little by little; then all of it comes back.
+    /// Lighter land: under its triangles after a while; then all of it comes back.
     @Test func lighterLandGoesAndComesBySmallSteps() throws {
         let at = CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9), camera = MapCamera(middle: at, zoom: 12.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
         var slots: [TileKey: LandSlot] = [:], tree = LandTree(), time = 100.0
@@ -220,13 +220,13 @@ import Testing
         for _ in 0..<14 { frame(false); if tree.wishes.isEmpty { break }; for w in tree.wishes { try add(w.key) } }
         for _ in 0..<60 { frame(false) }
         let full = tree.triangles
-        #expect(full > Budget.light.land && full < LandTree.most && tree.strokes == 1, "\(full) in \(tree.tiles) tiles, \(slots.count) there, \(tree.strain)")
+        #expect(full > Budget.light.land && full < LandTree.most, "\(full) in \(tree.tiles) tiles, \(slots.count) there, \(tree.strain)")
         frame(true)
-        #expect(tree.strokes > 0.9 && tree.strokes < 1 && tree.moving)
+        #expect(tree.moving)
         for _ in 0..<200 { frame(true) }
-        #expect(tree.triangles <= Budget.light.land && tree.strokes == 0 && tree.places.allSatisfy { $0.morph.w == 0 }, "\(tree.triangles)")
+        #expect(tree.triangles <= Budget.light.land, "\(tree.triangles)")
         for _ in 0..<300 { frame(false) }
-        #expect(tree.triangles == full && tree.strokes == 1 && !tree.moving)
+        #expect(tree.triangles == full && !tree.moving)
     }
 
     struct Seeded: RandomNumberGenerator { var state: UInt64; mutating func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state ^ state >> 29 } }

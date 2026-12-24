@@ -34,12 +34,11 @@ enum LandmarkShader {
 
     inline float4 landmarkColour(Out in, constant World& w) {
         float3 n = normalize(in.n), view = normalize(in.p);
-        float light = 0.5 + 0.5 * dot(n, w.sun.xyz);
+        float light = sunOn(w, n);
         // The houses' own walls, roofs and light, and a little less of it in a corner; what is darker is a window, a door or metal.
         float isRoof = smoothstep(0.25, 0.4, n.z), plain = in.plain;
         float3 c = mix(in.colour, in.colour * mix(w.wall.rgb, w.roof.rgb, isRoof), plain);
-        c = min(c * (1 - w.sun.w * (1 - light)), 1.0) * (1 - (1 - in.open) * mix(0.5, 0.3, plain));
-        c *= 1 - plain * w.shade * (1 - isRoof) * exp(-max(0.0, in.height) / 2.8);
+        c = min(lit(c, isRoof, light), 1.0) * (1 - (1 - in.open) * mix(0.5, 0.3, plain)) * mix(1.0, atFoot(in.height), plain);
         // The joints between two rows of stones, gone before they are finer than the pixels. In true colours only: drawn buildings have no lines.
         if (w.satellite > 0 && in.course > 0 && abs(n.z) < 0.5) {
             float at = in.height / in.course, wide = fwidth(at), joint = 1 - smoothstep(0.0, max(0.07, wide), abs(fract(at + 0.5) - 0.5));

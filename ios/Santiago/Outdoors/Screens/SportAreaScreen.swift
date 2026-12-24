@@ -20,7 +20,7 @@ struct SportAreaScreen: View {
             .onChange(of: info, initial: true) { _, info in
                 guard let info, !isFitted else { return }
                 isFitted = true
-                app.map.fit(info.box.geoBox, maxZoom: 14, padding: Outdoors.mapPadding)
+                app.map.fit(info.box.geoBox, maxZoom: 14)
             }
     }
 }

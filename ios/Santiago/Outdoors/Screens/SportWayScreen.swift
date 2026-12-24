@@ -120,7 +120,7 @@ struct SportWayScreen: View {
         .accessibilityValue(showsSteps ? Text("Expanded") : Text("Collapsed"))
         if showsSteps {
             ForEach(steps) { s in
-                Button { app.map.fit(route.legs[s.id].path.map(\.coordinate), maxZoom: 16, padding: Outdoors.mapPadding) } label: { SportStepRow(step: s, sport: sport) }
+                Button { app.map.fit(route.legs[s.id].path.map(\.coordinate), maxZoom: 16) } label: { SportStepRow(step: s, sport: sport) }
                     .buttonStyle(.row(bleed: 0))
                     .accessibilityHint("Shows it on the map")
             }

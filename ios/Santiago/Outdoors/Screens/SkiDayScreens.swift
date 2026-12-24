@@ -85,7 +85,7 @@ struct SkiDayScreen: View {
     private func show() {
         if store.area?.id != id, let a = outdoors.ski.areas.first(where: { $0.id == id }) { store.show(a) }
         typed = store.start?.title ?? ""
-        if let box = store.area?.box { app.map.fit([SportPoint(box.west, box.south), SportPoint(box.east, box.north)].map(\.coordinate), maxZoom: 15, padding: 20) }
+        if let box = store.area?.box { app.map.fit([SportPoint(box.west, box.south), SportPoint(box.east, box.north)].map(\.coordinate), maxZoom: 15) }
     }
 
     // MARK: Where from
