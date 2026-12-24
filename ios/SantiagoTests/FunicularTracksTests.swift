@@ -44,6 +44,40 @@ struct FunicularTracksTests {
         #expect(LiveGeo.distM(Self.at(up, 15), Self.at(down, length - 15)) < 0.5)
     }
 
+    /// Both cars as the map lays them, from one end to the other: each stays on its own rails, and neither gives way to the other, though their tracks may be nearer than any others (Marzilibahn, 2.4 m).
+    @Test(arguments: ["Polybahn", "Marzilibahn"]) func asTheyAreLaidEachStaysOnItsRails(name: String) throws {
+        let f = try Self.all(), marzili = try #require(f.lines.first { LiveGeo.distM($0.right[0], CLLocationCoordinate2D(latitude: 46.9452, longitude: 7.4430)) < 30 })
+        #expect(FunicularTracks.app.lines.count == f.lines.count)
+        // (the engine's ways: one line for both, with points rounded to a metre)
+        let texts = name == "Polybahn" ? (Self.up, Self.down) : (Polyline.encode(marzili.right, precision: Polyline.hopPrecision), Polyline.encode(marzili.right.reversed(), precision: Polyline.hopPrecision))
+        func car(_ id: String, _ text: String) -> MapVehicle {
+            let ends = Polyline.decode(text, precision: Polyline.hopPrecision)
+            var way = HopWayData()
+            way.path = EncodedPath(text, side: .of(.funicular, from: ends.first, to: ends.last))
+            return MapVehicle(id: id, hop: VehicleHop(from: ends[0], to: ends[ends.count - 1], dep: 0, arr: 90, nextSeq: 1, way: way, mode: .funicular),
+                              make: .of(mode: .funicular, category: "FUN", operator: "", name: "24"), line: ShownLine(category: "FUN", number: "24"), headsign: "")
+        }
+        let cars = [car("up", texts.0), car("down", texts.1)], rails = cars.map { HopPaths().line($0.hop.way!.path!).points }, layout = VehicleLayout()
+        var off = 0.0, least = Double.infinity
+        for k in 0...900 {
+            let t = Double(k) / 10
+            layout.step(cars, at: t, clock: t)
+            let placed = layout.place(cars, clock: t) { _, _ in .yes }
+            #expect(placed.count == 2)
+            for p in placed {
+                let own = rails[p.vehicle.id == "up" ? 0 : 1]
+                // (at an end it reaches beyond its way)
+                for (a, b) in try #require(p.cars) { for c in [a, b] {
+                    if min(LiveGeo.distM(c, own[0]), LiveGeo.distM(c, own[own.count - 1])) > 14 { off = max(off, zip(own, own.dropFirst()).map { Self.away(c, $0, $1) }.min() ?? .infinity) }
+                } }
+            }
+            let mid = placed.compactMap { p in p.cars?.first.map { CLLocationCoordinate2D(latitude: ($0.0.latitude + $0.1.latitude) / 2, longitude: ($0.0.longitude + $0.1.longitude) / 2) } }
+            if mid.count == 2 { least = min(least, LiveGeo.distM(mid[0], mid[1])) }
+        }
+        #expect(off < 0.1, "\(off) m off the rails")
+        #expect(least > 2, "\(least) m from one to the other")
+    }
+
     /// Everywhere on the surveyed track: up at an even slope, also in both stations and over the street, whatever the land under it is.
     @Test(arguments: [up, down]) func itStaysOnItsTrack(text: String) throws {
         let tracks = try #require(RideHeightsTests.world?.tracks), f = try Self.all()
@@ -72,7 +106,7 @@ struct FunicularTracksTests {
     /// A car that stands at an end, half of it beyond, is as steep there as on its way; a train does not climb on.
     @Test func atTheEndsItIsAsSteep() {
         let h = WayHeights((0..<30).map { 410 + Float($0) * 5 * 0.24 }, under: [Bool](repeating: false, count: 30), version: 1), p = EncodedPath("p")
-        func ride(_ m: Kante_V1_Mode) -> RideHeights { RideHeights(RideWay(now: p, mode: m, length: 145, back: 0), now: h) }
+        func ride(_ m: Kante_V1_Mode) -> RideHeights { RideHeights(RideWay(behind: nil, now: p, next: nil, mode: m, length: 145, back: 0), now: h) }
         for (rear, front) in [(-8.8, 0.0), (-4.4, 4.4), (70, 78.8), (145, 153.8), (140.6, 149.4)] {
             #expect(abs(ride(.funicular).at(front, now: 0).sea - ride(.funicular).at(rear, now: 0).sea - 8.8 * 0.24) < 0.02, "\(rear)")
         }

@@ -205,7 +205,8 @@ nonisolated final class VehicleLayout {
         let kx = LiveGeo.kx(at: zero.latitude), ky = LiveGeo.mPerDeg
         let tracks: [(n: Int, kind: Int, track: VehicleTrack)] = items.indices.compactMap { n in
             let P = items[n]
-            guard P.v.make.rail || P.v.make.road else { return nil }
+            // (a funicular's two cars have a track each in their loop, `FunicularTracks`, and may be closer there than any others: none gives way)
+            guard P.v.make.rail || P.v.make.road, P.v.hop.mode != .funicular else { return nil }
             let h = held[P.v.id], u = h?.speed ?? P.s.speed, look = min(Self.lookM, u * u / (2 * Self.brake * 0.8) + 25)
             guard let line = bodies.body(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: h?.back ?? 0, ahead: look) else { return nil }
             return VehicleTrack(line.map { SIMD2(($0.longitude - zero.longitude) * kx, ($0.latitude - zero.latitude) * ky) }, body: P.len, width: P.v.make.width)

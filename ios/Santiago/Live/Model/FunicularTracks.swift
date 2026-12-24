@@ -18,7 +18,9 @@ nonisolated struct FunicularTracks: Sendable {
     }
 
     static let app: FunicularTracks = {
-        let url = Bundle.main.url(forResource: "funiculars", withExtension: "txt") ?? Bundle.main.url(forResource: "funiculars", withExtension: "txt", subdirectory: "Data/Map")
+        var url = Bundle.main.url(forResource: "funiculars", withExtension: "txt") ?? Bundle.main.url(forResource: "funiculars", withExtension: "txt", subdirectory: "Data/Map")
+        // (the logic's tests have no app round them)
+        if url == nil, let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"] { url = URL(fileURLWithPath: dir + "/Map/funiculars.txt") }
         return FunicularTracks(text: url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
     }()
 
