@@ -140,8 +140,8 @@ final class GroundPicture {
     /// Seconds the pages took to make, in the background.
     var took: [Double] { maker.took }
     /// Nearly all pages of this frame are there.
-    var isReady: Bool { pages.wanted > 0 && pages.wishes.count * 5 <= pages.wanted }
+    var isReady: Bool { pages.wanted > 0 && pages.lacking * 5 <= pages.wanted }
     /// Somewhere nothing of it is there yet, or only far too coarsely.
     var isBare: Bool { pages.wanted == 0 || pages.bare > 0 }
-    var numbers: (wanted: Int, missing: Int, strain: Double) { (pages.wanted, pages.wishes.count, pages.strain) }
+    var numbers: (wanted: Int, missing: Int, strain: Double) { (pages.wanted, pages.lacking, pages.strain) }
 }
