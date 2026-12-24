@@ -228,6 +228,12 @@ nonisolated enum LineColors {
             darkEdge: contrast(bg, night) < 1.6 ? mix(bg, fg, 0.45) : nil)
     }
 
+    /// The line round a badge that is not filled, on the map's signs (`Palette.card`): the colour the line is drawn in; with Increase Contrast one that stands out from them 3 : 1.
+    static func outline(_ c: LineColor, dark: Bool, strong: Bool) -> UInt32 {
+        let colour = dark ? c.darkLine : c.line
+        return strong ? onGround(colour, fg: c.fg, ground: dark ? 0x333333 : white, to: dark ? 0xF2F3F5 : ink, enough: 3, target: 3) : colour
+    }
+
     // MARK: - Names
 
     /// The category to show a line by: its own, or its mode's plain one where its own says another mode (the Rigi's

@@ -464,7 +464,8 @@ final class VehicleLayer: MapLayer {
         func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
         var tilted: Bool { camera.pitch > 3 }
         func isAside(_ id: String) -> Bool { focus != nil && focus != id }
-        func alpha(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale || !v.live ? faded : 1 }
+        /// How strongly the flat map draws it. (Not fainter without live data: its badge or dot says that, and pale is what is under the ground.)
+        func alpha(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale ? faded : 1 }
     }
 
     #if DEBUG
@@ -476,6 +477,8 @@ final class VehicleLayer: MapLayer {
         let there = surface.point(for: c)
         return hypot(at.x + p.x - there.x, at.y + p.y - there.y)
     }
+    /// How strongly the flat map draws a vehicle's body, and its badge or dot.
+    func debugStrength(_ id: String) -> (body: Float, badge: Float)? { glyphs[id]?.debugStrength }
     /// Where on the screen a vehicle's last part is drawn, or its badge.
     func debugPlace(_ id: String) -> CGPoint? {
         guard let ground, let at = ground.seenAt, let g = glyphs[id] else { return nil }
@@ -518,6 +521,7 @@ final class VehicleLayer: MapLayer {
             let e = was[v.id] ?? SpokenVehicle(v.id, of: self, in: container)
             e.accessibilityContainer = container
             e.accessibilityLabel = v.headsign.isEmpty ? v.line.label : String(localized: "\(v.line.label) to \(v.headsign)")
+            e.accessibilityValue = v.live ? nil : String(localized: "No live data for this trip")
             spokenOnes[v.id] = e
             return e
         }
@@ -668,6 +672,7 @@ final class VehicleGlyph {
     }
 
     #if DEBUG
+    var debugStrength: (body: Float, badge: Float) { (body.opacity, top.opacity) }
     var debugMiddle: CGPoint? { spans.first?.map { body.convert(CGPoint(x: ($0.0.x + $0.1.x) / 2, y: ($0.0.y + $0.1.y) / 2), to: body.superlayer) } }
     #endif
     var isSeen: Bool { !top.isHidden }
@@ -676,16 +681,16 @@ final class VehicleGlyph {
     /// What its badge says, in the colours of the map, made when one of them changes: to measure and look up the words costs
     /// more than to move them.
     private struct Words {
-        var line: ShownLine, extra: Bool, headsign: String?, theme: MapTheme
+        var line: ShownLine, extra: Bool, live: Bool, headsign: String?, theme: MapTheme
         var fill: UInt32, size: CGSize, badge: UIImage, sign: UIImage?
     }
 
     private func words(_ v: MapVehicle, signed: Bool, _ s: VehicleLayer.Scene) -> Words {
         let headsign = signed && !v.headsign.isEmpty ? v.headsign : nil
-        if let w = words, w.line == v.line, w.extra == v.extra, w.headsign == headsign, w.theme == s.theme { return w }
+        if let w = words, w.line == v.line, w.extra == v.extra, w.live == v.live, w.headsign == headsign, w.theme == s.theme { return w }
         if let w = words, w.line == v.line, w.theme == s.theme, !s.hasTime { return w } // (its turn comes)
-        let c = LineColors.color(for: v.line), icon = MapIcon.vehicle(v.line, extra: v.extra)
-        let w = Words(line: v.line, extra: v.extra, headsign: headsign, theme: s.theme, fill: s.theme.dark ? c.darkLine : c.bg, size: icon.size,
+        let c = LineColors.color(for: v.line), icon = MapIcon.vehicle(v.line, extra: v.extra, isLive: v.live)
+        let w = Words(line: v.line, extra: v.extra, live: v.live, headsign: headsign, theme: s.theme, fill: s.theme.dark ? c.darkLine : c.bg, size: icon.size,
                       badge: icon.image(s.theme), sign: headsign.map { MapNameStyle(size: 11, ink: 0x444444, darkInk: 0xE5E5E5, maxWidth: 160).image("→ \($0)", s.theme) })
         words = w
         return w
@@ -720,11 +725,11 @@ final class VehicleGlyph {
         setRing(marked ? size.width / 2 + 8 : nil, at: c, fill)
     }
 
-    private var far: (line: ShownLine, theme: MapTheme, size: CGSize, image: UIImage)?
+    private var far: (line: ShownLine, live: Bool, theme: MapTheme, size: CGSize, image: UIImage)?
     private func dotIcon(_ v: MapVehicle, _ theme: MapTheme) -> (size: CGSize, image: UIImage) {
-        if let f = far, f.line == v.line, f.theme == theme { return (f.size, f.image) }
-        let c = LineColors.color(for: v.line), icon = MapIcon.vehicleDot(theme.dark ? c.darkLine : c.bg), image = icon.image(theme)
-        far = (v.line, theme, icon.size, image)
+        if let f = far, f.line == v.line, f.live == v.live, f.theme == theme { return (f.size, f.image) }
+        let icon = MapIcon.vehicleDot(LineColors.color(for: v.line), isLive: v.live), image = icon.image(theme)
+        far = (v.line, v.live, theme, icon.size, image)
         return (icon.size, image)
     }
 
@@ -789,7 +794,7 @@ final class VehicleGlyph {
         }
         setRing(marked ? max(16, W * 1.6) : nil, at: centre, fill)
         top.isHidden = s.isAside(v.id)
-        top.opacity = s.stale || !v.live ? 0.7 : 1
+        top.opacity = s.stale ? 0.7 : 1
         top.zPosition = marked ? 1 : 0
         label(words, above: CGPoint(x: centre.x, y: centre.y - lift), s)
     }
@@ -863,16 +868,16 @@ final class VehicleGlyph {
     /// Metres: as high as it is, and more from further away, as it is wider there.
     private static func high(_ v: MapVehicle, _ widthM: Double) -> Double { (v.make.road ? 3.1 : v.hop.mode == .tram ? 3.4 : 4.1) * min(2, widthM / v.make.width) }
 
-    /// How much of it is there in the world: in quarters, which are the smoothest to draw, but for the moment in which it comes.
+    /// How much of it is there in the world, less in the moment in which it comes.
     private func there(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> Double {
         guard s.fills else { return 1 }
         let come = min(1, (CACurrentMediaTime() - born) / Self.comes)
         if come < 1 { isComing = true }
-        return (s.alpha(v, faded: 0.55) * 4).rounded() / 4 * come
+        return VehicleLook.inWorld(v, isAside: s.isAside(v.id), isStale: s.stale).share * come
     }
 
-    /// Whether it steps back from another one, or has not been heard of: hidden, that is all the same but for the first.
-    private func flags(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> UInt32 { s.isAside(v.id) ? Traffic.Coach.aside : s.stale || !v.live ? Traffic.Coach.faded : 0 }
+    /// Whether it steps back from another one, or nothing is heard of any: hidden, that is all the same but for the first.
+    private func flags(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> UInt32 { VehicleLook.inWorld(v, isAside: s.isAside(v.id), isStale: s.stale).flags }
 
     /// How much nearer to the eye than it is one end of a part counts as being. The line of its ride is smooth and the drawn land is not: where that lies a little over the line, a train would sink into it,
     /// and what has sunk would be drawn as hidden. (What lies much higher is another way that goes over it.)

@@ -122,28 +122,32 @@ enum VehicleArt {
 
 extension MapIcon {
     /// A vehicle's badge: its line's number in the line's colours, as `LineBadge` has it.
-    /// One that is not in the timetable has a dashed line inside.
-    static func vehicle(_ line: ShownLine, extra: Bool = false) -> MapIcon {
+    /// One that is not in the timetable has a dashed line inside. One without live data is an outline in the line's colour, not filled with it.
+    static func vehicle(_ line: ShownLine, extra: Bool = false, isLive: Bool = true) -> MapIcon {
         let color = LineColors.color(for: line), text = line.label
-        guard !text.isEmpty else { return vehicleDot(color.bg) }
+        guard !text.isEmpty else { return vehicleDot(color, isLive: isLive) }
         let f = MapDraw.font(12, .bold)
-        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(text)|\(extra)", size: CGSize(width: max(20, MapDraw.width(text, f) + (extra ? 14 : 10)), height: extra ? 20 : 18), bleed: 4) { g, r, theme in
-            MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.25) { MapDraw.pill(g, r, radius: 5.5, UIColor(hex: color.bg)) }
+        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(text)|\(extra)|\(isLive)", size: CGSize(width: max(20, MapDraw.width(text, f) + (extra ? 14 : 10)), height: extra ? 20 : 18), bleed: 4) { g, r, theme in
+            let edge = isLive ? color.bg : LineColors.outline(color, dark: theme.dark, strong: theme.strong), ink = isLive ? UIColor(hex: color.fg) : theme.ink
+            MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.25) { MapDraw.pill(g, r, radius: 5.5, UIColor(hex: edge)) }
+            if !isLive { MapDraw.pill(g, r.insetBy(dx: 1.5, dy: 1.5), radius: 4, theme.sign) }
             if extra {
-                g.addPath(UIBezierPath(roundedRect: r.insetBy(dx: 1.75, dy: 1.75), cornerRadius: 4).cgPath)
+                g.addPath(UIBezierPath(roundedRect: r.insetBy(dx: isLive ? 1.75 : 3, dy: isLive ? 1.75 : 3), cornerRadius: isLive ? 4 : 2.5).cgPath)
                 g.setLineDash(phase: 0, lengths: [2.5, 2])
                 g.setLineWidth(1)
-                g.setStrokeColor(UIColor(hex: color.fg).cgColor)
+                g.setStrokeColor(ink.cgColor)
                 g.strokePath()
             }
-            MapDraw.text(text, at: CGPoint(x: r.midX, y: r.midY), f, UIColor(hex: color.fg), centred: true)
+            MapDraw.text(text, at: CGPoint(x: r.midX, y: r.midY), f, ink, centred: true)
         }
     }
 
-    /// A vehicle from further away.
-    static func vehicleDot(_ color: UInt32) -> MapIcon {
-        MapIcon(key: "vehicledot|\(color)", size: CGSize(width: 11, height: 11), bleed: 3) { g, r, _ in
-            MapDraw.shadow(g, blur: 2, y: 0.5, alpha: 0.3) { MapDraw.disc(g, CGPoint(x: r.midX, y: r.midY), r.width / 2, UIColor(hex: color)) }
+    /// A vehicle from further away; without live data a ring.
+    static func vehicleDot(_ color: LineColor, isLive: Bool = true) -> MapIcon {
+        MapIcon(key: "vehicledot|\(color.bg)|\(color.fg)|\(isLive)", size: CGSize(width: 11, height: 11), bleed: 3) { g, r, theme in
+            let c = CGPoint(x: r.midX, y: r.midY), fill = !isLive ? LineColors.outline(color, dark: theme.dark, strong: theme.strong) : theme.dark ? color.darkLine : color.bg
+            MapDraw.shadow(g, blur: 2, y: 0.5, alpha: 0.3) { MapDraw.disc(g, c, r.width / 2, UIColor(hex: fill)) }
+            if !isLive { MapDraw.disc(g, c, r.width / 2 - 2, theme.sign) }
         }
     }
 }
