@@ -137,6 +137,20 @@ struct OutsideBoardTests {
         #expect(KeptBoard(departures: [], at: now, tried: now).ahead(from: now).dates == [now])
     }
 
+    /// The phone's clock is five minutes behind: the pictures come by its clock, and the times in them are the timetable's.
+    @Test func aWrongPhoneClockMovesNoPrintedTime() {
+        let phone = now.addingTimeInterval(-300), board = KeptBoard(tried: now).after(.success([departure(1), departure(5), departure(9)]), now: now)
+        let made = board.pictures(phone: phone, error: 300), right = board.ahead(from: now)
+        #expect(made.pictures.map(\.now) == right.dates && made.pictures.map(\.at) == right.dates.map { $0.addingTimeInterval(-300) })
+        #expect(made.pictures[0].at == phone && made.ask == board.nextAsk(now).addingTimeInterval(-300))
+        #expect(made.board.upcoming(made.pictures[0].now).map(\.time) == [1, 5, 9].map { OutsideClock.hm(now.addingTimeInterval($0 * 60)) })
+        #expect(made.board.status(.own) == "As of \(OutsideClock.hm(now))")
+        // (by the phone's own clock the one that has gone would still be listed)
+        #expect(made.board.upcoming(made.pictures[1].now).count == 2)
+        let same = board.pictures(phone: now, error: 0)
+        #expect(same.pictures.allSatisfy { $0.at == $0.now } && same.ask == board.nextAsk(now))
+    }
+
     @Test func itSaysHowOldItIs() {
         let w = OutsideWords.own, hm = OutsideClock.hm(now)
         let good = KeptBoard(tried: now).after(.success([departure(5)]), now: now)

@@ -1,0 +1,206 @@
+// LOGIC_TEST
+import CoreGraphics
+import Foundation
+import Testing
+@testable import Santiago
+
+struct PagePathsTests {
+    @Test func whatNeedsTheMapGoesThere() {
+        var p = PagePaths<String>()
+        #expect(p.open("board", needsMap: false, on: .now) == .now)
+        #expect(p.open("guide", needsMap: true, on: .now) == .map)
+        #expect(p[.now] == ["board"])
+        #expect(p[.map] == ["guide"])
+        #expect(p[.explore].isEmpty)
+        #expect(p.everywhere == ["board", "guide"])
+    }
+
+    @Test func nothingIsLaidOverItself() {
+        var p = PagePaths<String>()
+        _ = p.open("guide", needsMap: true, on: .now)
+        #expect(p.open("guide", needsMap: true, on: .explore) == .map)
+        #expect(p[.map] == ["guide"])
+    }
+
+    @Test func aTripMovesToTheMap() {
+        var p = PagePaths<String>()
+        p[.now] = ["journeys", "journey"]
+        p[.map] = ["place"]
+        p.moveToMap(from: .now)
+        #expect(p[.map] == ["journeys", "journey"])
+        #expect(p[.now].isEmpty)
+        p.moveToMap(from: .explore)
+        #expect(p[.map] == ["journeys", "journey"], "nothing to show leaves the map as it is")
+        p.moveToMap(from: .map)
+        #expect(p[.map] == ["journeys", "journey"])
+    }
+
+    @Test func aTripIsLeftOnceItIsNowhere() {
+        var on = PagePaths<String>(), now = PagePaths<String>()
+        on[.now] = ["journeys", "journey"]
+        func isLeft() -> Bool { on.isLeft(in: now) { $0.hasPrefix("journey") } }
+        now[.now] = ["journeys"]
+        #expect(!isLeft())
+        now[.now] = []
+        #expect(isLeft())
+        now[.explore] = ["journeys"]
+        #expect(!isLeft(), "still open on another page")
+        now = on
+        now.moveToMap(from: .now)
+        #expect(!isLeft(), "it goes on over the map")
+        on = now
+        now[.map] = []
+        #expect(isLeft(), "from the map as from a page")
+        on = PagePaths()
+        #expect(!isLeft(), "there was none")
+    }
+
+    @Test func thereIsOneTripAtATime() {
+        func isTrip(_ r: String) -> Bool { r.hasPrefix("journey") }
+        var p = PagePaths<String>()
+        p[.now] = ["place", "journeys", "journey"]
+        var old = p
+        p[.map] = ["journeys"]
+        p.keepOne(since: old, isTrip)
+        #expect(p[.map] == ["journeys"])
+        #expect(p[.now] == ["place"], "it leaves the page it was on")
+        old = p
+        p[.explore] = ["place"]
+        p.keepOne(since: old, isTrip)
+        #expect(p[.map] == ["journeys"], "nothing else does that")
+    }
+
+    @Test func backFromTheMapToWhereItCameFrom() {
+        var p = PagePaths<String>()
+        p[.now] = ["journeys", "journey"]
+        p.moveToMap(from: .now)
+        p[.map].append("vehicle")
+        p.moveFromMap(to: .now) { $0 != "vehicle" }
+        #expect(p[.now] == ["journeys", "journey"])
+        #expect(p[.map].isEmpty)
+    }
+
+    @Test func removedOnEveryPage() {
+        var p = PagePaths<String>()
+        p[.now] = ["a", "b"]
+        p[.explore] = ["b"]
+        p.removeAll { $0 == "b" }
+        #expect(p[.now] == ["a"])
+        #expect(p.everywhere == ["a"])
+        var empty = PagePaths<String>()
+        empty[.map] = []
+        #expect(empty == PagePaths())
+    }
+}
+
+struct MenuProgressTests {
+    @Test func followsTheFinger() {
+        let half = MenuProgress.width / 2
+        #expect(MenuProgress.at(0, moved: half, isRightToLeft: false) == 0.5)
+        #expect(MenuProgress.at(1, moved: -half, isRightToLeft: false) == 0.5)
+        #expect(MenuProgress.at(0, moved: -half, isRightToLeft: true) == 0.5)
+        #expect(MenuProgress.at(0, moved: 2000, isRightToLeft: false) == 1)
+        #expect(MenuProgress.at(0, moved: -20, isRightToLeft: false) == 0)
+    }
+
+    @Test func aFlickIsEnough() {
+        #expect(MenuProgress.opens(0.6, speed: 0, isRightToLeft: false))
+        #expect(!MenuProgress.opens(0.4, speed: 0, isRightToLeft: false))
+        #expect(MenuProgress.opens(0.15, speed: 900, isRightToLeft: false))
+        #expect(!MenuProgress.opens(0.9, speed: -900, isRightToLeft: false))
+        #expect(MenuProgress.opens(0.15, speed: -900, isRightToLeft: true))
+    }
+
+    @Test func scrollingIsLeftAlone() {
+        #expect(MenuProgress.begins(CGPoint(x: 300, y: 40), isOpen: false, isRightToLeft: false))
+        #expect(!MenuProgress.begins(CGPoint(x: 300, y: 280), isOpen: false, isRightToLeft: false))
+        #expect(!MenuProgress.begins(CGPoint(x: -300, y: 0), isOpen: false, isRightToLeft: false))
+        #expect(MenuProgress.begins(CGPoint(x: -300, y: 0), isOpen: true, isRightToLeft: false))
+        #expect(MenuProgress.begins(CGPoint(x: -300, y: 0), isOpen: false, isRightToLeft: true))
+    }
+}
+
+struct EdgeReachTests {
+    @Test func staysBehindWhatStandsThere() {
+        let foot = EdgeReach.foot(tabs: 80, gap: 10, strip: 54)
+        #expect(EdgeReach.top.end < 118) // sharp beside the round buttons, which end there
+        #expect(EdgeReach.top.full < 54) // full only behind the clock
+        #expect(foot.end == 117) // from the strip's middle
+        #expect(foot.full < 80)
+    }
+
+    @Test func comesInSoftly() {
+        let s = EdgeReach.Span(end: 118, full: 30)
+        #expect(s.share(at: 118) == 0 && s.share(at: 30) == 1 && s.share(at: 0) == 1)
+        #expect(s.share(at: 110) < 0.03)
+        #expect(EdgeReach.Span(end: 0, full: 0).share(at: 0) == 0)
+    }
+}
+
+struct MenuVeilTests {
+    @Test func growsTowardsTheWords() {
+        #expect(MenuVeil.colour(at: 1) == 0.12)
+        #expect(abs(MenuVeil.colour(at: 0) - 0.78) < 1e-9)
+        let all = stride(from: 0.0, through: 1, by: 0.02).map(MenuVeil.colour(at:))
+        #expect(zip(all, all.dropFirst()).allSatisfy { $0 >= $1 })
+    }
+
+    @Test func theBlursAddUp() {
+        let all = MenuVeil.blurs.map { $0.radius * $0.radius }.reduce(0, +).squareRoot()
+        #expect(abs(all - MenuVeil.radius.upperBound) < 1)
+        // only the first is there at the far side
+        #expect(MenuVeil.blurs.map { EdgeReach.part(MenuVeil.share(at: 1), from: $0.from, to: $0.to) } == [1, 0, 0])
+        #expect(MenuVeil.blurs.map { EdgeReach.part(MenuVeil.share(at: 0), from: $0.from, to: $0.to) } == [1, 1, 1])
+    }
+
+    @Test func thePageIsSoftBeforeTheWordsSide() {
+        let away = MenuVeil.parts(0), all = MenuVeil.parts(1), half = MenuVeil.parts(0.5)
+        #expect(away.soft == 0 && away.deep == 0)
+        #expect(all.soft == 1 && all.deep == 1)
+        #expect(half.soft == 1 && half.deep > 0.2 && half.deep < 0.6)
+    }
+}
+
+struct CoverTurnTests {
+    @Test func thePageShowsItUnlessTheSheetIsUp() {
+        var t = CoverTurn()
+        t.next(wanted: false, isSheetUp: false)
+        #expect(t.host == nil)
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == .page)
+        t = CoverTurn()
+        t.isSheetThere = true
+        t.next(wanted: true, isSheetUp: true)
+        #expect(t.host == .sheet)
+    }
+
+    @Test func waitsForASheetThatIsStillGoing() {
+        var t = CoverTurn()
+        t.isSheetThere = true
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == nil)
+        t.sheetGone()
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == .page)
+    }
+
+    @Test func theNextOneIsAskedForAnew() {
+        // the piste map, asked for while the map's layers go: between the two nobody has the place
+        var t = CoverTurn()
+        t.next(wanted: true, isSheetUp: false)
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == .page)
+        t.gone()
+        #expect(t.host == nil)
+        t.next(wanted: true, isSheetUp: false)
+        #expect(t.host == .page)
+    }
+
+    @Test func theSheetTakesItsCoverAlong() {
+        var t = CoverTurn()
+        t.isSheetThere = true
+        t.next(wanted: true, isSheetUp: true)
+        t.sheetGone()
+        #expect(t.host == nil && !t.isSheetThere)
+    }
+}

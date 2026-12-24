@@ -34,8 +34,11 @@ no analytics and no advertising.
 
 | Data | Why it is named | Purpose |
 |---|---|---|
-| Precise location | Start, end and position go to the journey engine to plan and follow a trip; a shared journey is kept on the server for 400 days | App functionality |
-| Search history | What is typed goes to the engine to find places; the history itself stays on the iPhone | App functionality |
+| Precise location | Start, end and position go to our server to plan and follow a trip; a shared journey is kept there for 400 days. Where our server has no answer, Photon gets the middle of the map (to about 100 m) or a tapped point (to about 1 m). swisstopo gets the map's tiles, and with Hiking the view and a hike's path | App functionality |
+| Search history | What is typed goes to our server, and where that has no answer to Photon and swisstopo; with Hiking the search for hikes goes to swisstopo. The history itself stays on the iPhone | App functionality |
+
+transport.opendata.ch gets the stations and times of a journey that is opened, and which train where ours does not know its coaches or how full it is: a trip, not a position. Every host with what it
+gets: [settings.md](settings.md#privacy).
 
 A **privacy policy URL** is required. The text of Settings › Privacy can serve as the page.
 

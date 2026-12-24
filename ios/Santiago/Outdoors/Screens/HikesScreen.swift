@@ -64,13 +64,13 @@ struct HikesScreen: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 0)
-        .opacity(app.detent == .peek ? 0 : 1)
+        .opacity(app.isPeeking ? 0 : 1)
         .outdoorEdges {
             VStack(spacing: 0) {
                 SheetHeader(Text("Hikes"), subtitle: Text("Signed routes in Switzerland and your own"), onClose: { app.close(.hikes) }) {
                     RoundButton("square.and.arrow.down", label: "Import a GPX file") { picksFile = true }
                 }
-                if app.detent != .peek { HikeSearchField(text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8) }
+                if !app.isPeeking { HikeSearchField(text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8) }
             }
         }
         .accessibilityAction(.escape) { app.close(.hikes) }

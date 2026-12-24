@@ -1,25 +1,17 @@
 import SwiftUI
 
-/// What floats over the map while a journey is followed, in the slot at the top (App/TopBar.swift): the trip on one line of glass
-/// (`JourneyPill`). On another screen than the journey's it says what to do now too, and a tap leads back.
+/// What floats over the map while a journey is followed, in the slot at the top (Map/MapTopBar.swift): the trip on one line of glass
+/// (`JourneyPill`). It is there while the journey's own sheet is open; everywhere else the strip says how it goes.
 struct TripPill: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
 
-    private var isOpen: Bool { if case .tracking? = app.path.last { return true }; return false }
-
     var body: some View {
         if let trip = tracking.trip {
-            let line = TripLine(trip), g = isOpen ? nil : tracking.guidance
+            let line = TripLine(trip)
             JourneyPill(line: line, at: tracking.now > trip.start || tracking.isByPosition ? line.time(at: tracking.share) : line.departure,
-                        says: g.map { Text(verbatim: ([$0.title] + $0.details.prefix(1)).joined(separator: " · ")).foregroundStyle($0.isAlarm ? Palette.alert : .primary) },
-                        saysSpoken: g?.spoken, onBack: isOpen ? { app.path.removeLast() } : nil, onOpen: open)
+                        onBack: { if !app.mapPath.isEmpty { app.paths[.map].removeLast() } }, onOpen: { app.detent = app.detent == .large ? .peek : .large })
         }
-    }
-
-    private func open() {
-        guard let id = tracking.journeyID else { return }
-        if isOpen { app.detent = app.detent == .large ? .peek : .large } else { app.open(.tracking(id)) }
     }
 }
 

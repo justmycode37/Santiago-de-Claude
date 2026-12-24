@@ -17,10 +17,16 @@ enum Palette {
     /// A card on the page, a sheet at its full height: White, and Charcoal or Midnight.
     static let card = Color(light: 0xFFFFFF, dark: 0x212121)
     static let sheet = Color(light: 0xFFFFFF, dark: 0x151515)
+    /// A card on a page that is `sheet` itself (Now): Milk, Charcoal.
+    static let tile = Color(light: 0xF6F6F6, dark: 0x212121)
     /// Lines between rows: Cloud, Iron.
     static let line = Color(light: 0xE5E5E5, dark: 0x444444)
     /// Behind a field or a chip in the sheet: a breath of Cloud or Iron. (The system's fills look dirty where glass is under them.)
     static let quiet = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x444444).withAlphaComponent(0.55) : UIColor(hex: 0xE5E5E5).withAlphaComponent(0.6) })
+    /// What is drawn as a shape on glass (which would show one in the primary colour as a pale fill).
+    static let ink = Color(light: 0x151515, dark: 0xF6F6F6)
+    /// The pill of what is chosen, on `sheet`.
+    static let chosen = Color(light: 0xEBEBEB, dark: 0x383838)
     /// Walks, and a place's sign on the map, whatever its kind (the glyph says which): Iron, Cloud.
     static let walk = Color(light: 0x444444, dark: 0xE5E5E5)
     static let marker = walk

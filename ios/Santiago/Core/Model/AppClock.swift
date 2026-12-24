@@ -53,6 +53,9 @@ nonisolated final class AppClock: @unchecked Sendable {
     /// What to add to a moment of the phone's clock (a location fix's time stamp) to have it in the app's.
     var offset: Double { lock.withLock { sim ?? skew } }
 
+    /// How far the phone's clock is off (s), whatever time the app runs at; 0 where it is right, or not known.
+    var phoneError: Double { lock.withLock { skew } }
+
     var isSimulated: Bool { lock.withLock { sim != nil } }
 
     /// The simulated time for a request to the engine; nil at the real time, where the engine uses its own clock.

@@ -2,9 +2,13 @@ import SwiftUI
 
 /// The trip on its card at the top of the screen (src/app/trip-ends.ts): where from, by which stop, where to, and under it when,
 /// the stop on the way and the options. Every change plans again. What it opens is presented by the sheet (`TripSheets`).
+///
+/// On the timetable's page the ends are on a card, and what is under them are chips.
 struct TripEditor: View {
+    var isPage = false
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
+    @Environment(\.page) private var page
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dynamicTypeSize) private var size
 
@@ -13,7 +17,11 @@ struct TripEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ends
+            if isPage {
+                ends.padding(.vertical, 6).background(Palette.quiet, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            } else {
+                ends
+            }
             choices
         }
         #if DEBUG
@@ -30,13 +38,13 @@ struct TripEditor: View {
             if asks { if store.asksForStart() { app.tripSheet = .end(.from) } } else if was, app.tripSheet == .end(.from) { app.tripSheet = nil }
         }
         .onChange(of: app.showSettings) { _, shown in
+            guard app.page == page else { return } // (the timetable of a page that is not on show asks for nothing)
             // (what is changed in Settings counts for the journeys on show)
             if shown { before = store.planSettings } else if let was = before {
                 before = nil
                 if was != store.planSettings, app.to != nil { app.planTripAgain() }
             }
         }
-        .sensoryFeedback(.selection, trigger: store.query)
     }
 
     // MARK: The ends
@@ -56,7 +64,7 @@ struct TripEditor: View {
             row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil)
             line
             if let via = store.via {
-                row(.via, name: via.place.title, isPlaceholder: false, clear: { store.via = nil; app.planTripAgain() })
+                row(.via, name: via.place.title, isPlaceholder: false, clear: { Haptics.play(.select); store.via = nil; app.planTripAgain() })
                 line
             }
             row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil, clear: app.to == nil ? nil : { clear() })
@@ -126,6 +134,7 @@ struct TripEditor: View {
     }
 
     private func swap() {
+        Haptics.play(.swap)
         let start = app.origin
         // (where the traveller was when it became the destination is not where they start from now)
         app.from = app.to?.kind == .currentLocation && app.location.location != nil ? nil : app.to
@@ -137,7 +146,7 @@ struct TripEditor: View {
 
     /// "Leave now ⌄ · + Via · Options": plain words.
     private var choices: some View {
-        WrapLayout(spacing: 0, lineSpacing: 0) {
+        WrapLayout(spacing: isPage ? 8 : 0, lineSpacing: isPage ? 8 : 0) {
             word(Text(verbatim: store.query.title), isOpening: true) { app.tripSheet = .time }
                 .accessibilityLabel(Text("Change the time: \(store.query.title)"))
             if let via = store.via {
@@ -151,39 +160,43 @@ struct TripEditor: View {
             word(Text("Options")) { app.tripSheet = .options }
                 .accessibilityHint("Walking and accessibility")
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, isPage ? 0 : 8)
+        .padding(.top, isPage ? 12 : 0)
     }
 
-    private func word(_ text: Text, symbol: String? = nil, isOpening: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol).imageScale(.small) }
-                text.lineLimit(1).contentTransition(.numericText())
-                if isOpening { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)) }
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.accentInk)
-            .padding(.horizontal, 7)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+    @ViewBuilder private func word(_ text: Text, symbol: String? = nil, isOpening: Bool = false, action: @escaping () -> Void) -> some View {
+        let label = HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            text.lineLimit(1).contentTransition(.numericText())
+            if isOpening { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)) }
         }
-        .buttonStyle(PressFade())
+        if isPage {
+            Button(action: action) { label }.buttonStyle(.chip())
+        } else {
+            Button(action: action) {
+                label
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.accentInk)
+                    .padding(.horizontal, 7)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressFade())
+        }
     }
 }
 
 /// Santiago's pin (index.html `.pin-shape`): a drop with a round eye.
 struct SantiagoPin: View {
     var isFilled = true
-    /// (a colour of its own: glass would show a shape in the primary one as a pale fill)
-    private static let ink = Color(light: 0x151515, dark: 0xF6F6F6)
 
     var body: some View {
         ZStack {
             if isFilled {
-                Drop().fill(Self.ink, style: FillStyle(eoFill: true))
+                Drop().fill(Palette.ink, style: FillStyle(eoFill: true))
             } else {
-                Drop(hasEye: false).stroke(Self.ink, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-                GeometryReader { g in Circle().fill(Self.ink).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
+                Drop(hasEye: false).stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+                GeometryReader { g in Circle().fill(Palette.ink).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
             }
         }
         .accessibilityHidden(true)
@@ -205,10 +218,13 @@ struct SantiagoPin: View {
     }
 }
 
-/// What the trip's card opens, over the sheet that is already there (the screen can present only one).
+/// What the trip's card opens, over the page or over the map's sheet, whichever is on top (App/Shell/Covers.swift).
 struct TripSheets: ViewModifier {
+    var isOn = true
+    var gone: () -> Void = {}
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
+    @Environment(SearchStore.self) private var search
     /// Settings, asked for in the options: opened once they have gone.
     @State private var wantsSettings = false
 
@@ -216,14 +232,15 @@ struct TripSheets: ViewModifier {
         content
             // (asked again once the network is back or the engine answers, while it has not said)
             .task(id: "\(store.isOnline)|\(store.features.isEmpty ? store.answers : 0)") { await store.askFeatures() }
-            .sheet(item: Bindable(app).tripSheet, onDismiss: {
+            .sheet(item: Bindable(app).tripSheet.only(isOn), onDismiss: {
                 if wantsSettings { wantsSettings = false; app.openSettings(at: .access) }
+                gone()
             }) { sheet in
                 switch sheet {
                 case .end(let end):
                     PlacePicker(end: end, stationsOnly: end == .via && !store.features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
                 case .time:
-                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { store.query = $0; app.planTripAgain() }
+                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { Haptics.play(.select); store.query = $0; app.planTripAgain() }
                 case .options:
                     TripOptionsSheet { wantsSettings = true; app.tripSheet = nil }
                 }
@@ -231,11 +248,12 @@ struct TripSheets: ViewModifier {
     }
 
     private func pick(_ end: TripEnd, _ place: AppPlace?) {
+        Haptics.play(.select)
         switch end {
         case .from:
-            app.from = place
+            if let place { guard search.fill(start: true, with: place) else { return } } else { app.from = nil }
             store.startPicked()
-        case .to: app.to = place
+        case .to: guard let place, search.fill(start: false, with: place) else { return }
         case .via: store.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: store.via?.stayS ?? 0) }
         }
         app.planTripAgain()
@@ -256,7 +274,7 @@ private struct TripOptionsSheet: View {
             GroupedList {
                 if let via = store.via {
                     Section {
-                        Picker("Minimum stay at the via stop", selection: Binding(get: { store.via?.stayS ?? 0 }, set: { store.via?.stayS = $0; app.planTripAgain() })) {
+                        Picker("Minimum stay at the via stop", selection: Binding(get: { store.via?.stayS ?? 0 }, set: { Haptics.play(.select); store.via?.stayS = $0; app.planTripAgain() })) {
                             ForEach(JourneyVia.stays(with: via.stayS), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
                         }
                     } header: { Text(verbatim: via.place.title).textCase(nil) }

@@ -46,6 +46,29 @@ struct ClockTests {
         #expect(clock.isSimulated && clock.now == AppClock.parse("2026-12-24 18:30"))
     }
 
+    /// What the widgets are told of the phone's clock: its own error, not the time the app is tried out at.
+    @Test func thePhonesErrorIsNotTheSimulatedTime() {
+        let hands = Hands(), clock = AppClock(source: hands.source)
+        #expect(clock.phoneError == 0)
+        clock.note(engine: hands.wall + 90)
+        #expect(abs(clock.phoneError - 90) < 0.001)
+        clock.start(at: Date(timeIntervalSince1970: hands.wall + 86_400))
+        #expect(abs(clock.phoneError - 90) < 0.001)
+    }
+
+    /// It holds until somebody sets the phone's clock, or starts the phone anew.
+    @Test func thePhonesErrorIsForgottenOnceItsClockIsSet() {
+        let c = PhoneClock(error: 90, wall: 1_796_569_200, steady: 1000)
+        #expect(c.error(wall: 1_796_569_200 + 86_400, steady: 1000 + 86_402) == 90)
+        #expect(c.error(wall: 1_796_569_200 + 90 + 60, steady: 1060) == 0, "set right")
+        #expect(c.error(wall: 1_796_569_200 + 600, steady: 20) == 0, "started anew")
+        let name = "clock-tests", store = OutsideStore(defaults: UserDefaults(suiteName: name)!)
+        defer { store.defaults.removePersistentDomain(forName: name) }
+        #expect(!store.tell(clockError: 0) && store.clockError == 0)
+        #expect(store.tell(clockError: 90) && store.clockError == 90 && !store.tell(clockError: 90))
+        #expect(store.tell(clockError: 0) && store.clockError == 0)
+    }
+
     @Test func engineTimeNeverGoesBack() {
         let hands = Hands(), clock = AppClock(source: hands.source)
         #expect(clock.engineNow == clock.seconds)

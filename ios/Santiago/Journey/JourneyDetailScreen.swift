@@ -12,6 +12,8 @@ struct JourneyDetailScreen: View {
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
+    @Environment(\.page) private var page
+
     @State private var focus: StepFocus?
 
     var body: some View {
@@ -25,9 +27,10 @@ struct JourneyDetailScreen: View {
                         .padding(.bottom, 24)
                 }
                 .sceneScroll()
+                .softEdges()
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     // (pulled down to its lowest the sheet has room for its name alone)
-                    if app.detent != .peek { bar(j, t) }
+                    if !app.isPeeking { bar(j, t) }
                 }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
@@ -38,7 +41,11 @@ struct JourneyDetailScreen: View {
             }
         }
         .safeAreaBar(edge: .top, spacing: 0) {
-            JourneyHeader(title: title, onBack: { if case .journeyDetail = app.path.last { app.path.removeLast() } }) { store.end(); app.popToRoot() }
+            if isPage {
+                PageBar(onBack: back, onMap: store.journey(id: journeyID) == nil ? nil : { app.showOnMap() })
+            } else {
+                JourneyHeader(title: title, onBack: back) { app.closeTrip() }
+            }
         }
         .ownHeader()
         .onAppear {
@@ -46,10 +53,24 @@ struct JourneyDetailScreen: View {
             #if DEBUG
             if focus == nil { focus = JourneyScenes.step }
             #endif
+            takeStep()
             // (back from a screen on top of this one: the step is still the one looked at)
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] { show(focus, j, t) }
         }
-        .onDisappear { store.focusedPart = nil }
+        .onChange(of: store.stepWanted) { _, _ in takeStep() }
+        .onDisappear { if !isPage { store.focusedPart = nil } }
+    }
+
+    /// On a page of its own rather than over the map.
+    private var isPage: Bool { page != .map }
+
+    private func back() { if case .journeyDetail = app.path.last { app.path.removeLast() } }
+
+    /// A step that was tapped on the page is the one the map looks at.
+    private func takeStep() {
+        guard !isPage, let step = store.stepWanted else { return }
+        store.stepWanted = nil
+        focus = step
     }
 
     // MARK: Content
@@ -62,6 +83,7 @@ struct JourneyDetailScreen: View {
 
     private func content(_ j: Journey, _ t: JourneyTimeline, _ c: SheetContext) -> some View {
         VStack(alignment: .leading, spacing: 18) {
+            if isPage { PageTitle(title).padding(.bottom, -18) }
             JourneyHead(timeline: t, context: c, shared: store.shared, offline: !store.isOnline)
             let notices = t.notices()
             if !notices.isEmpty {
@@ -88,13 +110,19 @@ struct JourneyDetailScreen: View {
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
         TimelineView(.periodic(from: .now, by: 10)) { _ in
             let c = context(j)
-            JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span), canJoin: store.canJoin, focus: $focus)
+            JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span) && !t.isCancelled(c), canJoin: store.canJoin, focus: $focus)
         }
     }
 
     // MARK: The map
 
     private func show(_ f: StepFocus?, _ j: Journey, _ t: JourneyTimeline) {
+        if isPage { // (there is no map here: the journey goes on over it, at that step)
+            guard let f else { return }
+            focus = nil
+            store.stepWanted = f
+            return app.showOnMap()
+        }
         guard let f else {
             store.focusedPart = nil
             JourneyMapLayer.fit(j, app: app)
@@ -133,9 +161,10 @@ private struct JourneyHead: View {
                     if let place = shared.to.subtitle { Text(verbatim: place).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
+            if let day = head.day { Text(verbatim: day).font(.headline).padding(.bottom, -4) }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) { times(head.times).fixedSize(); summary(head.summary).fixedSize() }
-                VStack(alignment: .leading, spacing: 2) { times(head.times); summary(head.summary).fixedSize(horizontal: false, vertical: true) }
+                VStack(alignment: .leading, spacing: 2) { times(head.times).lineLimit(1).minimumScaleFactor(0.6); summary(head.summary).fixedSize(horizontal: false, vertical: true) }
             }
             if timeline.rides.count > 1 || timeline.via != nil { JourneyChainView(chain: timeline.chain()).padding(.vertical, 2) }
             if timeline.hasEnded(now: context.now, context.span) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
@@ -151,8 +180,9 @@ private struct JourneyHead: View {
     }
 
     private func times(_ s: String) -> some View {
-        Text(verbatim: s).font(.title.bold().monospacedDigit()).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
+        Text(verbatim: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
     }
+    private var isCancelled: Bool { timeline.isCancelled(context) }
     private func summary(_ s: String) -> some View { Text(verbatim: s).font(.subheadline).foregroundStyle(.secondary) }
 
     /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late.
@@ -163,7 +193,7 @@ private struct JourneyHead: View {
                 if !a.text.isEmpty {
                     Text("\(a.text)\(a.stop.map { " \($0)" } ?? "")")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .foregroundStyle(a.state == .cancelled ? AnyShapeStyle(Palette.alert) : a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 DelayText(minutes: a.late)
@@ -206,7 +236,6 @@ private struct JourneyActions: View {
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
         .fareSheet(isPresented: $showFares, journey: journey, quote: store.fares[journey.ridesKey])
-        .sensoryFeedback(.selection, trigger: store.isSaved)
     }
 
     @ViewBuilder private var others: some View {
@@ -279,7 +308,10 @@ private struct CalendarEntry: UIViewControllerRepresentable {
     final class Coordinator: NSObject, EKEventEditViewDelegate {
         private let onDone: () -> Void
         init(onDone: @escaping () -> Void) { self.onDone = onDone }
-        func eventEditViewController(_ page: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) { onDone() }
+        func eventEditViewController(_ page: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+            if action == .saved { Haptics.play(.success) }
+            onDone()
+        }
     }
 }
 

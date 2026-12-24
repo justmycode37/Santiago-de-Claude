@@ -123,6 +123,7 @@ struct DeparturesScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
+        .softEdges()
         .navigationTitle(Text("Departures"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
@@ -145,6 +146,7 @@ struct DeparturesScreen: View {
     /// The stop is brought into view where the map shows something else.
     private func showOnMap() {
         let at = stop.coordinate
+        guard app.page == .map else { return }
         if app.map.zoom < 15 || app.map.visibleBounds?.contains(at) != true { app.map.show(at, zoom: 17) }
     }
 
@@ -163,6 +165,7 @@ struct DeparturesScreen: View {
             .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 CardAction("Directions", symbol: "arrow.triangle.turn.up.right.diamond.fill", prominent: true) {
+                    if app.isElsewhere { app.beginAnew() }
                     app.to = model.stop?.place() ?? stop
                     app.open(.journeys)
                 }
@@ -215,11 +218,11 @@ struct DeparturesScreen: View {
             }
             .padding(.horizontal, -20)
             .padding(.bottom, 8)
-            .sensoryFeedback(.selection, trigger: model.edge?.key)
         }
     }
 
     private func pick(_ p: String?) {
+        if model.edge?.key != p { Haptics.play(.select) }
         model.choose(p)
         limit = DepartureBoard.few
         if let at = point?.coordinate { app.map.show(at, zoom: max(17, app.map.zoom)) }

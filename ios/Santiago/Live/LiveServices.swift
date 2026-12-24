@@ -47,15 +47,27 @@ final class LiveServices {
 
     /// To the followed journey, from its Live Activity, say. The app was ended meanwhile: they want it back.
     func openTracking() {
-        app.uncover()
+        makeRoom()
         guard tracking.isTracking else { return tracking.resume() }
-        guard let id = tracking.journeyID, app.path.last != .tracking(id) else { return }
-        app.open(.tracking(id))
+        guard let id = tracking.journeyID else { return }
+        app.showGuide(id)
+    }
+    /// What lies over the page goes, the search too: what they have tapped is to be seen.
+    private func makeRoom() {
+        app.uncover()
+        app.searching = false
+    }
+
+    /// Nothing is followed any more. It may have ended while another page is on show: its guide does not wait on the map then. A trip whose
+    /// page was left meanwhile was only kept for this: it is over too, with its way on the map and the precise position.
+    func hasEnded() {
+        app.paths[.map].removeAll { if case .tracking = $0 { true } else { false } }
+        if !app.paths.everywhere.contains(where: \.isTrip) { app.journeys.close() }
     }
 
     /// A notification was tapped, or one of its buttons: to the journey it is about.
     private func acted(_ a: ReminderCenter.Answer) {
-        app.uncover()
+        makeRoom()
         guard a.kind == .leave else {
             // (the app was ended meanwhile: they want it back)
             guard tracking.isTracking else { return tracking.resume(findsAnotherWay: a.action == .replan) }

@@ -210,7 +210,7 @@ private struct SpendingChart: View {
         .chartXSelection(value: $picked)
         .environment(\.timeZone, SwissDate.calendar.timeZone)
         .frame(height: 150)
-        .sensoryFeedback(.selection, trigger: chosen)
+        .haptic(.select, trigger: chosen) { $1 != nil }
     }
 
     /// Every seventh day, as long as there is room for its date.
@@ -242,11 +242,11 @@ struct FareProfileScreen: View {
             } footer: { Text("On: journeys show Half Fare ticket prices. Off: full fares.") }
             Section {
                 LabeledContent("Age (16+)") { number($draft.age, "Age (16+)").focused($typingAge) }
-                Stepper(value: Binding(get: { draft.months ?? 1 }, set: { draft.months = $0 }), in: 1...12) {
+                Stepper(value: Binding(get: { draft.months ?? 1 }, set: { Haptics.play(.select); draft.months = $0 }), in: 1...12) {
                     SettingValue(title: "Months to compare", value: Text(verbatim: "\(draft.months ?? 1)").monospacedDigit())
                 }
                 if let age = draft.age, (16..<25).contains(age) {
-                    Stepper(value: Binding(get: { draft.groupSize ?? 1 }, set: { draft.groupSize = $0 }), in: 1...4) {
+                    Stepper(value: Binding(get: { draft.groupSize ?? 1 }, set: { Haptics.play(.select); draft.groupSize = $0 }), in: 1...4) {
                         SettingValue(title: "Group size", value: Text(verbatim: "\(draft.groupSize ?? 1)").monospacedDigit())
                     }
                     if (draft.groupSize ?? 1) > 1 {
@@ -254,7 +254,7 @@ struct FareProfileScreen: View {
                     }
                 }
                 if draft.age == 64 {
-                    Picker("Eligible for the GA Senior rate?", selection: $draft.seniorEligibility) {
+                    Picker("Eligible for the GA Senior rate?", selection: Binding(get: { draft.seniorEligibility }, set: { Haptics.play(.select); draft.seniorEligibility = $0 })) {
                         Text("Select eligibility").tag(Bool?.none)
                         Text("Yes").tag(Bool?.some(true))
                         Text("No").tag(Bool?.some(false))
@@ -330,6 +330,7 @@ struct TripHistoryScreen: View {
                         .confirmationDialog(Text("Remove all confirmed trips from this device?"), isPresented: $clearAll, titleVisibility: .visible) {
                             Button("Clear all trips", role: .destructive) {
                                 withAnimation { fares.clear() }
+                                Haptics.play(.success)
                                 AccessibilityNotification.Announcement(String(localized: "Trip history cleared.")).post()
                             }
                         }
@@ -414,7 +415,7 @@ private struct TripFareEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { fares.update(id: trip.id, fare: fare, halfFare: half); dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(Palette.onAccent) }
+                    Button(role: .confirm) { Haptics.play(.success); fares.update(id: trip.id, fare: fare, halfFare: half); dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(Palette.onAccent) }
                         .tint(Palette.accent)
                         .accessibilityLabel("Save fares")
                 }

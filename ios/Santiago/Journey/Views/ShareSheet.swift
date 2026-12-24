@@ -18,14 +18,14 @@ struct JourneySharing: ViewModifier {
                 guard let asked = share else { return }
                 let link = await asked.link()
                 guard !Task.isCancelled, share?.id == asked.id else { return }
-                if let link { items = ShareItems(items: [link.text, link.url]) } else { failed = true }
+                if let link { items = ShareItems(items: [link.text, link.url]) } else { failed = true; Haptics.play(.failure) }
                 share = nil
             }
             .sheet(item: $items) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
             .alert(Text("Couldn't share the journey"), isPresented: $failed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("The engine could not keep the journey for a link. Try again in a moment.")
+                Text("There is no link to the journey right now. Try again in a moment.")
             }
     }
 }
@@ -42,6 +42,8 @@ struct ShareItems: Identifiable {
 
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
     func updateUIViewController(_ page: UIActivityViewController, context: Context) {}
 }

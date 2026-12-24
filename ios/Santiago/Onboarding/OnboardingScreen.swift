@@ -129,7 +129,7 @@ struct OnboardingScreen: View {
         } actions: {
             TourButton("Continue") { go(.access) }
         } back: { go(.welcome) }
-            .sensoryFeedback(.selection, trigger: store.settings.walkKmh)
+            .haptic(.select, trigger: store.settings.walkKmh)
     }
 
     // MARK: Question 2: access needs
@@ -146,7 +146,6 @@ struct OnboardingScreen: View {
         } actions: {
             TourButton("Open the map") { close() }
         } back: { go(.speed) }
-            .sensoryFeedback(.selection, trigger: store.settings)
     }
 
     /// A need; one that a stricter need includes is on and cannot be switched off.

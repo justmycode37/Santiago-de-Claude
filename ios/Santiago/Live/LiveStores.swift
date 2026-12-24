@@ -12,14 +12,15 @@ struct LiveStores: ViewModifier {
     private var tracking: TrackingStore { live.tracking }
     private var reminders: ReminderCenter { live.reminders }
 
-    /// What decides whether the vehicles are asked for again: where the map is, and whether Settings has them on.
+    /// What decides whether the vehicles are asked for again: where the map is and whether it is seen, and whether Settings has them on.
     private struct Wanted: Equatable {
         var region: RegionKey?
         var on: Bool
+        var isSeen: Bool
     }
 
     private var wanted: Wanted {
-        Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles)
+        Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles, isSeen: !app.map.isAsleep)
     }
 
     func body(content: Content) -> some View {
@@ -40,12 +41,17 @@ struct LiveStores: ViewModifier {
             }
             // (a tap on the Live Activity)
             .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
-            // the time to leave moves with the live times, and goes with the trip it is about; that of a followed one is the tracking's
+            // the time to leave moves with the live times; that of a followed trip is the tracking's. (Closing its page, or planning another trip,
+            // leaves it: Now shows it, `LeaveReminders`.)
             .onChange(of: leaveTimes) { _, _ in if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) } }
-            .onChange(of: app.journeys.plannedTo?.name) { _, to in if !tracking.holdsTrip { reminders.planned(to: to) } }
+            .onChange(of: tracking.isTracking) { _, on in if !on { live.hasEnded() } }
             .onChange(of: ReminderCenter.words) { _, _ in
                 tracking.relabel()
                 if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) }
+            }
+            // (the phone's clock is off, or right again: the widgets go by it too)
+            .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in
+                if OutsideStore.shared.tell(clockError: AppClock.shared.phoneError) { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.departures) }
             }
             // (another time: the vehicles, the trip followed and the vehicle you are on were of the old one)
             .onChange(of: app.clockEra) { _, _ in
@@ -57,14 +63,14 @@ struct LiveStores: ViewModifier {
             }
             .task {
                 #if DEBUG
-                (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard) = (tracking, vehicles, live.onboard)
+                (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard, LiveScenes.reminders) = (tracking, vehicles, live.onboard, reminders)
                 #endif
                 live.appeared()
             }
     }
 
     private struct LeaveTimes: Equatable { var leave: Double?; var ride: Double? }
-    private var leaveTrip: JourneyTimeline? { app.journeys.all.lazy.compactMap { app.journeys.timelines[$0.id] }.first { reminders.rules.isLeaveSet($0) } }
+    private var leaveTrip: JourneyTimeline? { app.journeys.all.lazy.compactMap { app.journeys.timelines[$0.id] }.first { reminders.rules.isLeave(of: $0) } }
     private var leaveTimes: LeaveTimes? {
         guard reminders.rules.leave != nil else { return nil }
         return leaveTrip.map { LeaveTimes(leave: TripReminders.leaveTime($0), ride: $0.steps.first { $0.kind == .ride }?.t0) }
