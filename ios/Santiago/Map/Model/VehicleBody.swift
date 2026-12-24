@@ -80,7 +80,7 @@ nonisolated final class VehicleBodies {
         if let l = behind, let now, Self.turnsBack(l, now) { behind = nil }
         guard let h = stand ? next ?? behind : now else { return nil }
         let onBehind = stand && next == nil, onward = !stand && b >= 1 ? next : nil, rear = onBehind ? nil : behind, total = h.lengthKm
-        let km = stand ? (onBehind ? total : 0) : (b > a ? (VehicleMotion.clamp01(f) - a) / (b - a) : 0) * total
+        let km = stand ? (onBehind ? total : 0) : (b > a ? (VehicleMotion.onRope(VehicleMotion.clamp01(f), v.way, h) - a) / (b - a) : 0) * total
         var c = km - inset(v, share: f, length: length) / 1000
         if !rail, rear == nil, !onBehind { c = half + Self.ease(c - half, half) }
         if !rail, onward == nil, !v.goesOn { let last = max(half, total - half); c = last - Self.ease(last - c, half) }

@@ -44,22 +44,38 @@ struct FunicularTracksTests {
         #expect(LiveGeo.distM(Self.at(up, 15), Self.at(down, length - 15)) < 1)
     }
 
-    /// Both cars as the map lays them, from one end to the other: each stays on its own rails, and neither gives way to the other, though their tracks may be nearer than any others (Marzilibahn, 2.4 m).
-    @Test(arguments: ["Polybahn", "Marzilibahn"]) func asTheyAreLaidEachStaysOnItsRails(name: String) throws {
-        let f = try Self.all(), marzili = try #require(f.lines.first { LiveGeo.distM($0.right[0], CLLocationCoordinate2D(latitude: 46.9452, longitude: 7.4430)) < 30 })
-        #expect(FunicularTracks.app.lines.count == f.lines.count)
-        // (the engine's ways: one line for both, with points rounded to a metre)
-        let texts = name == "Polybahn" ? (Self.up, Self.down) : (Polyline.encode(marzili.right, precision: Polyline.hopPrecision), Polyline.encode(marzili.right.reversed(), precision: Polyline.hopPrecision))
-        func car(_ id: String, _ text: String) -> MapVehicle {
+    /// The two cars on the way from one end to the other, leaving at once: the texts are the engine's.
+    private static func cars(_ up: String, _ down: String, seconds: Double = 90, motion: HopMotion? = nil) -> [MapVehicle] {
+        [("up", up), ("down", down)].map { id, text in
             let ends = Polyline.decode(text, precision: Polyline.hopPrecision)
             var way = HopWayData()
             way.path = EncodedPath(text, side: .of(.funicular, from: ends.first, to: ends.last))
-            return MapVehicle(id: id, hop: VehicleHop(from: ends[0], to: ends[ends.count - 1], dep: 0, arr: 90, nextSeq: 1, way: way, mode: .funicular),
+            way.motion = motion
+            return MapVehicle(id: id, hop: VehicleHop(from: ends[0], to: ends[ends.count - 1], dep: 0, arr: seconds, nextSeq: 1, way: way, mode: .funicular),
                               make: .of(mode: .funicular, category: "FUN", operator: "", name: "24"), line: ShownLine(category: "FUN", number: "24"), headsign: "")
         }
-        let cars = [car("up", texts.0), car("down", texts.1)], rails = cars.map { HopPaths().line($0.hop.way!.path!).points }, layout = VehicleLayout()
-        var off = 0.0, least = Double.infinity
-        for k in 0...900 {
+    }
+    /// The engine's way of one of them, and the same way back.
+    private static func texts(_ name: String) throws -> (String, String) {
+        if name == "Polybahn" { return (up, down) }
+        let points: [CLLocationCoordinate2D]
+        if name == "Marzilibahn" { // (the survey's)
+            points = try #require(try all().lines.first { LiveGeo.distM($0.right[0], CLLocationCoordinate2D(latitude: 46.9452, longitude: 7.4430)) < 30 }).right
+        } else {
+            let f = try #require(RideHeightsTests.world?.fixture), ride = try #require(f.rides.first { $0.mode == Kante_V1_Mode.funicular.rawValue && $0.name.contains(name) })
+            points = Polyline.decode(f.ways[ride.ways[ride.now]].path, precision: Polyline.hopPrecision)
+        }
+        return (Polyline.encode(points, precision: Polyline.hopPrecision), Polyline.encode(points.reversed(), precision: Polyline.hopPrecision))
+    }
+
+    /// Both cars as the map lays them, from one end to the other: each stays on its own rails but for a step to the side where the loop is too narrow for two (Marzilibahn), neither waits for the other,
+    /// and their sides never touch: they meet in the middle of the loop, also where that is not half of the line as it is drawn (Stoosbahn, 67 m from it).
+    @Test(arguments: ["Polybahn", "Marzilibahn", "Stoosbahn", "Bürgenstock"]) func asTheyAreLaidEachStaysOnItsRails(name: String) throws {
+        #expect(FunicularTracks.app.lines.count == (try Self.all()).lines.count)
+        let (up, down) = try Self.texts(name), long = LiveLine(Polyline.decode(up, precision: Polyline.hopPrecision)).lengthKm * 1000, takes = long > 500 ? long / 6 : 90
+        let cars = Self.cars(up, down, seconds: takes), rails = cars.map { HopPaths().line($0.hop.way!.path!).points }, layout = VehicleLayout()
+        var off = 0.0, least = Double.infinity, clear = Double.infinity, jerk = 0.0, was: [String: (CLLocationCoordinate2D, Double)] = [:]
+        for k in 0...Int(takes * 10) {
             let t = Double(k) / 10
             layout.step(cars, at: t, clock: t)
             let placed = layout.place(cars, clock: t) { _, _ in .yes }
@@ -70,13 +86,48 @@ struct FunicularTracksTests {
                 for (a, b) in try #require(p.cars) { for c in [a, b] {
                     if min(LiveGeo.distM(c, own[0]), LiveGeo.distM(c, own[own.count - 1])) > 14 { off = max(off, zip(own, own.dropFirst()).map { Self.away(c, $0, $1) }.min() ?? .infinity) }
                 } }
+                // how fast it is seen to go does not change at once
+                let speed = was[p.vehicle.id].map { LiveGeo.distM($0.0, p.shown.coordinate) * 10 } ?? 0
+                if let w = was[p.vehicle.id], k > 40, t < takes - 4 { jerk = max(jerk, abs(speed - w.1) / max(w.1, 1)) }
+                was[p.vehicle.id] = (p.shown.coordinate, speed)
             }
-            // (their places on the rails: a car longer than the loop is wide would cut its corners)
+            // from side to side, not only from the middle of one to the middle of the other
+            if let (a, b) = placed[0].cars?.first, let (c, d) = placed[1].cars?.first {
+                let axes = [Self.away(a, c, d), Self.away(b, c, d), Self.away(c, a, b), Self.away(d, a, b)].min()!
+                clear = min(clear, axes - (placed[0].vehicle.make.width + placed[1].vehicle.make.width) / 2)
+            }
             let mid = cars.compactMap { layout.middle(of: $0.id, clock: t) }
             if mid.count == 2 { least = min(least, LiveGeo.distM(mid[0], mid[1])) }
         }
-        #expect(off < 0.1, "\(off) m off the rails")
+        #expect(off < 0.35, "\(off) m off the rails")
         #expect(least > 1.8, "\(least) m from one to the other")
+        #expect(clear > 0, "\(clear) m between their sides")
+        #expect(jerk < 0.1, "\(jerk) of its speed at once")
+    }
+
+    /// Half of the time brings both cars of every one of them to the middle of the loop, a part of the way sent is the same place, and the ends stay where they are.
+    @Test func theyMeetInTheMiddleOfTheLoop() throws {
+        let paths = HopPaths()
+        func place(_ v: VehicleHop, _ f: Double) -> CLLocationCoordinate2D { VehicleMotion.point(v, share: f, paths: paths) }
+        for l in try Self.all().lines {
+            let hops = Self.cars(Polyline.encode(l.right, precision: Polyline.hopPrecision), Polyline.encode(l.right.reversed(), precision: Polyline.hopPrecision)).map(\.hop)
+            let right = try #require(LiveLine(l.right).point(atKm: l.middles.right / 1000)), left = try #require(LiveLine(l.left).point(atKm: l.middles.left / 1000)), n = l.right.count - 1
+            #expect(LiveGeo.distM(place(hops[0], 0.5), right) < 1.5 && LiveGeo.distM(place(hops[1], 0.5), left) < 1.5, "\(l.right[0])")
+            #expect(LiveGeo.distM(place(hops[0], 0), l.right[0]) < 1 && LiveGeo.distM(place(hops[0], 1), l.right[n]) < 1)
+            // it always goes on, and its speed changes little by little
+            let line = paths.line(try #require(hops[0].way?.path)), at = (0...100).map { VehicleMotion.onRope(Double($0) / 100, hops[0].way, line) }, steps = zip(at, at.dropFirst()).map { $1 - $0 }
+            #expect(steps.allSatisfy { $0 > 0.001 } && zip(steps, steps.dropFirst()).allSatisfy { abs($0 - $1) < 0.0002 })
+        }
+        // (the part of it between a third and the end)
+        let (text, _) = try Self.texts("Stoosbahn"), whole = Self.cars(text, text)[0].hop, points = Polyline.decode(text, precision: Polyline.hopPrecision), line = LiveLine(points)
+        var part = whole
+        let from = points.firstIndex { p in (line.project(p)?.km ?? 0) > line.lengthKm / 3 } ?? 0, share = line.cum[from] / line.lengthKm, sent = Polyline.encode(Array(points[from...]), precision: Polyline.hopPrecision)
+        part.way?.path = EncodedPath(sent, side: .of(.funicular, from: nil, to: nil))
+        part.way?.start = share
+        for f in [0.5, 0.7, 0.9] { #expect(LiveGeo.distM(place(whole, f), place(part, f)) < 3, "\(f)") }
+        // from a stop on the way it goes as before
+        let half = VehicleHop(from: points[from], to: points[points.count - 1], dep: 0, arr: 60, nextSeq: 2, way: Self.cars(sent, sent)[0].hop.way, mode: .funicular), there = paths.line(try #require(half.way?.path))
+        #expect(there.loop != nil && VehicleMotion.onRope(0.5, half.way, there) == 0.5)
     }
 
     /// Everywhere on the surveyed track: up at an even slope, also in both stations and over the street, whatever the land under it is.
