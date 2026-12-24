@@ -321,8 +321,11 @@ final class GroundMaker {
                     let id = nextPackID
                     let task = Task.detached(priority: .utility) { [weak self] in
                         guard !Task.isCancelled else { return }
-                        Self.packPage(rawCopy, into: cacheShelf, key: key)
-                        await MainActor.run { self?.packTasks[id] = nil }
+                        let saved = Self.packPage(rawCopy, into: cacheShelf, key: key)
+                        await MainActor.run {
+                            self?.packTasks[id] = nil
+                            if saved, self?.turn == turn { self?.cacheMissed.remove(key) }
+                        }
                     }
                     packTasks[id] = task
                 }
@@ -349,17 +352,22 @@ final class GroundMaker {
 
     @concurrent private nonisolated static func unpackPage(_ shelf: TileShelf, _ key: TileKey, _ memory: Memory) async -> (Bool, Double) {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        guard case let .tile(blob) = shelf.read(key) else { return (false, 0) }
+        let kept = shelf.read(key)
+        guard case let .tile(blob) = kept else {
+            if case .broken = kept { shelf.remove(key) }
+            return (false, 0)
+        }
         let ok = blob.read(0, as: UInt8.self) { src -> Bool in
             guard let base = src.baseAddress, !src.isEmpty else { return false }
             let n = compression_decode_buffer(memory.to.assumingMemoryBound(to: UInt8.self), Self.rawPageBytes, base, src.count, nil, COMPRESSION_LZ4)
             return n == Self.rawPageBytes
         }
+        if !ok { shelf.remove(key) }
         return (ok, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9)
     }
 
-    private nonisolated static func packPage(_ raw: Data, into shelf: TileShelf, key: TileKey) {
-        guard !Task.isCancelled else { return }
+    @discardableResult private nonisolated static func packPage(_ raw: Data, into shelf: TileShelf, key: TileKey) -> Bool {
+        guard !Task.isCancelled else { return false }
         let capacity = raw.count + 65536
         var dst = [UInt8](repeating: 0, count: capacity)
         let n = raw.withUnsafeBytes { src in
@@ -368,10 +376,12 @@ final class GroundMaker {
                 return compression_encode_buffer(d, capacity, s.assumingMemoryBound(to: UInt8.self), src.count, nil, COMPRESSION_LZ4)
             }
         }
-        guard n > 0, !Task.isCancelled else { return }
+        guard n > 0, !Task.isCancelled else { return false }
         var w = TileBlob.Writer()
         w.add(Array(dst.prefix(n)))
-        if let blob = try? w.blob(), !Task.isCancelled { shelf.writeAsync(key, blob) }
+        guard let blob = try? w.blob(), !Task.isCancelled else { return false }
+        shelf.writeAsync(key, blob)
+        return true
     }
 }
 
