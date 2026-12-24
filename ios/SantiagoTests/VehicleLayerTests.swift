@@ -86,11 +86,13 @@ struct VehicleLayerTests {
             guard let p = host.projection()?.point(c, height: height) else { return nil }
             return layer.hits(at: p).first { $0.target == "a" }?.distance
         }
-        #expect(await until { reach(0) == 0 })
+        // (what is drawn of a tilted one is its roof, 3.4 m over the ground: seven points further up here, and five and a half of them are its half width)
+        func stands(at height: Double) -> Bool { reach(height).map { $0 < 3 } ?? false }
+        #expect(await until { stands(at: 0) })
         (world.sea, world.landVersion) = (40, 1)
         host.world = world
         host.heightsChanged()
-        #expect(reach(40) == 0 && reach(0) == nil)
+        #expect(stands(at: 40) && reach(0) == nil)
         // From further away, too, where it is a badge.
         model.setCamera(zoom: 14.7, duration: 0)
         #expect(await until { host.frame.zoom < 14.8 && reach(40) == 0 })
