@@ -33,7 +33,8 @@ final class Station3DStore {
     private(set) var rides: [StationRide] = []
     private(set) var travelClass = UserDefaults.standard.integer(forKey: classKey) == 1 ? 1 : 2
     private static let classKey = "santiago.station3d.class"
-    @ObservationIgnored private let planner = CoachPlanner { try? await Station3DLoader.shared.model($0) }
+    @ObservationIgnored private let loader: Station3DLoader
+    @ObservationIgnored private let planner: CoachPlanner
     @ObservationIgnored private var asked = 0
     private struct Doors: Equatable { var from: StationRouter.StopRef?; var to: StationRouter.StopRef? }
     @ObservationIgnored private var aimed: Doors?
@@ -53,8 +54,9 @@ final class Station3DStore {
     @ObservationIgnored private var lastStepAt = 0.0
     @ObservationIgnored private var work: [Task<Void, Never>] = []
 
-    init(_ request: Station3DRequest, settings: SettingsStore, kante: KanteClient = .shared) {
-        self.request = request; self.settings = settings; self.kante = kante
+    init(_ request: Station3DRequest, settings: SettingsStore, kante: KanteClient = .shared, loader: Station3DLoader = .shared) {
+        self.request = request; self.settings = settings; self.kante = kante; self.loader = loader
+        planner = CoachPlanner { try? await loader.model($0) }
         // (made again with every look at the screen, on the main actor: the lists are not read for it, `open` does that)
         title = request.title ?? Station3DCatalog.ready.flatMap { Station3DCatalog.entry(for: request.stationID, in: $0)?.name } ?? String(localized: "Station")
     }
@@ -77,8 +79,8 @@ final class Station3DStore {
         }
         let trains = loadTrains()
         do {
-            async let m = Station3DLoader.shared.model(key)
-            async let s = Station3DLoader.shared.solid(key)
+            async let m = loader.model(key)
+            async let s = loader.solid(key)
             let (model, solid) = try await (m, s)
             title = request.title ?? model.name
             var sources: [String] = []
@@ -109,6 +111,8 @@ final class Station3DStore {
             // (light turned to dark meanwhile)
             await c.setLook(self.look)
             if model.layout == nil { choices = await Self.choices(model, day: request.day) }
+            // (closed meanwhile: the trains' tasks would come after `close`, and nobody would end them)
+            try Task.checkCancellation()
             phase = .ready
             startTrains(trains)
         } catch is CancellationError {} catch Station3DLoader.LoadError.unknownStation {
@@ -318,7 +322,7 @@ final class Station3DStore {
 
     /// Follows where you are, for as long as the view is open.
     func trackUser(_ location: LocationService) async {
-        guard let model else { return }
+        guard !Task.isCancelled, let model else { return }
         if isLayout {
             // (a layout has no floors to tell apart: the position as it comes, on the journey's way)
             while !Task.isCancelled {
