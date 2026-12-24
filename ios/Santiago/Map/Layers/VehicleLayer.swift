@@ -272,7 +272,7 @@ final class VehicleLayer: MapLayer {
                     // (what takes making waits for its turn while the map moves: until then it is a badge)
                     if g.hasBody || scene.hasTime {
                         g.body(p, scene)
-                    } else if !scene.isAside(p.vehicle.id), let at = project.point(p.shown.coordinate, height: scene.height(p.shown)) {
+                    } else if !scene.isAside(p.vehicle.id), let at = project.point(p.shown.coordinate, height: scene.height(p)) {
                         g.badge(p.vehicle, at: at, scene)
                     }
                 }
@@ -384,6 +384,16 @@ final class VehicleLayer: MapLayer {
             guard let world else { return 0 }
             let d = LiveGeo.xy(v.hop.to, from: v.hop.from)
             return world.height(at: v.coordinate, toward: SIMD2(d.x, d.y), v.hop.mode, under: false)
+        }
+        /// The heights of the way it lies on, when they are known.
+        func heights(_ p: VehicleLayout.Placed) -> RideHeights? {
+            guard let world, let ride = p.ride, let rear = p.along.first?.0, let front = p.along.last?.1 else { return nil }
+            return world.heights(of: ride, near: (rear + front) / 2)
+        }
+        /// How high the middle of one is.
+        func height(_ p: VehicleLayout.Placed) -> Double {
+            guard let world, let h = heights(p), let rear = p.along.first?.0, let front = p.along.last?.1 else { return height(p.shown) }
+            return world.up(h.at((rear + front) / 2, now: CACurrentMediaTime()).sea)
         }
         func isMarked(_ id: String) -> Bool { focus == id || open == id }
         func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
@@ -658,7 +668,7 @@ final class VehicleGlyph {
         let v = p.vehicle, make = v.make, zoom = s.camera.zoom, perMetre = 1 / s.camera.metresPerPoint
         let W = CGFloat(VehicleLook.width(make, zoom: zoom, pointsPerMetre: perMetre)), words = words(v, signed: zoom >= VehicleLook.signZoom, s), fill = words.fill
         let marked = s.focus == v.id || s.open == v.id
-        let height = s.height(p.shown), pose = Pose(p.shown.coordinate, height: height, s)
+        let height = s.height(p), pose = Pose(p.shown.coordinate, height: height, s)
         if let turn = s.turn, turn % Self.turns != slot, !marked, !body.isHidden, let pose, let laid, laid.tilted == s.tilted, cars.count == p.cars?.count ?? 0 {
             let t = pose.turned(from: laid.pose), m = laid.middle.applying(t)
             body.position = pose.at
@@ -677,7 +687,7 @@ final class VehicleGlyph {
         var middle = s.point(p.shown.coordinate, height: height), lift = W / 2
         if let parts = p.cars {
             if dot != nil || cars.count != parts.count { clearBody() }
-            middle = draw(parts, seen: p.seen, under: p.tunnel, v, W: W, fill: fill, doors: marked && zoom >= 17, s)
+            middle = draw(parts, p, v, W: W, fill: fill, doors: marked && zoom >= 17, s)
             if s.tilted { lift = 2 }
         } else {
             if dot == nil { clearBody(); let l = StillLayer(); roofs.addSublayer(l); dot = l }
@@ -772,8 +782,9 @@ final class VehicleGlyph {
 
     /// Lays each part along its stretch of the way; returns the middle of the vehicle on the screen, or of what is in front of
     /// the camera of it.
-    private func draw(_ parts: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], seen: Range<Int>, under: [Bool], _ v: MapVehicle, W: CGFloat, fill: UInt32, doors: Bool, _ s: VehicleLayer.Scene) -> CGPoint? {
-        let make = v.make, n = parts.count
+    private func draw(_ parts: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], _ lies: VehicleLayout.Placed, _ v: MapVehicle, W: CGFloat, fill: UInt32, doors: Bool, _ s: VehicleLayer.Scene) -> CGPoint? {
+        let make = v.make, n = parts.count, seen = lies.seen, heights = s.heights(lies), now = CACurrentMediaTime()
+        var under = lies.tunnel
         if artZoom == nil || artZoom != s.artZoom && s.hasTime { artZoom = s.artZoom }
         let art = artZoom ?? s.artZoom, artMetre = 1 / MapZoom.metresPerPoint(zoom: art, latitude: s.camera.center.latitude)
         let artW = (CGFloat(VehicleLook.width(make, zoom: art, pointsPerMetre: artMetre)) * 2).rounded() / 2
@@ -787,8 +798,16 @@ final class VehicleGlyph {
             defer { start += length + make.gap }
             // (what is behind the camera would come out mirrored, right across the screen)
             let h = LiveGeo.bearing(a, b) * .pi / 180, e = s.camera.heading * .pi / 180
-            let toward = SIMD2(sin(h), cos(h)), isUnder = i < under.count && under[i]
-            let ha = s.world?.height(at: a, toward: toward, v.hop.mode, under: isUnder) ?? 0, hb = s.world?.height(at: b, toward: toward, v.hop.mode, under: isUnder) ?? 0
+            let ha: Double, hb: Double, isUnder: Bool
+            if let heights, let world = s.world {
+                let rear = heights.at(lies.along[i].0, now: now), front = heights.at(lies.along[i].1, now: now)
+                (ha, hb, isUnder) = (world.up(rear.sea), world.up(front.sea), rear.under && front.under)
+                if i < under.count { under[i] = isUnder }
+            } else {
+                let toward = SIMD2(sin(h), cos(h))
+                isUnder = i < under.count && under[i]
+                (ha, hb) = (s.world?.height(at: a, toward: toward, v.hop.mode, under: isUnder) ?? 0, s.world?.height(at: b, toward: toward, v.hop.mode, under: isUnder) ?? 0)
+            }
             let isSeen = seen.contains(i)
             guard var p = s.point(a, height: ha), var q = s.point(b, height: hb), let r = s.point(LiveGeo.offset(a, east: cos(h) * widthM, north: -sin(h) * widthM), height: ha),
                   let across = s.point(LiveGeo.offset(a, east: cos(e) * 10, north: -sin(e) * 10), height: ha) else {

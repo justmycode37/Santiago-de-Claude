@@ -187,6 +187,10 @@ final class WorldMap: MapWorld {
         return world.way(at: c, toward: toward, on: way).map { f.up($0.height) } ?? 0
     }
 
+    /// (made only while somebody sees the world)
+    private let rides = WorldRides()
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights? { renderer.blend > 0 ? rides.heights(of: ride, near: metres, renderer.context) : nil }
+
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
         guard renderer.blend > 0, let f = renderer.frame else { return false }
         return f.hides(c, above: above) { renderer.context.height(at: $0) }
@@ -207,7 +211,7 @@ final class WorldMap: MapWorld {
     }
 
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
-    func asleep(_ now: Bool) { if now { renderer.sleep() } else { layerNow?.setNeedsDisplay() } }
+    func asleep(_ now: Bool) { if now { renderer.sleep(); rides.clear() } else { layerNow?.setNeedsDisplay() } }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }

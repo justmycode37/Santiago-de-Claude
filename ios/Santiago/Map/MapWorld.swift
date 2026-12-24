@@ -20,6 +20,10 @@ protocol MapWorld: AnyObject {
     ///   - toward: where it goes, metres east and north, of any length; zero: not known
     ///   - under: it is known to be in a tunnel
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double
+    /// The heights of a ride's own way, one line from end to end: what a vehicle's parts, its badge and the camera stand by. Asks for them to be made in the background, and gives what there is;
+    /// nil: nothing yet (then `height(at:toward:_:under:)`). To be asked in every frame: what is not asked for any more goes.
+    /// - Parameter metres: where on it the vehicle is: round there it is made on the land there is, and again when finer land has come
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights?
     /// Whether land hides what stands so many metres above the ground at a place.
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
     /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
@@ -50,4 +54,5 @@ extension MapWorld {
     func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
     func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double { height(at: c) }
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights? { nil }
 }
