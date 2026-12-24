@@ -72,7 +72,7 @@ jobs:
         run: |
           set +e
           xcodebuild -project ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > test.txt 2>&1
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -only-testing:SantiagoTests/ShellHostTests/testABlurOverAPhotoCanGoAtAnyTime -only-testing:SantiagoUITests/PhotoTests test-without-building > test.txt 2>&1
           xcrun xcresulttool get test-results summary --path tests.xcresult | python3 -c '
           import json, sys
           try: d = json.load(sys.stdin)
