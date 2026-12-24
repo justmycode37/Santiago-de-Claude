@@ -173,7 +173,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(sign(), .pins)
         XCTAssertEqual(tunnels(), 0)
         host.world = MapHostTests.World("world")
-        app.map.setCamera(zoom: 17.2, pitch: 45, duration: 0)
+        host.showsFlat = false // (as the real one says once it covers the flat map)
         await until("the tunnel is found") { tunnels() > 0 }
         XCTAssertEqual(sign(), .pins)
         app.map.remove(layer)
