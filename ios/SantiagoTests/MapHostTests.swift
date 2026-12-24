@@ -205,7 +205,7 @@ struct MapHostTests {
         let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), before = seen()
         host.world = World("one")
         host.showsFlat = false
-        #expect(seen().allSatisfy { $0.key == "one" || $0.value == MapStyle.never })
+        #expect(seen().allSatisfy { ["one", "veil"].contains($0.key) || $0.value == MapStyle.never })
         layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }, line("new", .journey)])
         #expect(layer.surface.shapes["new"]?.layers.first?.minimumZoomLevel == MapStyle.never)
         model.style = .satellite
@@ -748,9 +748,10 @@ struct MapHostTests {
         screen.layoutIfNeeded()
         #expect(await until { host.isReady && host.projection() != nil })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
-        func isInMiddle(_ c: CLLocationCoordinate2D) -> Bool {
+        /// (with room for the place's picture over it, or without)
+        func isInMiddle(_ c: CLLocationCoordinate2D, below: Double = 85) -> Bool {
             let p = host.view.point(for: c)
-            return abs(p.x - host.freeRect.midX) < 2 && abs(p.y - host.freeRect.midY) < 2
+            return abs(p.x - host.freeRect.midX) < 2 && abs(p.y - host.freeRect.midY - below) < 2
         }
         // on the map as it begins, where nobody chose to be
         let first = host.view.coordinate(at: CGPoint(x: 150, y: 250))
@@ -771,7 +772,7 @@ struct MapHostTests {
         // while the traveller is followed
         model.located(Self.hb)
         model.follow = .location
-        #expect(await until { isInMiddle(Self.hb) })
+        #expect(await until { isInMiddle(Self.hb, below: 0) })
         let next = host.view.coordinate(at: CGPoint(x: 150, y: 250))
         model.reveal(next, zoom: 15.5)
         #expect(!model.isFollowing)
@@ -849,8 +850,8 @@ struct MapHostTests {
 
     @Test func theMoreImportantNameHasTheRoom() async {
         #expect(await until { layer.settled > 0 })
-        // (45 points apart: each name clear of the other's sign, not of its name)
-        func named(_ id: String, _ importance: Double, open: Bool = false) -> MapMarker { marker(id, Self.c(8.5402 + importance * 0.00097, 47.3779)) { $0.name = "Zürich HB"; $0.importance = importance; $0.selected = open } }
+        // (50 points apart: each name clear of the other's sign, not of its name)
+        func named(_ id: String, _ importance: Double, open: Bool = false) -> MapMarker { marker(id, Self.c(8.5402 + importance * 0.00108, 47.3779)) { $0.name = "Zürich HB"; $0.importance = importance; $0.selected = open } }
         layer.surface.setMarkers([named("second", 2), named("first", 1)])
         func shown(_ id: String) -> Bool { layer.surface.markers[id]?.nameSide != nil }
         #expect(await until { shown("first") && !shown("second") })

@@ -243,7 +243,7 @@ final class JourneyStore {
     @ObservationIgnored var stationS = 4.0
     @ObservationIgnored private var stationTask: Task<Void, Never>?
     @ObservationIgnored private let stations: StationWalks
-    /// Something lies over the whole app (`AppModel.hasCover`; set by `RootView`).
+    /// Something lies over the whole app (`AppModel.isCovered`; set by `RootView`).
     @ObservationIgnored var isCovered: () -> Bool = { false }
     @ObservationIgnored private var links = Limited<SharedJourney, (url: URL, until: Date)>(30)
     /// (asked for as it is needed: the bundled one is read beside the main thread at the start, `SantiagoApp`)

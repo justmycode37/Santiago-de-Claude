@@ -117,7 +117,7 @@ import Testing
         let feed = Self.feed
         let part = StationPart(file: { file }), few = Self.stops, stops = few.map { f in StationPart(file: { f }, apart: { [] }, onLand: true) }
         let made = await WorldPicture(size: CGSize(width: 600, height: 600), scale: 2, feed: feed) {
-            $0.add(LandPart()); $0.add(part); if let stops { $0.add(stops) }; $0.add(BuildingPart()); if Self.environment["STATION_WITHOUT"] != "trees" { $0.add(TreePart()) }
+            $0.add(LandPart()); $0.add(part); if let stops { $0.add(stops) }; $0.add(BuildingPart())
         }
         let p = try #require(made)
         for t in p.renderer.troubles { print("TROUBLE \(t.prefix(1500))") }

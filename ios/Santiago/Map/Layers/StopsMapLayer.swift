@@ -50,9 +50,7 @@ final class StopsMapLayer: MapLayer {
             }
             guard signs, !(edges && e.isCrowded) else { continue }
             let rail = e.mode == .train
-            var m = MapMarker(id: id, coordinate: e.coordinate, icon: rail ? .station(8) : .stopDot(8))
-            m.name = rail || z >= StopIndex.signZoom ? stop.name : nil
-            m.nameStyle = Self.name
+            var m = MapMarker(id: id, coordinate: e.coordinate, icon: rail ? .station : .stopDot)
             m.importance = Double(n)
             m.band = .stops
             m.order = rail ? 0.25 : 0.2
@@ -64,7 +62,6 @@ final class StopsMapLayer: MapLayer {
     }
     /// The dots grow from zoom 17 to 19, and fade in as they come.
     private static let numbered = ZoomCurve([(17, 7 / 11), (19, 1)]), plain = ZoomCurve([(17, 4 / 6), (19, 1)]), comes = ZoomCurve([(17, 0), (17.4, 1)])
-    private static let name = MapNameStyle(size: 11, ink: 0xC80000, darkInk: 0xE27C7C, maxWidth: 130, lines: 2, sides: [.right, .below, .left, .above])
 
     /// Swisstopo's sign for a stop near the finger.
     func hits(at point: CGPoint) -> [MapHit<String>] {

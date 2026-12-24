@@ -22,7 +22,7 @@ nonisolated enum TunnelPortals {
 
     /// The ends no other piece goes on from, of tunnels long enough as a whole.
     static func ends(of pieces: [Line], atLeast metres: Double = 40, where isSeen: (SIMD2<Double>) -> Bool = { _ in true }) -> [SIMD2<Double>] {
-        let lines = pieces.filter { $0.count > 1 }
+        let lines = once(pieces.filter { $0.count > 1 })
         var parent = Array(lines.indices), free: [(line: Int, at: SIMD2<Double>)] = []
         func root(_ i: Int) -> Int { var k = i; while parent[k] != k { k = parent[k] }; return k }
         for (i, l) in lines.enumerated() {
@@ -32,9 +32,20 @@ nonisolated enum TunnelPortals {
             }
         }
         var long: [Int: Double] = [:]
-        for (i, l) in lines.enumerated() { long[root(i), default: 0] += zip(l, l.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
+        for (i, l) in lines.enumerated() { long[root(i), default: 0] += length(l) }
         return free.filter { long[root($0.line)]! >= metres && isSeen($0.at) }.map(\.at)
     }
+
+    /// MapLibre has tiles of a smaller zoom, too, to show while the others come: a piece that is there in both counts once, as the finer has it.
+    private static func once(_ pieces: [Line]) -> [Line] {
+        func isSame(_ a: Line, _ b: Line) -> Bool {
+            let (from, to) = (a[0], a[a.count - 1]), (start, end) = (b[0], b[b.count - 1])
+            return min(max(simd_distance(from, start), simd_distance(to, end)), max(simd_distance(from, end), simd_distance(to, start))) < 5 && abs(length(a) - length(b)) < 10
+        }
+        return pieces.sorted { $0.count > $1.count }.reduce(into: []) { all, l in if !all.contains(where: { isSame($0, l) }) { all.append(l) } }
+    }
+
+    private static func length(_ l: Line) -> Double { zip(l, l.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
 
     private static func distance(_ p: SIMD2<Double>, to l: Line) -> Double {
         var best = Double.infinity

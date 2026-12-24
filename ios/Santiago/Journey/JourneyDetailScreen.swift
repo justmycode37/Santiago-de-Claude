@@ -187,7 +187,7 @@ struct JourneyDetailScreen: View {
         } else if f.platform, let at = t.steps[f.step].depAt?.coordinate {
             app.map.show(at, zoom: 18.5, takes: 0.7)
         } else {
-            app.map.fit(t.coordinates(ofStep: f.step), maxZoom: 17)
+            app.map.fit(t.coordinates(ofStep: f.step), maxZoom: t.nearest(ofStep: f.step))
         }
     }
 }

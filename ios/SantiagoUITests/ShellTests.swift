@@ -35,9 +35,12 @@ final class ShellTests: XCTestCase {
         field.typeText("Zürich HB")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB, '")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.tap()
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.3)).withOffset(CGVector(dx: 90, dy: 0)).tap() // (on its name: in its grey line stands "Departures")
         says("Zürich HB")
+        // (as on the web it is typed anew at once)
         app.buttons["Clear the destination"].firstMatch.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        app.buttons["Done"].firstMatch.tap()
         says("Where to?")
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(arrow.waitForExistence(timeout: 10))

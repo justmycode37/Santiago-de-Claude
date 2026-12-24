@@ -14130,24 +14130,24 @@
         }
       }
     },
-    "Draws the map. It gets the parts you look at, in 3D also for the land, buildings and trees there. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.": {
+    "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeichnet die Karte. swisstopo erhält die Kartenausschnitte, die Sie ansehen, in 3D auch für das Gelände, die Gebäude und die Bäume dort. Für unterwegs ohne Netz erhält swisstopo auch das Gebiet bis etwa 2,5 km um Sie herum und das Gebiet entlang einer Reise, der Sie folgen. Mit dem Add-on «Wandern»: die Wanderungen, die Sie suchen, und den Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
+            "value": "Zeichnet die Karte. swisstopo erhält die Kartenausschnitte, die Sie ansehen, in 3D auch für das Gelände und die Gebäude dort. Für unterwegs ohne Netz erhält swisstopo auch das Gebiet bis etwa 2,5 km um Sie herum und das Gebiet entlang einer Reise, der Sie folgen. Mit dem Add-on «Wandern»: die Wanderungen, die Sie suchen, und den Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dessine la carte. swisstopo reçoit les parties que vous regardez, en 3D aussi pour le relief, les bâtiments et les arbres. Pour les moments sans réseau, il reçoit aussi la zone jusqu’à environ 2,5 km autour de vous et celle le long d’un voyage que vous suivez. Avec l’extension Randonnée : les randonnées que vous cherchez et le tracé d’une randonnée ouverte, même l’une des vôtres, pour son profil d’altitude."
+            "value": "Dessine la carte. swisstopo reçoit les parties que vous regardez, en 3D aussi pour le relief et les bâtiments. Pour les moments sans réseau, il reçoit aussi la zone jusqu’à environ 2,5 km autour de vous et celle le long d’un voyage que vous suivez. Avec l’extension Randonnée : les randonnées que vous cherchez et le tracé d’une randonnée ouverte, même l’une des vôtres, pour son profil d’altitude."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disegna la mappa. Riceve le parti che guardi, in 3D anche per il terreno, gli edifici e gli alberi. Per quando non c’è rete riceve anche la zona fino a circa 2,5 km intorno a te e quella lungo un viaggio che segui. Con l’estensione Escursioni: le escursioni che cerchi e il tracciato di un’escursione aperta, anche una tua, per il profilo altimetrico."
+            "value": "Disegna la mappa. Riceve le parti che guardi, in 3D anche per il terreno e gli edifici. Per quando non c’è rete riceve anche la zona fino a circa 2,5 km intorno a te e quella lungo un viaggio che segui. Con l’estensione Escursioni: le escursioni che cerchi e il tracciato di un’escursione aperta, anche una tua, per il profilo altimetrico."
           }
         }
       }
@@ -45416,24 +45416,24 @@
         }
       }
     },
-    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, trees, and the platforms and tracks of stations.": {
+    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, and the platforms and tracks of stations.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Brücken, Bäume sowie Perrons und Gleise der Bahnhöfe."
+            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Brücken sowie Perrons und Gleise der Bahnhöfe."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les ponts, les arbres ainsi que les quais et les voies des gares."
+            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les ponts ainsi que les quais et les voies des gares."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, gli alberi, nonché i marciapiedi e i binari delle stazioni."
+            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, nonché i marciapiedi e i binari delle stazioni."
           }
         }
       }

@@ -164,19 +164,8 @@ extension MapIcon {
     // MARK: Stops
 
     /// Swisstopo's signs for a stop and for a station, on the land in 3D, where the ground is drawn without them.
-    static func stopDot(_ size: CGFloat) -> MapIcon {
-        MapIcon(key: "stopdot", size: CGSize(width: size, height: size), bleed: 2) { g, r, theme in
-            let c = CGPoint(x: r.midX, y: r.midY)
-            MapDraw.disc(g, c, r.width / 2, .white)
-            MapDraw.disc(g, c, r.width / 2 - 1.25, UIColor(hex: 0xE50000))
-        }
-    }
-    static func station(_ size: CGFloat) -> MapIcon {
-        MapIcon(key: "station", size: CGSize(width: size, height: size), bleed: 2) { g, r, theme in
-            MapDraw.pill(g, r, radius: 1, .white)
-            MapDraw.pill(g, r.insetBy(dx: 1.25, dy: 1.25), radius: 0, UIColor(hex: 0xE50000))
-        }
-    }
+    static let stopDot = MapIcon(key: "stopdot", size: CGSize(width: 4, height: 4)) { g, r, _ in MapDraw.disc(g, CGPoint(x: r.midX, y: r.midY), r.width / 2, UIColor(hex: 0xFF3333)) }
+    static let station = MapIcon(key: "station", size: CGSize(width: 7, height: 7)) { g, r, _ in MapDraw.pill(g, r, radius: 0, UIColor(hex: 0xFF3333)) }
 
     /// A platform, bay or pier: its number on a white dot (the web's `platform-dot`). As large as it is from nearest.
     static func edge(_ ref: String) -> MapIcon {

@@ -182,6 +182,7 @@ final class PlacesTests: XCTestCase {
             XCTAssertNotEqual(PlaceDetails.from(info: info.filter { $0.key != key }), d, "\(key) is not shown")
         }
         XCTAssertEqual(info[PlaceInfo.address], x.a)
+        XCTAssertNotNil(info[PlaceInfo.glyph])
     }
 
     /// The words are those of the data (`map-places/`).

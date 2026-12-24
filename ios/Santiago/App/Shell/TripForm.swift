@@ -257,6 +257,13 @@ private struct SearchInput: View {
                 if !text.isEmpty { selection = TextSelection(range: text.startIndex..<text.endIndex) }
             }
             .onChange(of: search.wantsField) { _, _ in isTyping = true }
+            // (as Safari has it over the keyboard: beside the results there is little of the map to tap on)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button { Haptics.play(.select); app.leaveSearch() } label: { Image(systemName: "checkmark") }.accessibilityLabel("Done")
+                }
+            }
     }
 }
 

@@ -36,6 +36,7 @@ struct RootView: View {
                         .opacity(hasMenu ? 1 : 0)
                         .animation(.easeOut(duration: 0.15), value: hasMenu)
                         .allowsHitTesting(hasMenu)
+                        .accessibilityElement(children: .contain)
                         .accessibilityHidden(!hasMenu)
                 }
             }

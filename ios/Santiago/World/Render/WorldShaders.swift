@@ -89,16 +89,18 @@ enum WorldShaders {
         return (float(m[p.x + p.y * 4]) + 0.5) / 16 >= shown;
     }
 
-    // Stations, whether the houses' part draws them or the stations' own.
-    // A station's walls have a breath of petrol, the colour of the house times this; its roofs are like everybody's.
-    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.97, 1.01, 1.03) : float3(0.97, 0.99, 0.995); }
-    constant float kRoofPetrol = 0;
+    /// A thing in the light, as the web has it (`LIT` in src/app/buildings.ts). `isRoof` 0…1; `light`: `sunOn`.
+    inline float3 lit(float3 colour, float isRoof, float light) { return colour * mix(0.74 + 0.34 * light, 0.88 + 0.16 * light, isRoof); }
+    inline float sunOn(constant World& w, float3 n) { return max(0.0, dot(n, w.sun.xyz)); }
+    /// Darker where it meets the ground: `high` metres above it.
+    inline float atFoot(float high) { return mix(0.84, 1.0, smoothstep(0.0, 7.0, high)); }
+    /// A station, whether the houses' part draws it or the stations' own, stands out from the houses.
+    inline float ofStation(constant World& w) { return w.dark > 0 ? 1.5 : 0.84; }
 
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
-        // (over the aerial pictures as grey as such roofs are there)
-        float3 c = (w.satellite > 0 ? float3(0.60, 0.60, 0.59) : w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
+        float3 c = lit(w.roof.rgb, 1, sunOn(w, n));
         return { softly(hazed(w, c, p), 0.6), n.z > 0.25 ? 0b0111u : 0b1111u };
     }
 

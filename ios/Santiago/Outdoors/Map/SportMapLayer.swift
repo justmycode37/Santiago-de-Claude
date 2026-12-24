@@ -235,7 +235,7 @@ final class SportWayLayer: MapLayer {
             let all = way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }
             Task { [app] in
                 try? await Task.sleep(for: .milliseconds(50)) // (its card is as high as it will be then)
-                app.map.fit(all, maxZoom: 16, padding: Outdoors.mapPadding)
+                app.map.fit(all, maxZoom: 16)
             }
         }
     }
