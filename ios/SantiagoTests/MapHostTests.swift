@@ -579,17 +579,18 @@ struct MapHostTests {
         try await inWindow {
             let far = Self.c(7.44, 46.95)
             layer.surface.setMarkers([marker("goal", far)])
+            let landing = host.freeRect.midY // (the flight ends in the middle of what is free as it begins)
             model.setCamera(center: far, zoom: 15)
             let lands = host.debugLands
             #expect(lands != nil)
             for foot in [300.0, 350, 400, 450] { model.insets.bottom = foot; #expect(host.debugLands == lands) }
             #expect(await until { host.debugLands == nil })
             // (it has landed, and only the edge moves now: until the map is at rest again)
-            let start = host.view.bounds.midY, settled = layer.settled, sign = try #require(layer.surface.markers["goal"])
+            let settled = layer.settled, sign = try #require(layer.surface.markers["goal"])
             var goes = false
             #expect(await until {
                 let now = host.view.point(for: far).y
-                if layer.settled == settled, start - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
+                if layer.settled == settled, landing - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
                 return goes || layer.settled > settled
             })
             #expect(goes, "it stands where it was until the map is at rest")
