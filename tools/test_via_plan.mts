@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay } from '../src/kante-api.ts';
 import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, TripSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
-import { APP_URL, SRC_URL, check, deepEq, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
+import { APP_URL, SRC_URL, check, deepEq, eq, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
 
 type LngLat = [number, number];
 const O: LngLat = [7.4405, 46.9485], KX = 111195 * Math.cos(O[1] * Math.PI / 180), KY = 111195;
@@ -30,16 +30,22 @@ class FEl {
   dataset: Record<string, string> = {};
   classList = fakeClassList();
   private on = new Map<string, ((e?: unknown) => void)[]>();
-  setAttribute = nothing;
+  attrs: Record<string, string> = {};
+  setAttribute = (k: string, v: string) => { this.attrs[k] = v; };
   removeAttribute = nothing;
-  remove = nothing;
+  remove = () => void (this.at && (this.at.rows = this.at.rows.filter((k) => k !== this)));
+  at: FEl | null = null;
   focus = nothing;
   blur = nothing;
   add = nothing;
   getAttribute = () => null;
   querySelector = () => new FEl();
   querySelectorAll = () => [];
-  closest = () => new FEl();
+  closest = () => this.row ??= new FEl();
+  row: FEl | null = null;
+  rows: FEl[] = [];
+  before = (...k: FEl[]) => { this.rows.push(...k); k.forEach((x) => (x.at = this)); };
+  cloneNode = () => new FEl();
   getBoundingClientRect = () => ({ top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 });
   addEventListener = (k: string, f: (e?: unknown) => void) => this.on.set(k, [...(this.on.get(k) || []), f]);
   fire = (k: string) => (this.on.get(k) || []).forEach((f) => f({}));
@@ -133,7 +139,7 @@ const given: Record<string, Record<string, unknown>> = {
     },
     openedOnFallback: false, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing,
   },
-  'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false },
+  'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false, nameSpan: (t: string) => Object.assign(new FEl(), { textContent: t }), h: (_t: string, _c: string | null, ...k: FEl[]) => Object.assign(new FEl(), { children: k }) },
   'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
   'routing.ts': { endJourney: () => Object.assign(S.journey, { dest: undefined, via: null }) && (S.searchState.tripStart = null) },
   'live-engine.ts': { rideTrip: () => null },
@@ -143,7 +149,7 @@ const given: Record<string, Record<string, unknown>> = {
   'platforms.ts': { engineFailure: () => null, platformKey: () => '' },
   'search.ts': {
     inputs: { from: new FEl(), to: new FEl(), via: new FEl() }, toks: { via: new FEl(), from: new FEl(), to: new FEl() },
-    clears: { via: new FEl(), from: new FEl(), to: new FEl() }, destMarker: mkMarker(), startMarker: mkMarker(), viaMarker: mkMarker(),
+    clears: { via: new FEl(), from: new FEl(), to: new FEl() }, destMarker: mkMarker(), startMarker: mkMarker(), viaMarkers: [mkMarker(), mkMarker(), mkMarker()],
     FIELDS: [], list: new FEl(), wrap: new FEl(), form: new FEl(),
   },
   '../join-trip.ts': { joinPlans: async () => joined, meetingOf: () => null },
@@ -180,6 +186,7 @@ const S = await loadMod('app/state.ts', SRC_URL) as {
     conn: object | null; list: boolean; req: number; query: { mode: string; date: string; time: string; at?: number };
     origin: { ll: LngLat; label: string } | null; options: { earlier: boolean; list?: object[] } | null; shared: object | null; join: object | null; from: string;
   };
+  sheet: { msg: string };
   tracking: { track: object | null; geoVersion: number; autoStep: number; userPickedAt: number; viaAsk: number };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
 };
@@ -1107,6 +1114,163 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   await add({ ...W, stayS: 600 }); // (changed before the first plan is there)
   deepEq([start()?.case, S.journey.origin?.label, ...state()], ['from', 'Bern, Kornhausplatz', null, ''], '28q. off the vehicle without GPS: from the stop you got off at, not the start picked');
   following(false);
+}
+
+group('29: Several vias');
+{
+  await stepHist(-hist.i); // (group 28 left its trip to join open)
+  const A = at(200, 0), Z = at(400, -1100), qS = quay('s', at(400, -1000), 'Bern, Breitenrain'), qT = quay('t', at(400, -2000), 'Bern, Wankdorf'), qU = quay('u', at(400, -3000), 'Bern, Papiermühle');
+  const lunch: Via = { title: 'Lunch', lngLat: A, stayS: 900 }, shop: Via = { title: 'Shop', lngLat: Z, stayS: 1800 }, stop: Via = { title: 'Bern, Wankdorf', lngLat: at(400, -2000), stayS: 0, kanteId: 'st:t' };
+  const legs = (t: number) => [
+    walkLeg(WalkKind.TO_VIA, [O, A], t, 150), walkLeg(WalkKind.FROM_VIA, [A, Q], t + 1050, 154, qQ), ride('A', qQ, t + 1260, qS, t + 1560),
+    walkLeg(WalkKind.TO_VIA, [at(400, -1000), Z], t + 1560, 80), walkLeg(WalkKind.FROM_VIA, [Z, at(400, -1000)], t + 3440, 80, qS),
+    ((l) => (Object.assign(l.kind.value!, { intermediate: [{ seq: 2, quay: qT, arr: t + 3900, dep: t + 3900 }], to: { ...(l.kind.value as { to: object }).to, seq: 3 } }), l))(ride('B', qS, t + 3600, qU, t + 4200)),
+  ];
+  const through = (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'm', dep: t, arr: t + 4200, durationS: 4200, transfers: 1, walkS: 464, walkM: 600, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
+  const trip = (legs: (t: number) => Leg[]) => (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'n', dep: t, arr: t + 5000, durationS: 5000, transfers: 1, walkS: 400, walkM: 500, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
+  const all = SJ.chainVias([lunch, shop, stop]) as Via, titles = (v: Via | null | undefined) => (SJ.viasOf(v) as Via[]).map((x) => x.title).join(), home = { title: 'Home', lngLat: at(400, -3010) };
+  const rows = () => (given['search.ts'].inputs as { via: FEl }).via.closest().rows;
+  const planned = async (v: Via, plan = through) => {
+    const t = fresh(v);
+    Object.assign(S.journey, { dest: home, join: null, shared: null, origin: { ll: O, label: 'Map centre' } });
+    page.body.classList.remove('following');
+    answer = plan(t);
+    resetLogs(true);
+    await PILL.startJourney(home, true, S.journey.origin);
+    await settle(2);
+    return t;
+  };
+  const t = await planned(all), steps = S.journey.steps as unknown as { type: string; via?: string; toName: string; t0: number }[];
+  const where = () => (SJ.viasOf(S.journey.via) as Via[]).map((v) => STEPS.viaStep(steps, v.kanteId, SJ.viasOf(v).length));
+  deepEq([stays(bodies.at(-1)), where()], ['[900,1800,0]', [{ i: 0, walk: 'to' }, { i: 3, walk: 'to' }, { i: 5, k: 1 }]], '29a. each found where the journey has it');
+  deepEq([steps[0].toName, steps[3].toName, steps[1].t0, steps[4].t0], ['Lunch', 'Shop', (t + 1050) * 1000, (t + 3440) * 1000], '29b. each walk with its own via and stay');
+  deepEq([titles(entryVia()), titles(JA.shownJourney()!.via)], ['Lunch,Shop,Bern, Wankdorf', 'Lunch,Shop,Bern, Wankdorf'], '29c. kept for a reload, a link and a saved journey');
+  await backAndForth();
+  deepEq([titles(S.journey.via), stays(bodies.at(-1))], ['Lunch,Shop,Bern, Wankdorf', '[900,1800,0]'], '29d. a reload plans through all');
+
+  const t29 = await planned(all);
+  await walkThere(t29);
+  await fix(200, 0, (t29 + 1100) * 1000);
+  await fix(320, 0, (t29 + 1140) * 1000);
+  await replan(through(nowSec()));
+  check(shown() && said.join().includes('Lunch?') && !bodies.length, '29e. Replan asks about the one you have been to');
+  await clickBtn('Yes');
+  deepEq([titles(S.journey.via), stays(bodies.at(-1)), titles(entryVia())], ['Shop,Bern, Wankdorf', '[1800,0]', 'Shop,Bern, Wankdorf'], '29f. Yes: on through the others only');
+
+  await planned(all);
+  const conn = S.journey.conn;
+  answer = () => { throw Object.assign(new Error('down'), { reason: 'down' }); };
+  TE.dropVia(false, 1);
+  deepEq([S.journey.conn === conn, where()], [true, [{ i: 3, walk: 'to' }, { i: 5, k: 1 }]], '29g. the first gone, the journey on show still has the others in their places');
+
+  for (const [message, want] of [['two via places in a row are within walking distance of each other: give them as one via', 'Two via stops in a row'], ['a via station or place is an end of the journey', 'A via stop is too close']]) {
+    const refused = Object.assign(new Error(`engine: ${message}`), { reason: 'refused', code: 3 });
+    fresh(all);
+    S.journey.dest = home;
+    answer = () => { throw refused; };
+    resetLogs();
+    await PILL.startJourney(home, true, { ll: O, label: 'Map centre' });
+    await settle(2);
+    deepEq([S.sheet.msg.startsWith(want), bodies.length, titles(S.journey.via)], [true, 1, 'Lunch,Shop,Bern, Wankdorf'], `29h. refused (${want}): said, and none left out`);
+  }
+
+  fresh(null);
+  S.journey.dest = home;
+  answer = through(nowSec());
+  TE.putVia({ ...lunch });
+  await settle(2);
+  deepEq([rows().length, TE.pointOf('via')?.title], [0, 'Lunch'], '29i. one via: in its field, as ever');
+  TE.putVia({ ...shop }, true);
+  await settle(2);
+  const press = async (row: number, child: number) => (rows()[row].children[child].fire('click'), await settle(2));
+  deepEq([rows().length, TE.pointOf('via'), titles(S.journey.via)], [2, null, 'Lunch,Shop'], '29j. a second: a row each');
+  await press(1, 0);
+  deepEq([titles(S.journey.via), stays(bodies.at(-1))], ['Shop,Lunch', '[1800,900]'], '29k. moved up, its stay with it');
+  await press(0, 0);
+  eq(titles(S.journey.via), 'Lunch,Shop');
+  TE.putVia({ ...stop }, true);
+  TE.putVia({ ...lunch }, true);
+  eq(titles(S.journey.via), 'Lunch,Shop,Bern, Wankdorf');
+  await press(1, 2);
+  eq(titles(S.journey.via), 'Lunch,Bern, Wankdorf');
+  await press(0, 2);
+  deepEq([titles(S.journey.via), TE.pointOf('via')?.title, stays(bodies.at(-1))], ['Bern, Wankdorf', 'Bern, Wankdorf', '[0]'], '29l. removed down to one: back in its field');
+
+  const t30 = await planned(all);
+  await walkThere(t30);
+  await fix(200, 0, (t30 + 400) * 1000);
+  await replan(through(nowSec()));
+  check(shown() && said.join().includes('Lunch?') && !bodies.length, '29m. Replan while at a via, its stay not over: asks, as the engine would refuse it');
+  await clickBtn('Yes');
+  eq(stays(bodies.at(-1)), '[1800,0]');
+
+  const t31 = await planned(SJ.chainVias([lunch]) as Via);
+  await walkThere(t31);
+  await fix(200, 0, (t31 + 1100) * 1000);
+  await fix(320, 0, (t31 + 1140) * 1000);
+  answer = through(nowSec());
+  resetLogs(true);
+  TE.putVia({ ...shop }, true);
+  await settle(2);
+  deepEq([titles(S.journey.via), stays(bodies.at(-1)), said.join().includes('Lunch is behind you')], ['Shop', '[1800]', true], '29n. another via, one behind you: that one is off the trip, and said so');
+  TE.putVia({ ...stop }, true);
+  await settle(2);
+  eq(titles(S.journey.via), 'Shop,Bern, Wankdorf', '29n. and the next one is added');
+
+  const t35 = await planned(SJ.chainVias([lunch, stop]) as Via, (t) => trip((x) => legs(x).filter((_, i) => i !== 3 && i !== 4))(t));
+  TE.dropVia(false, 1);
+  const built = STEPS.buildSteps(S.journey.conn, 'Home');
+  deepEq([t35 > 0, STEPS.viaStep(built, 'st:t', 1)?.k, built[0].toName], [true, 1, 'Lunch'], '29t. the first gone, built again: the other keeps its own place');
+
+  const near: Via = { ...shop, lngLat: at(320, 0) }, t36 = await planned(SJ.chainVias([lunch, near, stop]) as Via);
+  await walkThere(t36);
+  await fix(200, 0, (t36 + 1100) * 1000);
+  await fix(320, 0, (t36 + 1140) * 1000);
+  await replan(through(nowSec()));
+  await clickBtn('Yes');
+  check(shown() && said.at(-1)!.includes('Shop?') && !bodies.length, '29u. at the second, the first behind you: asks about both');
+  await clickBtn('Yes');
+  eq(stays(bodies.at(-1)), '[0]');
+
+  // Two stations with a stay each at one change; and a place, then a station walked to from it
+  const qM = quay('m', at(400, -1000), 'Bern, Markt'), qX = quay('x', at(400, -1200), 'Bern, Kreuz'), M: Via = { title: 'Markt', lngLat: at(400, -1000), stayS: 1200, kanteId: 'st:m' }, X: Via = { title: 'Kreuz', lngLat: at(400, -1200), stayS: 1200, kanteId: 'st:x' };
+  type AnyStep = Parameters<typeof STEPS.spareOf>[0];
+  const t32 = await planned(SJ.chainVias([M, X]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    walkLeg(WalkKind.TRANSFER, [at(400, -1000), at(400, -1200)], t + 1860, 160, qX), ride('B', qX, t + 660 + 1200 + 160 + 1200 + 180, qU, t + 4200)]));
+  const ch = S.journey.steps.findIndex((st: { type: string }) => st.type === 'change'), spare = () => Math.round(STEPS.spareOf(S.journey.steps[ch] as unknown as AnyStep).s);
+  const second = () => Math.round((STEPS.viaArrival(S.journey.steps, 'st:x', 1200, { i: ch, kmIn: 0 }, clock, 1)!.t - t32 * 1000) / 1000);
+  clock = (t32 + 300) * 1000;
+  deepEq([ch, spare(), second()], [2, 180, 660 + 1200 + 160], '29o. two stays at one change: each at its own stop');
+  await fix(400, -1000, (t32 + 665) * 1000);
+  await fix(400, -1000, (t32 + 660 + 600) * 1000);
+  deepEq([(S.tracking.track as { i: number } | null)?.i, spare(), second()], [ch, 180, 660 + 1200 + 160], '29o. waiting at the first: still on time');
+
+  const t33 = await planned(SJ.chainVias([lunch, { ...X, lngLat: at(400, -100), kanteId: 'st:q' }]) as Via, trip((t) => [walkLeg(WalkKind.TO_VIA, [O, A], t, 150), walkLeg(WalkKind.FROM_VIA, [A, Q], t + 1050, 154, qQ),
+    ride('A', qQ, t + 1050 + 154 + 1200 + 60, qU, t + 4200)]));
+  clock = (t33 - 60) * 1000;
+  eq(Math.round(STEPS.viaSpareOf(S.journey.steps, 1)!.s), 60, '29p. a stay at the stop walked to from a place counts too');
+
+  const cafe: Via = { title: 'Café', lngLat: at(400, -1300), stayS: 600 }, toCafe = [at(400, -1000), at(400, -1300)], back = [...toCafe].reverse();
+  const t34 = await planned(SJ.chainVias([M, cafe]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    walkLeg(WalkKind.TO_VIA, toCafe, t + 660 + 1200, 240), walkLeg(WalkKind.FROM_VIA, back, t + 660 + 1200 + 240 + 600, 240, qM), ride('B', qM, t + 660 + 1200 + 240 + 600 + 240 + 60, qU, t + 4200)]));
+  clock = (t34 - 60) * 1000;
+  const to = S.journey.steps[2] as unknown as { t0: number };
+  deepEq([(to.t0 - t34 * 1000) / 1000, Math.round(STEPS.viaSpareOf(S.journey.steps, 3)!.s)], [660 + 1200, 60], '29r. a stay where the ride ends comes before the walk to the next via');
+
+  // Out and back: the same station again at the end, with a walk only then
+  const again = await planned(SJ.chainVias([{ ...M, stayS: 300 }, { ...stop, stayS: 300 }, { ...M, stayS: 300 }]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    ride('B', qM, t + 1080, qT, t + 1380), ride('C', qT, t + 1800, qM, t + 2100), walkLeg(WalkKind.FROM_VIA, toCafe, t + 2400, 240)]));
+  const kinds = S.journey.steps.map((st: { type: string }) => st.type).join();
+  deepEq([again > 0, kinds, (SJ.viasOf(S.journey.via) as Via[]).map((v) => STEPS.viaStep(S.journey.steps, v.kanteId, SJ.viasOf(v).length)?.i)], [true, 'walk,ride,change,ride,change,ride,walk,arrive', [2, 4, 6]], '29s. a station gone through twice: each visit in its place');
+
+  const ends = { title: 'Start', lngLat: O };
+  await planned(all);
+  S.searchState.tripStart = ends;
+  page.body.classList.add('plan-open');
+  resetLogs();
+  page.getElementById('tripBtn').fire('click');
+  await settle(3);
+  deepEq([S.journey.dest?.title, titles(S.journey.via), stays(bodies.at(-1))], ['Start', 'Bern, Wankdorf,Shop,Lunch', '[0,1800,900]'], '29q. ⇅ turns the vias round');
 }
 
 finish('via_plan');

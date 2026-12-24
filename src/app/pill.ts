@@ -5,16 +5,16 @@ import { bearingDeg, boxAround, cumKm, distM, mercX, mercY, projectOnto } from '
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
-import { KanteJourney, noTimetable, ridesOf, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
+import { KanteJourney, noTimetable, ridesOf, viaLeftOut, viaRefusal, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
 import { joinPlans, meetingOf } from '../join-trip.ts';
-import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
+import { makesRides, sharedQuery, viasOf, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, fixTime, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
 import { currentTheme } from '../theme.ts';
 import { painted, quickLine } from './quick-line.ts';
-import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone, aboardNow, gotOffAt, type Aboard } from './tracking.ts';
+import { askViasDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, aboardNow, gotOffAt, type Aboard } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
@@ -210,12 +210,11 @@ async function accept() {
   const o = R.offer;
   hideNote();
   if (!sameOffer(o) || !KANTE || R.accepting) return;
-  if (!viaDone(true)) return void take(o!, false);
-  askViaDone(journey.via!, () => sameOffer(o) && isFollowing(), (a) => void take(o!, !!a));
+  askViasDone(true, () => sameOffer(o) && isFollowing(), (been) => void take(o!, been));
 }
-async function take(o: RideOffer, gone: boolean) {
+async function take(o: RideOffer, been: number) {
   if (!sameOffer(o) || R.accepting) return;
-  if (gone) dropVia(false);
+  if (been) dropVia(false, been);
   Object.assign(R, { accepting: true, seen: null });
   let opts: JourneyOptions | null = null, down = false, trip = o.trip;
   try {
@@ -603,13 +602,13 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     await KANTE.ready(true);
     if (stale()) return;
   }
-  const noVia = !!journey.via && KANTE.ok() && (!KANTE.has('via') || !(KANTE.has('via_place') || !!journey.via.kanteId?.startsWith('st:')));
+  const noVia = !!journey.via && KANTE.ok() && (!KANTE.has('via') || !(KANTE.has('via_place') || viasOf(journey.via).every((v) => !!v.kanteId?.startsWith('st:'))));
   if (noVia) showToast("Via stops aren't available right now");
   const via = noVia ? null : journey.via;
   try {
     startPlatforms();
     const planned = early && via === via0 && (KANTE.has('via_place') || !KANTE.ok()) ? early : planVia(via);
-    warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date, planned);
+    warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     let opts = await planned;
     if (stale()) return;
     if (shared && !opts?.shared) {
@@ -671,14 +670,14 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     livePoll();
   } catch (e) {
     if (stale()) return;
-    const why = engineFailure(e), days = noTimetable(e), ours = !days && !why && !KANTE?.failure(e);
+    const refusal = viaRefusal(e), why = engineFailure(e), days = noTimetable(e), ours = !days && !why && !KANTE?.failure(e);
     if (ours) console.error('Planning the journey failed:', e);
-    if (back && !days) return back();
+    if (back && !days) return (back(), void (refusal && showToast(refusal, 8000)));
     const meta = days ? await KANTE.ready(true) : null;
     if (stale()) return;
-    const msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys')
+    const msg = days ? timetableMessage(meta) : refusal ? refusal : why ? engineMessage(why, 'Journeys')
       : ours ? 'Something went wrong while looking for connections.' : 'No public transport connection found for this trip.';
-    showPlanFail(msg, why !== 'off' && !days, restore, true);
+    showPlanFail(msg, why !== 'off' && !days && !refusal, restore, true);
   }
 }
 /** What is planned next leaves now, and from where you are once you are on the trip, whatever start and time were picked. */
