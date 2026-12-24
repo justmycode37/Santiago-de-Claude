@@ -33,6 +33,14 @@ nonisolated struct SportPlans: Sendable {
     var best: Journey
 }
 
+nonisolated extension JourneyEnd {
+    init(_ p: SportTripPlace) { self.init(title: p.title, at: p.point.coordinate, kanteID: p.id) }
+}
+
+nonisolated extension SportVia {
+    init(_ v: JourneyVia) { self.init(place: SportTripPlace(title: v.place.title, point: SportPoint(v.place.coordinate), id: v.place.kanteID), stayS: Double(v.stayS)) }
+}
+
 nonisolated enum SportTrip {
     /// Getting your skis or bike ready before a way down, and at the start of a way there (s).
     static func readyS(_ sport: Sport) -> Double { sport == .ski ? 300 : 120 }

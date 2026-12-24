@@ -103,7 +103,7 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 | commons.wikimedia.org, upload.wikimedia.org, a place's own website | a place's photo; the camera's | which picture |
 | photon.komoot.io | our server does not answer | the search and the map's middle to about 100 m; a tapped point to about 1 m |
 | api.openstreetmap.org, www.wikidata.org | places found without our server | which places |
-| liftradar.eu | Lift busyness on | which ski areas |
+| liftradar.eu | Lift busyness on, or "Check which lifts are open" in Ski day | which ski areas |
 | a lift company's website | its piste map is opened | which picture |
 | translate.googleapis.com | another language than the app's four is chosen | the language, the app's own texts |
 | Apple (MapKit) | the tour | a square in Bern, always the same |

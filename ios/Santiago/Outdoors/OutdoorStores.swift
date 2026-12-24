@@ -25,14 +25,15 @@ final class Outdoors {
         bikeTrip = trip(bike)
         skiPlaces = SportPlaceActions(app: app, store: ski)
         bikePlaces = SportPlaceActions(app: app, store: bike)
+        hikes.walkKmh = { app.settings.settings.walkKmh }
     }
 
-    /// What the ski and bike add-ons want the position for: your dot on the right run, and the day that is measured. (Roughly known it says
-    /// nothing of either.)
+    /// What the add-ons want the position for: your dot on the right run, how far along a hike you are, and the day that is measured. (Roughly
+    /// known it says nothing of them.)
     func locationNeeds(isPrecise: Bool) -> Set<LocationNeed> {
         guard isPrecise else { return [] }
         return [ski, bike].reduce(into: []) { needs, s in
-            if s.showsYou, !app.map.isAway || openMap != nil { needs.insert(.measure) }
+            if s.showsYou || hikes.isNear, !app.map.isAway || openMap != nil { needs.insert(.measure) }
             switch s.watching {
             case .measure: needs.insert(.record)
             case .rest: needs.insert(.recordAtRest)
@@ -47,6 +48,7 @@ final class Outdoors {
             guard let self, let location, let fix = LiveFix(l) else { return }
             let height = l.verticalAccuracy > 0 && l.verticalAccuracy <= 30 ? l.altitude : nil, age = -l.timestamp.timeIntervalSinceNow
             for s in [ski, bike] { s.position(fix, height: height, ageS: age, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
+            hikes.position(fix)
             location.want(locationNeeds(isPrecise: location.isPrecise), for: "outdoors")
         }
         // (it also ends by its time, when no fix comes)
@@ -257,24 +259,19 @@ extension View {
 }
 
 extension SportTripPlanner {
-    /// Plans with the engine and the traveller's settings, as the journeys on screen are (`JourneyTrip`).
     static func engine(_ app: AppModel) -> Plan {
+        let plan = journeys(app)
+        return { from, to, query, via in (try? await plan(from, to, JourneyTimeQuery(date: query.date), via)) ?? nil }
+    }
+
+    /// Plans with the engine and the traveller's settings, as the journeys on screen are (`JourneyTrip`); nil: it finds none.
+    static func journeys(_ app: AppModel) -> (_ from: SportTripPlace, _ to: SportTripPlace, _ q: JourneyTimeQuery, _ via: SportVia?) async throws -> SportPlans? {
         let engine = JourneyEngine(app.kante)
         return { from, to, query, via in
             let settings = app.settings.settings
-            let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: JourneyTimeQuery(date: query.date),
-                                   via: via.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) },
+            let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: query, via: via.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) },
                                    options: settings.planOptions, lessOutside: settings.lessOutside)
-            guard let r = try? await trip.plan(engine, shelter: .bundled).result else { return nil }
-            return SportPlans(journeys: r.list, walk: r.walk, best: r.best)
+            return try await trip.plan(engine, shelter: .bundled).result.map { SportPlans(journeys: $0.list, walk: $0.walk, best: $0.best) }
         }
     }
-}
-
-nonisolated extension JourneyEnd {
-    init(_ p: SportTripPlace) { self.init(title: p.title, at: p.point.coordinate, kanteID: p.id) }
-}
-
-nonisolated extension SportVia {
-    init(_ v: JourneyVia) { self.init(place: SportTripPlace(title: v.place.title, point: SportPoint(v.place.coordinate), id: v.place.kanteID), stayS: Double(v.stayS)) }
 }
