@@ -319,6 +319,10 @@ struct WorldNamesTests {
         #expect(place([name(0, 0)], [], [CGRect(origin: .zero, size: f.size)]) == [nil])
         #expect(NameBoard.place([name(0, 0, stays: 0)], beside: [], labels: [], reserved: [CGRect(x: 215, y: 433, width: 30, height: 8)], f, land: land) == [1], "who the map is from")
         #expect(place([name(0, 2200)]) == [0] && place([name(0, 2200)], land: { let m = o.metres($0); return 800 + max(0, 900 - abs(m.y - 1500) * 3) }) == [nil])
+        // (along its street it takes the room it covers there, not all round it)
+        func street(_ east: Double, _ along: Double) -> NameBoard.Name { var n = name(east, 0); n.along = along; return n }
+        let side = WorldSign(at: o.place(.zero), area: CGRect(x: 15, y: -3, width: 10, height: 6))
+        #expect(place([street(0, 0)], [side]) == [nil] && place([street(0, .pi / 2)], [side]) == [0] && place([street(0, 0), street(5, .pi)]) == [0, nil])
         var many: [NameBoard.Name] = []
         for x in -10..<10 { for y in -4..<16 { many.append(name(Double(x) * 300, Double(y) * 600)) } }
         let shown = place(many).count { $0 != nil }

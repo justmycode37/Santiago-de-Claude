@@ -50,6 +50,7 @@ import Testing
         w.sun = SIMD4<Float>(simd_normalize(SIMD3<Float>(-0.4, -0.5, 0.8)), 0.3)
         w.sky = SIMD4<Float>(0.9, 0.93, 0.97, 1)
         w.haze = SIMD4<Float>(0.9, 0.9, 0.9, 1e6)
+        w.focal = 1000
         (w.rise, w.dark, w.satellite, w.pixels) = (1, dark ? 1 : 0, satellite ? 1 : 0, SIMD2(repeating: Float(Self.pixels)))
         let corners: [LandVertex] = (0..<4).map { i in
             let x: UInt16 = i & 1 == 0 ? 0 : 32767, y: UInt16 = i < 2 ? 0 : 32767

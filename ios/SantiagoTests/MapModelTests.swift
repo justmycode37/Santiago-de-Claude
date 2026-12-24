@@ -86,7 +86,7 @@ struct MapTapTests {
     }
     @Test func anAreaIsMeantOnlyWhereNothingElseIs() {
         #expect(MapTapPicker.pick([hit(.area, 0), hit(.stop, 3)])?.target == "stop3")
-        #expect(MapTapPicker.pick([hit(.area, 0), hit(.line, 20)])?.target == "line20")
+        #expect(MapTapPicker.pick([hit(.area, 0), hit(.line, 12)])?.target == "line12")
         #expect(MapTapPicker.pick([hit(.area, 0), hit(.stop, 30)])?.target == "area0")
     }
     @Test func ofTwoAlikeTheUpperThenTheNearer() {

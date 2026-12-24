@@ -263,7 +263,7 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
 Not there: what fills an area (the circle of how exact a position is), and overlays of tiles.
 
 ### Names
-MapLibre's names lie under the world. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
+MapLibre's names lie under the world. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more at the land's height, upright, or along their street or river on the ground:
 
 - **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
   is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing
@@ -272,7 +272,7 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
 - **How it looks**: swisstopo's own letters (`NameGlyphs`, from the font files MapLibre reads too), set by the same rules (`NameWriting`): size, colour, halo, line breaks, side of
   the spot. The spot or the summit's line is in the same picture (`NamePicture`). The typeface is not in the app: it is fetched and kept like a tile.
   It has all of Latin-1 and Latin Extended-A; a letter it lacks is written without its accent.
-- **On the screen** all names lie in one picture (`NameAtlas`, 8 MB), and a frame draws them with one call: the shader puts each upright at its place, so nothing is done per name on the main thread.
+- **On the screen** all names lie in one picture (`NameAtlas`, 8 MB), and a frame draws them with one call: the shader puts each at its place, so nothing is done per name on the main thread.
   Pictures of new names are copied into it by the graphics chip between two frames (`NameLoad`), so nothing is written where one on its way reads.
   They are drawn into the map's own pass after the world (`WorldPart.over`): at full sharpness whatever the world is drawn at, and under the map's own signs.
 - **Which are shown** is worked out by an actor (`NameMaker`, `NameBoard`) with a copy of the camera and of the land's heights, at most four times a second and once more at the end of a move; other colours at once. The map tells it where
@@ -282,7 +282,7 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
 - **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places.
 - **Vehicles go first**, once they are the world's (until then `MapWorld.labels` is empty and nobody asks for `MapHost.firstLabels`): the world decides which of their badges and signs are seen and says where (`MapWorld.labels`, `MapHost.labelsMoved`), names give way to those, and one that has gone comes
   back only with 8 points to spare. What is chosen and the traveller's own signs go before the vehicles (`MapHost.firstLabels`).
-- **Streets and rivers** have their name once, upright, at the middle of the longest line, streets from zoom 15 where the street is about as long as its name. Summits
+- **Streets and rivers** have their name once, straight along the middle of the longest line and never upside down, streets from zoom 15 where the street is about as long as its name. Summits
   stand 14 points above their top on a thin line.
 - **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. For names that is part of the
   same answer; of the stops a few are looked at in each frame (0.06 ms), all of them within about a second, and once more when the map has come to rest. The traveller, the journey's own signs and what is chosen are always seen. Buildings hide nothing.
