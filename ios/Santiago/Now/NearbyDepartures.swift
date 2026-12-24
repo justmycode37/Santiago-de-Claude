@@ -279,6 +279,7 @@ struct NearbyDepartureRow: View {
         }
         .buttonStyle(.row)
         .accessibilityElement(children: .combine)
+        .accessibilityInputLabels([departure.towards])
     }
 
     private var direction: some View {

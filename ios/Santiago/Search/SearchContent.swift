@@ -102,6 +102,7 @@ struct SavedTripRow: View {
             RowLabel(title: Text(verbatim: trip.title), subtitle: trip.subtitle, icon: SearchIcon(symbol: "bookmark"))
         }
         .buttonStyle(.row)
+        .accessibilityInputLabels([trip.title])
         .sheetRow()
         .swipeActions { remove.tint(Palette.alertGround) }
         .contextMenu { remove }
@@ -143,6 +144,7 @@ struct HistoryRow: View {
     var body: some View {
         Button { search.pick(history: entry) } label: { label }
             .buttonStyle(.row)
+            .accessibilityInputLabels([entry.item.title])
             .accessibilityActions { actions }
             .swipeActions { remove.tint(Palette.alertGround) }
             .contextMenu { actions }
@@ -256,6 +258,7 @@ private struct SavedRow: View {
     var body: some View {
         Button { search.pick(saved: place) } label: { RowLabel(title: place.title, subtitle: place.detail, icon: place.searchIcon) }
         .buttonStyle(.row)
+        .accessibilityInputLabels([place.title])
         .accessibilityActions { SavedPlaceActions(place: place) }
         .contextMenu {
             SavedPlaceActions(place: place)

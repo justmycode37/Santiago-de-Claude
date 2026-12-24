@@ -76,6 +76,7 @@ struct TimetableStart: View {
     private func row(_ title: Text, _ detail: String, _ icon: SearchIcon, action: @escaping () -> Void) -> some View {
         Button(action: action) { RowLabel(title: title, subtitle: detail, icon: icon) }
             .buttonStyle(.row)
+            .accessibilityInputLabels([title])
             .accessibilityHint("Finds the connections")
     }
 }
@@ -129,6 +130,7 @@ struct TimetableRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
+        .accessibilityInputLabels([row.leave, row.title])
     }
 
     /// "Leave in 5 min · Direct · Board 19:07": what is to be done first, strong once it is time.

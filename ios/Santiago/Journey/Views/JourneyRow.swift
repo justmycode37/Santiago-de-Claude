@@ -55,6 +55,7 @@ struct JourneyRow: View {
         .background { if isSelected { mark.padding(.horizontal, -12) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
+        .accessibilityInputLabels([row.leave, row.title])
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

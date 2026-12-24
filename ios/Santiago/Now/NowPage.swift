@@ -118,6 +118,7 @@ struct LeaveCard: View {
         .buttonStyle(PressFade())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spoken))
+        .accessibilityInputLabels([title]) // (Voice Control: "Tap Work", not the whole sentence)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Shows the connections")
         .accessibilityActions { actions }

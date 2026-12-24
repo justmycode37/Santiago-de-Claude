@@ -133,9 +133,9 @@ struct FoundRow: View {
                     // (the row's own button lies behind it, so that "Departures" is one beside it and not one inside another)
                     RowLabel(result, link: ("Departures", { search.openDepartures(place) }))
                         .accessibilityHidden(true)
-                        .background { Button { search.pick(result) } label: { Color.clear }.buttonStyle(.row).accessibilityLabel(Text(verbatim: spoken)).modifier(said(role)) }
+                        .background { Button { search.pick(result) } label: { Color.clear }.buttonStyle(.row).accessibilityLabel(Text(verbatim: spoken)).accessibilityInputLabels([result.title]).modifier(said(role)) }
                 } else {
-                    Button { search.pick(result) } label: { RowLabel(result) }.buttonStyle(.row).modifier(said(role))
+                    Button { search.pick(result) } label: { RowLabel(result) }.buttonStyle(.row).accessibilityInputLabels([result.title]).modifier(said(role))
                 }
             }
             if !isPlain, !typeSize.isAccessibilitySize {
