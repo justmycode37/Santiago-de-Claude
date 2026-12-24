@@ -50,6 +50,7 @@ nonisolated struct VehicleModel: Sendable {
         let n = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self) })
         guard n > 0, 8 + n <= data.count else { throw Failure.damaged }
         let head = try JSONDecoder().decode(Head.self, from: data.subdata(in: data.startIndex + 8..<data.startIndex + 8 + n))
+        guard head.cars.flatMap(\.lods).allSatisfy({ (0..<1 << 16).contains($0.corners) && (0..<1 << 20).contains($0.numbers) && $0.numbers % 3 == 0 }) else { throw Failure.damaged }
         guard head.cars.allSatisfy({ $0.lods.count == 2 && $0.join.count == 3 && head.pages.indices.contains($0.page) && $0.length > 0 && $0.width > 0
             && ([$0.faces.side, $0.faces.roof] + [$0.faces.left, $0.faces.front, $0.faces.rear].compactMap { $0 }).allSatisfy { $0.count == 4 } }) else { throw Failure.damaged }
         (self.head, self.data, start) = (head, data, 8 + n)
@@ -61,14 +62,14 @@ nonisolated struct VehicleModel: Sendable {
     /// All levels of a page, one after the other.
     func page(_ i: Int) throws -> [UInt8] {
         let p = head.pages[i], raw = try unpack(p.data)
-        guard raw.count == Self.bytes(p), p.levels.enumerated().allSatisfy({ k, n in let side = (Self.page >> k + Self.block - 1) / Self.block; return n == side * side * 16 }) else { throw Failure.damaged }
+        guard p.levels.enumerated().allSatisfy({ k, n in let side = (Self.page >> k + Self.block - 1) / Self.block; return n == side * side * 16 }), raw.count == Self.bytes(p) else { throw Failure.damaged }
         return raw
     }
 
     /// The corners and, after them, the numbers of the corners (three a triangle, 2 bytes each) of one level of a car.
     func level(_ car: Int, _ l: Int) throws -> [UInt8] {
         let d = head.cars[car].lods[l], raw = try unpack(d.data), at = d.corners * MemoryLayout<VehicleCorner>.stride
-        guard d.corners < 1 << 16, d.numbers % 3 == 0, raw.count == at + d.numbers * 2 else { throw Failure.damaged }
+        guard raw.count == at + d.numbers * 2 else { throw Failure.damaged }
         let fits = raw.withUnsafeBytes { r in (0..<d.numbers).allSatisfy { Int(r.loadUnaligned(fromByteOffset: at + $0 * 2, as: UInt16.self)) < d.corners } }
         guard fits else { throw Failure.damaged }
         return raw
@@ -77,7 +78,7 @@ nonisolated struct VehicleModel: Sendable {
     func top(_ car: Int) throws -> Data { Data(try unpack(head.cars[car].top)) }
 
     private func unpack(_ place: [Int]) throws -> [UInt8] {
-        guard place.count == 3, place[0] >= 0, place[1] > 0, place[2] > 0, place[2] <= 8 << 20, start + place[0] + place[1] <= data.count else { throw Failure.damaged }
+        guard place.count == 3, place[0] >= 0, place[1] > 0, place[2] > 0, place[2] <= 8 << 20, place[1] <= data.count - start, place[0] <= data.count - start - place[1] else { throw Failure.damaged }
         return try [UInt8](unsafeUninitializedCapacity: place[2]) { out, filled in
             filled = data.withUnsafeBytes { all in
                 compression_decode_buffer(out.baseAddress!, place[2], all.baseAddress!.assumingMemoryBound(to: UInt8.self) + start + place[0], place[1], nil, COMPRESSION_ZLIB)
