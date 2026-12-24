@@ -163,7 +163,7 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: "under")
         let host = app.map.hostView(), layer = JourneyMapLayer(app: app, tracking: tracking), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         host.view.frame = screen.bounds
-        app.map.setCamera(center: way[0], zoom: 15, duration: 0)
+        app.map.setCamera(center: way[0], zoom: 17, duration: 0) // (from further away a ride is drawn as on a plan, without signs)
         app.map.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
@@ -171,10 +171,10 @@ final class LiveSessionTests: XCTestCase {
         func tunnels() -> Int { host.surfaces.lazy.flatMap(\.shapes.values).reduce(0) { $0 + $1.shape.tunnels.count } }
         await until("its platform is on the map") { sign() != nil }
         await turns()
-        XCTAssertEqual(sign(), .stops)
+        XCTAssertEqual(sign(), .pins)
         XCTAssertEqual(tunnels(), 0)
         host.world = MapHostTests.World("world")
-        app.map.setCamera(zoom: 15.2, duration: 0)
+        host.showsFlat = false // (as the real one says once it covers the flat map)
         await until("the tunnel is found") { tunnels() > 0 }
         XCTAssertEqual(sign(), .pins)
         app.map.remove(layer)

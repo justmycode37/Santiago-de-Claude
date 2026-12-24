@@ -357,25 +357,35 @@ scripts/dev.sh shot map-meter meter.png --wait 25
 ## How fast the ground is there
 
 `map-speed` (`:3` rounds, `:3,satellite`) starts the map without anything kept, pans to new ground, flings it, goes out by four zooms and in by five, then does all of it again
-with everything kept, and writes medians on the map: milliseconds until 60 % of what had to change on the screen is as it stays (useful) and 97 % (complete), and in brackets when the last tile was answered
-and read, how many came from the network and the cache, and how often tiles were read. Build it optimised, as for `map-meter`.
+with everything kept, and writes medians on the map: milliseconds until 60 % of what had to come is as it stays (useful) and 97 % (complete), and in brackets when the last tile was answered
+and read, how many came from the network and the cache, how often tiles were read, and how many points of the picture counted (what the ground's own colour shows anyway does not).
+Build it optimised, as for `map-meter`. Every leg is in the log as well (category `Meter`), as it ends.
 
-On the simulator (iPhone 17 Pro, a busy M-series Mac, medians of three rounds; ms, useful / complete), 24 December 2026:
+On the simulator (iPhone 17 Pro, a busy M-series Mac; ms, useful / complete), 24 December 2026. Before: in 3D from the start, medians of three rounds; after: flat from the start,
+light four rounds, satellite twice four:
 
-| | before, light (in 3D from the start) | before, satellite |
-|---|---|---|
-| start, nothing kept | 4710 / 5008 | 6975 / 7334 |
-| pan | 543 / 943 | 2276 / 4744 |
-| fling | 727 / 1474 | 1858 / 3179 |
-| out 4 zooms | 356 / 1805 | 310 / 695 |
-| in 5 zooms | 1652 / 1960 | 1983 / 3291 |
-| kept: start | 2497 / 2697 | 4482 / 4681 * |
-| kept: pan | 3053 / 3305 | 1418 / 1849 |
-| kept: fling | 684 / 1254 | 1300 / 1452 |
-| kept: out 4 zooms | 60 / 543 | 248 / 451 * |
-| kept: in 5 zooms | 1543 / 1692 | 1860 / 2037 * |
+| | light, before | light, after | satellite, before | satellite, after |
+|---|---|---|---|---|
+| start, nothing kept | 4710 / 5008 | 360 / 386 | 6975 / 7334 | 398 / 398 |
+| pan | 543 / 943 | 95 / 212 | 2276 / 4744 | 96 / 150 |
+| fling (its flight alone is 800) | 727 / 1474 | 766 / 818 | 1858 / 3179 | 748 / 802 |
+| out 4 zooms | 356 / 1805 | 58 / 529 | 310 / 695 | 94 / 198 |
+| in 5 zooms | 1652 / 1960 | 46 / 190 | 1983 / 3291 | 46 / 189 |
+| kept: start | 2497 / 2697 | 345 / 359 | 4482 / 4681 * | 319 / 319 |
+| kept: pan | 3053 / 3305 | 92 / 188 * | 1418 / 1849 | 47 / 122 |
+| kept: fling | 684 / 1254 | 757 / 812 * | 1300 / 1452 | 755 / 807 |
+| kept: out 4 zooms | 60 / 543 | 45 / 489 * | 248 / 451 * | 90 / 205 |
+| kept: in 5 zooms | 1543 / 1692 | 46 / 192 * | 1860 / 2037 * | 49 / 147 |
 
-\* The middle of two rounds: the third was not there. Every leg is in the log as well (category `Meter`), as it ends.
+\* A round less: it was not there. The numbers before are from the meter as it was first: it also counted ground that has the ground's own colour, and its first round was in Bern, whose
+map is kept, so they are rather too low than too high. A look is taken every 40 ms: less than about 50 means at the first look.
+
+What helped is that the map starts flat and builds no world until it is tilted. Tried on the flat map, three or four rounds each, and **not** worth it:
+
+- without the relief of the light map: nothing gained that is larger than the runs differ;
+- 24 connections to a host and no cache of URLSession's beside MapLibre's: nothing gained;
+- without the coarser tiles fetched ahead (`prefetchesTiles`): worse, a pan 95 instead of 46, out by four zooms 149 instead of 63;
+- without names: the ground is there at the same time, only "complete" comes 100 to 600 ms sooner, as names are placed and fade in last.
 
 ### To be checked on a phone
 
