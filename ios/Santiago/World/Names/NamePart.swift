@@ -36,6 +36,7 @@ final class NamePart: WorldPart {
     private var program: (any MTLRenderPipelineState)?
     private var maker: NameMaker?
     private weak var gpu: WorldGPU?
+    private weak var world: WorldContext?
     private var tiles: Int?, letters: Int?
     private var blobs: [TileKey: TileBlob] = [:], nothing: Set<TileKey> = []
     private var glyphs: [TileKey: TileBlob] = [:], noGlyphs: Set<TileKey> = [], wantedGlyphs: Set<TileKey> = []
@@ -99,6 +100,7 @@ final class NamePart: WorldPart {
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         #if DEBUG
         if Self.isOff { return false }
         Self.took?.append(spent)
@@ -201,11 +203,15 @@ final class NamePart: WorldPart {
     }
 
     func shrink() {
-        // (the tiles are asked for again, by a map at rest too)
-        (blobs, seen, wanted) = ([:], nil, [])
+        // (what was still to come is asked for again, by a map at rest too)
+        (seen, told) = (nil, -.infinity)
+        // Names that are seen stay, and so do the tiles they are from: without those the next answer would be that there are none.
+        let isSeen = world?.isSeen == true
+        blobs = isSeen ? blobs.filter { wanted.contains($0.key) } : [:]
+        Task { [maker] in await maker?.shrink(all: !isSeen) }
+        guard !isSeen else { return }
         if let d = drawn, let gpu { gpu.arena.give(d.slice, after: gpu.ring.frame) }
         (drawn, coming) = (nil, nil)
-        Task { [maker] in await maker?.shrink() }
     }
 }
 
@@ -262,8 +268,15 @@ private actor NameMaker {
 
     init(_ device: any MTLDevice) { self.device = device }
 
-    func shrink() {
-        (read, pictures, spots, standing, last) = ([:], [:], [:], [:], [])
+    /// - Parameter all: else the names that are seen stay as they are
+    func shrink(all isAll: Bool) {
+        read = [:]
+        guard isAll else {
+            let stay = Set(standing.values.map(\.key))
+            pictures = pictures.filter { stay.contains($0.key) }
+            return
+        }
+        (pictures, spots, standing, last) = ([:], [:], [:], [])
         (all, atlas) = (nil, NameAtlas(width: Self.wide, height: Self.high))
     }
 

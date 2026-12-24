@@ -346,7 +346,7 @@ struct WorldNamesTests {
     }
 
     /// A map that stands still: names come with their letters, take on the dark map's colours right after, stand where the land is, not where the map's middle is,
-    /// and are there again after the memory was given back.
+    /// and stay when memory is short and when another page lies over the map.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesComeToAMapAtRest() async throws {
         // (one of them on a mountain so high that it is behind the eye)
         let middle = LocalFrame(Self.valley), part = NamePart()
@@ -359,6 +359,17 @@ struct WorldNamesTests {
         p.renderer.context.look = .dark
         #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 }, "the change is not forgotten")
         p.renderer.shrink()
+        p.renderer.sleep()
+        var least = 1.0
+        for _ in 0..<60 {
+            await p.draw(camera)
+            least = min(least, Self.letters(p, at: 0, grey: 0x9A))
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(least > 0.4 && part.count == 1, "in no frame without it: \(least)")
+        // Out of sight they go, and are there again after that.
+        p.renderer.context.isSeen = false
+        part.shrink()
         #expect(part.count == 0)
         #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 })
     }
