@@ -77,8 +77,11 @@ final class LiveTripTrackingTests: XCTestCase {
             let here = try XCTUnwrap(m.f.here(now: NOW - ahead))
             XCTAssertEqual(T.en(here.position).e, 5, accuracy: 1)
             XCTAssertEqual(try XCTUnwrap(here.bearing), 90, accuracy: 2)
-            m.fix(-500, 0, NOW - ahead + 1000)
-            XCTAssertEqual(try XCTUnwrap(m.f.here(now: NOW - ahead + 1000)?.bearing), 90, accuracy: 5, "towards it")
+            // (from there the trip's last walk is nearer than its first)
+            for s in [1000.0, 1010, 1020] {
+                m.fix(-500, 0, NOW - ahead + s)
+                XCTAssertEqual(try XCTUnwrap(m.f.here(now: NOW - ahead + s)?.bearing), 90, accuracy: 5, "towards it")
+            }
         }
     }
 
