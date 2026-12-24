@@ -24,7 +24,7 @@ and the version keys are in it.
 | Devices | iPhone, iOS 26 or later |
 | Sign-in for the review | None: the app has no accounts |
 | Background location | While a journey is followed: to say when to get off and to keep the Live Activity right. And with "Track my skiing (riding) speed" switched on (off at first), while you are in or near an area (it begins within 1 km of a run, trail or lift and ends about 2 km from them): to measure your speed with the phone in a pocket. The area's card and Settings › Privacy say so while it goes on, with "Stop measuring". By itself it ends at the latest 3 hours after the last run, or 60 minutes after the app was last opened if that is later; before the first run, moving more than 1 km in the area or climbing starts the 60 minutes again. It does not begin between 23:00 and 6:00 (unless "Measure again" is tapped), nor on board while a journey is followed |
-| Content rights | Timetable and map data are open data, credited in the app (Settings) |
+| Content rights | "Yes, it contains third-party content, and I have the rights": timetable, map and places are open data, credited in Settings › Acknowledgements; photos of places come from Wikimedia, a few from another website that OpenStreetMap names. Events are name, date, place and a short description with a link to the organiser; the organisers' pictures are left out, as nobody has permitted them yet ([below](#pictures-of-events)) |
 | Advertising identifier, tracking | None |
 
 ### App Privacy
@@ -41,6 +41,12 @@ transport.opendata.ch gets the stations and times of a journey that is opened, a
 gets: [settings.md](settings.md#privacy).
 
 A **privacy policy URL** is required. The text of Settings › Privacy can serve as the page.
+
+## Pictures of events
+
+The web app's events have 185 pictures from the organisers' websites, without a recorded permission. The app shows one only when its host is in `PERMITTED_PICTURES`
+(`scripts/build-events-json.mjs`), which is empty; run the script after adding one. To ask, by host and number of pictures: kob.ch 82, plusport.ch 46, begh.ch 21,
+milchjugend.ch 19, bfsug.ch 5, frauentreffkaribu.ch 3, sbv-fsa.ch 3, and one each: aarau.emk-schweiz.ch, chur-kultur.ch (held at d37dhr5745n0y2.cloudfront.net), crocerossaticino.ch, eren.ch, espacefemmes.org, pll-sprachschule.ch.
 
 ## Still needs a person
 

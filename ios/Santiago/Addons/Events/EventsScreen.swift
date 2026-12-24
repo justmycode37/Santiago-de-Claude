@@ -193,7 +193,7 @@ extension CommunityEvent {
     }
 }
 
-/// An event in a list: its picture, name, when (and how many dates follow), and where.
+/// An event in a list: its category's symbol, name, when (and how many dates follow), where, and a picture at its end if it has one.
 struct EventRow: View {
     let event: CommunityEvent
     var km: Double?
@@ -202,14 +202,16 @@ struct EventRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if !typeSize.isAccessibilitySize {
-                EventPicture(event: event).frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5) } // (a logo on white)
-            }
+            if !typeSize.isAccessibilitySize { SearchIconView(icon: SearchIcon(symbol: event.cat.symbol)) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
                 when.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                 Text(line: place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+            }
+            if event.imageURL != nil, !typeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+                EventPicture(event: event).frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5) } // (a logo on white)
             }
         }
         .padding(.vertical, 2)

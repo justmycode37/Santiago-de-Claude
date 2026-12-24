@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// An event's picture, over its category's symbol until it is there (and where there is none).
+/// An event's picture, over its category's symbol until it is there. Only for an event that has one: few do, as an organiser's
+/// picture needs their permission (scripts/build-events-json.mjs).
 struct EventPicture: View {
     let event: CommunityEvent
     var glyph: CGFloat = 24
