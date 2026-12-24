@@ -63,7 +63,7 @@ private struct SportAreaContent: View {
             SlopesBar(figures: f, sport: sport).padding(.vertical, 6)
             ForEach(f.rows) { r in
                 HStack(spacing: 12) {
-                    GradeDot(ink: sport.ink(r.grade))
+                    SportDot(sport: sport, grade: r.grade)
                     Text(verbatim: r.name)
                     Spacer(minLength: 8)
                     Text(verbatim: SportText.kilometres(r.km)).monospacedDigit().foregroundStyle(.secondary)

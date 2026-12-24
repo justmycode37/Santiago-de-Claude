@@ -4,7 +4,7 @@ import SwiftUI
 /// Settings, the add-ons, the tour, the events and the fares for pictures (App/DebugScene.swift).
 extension DebugScene {
     /// The stores the scenes fill (AddonStores puts them here).
-    static var stores: (fares: FareStore, pace: WalkPace)?
+    static var stores: (addons: Addons, fares: FareStore, pace: WalkPace)?
 
     static let settingsScenes: [String: Run] = [
         // settings, settings:speed …
@@ -33,8 +33,12 @@ extension DebugScene {
         },
         // the app on another day: test-clock:2027-06-01T08:00
         "test-clock": { _, at in AppClock.shared.start(at: AppClock.parse(at) ?? AppClock.now.addingTimeInterval(86400)) },
-        "addons": { app, _ in app.openSettings(at: .addons) },
-        "addon-detail": { app, id in app.openSettings(at: .addon(Addon(rawValue: id) ?? .events)) },
+        // addons (none yet), addons:events (all of them, the page at this one), addons:layers (the map's layers open)
+        "addons": { app, at in
+            for a in Addon.allCases { if at.isEmpty { stores?.addons.remove(a) } else { stores?.addons.install(a) } }
+            if at == "layers" { AddonsScreen.opensMapLayers = true }
+            app.openSettings(at: at.isEmpty ? .addons : .addon(at == "layers" ? .places : Addon(rawValue: at) ?? .station3D))
+        },
         "tour": { app, _ in app.showOnboarding = true },
         "tour-demo": { app, _ in OnboardingScreen.firstPage = .demo; app.showOnboarding = true },
         "tour-speed": { app, _ in OnboardingScreen.firstPage = .speed; app.showOnboarding = true },

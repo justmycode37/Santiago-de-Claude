@@ -1,44 +1,43 @@
 import SwiftUI
 
-/// What the ski and the bike add-on have in the settings: the lifts' states, measuring your speed and what was measured.
-struct OutdoorSettings: View {
+/// What the ski and the bike add-on have in the settings: the lifts' states, measuring your speed and what was measured
+/// (src/extensions/sport-area.ts, "settings.parts").
+struct SportPreferences: View {
     let sport: Sport
     @Environment(Outdoors.self) private var outdoors
     @State private var asksToDelete = false
-    @State private var deleted = false
+    @State private var isDeleted = false
 
     var body: some View {
-        let store = outdoors.store(sport), recorder = store.recorder
-        Section {
-            if let lifts = store.lifts {
-                SettingToggle(title: "Lift busyness", note: "Which lifts are open, and about how long the wait is (an estimate).", symbol: "clock",
-                              isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) }))
+        let store = outdoors.store(sport), recorder = store.recorder, isSki = sport == .ski
+        if let lifts = store.lifts {
+            SetGroup {
+                SetSwitch(WebIcon.Preference.lifts, Text("Lift busyness"), note: Text("Which lifts are open, and about how long the wait is (an estimate)."),
+                          isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) }))
             }
-            SettingToggle(title: sport == .ski ? "Track my skiing speed" : "Track my riding speed",
-                          note: sport == .ski ? "In a ski area, your location measures how fast you ski on each kind of run, also with your iPhone locked if you open Santiago as you start. Kept only on this device."
-                              : "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb, also with your iPhone locked if you open Santiago as you start. Kept only on this device.",
-                          symbol: "speedometer", isOn: Binding(get: { recorder.isOn }, set: { recorder.isOn = $0 }))
-            if let stats = recorder.stats { SportStatsTable(sport: sport, stats: stats) }
-            if let mine = recorder.mine { Text(mine.note(sport)).font(.footnote).foregroundStyle(.secondary) }
-            if !recorder.history.isEmpty {
-                Button(sport == .ski ? "Delete my ski history" : "Delete my bike history", role: .destructive) { asksToDelete = true }
-                    .confirmationDialog(Text(sport == .ski ? "Delete the skiing speeds measured on this device?" : "Delete the riding speeds measured on this device?"),
-                                        isPresented: $asksToDelete, titleVisibility: .visible) {
-                        Button("Delete", role: .destructive) {
-                            store.deleteHistory()
-                            deleted = true
-                        }
-                    }
-            } else if deleted {
-                Text(sport == .ski ? "Ski history deleted." : "Bike history deleted.").font(.footnote).foregroundStyle(.secondary)
-            }
-        } header: { Text("Settings") } footer: {
-            Text("Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.")
         }
+        SetHead(isSki ? "Your skiing" : "Your riding")
+        SetGroup {
+            SetSwitch(WebIcon.Preference.speed, Text(isSki ? "Track my skiing speed" : "Track my riding speed"),
+                      note: Text(isSki ? "In a ski area, your location measures how fast you ski on each kind of run, also with your iPhone locked if you open Santiago as you start. Kept only on this device."
+                          : "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb, also with your iPhone locked if you open Santiago as you start. Kept only on this device."),
+                      isOn: Binding(get: { recorder.isOn }, set: { recorder.isOn = $0 }))
+            if !recorder.history.isEmpty {
+                SetAction(isSki ? "Delete my ski history" : "Delete my bike history", hasLine: true) { asksToDelete = true }
+                    .alert(Text(isSki ? "Delete the skiing speeds measured on this device?" : "Delete the riding speeds measured on this device?"), isPresented: $asksToDelete) {
+                        Button("Delete", role: .destructive) { store.deleteHistory(); isDeleted = true }
+                        Button("Cancel", role: .cancel) {}
+                    }
+            }
+        }
+        if let stats = recorder.stats { SportStatsTable(sport: sport, stats: stats) }
+        if let mine = recorder.mine { SetFoot(Text(verbatim: mine.note(sport))) }
+        SetFoot("Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.")
+        if isDeleted, recorder.history.isEmpty { SetFoot(isSki ? "Ski history deleted." : "Bike history deleted.") }
     }
 }
 
-/// Average and top speed by kind of run or trail, on the last day and in all.
+/// Average and top speed by kind of run or trail, on the last day and in all (`.ski-stats`, `.mtb-stats`).
 struct SportStatsTable: View {
     let sport: Sport
     let stats: SportStats
@@ -46,39 +45,46 @@ struct SportStatsTable: View {
     private var day: String { stats.date.map { SwissTime.dayLabel($0) } ?? stats.lastDay }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(sport == .ski ? "Average and top speed" : "Average and top speed downhill, and climbing").font(.footnote).foregroundStyle(.secondary)
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(sport == .ski ? "Average and top speed" : "Average and top speed downhill, and climbing").type(13).foregroundStyle(Palette.barSecondary)
+            Grid(alignment: .trailingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 0) {
                 GridRow {
                     Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                    Text(day)
-                    Text("All days")
+                    Text(verbatim: day).padding(.vertical, 6)
+                    Text("All days").padding(.vertical, 6)
                 }
-                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                .type(13).foregroundStyle(Palette.barSecondary)
                 ForEach(stats.rows) { row in
                     GridRow {
-                        Text(row.name).fontWeight(.medium)
+                        HStack(spacing: 7) {
+                            SportDot(sport: sport, grade: row.grade)
+                            Text(verbatim: row.name)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         cell(row.lastDay)
                         cell(row.all)
                     }
+                    .padding(.vertical, 6)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(said(row))
                 }
             }
-            .font(.subheadline)
+            .type(15)
+            .foregroundStyle(Palette.barText)
         }
-        .padding(.vertical, 2)
+        .padding(EdgeInsets(top: 10, leading: 16, bottom: 4, trailing: 16))
     }
 
     @ViewBuilder
     private func cell(_ c: SportStats.Cell?) -> some View {
         if let c {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(c.main).monospacedDigit()
-                Text(c.small).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(verbatim: c.main)
+                Text(verbatim: c.small).type(12).foregroundStyle(Palette.barSecondary)
             }
+            .lineLimit(1)
         } else {
-            Text(verbatim: "–").foregroundStyle(.secondary)
+            Text(verbatim: "–")
         }
     }
 
