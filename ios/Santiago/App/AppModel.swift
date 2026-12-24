@@ -90,10 +90,10 @@ final class AppModel {
     var mapPath: [SheetRoute] { paths[.map] }
     /// How far the sheet over the map is pulled up.
     var detent: PresentationDetent = .half
-    /// Only the head of what is in the sheet shows.
-    var isPeeking: Bool { page == .map && detent == .peek }
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
+    /// How high the screen is.
+    var screenHeight: CGFloat = 0
     /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
     var footInset: CGFloat = 34
     /// The keyboard is up over a page.

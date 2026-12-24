@@ -41,10 +41,7 @@ struct JourneyDetailScreen: View {
                 }
                 .sceneScroll()
                 .softEdges()
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    // (pulled down to its lowest the sheet has room for its name alone)
-                    if !app.isPeeking { bar(j, t) }
-                }
+                .safeAreaBar(edge: .bottom, spacing: 0) { bar(j, t) }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
                 .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }

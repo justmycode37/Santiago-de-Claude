@@ -3,7 +3,7 @@ import SwiftUI
 /// The trip on its card at the top of the screen (src/app/trip-ends.ts): where from, by which stop, where to, and under it when,
 /// the stop on the way and the options. Every change plans again. What it opens is presented by the sheet (`TripSheets`).
 ///
-/// On the timetable's page the ends are on a card, and what is under them are chips.
+/// The same on the timetable's page, where the ends are on a card, and on glass over the map (`TripCard`).
 struct TripEditor: View {
     var isPage = false
     @Environment(AppModel.self) private var app
@@ -145,9 +145,9 @@ struct TripEditor: View {
 
     // MARK: Under them
 
-    /// "Leave now ⌄ · + Via · Options": plain words.
+    /// "Leave now ⌄ · + Via · Options".
     private var choices: some View {
-        WrapLayout(spacing: isPage ? 8 : 0, lineSpacing: isPage ? 8 : 0) {
+        WrapLayout(spacing: 8, lineSpacing: 8) {
             word(Text(verbatim: store.query.title), isOpening: true) { app.tripSheet = .time }
                 .accessibilityLabel(Text("Change the time: \(store.query.title)"))
             if let via = store.via {
@@ -161,29 +161,19 @@ struct TripEditor: View {
             word(Text("Options")) { app.tripSheet = .options }
                 .accessibilityHint("Walking and accessibility")
         }
-        .padding(.horizontal, isPage ? 0 : 8)
-        .padding(.top, isPage ? 12 : 0)
+        .padding(.horizontal, isPage ? 0 : 14)
+        .padding(.top, isPage ? 12 : 8)
     }
 
-    @ViewBuilder private func word(_ text: Text, symbol: String? = nil, isOpening: Bool = false, action: @escaping () -> Void) -> some View {
-        let label = HStack(spacing: 5) {
-            if let symbol { Image(systemName: symbol).imageScale(.small) }
-            text.lineLimit(1).contentTransition(.numericText())
-            if isOpening { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)) }
-        }
-        if isPage {
-            Button(action: action) { label }.buttonStyle(.chip())
-        } else {
-            Button(action: action) {
-                label
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.accentInk)
-                    .padding(.horizontal, 7)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+    private func word(_ text: Text, symbol: String? = nil, isOpening: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let symbol { Image(systemName: symbol).imageScale(.small) }
+                text.lineLimit(1).contentTransition(.numericText())
+                if isOpening { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)) }
             }
-            .buttonStyle(.words)
         }
+        .buttonStyle(.chip())
     }
 }
 

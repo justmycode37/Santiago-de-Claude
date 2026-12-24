@@ -1,65 +1,97 @@
 import SwiftUI
 
-/// What the page behind the side menu becomes while that comes in (`MenuVeil`): softly blurred all over, then more and more towards the
-/// menu's words, where it also sinks into its own colour. The page itself is not touched: the blurs lie over it and only their radius moves.
+/// What lies between the page and the side menu's words while that comes in (`MenuVeil`): the strong blur where the words are, and a little
+/// of the page's colour under them. The soft blur all over is the page's own (`UnderMenu`).
 struct MenuBackdrop: View {
     let menu: MenuState
-    var body: some View { MenuVeilView(progress: menu.progress).ignoresSafeArea() }
+    var body: some View { MenuVeilView(progress: menu.progress, words: menu.words, top: menu.wordsTop).ignoresSafeArea() }
 }
 
-/// (animatable: the blurs are UIKit's and have to be told every step of the way)
+/// (animatable: the blur is UIKit's and has to be told every step of the way)
 private struct MenuVeilView: View, Animatable {
     var progress: CGFloat
+    let words: [String: CGRect]
+    let top: CGFloat
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.layoutDirection) private var direction
     var animatableData: CGFloat { get { progress } set { progress = newValue } }
 
-    private static let places = (0...16).map { Double($0) / 16 }
+    var body: some View { Blur(deep: MenuVeil.parts(progress).deep, words: words, top: top, isDark: scheme == .dark, isMirrored: direction == .rightToLeft) }
 
-    var body: some View {
-        let parts = MenuVeil.parts(progress), mirrored = direction == .rightToLeft
-        ZStack {
-            Blurs(soft: parts.soft, deep: parts.deep, isMirrored: mirrored)
-            Palette.sheet.opacity(MenuVeil.colour.lowerBound * parts.soft)
-            LinearGradient(stops: Self.places.map { .init(color: Palette.sheet.opacity(MenuVeil.colour(at: $0) - MenuVeil.colour.lowerBound), location: $0) },
-                           startPoint: mirrored ? .trailing : .leading, endPoint: mirrored ? .leading : .trailing) // (a gradient does not turn round by itself)
-                .opacity(parts.deep)
-        }
-    }
-
-    private struct Blurs: UIViewRepresentable {
-        let soft: Double, deep: Double
-        let isMirrored: Bool
+    private struct Blur: UIViewRepresentable {
+        let deep: Double
+        let words: [String: CGRect]
+        let top: CGFloat
+        let isDark: Bool, isMirrored: Bool
 
         func makeUIView(context: Context) -> MenuBlurView { MenuBlurView() }
-        func updateUIView(_ view: MenuBlurView, context: Context) { view.show(soft: soft, deep: deep, isMirrored: isMirrored) }
+        func updateUIView(_ view: MenuBlurView, context: Context) {
+            view.overrideUserInterfaceStyle = isDark ? .dark : .light
+            view.deep = deep
+            (view.words, view.top, view.isMirrored) = (words, top, isMirrored)
+        }
         func sizeThatFits(_ proposal: ProposedViewSize, uiView: MenuBlurView, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
     }
+}
 
-    final class MenuBlurView: UIView {
-        private let blurs = MenuVeil.blurs.map { _ in HeldBlur(radius: 0) }
-        private var isMirrored: Bool?
-
-        init() {
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-            blurs.forEach(addSubview)
+/// The strong blur in the shape the words give it. The shape is made only when they change; while the menu moves, only the radius does.
+final class MenuBlurView: UIView {
+    /// Where the menu's lines stand in their list, by their names, and where that list begins on the screen.
+    var words: [String: CGRect] = [:] { didSet { if words != oldValue { reshape() } } }
+    var top: CGFloat = 0 { didSet { if top != oldValue { setNeedsLayout() } } }
+    var isMirrored = false { didSet { if isMirrored != oldValue { reshape() } } }
+    var deep: Double = 0 {
+        didSet {
+            blur.radius = MenuVeil.strong * deep
+            tint.alpha = MenuVeil.tint * deep
         }
+    }
 
-        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    private let blur = HeldBlur(radius: 0)
+    private let shape = UIView(), tint = UIImageView()
+    private var area = CGRect.zero, isShaped = false
 
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            for b in blurs where b.frame != bounds { b.frame = bounds }
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        blur.mask = shape
+        tint.tintColor = UIColor(Palette.sheet)
+        tint.alpha = 0
+        addSubview(blur)
+        addSubview(tint)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    private func reshape() { (isShaped, _) = (false, setNeedsLayout()) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if blur.frame != bounds { (blur.frame, isShaped) = (bounds, false) }
+        if !isShaped { makeShape() }
+        let place = area.offsetBy(dx: 0, dy: top)
+        if shape.frame != place { (shape.frame, tint.frame) = (place, place) }
+    }
+
+    private func makeShape() {
+        guard !words.isEmpty, bounds.width > 0 else { return }
+        isShaped = true
+        // (each from beyond the edge of the screen, so that nothing of the blur's own end is seen there)
+        let lines = words.values.map { r in
+            isMirrored ? CGRect(x: r.minX, y: r.minY, width: bounds.width + 200 - r.minX, height: r.height) : CGRect(x: -200, y: r.minY, width: r.maxX + 200, height: r.height)
         }
+        let all = lines.reduce(CGRect.null) { $0.union($1) }, far = MenuVeil.room + MenuVeil.reach
+        area = CGRect(x: 0, y: all.minY - far, width: bounds.width, height: all.height + 2 * far)
+        let image = Self.image(MenuVeil.shares(in: area, words: lines))
+        shape.layer.contents = image
+        tint.image = image.map { UIImage(cgImage: $0).withRenderingMode(.alwaysTemplate) }
+    }
 
-        func show(soft: Double, deep: Double, isMirrored: Bool) {
-            for (i, b) in blurs.enumerated() { b.radius = MenuVeil.blurs[i].radius * (i == 0 ? soft : deep) }
-            guard isMirrored != self.isMirrored else { return }
-            self.isMirrored = isMirrored
-            let words = CGPoint(x: isMirrored ? 1 : 0, y: 0.5), far = CGPoint(x: isMirrored ? 0 : 1, y: 0.5)
-            for (b, how) in zip(blurs, MenuVeil.blurs) {
-                b.fade(from: words, to: far, MenuVeilView.places.map { EdgeReach.part(MenuVeil.share(at: $0), from: how.from, to: how.to) })
-            }
+    private static func image(_ s: (width: Int, height: Int, bytes: [UInt8])) -> CGImage? {
+        let pixels = Data(s.bytes.flatMap { [$0, $0, $0, $0] }) // (white, times how much of it there is)
+        return CGDataProvider(data: pixels as CFData).flatMap {
+            CGImage(width: s.width, height: s.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: s.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         }
     }
 }

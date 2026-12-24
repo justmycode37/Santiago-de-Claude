@@ -25,13 +25,15 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 - **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
 - **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
   (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, live vehicles, events and places with the groups of places to tick, the piste map), and the compass while the map is turned.
+  With the trip's card open they stand in a column at the end under it and move with its height. Where the sheet leaves too little room the layers give way first, then the compass (`MapButtons`).
 - **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
   small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
-- **Over the map** (`Map/MapTopBar.swift`): while journeys or a journey are open the trip's card on glass (start, destination, swap, when, via,
-  options); under way the bar with departure, line segments and arrival.
+- **Over the map** (`Map/MapTopBar.swift`): while journeys or a journey are open the trip's card on glass, as wide and with the same rows as on the timetable page (start, destination, swap, when, via,
+  options; `TripEditor` is both); under way the bar with departure, line segments and arrival.
 - **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height (on a small iPhone no half where another height is as good as that); with the trip's card up to just below it
   (`PresentationDetent.below(card:screen:)`, from the card's measured edge), so that the trip and its route stay in sight. It is the system's glass until it is full.
-  Pulled down it closes what is in it. What floats at its foot ends above the iPhone's home indicator: the system leaves that room out at some heights, `MapSheet` adds it.
+  At its lowest every card has the same small layout, one line in the middle: sign, name, its main button, ✕ (`Map/SmallCard.swift`; a new kind of card gets one there). With the height it fades over
+  to the tall one, never both at once (`CardFade`). Pulled down it closes what is in it. What floats at its foot ends above the iPhone's home indicator: the system leaves that room out at some heights, `MapSheet` adds it.
 - Headings are large, bold and at the leading edge; a card closes with a round ✕ and goes back with a round arrow.
 
 ## Colours

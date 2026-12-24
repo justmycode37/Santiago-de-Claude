@@ -12,6 +12,9 @@ final class MenuState {
     /// Whether it would be in if the finger let go here without a flick: flips as the finger passes that point, either way. (What is
     /// felt there is `turn`, which does not tremble with the finger. Written only when it flips: who reads it is not drawn again at every frame.)
     private(set) var wouldOpen = false
+    /// Where each of its lines stands in the list, up to its last letter, and where the list begins on the screen: the blur follows them.
+    var words: [String: CGRect] = [:]
+    var wordsTop: CGFloat = 0
     @ObservationIgnored private var start: CGFloat = 0
     /// Where it would open or close: felt once each time the finger passes.
     @ObservationIgnored private var turn = HapticPoint(0.5, slack: 0.04, isPast: false)
@@ -48,10 +51,25 @@ final class MenuState {
     #endif
 }
 
-/// The page behind the menu is out of VoiceOver's way.
+/// The page behind the menu is out of VoiceOver's way, and softly out of focus, with all of its colours (`MenuVeil`).
 struct UnderMenu: ViewModifier {
     let menu: MenuState
-    func body(content: Content) -> some View { content.accessibilityHidden(menu.isOpen) }
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    func body(content: Content) -> some View {
+        content.accessibilityHidden(menu.isOpen).modifier(Soft(menu: menu, isOn: !isOpaque && !MenuPart.blur.isLeftOut))
+    }
+
+    /// (`progress` is read here alone: the page is not made again for a frame of the movement)
+    private struct Soft: ViewModifier {
+        let menu: MenuState
+        let isOn: Bool
+
+        func body(content: Content) -> some View {
+            let share = isOn ? MenuVeil.parts(menu.progress).soft : 0
+            content.saturation(1 + (MenuVeil.saturation - 1) * share).blur(radius: MenuVeil.soft * share, opaque: true)
+        }
+    }
 }
 
 /// What the menu is made of while it moves. In the scene "menu-meter" each can be left out, to see what it costs

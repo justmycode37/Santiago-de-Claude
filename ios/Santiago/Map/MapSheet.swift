@@ -28,13 +28,14 @@ struct MapSheet: View {
     /// sheet goes over it. While a journey is followed the lowest height has room for what to do now, and the bar over the map stays in sight.
     private var isFollowing: Bool { if case .tracking? = app.mapPath.last { return true }; return false }
     private var isBelowCard: Bool { (app.showsTrip || isFollowing) && !typeSize.isAccessibilitySize }
-    private var lowest: PresentationDetent { isFollowing ? typeSize.isAccessibilitySize ? .half : .height(PresentationDetent.now(app.nowHeight)) : .peek }
+    private var low: CGFloat { isFollowing ? PresentationDetent.now(app.nowHeight) : SmallCardPlace.height(typeSize) }
+    private var lowest: PresentationDetent { isFollowing && typeSize.isAccessibilitySize ? .half : .height(low) }
     /// As far up as it goes.
     private var top: PresentationDetent { isBelowCard ? belowCard.map { .height($0) } ?? .fraction(0.71) : .large }
     private var belowCard: CGFloat? { PresentationDetent.below(card: app.topCard, screen: screen, free: isFollowing ? 0 : 0.35) }
     private var hasHalf: Bool {
         guard isBelowCard else { return true }
-        return PresentationDetent.hasHalf(low: isFollowing ? PresentationDetent.now(app.nowHeight) : 76, top: belowCard ?? .infinity, screen: screen)
+        return PresentationDetent.hasHalf(low: low, top: belowCard ?? .infinity, screen: screen)
     }
     private var heights: Set<PresentationDetent> { hasHalf ? [lowest, .half, top] : [lowest, top] }
     private var resting: PresentationDetent { .resting(at: app.detent, lowest: lowest, top: top, hasHalf: hasHalf, isFollowing: isFollowing) }
@@ -44,20 +45,36 @@ struct MapSheet: View {
     /// The list of places, or the wait for a tap on the map, lies under what is opened from it; else what was opened first is the ground
     /// itself, with nothing to go back to.
     private var hasGround: Bool { search.pickingOnMap != nil || search.list != nil }
+    private var isPicking: Bool { shown == nil && search.pickingOnMap != nil }
     private var isPickingForTrip: Bool { if case .trip = search.pickingOnMap { true } else { false } }
     private var pushed: Binding<[SheetRoute]> {
         hasGround ? Binding { app.mapPath } set: { app.paths[.map] = $0 }
             : Binding { Array(app.mapPath.dropFirst()) } set: { if let f = app.mapPath.first { app.paths[.map] = [f] + $0 } }
     }
 
+    /// What the small layout is of; nil under way, where the lowest height has a layout of its own (`TrackingScreen`).
+    private var small: SheetRoute? { if case .tracking? = shown { nil } else { shown } }
+    private var shown: SheetRoute? { app.mapPath.last ?? (hasGround ? nil : first) }
+    private var hasSmall: Bool { small != nil || (shown == nil && hasGround) }
+    /// (VoiceOver finds only the layout that is seen)
+    private var isSmall: Bool { hasSmall && app.detent == .peek }
+
     var body: some View {
-        NavigationStack(path: pushed) {
-            ground
-                .safeAreaPadding(.bottom, missing)
-                .containerBackground(background, for: .navigation)
-                .navigationDestination(for: SheetRoute.self) {
-                    SheetDestination(route: $0).safeAreaPadding(.bottom, missing).containerBackground(background, for: .navigation)
-                }
+        ZStack(alignment: .top) {
+            NavigationStack(path: pushed) {
+                ground
+                    .safeAreaPadding(.bottom, missing)
+                    .containerBackground(background, for: .navigation)
+                    .accessibilityHidden(isSmall)
+                    .navigationDestination(for: SheetRoute.self) {
+                        SheetDestination(route: $0).safeAreaPadding(.bottom, missing).containerBackground(background, for: .navigation).accessibilityHidden(isSmall)
+                    }
+            }
+            .modifier(CardFading(low: hasSmall ? low : nil, isTall: true))
+            smallCard
+                .ignoresSafeArea()
+                .accessibilityHidden(!isSmall)
+                .modifier(CardFading(low: isPicking ? .infinity : hasSmall ? low : nil, isTall: false))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { given = $0 }
@@ -82,13 +99,41 @@ struct MapSheet: View {
         app.detent = detent
     }
 
+    @ViewBuilder private var smallCard: some View {
+        if let small {
+            SmallSheetCard(route: small)
+        } else if shown == nil, let pick = search.pickingOnMap {
+            MapPickHint(pick: pick)
+        } else if shown == nil, let list = search.list {
+            SmallCard(Text(verbatim: SearchWords.string(list.title)), onClose: search.closeList)
+        }
+    }
+
     @ViewBuilder private var ground: some View {
-        if let pick = search.pickingOnMap {
-            Color.clear.cardHead { MapPickHint(pick: pick) }.toolbar(.hidden, for: .navigationBar)
+        if search.pickingOnMap != nil {
+            Color.clear.toolbar(.hidden, for: .navigationBar) // (the hint has one layout for every height)
         } else if let list = search.list {
-            PlaceListView(list: list).opacity(app.detent == .peek ? 0 : 1).toolbar(.hidden, for: .navigationBar)
+            PlaceListView(list: list).toolbar(.hidden, for: .navigationBar)
         } else if let route = app.mapPath.first ?? first {
             SheetDestination(route: route).id(route)
         }
+    }
+}
+
+/// One of a card's two layouts, there by how high the sheet is just now. (The height is read here: the cards are not made again for it.)
+private struct CardFading: ViewModifier {
+    /// The lowest height; nil: there is only the tall layout.
+    let low: CGFloat?
+    let isTall: Bool
+    @Environment(AppModel.self) private var app
+
+    private var share: CGFloat {
+        guard let low else { return isTall ? 1 : 0 }
+        let above = app.sheetHeight - low - 18 // (a sheet is that much taller than it is asked to be: `PresentationDetent.below`)
+        return isTall ? CardFade.tall(above) : CardFade.small(above)
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(share).allowsHitTesting(share > 0.5)
     }
 }
