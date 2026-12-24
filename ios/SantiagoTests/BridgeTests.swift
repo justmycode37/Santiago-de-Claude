@@ -17,7 +17,8 @@ struct BridgeTests {
         var line: [SIMD3<Double>]
         var left = 6.0, right = 6.0
     }
-    static let middle = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.45), frame = LocalFrame(middle)
+    /// (in the middle of a square: some 850 m to its edges)
+    static let middle = CLLocationCoordinate2D(latitude: 46.9427, longitude: 7.4597), frame = LocalFrame(middle)
 
     /// As `make-bridges.py` writes it. Lines in metres round `middle` and above the sea.
     static func file(_ pieces: [Piece], _ bodies: [Body] = []) throws -> Data {
@@ -36,7 +37,7 @@ struct BridgeTests {
     }
     static func index(_ pieces: [Piece], _ bodies: [Body] = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies)))) }
     static func mesh(_ i: BridgeIndex, isLong: Bool = true, without: Set<UInt32> = [], _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
-        BridgeMesh(i, try #require(i.cells.keys.first), isLong: isLong, without: without) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
+        BridgeMesh(i, BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, without: without) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
     }
     /// Every corner in metres round `middle` and above the sea.
     static func corners(_ m: BridgeMesh) -> [(p: SIMD3<Double>, v: BridgeMesh.Vertex)] {
@@ -62,6 +63,34 @@ struct BridgeTests {
         let good = try Self.file([Self.across, Self.across], [Body(line: Self.across.line)])
         for n in 0..<good.count { #expect(BridgeFile(good.prefix(n)) == nil) }
         for i in 0..<good.count { for x: UInt8 in [0x80, 0x7f, 0x01] { var d = good; d[i] ^= x; if let f = BridgeFile(d) { _ = BridgeIndex(f) } } }
+    }
+
+    /// One that unpacks and says what cannot be is refused: nothing is calculated with it.
+    @Test func whatCannotBeIsRefused() throws {
+        func isRead(_ change: (inout Piece, inout Body) -> Void) throws -> Bool {
+            var p = Self.across, b = Body(line: Self.across.line)
+            p.body = 1
+            change(&p, &b)
+            return BridgeFile(try Self.file([p], [b])) != nil
+        }
+        let good = try isRead { _, _ in }, high = try isRead { p, _ in p.line[1].z = 3600 }
+        #expect(good && high)
+        for x in [-9e5, 9e5] { let read = try isRead { p, _ in p.line[1].x = x }; #expect(!read, "\(x) m to the east") }
+        for y in [-9e5, 9e5, 4e7] { let (piece, body) = (try isRead { p, _ in p.line[1].y = y }, try isRead { _, b in b.line[1].y = y }); #expect(!piece && !body, "\(y) m to the north") }
+        for z in [-900.0, 6000, 4e7] { let (piece, body) = (try isRead { p, _ in p.line[1].z = z }, try isRead { _, b in b.line[1].z = z }); #expect(!piece && !body, "\(z) m above the sea") }
+        for w in [150.0, 2e6] { let (piece, body) = (try isRead { p, _ in p.width = w }, try isRead { _, b in b.left = w * 2 }); #expect(!piece && !body, "\(w) m wide") }
+        let negative = try isRead { _, b in b.right = -1 }, other = try isRead { p, _ in p.body = 2 }
+        #expect(!negative && !other)
+    }
+
+    /// Pieces are drawn with the body they lie on, and a square knows how far its bridges reach out of it, and how high.
+    @Test func aLongOneReachesOutOfItsSquare() throws {
+        let i = try Self.index([Piece(way: 3, body: 1, line: [SIMD3(-1500, 0, 3400), SIMD3(-900, 0, 3410)]), Piece(way: 3, id: 2, body: 1, line: [SIMD3(-900, 0, 3410), SIMD3(1500, 0, 3450)])], [Body(line: [SIMD3(-1500, 0, 3400), SIMD3(0, 0, 3425), SIMD3(1500, 0, 3450)])])
+        let c = try #require(i.cells[BridgeIndex.key(Self.middle, BridgeIndex.level)])
+        #expect(i.cells.count == 1 && c.pieces == [0, 1] && c.bodies == [0] && c.low == 3400 && c.high == 3450)
+        let (west, east) = ((c.rect.west - Self.frame.x) / Self.frame.metre, (c.rect.east - Self.frame.x) / Self.frame.metre)
+        #expect(west < -1500 && west > -1520 && east > 1500 && east < 1520)
+        #expect(i.squares(of: [1 << 16]).keys.first == BridgeIndex.key(Self.middle, BridgeIndex.level))
     }
 
     /// What drives over it is on the deck, what crosses under it on the land; a train finds no rails on a road.
@@ -146,6 +175,59 @@ struct BridgeTests {
         // Without land there still is a deck.
         let floating = try Self.mesh(i) { _ in nil }
         #expect(!floating.isEmpty)
+    }
+
+    /// A square is made again for other land or when something else stands for one of its bridges, at most once a second; one there was no room for after two seconds, then ever later.
+    @Test func aSquareIsLookedAtAgain() {
+        let a = [TileKey(14, 1, 1)], b = [TileKey(15, 2, 2)]
+        var u = BridgeUpkeep()
+        #expect(u.wait(3, [], now: 10) == 0)
+        // Nothing is under it yet: it waits for land, and is not asked for in every frame.
+        let onNothing = u.look(3, [], [], now: 10)
+        #expect(!onNothing && u.wait(3, [], now: 10) == nil && u.wait(4, [], now: 10) == 0.25 && u.wait(3, [7], now: 11) == 0)
+        let stillOnNothing = u.look(3, [], [7], now: 10)
+        #expect(!stillOnNothing && u.wait(3, [7], now: 11) == nil)
+        let onLand = u.look(4, a, [], now: 10)
+        #expect(onLand)
+        u.made(4, a, [])
+        #expect(u.wait(4, [], now: 11) == nil && u.wait(5, [], now: 10.25) == 0.75 && u.wait(4, [7], now: 12) == 0)
+        // Land came elsewhere.
+        let onTheSame = u.look(5, a, [], now: 12)
+        #expect(!onTheSame && u.wait(5, [], now: 12) == nil)
+        let onOther = u.look(6, b, [], now: 20)
+        #expect(onOther)
+        u.failed(now: 20)
+        #expect(u.wait(6, [], now: 20) == 2 && u.wait(6, [], now: 22) == 0 && u.land == a)
+        let again = u.look(6, b, [], now: 22)
+        #expect(again)
+        u.failed(now: 22)
+        #expect(u.wait(6, [], now: 22) == 4)
+        for _ in 0..<9 { u.failed(now: 30) }
+        #expect(u.wait(6, [], now: 30) == 16)
+        u.made(6, b, [7])
+        #expect(u.wait(6, [7], now: 40) == nil && u.wait(6, [], now: 40) == 0)
+    }
+
+    /// A landmark or a station that stands for something else than a bridge does not concern the bridges.
+    @Test func onlyBridgesCount() throws {
+        let i = try Self.index([Self.across, Piece(way: 1, id: 0xF1C38591, line: [SIMD3(5, 0, 540), SIMD3(5, 3000, 541)])]), here = BridgeIndex.key(Self.middle, BridgeIndex.level)
+        let far = BridgeIndex.key(Self.frame.place(SIMD2(5, 3000)), BridgeIndex.level)
+        let bridge = BuildingMesh.key("ID_{F1C38591-A986-4BEB-AAC0-AB945ADC9215}"), house = BuildingMesh.key("ID_{0A0B0C0D-A986-4BEB-AAC0-AB945ADC9215}")
+        #expect(bridge != 0 && house != 0 && far != here)
+        #expect(i.squares(of: [house]).isEmpty && i.squares(of: []).isEmpty)
+        #expect(i.squares(of: [house, bridge, 1 << 16 | 5]) == [far: [0xF1C38591], here: [1]])
+    }
+
+    /// What no deck carries of a line of the flat map: all of it, none of it, or the part behind the bridge that is there.
+    @Test func whatNoDeckCarries() throws {
+        let i = try Self.index([Self.across])
+        func bare(_ ways: BridgeFile.Ways, _ line: [SIMD2<Double>]) -> [Range<Int>] { i.bare(ways, line.count) { Self.frame.place(line[$0]) } }
+        #expect(bare(.roads, [SIMD2(-60, 2), SIMD2(0, 3), SIMD2(60, 2)]) == [])
+        #expect(bare(.roads, [SIMD2(-60, 300), SIMD2(0, 300), SIMD2(60, 300)]) == [0..<3])
+        #expect(bare(.rails, [SIMD2(-60, 0), SIMD2(60, 0)]) == [0..<2])
+        #expect(bare(.roads, [SIMD2(0, -60), SIMD2(0, 60)]) == [0..<2], "it only crosses")
+        #expect(bare(.roads, [SIMD2(-200, 0), SIMD2(-61, 0), SIMD2(0, 0), SIMD2(64, 0), SIMD2(68, 0)]) == [0..<2], "and a rest of four metres is none")
+        #expect(bare(.roads, [SIMD2(0, 300), SIMD2(0, 300), SIMD2(3, 300)]) == [0..<3])
     }
 
     /// Two tracks side by side lie on one body, which carries them: it is under both, and theirs has no underside of its own.
