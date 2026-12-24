@@ -181,7 +181,7 @@ private enum VoiceOverTree {
         if o.accessibilityElementsHidden { return [] }
         if let v = o as? UIView, v.isHidden || v.alpha < 0.01 { return [] }
         if o.isAccessibilityElement { return [o] }
-        return ((o.accessibilityElements as? [NSObject]) ?? (o as? UIView)?.subviews ?? []).flatMap(elements)
+        return ((o.accessibilityElements as? [NSObject]) ?? (o as? UIView)?.subviews ?? []).flatMap { elements(of: $0) }
     }
 
     /// SwiftUI makes its elements only while something reads them, as VoiceOver does.
