@@ -25,11 +25,12 @@ struct WorldAheadTests {
             a.start(build: "1")
             if a.may(isSparing: false) { tries += 1; _ = a.making(true); continue }
             // The start that leaves it: the map falls asleep behind the page without a world, …
-            #expect(!a.made())
+            let slept = a.made()
             // … or is opened, and what was made for that comes to its end behind the page.
             _ = a.looked()
             _ = a.making(true)
-            #expect(!a.made(), "that is no world made ahead")
+            let left = a.made()
+            #expect(!slept && !left, "that is no world made ahead")
             _ = a.making(false)
         }
         #expect(tries == WorldAhead.most)
@@ -39,9 +40,9 @@ struct WorldAheadTests {
         _ = a.making(true)
         a.start(build: "2")
         a.start(build: "2")
-        let news = [a.making(true), a.made(), a.made(), a.making(false)]
-        #expect(news == [true, true, false, true])
-        #expect(!a.made(), "nothing was being made")
+        // (at last nothing is being made)
+        let news = [a.making(true), a.made(), a.made(), a.making(false), a.made()]
+        #expect(news == [true, true, false, true, false])
         _ = a.making(true)
         a.start(build: "2")
         a.start(build: "2")
