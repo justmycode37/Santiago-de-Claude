@@ -857,6 +857,7 @@ final class VehicleGlyph {
             let length = make.parts[i]
             defer { start += length + make.gap }
             // (what is behind the camera would come out mirrored, right across the screen)
+            let look = i < make.looks.count ? make.looks[i] : nil, own = look?.colour ?? fill
             let h = LiveGeo.bearing(a, b) * .pi / 180, e = s.camera.heading * .pi / 180
             let toward = SIMD2(sin(h), cos(h)), isUnder = i < under.count && under[i]
             let sa = s.world?.stand(at: a, toward: toward, v.hop.mode, under: isUnder), sb = s.world?.stand(at: b, toward: toward, v.hop.mode, under: isUnder)
@@ -867,6 +868,11 @@ final class VehicleGlyph {
                 let to = sb?.sea ?? from, p = zero.metres(a), q = zero.metres(b)
                 sea = to
                 var c = Traffic.Coach(rear: SIMD3(SIMD3(p, from)), width: Float(widthM), front: SIMD3(SIMD3(q, to)), height: Float(high), colour: Traffic.colour(fill, there), before: min(sa?.before ?? 5, sb?.before ?? 5))
+                if let look {
+                    // (as much wider and higher than it is as the whole vehicle is drawn from further away)
+                    let wider = widthM / make.width
+                    (c.width, c.height, c.flags) = (Float(look.width * wider), Float(look.height * min(2, wider)), Traffic.Coach.model(look))
+                }
                 if i == seen.upperBound - 1 { c.flags |= Traffic.Coach.cabFront } else { c.link = Float(simd_length(zero.metres(parts[i + 1].0) - q)) }
                 if i == seen.lowerBound, make.cabs == 2 { c.flags |= Traffic.Coach.cabRear }
                 if doors { for (k, d) in make.doors.filter({ $0 >= start && $0 <= start + length }).prefix(4).enumerated() { c.doors[k] = Float(d - start) } }
@@ -890,14 +896,14 @@ final class VehicleGlyph {
                 let near: CGFloat = side.dy >= 0 ? 0.5 : -0.5 // the side one sees
                 while sides.count <= i { sides.append(wall()) }
                 let on = i < n - 1 ? 1 + make.gap / length : 1 // (over the joint)
-                Self.stand(sides[i], VehicleArt.side(fill), from: CGPoint(x: p.x + side.dx * near, y: p.y + side.dy * near), CGVector(dx: dx * on, dy: dy * on), lift)
+                Self.stand(sides[i], VehicleArt.side(own), from: CGPoint(x: p.x + side.dx * near, y: p.y + side.dy * near), CGVector(dx: dx * on, dy: dy * on), lift)
                 // its rear or its front, whichever looks this way
                 if sides[i].isHidden == isSeen { sides[i].isHidden = !isSeen }
                 sides[i].opacity = isUnder ? Self.deep : 1
                 if i == (dy >= 0 ? seen.upperBound - 1 : seen.lowerBound) {
                     let l = end ?? wall(), c = dy >= 0 ? q : p
                     end = l
-                    Self.stand(l, VehicleArt.end(fill), from: CGPoint(x: c.x - side.dx / 2, y: c.y - side.dy / 2), side, lift)
+                    Self.stand(l, VehicleArt.end(own), from: CGPoint(x: c.x - side.dx / 2, y: c.y - side.dy / 2), side, lift)
                     l.opacity = isUnder ? Self.deep : 1
                 }
                 p.y -= lift
@@ -906,8 +912,9 @@ final class VehicleGlyph {
             spans.append(isSeen ? (p, q) : nil)
             guard s.paints else { continue }
             let artL = max(1, (CGFloat(length * artMetre) * 2).rounded() / 2)
-            let picture = VehicleArt.Car(fill: fill, length: artL, width: artW, front: i == seen.upperBound - 1, back: i == seen.lowerBound && make.cabs == 2,
-                                     tunnel: isUnder, doors: doors ? make.doors.filter { $0 >= start && $0 <= start + length }.map { CGFloat(($0 - start) / length) * artL } : [])
+            let picture = VehicleArt.Car(fill: isUnder ? fill : own, length: artL, width: artW, front: i == seen.upperBound - 1, back: i == seen.lowerBound && make.cabs == 2,
+                                     tunnel: isUnder, doors: doors ? make.doors.filter { $0 >= start && $0 <= start + length }.map { CGFloat(($0 - start) / length) * artL } : [],
+                                     top: look.flatMap { VehicleTops.shared.has($0.car) ? $0.car : nil }, isTurned: look?.isTurned == true, metre: look == nil ? 0 : artL / CGFloat(max(1, length)))
             if i >= cars.count { cars.append((part(), nil)) }
             if cars[i].art != picture {
                 cars[i].art = picture
@@ -934,7 +941,7 @@ final class VehicleGlyph {
             let j = joints[i - 1]
             guard let a = spans[i - 1]?.1, let b = spans[i]?.0 else { j.isHidden = true; continue }
             if j.isHidden { j.isHidden = false }
-            j.backgroundColor = UIColor(hex: VehicleLook.shade(fill, 0.6)).cgColor
+            j.backgroundColor = UIColor(hex: make.looks.isEmpty ? VehicleLook.shade(fill, 0.6) : 0x45484A).cgColor
             j.opacity = i < under.count && (under[i] || under[i - 1]) ? Self.deep : 1
             j.bounds = CGRect(x: 0, y: 0, width: hypot(b.x - a.x, b.y - a.y) + 1, height: W * 0.74)
             j.position = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)

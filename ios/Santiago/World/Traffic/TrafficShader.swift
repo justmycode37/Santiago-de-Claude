@@ -1,12 +1,13 @@
 enum TrafficShader {
     /// Corners of the outline seen from above; triangles and corners of one part.
-    static let round = 16, triangles = 4 * round + round - 2, corners = 3 * triangles
+    static let round = 16, triangles = triangles(round), corners = 3 * triangles
+    /// The same from further away, where nobody sees how round it is.
+    static let plain = 8
+    static func triangles(_ round: Int) -> Int { 5 * round - 2 }
     /// How much is seen of what is hidden, 0…1; with Increase Contrast.
     static let hidden: Float = 0.5, strong: Float = 0.75
 
-    static let source = """
-    struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
-    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kRound = \(round);
+    static let source = ModelShader.common + """
 
     struct Out {
         float4 at [[position]];
@@ -19,15 +20,21 @@ enum TrafficShader {
         float there [[flat]];
         float4 doors [[flat]];
         uint flags [[flat]];
+        float width [[flat]];
+        /// How far it looks ahead, -1…1: for which of a model's pictures it shows.
+        float ahead;
     };
 
     /// A box whose upright edges are round, more so where a cab is, and whose roof goes over into its sides: all of it worked out from the number of the corner.
-    vertex Out coachVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]]) {
-        Coach c = coaches[i];
+    /// `which`: the coaches of this draw.
+    vertex Out coachVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
+                           const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]], constant float& hidden [[buffer(7)]], constant uint& kRound [[buffer(8)]]) {
+        Coach c = coaches[which[i]];
         float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
         float len = max(length(way), 0.01);
         float3 u = way / len, r = normalize(float3(u.y, -u.x, 0) + float3(1e-6, 0, 0)), up = cross(r, u);
         // (a little into the next part, so that nothing opens between them in a bend)
+        bool isModel = hidden == 0 && c.flags >> 16;
         float whole = len + (c.link > 0 ? c.link + 0.3 : 0), half_ = c.width / 2, bevel = min(0.17 * c.width, 0.3 * c.height);
 
         // Which corner: of the sides, of the round edge above them, or of the roof.
@@ -43,10 +50,10 @@ enum TrafficShader {
             point = k == 0 ? 0 : f + k;
             ring = 4;
         }
-        uint corner = point / 4;
+        uint each = kRound / 4, corner = point / each;
         bool isFront = corner < 2, isCab = c.flags & (isFront ? kCabFront : kCabRear);
         float round_ = c.flags & kDisc ? half_ : min(isCab ? 0.4 * c.width : 0.07 * c.width, min(half_, whole / 2));
-        float turn = (corner + (point % 4) / 3.0) * M_PI_2_F;
+        float turn = (corner + (point % each) / float(each - 1)) * M_PI_2_F;
         float2 out = float2(cos(turn), sin(turn));
         // rings: 0 foot, 1 top of the sides, 2 the same with the roof's edge, 3 and 4 the roof
         bool isRoof = ring >= 3;
@@ -56,7 +63,8 @@ enum TrafficShader {
         float rest = max(in - round_, 0.0);
         at -= float2(corner == 0 || corner == 3 ? rest : -rest, isFront ? rest : -rest);
         // A cab's front leans back.
-        if (isCab && ring > 0) at.y += (isFront ? -1 : 1) * 0.14 * c.height * smoothstep(0.0, 1.0, abs(out.y));
+        float lean = isModel && !(c.flags & kJoint) ? min(cars[(c.flags >> 16) - 1].join.w, 0.3 * len) : 0.14 * c.height;
+        if (isCab && ring > 0) at.y += (isFront ? -1 : 1) * lean * smoothstep(0.0, 1.0, abs(out.y));
         float high = ring == 0 ? 0 : isRoof ? c.height : c.height - bevel;
 
         Out o;
@@ -67,6 +75,7 @@ enum TrafficShader {
         o.colour = float3(c.colour >> 16 & 255, c.colour >> 8 & 255, c.colour & 255) / 255;
         o.there = float(c.colour >> 24) / 255;
         o.flags = c.flags; o.doors = c.doors;
+        o.width = c.width; o.ahead = isRoof ? 0 : out.y;
         o.at = clipOf(w, o.p);
         // It stands on the land, whose mesh is a little off: tested that much nearer to the eye than it is.
         o.at.z *= o.at.w / (o.at.w - min(o.at.w * 0.5, c.before));
@@ -75,9 +84,31 @@ enum TrafficShader {
 
     struct Seen { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
 
+    /// A model from far away: its pictures on the box; `plain` as long as they are not there. Or the rubber between two cars.
+    inline float3 pictured(constant World& w, Out in, float3 n, float3 plain, Car m, texture2d_array<float> pages) {
+        if (in.flags & kJoint || in.along > in.len) return (w.dark > 0 ? float3(0.15, 0.155, 0.16) : float3(0.30, 0.31, 0.32)) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz)));
+        float turn = in.flags & kTurned ? -1 : 1;
+        // Along it from its own rear, across to its left, and down from the roof: 0…1.
+        float3 at = float3(turn * (in.along / in.len - 0.5) + 0.5, 0.5 - turn * in.right / in.width, (1 - in.high) * m.size.z / (m.size.z - m.size.w));
+        // (How many of its points a pixel is comes from where it is, before it is known which picture it takes: pixels beside each other may take different ones.)
+        float points = sqrt(length(dfdx(in.p)) * length(dfdy(in.p))) * (m.side.z - m.side.x) * 1024 / m.size.x;
+        float ahead = in.ahead * turn;
+        float2 q; float4 r;
+        if (n.z > 0.72) { r = m.roof; q = float2(at.x, 1 - at.y); }
+        else if (abs(ahead) > 0.7 && (ahead > 0 ? m.front : m.rear).z > 0) { r = ahead > 0 ? m.front : m.rear; q = float2(ahead > 0 ? at.y : 1 - at.y, at.z); }
+        else { r = in.right * turn > 0 ? m.side : m.left; q = at.xz; }
+        // (a little inside the picture: beyond its edge begins another one)
+        float2 rim = min(1.0 / 1024, (r.zw - r.xy) / 2);
+        float4 t = pages.sample(paints, clamp(mix(r.xy, r.zw, q), r.xy + rim, r.zw - rim), uint(max(m.page, 0.0)), level(log2(max(points, 1e-3))));
+        if (m.page < 0) return plain;
+        return mix(plain, painted(w, t.rgb, t.a, n, in.p, 1), freshOf(w, m));
+    }
+
     /// `hidden`: this draw is of what something stands before, and how much of that is seen; 0: of what is in the open.
-    fragment Seen coachFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& hidden [[buffer(2)]]) {
+    fragment Seen coachFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& hidden [[buffer(2)]], const device Car* cars [[buffer(5)]], texture2d_array<float> pages [[texture(4)]]) {
         float3 n = normalize(in.n), c = in.colour;
+        bool isModel = hidden == 0 && in.flags >> 16;
+        if (isModel) c = unpainted(w);
         float isRoof = smoothstep(0.5, 0.9, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
         c = mix(c, float3(1), 0.12 * isRoof);
         c *= 1 - w.sun.w * (1 - light);
@@ -88,13 +119,14 @@ enum TrafficShader {
         if (!(in.flags & kCabFront)) band *= 1 - smoothstep(in.len - 0.7 - on, in.len - 0.7 + on, in.along);
         if (in.flags & kDisc) band = 0;
         c = mix(c, float3(0.08), 0.5 * band);
-        for (int k = 0; k < 4; k++) if (in.doors[k] >= 0) {
+        for (int k = 0; k < 4; k++) if (in.doors[k] >= 0 && !isModel) {
             float d = (1 - smoothstep(0.65 - on, 0.65 + on, abs(in.along - in.doors[k]))) * smoothstep(0.08 - up, 0.08 + up, in.high) * (1 - smoothstep(0.8 - up, 0.8 + up, in.high));
             c = mix(c, float3(0.97), 0.85 * d * (1 - isRoof) * step(0.0, in.right));
         }
         // The joint to the next part.
         if (!(in.flags & (kCabFront | kDisc))) c *= mix(1.0, 0.55, smoothstep(in.len - on, in.len + on, in.along));
         float there = in.there;
+        if (isModel) c = pictured(w, in, n, c, cars[(in.flags >> 16) - 1], pages);
         if (hidden > 0) {
             // Much paler: near one of the map's greys, that of no roof and no street, with a fifth of the line's colour. A dark line and a bright one are as easy to find.
             float grey = mix(dot(c, float3(0.3, 0.59, 0.11)), w.dark > 0 ? 0.54 : 0.55, 0.75);
@@ -102,10 +134,7 @@ enum TrafficShader {
             // (one strength for all, also for those that are only half there in the open)
             there = min(there, hidden);
         }
-        // What is only partly there covers some of a pixel's four samples: the same for all, so that nothing adds up where a train lies over itself.
-        const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}, masks[5] = {0, 0b0100, 0b0110, 0b0111, 0b1111};
-        uint2 px = uint2(in.at.xy) & 3;
-        return { softly(hazed(w, c, in.p), 0.35), masks[min(4u, uint(there * 4 + (float(m[px.x + px.y * 4]) + 0.5) / 16 - 0.001))] };
+        return { softly(hazed(w, c, in.p), isModel ? 0 : 0.35), samplesOf(there, in.at) };
     }
     """
 }

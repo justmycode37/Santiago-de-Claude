@@ -249,8 +249,9 @@ What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it s
 **In 3D the world draws their bodies** (`World/Traffic/`), with its depth: houses, roofs, bridges, land and trees hide them pixel by pixel. Badges, signs, rings and taps stay the map's (`VehicleLayer`), which also says in each
 frame where each part of each vehicle is (`Traffic`, handed over with `MapWorld.drive`).
 
-- **Shape**: a box for each part, its upright edges and the edge of its roof round, more so at a cab; the line's colour, a dark band of windows, 78 triangles, worked out in the shader. A part goes on a little into the next one: no
-  gap between two of them, in a bend neither.
+- **Shape and colours** are the real vehicles', by operator and line ([vehicles.md](vehicles.md)): a model near by, its pictures on a box further away. A vehicle without a model, and all that is hidden, is that box alone: its upright edges and the
+  edge of its roof round, more so at a cab; the line's colour, a dark band of windows, 78 triangles, worked out in the shader. A part goes on a little into the next one: no gap between two of them, in a bend neither.
+- **A soft shade** lies under each part on the ground.
 - **What is hidden is seen through what hides it**: the same parts drawn once more before the others, only where something is in front, near the map's greys with a fifth of the line's colour. There is one look for all of it: behind a house, under a
   roof or a bridge, in a tunnel. It covers two of the four samples of a pixel, always the same two, so nothing adds up where trains lie over each other, and nothing has to be sorted exactly. That is one strength for all (three samples with Increase Contrast). In the open, vehicles that step back or have not been heard of are drawn with one and two samples; those that step back stay at one when hidden.
 - **A mountain** between is another matter: a few in each frame are asked whether one is before them, and are gone then, but for the chosen one and those in a tunnel.

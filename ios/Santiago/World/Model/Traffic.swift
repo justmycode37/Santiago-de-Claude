@@ -22,15 +22,19 @@ nonisolated final class Traffic {
         /// The middle of its floor at its rear and at its front.
         var rear: SIMD3<Float> { SIMD3(rearWidth.x, rearWidth.y, rearWidth.z) }
         var front: SIMD3<Float> { SIMD3(frontHeight.x, frontHeight.y, frontHeight.z) }
-        var width: Float { rearWidth.w }
-        var height: Float { frontHeight.w }
+        var width: Float { get { rearWidth.w } set { rearWidth.w = newValue } }
+        var height: Float { get { frontHeight.w } set { frontHeight.w = newValue } }
 
         init(rear: SIMD3<Float> = .zero, width: Float = 0, front: SIMD3<Float> = .zero, height: Float = 0, colour: UInt32 = 0, flags: UInt32 = 0, before: Float = 0, link: Float = 0, doors: SIMD4<Float> = SIMD4(repeating: -1)) {
             (rearWidth, frontHeight) = (SIMD4(rear, width), SIMD4(front, height))
             (self.colour, self.flags, self.before, self.link, self.doors) = (colour, flags, before, link, doors)
         }
 
-        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4
+        /// `turned`: its model's rear is ahead. `joint`: not a part but the rubber between two. The upper 16 bits: which model it is, counted from 1 (`VehicleRoster.cars`), 0: none.
+        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, turned: UInt32 = 8, joint: UInt32 = 16
+        static func model(_ look: VehicleMake.Look) -> UInt32 { UInt32(look.car + 1) << 16 | (look.isTurned ? turned : 0) }
+        /// Which model it is; nil: none.
+        var model: Int? { flags >> 16 == 0 ? nil : Int(flags >> 16) - 1 }
     }
     /// What the places are measured from: somewhere near the camera.
     private(set) var zero = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))

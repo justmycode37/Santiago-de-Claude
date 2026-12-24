@@ -1,0 +1,112 @@
+/// How the vehicles' models are painted and lit, near (their own shapes) and far away (the box of `TrafficShader` with the same pictures on it).
+enum ModelShader {
+    /// Before `TrafficShader`'s own text.
+    static let common = """
+    struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
+    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kTurned = 8, kJoint = 16;
+    /// `TrafficModels.Car`
+    struct Car { float4 side, left, front, rear, roof, size, join; float page, born, a, b; };
+    constexpr sampler paints(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
+
+    /// A vehicle nobody has painted, and one whose picture is not there yet.
+    inline float3 unpainted(constant World& w) { return w.dark > 0 ? float3(0.44, 0.45, 0.46) : float3(0.80, 0.81, 0.82); }
+
+    /// It goes over from plain grey to its colours when its pictures have come.
+    inline float freshOf(constant World& w, Car m) { return w.time < m.born ? 1 : saturate((w.time - m.born) * 4); }
+
+    /// Paint in the map's light: colours a little calmer than they are, matte like clay, and panes that have some of the sky in them (in the dark some of the light behind them).
+    /// `glass`: how much of it is a pane; `open`: how open to the sky it is.
+    inline float3 painted(constant World& w, float3 c, float glass, float3 n, float3 p, float open) {
+        float grey = dot(c, float3(0.3, 0.59, 0.11));
+        c = mix(float3(grey), c, \(calm));
+        c = w.dark > 0 ? c * 0.86 + 0.02 : c * 0.96 + 0.03;
+        float light = 0.5 + 0.5 * dot(n, w.sun.xyz);
+        float3 lit = c * (1 - w.sun.w * (1 - light)) * (0.45 + 0.55 * open);
+        lit += (w.dark > 0 ? 0.05 : 0.04) * saturate(n.z);
+        float edge = 1 - saturate(dot(n, normalize(-p)));
+        float3 pane = w.dark > 0 ? mix(c, float3(0.62, 0.53, 0.38), 0.42) : mix(c, w.sky.rgb, 0.10 + 0.5 * edge * edge * edge);
+        return mix(lit, pane, glass);
+    }
+    /// What is only partly there covers some of a pixel's four samples: the same for all, so that nothing adds up where a train lies over itself.
+    inline uint samplesOf(float there, float4 at) {
+        const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}, masks[5] = {0, 0b0100, 0b0110, 0b0111, 0b1111};
+        uint2 px = uint2(at.xy) & 3;
+        return masks[min(4u, uint(there * 4 + (float(m[px.x + px.y * 4]) + 0.5) / 16 - 0.001))];
+    }
+    /// A lamp: white ahead, red behind; dark where the vehicle goes on.
+    inline float3 lamp(bool isLit, bool isAhead) { return !isLit ? float3(0.32, 0.33, 0.34) : isAhead ? float3(1.0, 0.98, 0.90) : float3(0.86, 0.09, 0.07); }
+
+    """
+
+    static let calm = 0.88
+
+    static let source = common + """
+    struct Corner { short x, y, z; uchar material, open; char nx, ny, nz; uchar spare; ushort u, v; };
+
+    struct Seen { float4 at [[position]]; float3 p, n; float2 uv; float open; float3 plain [[flat]]; float gloss [[flat]]; float there [[flat]]; int page [[flat]]; float fresh [[flat]]; };
+
+    vertex Seen modelVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
+                            const device Corner* corners [[buffer(4)]], const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]]) {
+        Coach c = coaches[which[i]];
+        Car m = cars[(c.flags >> 16) - 1];
+        Corner q = corners[v];
+        float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
+        float len = max(length(way), 0.01), turn = c.flags & kTurned ? -1 : 1, k = c.width / m.size.y;
+        float3 u = way / len, l = normalize(float3(-u.y, u.x, 0) + float3(1e-6, 0, 0)), up = cross(u, l);
+        // (as long as the stretch of the way it lies on; wider than it is only from further away)
+        float3 at = float3(q.x, q.y, q.z) / 1000 * float3(turn * len / m.size.x, turn * k, c.height / m.size.z), n = float3(q.nx * turn, q.ny * turn, q.nz) / 127;
+        Seen o;
+        o.p = (a + b) / 2 + u * at.x + l * at.y + up * at.z * (t.rise > 0 ? 1 : 0);
+        o.n = u * n.x + l * n.y + up * n.z;
+        o.uv = float2(q.u, q.v) / 65535;
+        o.open = q.open / 255.0;
+        o.page = q.material == 0 ? int(m.page) : -1;
+        o.gloss = q.material == 1 ? (q.v >> 8) / 255.0 : 0;
+        o.plain = float3(q.u & 255, q.u >> 8, q.v & 255) / 255;
+        if (q.material >= 2) {
+            bool isAhead = (q.material == 2) == (turn > 0);
+            o.plain = lamp(c.flags & (isAhead ? kCabFront : kCabRear) || (q.material == 3 && !isAhead && !(c.flags & kCabRear) && c.link == 0), isAhead);
+            o.gloss = 2;
+        }
+        o.there = float(c.colour >> 24) / 255;
+        o.fresh = freshOf(w, m);
+        o.at = clipOf(w, o.p);
+        o.at.z *= o.at.w / (o.at.w - min(o.at.w * 0.5, c.before));
+        return o;
+    }
+
+    struct Drawn { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
+
+    fragment Drawn modelFragment(Seen in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> pages [[texture(4)]]) {
+        float3 n = normalize(in.n), c = in.plain;
+        float glass = 0;
+        // (asked for everywhere, or its size on the screen would not be known at the edges)
+        float4 t = pages.sample(paints, in.uv, uint(max(in.page, 0)));
+        if (in.page >= 0) { c = t.rgb; glass = t.a; }
+        c = in.gloss > 1 ? c : painted(w, mix(unpainted(w), c, in.fresh), glass, n, in.p, in.open);
+        return { float4(hazed(w, c, in.p), 1), samplesOf(in.there, in.at) };
+    }
+
+    // The soft shade a vehicle has under it: it is what makes it stand on the ground.
+    struct Shade { float4 at [[position]]; float2 along; float2 half_ [[flat]]; float there [[flat]]; };
+    vertex Shade shadeVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]], const device ushort* which [[buffer(6)]]) {
+        Coach c = coaches[which[i]];
+        float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
+        float len = max(length(way), 0.01);
+        float3 u = way / len, l = normalize(float3(-u.y, u.x, 0) + float3(1e-6, 0, 0));
+        float2 s = float2(v & 1 ? 1 : -1, v & 2 ? 1 : -1), h = float2(len / 2 + (c.link > 0 ? c.link / 2 : 0), c.width / 2);
+        Shade o;
+        o.half_ = h;
+        o.along = s * (h + 0.7);
+        o.there = c.flags & (kDisc | kJoint) ? 0 : float(c.colour >> 24) / 255;
+        o.at = clipOf(w, (a + b) / 2 + u * (o.along.x + (c.link > 0 ? c.link / 2 : 0)) + l * o.along.y + float3(0, 0, 0.06));
+        o.at.z *= o.at.w / (o.at.w - min(o.at.w * 0.5, c.before));
+        return o;
+    }
+    fragment float4 shadeFragment(Shade in [[stage_in]], constant World& w [[buffer(0)]]) {
+        float2 d = max(abs(in.along) - in.half_ + 0.25, 0);
+        float dark = (1 - smoothstep(0.0, 0.95, length(d))) * (w.dark > 0 ? 0.5 : 0.3) * in.there;
+        return float4(0, 0, 0, dark);
+    }
+    """
+}

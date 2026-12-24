@@ -1,17 +1,43 @@
+import CoreLocation
 import Foundation
 
-/// The makes of the lines asked for so far: to find one tries many patterns, and an answer has hundreds of vehicles.
+/// The makes of the lines asked for so far: to find one looks through many rules, and an answer has hundreds of vehicles.
 nonisolated final class VehicleMakes {
-    private struct Line: Hashable { var mode: Kante_V1_Mode, category: String, owner: String, name: String }
-    private var known: [Line: VehicleMake] = [:]
+    private struct Line: Hashable { var mode: Kante_V1_Mode, category: String, owner: String, name: String, regions: Set<String> }
+    private var known: [Line: [VehicleMake]] = [:]
+    /// What each trip got: it keeps that, also where its line's number means another train.
+    private var given: [String: VehicleMake] = [:]
+    private let roster: () -> VehicleRoster?
 
-    func of(mode: Kante_V1_Mode, category: String, operator owner: String, name: String) -> VehicleMake {
-        let line = Line(mode: mode, category: category, owner: owner, name: name)
-        if let m = known[line] { return m }
+    /// - Parameter roster: asked for with the first vehicle; the app's own is read in the background until then
+    init(roster: @escaping () -> VehicleRoster? = { .shared }) {
+        self.roster = roster
+        Task.detached(priority: .utility) { _ = VehicleRoster.shared }
+    }
+
+    /// - Parameters:
+    ///   - near: where it is: some lines' numbers are given in several regions, each with trains of its own
+    ///   - trip: which of a line's vehicles it is, where it has several kinds: the same one gets the same each time
+    func of(mode: Kante_V1_Mode, category: String, operator owner: String, name: String, near: CLLocationCoordinate2D? = nil, trip: String = "") -> VehicleMake {
+        if let m = given[trip] { return m }
+        let roster = roster(), line = Line(mode: mode, category: category, owner: owner, name: name, regions: roster?.regions(near) ?? [])
+        let all = known[line] ?? {
+            let own = roster.map { r in r.names(mode: mode, category: category, operator: owner, name: name, in: line.regions).compactMap(r.make) } ?? []
+            return own.isEmpty ? [VehicleMake.of(mode: mode, category: category, operator: owner, name: name)] : own.map { m in
+                var m = m
+                (m.rail, m.road) = (![.bus, .onDemand, .cableway, .boat].contains(mode), [.bus, .onDemand].contains(mode))
+                return m
+            }
+        }()
         if known.count >= 500 { known = [:] }
-        let m = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
-        known[line] = m
-        return m
+        known[line] = all
+        // (its own sum: Swift's hash is another one after each start)
+        let make = all[all.count == 1 ? 0 : Int(trip.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 } >> 8) % all.count]
+        if !trip.isEmpty {
+            if given.count >= 3000 { given = [:] }
+            given[trip] = make
+        }
+        return make
     }
 }
 
@@ -28,6 +54,11 @@ nonisolated struct VehicleMake: Hashable, Sendable {
     var road = false
     /// Metres from the rear to the middle of each door, on its right side.
     var doors: [Double] = []
+
+    /// Which model each part is (`VehicleRoster.cars`), and whether it runs with its own rear ahead.
+    struct Look: Hashable, Sendable { var car: Int, isTurned: Bool, width: Double, height: Double, colour: UInt32 = 0xC8CACC }
+    /// One for each of `parts`; empty: there is no model, it is drawn as a plain shape in the line's colour.
+    var looks: [Look] = []
 
     var length: Double { parts.reduce(0, +) + gap * Double(parts.count - 1) }
 
