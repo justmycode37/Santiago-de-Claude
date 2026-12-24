@@ -12,9 +12,9 @@ nonisolated extension JourneyRide {
     /// Your stop on it that is left out now: where you get on (not once you are on board), else where you get off.
     func skippedStop(aboard: Bool) -> RideTrouble? { !aboard && from.skipped ? .from : to.skipped ? .to : nil }
 
-    /// `now`: only trips fresh enough count; nil: whatever was heard last.
-    func trouble(aboard: Bool = false, now: Date? = nil) -> RideTrouble? {
-        let off = legs.indices.contains { n in legs[n].cancelled || (now.map { live[n].fresh(now: $0) } ?? live[n].trip)?.cancelled == true }
+    /// By what was heard last, however long ago: a cancellation stays until a newer answer says otherwise, without a signal too.
+    func trouble(aboard: Bool = false) -> RideTrouble? {
+        let off = legs.indices.contains { n in legs[n].cancelled || live[n].trip?.cancelled == true }
         return off ? .cancelled : skippedStop(aboard: aboard)
     }
 

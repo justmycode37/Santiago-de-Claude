@@ -118,10 +118,9 @@ nonisolated extension JourneyTimeline {
     /// The first ride that does not run any more or leaves out the traveller's stop, and what of it (on board, the rest of the trip still counts).
     private func trouble(_ c: SheetContext) -> (ride: JourneyRide, what: RideTrouble)? {
         guard !c.onboard else { return nil }
-        let now = Date(timeIntervalSince1970: c.now)
         var first: (ride: JourneyRide, what: RideTrouble)?
         for (n, r) in rides.enumerated() {
-            guard let what = r.trouble(aboard: c.riding.contains(n), now: now) else { continue }
+            guard let what = r.trouble(aboard: c.riding.contains(n)) else { continue }
             if what == .cancelled { return (r, what) }
             if first == nil { first = (r, what) }
         }
