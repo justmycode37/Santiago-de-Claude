@@ -1,8 +1,9 @@
 // The last way home of the evening: a line in the home sheet and in an open journey, and a warning when it is near.
 import { mk } from '../dom.ts';
 import { KANTE } from '../engine.ts';
-import { rideLegs, type Journey } from '../engine-journey.ts';
+import { KanteJourney, rideLegs, type Journey } from '../engine-journey.ts';
 import { distM } from '../geo.ts';
+import { speedOf } from '../gps-filter.ts';
 import { eveningOf, lastConnection } from '../last-connection.ts';
 import { nowMs } from '../now.ts';
 import { SAVED_PLACES, type SavedPlace } from '../saved-places.ts';
@@ -10,25 +11,27 @@ import { SETTINGS } from '../settings.ts';
 import { swissParts } from '../swiss-time.ts';
 import { showToast } from '../toast.ts';
 import { fmtTime, journeyEnd } from './journey-steps.ts';
-import { hereLately, takenFix, whenLocated } from './location.ts';
+import { hereLately, recentFixList, whenLocated } from './location.ts';
 import { kIcon } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
 import { journey } from './state.ts';
 import { showDestinationJourney, startHere } from './trip-ends.ts';
-interface Asked { from: LngLat; date: string; home: string; at: number; last: Journey | null }
-const TICK_MS = 10_000, AGAIN_MS = 10 * 60_000, RETRY_MS = 60_000, WARN_MS = 30 * 60_000, NEAR_M = 500, RIDING_MPS = 5;
-const S = { here: null as Asked | null, there: null as Asked | null, told: 0, shown: '' };
+interface Asked { from: LngLat; key: string; at: number; down: boolean; last: Journey | null }
+const TICK_MS = 10_000, AGAIN_MS = 10 * 60_000, SOON_MS = 60_000, WARN_MS = 30 * 60_000, NEAR_M = 500, RIDING_MPS = 5, SOONER_MS = 5 * 60_000;
+const S = { here: null as Asked | null, there: null as Asked | null, told: 0, soughtAt: 0, shown: '' };
 const nearHome = (at: LngLat, home: SavedPlace) => distM(at, home.p.ll) < NEAR_M;
 /** The home sheet's line; hidden while there is nothing to say. */
 export const lastWay = Object.assign(mk('button', 'home-last'), { type: 'button', hidden: true });
-/** What is known now of the last way home from `from`, asked for in the background: again after 10 min or 500 m. */
+const rideAt = (j: Journey) => (rideLegs(j)[0]?.from?.dep ?? j.dep) * 1000;
+/** What is known now of the last way home from `from`, asked for in the background: again after 500 m or 10 min, near its departure after 1 min (delays). */
 function lastFrom(slot: 'here' | 'there', from: LngLat, date: string, home: SavedPlace, then: () => void): Journey | null {
-  const was = S[slot], same = !!was && was.date === date && was.home === home.id && distM(was.from, from) < NEAR_M;
-  if (same && Date.now() - was.at < AGAIN_MS) return was.last;
-  const now: Asked = S[slot] = { from, date, home: home.id, at: Date.now(), last: same ? was.last : null };
+  const was = S[slot], key = JSON.stringify([date, home.id, KanteJourney.options()]), same = was?.key === key && distM(was.from, from) < NEAR_M;
+  const soon = !!was && (was.down || (!!was.last && Math.abs(rideAt(was.last) - nowMs()) < WARN_MS));
+  if (same && Date.now() - was.at < (soon ? SOON_MS : AGAIN_MS)) return was.last;
+  const now: Asked = S[slot] = { from, key, at: Date.now(), down: false, last: same ? was.last : null };
   void lastConnection(from, { lngLat: home.p.ll, kanteId: home.p.kanteId }, date).then(
     ({ last, walk }) => { now.last = walk && walk.durationS <= SETTINGS.prefs().maxWalkMin * 60 ? null : last; },
-    (e) => { if (KANTE.failure(e) === 'down') now.at += RETRY_MS - AGAIN_MS; },
+    (e) => { now.down = KANTE.failure(e) === 'down'; },
   ).then(() => S[slot] === now && then());
   return now.last;
 }
@@ -40,22 +43,27 @@ export function wayBack(): { t: number; late: boolean } | null {
 }
 function fromHere(now: number): Journey | null {
   const home = SAVED_PLACES.get('home'), date = eveningOf(now), here = hereLately();
-  if (!home || !date || !here || nearHome(here, home) || (takenFix()?.speed ?? 0) > RIDING_MPS) return null;
+  if (!home || !date) return null;
+  if (!here && Date.now() - S.soughtAt > AGAIN_MS) { // (a still phone may send no position by itself)
+    S.soughtAt = Date.now();
+    void whenLocated().then(tick);
+  }
+  if (!here || nearHome(here, home) || (speedOf(recentFixList()) ?? 0) > RIDING_MPS) return null;
   const { dest } = journey, following = document.body.classList.contains('following');
-  if (dest && (nearHome(dest.lngLat, home) || (following && now <= journeyEnd()))) return null; // (on the way: home, or to where it is asked from)
+  if (dest && (nearHome(dest.lngLat, home) || (following && journey.conn && now <= journeyEnd()))) return null; // (on the way: home, or to where it is asked from)
   return lastFrom('here', here, date, home, tick);
 }
 function tick() {
   if (document.hidden) return;
-  const now = nowMs(), last = fromHere(now), left = last ? last.t0 - now : 0, rideAt = last ? (rideLegs(last)[0]?.from?.dep ?? last.dep) * 1000 : 0;
-  const gone = rideAt <= now, near = !gone && left <= WARN_MS;
-  const text = !last ? '' : gone ? `Left at ${fmtTime(rideAt)}` : left <= 0 ? 'Leave now' : near ? `Leave in ${Math.ceil(left / 60_000)} min` : `Leave by ${fmtTime(last.t0)}`;
+  const now = nowMs(), last = fromHere(now), left = last ? last.t0 - now : 0, ride = last ? rideAt(last) : 0;
+  const gone = ride <= now, near = !gone && left <= WARN_MS;
+  const text = !last ? '' : gone ? `Left at ${fmtTime(ride)}` : left <= 0 ? 'Time to leave' : near ? `Leave in ${Math.ceil(left / 60_000)} min` : `Leave by ${fmtTime(last.t0)}`;
   if (text !== S.shown) {
     S.shown = text;
     lastWay.hidden = !text;
     lastWay.replaceChildren(kIcon('shelter', 18), mk('span', null, 'Last way home'), mk('b', near ? 'near' : null, text));
   }
-  if (!last || !near || left <= 0 || last.t0 <= S.told + WARN_MS) return;
+  if (!last || !near || left <= 0 || (last.t0 <= S.told + WARN_MS && last.t0 >= S.told - SOONER_MS)) return; // (told already, unless it is sooner now: cancelled, another place)
   S.told = last.t0;
   showToast(`Last way home: leave by ${fmtTime(last.t0)}`, 10_000, { label: 'Show', run: open });
 }
@@ -70,7 +78,7 @@ function open() {
 export function start() {
   lastWay.addEventListener('click', open);
   SAVED_PLACES.KEY.onChange(tick);
-  document.addEventListener('visibilitychange', tick);
+  document.addEventListener('visibilitychange', () => { S.soughtAt = 0; tick(); });
   setInterval(tick, TICK_MS);
-  void whenLocated().then(tick);
+  tick();
 }

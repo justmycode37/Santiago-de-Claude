@@ -402,6 +402,9 @@ await testAsync('the last sensible one before 04:00: not the first train, a nigh
   eq(await night([[s, go('wait', at('00:40'), 230)]]), ['s', null, 1], 'a night at a station');
   eq(await night([[s, go('off', at('00:10'), 30, true), go('miss', at('00:15'), 30, false, [{ kind: AlertKind.MISSED_CONNECTION, severity: AlertSeverity.SEVERE }])]]), ['s', null, 1], 'cancelled, missed');
   eq(await night([[first], [s]]), ['s', null, 2], 'only first trains: the page before them');
+  const walked = journey([walk(WalkKind.ACCESS, at('03:55'), 1200), ride(line('S1', 'S'), 'Thun', call('Bern', 1, undefined, at('04:15')), call('Thun', 9, at('04:40')))], [], 'walked');
+  eq(await night([[s, walked]]), ['s', null, 1], 'the walk to the first train begins before 04:00');
+  eq(await night([[go('off', at('00:10'), 30, true)], [s]]), ['s', null, 2], 'all cancelled: the page before them');
   eq(await night([[go('yesterday', at('22:00', '2027-01-14'), 30)]]), [null, null, 1], 'none that evening');
   eq(await night([[s]], journey([walk(WalkKind.DIRECT, at('04:40'), 900)], [], 'w')), ['s', 'w', 1], 'on foot');
 });

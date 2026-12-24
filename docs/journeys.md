@@ -738,7 +738,7 @@ leaves. The time is when to leave where you are, the walk to the stop included.
 **Which one is the last.** An evening belongs to its day from 17:00 and goes on to 04:00 the next morning
 (`eveningOf()`). The engine is asked for the way home that arrives by 05:00, and of its answer the last one counts that
 
-- leaves before 04:00 (a first train at 04:30 is no way home, a night bus at 02:10 is),
+- has a first ride that leaves before 04:00 (a first train at 04:30 is no way home, a night bus at 02:10 is),
 - is not cancelled and has no change that is already missed, and
 - takes at most an hour longer than the quickest one of the answer (not a night spent at a station).
 
@@ -747,9 +747,10 @@ rule of their own: the night network is in the timetable.
 
 **Where it shows.**
 
-- **The home sheet**, under Home and Work: "Leave by 00:06", from half an hour before "Leave in 23 min", and once its first
-  ride has left "Left at 00:11". A tap plans that journey (once it has left: the way home from now).
-- **A warning** half an hour before, once for each last connection: "Last way home: leave by 00:06", with "Show". Only while
+- **The home sheet**, under Home and Work: "Leave by 00:06", from half an hour before "Leave in 23 min", then "Time to
+  leave", and once its first ride has left "Left at 00:11". A tap plans that journey (once it has left: the way home from now).
+- **A warning** half an hour before, once, and again when the time has become more than 5 min earlier (a cancellation,
+  another place): "Last way home: leave by 00:06", with "Show". Only while
   the app is open.
 - **An open journey** that arrives in the evening: "Last way home from there" below its last stop, or a notice at the top
   when it arrives after that one has left.
@@ -757,8 +758,10 @@ rule of their own: the night network is in the timetable.
 **When it says nothing.** No Home saved; no position; home less than 500 m away, or no longer a walk than the maximum
 walk of Settings; faster than 5 m/s (riding); the way home is planned already; following a trip that has not arrived.
 
-**What it asks.** `lastConnection()` makes one request, seldom two. Both the home sheet's and the open journey's answer is
-kept for 10 min or until you have moved 500 m; an engine that cannot be reached is asked again after a minute.
+**What it asks.** `lastConnection()` plans once, and once more for the page before where the first holds only cancelled
+connections or those of the next morning (each plan may be two requests with "Less outside" on). The home sheet's and the
+open journey's answer are each kept for 10 min or until you have moved 500 m, and for a minute from half an hour before
+its first ride until half an hour after (delays), or when the engine could not be reached. Changed routing settings ask again.
 
 ## When the engine cannot answer
 
