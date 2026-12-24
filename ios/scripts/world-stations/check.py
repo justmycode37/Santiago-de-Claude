@@ -44,6 +44,8 @@ def one(f):
         if g[k] > limit and l[k] > 1.5: bad('track too steep', g[k], x[k, :2])
         d = min((x[:, 2] - rasters.sample(c, k, x[:, 0], x[:, 1]) for k in ('ground', 'surface')), key=lambda v: abs(np.nanmedian(v)) if np.isfinite(v).any() else 99); d = d[np.isfinite(d)]
         if len(d) > 2 and t['kind'] == 'Keine' and abs(np.median(d)) > .8: bad('track off the ground', np.median(d), x[len(x) // 2, :2])
+    for q in b['flights']:
+        if q.get('guess') and (v := shape.over_ground(c, q['xyz'])) > shape.AIR: bad('guessed stairs fly', v, q['xyz'][len(q['xyz']) // 2, :2])
     solid = [p['poly'] for p in b['platforms']]
     for r in b['bodies']:
         at = shapely.get_coordinates(r['outline'].representative_point())[0]; v, t = r['mesh']; tri = v[t]
