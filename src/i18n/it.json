@@ -2898,5 +2898,6 @@
 "Leave by {1}": "Partire entro le {1}",
 "Left at {1}": "Partito alle {1}",
 "Last way home: leave by {1}": "Ultimo rientro: partire entro le {1}",
+"The last way home has already left, at {1}": "L’ultimo rientro è già partito (partenza {1})",
 "You arrive after the last way home from there ({1}).": "L’arrivo è dopo l’ultimo rientro da lì ({1})."
 }

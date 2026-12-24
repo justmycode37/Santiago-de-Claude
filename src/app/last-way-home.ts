@@ -11,7 +11,7 @@ import { SETTINGS } from '../settings.ts';
 import { swissParts } from '../swiss-time.ts';
 import { showToast } from '../toast.ts';
 import { fmtTime, journeyEnd } from './journey-steps.ts';
-import { hereLately, recentFixList, whenLocated } from './location.ts';
+import { hereLately, recentFixList, userLngLat, whenLocated } from './location.ts';
 import { closeBoard } from './platforms.ts';
 import { kIcon } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
@@ -24,10 +24,10 @@ const nearHome = (at: LngLat, home: SavedPlace) => distM(at, home.p.ll) < NEAR_M
 /** The home sheet's line; hidden while there is nothing to say. */
 export const lastWay = Object.assign(mk('button', 'home-last'), { type: 'button', hidden: true });
 const rideAt = (j: Journey) => (rideLegs(j)[0]?.from?.dep ?? j.dep) * 1000;
-/** What is known now of the last way home from `from`, asked for in the background: again after 500 m or 10 min, near its departure after 1 min (delays). */
+/** What is known now of the last way home from `from`, asked for in the background: again after 500 m or 10 min, from the warning on after 1 min (delays). */
 function lastFrom(slot: 'here' | 'there', from: LngLat, date: string, home: SavedPlace, then: () => void): Journey | null {
   const was = S[slot], key = JSON.stringify([date, home.id, KanteJourney.options()]), same = was?.key === key && distM(was.from, from) < NEAR_M;
-  const soon = !!was && (was.down || (!!was.last && Math.abs(rideAt(was.last) - nowMs()) < WARN_MS));
+  const soon = !!was && (was.down || (!!was.last && was.last.t0 - nowMs() < WARN_MS && nowMs() - rideAt(was.last) < WARN_MS));
   if (same && Date.now() - was.at < (soon ? SOON_MS : AGAIN_MS)) return was.last;
   const known = same ? was.last : null, now: Asked = S[slot] = { from, key, at: Date.now(), down: false, last: known };
   void lastConnection(from, { lngLat: home.p.ll, kanteId: home.p.kanteId }, date).then(
@@ -42,14 +42,16 @@ export function wayBack(): { t: number; late: boolean } | null {
   const last = home && dest && date && !nearHome(dest.lngLat, home) ? lastFrom('there', dest.lngLat, date, home, () => queueSheet()) : null;
   return last && { t: last.t0, late: last.t0 < end };
 }
+/** From the positions: the phone's own speed is 0 at each stop of a tram. */
+const ridingMps = () => speedOf(recentFixList().filter((f) => Date.now() - f.t < FRESH_MS).map((f) => ({ ...f, speed: null }))) ?? 0;
 function fromHere(now: number): Journey | null {
   const home = SAVED_PLACES.get('home'), date = eveningOf(now), here = hereLately();
   if (!home || !date) return null;
-  if (!here && Date.now() - S.soughtAt > AGAIN_MS) { // (a still phone may send no position by itself)
+  if (!here && userLngLat && Date.now() - S.soughtAt > AGAIN_MS) { // (a still phone may send none by itself; the first one is the planner's to wait for)
     S.soughtAt = Date.now();
     void whenLocated().then(tick);
   }
-  if (!here || nearHome(here, home) || (speedOf(recentFixList().filter((f) => Date.now() - f.t < FRESH_MS)) ?? 0) > RIDING_MPS) return null;
+  if (!here || nearHome(here, home) || ridingMps() > RIDING_MPS) return null;
   const { dest } = journey, following = document.body.classList.contains('following');
   if (dest && (nearHome(dest.lngLat, home) || (following && journey.conn && now <= journeyEnd()))) return null; // (on the way: home, or to where it is asked from)
   return lastFrom('here', here, date, home, tick);
@@ -63,6 +65,10 @@ function tick() {
     S.shown = text;
     lastWay.hidden = !text;
     lastWay.replaceChildren(kIcon('shelter', 18), mk('span', null, 'Last way home'), mk('b', near ? 'near' : null, text));
+  }
+  if (last && gone && S.told > now && last.t0 < S.told - SOONER_MS) { // (the one told is cancelled, and the one before has left)
+    S.told = last.t0;
+    return showToast(`The last way home has already left, at ${fmtTime(ride)}`, 10_000, { label: 'Show', run: open });
   }
   if (!last || !near || left <= 0 || (last.t0 <= S.told + WARN_MS && last.t0 >= S.told - SOONER_MS)) return; // (told already, unless it is sooner now: cancelled, another place)
   S.told = last.t0;

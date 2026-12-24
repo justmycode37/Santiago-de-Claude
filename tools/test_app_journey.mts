@@ -1557,6 +1557,48 @@ await testAsync('map start: a failed first style is fetched again, then with a b
   });
 });
 
+group('The last way home');
+await testAsync('warned once, again when it is sooner or gone; asked every minute from the warning on', async () => {
+  const at = (hm: string) => fromSwiss(hm < '04' ? '2027-01-14' : '2027-01-13', hm), here: [number, number] = [7.44, 46.95];
+  // (a 10 min walk to its stop)
+  const way = (dep: string) => ({ t0: at(dep) - 600_000, dep: at(dep) / 1000 - 600, ride: at(dep) / 1000 });
+  let now = at('23:00'), last = way('00:11'), asks = 0, step = nothing;
+  const said: string[] = [], line = { ...fakeEl(), hidden: true, text: '', replaceChildren: (...x: { text?: string }[]) => { line.text = x.at(-1)!.text!; } };
+  await withGlobals({ document: { hidden: false, body: { classList: fakeClassList() }, addEventListener: nothing }, setInterval: (fn: () => void) => { step = fn; } }, () => withMocks([
+    ['dom.ts', { mk: (tag: string, _c: unknown, text?: string) => (tag === 'button' ? line : { text }) }, SRC_URL],
+    ['engine.ts', { KANTE: { failure: () => 'down' } }, SRC_URL],
+    ['engine-journey.ts', { KanteJourney: { options: () => ({}) }, rideLegs: (j: { ride: number }) => [{ from: { dep: j.ride } }] }, SRC_URL],
+    ['last-connection.ts', { eveningOf: () => '2027-01-13', lastConnection: async () => (asks++, { last, walk: null }) }, SRC_URL],
+    ['now.ts', { nowMs: () => now }, SRC_URL],
+    ['saved-places.ts', { SAVED_PLACES: { get: () => ({ id: 'h', p: { ll: [7.63, 46.75] } }), KEY: { onChange: nothing } } }, SRC_URL],
+    ['settings.ts', { SETTINGS: { prefs: () => ({ maxWalkMin: 20 }), close: nothing } }, SRC_URL],
+    ['toast.ts', { showToast: (t: string) => { said.push(t); } }, SRC_URL],
+    ['journey-steps.ts', { fmtTime: (ms: number) => fmtHm(ms + 3600_000), journeyEnd: () => 0 }],
+    ['location.ts', { hereLately: () => here, recentFixList: () => [], userLngLat: here, whenLocated: async () => {} }],
+    ['platforms.ts', { closeBoard: nothing }], ['sheet.ts', { kIcon: () => ({}) }], ['sheet-content.ts', { queueSheet: nothing }],
+    ['state.ts', { journey: { dest: null, conn: null } }], ['trip-ends.ts', { showDestinationJourney: nothing, startHere: nothing }],
+  ], async () => {
+    const realNow = Date.now;
+    Date.now = () => now;
+    try {
+      (await import(new URL('last-way-home.ts', APP_URL).href)).start();
+      const until = async (hm: string) => { for (; now < at(hm); now += 10_000) (step(), await flushAll()); };
+      await until('23:29');
+      eq([line.hidden, line.text, said, asks], [false, 'Leave by 00:01', [], 3], 'every 10 min');
+      await until('23:35');
+      eq(said, ['Last way home: leave by 00:01']);
+      last = way('23:56');
+      await until('23:37');
+      eq(said.slice(1), ['Last way home: leave by 23:46'], 'cancelled: the one before, within a minute or so');
+      last = way('23:26');
+      await until('23:39');
+      eq([line.text, said.slice(2)], ['Left at 23:26', ['The last way home has already left, at 23:26']], 'that one too');
+      await until('23:50');
+      eq(said.length, 3, 'said once');
+    } finally { Date.now = realNow; }
+  }));
+});
+
 finish('app_journey');
 // location.ts keeps its 60s whenLocated() timeout ref'd; exit once all tests finish.
 process.exit(process.exitCode || 0);

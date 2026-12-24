@@ -752,7 +752,8 @@ after 05:00 (a long way on a Saturday night) is not found; the one before it is 
   leave", and once its first ride has left "Left at 00:11". A tap plans that journey (once it is time to leave: the way
   home from now).
 - **A warning** half an hour before, once, and again when the time has become more than 5 min earlier (a cancellation,
-  another place): "Last way home: leave by 00:06", with "Show". Only while the app is open.
+  another place): "Last way home: leave by 00:06", with "Show"; or "The last way home has already left, at 23:11" where
+  the one it told of is cancelled and the one before is gone. Only while the app is open.
 - **An open journey** that arrives in the evening: "Last way home from there" below its last stop, or a notice at the top
   when it arrives after that one has left.
 
@@ -761,8 +762,8 @@ walk of Settings; faster than 5 m/s (riding); the way home is planned already; f
 
 **What it asks.** `lastConnection()` plans once, and asks for up to three pages before it where it holds only cancelled
 connections or those of the next morning ("Less outside" adds one request to the first). The home sheet's and the
-open journey's answer are each kept for 10 min or until you have moved 500 m, and for a minute from half an hour before
-its first ride until half an hour after (delays), or when the engine could not be reached. Changed routing settings ask again.
+open journey's answer are each kept for 10 min or until you have moved 500 m, and for a minute from the warning until half
+an hour after its first ride has left (delays), or when the engine could not be reached. Changed routing settings ask again.
 
 ## When the engine cannot answer
 

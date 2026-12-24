@@ -2662,6 +2662,7 @@
 "Leave by {1}": "Partir avant {1}",
 "Left at {1}": "Parti à {1}",
 "Last way home: leave by {1}": "Dernier retour : partir avant {1}",
+"The last way home has already left, at {1}": "Le dernier retour est déjà parti (départ {1})",
 "You arrive after the last way home from there ({1}).": "Vous arrivez après le dernier retour possible depuis là-bas ({1}).",
 "Show": "Afficher"
 }
