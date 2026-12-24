@@ -160,6 +160,8 @@ final class BuildingStore {
         (sets, empty) = (new, [])
     }
 
+    /// All of them: nobody sees any.
+    func clear(_ gpu: WorldGPU) { for c in Array(cells.values) { take(c, gpu) } }
     /// All that is not drawn.
     func shrink(_ gpu: WorldGPU, now: Double) { drop(.max, gpu, now: now) }
     func makeRoom(_ size: Int, _ gpu: WorldGPU, now: Double) { drop(size, gpu, now: now) }

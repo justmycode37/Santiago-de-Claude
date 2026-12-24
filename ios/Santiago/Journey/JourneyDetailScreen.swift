@@ -40,7 +40,7 @@ struct JourneyDetailScreen: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
         }
-        .safeAreaBar(edge: .top, spacing: 0) {
+        .cardHead {
             if isPage {
                 PageBar(onBack: back, onMap: store.journey(id: journeyID) == nil ? nil : { app.showOnMap() })
             } else {

@@ -109,6 +109,19 @@ struct WorldLineTests {
         #expect(try abs(#require(second?.1) - 520) < 1)
     }
 
+    /// The tunnel is known from 15 m before its mouth, where the line is still on its bridge, 30 m over the slope: it does not fall off it. Under a
+    /// valley far inside it stays below the land.
+    @Test func aTunnelThatBeginsOnTheBridgeHasNoStep() throws {
+        let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(2000, 0)]], tunnels: [0.25...0.75]))
+        func land(_ s: Double) -> Double { s < 515 ? 470 : abs(s - 1000) < 100 ? 480 : 560 }
+        let z = try l.heights(l.corners.map { land($0.along) }) { _, _, _ in 500 }.map { try #require($0) }
+        let inside = zip(l.corners, z).filter { $0.0.tunnel != nil }
+        #expect(inside.contains { $0.0.along < 515 } && inside.contains { abs($0.0.along - 1000) < 50 })
+        #expect(abs(try #require(inside.first).1 - 500) < 0.01)
+        for (a, b) in zip(inside, inside.dropFirst()) where b.0.along < 800 { #expect(abs(b.1 - a.1) <= (b.0.along - a.0.along) * WorldLines.dip + 0.01, "\(b.0.along)") }
+        for (c, h) in inside where abs(c.along - 1000) < 100 { #expect(h <= 480) }
+    }
+
     // MARK: Drawn
 
     private static func line(_ way: WorldLine, _ colour: SIMD4<Float> = SIMD4(0, 0, 1, 1), width: Double = 8, dash: [Double]? = nil) -> LinePart.Line {
@@ -196,6 +209,7 @@ struct WorldLineTests {
         let onBridge = try await p.rest(camera) { try part.isSettled && isBlue(40, up: 60) }
         #expect(onBridge)
         // Memory runs short: what is in the picture stays. Not in it, it goes, and is there again when the world is.
+        p.renderer.context.isSeen = true
         part.shrink()
         #expect(part.isSettled)
         p.renderer.context.isSeen = false

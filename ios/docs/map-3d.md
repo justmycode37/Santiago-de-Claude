@@ -256,6 +256,7 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
 - **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
   OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out. Only the world asks for them; the flat map does nothing for it. The heights are always those of the rails
   just outside of the real portals (at a portal the land is often the top of the rock, and a bridge may lead right up to it), also when the line begins or ends at a train in the middle; where neither is known there is a gap.
+  Under a valley it stays below the land, but goes down to it gently: OpenStreetMap's tunnel may begin a few metres before the mouth, where the line is still on its bridge.
 - **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
 - **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
   heights are looked up for 0.1 ms in a frame (1.5 ms for the first ones); until then, and until there is room for them in the buffers, the old ones are drawn.
@@ -340,7 +341,7 @@ Loading, reading from the disk, decoding, making the meshes and drawing the grou
 (`TileFeed.deliver`): six loads and two decoders at a time; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
 back is handed out again only after the frame that last read it is done (`WorldArena.sweep`).
 
-**Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96, trees 24, stations 28 and stops 8 MB; landmarks, bridges and the lines take what they need. Together that is more than there is, so when somebody finds no room (`WorldArena.isShort`) land and buildings each give back 16 MB of what is not in the picture, every two seconds at most, and who went without asks again (`WorldPart.makeRoom`). The ground's pages have 48 MB, 64 on a phone with
+**Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96, trees 24, stations 28 and stops 8 MB; landmarks, bridges and the lines take what they need. Together that is more than there is, so when somebody finds no room (`WorldArena.isShort`) land and buildings each give back 16 MB of what is not in the picture, every two seconds at most, and who went without asks again (`WorldPart.makeRoom`). Is all there is in the picture, they ask after 4, 8, 16, 32 s while the map stands still, so that it comes to rest (`WorldArena.pause`). The ground's pages have 48 MB, 64 on a phone with
 6 GB or more. The multisampled targets are memoryless. Measured on the Mac: Zürich's 8,988 buildings 57 MB, Bern's 6,429 28 MB. A part that gets no room keeps what it has and asks again later: coarser, not empty.
 On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150, base map 120, trees 60) and loses its oldest first; iOS may take all of it.
 
@@ -351,7 +352,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | No network | what is on the disk, else coarser land; all of Switzerland is in the app coarsely, and the landmarks. What failed is asked for again after 2, 4, 8, 16, 30 s, and at once when the network is back. When the last try is over the map gets a frame, so what waited for it goes on without |
 | 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
 | Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
-| The map is flat again | loading stops at once; after 20 s all goes that a memory warning would take |
+| The map is flat again | loading stops at once; after 20 s, or with a memory warning, all of it goes, but for the coarse land that is in the app |
 | Another page is in front of the map (`MapModel.isAsleep`) | no frames, no loading, and at once all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
 | A damaged tile or model | it is left out, a tile for a day; the decoders check every length and every index before they read |

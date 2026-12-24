@@ -328,7 +328,7 @@ final class MapHost: NSObject {
 
     private func readTheme() -> MapTheme {
         let scale = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: view.traitCollection) / 100
-        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: view.traitCollection.accessibilityContrast == .high)
+        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: MapModel.has3D && view.traitCollection.accessibilityContrast == .high)
     }
 
     private func refreshTheme(comingBack: Bool = false) {
@@ -680,7 +680,8 @@ final class MapHost: NSObject {
     private var namesOften: Double { showsFlat ? 0 : 0.25 }
 
     /// Where the names and signs are that go before the vehicles' labels: of what is chosen, and the traveller's own. Points of the map's view, as of the last layout.
-    private(set) var firstLabels: [CGRect] = []
+    var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } }
+    private var placed: (items: [MapLabelLayout.Item], sides: [Int?]) = ([], [])
 
     /// The world shows other labels of vehicles than before, or they have moved on (`MapWorld.labels`).
     func labelsMoved() { namesSoon() }
@@ -732,7 +733,7 @@ final class MapHost: NSObject {
             }
         }
         let sides = MapLabelLayout.place(items, taken: world?.labels ?? [])
-        firstLabels = zip(items, sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] }
+        placed = (items, sides)
         for (a, side) in zip(owners, sides) where a.nameSide != side {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }

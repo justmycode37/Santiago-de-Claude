@@ -45,8 +45,8 @@ struct PlaceSheet: View {
             .animation(.smooth, value: details)
         }
         .softEdges()
-        .safeAreaBar(edge: .top, spacing: 0) { head }
         .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.isPeeking ? 0 : 1) }
+        .cardHead { head }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityAction(.escape, close)
         .onAppear { search.cardOpened(SearchResult(place: current)) }
