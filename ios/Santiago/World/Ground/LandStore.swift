@@ -19,8 +19,14 @@ final class LandStore {
     /// Grows with every tile that comes: what stands on the land looks again.
     private(set) var version = 0
     private var busy: Set<TileKey> = []
-    /// Tiles that came before the one above them.
-    private var early: [TileKey: TileBlob] = [:]
+    /// Tiles that came before the one above them; pauses prediction at `maxEarly` and resumes at `resumeEarly` to avoid oscillation.
+    private var early: [TileKey: TileBlob] = [:] {
+        didSet {
+            if early.count >= Self.maxEarly { earlyPaused = true }
+            else if early.count <= Self.resumeEarly { earlyPaused = false }
+        }
+    }
+    private var earlyPaused = false
     /// Sheets already opened off the main thread while waiting for their parent.
     private var earlySheets: [TileKey: (sheet: LandSheet, own: Int)] = [:]
     /// Pre-baked GPU-layout land tiles on disk (mapped, directly copied to GPU buffers on warm visits).
@@ -100,10 +106,10 @@ final class LandStore {
         dropEarly(under: k)
     }
     func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil || earlySheets[k] != nil }
-    /// Maximum number of tiles buffered waiting for a missing parent.
-    static let maxEarly = 32
-    /// True once `early` is full: callers stop predicting deeper terrain whose parents are missing instead of churning.
-    var isEarlyFull: Bool { early.count >= Self.maxEarly }
+    /// Maximum number of tiles buffered waiting for a missing parent, and the lower threshold where prediction resumes.
+    static let maxEarly = 32, resumeEarly = 16
+    /// True once `early` hits `maxEarly` until it drains to `resumeEarly`, stopping prediction churn without oscillating at 32.
+    var isEarlyFull: Bool { earlyPaused }
     /// Count of buffered tiles awaiting a parent, exposed for tests.
     var earlyCount: Int { early.count + earlySheets.count }
 
@@ -270,8 +276,7 @@ final class LandStore {
             guard self.generation == gen else { return }
             guard let (sheet, own) = opened else {
                 // (it is damaged: until the app starts again the coarser one stands for it)
-                empty.insert(key)
-                for q in 0..<4 { early[LandGrid.child(key, q)] = nil; earlySheets[LandGrid.child(key, q)] = nil }
+                nothing(at: key)
                 done()
                 return
             }
