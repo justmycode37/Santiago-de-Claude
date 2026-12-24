@@ -161,4 +161,30 @@ struct LanguageTests {
         #expect(plain(String(localized: "\(name), \(five) changes", bundle: b, locale: en)) == "Bern، 5 تغييرات")
         #expect(plain(String(localized: "\(name), \(one) changes", bundle: b, locale: en)) == "Bern، تغيير 1")
     }
+
+    /// A folder that is not whole is never used, and what cannot be written leaves the one before in use.
+    @Test func aHalfWrittenLanguageIsNotUsed() throws {
+        let files = LanguageFiles(folder: .temporaryDirectory.appending(path: "languages-\(UUID().uuidString)")), manager = FileManager.default
+        let ar = try #require(AppLanguage.of("ar")), strings = [AppString(key: "Settings")], home = files.folder.appending(path: "ar")
+        defer {
+            try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: home.path(percentEncoded: false))
+            try? manager.removeItem(at: files.folder)
+        }
+        func shown() -> String { files.bundle(ar).localizedString(forKey: "Settings", value: "none", table: nil) }
+        func folders() throws -> [String] { try manager.contentsOfDirectory(atPath: home.path(percentEncoded: false)).filter { $0.hasSuffix(".lproj") }.sorted() }
+        try files.save(["Settings": "one"], strings, ar)
+        #expect(shown() == "one")
+        // left behind by a version that wrote file by file
+        let half = home.appending(path: "2.lproj")
+        try manager.createDirectory(at: half, withIntermediateDirectories: true)
+        try Data().write(to: half.appending(path: "Localizable.strings"))
+        #expect(shown() == "one")
+        try files.save(["Settings": "two"], strings, ar)
+        #expect(shown() == "two")
+        #expect(try folders() == ["1.lproj", "3.lproj"], "the one still on screen stays, the half one goes")
+        // nothing can be written there: a full disk
+        try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: home.path(percentEncoded: false))
+        #expect(throws: (any Error).self) { try files.save(["Settings": "three"], strings, ar) }
+        #expect(shown() == "two" && files.texts(ar) == ["Settings": "two"])
+    }
 }

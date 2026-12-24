@@ -138,6 +138,9 @@ nonisolated enum TranslationText {
 
     // MARK: The files
 
+    /// The texts, and those with a count.
+    static let fileNames = ["Localizable.strings", "Localizable.stringsdict"]
+
     /// Writes the translations as the strings files a bundle reads, into the folder `url`.
     /// - Parameter texts: the answers by masked text.
     static func write(_ strings: [AppString], texts: [String: String], to url: URL) throws {
@@ -156,7 +159,7 @@ nonisolated enum TranslationText {
             counted[s.key] = ["NSStringLocalizedFormatKey": "%\(count)$#@n@", "n": forms]
         }
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        for (name, table) in [("Localizable.strings", plain as [String: Any]), ("Localizable.stringsdict", counted)] {
+        for (name, table) in zip(fileNames, [plain as [String: Any], counted]) {
             try PropertyListSerialization.data(fromPropertyList: table, format: .binary, options: 0).write(to: url.appendingPathComponent(name))
         }
     }

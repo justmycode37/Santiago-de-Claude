@@ -10,7 +10,8 @@ final class LanguageStore {
 
     private(set) var state: State = .ready
     @ObservationIgnored private let files: LanguageFiles
-    @ObservationIgnored private let strings: [AppString]
+    /// The texts to ask for; nil for the app's (`appStrings`).
+    @ObservationIgnored private let given: [AppString]?
     @ObservationIgnored private let send: @Sendable (URLRequest) async throws -> (Data, URLResponse)
     @ObservationIgnored private var work: Task<Void, Never>?
     /// The language whose words did not all come, and how often they were asked for in vain.
@@ -36,7 +37,7 @@ final class LanguageStore {
         let watch = isReachable == nil ? ConnectionWatch() : nil
         connection = watch
         self.isReachable = isReachable ?? { watch?.isOnline != false && UIApplication.shared.applicationState != .background }
-        self.strings = strings ?? Self.appStrings
+        given = strings
         if let send { self.send = send } else {
             let config = URLSessionConfiguration.ephemeral
             config.httpShouldSetCookies = false
@@ -46,8 +47,8 @@ final class LanguageStore {
         watch?.cameBack = { [weak self] in self?.woke() }
     }
 
-    /// Every text of the app (scripts/build-string-catalog.mjs writes the list).
-    static let appStrings: [AppString] = Bundle.main.url(forResource: "app-strings", withExtension: "json")
+    /// Every text of the app (scripts/build-string-catalog.mjs writes the list). Read when a language that is not the app's own is loaded, not before.
+    nonisolated static let appStrings: [AppString] = Bundle.main.url(forResource: "app-strings", withExtension: "json")
         .flatMap { try? JSONDecoder().decode([AppString].self, from: Data(contentsOf: $0)) } ?? []
 
     /// The language of Settings changed, or the app starts.
@@ -85,10 +86,10 @@ final class LanguageStore {
 
     /// Asks for what is missing.
     private func load(_ language: AppLanguage) async -> Came {
-        let files = files, strings = strings, send = send
-        let kept = await Task.detached { files.texts(language) }.value
-        var texts = TranslationText.tidy(kept, language)
-        if texts != kept { await show(texts, language) } // (kept by a version that did not tidy them)
+        let files = files, given = given, send = send
+        let (kept, strings) = await Task.detached { (files.texts(language), given ?? Self.appStrings) }.value
+        var texts = TranslationText.tidy(kept, language), isSaved = true
+        if texts != kept { isSaved = await show(texts, strings, language) } // (kept by a version that did not tidy them)
         var empty = Set<String>()
         // (a second round for the few whose answer lost a number; not for the empty ones, which Google sends when it is asked much)
         for _ in 0..<2 {
@@ -119,7 +120,7 @@ final class LanguageStore {
                     done += answers.count
                     state = .loading(Double(done) / Double(missing.count))
                     if done == missing.count || shown.duration(to: .now) > .seconds(1) {
-                        await show(texts, language)
+                        isSaved = await show(texts, strings, language)
                         shown = .now
                     }
                     next()
@@ -128,19 +129,22 @@ final class LanguageStore {
             guard !Task.isCancelled else { return .all }
             if failed { state = .failed; return .notAll }
         }
+        guard isSaved else { state = .failed; return .notAll }
         state = .ready
         await Task.detached { files.removeOthers(than: language) }.value
         return empty.contains { empties[$0, default: 0] < Self.emptyTries } ? .someEmpty : .all
     }
 
-    private func show(_ texts: [String: String], _ language: AppLanguage) async {
-        let files = files, strings = strings
-        let bundle = await Task.detached { () -> Bundle in
-            try? files.save(texts, strings, language)
-            return files.bundle(language)
+    /// False where they could not be kept, on a full disk: what was there before stays in use.
+    private func show(_ texts: [String: String], _ strings: [AppString], _ language: AppLanguage) async -> Bool {
+        let files = files
+        let (isSaved, bundle) = await Task.detached { () -> (Bool, Bundle) in
+            let isSaved = (try? files.save(texts, strings, language)) != nil
+            return (isSaved, files.bundle(language))
         }.value
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return isSaved }
         AppText.shared.table = .init(language: language, bundle: bundle)
+        return isSaved
     }
 
     // MARK: The system's part
