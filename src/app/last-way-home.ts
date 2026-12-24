@@ -53,7 +53,7 @@ function fromHere(now: number): Journey | null {
   }
   if (!here || nearHome(here, home) || ridingMps() > RIDING_MPS) return null;
   const { dest } = journey, following = document.body.classList.contains('following');
-  if (dest && (nearHome(dest.lngLat, home) || (following && journey.conn && now <= journeyEnd()))) return null; // (on the way: home, or to where it is asked from)
+  if (dest && (nearHome(dest.lngLat, home) || (following && (!journey.conn || now <= journeyEnd())))) return null; // (on the way: home, or to where it is asked from)
   return lastFrom('here', here, date, home, tick);
 }
 function tick() {
@@ -66,6 +66,7 @@ function tick() {
     lastWay.hidden = !text;
     lastWay.replaceChildren(kIcon('shelter', 18), mk('span', null, 'Last way home'), mk('b', near ? 'near' : null, text));
   }
+  if (last && !gone && S.toldRide > now) S.toldRide = Math.max(S.toldRide, ride); // (delayed: it can still be cancelled after its old time)
   if (last && gone && S.toldRide > now && last.t0 < S.told - SOONER_MS) { // (the one told is cancelled, and the one before has left)
     Object.assign(S, { told: last.t0, toldRide: ride });
     return showToast(`The last way home has already left, at ${fmtTime(ride)}`, 10_000, { label: 'Show', run: open });
