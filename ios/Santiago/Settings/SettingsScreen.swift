@@ -293,6 +293,7 @@ struct SettingsScreen: View {
         fares.setHalfFare(false)
         if fares.hasDummy { fares.setDummy(false) } // developer mode goes off, and its dummy trips with it (settings.ts)
         pace.forget()
+        UserDefaults.standard.removeObject(forKey: JourneyTimeSheet.arriveByKey) // (the web's trip-ends.ts, `resets`)
         AppClock.shared.stop()
     }
 
