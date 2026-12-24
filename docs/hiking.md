@@ -37,9 +37,9 @@ by itself, anywhere on the trail. Walked the other way, it counts to the start.
 - **Matching** (`follow`): a trail may pass one place twice (loops, there and back, hairpins), so every place on it near
   a fix is kept, for each way of walking, with a cost: how far the fix is, going backwards, turning round, going faster
   than on foot. The figures show only while all likely places have the same way left; else the card asks you to walk on
-  a little (20 to 120 m). Turned round on the way, it takes up to 240 m to count to the start; until then the figures
-  are still the way to the end. Nothing counts on the fixes in between, so after a time without GPS (a web page gets none with
-  the screen off) the next one is enough, or the next few where the trail passes twice.
+  a little (20 to 120 m). Turned round on the way, it takes up to 250 m to count to the start (more with coarse GPS);
+  until then the figures are still the way to the end. Nothing counts on the fixes in between, so after a time without
+  GPS (a web page gets none with the screen off) the next one is enough, or the next few where the trail passes twice.
 - **Off the trail** (over 40 m, more with coarse GPS): the figures stay up to 300 m from where you were seen to leave it, for a
   break; farther, or out of the pocket beside the trail, they go. GPS worse than ±60 m is not used; after 90 s without a better fix the card waits for one.
 - Not for a GPX file whose gaps are over 5 % of its length: where they are is not kept, so what is left is not known.

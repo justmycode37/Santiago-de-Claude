@@ -964,6 +964,11 @@ test('a hike: the phone back out of the pocket, breaks, and off the trail', () =
   // Ten minutes later at a place passed both ways: 100 m on after a rest, or already on the way back? Not said until you walk on.
   eq([hikeWalk(BACK, [[0, 3.5], [3.6, 3.6, 600]]), hikeWalk(BACK, [[0, 3.5], [3.6, 3.8, 600]]), hikeWalk(BACK, [[0, 3.5], [4.4, 4.6, 600]])].map((r) => hikeSays(r.last)),
     ['unsure', '4.2 left, to the end', '3.4 left, to the end']);
+  // With a steady GPS: an hour later at the very place it was last seen at, on the way back by now? But a rest seen all along is no time to have walked in.
+  const still = (walk: HP.Walk, s: number) => HP.follow(BACK, walk, { ll: walk.at.ll, acc: 10, t: walk.t + s * 1000 })!;
+  const { walk: hutUp } = hikeWalk(BACK, [[0, 3.5]]), rested = Array.from({ length: 60 }).reduce<HP.Walk>((w) => still(w, 10), hutUp);
+  eq([hikeSays(HP.progressOf(BACK, still(hutUp, 3600))), hikeSays(HP.progressOf(BACK, rested))], ['unsure', '4.5 left, to the end']);
+  assert(hikeWalk(BACK, [[3.5, 3.7]], rested).seen.every((p) => p && p.left > 4.2));
   // An hour on a bench by the trail changes nothing.
   const bench = hikeWalk(LOOP, [[0, 3], ...Array.from({ length: 180 }, (): [number, number] => [3, 3])]);
   assert(bench.seen.slice(-300).every((p) => p && Math.abs(p.left - 5) < 0.05 && p.dir > 0));

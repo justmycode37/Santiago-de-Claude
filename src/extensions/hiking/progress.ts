@@ -50,19 +50,19 @@ const cheapest = (places: readonly Place[], dir?: number) =>
 /** The walk after one more fix; null while you have not been on the trail. */
 export function follow(line: Line, walk: Walk | null, fix: Fix): Walk | null {
   if (!(fix.acc <= MAX_ACC) || (walk && fix.t <= walk.t)) return walk;
-  // (a rest: fixes that only wobble would add up to a way walked)
-  if (walk && walk.off == null && distM(walk.at.ll, fix.ll) < Math.min(fix.acc, WOBBLE_M)) return { ...walk, t: fix.t };
+  // (a rest: fixes that only wobble would add up to a way walked; not when back at the same place after a time unseen)
+  if (walk && walk.off == null && fix.t - walk.t <= UNSEEN_MS && distM(walk.at.ll, fix.ll) < Math.min(fix.acc, WOBBLE_M)) return { ...walk, t: fix.t };
   const found = nearby(line, fix.ll, Math.max(40, fix.acc + 25));
   if (!found.length) {
     const off = walk && distM(fix.ll, pointAtKm(line.pts, line.cum, cheapest(walk.places)!.km));
     return walk && { ...walk, off: off!, unseen: walk.off == null ? fix.t - walk.t > UNSEEN_MS : walk.unseen };
   }
-  const dt = walk ? (fix.t - walk.at.t) / 1000 : 0, slack = .03 + fix.acc / 1000, atStart = found.some((f) => f.km < END_KM);
+  const dt = walk ? (fix.t - walk.at.t) / 1000 : 0, unseenS = walk ? (fix.t - walk.t) / 1000 : 0, slack = .03 + fix.acc / 1000, atStart = found.some((f) => f.km < END_KM);
   const places = found.flatMap(({ km, d }) => ([1, -1] as const).map((dir): Place => {
     // Afresh: at the start rather than at the end of a loop, and rather towards the end, unless you are standing at it.
     let cost = (walk ? AFRESH : 0) + (dir > 0 || total(line) - km < 2 * END_KM ? 0 : km < END_KM ? FROM_START : OTHER_WAY) + (atStart && km >= END_KM ? NOT_START : 0);
     for (const p of walk?.places ?? []) {
-      const moved = km - p.km, tooFast = Math.max(0, Math.abs(moved) - slack - WALK_KMS * dt) / FAST_KM;
+      const moved = km - p.km, tooFast = Math.max(0, Math.abs(moved) - slack - WALK_KMS * unseenS) / FAST_KM;
       cost = Math.min(cost, p.cost + (p.dir === dir || leftOf(line, p) < END_KM ? 0 : TURN) + Math.max(0, -moved * dir) / Math.max(BACK_KM, fix.acc / 1000) + tooFast);
     }
     // (fixes a second apart are off by the same: they count together as one; no single one is enough to be sure)
