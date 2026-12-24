@@ -9,6 +9,7 @@ struct DemoPage: View {
     let safe: EdgeInsets
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -65,7 +66,7 @@ struct DemoPage: View {
         return Text(name).type(12, isNow ? 600 : 400, line: 14.4).foregroundStyle(isNow ? Palette.barText : Palette.obDim).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 10)
-            .overlay(alignment: .top) { Rectangle().fill(player.act >= i ? Palette.userBlue : Palette.spFill).frame(height: 3) }
+            .overlay(alignment: .top) { Rectangle().fill(player.act < i ? Palette.spFill : scheme == .dark ? Palette.accentInk : Palette.userBlue).frame(height: 3) }
             .animation(still ? nil : .easeInOut(duration: 0.4), value: player.act)
     }
 }
@@ -79,7 +80,7 @@ private struct HoldButton: View {
     var body: some View {
         VStack(spacing: 1) {
             Icon(WebIcon.Tour.fast, size: 26)
-            Group { if player.holding { Text(verbatim: "2×").type(13, 700, line: 14.3) } else { Text("Hold").type(12, 600, line: 13.2) } }
+            Group { if player.holding { Text(verbatim: "2×").type(13, 700, line: 14.3) } else { Text("Hold").type(12, 900, line: 13.2) } }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 8).padding(.vertical, 6)
@@ -112,7 +113,7 @@ private struct DemoCardView: View {
         let c = content
         HStack(spacing: 11) {
             Icon(c.icon, size: 23, line: 2).foregroundStyle(.white).frame(width: 40, height: 40)
-                .background { Circle().fill(c.color).animation(still ? nil : .easeInOut(duration: 0.45), value: card) }
+                .background { Circle().animation(still ? nil : .easeInOut(duration: 0.45)) { $0.foregroundStyle(c.color) } } // (its colour only: the card changes its height at once)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: c.title).type(15.5, 700, line: 18.6, tracking: -0.155)
                 Text(verbatim: c.note).type(13, line: 16.25).opacity(0.8)

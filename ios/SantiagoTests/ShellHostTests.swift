@@ -196,7 +196,7 @@ final class ShellHostTests: XCTestCase {
     func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)
         defer { VoiceOverTree.read(false) }
-        let app = AppModel(), search = SearchStore(), live = LiveServices(app: app)
+        let app = AppModel(), live = LiveServices(app: app), search = SearchStore()
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
             .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app, search).liveStores(live))

@@ -84,7 +84,7 @@ struct ShareScreen: View {
 
     private func note(_ icon: WebIcon, _ title: String, _ detail: String?, _ hint: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Icon(icon, size: 34).foregroundStyle(Palette.accentInk)
+            Icon(icon, size: 34).foregroundStyle(Palette.accentInk).padding(.leading, -6) // (its drawing begins within its box)
             Text(verbatim: title).font(.title2.bold()).lineLimit(4)
             if let detail { Text(verbatim: detail).foregroundStyle(.secondary) }
             if let hint { Text(verbatim: hint).font(.subheadline).foregroundStyle(.secondary) }

@@ -111,6 +111,7 @@ struct PageHost: View {
                     SheetDestination(route: first)
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { PageClose(label: "Close") { app.pages = [] } }.sharedBackgroundVisibility(.hidden) }
                         .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
+                        .swipesBack()
                 }
                 .background(Palette.spBg.ignoresSafeArea())
                 .accessibilityAction(.escape) { app.back() }

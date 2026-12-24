@@ -52,6 +52,8 @@ are fetched when chosen. A change shows at once, without a restart.
   `check-strings.mjs` finds a `Text(verbatim:)` that puts such a line together on the spot; one that comes ready from a model it cannot see.
 - A delay ("+3 min"): `SwissTime.delay` or `shortDelay`, in the widgets `SignedNumber`; a floor ("−1"): `QuayText.level`, `StationLabels.signed`. In Arabic and Hebrew they keep the sign with its number;
   for VoiceOver `SignedNumber.spoken` takes the marks out again.
+- An icon stays as it is drawn (a turn to the left is one everywhere), but for those that point along the words (a way back, a chevron): `ALONG` in
+  `scripts/build-web-look.mjs`. The pages themselves are laid out from the right there, as iPhone apps are; the web app only turns its texts.
 - The app's page in the iPhone's Settings has a language as well. The later choice counts, wherever it was made (`AppLanguage.sync`, at every start): one made there becomes
   the app's, one made in the app is told to iOS for what it draws itself. "None" there means the first of the iPhone's languages that is the app's own.
 - `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.

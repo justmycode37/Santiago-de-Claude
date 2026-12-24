@@ -61,7 +61,7 @@ struct PlaceSmall: View {
             HStack(alignment: .top) {
                 PlaceSign(place: place, size: 46)
                 Spacer()
-                Icon(WebIcon.Bar.plan, size: 24).flipsForRightToLeftLayoutDirection(true).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
+                Icon(WebIcon.Bar.plan, size: 24).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
             }
             Spacer(minLength: 4)
             Text(verbatim: place.title).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7).privacySensitive(place.isPrivate)

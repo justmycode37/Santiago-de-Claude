@@ -44,7 +44,7 @@ struct SetPage<Top: View, Content: View>: View {
             .background(Palette.spBg.ignoresSafeArea())
         }
         .background(Palette.spBg.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar) // (not only its button: the swipe back from the edge stays)
+        .toolbar(.hidden, for: .navigationBar) // (the stack has `swipesBack`)
     }
 
     @ViewBuilder private var head: some View {
@@ -142,7 +142,7 @@ struct SetDetails<Content: View>: View {
             Button { if let given { given.wrappedValue.toggle() } else { own.toggle() } } label: {
                 HStack(spacing: isFoot ? 5 : 7) {
                     Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 8, y: 4.5), CGPoint(x: 0, y: 9)]) }.fill().frame(width: 8, height: 9).rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .flipsForRightToLeftLayoutDirection(true)
+                        .environment(\.layoutDirection, .leftToRight).flipsForRightToLeftLayoutDirection(true)
                     if isFoot { Text(title).type(13, line: 18.2) } else { Text(title).type(14, line: 19.6) }
                 }
                 .frame(minHeight: isFoot ? nil : 44).contentShape(Rectangle().inset(by: isFoot ? -13 : 0))
@@ -241,7 +241,7 @@ struct SetSwitch: View {
     init(_ icon: WebIcon?, _ title: Text, note: Text? = nil, isOn: Binding<Bool>) { (self.icon, self.title, self.note, _isOn) = (icon, title, note, isOn) }
 
     var body: some View {
-        Button { isOn.toggle() } label: {
+        Button { if !TouchWatch.isSwipe { isOn.toggle() } } label: {
             SetRow(icon, title, note: note) { SwitchKnob(isOn: isOn) }
         }
         .buttonStyle(SwitchPress())
@@ -259,7 +259,7 @@ struct WebSwitch: ToggleStyle {
     var zoom: CGFloat = 1
 
     func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
+        Button { if !TouchWatch.isSwipe { configuration.isOn.toggle() } } label: {
             HStack(spacing: 14) {
                 if !isAlone { configuration.label.frame(maxWidth: .infinity, alignment: .leading) }
                 SwitchKnob(isOn: configuration.isOn).scaleEffect(zoom).frame(width: 51 * zoom, height: 31 * zoom)
