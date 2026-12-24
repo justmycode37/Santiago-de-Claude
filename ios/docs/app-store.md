@@ -6,14 +6,25 @@ something new.
 ## Upload a build
 
 1. Open `Santiago.xcodeproj`. Target **Santiago** › *Signing & Capabilities*: *Automatically manage signing* is on, the
-   team is set. The first time, Xcode registers the bundle ID `app.omniroute.santiago` with your account.
+   team is set, also on **SantiagoWidgets** and **SantiagoShare**. The first time, Xcode registers with your account what the three need:
+
+   | Bundle ID | Capabilities |
+   |---|---|
+   | `app.omniroute.santiago` | App Groups, Time Sensitive Notifications |
+   | `app.omniroute.santiago.widgets` | App Groups |
+   | `app.omniroute.santiago.share` | App Groups |
+
+   The group is `group.app.omniroute.santiago` for all three. Time Sensitive Notifications are for "time to leave" and "get off at the next stop", which must come through a Focus.
 2. In App Store Connect: *Apps* › **+** › *New App*, iOS, bundle ID `app.omniroute.santiago`, a SKU of your choice.
 3. In Xcode choose *Any iOS Device (arm64)*, then *Product* › *Archive*, then *Distribute App* › *App Store Connect*.
 4. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (`MARKETING_VERSION` for a new version), then
    `scripts/dev.sh gen`.
 
 `scripts/dev.sh archive` builds the same release archive without signing and checks that the privacy manifest, the icon
-and the version keys are in it.
+and the version keys are in it. It warns while the contact is missing ([below](#still-needs-a-person)) and if the testing tools are in it.
+
+A mail **ITMS-90683** may come after the upload, about a missing `NSLocationAlwaysAndWhenInUseUsageDescription`: MapLibre contains the call that asks for "Always", the app
+never makes it. As a warning it can be left. Only if the upload is refused for it, add the key to `Santiago/Info.plist` with the text of `NSLocationWhenInUseUsageDescription`.
 
 ## Answers
 
@@ -26,6 +37,10 @@ and the version keys are in it.
 | Background location | While a journey is followed: to say when to get off and to keep the Live Activity right. And with "Track my skiing (riding) speed" switched on (off at first), while you are in or near an area (it begins within 1 km of a run, trail or lift and ends about 2 km from them): to measure your speed with the phone in a pocket. The area's card and Settings › Privacy say so while it goes on, with "Stop measuring". By itself it ends at the latest 3 hours after the last run, or 60 minutes after the app was last opened if that is later; before the first run, moving more than 1 km in the area or climbing starts the 60 minutes again. It does not begin between 23:00 and 6:00 (unless "Measure again" is tapped), nor on board while a journey is followed |
 | Content rights | "Yes, it contains third-party content, and I have the rights": timetable, map and places are open data, credited in Settings › Acknowledgements; photos of places come from Wikimedia, a few from another website that OpenStreetMap names. Events are name, date, place and a short description with a link to the organiser; the organisers' pictures are left out, as nobody has permitted them yet ([below](#pictures-of-events)) |
 | Advertising identifier, tracking | None |
+| Age rating | No to violence, gambling, medical content, chat, advertising and user-generated content. *Unrestricted web access*: no, links open in Safari. *Shared Location* (asked since November 2026: "sharing of real-world location with another person or group"): yes, as a shared journey names its exact start, which can be where you stand. It is one journey, not a live position. In Brazil this gives A16 |
+| EU trader (Digital Services Act) | To be declared in *Business* before the first submission, also without the EU among the countries. Whoever publishes must judge it: a trader's address, phone number and e-mail are verified by Apple and shown on the App Store page in the EU |
+| iPhone app on Mac and Vision Pro | Switch both off (*Pricing and Availability*): they are on at first, and following a trip, AR and the Lock Screen are made for and tested on an iPhone only |
+| Screenshots | One to ten for each language, PNG or JPEG without transparency, from a large iPhone (1320 × 2868); the smaller sizes are made from them. `dev.sh shot` takes them at the size of its simulator, an iPhone 17 Pro: for the large size run the app on a Pro Max. Not with the map of a place still loading, and none with a picture we may not use |
 
 ### App Privacy
 
@@ -50,6 +65,28 @@ milchjugend.ch 19, bfsug.ch 5, frauentreffkaribu.ch 3, sbv-fsa.ch 3, and one eac
 
 ## Still needs a person
 
-- The privacy policy URL and a support URL.
+- **Name, e-mail and support page** of who is responsible, in `Santiago/Settings/Model/AppContact.swift`: they then show in Settings › About and Settings › Privacy, and people can ask to have a
+  shared journey deleted. Somebody must read that mail and delete the journey on the server.
+- The privacy policy URL and a support URL (the same page as in `AppContact`).
+- Trader or not (above), and the permission for the events' pictures if they are to come back.
 - The name "Santiago" may be taken in the App Store: have a second one ready ("Santiago: Swiss transport").
-- A look at the review notes: the timetable covers Switzerland, so tell the reviewer to search "Bern" to "Zürich HB".
+- A recording from a real iPhone of the four things below, as the reviewer is not in Switzerland; put its link into the notes.
+
+## Review notes
+
+To be pasted into *App Review Information* › *Notes*, with the link filled in:
+
+```
+Santiago plans and follows journeys by public transport in Switzerland. No account is needed. The timetable covers Switzerland only, so please use these places, wherever you are.
+Screen recording from a real iPhone: <link>
+
+1. Plan a journey. On the first start tap "Continue" and allow the location (you may also decline). Tap "Where to?", type "Zürich HB", tap the first result, then "Directions". Tap "Your location" at the top of the journeys and choose "Bern".
+
+2. Background location and Live Activity. Tap the first journey, then "Start". The trip is now followed and the Live Activity appears on the Lock Screen and in the Dynamic Island. The app asks for notifications: they say when to get off.
+Why in the background: the phone is in a pocket while people walk and ride. The position tells which step of the trip they are on, when to get off, and that they missed a ride. The blue indicator is on. It ends with "End", ten minutes after arriving, or half an hour after the trip's end. The app asks for "While Using the App" only.
+
+3. AR camera. Tap the menu button at the top left, then "AR camera". If the add-on's page opens instead, switch it on ("+"), close Settings and choose "AR camera" in the menu again. The camera reads signs and vehicle displays of Swiss stops and points to your ride. The picture is processed on the iPhone and never sent. It does not run in the background.
+
+4. Speed tracking on ski runs and bike trails (off at first). Menu > "Add-ons" > "Ski areas" > "+", then switch on "Track my skiing speed". It begins only within 1 km of a run or lift in Switzerland, so it cannot be started elsewhere: see the recording.
+Why in the background: people ski with the phone locked in a pocket. While it measures, the blue indicator is on, and the area's card and Settings > Privacy show it with "Stop measuring". It ends about 2 km from the area, and at the latest 3 hours after the last run, or 60 minutes after the app was last opened if that is later.
+```
