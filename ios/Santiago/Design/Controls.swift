@@ -394,7 +394,7 @@ struct Skeleton: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .frame(height: height)
-            .padding(8)
+            .padding([.horizontal, .top], 8) // (margins that lie over each other)
             .onAppear { if !still { withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { isOver = true } } }
             .accessibilityHidden(true)
     }
