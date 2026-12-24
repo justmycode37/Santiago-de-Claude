@@ -18,7 +18,7 @@ struct SideMenu: View {
                     .contentShape(Rectangle())
                     .onTapGesture { menu.close() }
                     .accessibilityHidden(true)
-                if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)).opacity(MenuVeil.knob("nowords", 0) > 0 ? 0 : 1) }
+                if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
             }
             .modifier(OnPhoto())
             if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 } }.modifier(MenuFade(menu: menu, from: 0.5)) }
@@ -52,7 +52,8 @@ private struct SideMenuList: View {
                     MenuRow(p.title, symbol: p.symbol, isLarge: true, menu: menu) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])
                 }
-                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(app.isOnPhoto ? .primary : .secondary) // (grey is too weak over snow)
+                   .modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
                 MenuRow("Stations in 3D", symbol: "cube.transparent", menu: menu) { menu.close(); with(.station3D) { app.open(.stations3D) } }
                 if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder", menu: menu) { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
                 MenuRow("Follow a train", symbol: "tram", menu: menu) { menu.close(); followATrain() }

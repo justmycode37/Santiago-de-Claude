@@ -5,17 +5,15 @@ import Foundation
 /// and at every size of the text.
 nonisolated enum MenuVeil {
     /// The blur's radius all over, and at the words, in points.
-    static var soft: CGFloat { knob("soft", 4) }
-    static var strong: CGFloat { knob("strong", 16) }
+    static let soft: CGFloat = 4
+    static let strong: CGFloat = 16
     /// How much of the page's own colour lies under the words besides, as much as they need to be read. (The system's blurs lift the colours
     /// and bring some light or dark with them, the dark one all that is needed.)
-    static func tint(isDark: Bool) -> CGFloat { isDark ? knob("tint-d", 0) : knob("tint", 0.2) }
+    static func tint(isDark: Bool) -> CGFloat { isDark ? 0 : 0.2 }
 
     /// All of it so far round the words, then softly less until there is nothing.
-    static var room: CGFloat { knob("room", 8) }
-    static var reach: CGFloat { knob("reach", 48) }
-
-    static func knob(_ n: String, _ d: CGFloat) -> CGFloat { UserDefaults.standard.string(forKey: "santiago.m-" + n).flatMap { Double($0) }.map { CGFloat($0) } ?? d }
+    static let room: CGFloat = 8
+    static let reach: CGFloat = 48
 
     /// How strong it is there.
     /// - Parameter words: where the menu's lines stand, each from the side the menu comes from to its last letter
