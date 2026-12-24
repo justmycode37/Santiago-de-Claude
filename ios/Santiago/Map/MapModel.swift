@@ -213,8 +213,10 @@ final class MapModel {
         let isFirst = begins(), p = ProcessInfo.processInfo
         return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
     }
-    func makes3DAhead(_ now: Bool) { if ahead.making(now) { ahead.keep(in: defaults) } }
+    /// (Before `begins` the mark is still the last start's, which is to be read first: the map is laid out, and may even fall asleep, before anything is made.)
+    func makes3DAhead(_ now: Bool) { if hasBegun, ahead.making(now) { ahead.keep(in: defaults) } }
     func made3DAhead() {
+        guard hasBegun, ahead.isMaking else { return }
         wasMadeAhead = true
         if ahead.made() { ahead.keep(in: defaults) }
     }
