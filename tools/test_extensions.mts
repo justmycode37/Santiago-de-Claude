@@ -977,7 +977,14 @@ test('a hike: the phone back out of the pocket, breaks, and off the trail', () =
   assert(Math.abs(hut.off! - 200) < 15 && hikeSays(HP.progressOf(LOOP, hut)) === '5.0 left, to the end');
   eq([hikeSays(hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).last), hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).walk.off], ['4.8 left, to the end', undefined]);
   // Out of the pocket beside the trail: not where it was last seen.
-  eq([hut.unseen, HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 30_000 })!.unseen], [true, false]);
+  const seenOff = HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 30_000 })!, later = HP.follow(LOOP, seenOff, { ll: at(3.2, 200), acc: 10, t: walk.t + 900_000 })!;
+  eq([hut, seenOff, later].map((w) => w.unseen > 0), [true, false, true]);
+  // A quarter of an hour beside the trail, seen all along, then back on it 90 m earlier: not on the way back.
+  const beside = Array.from({ length: 90 }).reduce<HP.Walk>((w) => HP.follow(BACK, w, { ll: offset(hutUp.at.ll, 0, 70), acc: 10, t: w.seen + 10_000 })!, hutUp);
+  assert(hikeWalk(BACK, [[3.41, 3.6]], beside).seen.every((p) => !p || p.left > 4.2) && beside.off! > 60);
+  // Opened at a loop's start, then in the pocket: walked the other way, or fast the signed way? Not said until you walk on.
+  eq([hikeWalk(LOOP, [[0, 0], [5, 5, 3600]]), hikeWalk(LOOP, [[0, 0], [5, 4.8, 3600]]), hikeWalk(LOOP, [[0, 0], [3, 3.2, 3600]])].map((r) => hikeSays(r.last)),
+    ['unsure', '4.8 left, to the start', '4.8 left, to the end']);
   // Too coarse to use, or never on the trail: nothing.
   eq([HP.follow(LOOP, walk, { ll: at(5, 0), acc: 200, t: walk.t + 10_000 }) === walk, HP.follow(LOOP, null, { ll: at(3, 900), acc: 5, t: 1 })], [true, null]);
 });

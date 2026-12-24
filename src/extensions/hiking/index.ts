@@ -153,7 +153,7 @@ export function activate(ctx: ExtensionContext): void {
   const { signal, storage } = ctx;
   let mine = readMine(storage), unsaved: Hike[] = [], shown: Hike | null = null, shownCard: Hike | null = null, loading = false;
   let typing = 0, pick = 0, heights: Heights = { hs: [], kms: [] }, heightsAre: 'loading' | 'ok' | 'none' = 'loading';
-  let trek: { id: string; line: Line; walk: Walk | null; seenT: number } | null = null, drawn = '';
+  let trek: { id: string; line: Line; walk: Walk | null } | null = null, drawn = '';
   const isUnsaved = (id: string) => unsaved.some((u) => u.id === id), findMine = (id: string) => mine.find((hk) => hk.id === id);
   const channel = () => {
     let n = 0, ac: AbortController | null = null;
@@ -305,22 +305,22 @@ export function activate(ctx: ExtensionContext): void {
   /** Where you are on this trail; none for a file whose gaps nobody walks make up much of it: where they are is not kept. */
   function trekOn(hk: Hike) {
     if (trek && trek.line.pts !== hk.points && trek.id === hk.id && JSON.stringify(trek.line.pts) === JSON.stringify(hk.points)) trek.line.pts = hk.points; // loaded again
-    const t = trek?.line.pts === hk.points ? trek : (trek = { id: hk.id, line: { pts: hk.points, cum: cumKm(hk.points) }, walk: null, seenT: 0 });
+    const t = trek?.line.pts === hk.points ? trek : (trek = { id: hk.id, line: { pts: hk.points, cum: cumKm(hk.points) }, walk: null });
     return (hk.gapKm ?? 0) > MAX_GAP * t.line.cum.at(-1)! ? null : t;
   }
   function noteFix(fix: Fix | null) {
     const t = shown && fix && trekOn(shown);
     if (!t || !(fix.acc <= MAX_ACC)) return;
-    [t.seenT, t.walk] = [fix.t, follow(t.line, t.walk, fix)];
+    t.walk = follow(t.line, t.walk, fix);
     if (shownCard) drawStats(shownCard);
   }
-  const lost = () => !hereNow() || (takenFix()?.t ?? 0) - (trek?.seenT ?? 0) > STALE_MS;
+  const lost = () => !hereNow() || (takenFix()?.t ?? 0) - (trek?.walk?.seen ?? 0) > STALE_MS;
   type Now = { say: string[]; stats?: [string, string][]; at?: number };
   function nowOn(hk: Hike): Now | null {
     const t = trekOn(hk), w = t?.walk, away = w?.off ?? 0;
     if (!t || !w || away > FAR_M) return null;
     if (lost()) return { say: ['Waiting for GPS…'] };
-    const off = away > NEAR_M || w.unseen || (away > 0 && t.seenT - w.t >= OFF_MS), p = away > NEAR_M || w.unseen ? null : progressOf(t.line, w), whole = t.line.cum.at(-1)!;
+    const off = away > NEAR_M || w.unseen || (away > 0 && w.seen - w.t >= OFF_MS), p = away > NEAR_M || w.unseen ? null : progressOf(t.line, w), whole = t.line.cum.at(-1)!;
     if (!p) return { say: [off ? 'Off the trail' : 'Walk on a little to see how far is left.'] };
     if (p.arrived) return { say: [p.dir > 0 ? 'You have reached the end.' : 'You have reached the start.'], at: p.km };
     const km = p.left * hikeKm(hk.points, hk.gapKm) / whole, c = heightsAre === 'ok' ? climb(heightsAhead(heights.hs, heights.kms, p)) : null;
