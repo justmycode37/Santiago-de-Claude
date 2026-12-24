@@ -135,6 +135,8 @@ function trips() {
   const items = places().attractions_culture.items;
   const seen = new Set();
   return items.filter((i) => KINDS.includes(i.category) && i.opening_hours && i.website && i.wikidata && toStop([i.lon, i.lat]) <= NEAR)
+    // (Bern's Mattelift, a public lift, is mapped as a viewpoint)
+    .filter((i) => !(i.category === 'viewpoint' && /lift$/i.test(i.name)))
     // (one place mapped twice has one Wikidata item)
     .filter((i) => !seen.has(i.wikidata) && seen.add(i.wikidata))
     // [id, kind, name, town, opening hours, website, wheelchair, latitude, longitude]
