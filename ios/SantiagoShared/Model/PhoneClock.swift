@@ -24,14 +24,14 @@ nonisolated struct PhoneClock: Codable, Equatable, Sendable {
 
 nonisolated extension OutsideStore {
     private static let clockKey = "outside.clock.v1"
-    private var clock: PhoneClock? { defaults.data(forKey: Self.clockKey).flatMap { try? JSONDecoder().decode(PhoneClock.self, from: $0) } }
+    private var clock: PhoneClock? { !isOpen ? nil : defaults.data(forKey: Self.clockKey).flatMap { try? JSONDecoder().decode(PhoneClock.self, from: $0) } }
 
     /// What to add to the phone's clock to have the engine's (s); 0 where it is right, or not known.
     var clockError: Double { clock?.error() ?? 0 }
     /// The app has found out how far the phone's clock is off. Whether it is news.
     @discardableResult
     func tell(clockError e: Double) -> Bool {
-        guard abs(clockError - e) > 1 else { return false }
+        guard isOpen, abs(clockError - e) > 1 else { return false }
         if e != 0, let data = try? JSONEncoder().encode(PhoneClock(error: e)) { defaults.set(data, forKey: Self.clockKey) } else { defaults.removeObject(forKey: Self.clockKey) }
         return true
     }

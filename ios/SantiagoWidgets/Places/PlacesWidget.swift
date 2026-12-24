@@ -24,17 +24,22 @@ struct PlacesEntry: TimelineEntry {
     var places: [PlaceShown]
     var words: OutsideWords
     var isRightToLeft = false
+    /// The iPhone has not been unlocked since its restart: grey bars, not "nothing saved".
+    var isLocked = false
 }
 
 struct PlacesTimeline: AppIntentTimelineProvider {
     private func entry(_ chosen: [String], _ context: Context) -> PlacesEntry {
-        let state = OutsideStore.shared.state
-        return PlacesEntry(date: .now, places: PlaceShown.list(state, chosen: chosen, limit: context.family == .systemSmall ? 1 : 4), words: state.words, isRightToLeft: state.isRightToLeft)
+        let isLocked = !OutsideStore.shared.isOpen, state = OutsideStore.shared.state
+        return PlacesEntry(date: .now, places: PlaceShown.list(state, chosen: chosen, limit: context.family == .systemSmall ? 1 : 4), words: state.words, isRightToLeft: state.isRightToLeft, isLocked: isLocked)
     }
     func placeholder(in context: Context) -> PlacesEntry { entry([], context) }
     func snapshot(for settings: PlacesSettings, in context: Context) async -> PlacesEntry { entry(settings.places?.map(\.id) ?? [], context) }
-    /// It changes only with the app, which then has it drawn again.
-    func timeline(for settings: PlacesSettings, in context: Context) async -> Timeline<PlacesEntry> { Timeline(entries: [entry(settings.places?.map(\.id) ?? [], context)], policy: .never) }
+    /// It changes only with the app, which then has it drawn again; before the first unlock it is not known yet what it is.
+    func timeline(for settings: PlacesSettings, in context: Context) async -> Timeline<PlacesEntry> {
+        let e = entry(settings.places?.map(\.id) ?? [], context)
+        return Timeline(entries: [e], policy: e.isLocked ? .after(.now.addingTimeInterval(OutsideStore.lockedS)) : .never)
+    }
 }
 
 struct PlacesView: View {
@@ -45,6 +50,7 @@ struct PlacesView: View {
         Group {
             if family == .systemSmall, let p = entry.places.first { PlaceSmall(place: p, words: entry.words).widgetURL(p.link.url) } else { PlacesMedium(places: entry.places, words: entry.words) }
         }
+        .redacted(reason: entry.isLocked ? .placeholder : [])
         .environment(\.layoutDirection, entry.isRightToLeft ? .rightToLeft : .leftToRight)
         .containerBackground(Palette.sheet, for: .widget)
     }
