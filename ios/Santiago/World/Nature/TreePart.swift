@@ -65,11 +65,12 @@ final class TreePart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
+        async let meshes = Self.meshes()
         let l = try await gpu.library(GroundShader.source + TreeShader.source)
-        near = try await gpu.pipeline(l, "treeVertex", "treeFragment")
-        far = try await gpu.pipeline(l, "treeFarVertex", "treeFragment")
-        shade = try await gpu.pipeline(l, "treeShadeVertex", "treeShadeFragment", blend: .over)
-        let (points, triangles, spans) = await Self.meshes()
+        async let near = gpu.pipeline(l, "treeVertex", "treeFragment"), far = gpu.pipeline(l, "treeFarVertex", "treeFragment")
+        async let shade = gpu.pipeline(l, "treeShadeVertex", "treeShadeFragment", blend: .over)
+        (self.near, self.far, self.shade) = try await (near, far, shade)
+        let (points, triangles, spans) = await meshes
         self.spans = spans
         shapes = gpu.device.makeBuffer(bytes: points, length: points.count * MemoryLayout<TreeShape.Point>.stride, options: .storageModeShared)
         corners = gpu.device.makeBuffer(bytes: triangles, length: triangles.count * 2, options: .storageModeShared)
@@ -120,7 +121,7 @@ final class TreePart: WorldPart {
         if let land { for s in seen { if let wait = settle(s, land.store, frame.time, gpu, feed) { world.soon(wait) } } }
 
         // As far and as fine as there is room for them, a little more or less in each frame.
-        let most = min(world.quality.isLight ? Budget.light.trees : Self.share.upperBound, max(Self.share.lowerBound, Budget.triangles.all - 20_000 - world.triangles))
+        let most = min(world.quality.isLight ? Budget.light.trees : Self.share.upperBound, max(Self.share.lowerBound, Budget.triangles.all - 20_000 - world.vehicles - world.triangles))
         func cost(_ thin: Double, _ fine: Double) -> Int { seen.reduce(0) { let f = Self.form($1.away, fine); return $0 + Self.count($1, full * thin) * (spans[f].count / 3 + (f < Self.forms.count ? 2 : 0)) } }
         func fit(_ low: Double, _ high: Double, _ cost: (Double) -> Int) -> Double {
             if cost(high) <= most { return high }

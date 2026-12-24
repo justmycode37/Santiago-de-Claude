@@ -78,7 +78,8 @@ final class LandPart: WorldPart, WorldGround {
         return paints || tree.moving
     }
 
-    func bind(_ encoder: any MTLRenderCommandEncoder) { if let gpu { picture.bind(encoder, gpu) } }
+    func bind(_ encoder: any MTLRenderCommandEncoder) { if let world { picture.bind(encoder, world) } }
+    var pictures: GroundPictures { picture.isWhole ? .all : picture.isReady && !picture.isBare ? .most : .few }
 
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
 

@@ -48,6 +48,76 @@ final class LiveTripTrackingTests: XCTestCase {
         }
     }
 
+    /// Two minutes without a fix: a train goes on in its tunnel and the map stays as it was; on foot they are about where they were.
+    func testTheCameraWithoutFixes() throws {
+        var m = town()
+        XCTAssertEqual(try XCTUnwrap(m.f.here(now: NOW - 86_400) == nil), true, "nobody knows where they are")
+        walkToStop(&m)
+        m.fix(150, 2, DEP + 15)
+        XCTAssertEqual(m.f.here(now: DEP + 15)?.onRide, true)
+        m.wait(until: DEP + 135)
+        XCTAssertNil(m.f.track)
+        XCTAssertNil(m.f.here(now: DEP + 135))
+
+        var foot = town()
+        foot.fix(20, 0, NOW + 20)
+        XCTAssertEqual(foot.f.here(now: NOW + 20)?.isOld, false)
+        foot.wait(until: NOW + 140)
+        let here = try XCTUnwrap(foot.f.here(now: NOW + 140))
+        XCTAssertTrue(here.isOld && !here.onRide)
+        XCTAssertEqual(T.en(here.position).e, 20, accuracy: 5)
+        XCTAssertNil(here.bearing, "not turned to where the trip began")
+    }
+
+    /// However long before the trip: where they are, and which way it goes from there.
+    func testTheCameraLongBeforeTheTrip() throws {
+        for ahead: Double in [2_100, 72_000] {
+            var m = town()
+            m.fix(5, 0, NOW - ahead)
+            let here = try XCTUnwrap(m.f.here(now: NOW - ahead))
+            XCTAssertEqual(T.en(here.position).e, 5, accuracy: 1)
+            XCTAssertEqual(try XCTUnwrap(here.bearing), 90, accuracy: 2)
+            // (from there the trip's last walk is nearer than its first)
+            for s in [1000.0, 1010, 1020] {
+                m.fix(-500, 0, NOW - ahead + s)
+                XCTAssertEqual(try XCTUnwrap(m.f.here(now: NOW - ahead + s)?.bearing), 90, accuracy: 5, "towards it")
+            }
+        }
+    }
+
+    /// Who lives beside the line, a while before the trip: on foot, towards where it begins.
+    func testBesideTheLineBeforeTheTripIsNotOnBoard() throws {
+        let a = T.stop(1, "a", "Bern", at(100, 0), at: DEP), b = T.stop(2, "b", "Zug", at(5000, 0), at: ARR), ride = T.ride("a", a, b)
+        for legs in [[T.walk(.access, [at(0, 0), at(100, 0)], dep: NOW, seconds: 120, to: a), ride], [ride]] {
+            var m = Traveller(legs, to: "Zug")
+            for s in [0.0, 10, 20] {
+                m.fix(2100, 10, NOW - 600 + s)
+                let here = try XCTUnwrap(m.f.here(now: NOW - 600 + s))
+                XCTAssertFalse(here.onRide)
+                XCTAssertEqual(try XCTUnwrap(here.bearing), 270, accuracy: 2)
+            }
+        }
+        // (at the stop: the way the ride goes)
+        var there = Traveller([ride], to: "Zug")
+        there.fix(105, 0, NOW - 600)
+        XCTAssertEqual(try XCTUnwrap(there.f.here(now: NOW - 600)?.bearing), 90, accuracy: 2)
+    }
+
+    /// Without a position it goes along by the timetable: on the ride as far away as one sees a ride from.
+    func testTheCameraByTheClock() throws {
+        let m = town()
+        let first = try XCTUnwrap(m.f.hereByClock(now: NOW - 3600))
+        XCTAssertTrue(!first.onRide && T.en(first.position).e < 1 && first.bearing != nil)
+        let ride = try XCTUnwrap(m.f.hereByClock(now: DEP + 100))
+        XCTAssertTrue(ride.onRide)
+        XCTAssertEqual(try XCTUnwrap(ride.span).metres, 400, accuracy: 5)
+        XCTAssertEqual(m.f.hereByClock(now: ARR + 60)?.onRide, false)
+        // (a trip that begins with a ride: until it leaves they are at the stop, on foot)
+        let a = T.stop(1, "a", "Bern", at(0, 0), at: DEP), b = T.stop(2, "b", "Zug", at(5000, 0), at: ARR), rides = Traveller([T.ride("a", a, b)], to: "Zug")
+        XCTAssertEqual(rides.f.hereByClock(now: DEP - 600)?.onRide, false)
+        XCTAssertEqual(rides.f.hereByClock(now: DEP + 100)?.onRide, true)
+    }
+
     func testArrivedAtTheDoorAndStillInside() {
         for guessed in [false, true] {
             var m = town(guessed: guessed)
