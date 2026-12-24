@@ -1,6 +1,11 @@
 import CoreLocation
 import SwiftUI
 
+/// What a tap on the map is for ("Pick a spot on the map").
+enum MapPick: Equatable {
+    case saved(SavedRole), trip(TripEnd)
+}
+
 /// The places you keep: stars, and Home and Work being set by a search or a tap on the map (src/app/saved-places-ui.ts).
 extension SearchStore {
     static var cannotChange: String { String(localized: "Could not change your saved places on this device.") }
@@ -89,6 +94,9 @@ extension SearchStore {
         pickingOnMap = nil
         if let back = pageBefore { app?.page = back }
         pageBefore = nil
+        if !mapBefore.isEmpty { app?.putBack(mapBefore, tripFrom: tripBefore) }
+        (mapBefore, tripBefore) = ([], nil)
+        app?.tripWaits = false
         isNamingSpot = false
         spotTask?.cancel()
         spotTask = nil
@@ -111,11 +119,28 @@ extension SearchStore {
         app?.detent = .half
     }
 
-    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite. The map comes up, with a low sheet that says so.
-    func pickOnMap(_ role: SavedRole) {
-        assigning = role
-        pickingOnMap = role
+    /// The traveller went elsewhere while the map waited for a tap: to another page, into the search, or something was opened over the map.
+    var hasLeftPick: Bool {
+        guard pickingOnMap != nil, let app else { return false }
+        return app.page != .map || app.searching || !app.mapPath.isEmpty
+    }
+
+    /// (they stay where they went)
+    func dropPick() {
+        pageBefore = nil
+        cancelAssigning()
+        if app?.detent == .peek { app?.detent = .half }
+    }
+
+    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite, or a place of the trip. The map comes up,
+    /// with a low sheet that says so. A trip that is open over the map makes way until then.
+    func pickOnMap(_ pick: MapPick) {
+        stopPicking()
+        if case .saved(let role) = pick { assigning = role }
+        pickingOnMap = pick
         guard let app else { return }
+        if case .trip = pick { (mapBefore, tripBefore) = (app.mapPath, app.tripCameFrom) }
+        app.tripWaits = mapBefore.contains(where: \.isTrip)
         if app.page != .map { pageBefore = app.page }
         app.page = .map
         app.popToRoot()
@@ -124,7 +149,7 @@ extension SearchStore {
     }
 
     func mapTapped(_ c: CLLocationCoordinate2D) {
-        guard let role = pickingOnMap else { return }
+        guard let pick = pickingOnMap else { return }
         let at = LatLon(c)
         guard at.inSwitzerland else { flash(Self.onlySwitzerland); return }
         // (another tap before the name came: that spot instead)
@@ -132,10 +157,32 @@ extension SearchStore {
         isNamingSpot = true
         spotTask = Task { [weak self, places] in
             let name = await Within.seconds(2) { try? await places.reverse(at) }
-            guard let self, !Task.isCancelled, pickingOnMap == role else { return }
-            assign(role, Self.pin(at, title: name).appPlace)
+            guard let self, !Task.isCancelled, pickingOnMap == pick else { return }
+            let place = Self.pin(at, title: name).appPlace
+            switch pick {
+            case .saved(let role): assign(role, place)
+            case .trip(let end):
+                // (both ends at one spot: that was said, and the map waits for another tap)
+                guard set(end, to: place) else { return isNamingSpot = false }
+                stopPicking()
+                app?.planTripAgain()
+            }
             app?.detent = .half
         }
+    }
+
+    /// A place of the trip that was picked; nil is where you are, and no stop on the way. False, and said so, where both ends would be
+    /// one spot.
+    func set(_ end: TripEnd, to place: AppPlace?) -> Bool {
+        guard let app else { return false }
+        switch end {
+        case .from:
+            if let place { guard fill(start: true, with: place) else { return false } } else { app.from = nil }
+            app.journeys.startPicked()
+        case .to: guard let place, fill(start: false, with: place) else { return false }
+        case .via: app.journeys.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: app.journeys.via?.stayS ?? 0) }
+        }
+        return true
     }
 
     func assign(_ role: SavedRole, _ p: AppPlace) {

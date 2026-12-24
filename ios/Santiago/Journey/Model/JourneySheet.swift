@@ -37,6 +37,8 @@ nonisolated struct StepNote: Hashable, Sendable {
     var icon: Icon?
     var warning = false
     var text: String
+    /// Written by an operator or the engine, in a language of its own (`OperatorTexts`).
+    var isOperators = false
     /// A line's badge, a name or a time that follows the text.
     var line: ShownLine?
     var name: String?
@@ -69,7 +71,7 @@ nonisolated struct SheetTime: Hashable, Sendable {
         clock = SwissTime.clock(UInt32(t))
         late = c.lateMinutes(arrival: arrival)
     }
-    var delay: String? { late == 0 ? nil : "\(late > 0 ? "+" : "−")\(abs(late)) min" }
+    var delay: String? { late == 0 ? nil : "\(late > 0 ? "+" : "−")\(SwissTime.minutes(abs(late)))" }
     var spokenDelay: String? { Self.spoken(late: late) }
     /// "3 minutes late", "1 minute early"; nil on time.
     static func spoken(late: Int) -> String? {
@@ -234,7 +236,10 @@ nonisolated extension JourneyTimeline {
     func walkClimb(_ i: Int) -> Int { (steps[i].parts?.climb ?? 0) >= 10 ? Int((Double(steps[i].parts!.climb) / 5).rounded()) * 5 : 0 }
     private func features(_ i: Int, _ c: SheetContext) -> (text: [String], stepFree: Bool) {
         guard let p = steps[i].parts else { return ([], false) }
-        return WalkParts.features([p.facts], unchecked: p.isUnchecked, stepFreeAsked: c.stepFree)
+        var f = WalkParts.features([p.facts], unchecked: p.isUnchecked, stepFreeAsked: c.stepFree)
+        // (a station's model has stairs, not how many steps)
+        if steps[i].isStations, p.directions.contains(where: { $0.connector == "stairs" }), p.facts.stairsUp + p.facts.stairsDown == 0 { f.text.insert(String(localized: "stairs"), at: 0) }
+        return f
     }
 
     /// Where a walk goes: "Platform 7" (said), or a place by its name.
@@ -285,10 +290,11 @@ nonisolated extension JourneyTimeline {
             let early = JourneyNotes.earlyText(walkArrival: UInt32(max(0, t1)), rideDeparture: UInt32(dep))
             if !early.isEmpty { out.append(StepNote(text: String(localized: "Leave by \(clock(t0)) \(early)"))) }
         }
+        if let notice = st.notice { out.append(StepNote(icon: .alert, warning: true, text: notice)) }
         let said = st.walks.flatMap { JourneyNotes.walkAlerts(journey, $0) }
         out += said.map { a in
             let serious = a.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue
-            return StepNote(icon: serious ? .alert : .info, warning: serious, text: a.text)
+            return StepNote(icon: serious ? .alert : .info, warning: serious, text: a.text, isOperators: true)
         }
         if c.stepFree, st.parts?.isUnchecked == true, !said.contains(where: { $0.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue }) {
             out.append(StepNote(icon: .alert, warning: true, text: JourneyNotes.stepFreeUnknownText))
@@ -334,7 +340,7 @@ nonisolated extension JourneyTimeline {
         var over: SpareLine?
         if !change, journey.longWalks.contains(kind) {
             over = SpareLine(Spare(0, estimated: false, extraMin: 0))
-            (over!.text, over!.note) = (String(localized: "Longer than your maximum walk"), "\(c.maxWalkMin) min")
+            (over!.text, over!.note) = (String(localized: "Longer than your maximum walk"), SwissTime.minutes(c.maxWalkMin))
         }
         return WalkItem(step: i, isChange: change, lead: lead, target: target.text, targetIsName: target.isName, duration: dur(seconds), meta: meta, stepFree: feats.stepFree,
                         spare: spare.flatMap { $0.easy ? nil : SpareLine($0) }, onward: onward, notes: walkNotes(i, spare: spare, c), overMaximum: over,
@@ -445,7 +451,7 @@ nonisolated extension JourneyTimeline {
             let turn = m > 0 ? shown[m - 1] : nil, a = turn.map { $0.k + 1 } ?? lo, b = m < shown.count ? shown[m].k : hi
             let count = b - a + (m < shown.count || (before.isEmpty && after.isEmpty) ? 1 : 0)
             let from = turn.map { stops[$0.k].live(arrival: false) } ?? t0, to = m < shown.count ? stops[shown[m].k].live(arrival: true) : t1
-            let time = dur(max(0, (to ?? 0) - (from ?? 0)))
+            let time = SwissTime.shortDuration(from: from ?? 0, to: to ?? 0)
             return .init(line: turn?.line ?? r.line, headsign: turn?.to ?? r.headsign,
                          summary: b > a ? (count == 1 ? String(localized: "1 stop · \(time)") : String(localized: "\(count) stops · \(time)")) : count > 0 ? String(localized: "Non-stop · \(time)") : time,
                          stops: a < b ? (a..<b).map { k in
@@ -503,7 +509,7 @@ nonisolated extension JourneyTimeline {
 
     /// What stands above the steps: the engine's warnings, and a via the live times no longer go through.
     func notices() -> [StepNote] {
-        var out = JourneyNotes.topAlerts(journey).map { StepNote(icon: .alert, warning: true, text: $0.text) }
+        var out = JourneyNotes.topAlerts(journey).map { StepNote(icon: .alert, warning: true, text: $0.text, isOperators: true) }
         if let via, viaSpot == nil { out.append(StepNote(icon: .alert, warning: true, text: String(localized: "No longer goes through"), name: via.place.title)) }
         return out
     }

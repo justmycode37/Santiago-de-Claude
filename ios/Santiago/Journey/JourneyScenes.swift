@@ -91,6 +91,7 @@ enum JourneyScenes {
         "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
         "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },
         "timetable-via": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip) },
+        "timetable-pick-on-map": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },
         "timetable-map": { app, trip in // "Show on map" on the page: the sheet comes up with the journeys in it
             app.page = .now
             await list(app, trip)

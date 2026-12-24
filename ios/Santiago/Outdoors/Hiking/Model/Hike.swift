@@ -233,8 +233,7 @@ nonisolated struct Hike: Identifiable, Hashable, Sendable {
 
     /// To five minutes: "2 h 30 min".
     static func duration(_ minutes: Int) -> String {
-        let m = max(5, Int((Double(minutes) / 5).rounded()) * 5)
-        return m < 60 ? "\(m) min" : m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
+        SwissTime.shortDuration(max(5, Int((Double(minutes) / 5).rounded()) * 5) * 60)
     }
 }
 

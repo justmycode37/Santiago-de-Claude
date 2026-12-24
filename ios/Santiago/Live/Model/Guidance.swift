@@ -98,7 +98,7 @@ nonisolated struct Guidance: Sendable, Equatable {
         if kind == .trouble {
             return [metres.map { String(localized: "\(JourneyTimeline.distance($0)) away") }, action == .noTime ? line?.label : nil, departureText].compactMap { $0 }
         }
-        return [metres.map(JourneyTimeline.distance), second, line?.label, towardText, leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? "+\(late) min" : nil, movedText,
+        return [metres.map(JourneyTimeline.distance), second, line?.label, towardText, leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? "+\(SwissTime.minutes(late))" : nil, movedText,
                 timetable ? String(localized: "Timetable") : nil, cue, nextStop.map { String(localized: "Next stop \($0)") }, changeText].compactMap { $0 }
     }
     /// All of it, for VoiceOver.

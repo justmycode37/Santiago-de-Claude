@@ -227,7 +227,7 @@ struct LeaveIn: View {
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
             (option.isWalk ? Text("On foot") : m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
             Group {
-                if let m { m == 0 ? Text("Now") : Text("\(m) min") } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
+                if let m { m == 0 ? Text("Now") : Text(verbatim: SwissTime.minutes(m)) } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
             }
             .font(.title.bold().monospacedDigit())
             .contentTransition(.numericText(countsDown: true))

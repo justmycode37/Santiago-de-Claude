@@ -19,7 +19,7 @@ enum SearchScenes {
         "search-category": { app, _ in type(app, "pharmacy") },
         "search-none": { app, _ in type(app, "xqzvkw") },
         "search-set-home": { app, _ in store?.startAssigning(.home) },
-        "search-pick-on-map": { app, _ in store?.startAssigning(.home); store?.pickOnMap(.home) },
+        "search-pick-on-map": { app, _ in store?.startAssigning(.home); store?.pickOnMap(.saved(.home)) },
         // list:restaurants
         "list": { app, key in list(app, key) },
         "list-open-now": { app, key in
@@ -112,6 +112,7 @@ enum SearchScenes {
 
     /// Home, Work, a few stars and searches, when there are none.
     static func fill() { if let store { fill(store) } }
+    static func pickOnMap(_ pick: MapPick) { store?.pickOnMap(pick) }
 
     static func fill(_ store: SearchStore) {
         if store.saved.count == 0 {

@@ -95,6 +95,7 @@ struct DeparturesScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scene
+    @Environment(\.page) private var page
     @State private var model: DeparturesModel
     @State private var limit = DepartureBoard.few
     @State private var near: [PlatformStop] = []
@@ -115,7 +116,7 @@ struct DeparturesScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 head
                 platforms
-                TimelineView(.periodic(from: .now, by: 5)) { _ in list(now: AppClock.now) }
+                Ticking(every: 5) { list(now: $0) }
                 if let note = model.staleNote { QuietLine(text: Text(verbatim: note), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash").padding(.vertical, 10) }
                 if model.edge == nil { alsoNear }
             }
@@ -128,13 +129,17 @@ struct DeparturesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
         .refreshable { await model.load(stop) }
-        .task(id: "\(stop.id)|\(round)|\(scene == .active)|\(model.isOnline)") { await run() }
+        .task(id: turn) { await run() }
         .task(id: stop.id) { await findNear() }
     }
 
-    /// Now and every 30 seconds; not in the background, and at once when the app or the connection is back.
+    private var turn: BoardTurn {
+        BoardTurn(stop: stop.id, round: round, isOnline: model.isOnline, isLookedAt: app.isLookedAt(page), isInBackground: scene == .background)
+    }
+
+    /// Now and every 30 seconds while it is looked at (`BoardTurn`).
     private func run() async {
-        guard isLive, scene != .background else { return }
+        guard isLive, turn.asks else { return }
         await model.open(stop, stops: app.stops as? StopStore)
         showOnMap()
         while !Task.isCancelled {

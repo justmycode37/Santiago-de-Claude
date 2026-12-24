@@ -7,8 +7,8 @@ struct TripOffers: View {
 
     var body: some View {
         if let addons, !addons.list.isEmpty {
-            TimelineView(.periodic(from: .now, by: 10)) { _ in
-                let offers = addons.offers(now: AppClock.now)
+            Ticking(every: 10) { now in
+                let offers = addons.offers(now: now)
                 if !offers.isEmpty {
                     VStack(spacing: 8) { ForEach(offers) { TripOfferCard(offer: $0) } }.padding(.vertical, 8)
                 }

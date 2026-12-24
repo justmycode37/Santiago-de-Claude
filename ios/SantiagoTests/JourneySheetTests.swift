@@ -69,6 +69,17 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(timeline().head(ctx(0)).summary, "1 h 09 min · 1 change")
     }
 
+    /// Bern 04:35:50 – Zürich HB 06:06:10 is 1 h 30 min 20 s; beside "04:35 – 06:06" it says 1 h 31 min.
+    func testALengthAddsUpWithTheTimesBesideIt() {
+        let from = Double(Fx.at(0)), t = JourneyTimeline(Journey(Fx.direct("a", dep: 0, mins: 91)), destination: "Home", extraMin: 0)
+        XCTAssertEqual(SwissTime.shortDuration(from: from + 50, to: from + 91 * 60 + 10), "1 h 31 min")
+        XCTAssertEqual(SwissTime.shortDuration(from: from + 10, to: from + 62 * 60 + 50), "1 h 02 min", "nor a minute too many")
+        XCTAssertEqual(SwissTime.shortDuration(from: from + 10, to: from + 50), "< 1 min")
+        var c = ctx(0)
+        c.span = TripSpan(start: from + 50, end: from + 91 * 60 + 10)
+        XCTAssertEqual([t.head(c).times, t.head(c).summary, t.row(c).duration], ["12:00 – 13:31", "1 h 31 min · Direct", "1 h 31 min"])
+    }
+
     func testARide() {
         let r = ride(timeline(), 0, ctx(0))
         XCTAssertEqual(r.parts.map(\.summary), ["2 stops · 30 min"])

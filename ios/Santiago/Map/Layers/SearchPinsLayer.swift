@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The pins of the places a search or a category listed, the card's place and a pin dropped by hand (Search/). A tap opens
 /// the card; the open one is larger. Also what the search needs of the map's touches: a long press drops a pin, and while
-/// Home or Work waits for a spot, a tap picks it.
+/// Home, Work or a place of the trip waits for a spot, a tap picks it.
 final class SearchPinsLayer: MapLayer {
     private let store: SearchStore, map: MapModel
 

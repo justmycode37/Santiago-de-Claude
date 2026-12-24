@@ -115,7 +115,7 @@ struct DelayText: View {
 
     var body: some View {
         if minutes != 0 {
-            Text(verbatim: "\(minutes > 0 ? "+" : "−")\(abs(minutes)) min")
+            Text(verbatim: "\(minutes > 0 ? "+" : "−")\(SwissTime.minutes(abs(minutes)))")
                 .fontWeight(.semibold)
                 .monospacedDigit()
                 .foregroundStyle(minutes > 0 ? Palette.alert : .secondary)
@@ -197,7 +197,7 @@ struct StepNoteView: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if let icon = note.icon { Image(systemName: icon.symbol).imageScale(.small).frame(minWidth: 16).accessibilityHidden(true) }
             WrapLayout(spacing: 5, lineSpacing: 2) {
-                Text(verbatim: note.text).fixedSize(horizontal: false, vertical: true)
+                if note.isOperators { OperatorText(text: note.text) } else { Text(verbatim: note.text).fixedSize(horizontal: false, vertical: true) }
                 if let line = note.line { LineBadge(line, compact: true) }
                 if let name = note.name { Text(verbatim: name).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true) }
                 if let time = note.time { Text(verbatim: time).monospacedDigit() }
@@ -205,7 +205,7 @@ struct StepNoteView: View {
         }
         .font(.subheadline)
         .foregroundStyle(note.warning ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: note.isOperators ? .contain : .combine)
     }
 }
 

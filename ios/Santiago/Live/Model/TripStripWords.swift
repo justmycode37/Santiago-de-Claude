@@ -9,7 +9,7 @@ nonisolated extension Guidance {
             if action == .ride || action == .alight, let place, let arrivesAt, case let minutes = Int(((arrivesAt - now) / 60).rounded(.up)), minutes > 0 {
                 title = String(localized: "Get off at \(place) in \(minutes) min")
             }
-            more = [movedText, metres.map(JourneyTimeline.distance), leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? "+\(late) min" : nil, second].compactMap { $0 }
+            more = [movedText, metres.map(JourneyTimeline.distance), leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? "+\(SwissTime.minutes(late))" : nil, second].compactMap { $0 }
         }
         if more.isEmpty, action != .arrived, !destination.isEmpty { more = [String(localized: "to \(destination)")] }
         return (title, more.joined(separator: " · "))

@@ -63,9 +63,10 @@ final class JourneyStoreTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func newStore() -> JourneyStore {
+    /// No station has a model, unless a test gives one.
+    private func newStore(stations: @escaping @Sendable (String) async throws -> Station3D.Model = { _ in throw KanteError(reason: .off) }) -> JourneyStore {
         let engine = engine!
-        return JourneyStore(app: app, shelter: .empty, engine: engine.engine, defaults: defaults, now: { engine.now }, online: { engine.isOnline },
+        return JourneyStore(app: app, shelter: .empty, engine: engine.engine, stations: StationWalks(load: stations), defaults: defaults, now: { engine.now }, online: { engine.isOnline },
                             fetch: { _ in engine.fetched += 1; return nil })
     }
     private func paged(_ j: Kante_V1_Journey) -> Kante_V1_PlanResponse { .with { $0.journeys = [j]; $0.later = "p" } }
@@ -93,6 +94,52 @@ final class JourneyStoreTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(store.selected?.id, "b2")
         XCTAssertEqual(store.journey(id: "b")?.id, "b2")
+    }
+
+    /// The way through a 3D station comes beside the list, onto the journey the map and the followed trip take, and is there at once after a new plan.
+    func testAWalkThroughA3DStation() async throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), gate = Gate()
+        store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
+        answer(Fx.journey("a", [
+            Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), from: .init(latitude: 46.9461, longitude: 7.4391), to: bern),
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+                    to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60))),
+        ]))
+        await plan()
+        XCTAssertEqual(store.phase, .loaded, "the list does not wait")
+        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
+        XCTAssertEqual(store.timeline?.steps[0].minutes, 9)
+        await gate.open()
+        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        let step = try XCTUnwrap(store.timeline?.steps[0]), seconds = try XCTUnwrap(step.walkS)
+        XCTAssertTrue(step.isStations)
+        XCTAssertEqual(Int32(seconds), store.journey(id: "a")?.parts[0].walk?.durationS)
+        XCTAssertGreaterThan(seconds, 240, "the street's four minutes, and the way inside")
+        let walks = engine.walks
+        await store.refresh()
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
+        XCTAssertEqual(store.timeline?.steps[0].walkS, seconds)
+        XCTAssertEqual(engine.walks, walks)
+
+        // the train goes from another platform, which the timetable has at the very same spot
+        func leaves(from label: String) async throws {
+            let ride = try XCTUnwrap(store.timeline?.rides.first), call = ride.from
+            engine.trip = { r in
+                .with {
+                    ($0.tripID, $0.serviceDate, $0.liveInfo.state) = (r.id, r.date, .observed)
+                    var from = call
+                    (from.live, from.quay.label, from.quay.id) = (true, label, "ch:1:sloid:7000:0:\(label)")
+                    $0.calls = [from, ride.to]
+                }
+            }
+            engine.now += 80
+            await store.poll()
+        }
+        let one = try XCTUnwrap(store.timeline?.steps[0].lines.last?.last)
+        try await leaves(from: "3")
+        let three = try XCTUnwrap(store.timeline?.steps[0].lines.last?.last)
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
+        XCTAssertGreaterThan(OutsideModel.distanceM(one, three), 10, "the way to platform 3")
     }
 
     /// Planned from the place the iPhone was locked at: once more from the first position of now, and only once.
@@ -356,6 +403,19 @@ final class JourneyStoreTests: XCTestCase {
         model.choose(nil)
         await model.open(place, stops: nil)
         XCTAssertNil(model.edge)
+    }
+
+    /// All three pages are always there: what is open on one that is not in front, or under the search, neither asks nor counts.
+    func testOnlyThePageInFrontIsLookedAt() {
+        app.page = .now
+        app.open(.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)))
+        XCTAssertTrue(app.isLookedAt(.now))
+        app.page = .explore
+        XCTAssertFalse(app.isLookedAt(.now))
+        app.page = .now
+        XCTAssertTrue(app.isLookedAt(.now))
+        app.searching = true
+        XCTAssertFalse(app.isLookedAt(.now))
     }
 
     /// Online, and the engine does not answer: the board that stays says so too.

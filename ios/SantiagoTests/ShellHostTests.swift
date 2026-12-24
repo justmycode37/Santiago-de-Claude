@@ -132,6 +132,27 @@ final class ShellHostTests: XCTestCase {
         XCTAssertNotNil(app.from, "the search asks for where to")
     }
 
+    /// One of its places is picked on the map: the trip's sheet makes way for that, and the trip is not over.
+    func testATripWaitsForATapOnTheMap() async throws {
+        let app = AppModel(), search = SearchStore(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        search.attach(app)
+        app.to = .currentLocation(CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391))
+        app.page = .map
+        app.open(.journeys)
+        try await Task.sleep(for: .milliseconds(200))
+        search.pickOnMap(.trip(.from))
+        XCTAssertFalse(app.showsTrip)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(app.to)
+        search.leavePicking()
+        XCTAssertTrue(app.showsTrip)
+        XCTAssertFalse(app.tripWaits)
+    }
+
     /// A vehicle's card over the guide, pulled down: the map, not the page the trip came from.
     func testPullingDownACardUnderWayLeavesTheMap() {
         let app = AppModel(), search = SearchStore()

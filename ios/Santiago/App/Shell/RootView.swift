@@ -41,7 +41,8 @@ struct RootView: View {
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
         .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
-        .onChange(of: AppText.bundle) { _, _ in search.languageChanged() }
+        .onChange(of: search.hasLeftPick) { _, left in if left { search.dropPick() } }
+        .onChange(of: AppText.bundle) { _, _ in search.languageChanged(); app.journeys.languageChanged() }
         .journeyLinks()
         .outsideRoot()
     }
