@@ -119,6 +119,31 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertNil(r.leave?.trouble)
     }
 
+    /// The second ride was off as the app ended. After the start the first round has an answer for the first ride alone, the next one for both, and it runs:
+    /// the reminder is looked at only where there are news of the trip (`LiveStores`).
+    func testTheReminderComesBackThoughTheRidesAreHeardOfOneByOne() throws {
+        var m = trip(), r = TripReminders()
+        _ = r.toggleLeave(m.f.trip, now: t0)
+        live(&m, 1) { $0.cancelled = true }
+        XCTAssertEqual(r.syncLeave(m.f.trip, now: t0).count, 2)
+        r = TripReminders(leave: try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(XCTUnwrap(r.leave))))
+        XCTAssertEqual(r.leave?.troubled, 1)
+        var own = AwaitedJourney(trip: r.leave!.trip, try XCTUnwrap(r.leave?.kept?.timeline(to: "Seen")), isRebuilt: true), known: TripReminders.LeaveNews?
+        /// A round of asking, with an answer for the first `n` rides.
+        func round(answered n: Int) -> [NoticeOrder] {
+            own.take(own.timeline.toAsk(now: t0).map { a in (a, a.ride < n ? .with { ($0.tripID, $0.serviceDate) = (a.trip, a.date) } : nil) }, at: Date(timeIntervalSince1970: t0))
+            let news = own.isKnown ? TripReminders.LeaveNews(own.timeline) : nil
+            defer { known = news }
+            return news == known ? [] : r.syncLeave(own.timeline, now: t0)
+        }
+        XCTAssertEqual(round(answered: 0), [])
+        XCTAssertEqual(round(answered: 1), [], "nothing is known of the one that was off")
+        XCTAssertEqual(r.leave?.trouble, .cancelled)
+        XCTAssertEqual(minutes(round(answered: 2)), ["-santiago.off", "santiago.leave 40"])
+        XCTAssertNil(r.leave?.trouble)
+        XCTAssertEqual(round(answered: 2), [])
+    }
+
     /// Told that it is cancelled, and it runs when the time to leave is behind them: said while it can still be caught.
     func testATrainThatRunsAfterAllIsSaidUntilItLeaves() throws {
         func late(_ minute: Double, _ change: @escaping (inout Kante_V1_Trip) -> Void = { $0.cancelled = true }) -> (orders: [NoticeOrder], rules: TripReminders) {
