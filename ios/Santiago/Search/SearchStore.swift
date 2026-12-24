@@ -13,6 +13,8 @@ final class SearchStore {
 
     /// Which field at the top is typed in: where the trip goes, starts, or comes by.
     private(set) var field = SearchField.to
+    /// The stop on the way that is typed in, or tapped on the map, comes after those there are.
+    @ObservationIgnored var isMoreVia = false
     /// What is typed in it, and the category it names, offered as the first row.
     private(set) var query = ""
     /// The field still says what it said before it was tapped: nothing is searched for.
@@ -195,12 +197,13 @@ final class SearchStore {
     var typed: String { isUntouched ? "" : query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// A field at the top is tapped: it is typed in, and what it says is there to be replaced or corrected.
-    func begin(_ new: SearchField = .to) {
+    func begin(_ new: SearchField = .to, isMore: Bool = false) {
         guard let app else { return }
+        isMoreVia = isMore
         turn(to: new)
         setQuery("")
         if assigning == nil, app.isTripOpen || app.tripWaits {
-            query = switch new { case .from: app.from?.name ?? ""; case .via: app.journeys.via?.place.title ?? ""; case .to: app.to?.name ?? "" }
+            query = switch new { case .from: app.from?.name ?? ""; case .via: isMore ? "" : app.journeys.vias.first?.place.title ?? ""; case .to: app.to?.name ?? "" }
             isUntouched = !query.isEmpty
         }
         app.menu = .closed
@@ -411,6 +414,7 @@ final class SearchStore {
     func swapEnds() -> TripEnds.Swapped? {
         guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) }) else { return nil }
         if swapped == .sameSpot { flash(Self.sameEnds); return nil }
+        app?.journeys.vias.reverse()
         return swapped
     }
 
@@ -588,7 +592,7 @@ extension SavedTrips {
 
 extension AppModel: TripHost {
     var isTripOpen: Bool { path.contains(where: \.isTrip) }
-    func resetTime() { (journeys.query, journeys.via) = (.init(), nil) }
+    func resetTime() { (journeys.query, journeys.vias) = (.init(), []) }
 }
 
 extension SearchArea {

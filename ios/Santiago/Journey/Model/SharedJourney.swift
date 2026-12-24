@@ -1,10 +1,10 @@
 import CoreLocation
 import Foundation
 
-// A journey as a link or a saved entry holds it (src/shared-journey.ts): both ends, the via, the time asked for and
+// A journey as a link or a saved entry holds it (src/shared-journey.ts): both ends, the vias, the time asked for and
 // the exact rides, so it can be found again. Everything read from outside goes through `validated()`.
 
-/// One end of a trip, or its via: what it is called and where it is.
+/// One end of a trip, or a via: what it is called and where it is.
 nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
     var title: String
     var subtitle: String?
@@ -72,7 +72,8 @@ nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
 nonisolated struct JourneyVia: Hashable, Codable, Sendable {
     var place: JourneyEnd
     var stayS: Int
-    static let longestStay = 43_200
+    /// Of all vias of a trip together (s), and how many it may have.
+    static let longestStay = 43_200, most = 3
 
     var isValid: Bool { place.isValid && (0...Self.longestStay).contains(stayS) }
 
@@ -88,6 +89,25 @@ nonisolated struct JourneyVia: Hashable, Codable, Sendable {
     }
 }
 
+nonisolated extension [JourneyVia] {
+    /// The engine takes them.
+    var isValid: Bool { count <= JourneyVia.most && allSatisfy(\.isValid) && reduce(0) { $0 + $1.stayS } <= JourneyVia.longestStay }
+
+    /// Puts a picked place in: in place of the only one, with its stay, or (always with `isMore`) after those there are, while there is room.
+    mutating func put(_ place: JourneyEnd, isMore: Bool = false) {
+        if count == 1, !isMore { self[0].place = place } else if count < JourneyVia.most { append(JourneyVia(place: place, stayS: 0)) }
+    }
+}
+
+nonisolated extension KeyedDecodingContainer {
+    /// The vias of a trip kept on the device. (One alone, where it was kept before there could be several.)
+    func decodeVias(forKey key: Key) throws -> [JourneyVia] {
+        guard contains(key), try !decodeNil(forKey: key) else { return [] }
+        if let vias = try? decode([JourneyVia].self, forKey: key) { return vias }
+        return [try decode(JourneyVia.self, forKey: key)]
+    }
+}
+
 nonisolated struct SharedJourney: Hashable, Sendable {
     var from: JourneyEnd
     var to: JourneyEnd
@@ -100,19 +120,20 @@ nonisolated struct SharedJourney: Hashable, Sendable {
     var options: Kante_V1_PlanOptions?
     /// The rides without the local ones to and from them (`Journey.coreKey`).
     var core: String?
-    var via: JourneyVia?
+    /// In the order they are gone through.
+    var vias: [JourneyVia] = []
 
     /// The latest time taken: 2100, long before the engine's times end (a search goes on from it).
     private static let latest = 4_102_444_800
 
     /// It as the app takes it, or nil when it is no journey; the distances of the sender's search are left out.
     func validated() -> SharedJourney? {
-        guard from.isValid, to.isValid, (0...Self.latest).contains(at), via?.isValid != false else { return nil }
+        guard from.isValid, to.isValid, (0...Self.latest).contains(at), vias.isValid else { return nil }
         func clean(_ e: JourneyEnd) -> JourneyEnd { var e = e; e.subtitle = Self.withoutDistance(e.subtitle); return e }
         var s = self
         s.from = clean(from)
         s.to = clean(to)
-        if let via { s.via = JourneyVia(place: clean(via.place), stayS: via.stayS) }
+        s.vias = vias.map { JourneyVia(place: clean($0.place), stayS: $0.stayS) }
         if s.description?.isEmpty == true { s.description = nil }
         if s.core?.isEmpty == true { s.core = nil }
         return s
@@ -181,6 +202,7 @@ nonisolated extension SharedJourney {
         JourneyEnd(title: r.title, subtitle: r.hasSubtitle ? r.subtitle : nil, at: r.pos.coordinate, kanteID: r.hasKanteID ? r.kanteID : nil)
     }
 
+    /// It holds one via: a journey with several goes as a link that holds itself (`shareLink`).
     var record: Kante_V1_SharedJourney {
         var r = Kante_V1_SharedJourney()
         r.from = Self.end(from)
@@ -191,7 +213,7 @@ nonisolated extension SharedJourney {
         r.description_p = description ?? ""
         if let sent = options.flatMap(Self.sent) { r.options = sent }
         if let core, !core.isEmpty { r.core = core }
-        if let via {
+        if let via = vias.first {
             r.via = Self.end(via.place)
             r.viaStayS = UInt32(clamping: via.stayS)
         }
@@ -213,7 +235,7 @@ nonisolated extension SharedJourney {
         guard r.hasFrom, r.hasTo, r.mode == .arrive || r.mode == .depart else { return nil }
         let s = SharedJourney(from: Self.end(r.from), to: Self.end(r.to), arriveBy: r.mode == .arrive, at: Int(r.at), rides: r.rides,
                               description: r.description_p, options: r.hasOptions ? r.options : nil, core: r.hasCore ? r.core : nil,
-                              via: r.hasVia ? JourneyVia(place: Self.end(r.via), stayS: Int(r.viaStayS)) : nil)
+                              vias: r.hasVia ? [JourneyVia(place: Self.end(r.via), stayS: Int(r.viaStayS))] : [])
         guard let v = s.validated() else { return nil }
         self = v
     }
@@ -269,13 +291,13 @@ nonisolated extension SharedJourney {
     /// The link that holds the whole journey itself ("#r=…"), for when the engine cannot keep it.
     func link(page: String = webApp) -> URL? {
         let sent = Self.rounded(from), bare = { var e = sent; e.kanteID = nil; return e }()
-        // (a start that would be taken for the end or the via beside it says which station it is)
-        let needsID = from.station != nil && [to, via?.place].compactMap { $0 }.contains { !Self.rounded($0).isSame(as: sent) && Self.rounded($0).isSame(as: bare) }
+        // (a start that would be taken for the end or a via beside it says which station it is)
+        let needsID = from.station != nil && ([to] + vias.map(\.place)).contains { !Self.rounded($0).isSame(as: sent) && Self.rounded($0).isSame(as: bare) }
         var f = [(arriveBy ? "a" : "d") + String(at, radix: 36), Self.enc(rides.contains("|") ? Self.ridesKey(rides) : rides),
                  Self.enc(from.title), Self.enc(Self.withoutDistance(from.subtitle)), Self.enc(to.title), Self.enc(Self.withoutDistance(to.subtitle)), Self.enc(to.station)]
         if needsID { f.append(Self.enc(from.station)) }
         f += [from.longitude, from.latitude, to.longitude, to.latitude].map(Self.coord)
-        if let via { f += [Self.enc(via.place.title), Self.enc(via.place.station), String(via.stayS, radix: 36), Self.coord(via.place.longitude), Self.coord(via.place.latitude)] }
+        for v in vias { f += [Self.enc(v.place.title), Self.enc(v.place.station), String(v.stayS, radix: 36), Self.coord(v.place.longitude), Self.coord(v.place.latitude)] }
         let base = page.prefix { $0 != "?" && $0 != "#" }
         return URL(string: base + "#r=" + f.joined(separator: "~"))
     }
@@ -299,14 +321,15 @@ nonisolated extension SharedJourney {
         // (some messengers write "~" as "%7E")
         let whole = body.contains("~") ? body : body.replacingOccurrences(of: "%7E", with: "~", options: .caseInsensitive)
         var f = whole.components(separatedBy: "~"), fromID: String?
-        if f.count == 12 || f.count == 17 {
+        // (eleven fields, five more for each via, and one where the start says which station it is)
+        if f.count > 11, f.count % 5 == 2 {
             guard let id = dec(f.remove(at: 7)), id.hasPrefix("st:") else { return nil }
             fromID = id
         }
         func base36(_ s: some StringProtocol) -> Int? {
             !s.isEmpty && s.allSatisfy { $0.isASCII && ($0.isNumber || $0.isLowercase) } ? Int(s, radix: 36) : nil
         }
-        guard f.count == 11 || f.count == 16, let mode = f[0].first, mode == "a" || mode == "d", let at = base36(f[0].dropFirst()),
+        guard f.count >= 11, f.count % 5 == 1, let mode = f[0].first, mode == "a" || mode == "d", let at = base36(f[0].dropFirst()),
               f[1].allSatisfy({ $0.isASCII && ($0.isNumber || $0.isLowercase) }) else { return nil }
         func degrees(_ s: String) -> Double? { s.wholeMatch(of: #/-?[0-9]+(\.[0-9]+)?/#) == nil ? nil : Double(s) }
         func end(_ title: String, _ sub: String, _ id: String?, _ lng: String, _ lat: String) -> JourneyEnd? {
@@ -315,12 +338,12 @@ nonisolated extension SharedJourney {
         }
         guard let toID = dec(f[6]), let from = end(f[2], f[3], fromID, f[7], f[8]),
               let to = end(f[4], f[5], toID.isEmpty ? nil : toID, f[9], f[10]) else { return nil }
-        var via: JourneyVia?
-        if f.count == 16 {
-            guard let id = dec(f[12]), let stay = base36(f[13]), let p = end(f[11], "", id.isEmpty ? nil : id, f[14], f[15]) else { return nil }
-            via = JourneyVia(place: p, stayS: stay)
+        var vias: [JourneyVia] = []
+        for i in stride(from: 11, to: f.count, by: 5) {
+            guard let id = dec(f[i + 1]), let stay = base36(f[i + 2]), let p = end(f[i], "", id.isEmpty ? nil : id, f[i + 3], f[i + 4]) else { return nil }
+            vias.append(JourneyVia(place: p, stayS: stay))
         }
-        return SharedJourney(from: from, to: to, arriveBy: mode == "a", at: at, rides: f[1], via: via)
+        return SharedJourney(from: from, to: to, arriveBy: mode == "a", at: at, rides: f[1], vias: vias)
     }
 
     /// The links of the web app's first versions: the journey as JSON.
@@ -334,19 +357,19 @@ nonisolated extension SharedJourney {
         }
         guard let from = end(o["from"]), let to = end(o["to"]), let mode = o["mode"] as? String, mode == "arr" || mode == "dep",
               let at = o["at"] as? Double, let whole = Int(exactly: at), let rides = o["rides"] as? String, let text = string(o["description"]) else { return nil }
-        var via: JourneyVia?
+        var vias: [JourneyVia] = []
         if let v = o["via"] {
             guard let place = end(v), let stay = (v as? [String: Any])?["stayS"] as? Double, let s = Int(exactly: stay) else { return nil }
-            via = JourneyVia(place: place, stayS: s)
+            vias = [JourneyVia(place: place, stayS: s)]
         }
-        return SharedJourney(from: from, to: to, arriveBy: mode == "arr", at: whole, rides: rides, description: text, via: via)
+        return SharedJourney(from: from, to: to, arriveBy: mode == "arr", at: whole, rides: rides, description: text, vias: vias)
     }
 }
 
 // MARK: - On the device
 
 nonisolated extension SharedJourney: Codable {
-    private enum Key: String, CodingKey { case from, to, arriveBy, at, rides, description, options, core, via }
+    private enum Key: String, CodingKey { case from, to, arriveBy, at, rides, description, options, core, vias = "via" }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -354,7 +377,7 @@ nonisolated extension SharedJourney: Codable {
         let s = SharedJourney(from: try c.decode(JourneyEnd.self, forKey: .from), to: try c.decode(JourneyEnd.self, forKey: .to),
                               arriveBy: try c.decode(Bool.self, forKey: .arriveBy), at: try c.decode(Int.self, forKey: .at),
                               rides: try c.decode(String.self, forKey: .rides), description: try c.decodeIfPresent(String.self, forKey: .description),
-                              options: options, core: try c.decodeIfPresent(String.self, forKey: .core), via: try c.decodeIfPresent(JourneyVia.self, forKey: .via))
+                              options: options, core: try c.decodeIfPresent(String.self, forKey: .core), vias: try c.decodeVias(forKey: .vias))
         guard let v = s.validated() else { throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "no journey")) }
         self = v
     }
@@ -369,6 +392,6 @@ nonisolated extension SharedJourney: Codable {
         try c.encodeIfPresent(description, forKey: .description)
         try c.encodeIfPresent(options?.serializedData(), forKey: .options)
         try c.encodeIfPresent(core, forKey: .core)
-        try c.encodeIfPresent(via, forKey: .via)
+        if !vias.isEmpty { try c.encode(vias, forKey: .vias) }
     }
 }

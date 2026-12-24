@@ -108,6 +108,14 @@ final class SearchStoreTests: XCTestCase {
         await never.open()
     }
 
+    func testSwappedEndsTurnTheViasRound() {
+        (app.from, app.to) = (place("One", 7.44).appPlace, place("Two", 7.45).appPlace)
+        for (name, lon) in [("Lunch", 7.46), ("Shop", 7.47), ("Thun", 7.48)] { app.journeys.vias.put(JourneyEnd(place(name, lon).appPlace), isMore: true) }
+        XCTAssertNotNil(store.swapEnds())
+        XCTAssertEqual(app.from?.name, "Two")
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), ["Thun", "Shop", "Lunch"])
+    }
+
     // MARK: A place of the trip by a tap on the map
 
     func testASpotBecomesTheStopOnTheWay() async {
@@ -119,8 +127,8 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertFalse(store.hasLeftPick)
         XCTAssertNil(store.assigning)
         store.mapTapped(spot)
-        await eventually { self.app.journeys.via != nil }
-        XCTAssertEqual(app.journeys.via?.place.title, "Rosengarten")
+        await eventually { !self.app.journeys.vias.isEmpty }
+        XCTAssertEqual(app.journeys.vias.first?.place.title, "Rosengarten")
         XCTAssertNil(store.pickingOnMap)
         XCTAssertEqual(app.path.count, 2)
         XCTAssertEqual(app.path.last, .journeys)
@@ -239,9 +247,13 @@ final class SearchStoreTests: XCTestCase {
         store.begin(.via)
         XCTAssertEqual(store.query, "")
         store.pick(place("Spiez", 7.68))
-        XCTAssertEqual(app.journeys.via?.place.title, "Spiez")
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), ["Spiez"])
+        store.begin(.via, isMore: true)
+        XCTAssertEqual(store.query, "", "another one, not that one")
+        store.pick(place("Visp", 7.88))
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), ["Spiez", "Visp"])
         store.clear(.via)
-        XCTAssertNil(app.journeys.via)
+        XCTAssertTrue(app.journeys.vias.isEmpty)
     }
 
     func testATripWithoutItsDestinationAsksForAnother() {

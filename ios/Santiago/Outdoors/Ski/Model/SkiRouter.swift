@@ -118,6 +118,31 @@ nonisolated enum SkiRouter {
         }
     }
 
+    /// How much of the area a start gets to on skis and lifts: its runs, and those skied from there with no lift (a valley: about none).
+    struct Reach: Hashable, Sendable { var km: Double, downKm: Double }
+
+    static func reach(_ area: SportArea, from froms: [SportPoint], _ prefs: SkiPrefs = SkiPrefs()) -> [Reach] {
+        let g = graph(area, to: SportPoint(area.box.west, area.box.south), prefs), n = g.S, foot = n + 2, lifts = area.lifts.count
+        var out = g.out
+        // At the top of a gondola or cable car, the next lift can be a short walk through the village away (Unterterzen, Weglosen, Betten).
+        for l in area.lifts where l.ridesDown {
+            g.grid.near(l.top, 1) { i, _ in g.grid.near(l.top, SportGeo.reachM) { j, m in out[i].append(walk(foot + j, m)) } }
+        }
+        func km(_ allow: (SportEdge) -> Bool) -> Double {
+            let best = SportGraph.dijkstra(out, from: g.S, allow: allow).best
+            var m = 0.0
+            for v in 0..<n where best[v] < .infinity || best[foot + v] < .infinity {
+                for e in out[v] where e.f >= lifts { m += e.m }
+            }
+            return m / 1000
+        }
+        return froms.map { from in
+            out[g.S] = []
+            g.grid.near(from, SportGeo.stationM) { i, m in out[g.S].append(walk(i, m)) }
+            return Reach(km: km { _ in true }, downKm: km { $0.f < 0 || $0.f >= lifts })
+        }
+    }
+
     /// The tops of the lifts that bring you up from a valley, from which `to` is quickest on skis: the quickest first, at most n.
     static func stations(_ area: SportArea, to: SportPoint, _ prefs: SkiPrefs, max n: Int = 3) -> [(point: SportPoint, seconds: Double)] {
         let tops = area.lifts.enumerated().filter { f, l in

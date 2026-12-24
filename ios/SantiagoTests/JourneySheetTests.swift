@@ -28,8 +28,8 @@ final class JourneySheetTests: XCTestCase {
         change(&j)
         return j
     }
-    private func timeline(via: JourneyVia? = nil, extraMin: Int = 0, _ change: (inout Kante_V1_Journey) -> Void = { _ in }) -> JourneyTimeline {
-        JourneyTimeline(Journey(api(change)), destination: "Home", via: via, extraMin: extraMin)
+    private func timeline(vias: [JourneyVia] = [], extraMin: Int = 0, _ change: (inout Kante_V1_Journey) -> Void = { _ in }) -> JourneyTimeline {
+        JourneyTimeline(Journey(api(change)), destination: "Home", vias: vias, extraMin: extraMin)
     }
     private func names(_ items: [SheetItem]) -> [String] {
         items.map {
@@ -186,13 +186,13 @@ final class JourneySheetTests: XCTestCase {
 
     func testTheViaHasItsOwnRow() {
         let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 120)
-        let items = timeline(via: stop).items(ctx(0))
+        let items = timeline(vias: [stop]).items(ctx(0))
         XCTAssertEqual(names(items)[3], "via 12:40 Olten")
         if case .place(let p) = items[3] { XCTAssertEqual(p.note, "Via · stay at least 2 min") }
         let through = JourneyVia(place: JourneyEnd(title: "Burgdorf", latitude: 0, longitude: 0, kanteID: "st:b"), stayS: 0)
-        XCTAssertEqual(ride(timeline(via: through), 0, ctx(0)).notes.map { [$0.text, $0.name, $0.time] }, [["Via", "Burgdorf", "12:20"]])
+        XCTAssertEqual(ride(timeline(vias: [through]), 0, ctx(0)).notes.map { [$0.text, $0.name, $0.time] }, [["Via", "Burgdorf", "12:20"]])
         let gone = JourneyVia(place: JourneyEnd(title: "Thun", latitude: 0, longitude: 0, kanteID: "st:t"), stayS: 0)
-        XCTAssertEqual(timeline(via: gone).notices().map(\.text), ["No longer goes through"])
+        XCTAssertEqual(timeline(vias: [gone]).notices().map(\.text), ["No longer goes through"])
     }
 
     func testStayingOnBoardAsAnotherLine() {
@@ -380,10 +380,10 @@ final class JourneySheetTests: XCTestCase {
     /// The train that is left at the via is too late for the one after the stay.
     func testARideAfterTheViaThatIsLostSaysSo() {
         let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 600)
-        let t = timeline(via: stop) { $0.legs[1].ride.to.live = true }
+        let t = timeline(vias: [stop]) { $0.legs[1].ride.to.live = true }
         XCTAssertEqual(t.lostChange(now: ctx(0).now), 1, "10 min there and 5 to walk, with 10 between the trains")
         XCTAssertEqual(t.firstAction(ctx(0)).state, .lost)
-        XCTAssertNil(timeline(via: JourneyVia(place: stop.place, stayS: 120)) { $0.legs[1].ride.to.live = true }.lostChange(now: ctx(0).now))
+        XCTAssertNil(timeline(vias: [JourneyVia(place: stop.place, stayS: 120)]) { $0.legs[1].ride.to.live = true }.lostChange(now: ctx(0).now))
     }
 
     /// The engine offered the change: only what is heard of one of its trains takes it away, as while the trip is followed.

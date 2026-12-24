@@ -14,7 +14,7 @@ final class LiveSessionTests: XCTestCase {
         weak var delegate: UNUserNotificationCenterDelegate?
         func attach(_ d: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>) { (attached, delegate) = (attached + 1, d) }
         var denied = false
-        func isDenied() async -> Bool { denied }
+        func status() async -> UNAuthorizationStatus { denied ? .denied : .authorized }
         private(set) var buttons: [String] = []
         func name(_ categories: Set<UNNotificationCategory>) { buttons = categories.flatMap { $0.actions.map(\.title) } }
         func authorize() async -> Bool { true }
@@ -45,6 +45,7 @@ final class LiveSessionTests: XCTestCase {
     /// The engine over the wire: one journey to every plan, one answer for every ride, and no internet for all the rest.
     private nonisolated final class Wire: URLProtocol {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
+        nonisolated(unsafe) static var plan: () -> Kante_V1_PlanResponse? = { nil } // (nil: no internet)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
         nonisolated(unsafe) static var vehicles: Kante_V1_VehiclesResponse?
 
@@ -53,7 +54,7 @@ final class LiveSessionTests: XCTestCase {
         override func stopLoading() {}
         override func startLoading() {
             let answer: Data? = switch request.url?.lastPathComponent {
-            case "Plan": try? Kante_V1_PlanResponse.with { $0.journeys = [Self.journey] }.serializedData()
+            case "Plan": try? Self.plan()?.serializedData()
             case "GetTrip": try? Self.trip?.serializedData()
             case "Vehicles": try? Self.vehicles?.serializedData()
             default: nil
@@ -76,6 +77,7 @@ final class LiveSessionTests: XCTestCase {
 
     override func setUp() async throws {
         now = AppClock.now.timeIntervalSince1970
+        Wire.plan = { .with { $0.journeys = [Wire.journey] } }
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
@@ -120,7 +122,7 @@ final class LiveSessionTests: XCTestCase {
     private func turns() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(50)) }
     /// A train in `minutes`, half an hour long, on the list as journey `id`; with `walk` metres to its stop before it.
     private func list(_ id: String, in minutes: Double, walk: Double? = nil) {
-        app.journeys.showOnboard(.init(journey: Journey(journey(id, in: minutes, walk: walk)), via: nil))
+        app.journeys.showOnboard(.init(journey: Journey(journey(id, in: minutes, walk: walk)), vias: []))
     }
     private func journey(_ id: String, in minutes: Double, walk: Double? = nil) -> Kante_V1_Journey {
         let t = now + minutes * 60, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
@@ -156,7 +158,7 @@ final class LiveSessionTests: XCTestCase {
         let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").prefix(200).map { Polyline.decode(String($0), precision: 5) }
         let way = try XCTUnwrap(lines.max { LiveGeo.lengthKm($0) < LiveGeo.lengthKm($1) }), t = now + 300
         let a = Town.stop(1, "a", "Bern", way[0], at: t, label: "7"), b = Town.stop(2, "b", "Zug", way[way.count - 1], at: t + 1800)
-        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("under", [Town.ride("under", a, b, category: "IC", mode: .rail, path: way, pathAt: [0, UInt32(way.count - 1)])])), via: nil))
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("under", [Town.ride("under", a, b, category: "IC", mode: .rail, path: way, pathAt: [0, UInt32(way.count - 1)])])), vias: []))
         tracking.start(journeyID: "under")
         let host = app.map.hostView(), layer = JourneyMapLayer(app: app, tracking: tracking), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         host.view.frame = screen.bounds
@@ -334,6 +336,118 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(KeptTrip(defaults)?.journey.to, zug)
     }
 
+    // MARK: Another via under way
+
+    private func via(_ title: String, _ east: Double, stay: Int = 0) -> JourneyVia { JourneyVia(place: JourneyEnd(title: title, at: Town.at(east, 0)), stayS: stay) }
+
+    /// Before they set out: from where and when the trip starts. Without a way the journey and its vias stay.
+    func testViasAreAddedAndChangedWhileTheJourneyIsFollowed() async throws {
+        Wire.journey = journey("a", in: 60)
+        wire()
+        restart()
+        let time = JourneyTimeQuery(arriveBy: true, date: Date(timeIntervalSince1970: ((now + 4 * 3600) / 60).rounded() * 60)), from = app.from
+        app.journeys.query = time
+        app.journeys.plan()
+        await app.journeys.settled()
+        tracking.start(journeyID: "a")
+        let (lunch, shop, thun) = (via("Lunch", 5000), via("Shop", 9000), via("Thun", 14_000))
+        Wire.journey = journey("b", in: 70)
+        tracking.addVia(lunch.place)
+        XCTAssertEqual(tracking.vias, [lunch], "at once")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "b")
+        XCTAssertNil(tracking.comingVias)
+        XCTAssertEqual(tracking.own?.vias, [lunch])
+        XCTAssertEqual(tracking.own?.query, time)
+        XCTAssertEqual(app.journeys.query, time)
+        XCTAssertEqual(app.from, from)
+        for answer in [nil, Kante_V1_PlanResponse()] {
+            Wire.plan = { answer }
+            tracking.changeVias([])
+            await until("there is no way") { !tracking.isReplanning }
+            XCTAssertEqual(tracking.journeyID, "b")
+            XCTAssertEqual(tracking.vias, [lunch])
+            XCTAssertEqual(app.journeys.vias, [lunch])
+            XCTAssertEqual(app.journeys.notice?.text, JourneyTrip.Message.stays)
+        }
+        // a later change wins, before the first is planned
+        Wire.plan = { .with { $0.journeys = [Wire.journey] } }
+        Wire.journey = journey("c", in: 80)
+        tracking.addVia(shop.place)
+        tracking.addVia(thun.place)
+        XCTAssertEqual(tracking.vias, [lunch, shop, thun])
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.vias, [lunch, shop, thun])
+        tracking.addVia(via("Zug", 16_000).place)
+        XCTAssertFalse(tracking.isReplanning, "no room")
+        tracking.changeVias([thun, via("Lunch", 5000, stay: 43_260)])
+        XCTAssertFalse(tracking.isReplanning, "over 12 h")
+        tracking.changeVias([thun, lunch])
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.vias, [thun, lunch])
+    }
+
+    /// On a train without GPS: on from that train, by the live times.
+    func testAViaAddedOnBoardGoesOnFromTheTrain() async throws {
+        Wire.journey = journey("a", in: -10)
+        wire()
+        restart()
+        let first = Wire.journey.legs[0].ride, c = Town.stop(3, "c", "Arth-Goldau", Town.at(30_000, 0), at: now + 1800)
+        await rides.tell(.with { t in
+            (t.tripID, t.serviceDate, t.line, t.calls) = (first.tripID, first.serviceDate, first.line, [first.from, first.to, c])
+        })
+        await rides.open()
+        list("a", in: -10)
+        tracking.start(journeyID: "a")
+        Wire.journey = Fx.journey("on", [Town.ride("a", first.from, c, via: [first.to], category: "IC", mode: .rail)])
+        Wire.journey.legs[0].ride.onboard = true
+        let goldau = JourneyVia(place: JourneyEnd(title: "Arth-Goldau", at: Town.at(30_000, 0), kanteID: "st:c"), stayS: 0)
+        tracking.changeVias([goldau])
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(app.journeys.onboardJourney?.id, "on")
+        XCTAssertEqual(tracking.own?.vias, [goldau])
+        // its trip unknown: the journey stays
+        restart()
+        list("a", in: -10)
+        tracking.start(journeyID: "a")
+        let before = tracking.vias
+        Wire.plan = { nil }
+        tracking.changeVias([goldau, via("Shop", 9000)])
+        await until("there is no answer") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "a")
+        XCTAssertEqual(tracking.vias, before)
+    }
+
+    /// 29e, 29n: "Replan" asks about the one they have been to; another one added takes it off the trip, and says so.
+    func testAViaBehindThemIsTakenOffForAnother() async throws {
+        let lunch = via("Lunch", -400), shop = via("Shop", 9000), t = now + 600
+        let a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
+        wire()
+        restart()
+        app.journeys.vias = [lunch]
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [
+            Town.walk(.toVia, [Town.at(-500, 0), Town.at(-400, 0)], dep: now - 200, seconds: 80), Town.walk(.fromVia, [Town.at(-400, 0), Town.at(0, 0)], dep: now - 120, seconds: 310, to: a),
+            Town.ride("a", a, b, category: "IC", mode: .rail),
+        ])), vias: [lunch]))
+        tracking.start(journeyID: "a")
+        for k in 0...16 {
+            app.location.onFix?(CLLocation(coordinate: Town.at(-500 + Double(k) * 20, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSince1970: now - 200 + Double(k) * 12.5)))
+        }
+        await until("they are past it") { tracking.follower?.isViaDone(0, now: now) == true }
+        tracking.replan()
+        XCTAssertEqual(tracking.question?.via, "Lunch")
+        XCTAssertFalse(tracking.isReplanning)
+        Wire.journey = journey("b", in: 20)
+        tracking.addVia(shop.place)
+        XCTAssertNil(tracking.question, "it was of the vias before")
+        XCTAssertEqual(tracking.vias, [shop])
+        XCTAssertEqual(app.journeys.notice?.text, "Lunch is behind you, so it was taken off the trip.")
+        await until("it is planned") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.own?.vias, [shop])
+        XCTAssertEqual(tracking.own?.startsHere, true)
+    }
+
     func testASettingChangedOnTheWayCountsAtOnce() async throws {
         app.settings.settings.stepFree = false
         list("a", in: 5)
@@ -452,7 +566,7 @@ final class LiveSessionTests: XCTestCase {
                            to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: UInt32(t + 3000), pos: Town.at(90_000, 0)))
         app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [
             Fx.walk(.access, dep: UInt32(t - 600), arr: UInt32(t - 60), metres: 340, geometry: Polyline.encode([start, bern]), from: start, to: bern), ride,
-        ])), via: nil))
+        ])), vias: []))
         tracking.start(journeyID: "a")
         await until("it is asked for") { await gate.asked == ["ways"] }
         XCTAssertEqual(tracking.trip?.steps[0].isStations, false)
@@ -499,7 +613,7 @@ final class LiveSessionTests: XCTestCase {
                            to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: UInt32(t + 3000), pos: Town.at(90_000, 0)))
         app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [
             Fx.walk(.access, dep: UInt32(t - 600), arr: UInt32(t - 60), metres: 340, geometry: Polyline.encode([start, bern]), from: start, to: bern), ride,
-        ])), via: nil))
+        ])), vias: []))
         tracking.start(journeyID: "a")
         let leg = try XCTUnwrap(tracking.trip?.rides[0].legs[0])
         return .with { r in

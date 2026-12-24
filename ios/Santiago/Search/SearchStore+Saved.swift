@@ -149,6 +149,7 @@ extension SearchStore {
         if case .saved(let role) = pick { assigning = role }
         pickingOnMap = pick
         guard let app else { return }
+        if !app.searching { isMoreVia = false }
         if case .trip = pick { pathBefore = app.path }
         app.tripWaits = pathBefore.contains(where: \.isTrip)
         app.popToRoot()
@@ -189,7 +190,7 @@ extension SearchStore {
             if let place { guard fill(start: true, with: place) else { return false } } else { app.from = nil }
             app.journeys.startPicked()
         case .to: guard let place, fill(start: false, with: place) else { return false }
-        case .via: app.journeys.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: app.journeys.via?.stayS ?? 0) }
+        case .via: if let place { app.journeys.vias.put(JourneyEnd(place), isMore: isMoreVia) } else { app.journeys.vias = [] }
         }
         return true
     }

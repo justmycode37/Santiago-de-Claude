@@ -9,13 +9,22 @@ struct TripForm: View {
     @Environment(SearchStore.self) private var search
 
     private var isPlan: Bool { !isHome && (app.isTripOpen || app.tripWaits) && search.assigning == nil }
-    private var ends: [SearchField] { !isPlan ? [.to] : store.via != nil || isTyped(.via) ? [.from, .via, .to] : [.from, .to] }
+
+    /// `stop`: one of several stops on the way.
+    private enum Line: Hashable { case end(SearchField), stop(Int) }
+    private var lines: [Line] {
+        guard isPlan else { return [.end(.to)] }
+        // (several step aside while something is typed)
+        let vias: [Line] = isTyped(.via) || store.vias.count == 1 ? [.end(.via)] : app.searching ? [] : store.vias.indices.map { .stop($0) }
+        return [.end(.from)] + vias + [.end(.to)]
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                ForEach(ends, id: \.self) { end in
-                    row(end).overlay(alignment: .top) { if end != ends.first { Palette.hair.frame(height: 1).padding(.leading, 46) } }
+                ForEach(lines, id: \.self) { line in
+                    Group { switch line { case .end(let end): row(end); case .stop(let n): ViaStopRow(n: n) } }
+                        .overlay(alignment: .top) { if line != lines.first { Palette.hair.frame(height: 1).padding(.leading, 46) } }
                 }
             }
             .padding(.trailing, 54)
@@ -55,7 +64,7 @@ struct TripForm: View {
         guard isPlan else { return nil }
         switch end {
         case .from: return app.from?.shownName
-        case .via: return store.via?.place.title
+        case .via: return store.vias.first?.place.title
         case .to: return app.to?.shownName
         }
     }
@@ -106,14 +115,13 @@ struct TripForm: View {
             .contentShape(Rectangle().inset(by: -2))
         }
         .buttonStyle(PressFade())
-        .disabled(end == .via && store.via == nil)
+        .disabled(end == .via && !store.features.contains("via_place"))
         .accessibilityLabel("Pick a spot on the map")
     }
 
     private func clear(_ end: SearchField) -> some View {
         Button { isTyped(end) ? search.setQuery("") : search.clear(end) } label: {
-            Icon(WebIcon.Bar.clear, size: 8, line: 2).foregroundStyle(Palette.barBg).frame(width: 18, height: 18).background(Palette.clearBg, in: Circle())
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            ClearDisc()
         }
         .buttonStyle(PressFade())
         .accessibilityLabel(end == .from ? "Start from where you are" : end == .via ? "Remove the via stop" : "Clear the destination")
@@ -142,6 +150,77 @@ struct TripForm: View {
         case .asksDestination: search.clear(.to)
         case .sameSpot, nil: break
         }
+    }
+}
+
+private struct ClearDisc: View {
+    var body: some View {
+        Icon(WebIcon.Bar.clear, size: 8, line: 2).foregroundStyle(Palette.barBg).frame(width: 18, height: 18).background(Palette.clearBg, in: Circle())
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+}
+
+/// One of several stops on the way: the arrow changes places with the one above (the first: below), its name over its stay sets the stay.
+private struct ViaStopRow: View {
+    let n: Int
+    @Environment(AppModel.self) private var app
+    @Environment(JourneyStore.self) private var store
+
+    var body: some View {
+        // (the row goes with its stop)
+        if store.vias.indices.contains(n) {
+            let via = store.vias[n]
+            HStack(spacing: 0) {
+                Button { change(.swap) { $0.swapAt(n, n == 0 ? 1 : n - 1) } } label: {
+                    Icon(WebIcon.K.up, size: 17, line: 2.2).rotationEffect(.degrees(n == 0 ? 180 : 0)).foregroundStyle(Palette.icon)
+                        .frame(width: 32, height: 32).background(Palette.pressed, in: Circle())
+                        .frame(width: 40, height: 40).contentShape(Rectangle().inset(by: -2))
+                }
+                .buttonStyle(PressFade())
+                .accessibilityLabel(n == 0 ? "Move the via stop down" : "Move the via stop up")
+                .accessibilityValue(Text(verbatim: via.place.title))
+                .padding(.trailing, 3)
+                StayMenu(n: n) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: via.place.title).type(17).foregroundStyle(Palette.barText)
+                        Text(verbatim: JourneyVia.stayText(via.stayS, chip: true)).type(13).foregroundStyle(Palette.barSecondary)
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                Button { change(.select) { $0.remove(at: n) } } label: { ClearDisc() }
+                    .buttonStyle(PressFade())
+                    .accessibilityLabel("Remove the via stop")
+                    .accessibilityValue(Text(verbatim: via.place.title))
+            }
+            .padding(.leading, 3)
+        }
+    }
+
+    private func change(_ felt: Haptic, _ how: (inout [JourneyVia]) -> Void) {
+        Haptics.play(felt)
+        how(&store.vias)
+        app.planTripAgain()
+    }
+}
+
+/// Sets the least time at a stop on the way.
+private struct StayMenu<Label: View>: View {
+    let n: Int
+    @ViewBuilder let label: () -> Label
+    @Environment(AppModel.self) private var app
+    @Environment(JourneyStore.self) private var store
+
+    var body: some View {
+        let now = store.vias.indices.contains(n) ? store.vias[n].stayS : 0
+        Menu {
+            Picker("Minimum stay at the via stop", selection: Binding { now } set: { Haptics.play(.select); store.vias[n].stayS = $0; app.planTripAgain() }) {
+                ForEach(JourneyVia.stays(with: now), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
+            }
+        } label: { label() }
+            .accessibilityLabel("Minimum stay at the via stop")
+            .accessibilityValue(Text(verbatim: JourneyVia.stayText(now)))
     }
 }
 
@@ -183,8 +262,11 @@ private struct TripChips: View {
                 WrapLayout(spacing: 6, lineSpacing: 14) {
                     chip(Text(verbatim: store.query.title), opens: true) { app.tripSheet = .time }
                         .accessibilityLabel(Text("Change the time: \(store.query.title)"))
-                    if store.via != nil { stay } else if store.features.contains("via"), store.join == nil {
-                        chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via) }.accessibilityLabel("Add a via stop")
+                    if store.vias.count == 1 {
+                        StayMenu(n: 0) { words(Text(verbatim: JourneyVia.stayText(store.vias[0].stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
+                    }
+                    if store.vias.count < JourneyVia.most, store.features.contains("via"), store.join == nil {
+                        chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via, isMore: !store.vias.isEmpty) }.accessibilityLabel("Add a via stop")
                     }
                     chip(Text("Options"), WebIcon.Bar.options, size: 12) { app.openSettings(at: .access) }.accessibilityHint("Walking and accessibility")
                 }
@@ -198,18 +280,6 @@ private struct TripChips: View {
         .padding(.horizontal, 10)
         .padding(.top, 4)
         .padding(.bottom, 10)
-    }
-
-    /// The least time at the stop on the way.
-    private var stay: some View {
-        let now = store.via?.stayS ?? 0
-        return Menu {
-            Picker("Minimum stay at the via stop", selection: Binding { now } set: { Haptics.play(.select); store.via?.stayS = $0; app.planTripAgain() }) {
-                ForEach(JourneyVia.stays(with: now), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
-            }
-        } label: { words(Text(verbatim: JourneyVia.stayText(now, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
-            .accessibilityLabel("Minimum stay at the via stop")
-            .accessibilityValue(Text(verbatim: JourneyVia.stayText(now)))
     }
 
     private func chip(_ text: Text, _ icon: WebIcon? = nil, size: CGFloat = 12, opens: Bool = false, action: @escaping () -> Void) -> some View {

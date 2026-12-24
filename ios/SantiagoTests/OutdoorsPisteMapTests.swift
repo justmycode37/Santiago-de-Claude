@@ -46,10 +46,11 @@ final class OutdoorsPisteMapTests: XCTestCase {
         var moved = flat
         moved.url = URL(string: "https://x.ch/moved.jpg")!
         for i in moved.marks.indices { moved.marks[i].at.lon += 0.01 }
-        let link = PisteMap(url: URL(string: "https://x.ch/link")!), maps = ["x": [flat], "z": [link, moved], "l": [link]]
+        let link = PisteMap(url: URL(string: "https://x.ch/link")!), maps = ["x": [flat], "z": [link, moved], "w": [flat, moved], "l": [link]]
         func pick(_ ids: [String], _ lon: Double, _ lat: Double) -> String? { PisteMap.pick(maps, areas: ids, at: Out.p(lon, lat)).map { $0.area + ($0.map == moved ? ":moved" : "") } }
-        XCTAssertEqual(pick(["x", "z"], 8.012, 46.005), "z:moved")
-        XCTAssertEqual(pick(["x", "z"], 7.99, 46.005), "x")
+        XCTAssertEqual(pick(["x", "z"], 8.012, 46.005), "x", "your area's own picture shows you, a neighbour's marks may be nearer")
+        XCTAssertEqual(pick(["w"], 8.012, 46.005), "w:moved")
+        XCTAssertEqual(pick(["w"], 8.02, 46.019), "w")
         XCTAssertEqual(pick(["x", "l"], 7.95, 46.005), "x")
         XCTAssertEqual(pick(["x"], 9, 47), "x")
         XCTAssertEqual(pick(["z", "x"], 9, 47), "z")
@@ -57,7 +58,18 @@ final class OutdoorsPisteMapTests: XCTestCase {
         XCTAssertEqual(pick(["l", "x"], 8, 46.005), "x")
         XCTAssertNil(pick(["y"], 8, 46.005))
         XCTAssertNil(pick(["y", "l"], 9, 47))
-        XCTAssertEqual(pick(["y", "x"], 8, 46.005), "x")
+        XCTAssertNil(pick(["y", "x"], 8, 46.005), "a practice lift is not on the big neighbour's map")
+    }
+
+    /// The web app's own file: every picture in it can be shown, and each mark lies in its picture.
+    func testTheAppsMaps() throws {
+        let maps = try PisteMap.parse(RepoFiles.data("ski/maps.json")), pictures = maps.values.joined().filter(\.isPicture)
+        XCTAssertGreaterThan(maps.count, 90)
+        XCTAssertGreaterThan(pictures.count, 90)
+        for m in pictures {
+            for q in m.marks { XCTAssertLessThan(off(m.pixel(q.at), CGPoint(x: q.x, y: q.y)), 1, m.url.absoluteString) }
+            XCTAssertTrue(m.marks.allSatisfy { (0...m.width).contains($0.x) && (0...m.height).contains($0.y) }, m.url.absoluteString)
+        }
     }
 
     func testReadsTheFile() throws {
@@ -119,7 +131,7 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
         XCTAssertLessThanOrEqual(wait("2027-02-13T08:30:00Z", "cable_car"), 25)
         let l = [lift("A", "gondola"), lift("B", "gondola")]
         XCTAssertEqual(["06:00", "08:30", "21:30"].map { LiftRadar.waits(l, nil, at: date("2027-01-12T\($0):00Z"))[0] }, [120, Double(tuesday("08:30")) * 60, 120], "the usual wait at night, not none")
-        XCTAssertEqual(LiftRadar.waits(l, .init(open: [true, false], updated: .now), at: date("2027-01-12T06:00:00Z")), [120, .infinity])
+        XCTAssertEqual(LiftRadar.waits(l, .init(open: [true, false], at: [.now, .now], updated: .now), at: date("2027-01-12T06:00:00Z")), [120, .infinity])
     }
 
     func testReadsItsFilesAndAsksNoOneElse() throws {
@@ -133,7 +145,7 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
         }
         let report = try XCTUnwrap(LiftRadar.report(Data(#"{"updated_at":"2026-12-12T09:40:00+01:00","lifts":[{"name":"U1 • Furgg - Sandiger Boden","type":"chairlift","status":"closed"},{"type":"x"}]}"#.utf8)))
         let ours = [lift("Furgg - Sandiger Boden", "chair_lift"), lift("Other", "gondola")], noon = date("2026-12-12T11:00:00Z")
-        XCTAssertEqual(LiftRadar.status(ours, [report], now: noon), .init(open: [false, nil], updated: date("2026-12-12T09:40:00+01:00")))
+        XCTAssertEqual(LiftRadar.status(ours, [report], now: noon), .init(open: [false, nil], at: [date("2026-12-12T09:40:00+01:00"), nil], updated: date("2026-12-12T09:40:00+01:00")))
         XCTAssertNil(LiftRadar.status(ours, [report], now: noon + 86400), "too old")
     }
 

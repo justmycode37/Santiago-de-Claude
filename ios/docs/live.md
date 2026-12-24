@@ -9,6 +9,7 @@ thresholds, named alike in the Swift tuning enums.
 | `Live/Model/` | Pure and tested. `TripFollower` (where they are on the trip), `Guidance` (what to do now, in words), `GpsMode`, `TripReminders`, `WalkReroute`, `RideWatch` (on another vehicle?), `FollowCam`, `NearVehicles`, `VehicleStatus`, `OnboardModel`, `TripNowMaker` (the Live Activity's words) |
 | `TrackingStore` | One followed journey: fixes and a tick a second go into the `TripFollower`, its `Guidance` goes to the screens, the reminders and the Live Activity |
 | `FollowCamera`, `ReminderCenter`, `LiveActivityTeller` | The map's camera, iOS's notifications, ActivityKit |
+| `LastWayStore`, `Model/LastWay` | The last way home of the evening (see below) |
 | `LiveVehiclesStore`, `OnboardStore` | The vehicles for the map ([map.md](map.md)), a vehicle's or a line's card; "Already on board?" |
 | `Model/TripFeel` | What is felt and what VoiceOver says by itself on the way, each event once ([design.md](design.md), "Haptics") |
 | `TripStrip`, `Model/TripStripWords` | What the strip over the tabs says on every page while a journey is followed ([layout.md](layout.md)) |
@@ -102,14 +103,33 @@ Without a network (a tunnel), or when no live times have come for 75 s, the page
 "Live times unavailable" (`JourneyTimeline.stale`, as on a journey's page). Once the network is back they are asked for at once.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
-(`FollowedTrip`: its ends, the via with what is left of the stay), never from the fields of the timetable page, which may be closed or on another
+(`FollowedTrip`: its ends, the vias still ahead with what is left of the stay at the first), never from the fields of the timetable page, which may be closed or on another
 trip by then. The options are the settings as they are at that moment: step-free chosen on the way counts for the next new way or walk. It is kept on the device with the journey. With the new way the page is on this trip again; without an
 answer it stays as it was.
+
+**Vias under way.** Before "Replan" and "Update route" leave a via out they ask "Have you been to …?", one after the other (`question`, `answerVia`; no answer in 10 s is no). "Replan" asks at a via too
+whose stay is not over, where there are several: the engine plans nothing from so near. `addVia(_:)` and `changeVias(_:)` change those of the trip that is followed (`vias`; `comingVias` until the
+new way is there): on from the vehicle they are on (`TripFollower.aboard`: by GPS, or by the live times without a good position), else from where they are, else from the stop where they got off last,
+leaving now; before they set out, from the trip's own start and at its time. A via already behind them comes off with the next one added, and it is said. A later change wins. Without a way the
+journey stays, with the vias it had.
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm
 moved by a delay the app has not heard of; anything where notifications are off (the page says so, with a button to the system's Settings). That needs a push server. The App ID needs the Time Sensitive
 Notifications capability; without it they are ordinary notifications. Settings: the alarm to get off comes with "Vibrate before your stop" or "Trip on the lock screen", the other notices with the latter.
+
+## The last way home
+
+As on the web (`src/app/last-way-home.ts`), with a Home saved. `LastWayStore` looks every ten seconds while the app runs, and asks `JourneyStore.lastConnection`
+([journeys.md](journeys.md)) every ten minutes, every minute once the time to leave is near. It has values for the views, no view of its own:
+
+- `line`: from where they are, "Leave by 23:41", "Leave in 9 min", "Time to leave", "Left at 23:50"; nil at home, on a vehicle, on a trip that is followed, with the way
+  home planned already, or without a position. A tap is `open()`: it plans the way home at that time, and asks for the permission for the warning.
+- `back`: from where the open journey ends, or that they arrive there too late for it.
+
+**The warning** comes half an hour before the time to leave (`santiago.home`). It is booked ahead with iOS, so it comes with the app closed too, by what was last known. While the app
+runs it moves with the live times; a last way home that leaves at least five minutes sooner than was said, or has already left, is said at once; it is taken back when none of it holds any more.
+What was said is kept on the device. Where notifications are not allowed the app in front says it itself.
 
 ## The Live Activity
 

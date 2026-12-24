@@ -16,6 +16,7 @@ struct HomeSheet: View {
             TripForm(isHome: true).padding(.horizontal, 16)
             VStack(spacing: 0) {
                 SavedPlacesBar(offersEdit: true)
+                LastWayLine()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         LeaveReminders(isOnShow: isOnShow)
@@ -33,5 +34,29 @@ struct HomeSheet: View {
         }
         .id(app.clockEra)
         .task(id: isOnShow) { if isOnShow { await app.location.keepFixGood(for: "home") } }
+    }
+}
+
+/// "Last way home · Leave by 23:41" (`.home-last`), in the evening with a Home saved. A tap plans it.
+private struct LastWayLine: View {
+    @Environment(LastWayStore.self) private var lastWay
+
+    var body: some View {
+        if let line = lastWay.line {
+            Button { lastWay.open() } label: {
+                HStack(spacing: 10) {
+                    Icon(WebIcon.K.shelter, size: 18)
+                    Text("Last way home").frame(maxWidth: .infinity, alignment: .leading)
+                    Text(verbatim: line.text).type(15, 700).monospacedDigit().foregroundStyle(line.isNear ? Palette.warn : Palette.barText)
+                }
+                .type(15)
+                .foregroundStyle(Palette.barSecondary)
+                .padding(.horizontal, 18)
+                .padding(.top, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.row)
+        }
     }
 }

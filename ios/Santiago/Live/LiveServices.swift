@@ -8,14 +8,17 @@ final class LiveServices {
     let tracking: TrackingStore
     let onboard: OnboardStore
     let reminders: ReminderCenter
+    let lastWay: LastWayStore
 
-    init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil) {
+    /// - Parameter home: the place saved as Home
+    init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil, home: @escaping () -> SavedPlace? = { nil }) {
         self.app = app
         let clock = EngineClock(), defaults = defaults ?? Self.ownDefaults
         vehicles = LiveVehiclesStore(app: app, clock: clock)
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
         onboard = OnboardStore(app: app)
+        lastWay = LastWayStore(app: app, tracking: tracking, reminders: reminders, home: home, defaults: defaults)
         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }
         TripActivityActions.end = { [tracking] in
@@ -69,6 +72,7 @@ final class LiveServices {
     /// A notification was tapped, or one of its buttons: to the journey it is about.
     private func acted(_ a: ReminderCenter.Answer) {
         makeRoom()
+        if a.kind == .home { return lastWay.open() }
         guard a.kind == .leave || a.kind == .off else {
             // (the app was ended meanwhile: they want it back)
             guard tracking.isTracking else { return tracking.resume(findsAnotherWay: a.action == .replan) }

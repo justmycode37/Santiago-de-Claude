@@ -31,7 +31,7 @@ enum JourneyScenes {
         "journeys-full": { app, trip in await list(app, trip); app.detent = .full },
         "journeys-via": { app, trip in
             let olten = await DebugScene.place("Olten", app)
-            app.journeys.via = olten.map { JourneyVia(place: JourneyEnd($0), stayS: 900) }
+            app.journeys.vias = olten.map { [JourneyVia(place: JourneyEnd($0), stayS: 900)] } ?? []
             await list(app, trip)
             app.detent = .full
         },
