@@ -180,6 +180,7 @@ private struct EventPreferences: View {
 private struct FarePreferences: View {
     @Environment(SettingsStore.self) private var store
     @Environment(FareStore.self) private var fares
+    @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @State private var asksToClear = false
 
@@ -188,7 +189,7 @@ private struct FarePreferences: View {
         SetGroup {
             SetSwitch(WebIcon.Preference.tripHistory, Text("Trip history"), note: Text("Save rides you confirm on this device for fare suggestions."), isOn: $store.settings.fareTracking)
             if store.settings.fareTracking {
-                NavigationLink(value: SettingsPlace.fares) {
+                Button { app.fareDialog = .suggestions } label: {
                     SetRow(nil, Text("Fare suggestions"), note: fares.trips.isEmpty ? Text("See how your saved trips compare") : Text("\(fares.trips.count) saved trips")) { SetChevron() }
                 }
                 .buttonStyle(.setRow)

@@ -147,14 +147,6 @@ nonisolated struct FareRecommendation: Sendable {
     var monthlySpend = 0.0
 }
 
-nonisolated struct FareSpendingDay: Identifiable, Hashable, Sendable {
-    var day: Date
-    var trips: Int
-    /// CHF
-    var amount: Double?
-    var id: Date { day }
-}
-
 nonisolated enum FareRecommender {
     static let offers = (
         tickets: "https://www.sbb.ch/en/tickets-offers/tickets.html",
@@ -311,20 +303,6 @@ nonisolated enum FareRecommender {
                               date: today, covered: profile.covered ?? false, seniorEligibility: profile.seniorEligibility),
             dayCount: days.count, tripCount: tripCount, repeatedRoute: repeated, missingCount: byDate.count - days.count,
             monthlySpend: (spend * 100).rounded() / 100)
-    }
-
-    /// What the tickets of each of the last 30 days cost at the traveller's rate, the oldest first; a day without trips is 0, one
-    /// with a trip whose price is not known has no amount.
-    static func spending(_ trips: [FareTrip], halfFare: Bool, now: Date = AppClock.now) -> [FareSpendingDay] {
-        let cal = SwissDate.calendar, today = cal.startOfDay(for: now)
-        let taken = Dictionary(grouping: trips.filter { ($0.departureDate ?? .distantPast) <= now }, by: \.date)
-        return (0..<30).reversed().compactMap { back in
-            guard let day = cal.date(byAdding: .day, value: -back, to: today) else { return nil }
-            let routes = taken[SwissDate.key(day)] ?? []
-            let known = routes.allSatisfy { isFare($0.fare) || (halfFare && isFare($0.halfFare)) }
-            return FareSpendingDay(day: day, trips: routes.count,
-                                   amount: known ? routes.reduce(0) { $0 + routeTicketFare(fare: $1.fare, halfFare: $1.halfFare, reduced: halfFare) } : nil)
-        }
     }
 
     /// A stop name as compared: trimmed, lower case.

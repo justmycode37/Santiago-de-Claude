@@ -55,7 +55,7 @@ enum HillChoice: String, CaseIterable, Identifiable {
 /// Where Settings can be opened at (`AppModel.openSettings`): one of its sections, or a page of its own.
 enum SettingsPlace: Hashable {
     case access, speed, display, about
-    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), fares, tripHistory, travelProfile, events
+    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), events
     #if DEBUG
     case developer
     #endif
@@ -83,9 +83,6 @@ struct SettingsDestination: View {
         case .privacy: PrivacyScreen()
         case .credits: AcknowledgementsScreen()
         case .acknowledgement(let name): if let item = Acknowledgement.named(name) { AcknowledgementScreen(item: item) }
-        case .fares: FareSuggestionsScreen()
-        case .tripHistory: TripHistoryScreen()
-        case .travelProfile: FareProfileScreen()
         case .events: EventsScreen()
         #if DEBUG
         case .developer: DeveloperScreen()

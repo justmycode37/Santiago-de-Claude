@@ -4,105 +4,163 @@ import NaturalLanguage
 import SwiftUI
 import Translation
 
-/// One event's page: its picture, when and where, what it costs and who it is for, a journey there, the calendar, a share, and
-/// the other events at the same pin (src/extensions/events/index.ts `renderEventPage`).
+/// One event's page (`.ev-page`, src/extensions/events/index.ts `renderEventPage`): its colour and sign, when and where, what it costs and who it
+/// is for, a journey there. The calendar, the share and a translation are behind the button at the top.
 struct EventDetailScreen: View {
-    let eventID: String
     @Environment(AppModel.self) private var app
     @Environment(EventsStore.self) private var events
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
 
+    /// Another one at the same place can be chosen on the page.
+    @State private var eventID: String
     /// "Show journey" waits for the position.
     @State private var finding: Task<Void, Never>?
     @State private var addingToCalendar = false
     @State private var translating = false
-    @ScaledMetric(relativeTo: .body) private var column = 28.0
+
+    init(eventID: String) { _eventID = State(initialValue: eventID) }
 
     var body: some View {
-        if let event = events.event(id: eventID) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    if event.imageURL != nil {
-                        EventPicture(event: event, points: 420, glyph: 64)
-                            .frame(height: 210)
-                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    }
-                    head(event)
-                    facts(event)
-                    about(event)
-                    related(event)
+        let event = events.event(id: eventID)
+        ScrollView {
+            if let event {
+                VStack(spacing: 0) {
+                    hero(event)
+                    content(event)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 32)
-            }
-            .sheetFoot { actions(event) }
-            .navigationTitle(Text(LocalizedStringKey(event.cat.label)))
-            .navigationBarTitleDisplayMode(.inline)
-            .onAppear { app.map.show(event.place.coordinate) }
-            .onDisappear { finding?.cancel(); finding = nil }
-            .sheet(isPresented: $addingToCalendar) { CalendarEditor(event: event).ignoresSafeArea() }
-            .translationPresentation(isPresented: $translating, text: [event.title, event.about, event.audience].joined(separator: "\n\n"))
-        } else {
-            ContentUnavailableView("Event not found", systemImage: "calendar.badge.exclamationmark",
-                                   description: Text("This event is over or has been removed."))
-        }
-    }
-
-    private func head(_ event: CommunityEvent) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: event.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            PartsText(event.whenLine).font(.headline).foregroundStyle(.secondary)
-            if event.isOver(at: AppClock.now) {
-                Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
+                .id(event.id)
+            } else {
+                SheetNote("Event not found", detail: Text("This event is over or has been removed."), symbol: "calendar.badge.exclamationmark").padding(.top, app.screen.top + 80)
             }
         }
+        .ignoresSafeArea(edges: .top)
+        .scrollIndicators(.hidden)
+        .background(Palette.sheetBg.ignoresSafeArea())
+        .overlay(alignment: .top) {
+            HStack {
+                Fab(WebIcon.Bar.back, line: 2.8, label: "Back") { if app.showSettings { dismiss() } else { app.back() } }
+                Spacer()
+                if let event { more(event) }
+            }
+            .padding(12)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onDisappear { stopFinding() }
     }
 
-    private func actions(_ event: CommunityEvent) -> some View {
-        let over = event.isOver(at: AppClock.now)
-        return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", isBusy: finding != nil) { showJourney(event) } others: {
-            if !over, event.start != nil { Fab("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
-            if let url = event.link {
-                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(event.whenLine)")) {
-                    FabLabel("square.and.arrow.up")
+    // MARK: What it says
+
+    private func hero(_ event: CommunityEvent) -> some View {
+        let icon = event.cat.icon, color = icon.tile ?? Palette.navy, top = app.screen.top
+        return Color.clear.frame(height: 260 + top)
+            .overlay { Icon(icon, size: 84, line: 1.8).foregroundStyle(icon.ink).padding(.top, top) }
+            .overlay {
+                // (few have one: an organiser's picture needs their permission, scripts/build-events-json.mjs)
+                if let url = event.imageURL { PlaceImage(url: url, points: 440) { $0.resizable().scaledToFill() } placeholder: { _ in Color.clear } }
+            }
+            .background {
+                GeometryReader { g in
+                    let line = UnitPoint.line(degrees: 140, in: g.size)
+                    LinearGradient(colors: [color, color.mix(with: .black, by: 0.28, in: .device)], startPoint: line.start, endPoint: line.end)
+                    Circle().frame(width: 260, height: 260).offset(x: g.size.width - 180, y: -90)
+                    Circle().frame(width: 150, height: 150).offset(x: -40, y: g.size.height - 90)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Share")
+                .foregroundStyle(.white.opacity(0.13))
             }
-            if let url = URL(string: event.url) { Fab("safari", label: "Website") { openURL(url) } }
-        }
+            .clipped()
+            .accessibilityHidden(true)
     }
 
-    private func facts(_ event: CommunityEvent) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            fact("mappin.and.ellipse", event.venue, event.venue.localizedStandardContains(event.city) ? nil : event.city,
-                 note: event.areaOnly == true ? "Only the town is known: the pin is a point in \(event.city), not the venue." : nil)
-            fact("ticket", EventPhrases.text(event.cost), EventPhrases.text(event.attendance))
-            fact("person.2", EventPhrases.text(event.audience), nil, label: "Who it’s for")
-        }
-    }
-
-    private func fact(_ symbol: String, _ text: String, _ small: String?, label: LocalizedStringKey? = nil, note: LocalizedStringKey? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: column).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                if let label { Text(label).font(.footnote).foregroundStyle(.secondary) }
-                Text(verbatim: text).textSelection(.enabled)
-                if let small, !small.isEmpty { Text(verbatim: small).font(.subheadline).foregroundStyle(.secondary) }
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+    private func content(_ event: CommunityEvent) -> some View {
+        let isOver = event.isOver(at: AppClock.now), color = event.cat.icon.tile ?? Palette.navy
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(LocalizedStringKey(event.cat.label)).textCase(.uppercase).type(13, 700, tracking: 0.52).foregroundStyle(color.mix(with: Palette.barText, by: 0.55, in: .device))
+            Text(verbatim: event.title).type(28, 700, line: 32.2, tracking: -0.28).padding(.top, 6).padding(.bottom, 18).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) {
+                row(WebIcon.EventPage.when, PartsText(event.whenLine), isOver ? Text("This event is over") : nil)
+                row(WebIcon.EventPage.where, Text(verbatim: event.venue), event.venue.localizedStandardContains(event.city) ? nil : Text(verbatim: event.city))
+                row(WebIcon.EventPage.cost, Text(verbatim: EventPhrases.text(event.cost)), Text(verbatim: EventPhrases.text(event.attendance)))
             }
+            .padding(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.bottom, 24)
+            words(event.about)
+            Text("Who it’s for").type(20, 700).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
+            words(EventPhrases.text(event.audience))
+            others(event)
+            if let url = URL(string: event.url) {
+                Button { openURL(url) } label: { Text("Organiser details").type(17, 600).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.setButton)
+                    .accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.isLink)
+                    .padding(.bottom, 10)
+            }
+            if !isOver { Button("Show journey") { showJourney(event) }.buttonStyle(EventButtonStyle()).disabled(finding != nil) }
+            if finding != nil { Text("Finding your current location…").type(16, line: 23.2).padding(.top, 16) }
         }
+        .foregroundStyle(Palette.barText)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(EdgeInsets(top: 20, leading: 20, bottom: 28, trailing: 20))
+    }
+
+    private func row(_ icon: WebIcon, _ text: some View, _ small: Text?) -> some View {
+        HStack(spacing: 12) {
+            Icon(icon, size: 22).foregroundStyle(Palette.icon)
+            VStack(alignment: .leading, spacing: 1) {
+                text.type(16).textSelection(.enabled)
+                if let small { small.type(13).foregroundStyle(Palette.barSecondary) }
+            }
+        }
+        .padding(.vertical, 11)
         .accessibilityElement(children: .combine)
     }
 
-    private func about(_ event: CommunityEvent) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: event.about).textSelection(.enabled)
-            if Self.isForeign(event.about) {
-                Button { translating = true } label: { Label("Translate", systemImage: "translate") }.font(.subheadline.weight(.medium)).tint(Palette.accentInk)
+    private func words(_ text: String) -> some View { Text(verbatim: text).type(16, line: 23.2).textSelection(.enabled).padding(.bottom, 22) }
+
+    /// "Events at this map pin": the page of any of them.
+    @ViewBuilder private func others(_ event: CommunityEvent) -> some View {
+        let all = events.events(at: event)
+        if all.count > 1, all.contains(where: { $0.id == event.id }) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Events at this map pin").type(16).accessibilityHidden(true)
+                Menu {
+                    Picker("Events at this map pin", selection: $eventID) { ForEach(all) { name($0).tag($0.id) } }
+                } label: {
+                    HStack(spacing: 8) {
+                        name(event).type(16).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.up.chevron.down").font(.web(12, 600))
+                    }
+                    .foregroundStyle(Palette.barText)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .haptic(.select, trigger: eventID)
+                .accessibilityLabel("Events at this map pin")
+                .accessibilityValue(name(event))
             }
+            .padding(.bottom, 20)
+            .onChange(of: eventID) { stopFinding() }
         }
+    }
+
+    private func name(_ event: CommunityEvent) -> Text { Text(line: "\(event.title) · \(event.whenLine)") }
+
+    // MARK: What the phone adds
+
+    private func more(_ event: CommunityEvent) -> some View {
+        Menu {
+            if !event.isOver(at: AppClock.now), event.start != nil { Button("Add to calendar", systemImage: "calendar.badge.plus") { addingToCalendar = true } }
+            if let url = event.link {
+                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(event.whenLine)")) { Label("Share", systemImage: "square.and.arrow.up") }
+            }
+            if Self.isForeign(event.about) { Button("Translate", systemImage: "translate") { translating = true } }
+        } label: { FabLabel(WebIcon.Bar.dots) }
+            .buttonStyle(.plain)
+            .accessibilityLabel("More")
+            .sheet(isPresented: $addingToCalendar) { CalendarEditor(event: event).ignoresSafeArea() }
+            .translationPresentation(isPresented: $translating, text: [event.title, event.about, event.audience].joined(separator: "\n\n"))
     }
 
     /// Whether the organiser's text is in another language than the app (iOS translates it).
@@ -111,41 +169,12 @@ struct EventDetailScreen: View {
         return language.rawValue != AppText.locale.language.languageCode?.identifier
     }
 
-    /// The other dates of the same event, then what else is at the pin, a series as one row.
-    @ViewBuilder
-    private func related(_ event: CommunityEvent) -> some View {
-        let now = AppClock.now
-        let all = events.events(at: event).filter { $0.id != event.id }.map { EventsScreen.Item($0, now: now) }.sorted { $0.day < $1.day }
-        let dates = event.isOneDate ? all.filter { $0.event.title == event.title && $0.event.isOneDate } : []
-        let others = EventsScreen.folded(all.filter { item in !dates.contains { $0.id == item.id } }).map { $0.worded(withDistance: false) }
-        if !dates.isEmpty {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                Text("Other dates").font(.title3.bold()).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
-                ForEach(dates) { item in link(item.event) { PartsText(item.event.whenLine) } }
-            }
-        }
-        if !others.isEmpty {
-            LazyVStack(alignment: .leading, spacing: 4) {
-                Text("Events at this map pin").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                ForEach(others) { item in link(item.event) { EventRow(item: item).padding(.vertical, 6) } }
-            }
-        }
-    }
-
-    private func link(_ event: CommunityEvent, @ViewBuilder label: () -> some View) -> some View {
-        NavigationLink(value: SheetRoute.event(event.id)) {
-            HStack {
-                label()
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressFadeLook())
-    }
-
     // MARK: The journey there
+
+    private func stopFinding() {
+        finding?.cancel()
+        finding = nil
+    }
 
     /// The journey, from the start already chosen or from here: waits for a position up to 15 seconds, then the planner asks.
     private func showJourney(_ event: CommunityEvent) {
@@ -174,6 +203,29 @@ struct EventDetailScreen: View {
         app.to = event.place
         app.showSettings = false // (the page can be open from Settings › Add-ons)
         app.open(.journeys)
+    }
+}
+
+/// "Show journey" (`.ev-map-btn`).
+private struct EventButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look()) }
+
+    private struct Look: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.type(17, 600).foregroundStyle(.white).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 52)
+                .background(configuration.isPressed ? Palette.userBlue.mix(with: .black, by: 0.18, in: .device) : Palette.userBlue, in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+private extension UnitPoint {
+    /// Where CSS's `linear-gradient(<degrees>deg, …)` starts and ends in a box of this size.
+    static func line(degrees: Double, in size: CGSize) -> (start: UnitPoint, end: UnitPoint) {
+        guard size.width > 0, size.height > 0 else { return (.top, .bottom) }
+        let a = degrees * .pi / 180, (x, y) = (sin(a), -cos(a)), half = (abs(size.width * x) + abs(size.height * y)) / 2
+        let (dx, dy) = (x * half / size.width, y * half / size.height)
+        return (UnitPoint(x: 0.5 - dx, y: 0.5 - dy), UnitPoint(x: 0.5 + dx, y: 0.5 + dy))
     }
 }
 

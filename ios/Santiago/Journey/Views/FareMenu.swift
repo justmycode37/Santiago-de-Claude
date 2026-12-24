@@ -78,6 +78,7 @@ private struct FareSheet: View {
     let id: String
     let quote: FareQuote?
 
+    @Environment(AppModel.self) private var app
     @Environment(FareStore.self) private var fares
     @Environment(\.dismiss) private var dismiss
     @State private var entry = FareEntry()
@@ -98,7 +99,7 @@ private struct FareSheet: View {
                     } header: { Text(line: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
                     Section {
                         Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((entry.amount ?? 0) < 0)
-                        NavigationLink { FareSuggestionsScreen() } label: { Text("Fare suggestions") }
+                        Button("Fare suggestions") { dismiss(); app.fareDialog = .suggestions }
                     } footer: { if let outcome { Text(verbatim: said(outcome)) } }
                 }
             }

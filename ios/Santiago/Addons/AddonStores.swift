@@ -5,6 +5,7 @@ import SwiftUI
 /// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`.
 struct AddonStores: ViewModifier {
     let app: AppModel
+    let search: SearchStore
     @State private var addons = Addons()
     @State private var events = EventsStore()
     @State private var places = PlacesStore()
@@ -35,7 +36,7 @@ struct AddonStores: ViewModifier {
     }
 
     /// The search's "Language courses" are open: the map shows those.
-    private var topic: EventTopic? { app.path.contains(.languageCourses) && !app.path.contains(.journeys) ? .language : nil }
+    private var topic: EventTopic? { app.showsCourses && !app.path.contains(.journeys) ? .language : nil }
 
     /// Shown while the layers button has them on, and not over a trip; the courses the search asked for always.
     private var overlays: Bool { app.overlaysOn && !app.showsJourney }
@@ -57,6 +58,7 @@ struct AddonStores: ViewModifier {
             .environment(fares)
             .environment(pace)
             .onChange(of: mapState) { _, _ in refreshMap() }
+            .task(id: topic) { if let topic { await goTo(topic) } }
             // "Adjust to how I walk": the location fixes measure the pace while the app is open
             .onChange(of: app.settings.settings.autoSpeed && scenePhase == .active, initial: true) { _, on in measurePace(on) }
             .onChange(of: app.settings.settings) { old, new in pace.settingsChanged(from: old, to: new) }
@@ -78,6 +80,15 @@ struct AddonStores: ViewModifier {
             }
     }
 
+    /// Where the map shows none of them, it goes to the nearest.
+    private func goTo(_ topic: EventTopic) async {
+        await events.load()
+        refreshMap()
+        guard !Task.isCancelled, events.venues.isEmpty else { return }
+        guard let near = events.nearest(topic, to: app.here) else { return search.flash(String(localized: "No language courses found.")) }
+        app.map.show(near.place.coordinate, zoom: max(app.map.zoom, 14))
+    }
+
     /// (not by watching `location` in `body`, which would run with every fix, measuring or not)
     private func measurePace(_ on: Bool) {
         guard on else { return app.location.stopListening("pace") }
@@ -96,7 +107,7 @@ struct AddonStores: ViewModifier {
 
 extension View {
     /// The add-on stores, and the map layers' loading (see `AddonStores`).
-    func addonStores(_ app: AppModel) -> some View { modifier(AddonStores(app: app)) }
+    func addonStores(_ app: AppModel, _ search: SearchStore) -> some View { modifier(AddonStores(app: app, search: search)) }
 }
 
 /// A map region as a value to compare (MKCoordinateRegion is not Equatable); rounded so a hairline move does not count.
