@@ -18,8 +18,9 @@ final class MenuState {
 
     static let motion = Animation.smooth(duration: 0.34)
 
-    func open() { settle(true) }
-    func close() { if isOpen || progress > 0 { settle(false) } }
+    /// A button, or a tap beside it.
+    func open() { Haptics.answer(.snap); settle(true) }
+    func close() { if isOpen || progress > 0 { Haptics.answer(.snap); settle(false) } }
 
     func fingerDown() {
         (start, turn) = (progress, HapticPoint(turn.at, slack: turn.slack, isPast: progress > turn.at))

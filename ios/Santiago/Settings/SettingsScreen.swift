@@ -146,6 +146,7 @@ struct SettingsScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
         }
+        .haptic(.open, trigger: path.count) { $1 > $0 }
     }
 
     // MARK: Sections
