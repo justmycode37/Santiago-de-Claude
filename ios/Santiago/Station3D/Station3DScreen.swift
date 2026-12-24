@@ -85,7 +85,7 @@ struct Station3DScreen: View {
         case .failed(let why, let again):
             SheetNote("The 3D view could not be shown", detail: Text(why), symbol: again ? "wifi.exclamationmark" : "cube.transparent") {
                 HStack {
-                    if again { Button("Try again") { attempt += 1 }.buttonStyle(.borderedProminent) }
+                    if again { Button("Try again") { attempt += 1 }.buttonStyle(.borderedProminent).foregroundStyle(Palette.onAccent) }
                     Button("Close", action: close).buttonStyle(.bordered)
                 }
                 .controlSize(.large)
