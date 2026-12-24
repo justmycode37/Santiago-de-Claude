@@ -72,6 +72,8 @@ nonisolated struct ExploreData: Sendable {
         var at: SportPoint
         /// A historic town, a viewpoint, a park, a bridge or a fountain: it has no door, and no hours.
         var isOutside = false
+        /// It has hours, or nobody shuts it, and lies in the open: nobody goes there in the dark.
+        var isOpenAir = false
         /// How high up one walks to it (m); 0: a stop is right there, or it is none of the mountains'.
         var top = 0
     }
@@ -139,7 +141,7 @@ nonisolated private extension ExploreData.Trip {
     init?(_ r: ExploreData.Row) {
         guard let id = r.text(0), let kind = r.text(1), let name = r.text(2), let town = r.text(3), let hours = r.text(4), let website = r.text(5), let chair = r.text(6),
               let at = r.point(7) else { return nil }
-        self.init(id: id, kind: kind, name: name, town: town, hours: hours, website: website, wheelchair: chair, at: at)
+        self.init(id: id, kind: kind, name: name, town: town, hours: hours, website: website, wheelchair: chair, at: at, isOpenAir: r.int(9) == 1)
     }
 
     init?(outside r: ExploreData.Row) {

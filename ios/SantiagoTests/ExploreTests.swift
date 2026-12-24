@@ -229,6 +229,37 @@ final class ExploreTests: XCTestCase {
         XCTAssertGreaterThan(asked.count, 4)
     }
 
+    /// What may still go is a grey row; what stays keeps its place, and the next one comes where one has gone.
+    func testNothingGoesAwayUnderAFinger() async {
+        let store = ExploreStore { [data] in data }
+        var rows: [[String]] = [], asked: Set<String> = []
+        let ask: ExploreStore.Ask = { s, _, _ in
+            if asked.isEmpty || rows.last != store.today.map(\.id) { rows.append(store.today.map(\.id)) }
+            XCTAssertEqual(store.today.first { $0.id == s.id }?.isAsked, true, s.id)
+            XCTAssertTrue(store.today.filter { $0.travel != nil }.allSatisfy { !$0.isAsked }, "what is answered can be read")
+            asked.insert(s.id)
+            return s.id == "ski:a" ? .none : .takes(minutes: 40, arrival: self.sunday + 2400, by: .train)
+        }
+        await store.update(circumstances(), now: sunday, ask: ask)
+        rows.append(store.today.map(\.id))
+        XCTAssertTrue(store.today.allSatisfy { !$0.isAsked })
+        XCTAssertGreaterThan(rows.count, 1)
+        for (a, b) in zip(rows, rows.dropFirst()) { for (i, id) in a.enumerated() where b.contains(id) { XCTAssertEqual(b.firstIndex(of: id), i, "\(rows)") } }
+        // what has been read is not grey again, and offline all can be read
+        await store.update(circumstances(6), now: sunday + 120) { s, _, _ in throw KanteError(reason: .down) }
+        XCTAssertFalse(store.today.isEmpty)
+        XCTAssertTrue((store.today + store.later).allSatisfy { !$0.isAsked })
+    }
+
+    func testRowsKeepTheirPlace() {
+        func s(_ id: String) -> Suggestion { .init(id: id, kind: .trip, name: id, why: .sight(kind: "town"), at: bern, km: 1) }
+        func rows(_ list: [String], _ before: [String]) -> [String] { ExploreStore.inPlace(list.map(s), before).map(\.id) }
+        XCTAssertEqual(rows(["a", "c", "d", "e"], ["a", "b", "c", "d"]), ["a", "e", "c", "d"])
+        XCTAssertEqual(rows(["a", "d"], ["a", "b", "c", "d"]), ["a", "d"])
+        XCTAssertEqual(rows(["b", "a", "c"], []), ["b", "a", "c"])
+        XCTAssertEqual(rows([], ["a"]), [])
+    }
+
     func testOffline() async {
         let store = ExploreStore { [data] in data }
         var asked = 0, isUp = false
@@ -405,7 +436,8 @@ final class ExploreTests: XCTestCase {
         XCTAssertGreaterThan(d.hikes.count, 900)
         XCTAssertGreaterThan(d.trips.count, 400)
         for kind in ["town", "viewpoint", "park", "bridge", "fountain"] { XCTAssertTrue(d.trips.contains { $0.isOutside && $0.kind == kind }, kind) }
-        XCTAssertTrue(d.trips.allSatisfy { $0.isOutside == $0.hours.isEmpty })
+        XCTAssertTrue(d.trips.allSatisfy { $0.hours.isEmpty ? $0.isOutside || $0.isOpenAir : !$0.isOutside }, "without hours only what lies in the open")
+        XCTAssertTrue(d.trips.allSatisfy { !["viewpoint", "tower"].contains($0.kind) || $0.isOutside || $0.isOpenAir })
         for p in (d.ski + d.mtb).compactMap(\.door) + d.hikes.map(\.start) + d.trips.map(\.at) { XCTAssertTrue((45.7...47.9).contains(p.lat) && (5.8...10.6).contains(p.lon), "\(p)") }
         XCTAssertNotNil(HikeRow.Sign(d.hikes[0].pageID))
     }
@@ -460,6 +492,29 @@ final class ExploreTests: XCTestCase {
         let saturday = at("2027-01-16T08:00")
         XCTAssertEqual(only(town, saturday)?.query(leaving: saturday, now: winter), JourneyTimeQuery(date: saturday))
         XCTAssertNil(only(town, winter).map { ExploreText.facts($0, now: winter) }?.range(of: "open"))
+    }
+
+    /// What has hours but lies in the open: nobody goes there in the dark.
+    func testInTheOpenWithHours() {
+        func why(_ hours: String, _ now: Date, open: Bool = true) -> Suggestion.Why? {
+            question(now) { q in
+                q.data.trips = [trip("a", hours, km: 20)]
+                q.data.trips[0].isOpenAir = open
+            }.choose().first?.why
+        }
+        func until(_ w: Suggestion.Why?) -> String? { if case .visit(_, _, let until) = w { until } else { nil } }
+        let dusk = SwissTime.clock(Daylight(on: winter, at: north(20))!.set)
+        XCTAssertEqual(until(why("Mo-Su 08:00-20:00", winter)), dusk)
+        XCTAssertEqual(until(why("Mo-Su 08:00-02:00", winter)), dusk, "until after midnight")
+        XCTAssertEqual(until(why("Mo-Su 08:00-20:00", winter, open: false)), "20:00")
+        XCTAssertEqual(until(why("Mo-Su 08:00-16:00", winter)), "16:00")
+        XCTAssertEqual(until(why("Mo-Su 08:00-20:00", summer)), "20:00")
+        XCTAssertNil(why("Mo-Su 08:00-20:00", at("2027-01-14T16:15")), "it is dark soon after one is there")
+        XCTAssertNotNil(why("Mo-Su 08:00-20:00", at("2027-01-14T16:15"), open: false))
+        // nobody shuts it: it only says what it is
+        XCTAssertEqual(why("24/7", winter), .sight(kind: "museum"))
+        XCTAssertEqual(why("", winter), .sight(kind: "museum"))
+        XCTAssertNil(why("24/7", at("2027-01-14T20:00")))
     }
 
     /// Where the hours have to be looked up comes after those that are open, and before a second one of the same.

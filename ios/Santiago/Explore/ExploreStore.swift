@@ -41,6 +41,8 @@ final class ExploreStore {
     static let holds = 3600.0, soonHolds = 240.0, movedHolds = 60.0, movedM = 100.0
     /// Nearer than this (m) and sooner than that (s) one is still at the same place: no new questions on every step or in a train.
     static let sameM = 300.0, sameS = 300.0
+    /// Nearer than this (km) there is a way for sure.
+    static let besideKm = 1.0
     /// Further away than this (m) the day's choice is made anew.
     static let elsewhereM = 5000.0
     /// So many for a day of the weekend, and for the only one that is left.
@@ -83,7 +85,7 @@ final class ExploreStore {
         var left = Self.mostAsks
         // (before seven, as of seven)
         let start = max(now, Self.clock(7, now))
-        let list = await fill(c, start, asked: now, leaving: start > now ? start : nil, count: ExploreQuestion.most, without: [], left: &left, openLifts, ask) { self.today = $0 }
+        let list = await fill(c, start, asked: now, leaving: start > now ? start : nil, count: ExploreQuestion.most, without: [], current: today, left: &left, openLifts, ask) { self.today = $0 }
         guard let list else { return }
         var days = Self.weekend(after: now)
         if days.isEmpty, list.count < Self.few, now >= Self.clock(Self.lateHour, now) { days = [Self.morning(1, now)] }
@@ -91,7 +93,7 @@ final class ExploreStore {
         var seen = Set(list.map(\.id)), kinds: Set<Suggestion.Kind> = []
         for day in days {
             // (whether lifts are open is said for today only)
-            let more = await fill(c, day, asked: now, leaving: day, count: days.count > 1 ? Self.ofADay : Self.ofTheOnlyDay, without: seen, last: kinds, left: &left, nil, ask) { found in
+            let more = await fill(c, day, asked: now, leaving: day, count: days.count > 1 ? Self.ofADay : Self.ofTheOnlyDay, without: seen, last: kinds, current: byDay[Self.key(day)] ?? [], left: &left, nil, ask) { found in
                 self.byDay[Self.key(day)] = found.map { s in
                     var s = s
                     s.day = day
@@ -146,33 +148,41 @@ final class ExploreStore {
         isAroundMap = !c.isPosition
     }
 
-    /// The suggestions of a day; each choice is on show while the next one is worked out. nil: cancelled.
-    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, last: Set<Suggestion.Kind> = [], left: inout Int, _ openLifts: ((String) async -> Int?)?,
+    /// The suggestions of a day; each choice is on show while the next one is worked out, those that may still go as grey rows. nil: cancelled.
+    /// - Parameter current: what is on show already.
+    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, last: Set<Suggestion.Kind> = [], current: [Suggestion], left: inout Int, _ openLifts: ((String) async -> Int?)?,
                       _ ask: @escaping Ask, show: ([Suggestion]) -> Void) async -> [Suggestion]? {
         let day = Self.key(start), here = place?.at ?? c.here
+        var read = Set(current.filter { !$0.isAsked }.map(\.id))
         while true {
             let known = answers.filter { $0.key.hasPrefix(day + "|") }.map { (String($0.key.dropFirst(day.count + 1)), $0.value.travel.map { $0.isGone(asked) ? $0.withoutTime : $0 }) }
             let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, tags: c.tags, openLifts: openLifts == nil ? [:] : lifts.compactMapValues(\.open),
                                     isBarrierFree: c.isBarrierFree, travel: Dictionary(uniqueKeysWithValues: known.compactMap { id, t in t.map { (id, $0) } }),
                                     kept: kept[day] ?? [], without: without, last: last)
-            let list = await Self.choose(q, count)
+            let list = Self.inPlace(await Self.choose(q, count), kept[day] ?? [])
             guard !Task.isCancelled else { return nil }
             kept[day] = list.map(\.id)
-            show(list)
-            isReady = true
 
             let unknown = list.filter { isDue("\(day)|\($0.id)", asked, c.here) }.prefix(max(0, left))
             let isLiftTime = openLifts != nil && asked >= Self.clock(Self.liftHour, asked)
             let areas = isLiftTime ? list.filter { $0.kind == .ski && lifts[$0.key] == nil }.map(\.key).prefix(max(0, Self.mostAreas - lifts.count)) : []
-            guard !unknown.isEmpty || !areas.isEmpty else { return list }
             // (after a failure one question is enough to see whether there is a network again)
             let some = isUnanswered ? unknown.prefix(1) : unknown
+            let open = Set(some.filter { $0.travel == nil && $0.km >= Self.besideKm }.map(\.id)).union(list.filter { $0.kind == .ski && areas.contains($0.key) }.map(\.id)).subtracting(read)
+            show(list.map { s in
+                var s = s
+                s.isAsked = open.contains(s.id)
+                return s
+            })
+            read.formUnion(list.map(\.id).filter { !open.contains($0) })
+            isReady = true
+            guard !unknown.isEmpty || !areas.isEmpty else { return list }
             left -= some.count
             async let states = Self.states(Array(areas), openLifts)
             let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, Self.rounded(c.here), ask)
-            let open = await states
+            let found = await states
             guard !Task.isCancelled else { return nil }
-            for (area, n) in open { lifts[area] = Lifts(open: n, at: asked) }
+            for (area, n) in found { lifts[area] = Lifts(open: n, at: asked) }
             var failed = false
             for (id, r) in got {
                 switch r {
@@ -183,9 +193,20 @@ final class ExploreStore {
                 }
             }
             if !some.isEmpty { isUnanswered = failed }
-            if failed && areas.isEmpty { return list }
+            if failed && areas.isEmpty {
+                show(list)
+                return list
+            }
             if failed { left = 0 }
         }
+    }
+
+    /// What stays keeps its row; what is new comes where something has gone.
+    static func inPlace(_ list: [Suggestion], _ before: [String]) -> [Suggestion] {
+        var rows = [Suggestion?](repeating: nil, count: list.count), new: [Suggestion] = []
+        for s in list { if let i = before.firstIndex(of: s.id), i < rows.count { rows[i] = s } else { new.append(s) } }
+        var next = new.makeIterator()
+        return rows.compactMap { $0 ?? next.next() }
     }
 
     @concurrent
