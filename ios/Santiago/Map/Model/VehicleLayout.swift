@@ -104,9 +104,11 @@ nonisolated final class VehicleLayout {
     /// The middle of a vehicle as it is drawn: before the platform's end, or behind the one ahead, not where its times alone would have it.
     func middle(of id: String, clock: Double) -> CLLocationCoordinate2D? {
         guard let s = shown[id] else { return nil }
-        guard let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 || abs(h.aside) > 0.01 else { return s.coordinate }
-        guard let l = bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: h.inset + h.back, ahead: 5), let p = l.first, let q = l.last else { return s.coordinate }
-        return Self.aside(p, toward: q, h.aside)
+        var at = s.coordinate
+        if let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 || abs(h.aside) > 0.01,
+           let l = bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: h.inset + h.back, ahead: 5), let p = l.first, let q = l.last { at = Self.aside(p, toward: q, h.aside) }
+        guard s.change != nil, case let v = LiveGeo.xy(s.eye, from: s.coordinate) else { return at }
+        return LiveGeo.offset(at, east: v.x, north: v.y)
     }
 
     /// Where each of the vehicles lies now. `seen` gets a vehicle's place and how far it reaches from it (m).
