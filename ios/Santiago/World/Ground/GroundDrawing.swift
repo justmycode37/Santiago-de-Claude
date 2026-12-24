@@ -17,17 +17,84 @@ actor GroundDrawing {
         struct Parts { var points: [SIMD2<Int32>] = [], lines: [Range<Int>] = [] }
         /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open.
         private(set) var left: [Int32: Parts] = [:], open: [Int32: Parts] = [:]
-        private var isLookedAt = false
+        private var lookedDeckFingerprint: UInt64? = nil
+        var bareDeckFingerprint: UInt64? = nil
+        var bareCache: [Int32: [Range<Int>]] = [:]
         init(_ t: VectorTile) { tile = t }
 
         func look(_ decks: BridgeIndex, _ key: TileKey) {
-            guard !isLookedAt else { return }
-            isLookedAt = true
+            let fp = decks.file.fingerprint
+            guard lookedDeckFingerprint != fp else { return }
+            if lookedDeckFingerprint != nil {
+                left.removeAll(keepingCapacity: true)
+                open.removeAll(keepingCapacity: true)
+                takes = takes.filter { !$0.key.bare }
+                boundPaint = boundPaint.filter { !$0.key.hasOpen }
+            }
+            lookedDeckFingerprint = fp
             guard let layer = tile.layers["transportation"], case let cuts = decks.cuts(in: key), !cuts.isEmpty else { return }
+            let filePieces = decks.file.pieces
+            let filePoints = decks.file.points
+            struct CutBox { var minX, minY, maxX, maxY: Int32 }
+            var allBoxes: [CutBox] = []
+            allBoxes.reserveCapacity(cuts.count)
+            var openBoxes: [CutBox] = []
+            var allMinX = Int32.max, allMinY = Int32.max, allMaxX = Int32.min, allMaxY = Int32.min
+            var openMinX = Int32.max, openMinY = Int32.max, openMaxX = Int32.min, openMaxY = Int32.min
+            for ci in cuts {
+                let piece = filePieces[ci]
+                var lx = Int32.max, ly = Int32.max, hx = Int32.min, hy = Int32.min
+                for j in piece.points {
+                    let pt = filePoints[j]
+                    if pt.x < lx { lx = pt.x }; if pt.x > hx { hx = pt.x }
+                    if pt.y < ly { ly = pt.y }; if pt.y > hy { hy = pt.y }
+                }
+                // Match BridgeIndex.init padding plus +2 units (~5 cm) margin so rounding never misses a touching line.
+                let room = Double(piece.width) / 2 + BridgeIndex.beside.rails
+                let padX = Int32(room / 0.019) &+ 2
+                let padY = Int32(room / 0.0278) &+ 2
+                lx &-= padX; ly &-= padY; hx &+= padX; hy &+= padY
+                let box = CutBox(minX: lx, minY: ly, maxX: hx, maxY: hy)
+                allBoxes.append(box)
+                if lx < allMinX { allMinX = lx }; if ly < allMinY { allMinY = ly }
+                if hx > allMaxX { allMaxX = hx }; if hy > allMaxY { allMaxY = hy }
+                if piece.isOpenBelow {
+                    openBoxes.append(box)
+                    if lx < openMinX { openMinX = lx }; if ly < openMinY { openMinY = ly }
+                    if hx > openMaxX { openMaxX = hx }; if hy > openMaxY { openMaxY = hy }
+                }
+            }
+
+            let brunnelKey = layer.keys["brunnel"]
+            let classKey = layer.keys["class"]
+            var coordsBuf: [CLLocationCoordinate2D] = []
+            coordsBuf.reserveCapacity(64)
+
             for (k, f) in layer.features.enumerated() where f.kind == .line {
-                let kind = layer.value(f, "brunnel")
+                let kind = layer.value(f, brunnelKey)
                 if kind == .text("bridge") { continue }
-                func at(_ r: Range<Int>) -> (Int) -> CLLocationCoordinate2D { { GroundDrawing.place(layer.points[r.lowerBound + $0], key, layer.extent) } }
+                let isTunnel = kind == .text("tunnel")
+                if isTunnel && openBoxes.isEmpty { continue }
+
+                // 2-corner feature bbox check in BridgeFile.Point units (Mercator x increases east, y increases south).
+                let pNW = GroundDrawing.place(f.low, key, layer.extent)
+                let pSE = GroundDrawing.place(f.high, key, layer.extent)
+                let fMinX = GroundDrawing.clampInt32(pNW.longitude * 4e6) &- 2
+                let fMaxX = GroundDrawing.clampInt32(pSE.longitude * 4e6) &+ 2
+                let fMinY = GroundDrawing.clampInt32(pSE.latitude * 4e6) &- 2
+                let fMaxY = GroundDrawing.clampInt32(pNW.latitude * 4e6) &+ 2
+                if isTunnel {
+                    guard openMinX <= fMaxX, openMinY <= fMaxY, openMaxX >= fMinX, openMaxY >= fMinY else { continue }
+                    var hit = false
+                    for b in openBoxes where b.minX <= fMaxX && b.minY <= fMaxY && b.maxX >= fMinX && b.maxY >= fMinY { hit = true; break }
+                    if !hit { continue }
+                } else {
+                    guard allMinX <= fMaxX, allMinY <= fMaxY, allMaxX >= fMinX, allMaxY >= fMinY else { continue }
+                    var hit = false
+                    for b in allBoxes where b.minX <= fMaxX && b.minY <= fMaxY && b.maxX >= fMinX && b.maxY >= fMinY { hit = true; break }
+                    if !hit { continue }
+                }
+
                 func add(_ p: ClosedRange<Double>, of r: Range<Int>, to out: inout Parts) {
                     guard r.count > 1 else { return }
                     let from = out.points.count
@@ -41,11 +108,14 @@ actor GroundDrawing {
                     out.lines.append(from..<out.points.count)
                 }
                 var rest = Parts(), isCut = false
-                if kind == .text("tunnel") {
+                if isTunnel {
                     var free = Parts()
                     for r in layer.lines[f.lines] {
+                        coordsBuf.removeAll(keepingCapacity: true)
+                        coordsBuf.reserveCapacity(r.count)
+                        for idx in r { coordsBuf.append(GroundDrawing.place(layer.points[idx], key, layer.extent)) }
                         var from = 0.0
-                        for p in decks.open(below: cuts, r.count, at(r)) {
+                        for p in decks.open(below: cuts, r.count, { coordsBuf[$0] }) {
                             if p.lowerBound > from { add(from...p.lowerBound, of: r, to: &rest) }
                             add(p, of: r, to: &free)
                             (from, isCut) = (p.upperBound, true)
@@ -55,9 +125,13 @@ actor GroundDrawing {
                     if isCut { (left[Int32(k)], open[Int32(k)]) = (rest, free) }
                     continue
                 }
-                let ways = GroundDrawing.ways(f, layer)
+                let cls = layer.value(f, classKey)
+                let ways: BridgeFile.Ways = (cls == .text("rail") || cls == .text("transit")) ? .rails : [.roads, .paths]
                 for r in layer.lines[f.lines] {
-                    let parts = decks.left(ways, by: cuts, r.count, at(r))
+                    coordsBuf.removeAll(keepingCapacity: true)
+                    coordsBuf.reserveCapacity(r.count)
+                    for idx in r { coordsBuf.append(GroundDrawing.place(layer.points[idx], key, layer.extent)) }
+                    let parts = decks.left(ways, by: cuts, r.count, { coordsBuf[$0] })
                     isCut = isCut || parts != nil
                     for p in parts ?? [0...Double(r.count - 1)] { add(p, of: r, to: &rest) }
                 }
@@ -124,20 +198,36 @@ actor GroundDrawing {
     nonisolated private static func ways(_ f: VectorTile.Feature, _ layer: VectorTile.Layer) -> BridgeFile.Ways { [.text("rail"), .text("transit")].contains(layer.value(f, "class")) ? .rails : [.roads, .paths] }
 
     /// What of a bridge of the flat map no deck carries, as ranges of the layer's points.
-    private static func bare(_ f: VectorTile.Feature, _ layer: VectorTile.Layer, _ decks: BridgeIndex, _ page: TileKey, _ up: Int) -> [Range<Int>] {
-        let tile = GroundPages.parent(page, up: up)
-        func place(_ p: SIMD2<Int32>) -> CLLocationCoordinate2D { Self.place(p, tile, layer.extent) }
+    private static func bare(_ k: Int32, _ f: VectorTile.Feature, _ layer: VectorTile.Layer, _ read: Read, _ decks: BridgeIndex, _ tile: TileKey) -> [Range<Int>] {
+        let fp = decks.file.fingerprint
+        if read.bareDeckFingerprint != fp {
+            read.bareDeckFingerprint = fp
+            read.bareCache.removeAll(keepingCapacity: true)
+        }
+        if let cached = read.bareCache[k] { return cached }
+        let out: [Range<Int>]
         if f.kind == .area {
             var isThere = false
-            decks.each(at: place((f.low &+ f.high) / 2), room: 5) { _ in isThere = true }
-            return isThere ? [] : f.lines.map { layer.lines[$0] }
+            decks.each(at: Self.place((f.low &+ f.high) / 2, tile, layer.extent), room: 5) { _ in isThere = true }
+            out = isThere ? [] : f.lines.map { layer.lines[$0] }
+        } else {
+            let ways = ways(f, layer)
+            var result: [Range<Int>] = []
+            var coordsBuf: [CLLocationCoordinate2D] = []
+            for r in f.lines {
+                let points = layer.lines[r]
+                guard points.count > 1 else { continue }
+                coordsBuf.removeAll(keepingCapacity: true)
+                coordsBuf.reserveCapacity(points.count)
+                for idx in points { coordsBuf.append(Self.place(layer.points[idx], tile, layer.extent)) }
+                for part in decks.bare(ways, points.count, { coordsBuf[$0] }) {
+                    result.append((part.lowerBound + points.lowerBound)..<(part.upperBound + points.lowerBound))
+                }
+            }
+            out = result
         }
-        let ways = ways(f, layer)
-        return f.lines.flatMap { r in
-            let points = layer.lines[r]
-            guard points.count > 1 else { return [Range<Int>]() }
-            return decks.bare(ways, points.count) { place(layer.points[points.lowerBound + $0]) }.map { $0.lowerBound + points.lowerBound..<$0.upperBound + points.lowerBound }
-        }
+        read.bareCache[k] = out
+        return out
     }
 
     private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, decks: BridgeIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
@@ -171,6 +261,7 @@ actor GroundDrawing {
         // (metres of a pixel of this page)
         let metres = GroundPages.rect(page).width / side * LocalFrame.equatorM / cosh(.pi * (1 - 2 * (Double(page.y) + 0.5) / Double(1 << Int(page.level))))
         let zoomBits = zoom.bitPattern
+        let parentKey = GroundPages.parent(page, up: up)
         let room = 40.0
         for (i, l) in style.layers.enumerated() where zoom >= l.least && zoom < l.most {
             if Task.isCancelled { return }
@@ -251,7 +342,7 @@ actor GroundDrawing {
                         if let decks, let bk = brunnelKey {
                             let bvi = BoundRule.findVal(bk, tagsP, safeLo, safeHi, valsCount)
                             if bvi >= 0 && valsBuf[bvi] == .text("bridge") {
-                                lines = bare(f, layer, decks, page, up)[...]
+                                lines = bare(k, f, layer, read, decks, parentKey)[...]
                                 if lines.isEmpty { continue }
                             } else if let left = isOpen ? read.open[k] : read.left[k] {
                                 (from, lines) = (left.points, left.lines[...])
@@ -387,7 +478,7 @@ actor GroundDrawing {
     }
 
     @inline(__always)
-    private static func clampInt32(_ v: Double) -> Int32 {
+    nonisolated private static func clampInt32(_ v: Double) -> Int32 {
         if !v.isFinite { return v < 0 ? .min : .max }
         if v <= Double(Int32.min) { return .min }
         if v >= Double(Int32.max) { return .max }
