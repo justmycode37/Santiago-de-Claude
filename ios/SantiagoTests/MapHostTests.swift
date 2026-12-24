@@ -277,13 +277,16 @@ struct MapHostTests {
         #expect(world.looks == looks)
     }
 
-    /// The world draws the ground's names: it is told where the map's own signs and their names are, seen from their places.
+    /// The world draws the ground's names: it is told where the map's own signs and their names are, seen from their places, from when the map begins to tilt.
     @Test func theWorldKnowsTheMapsSigns() async throws {
         #expect(await until { layer.settled > 0 })
         let world = World("one")
         host.world = world
         layer.surface.setMarkers([marker("stop") { $0.name = "Bern" }])
         let stop = try #require(layer.surface.markers["stop"])
+        #expect(await until { stop.nameSide != nil })
+        #expect(world.signs.isEmpty, "the flat map has its own names")
+        model.setCamera(pitch: 50, duration: 0)
         #expect(await until { stop.nameSide != nil && world.signs.count == 2 })
         #expect(world.signs[0].area == stop.iconRect(at: .zero) && world.signs[1].area.minY >= world.signs[0].area.maxY - MapNameStyle.halo)
         #expect(world.signs.allSatisfy { $0.at.latitude == stop.seenAt.latitude && $0.at.longitude == stop.seenAt.longitude })

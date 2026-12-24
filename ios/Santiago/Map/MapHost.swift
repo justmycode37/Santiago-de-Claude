@@ -408,7 +408,7 @@ final class MapHost: NSObject {
             guard world !== oldValue else { return }
             if let style, let old = oldValue.flatMap({ style.layer(withIdentifier: $0.identifier) }) { style.removeLayer(old) }
             if let style, let world { style.addLayer(world.layer()) }
-            if world == nil { showsFlat = true; hideBehindLand(for: 0) }
+            if world == nil { showsFlat = true; hideBehindLand(for: 0) } else { namesSoon() }
         }
     }
 
@@ -744,11 +744,14 @@ final class MapHost: NSObject {
         }
         // (hidden, it is not laid out; when it comes back it has its own names in place of the world's)
         if showsFlat { room.take(owners.compactMap { $0.nameRoom(theme) }, in: style) }
-        if let world {
+        // (the flat map has its own names)
+        if let world, frame.pitch > 0 {
             // (all there are, seen or not: the world's names keep clear of them wherever the camera goes until the next layout)
-            var signs: [WorldSign] = []
-            for s in surfaces { for a in s.markers.values where a.isThere { a.addSigns(to: &signs, theme) } }
-            world.laidOut(signs)
+            NameCost.time {
+                var signs: [WorldSign] = []
+                for s in surfaces { for a in s.markers.values where a.isThere { a.addSigns(to: &signs, theme) } }
+                world.laidOut(signs)
+            }
         }
         if later { namesSoon() }
     }
@@ -845,6 +848,8 @@ final class MapHost: NSObject {
         if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.00006) } }
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
+        // (as the map begins to tilt the world hears where the signs are)
+        if world != nil, before.pitch == 0, frame.pitch > 0 { namesSoon() }
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
 
