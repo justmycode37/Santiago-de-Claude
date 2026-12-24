@@ -604,6 +604,23 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(said, [])
     }
 
+    /// "Arrive by": the recommended journey is below the earlier ones, and a new list goes to it, once.
+    func testAnArriveByListGoesToTheRecommendedJourneyOnce() async {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 30))
+        await plan()
+        XCTAssertNil(store.bestToShow(), "leaving now it is where the list begins")
+        store.query = .init(arriveBy: true, date: Date(kante: Fx.at(100)))
+        await plan()
+        XCTAssertEqual(store.bestID, "b")
+        XCTAssertEqual(store.selected?.id, "b", "and it is the one that is marked")
+        XCTAssertEqual(store.bestToShow(), "b")
+        XCTAssertNil(store.bestToShow(), "not back to it from one of its journeys")
+        await store.refresh()
+        XCTAssertNil(store.bestToShow(), "nor after a refresh")
+        await plan()
+        XCTAssertEqual(store.bestToShow(), "b", "a new list")
+    }
+
     /// A day outside the timetable is refused with OUT_OF_RANGE: said with the days there are, and not asked again.
     /// Any other refusal is a trip without a journey.
     func testADayOutsideTheTimetable() async {

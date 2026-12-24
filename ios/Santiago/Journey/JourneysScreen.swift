@@ -33,6 +33,16 @@ struct JourneysScreen: View {
     private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)|\(app.isStartRough)" }
 
     var body: some View {
+        ScrollViewReader { scroll in
+            screen.task(id: store.phase == .loaded ? store.tripNumber : nil) {
+                // (once the sheet has its height)
+                guard (try? await Task.sleep(for: .milliseconds(350))) != nil, let best = store.bestToShow() else { return }
+                withAnimation(still ? nil : .snappy) { scroll.scrollTo(JourneyAnchor(id: best), anchor: .center) }
+            }
+        }
+    }
+
+    private var screen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if isPage {
@@ -243,16 +253,18 @@ struct JourneysScreen: View {
                 if let day = row.day {
                     Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 16).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
                 }
-                let scale = row.meeting.flatMap { JoinScale($0, among: shown) }
+                let scale = row.meeting.flatMap { JoinScale($0, among: shown) }, isSelected = store.selected?.id == row.id, sliding = still ? nil : marks
                 if isPage {
                     if row.day == nil, row.id != made.rows.first?.id { Rectangle().fill(Palette.line).frame(height: 0.5) }
-                    Button { open(row.id) } label: { TimetableRow(row: row, scale: scale) }
+                    Button { open(row.id) } label: { TimetableRow(row: row, isSelected: isSelected, marks: sliding, scale: scale) }
                         .buttonStyle(.row)
                         .contextMenu { menu(row) }
+                        .id(JourneyAnchor(id: row.id))
                 } else {
-                    Button { open(row.id) } label: { JourneyRow(row: row, isSelected: store.selected?.id == row.id, marks: still ? nil : marks, scale: scale) }
+                    Button { open(row.id) } label: { JourneyRow(row: row, isSelected: isSelected, marks: sliding, scale: scale) }
                         .buttonStyle(PressFade())
                         .contextMenu { menu(row) }
+                        .id(JourneyAnchor(id: row.id))
                 }
             }
             if made.hidden > 0 {
@@ -329,6 +341,9 @@ struct JourneysScreen: View {
         JourneyMapLayer.fit(j, app: app)
     }
 }
+
+/// A journey's row, for the list to go to.
+private struct JourneyAnchor: Hashable { var id: String }
 
 extension SheetContext {
     /// How the settings and the trip on show word a journey.

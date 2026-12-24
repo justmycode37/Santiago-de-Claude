@@ -41,6 +41,9 @@ one: from where the traveller is, leaving now, by no stop on the way (`TripHost.
 **How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
 journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
 
+**The recommended one.** The chosen journey has a quiet grey ground with the accent at its edge, on the page as over the map (`ChosenMark`); until another is chosen it is the
+recommended one. For "arrive by" that stands below the earlier ones: a new list goes to it, once (`JourneyStore.bestToShow`).
+
 **For VoiceOver.** Once a search the traveller asked for has ended, the list says so: "5 journeys found, the first at 12:04", or why there are none
 (`JourneyStore.tellOutcome`); after "Earlier" and "Later" how many more there are. Nothing is said of what the app asks for by itself, unless they wait for it.
 

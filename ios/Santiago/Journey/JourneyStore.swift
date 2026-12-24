@@ -68,6 +68,8 @@ final class JourneyStore {
     var stepWanted: StepFocus?
     /// What the map was last fitted to (`JourneyFit`); nil once a step had the camera.
     @ObservationIgnored var fitted: String?
+    /// The trip whose list has gone to its recommended journey (`bestToShow`).
+    @ObservationIgnored private var bestShown: Int?
     /// More journeys before and after these can be asked for.
     var canEarlier: Bool { result?.earlier != nil }
     var canLater: Bool { result?.later != nil }
@@ -718,6 +720,13 @@ final class JourneyStore {
         let detail = app.paths.everywhere.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }
         return phase == .loaded && query.isNow && shared == nil && sharedBySender == nil && join == nil && onboardJourney == nil && !detail
             && selected?.isWalkOnly != true && JourneyListModel.isGone(journeys.compactMap { timelines[$0.id] }, now: now())
+    }
+
+    /// The recommended journey of a new "arrive by" list, which stands below the earlier ones: the list goes to it once, not again after a refresh.
+    func bestToShow() -> String? {
+        guard phase == .loaded, plannedArriveBy, bestShown != tripNumber else { return nil }
+        bestShown = tripNumber
+        return bestID.flatMap { id in journeys.dropFirst().contains { $0.id == id } ? id : nil }
     }
 
     // MARK: Earlier and later

@@ -83,6 +83,9 @@ struct TimetableStart: View {
 /// A connection on the page: from when to when and how long, its lines and the platform, and in grey what else is worth knowing.
 struct TimetableRow: View {
     let row: JourneyRowModel
+    var isSelected = false
+    /// Where the mark of the chosen one slides.
+    var marks: Namespace.ID?
     /// The time scale of the ways to meet, shared by the rows.
     var scale: JoinScale?
     @Environment(\.dynamicTypeSize) private var size
@@ -127,8 +130,10 @@ struct TimetableRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
+        .background { if isSelected { ChosenMark(marks: marks) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     /// "Leave in 5 min · Direct · Board 19:07": what is to be done first, strong once it is time.
