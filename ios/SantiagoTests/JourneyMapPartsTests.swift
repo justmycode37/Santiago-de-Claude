@@ -88,7 +88,8 @@ struct JourneyMapPartsTests {
         w.geometry = Self.encode([c(7.4400, 46.95), c(7.4401, 46.95), c(7.4402, 46.95), c(7.4403, 46.95), c(7.4404, 46.95)])
         change(&w)
         var parts = JourneyMapParts()
-        parts.walk(w, step: 0, progress)
+        parts.walk(w, step: 0, way: .init(Polyline.decode(w.geometry)))
+        parts.go(to: progress)
         return parts
     }
 
@@ -114,6 +115,109 @@ struct JourneyMapPartsTests {
         }
         #expect(p.lines.map(\.kind) == [.walk, .walk, .covered, .walk])
         #expect(p.portals.isEmpty)
+    }
+
+    // MARK: - Followed
+
+    /// A walk, 40 km by train due east with stops after 0, 6, 20 and 40 km, and a walk.
+    private func train(late: UInt32 = 0, platform: String = "7") -> Journey {
+        func at(_ km: Double) -> CLLocationCoordinate2D { c(7.44 + km / 75.9, 46.95) }
+        let times = [0, 4, 12, 24].map { Fx.at($0) + late }
+        let calls = zip([0.0, 6, 20, 40], ["Bern", "Ostermundigen", "Burgdorf", "Olten"]).enumerated().map { n, s in
+            Fx.call(UInt32(n + 1), s.1, id: "st:Parentch:1:sloid:\(7000 + n)", label: n == 0 ? platform : "1", arr: times[n], dep: times[n], pos: at(s.0))
+        }
+        var ride = Fx.ride("ic", line: Fx.ic, headsign: "Olten", from: calls[0], to: calls[3], via: [calls[1], calls[2]])
+        ride.ride.path = Self.encode((0...400).map { at(Double($0) / 10) })
+        let door = c(7.4390, 46.95), there = c(at(40).longitude + 0.001, 46.95)
+        return Journey(Fx.journey("a", [
+            Fx.walk(.access, dep: times[0] - 300, arr: times[0] - 60, geometry: Self.encode([door, at(0)]), from: door, to: at(0)), ride,
+            Fx.walk(.egress, dep: times[3], arr: times[3] + 120, geometry: Self.encode([at(40), there]), from: at(40), to: there),
+        ]))
+    }
+
+    /// Of one minute at 120 km/h, from 5 km into the ride: where they are every second, in steps of 10 m.
+    private let minute = (1...60).map { JourneyMapParts.Progress(step: 1, km: ((5 + Double($0) / 30) * 100).rounded() / 100) }
+
+    /// The parts of lines whose drawing has to go to the map again.
+    private func uploads(_ a: JourneyMapParts, _ b: JourneyMapParts) -> Int {
+        let was = Set(a.lines.flatMap { l in l.pieces.map { "\(l.id)\($0.id)\(String(describing: $0.trim))" } })
+        return b.lines.flatMap { l in l.pieces.map { "\(l.id)\($0.id)\(String(describing: $0.trim))" } }.count { !was.contains($0) }
+    }
+
+    @Test func aMinuteOfARideReadsNoWayAgain() throws {
+        let begin = JourneyMapParts.Progress(step: 1, km: 5)
+        // as it was: everything made anew each second
+        var ways = 0, sent = 0, last = JourneyMapParts(train(), progress: begin)
+        for p in minute {
+            var read = JourneyMapParts.Ways()
+            let new = JourneyMapParts(train(), progress: p, rerouted: [:], ways: &read)
+            (ways, sent, last) = (ways + read.reads, sent + uploads(last, new), new)
+        }
+        #expect(ways == 180 && sent == 120)
+
+        /// As it is, with live times that change every ten seconds.
+        func follow(metresPerPoint: Double) throws -> (reads: Int, builds: Int, uploads: Int, marks: Int) {
+            var d = JourneyMapDrawing(), sent = 0, marks = 0
+            d.show(train(), progress: begin)
+            for (n, p) in minute.enumerated() {
+                if n % 10 == 9 { d.show(train(late: UInt32(n)), progress: p) }
+                let was = try #require(d.parts), new = d.go(to: p, metresPerPoint: metresPerPoint), now = try #require(d.parts)
+                #expect(new.lines == (uploads(was, now) > 0))
+                (sent, marks) = (sent + uploads(was, now), marks + (new.marks ? 1 : 0))
+            }
+            return (d.reads, d.builds, sent, marks)
+        }
+        // near (zoom 15) each of its steps can be seen, on the flat map; from far away (zoom 9) one in six or seven
+        let near = try follow(metresPerPoint: 1.6), far = try follow(metresPerPoint: 104)
+        #expect(near.reads == 3 && near.builds == 1 && near.uploads == 120)
+        #expect(far.reads == 3 && far.builds == 1 && (16...20).contains(far.uploads))
+        // and the stops, with their names, only where one is passed
+        #expect(near.marks == 1 && far.marks == 1)
+    }
+
+    @Test func goingAlongLooksAsIfMadeThere() {
+        func look(_ p: JourneyMapParts) -> [String] {
+            p.lines.map { "\($0.id) \($0.passed)" } + p.stops.map { "\($0.step) \($0.done) \($0.next) \($0.name ?? "-")" } + p.signs.map(\.label)
+        }
+        var on = JourneyMapParts(train())
+        let places: [JourneyMapParts.Progress?] = [nil, .init(step: 0, km: 0), .init(step: 0, km: 0.03), .init(step: 1, km: 0), .init(step: 1, km: 0.01), .init(step: 1, km: 7),
+                                                   .init(step: 1, km: 39.99), .init(step: 2, km: 0), .init(step: 1, km: 3), nil]
+        for p in places {
+            on.go(to: p)
+            #expect(look(on) == look(JourneyMapParts(train(), progress: p)))
+        }
+        on.go(to: .init(step: 1, km: 7))
+        #expect(on.stops.map(\.done) == [true, true, false, false] && on.stops.map(\.next) == [false, false, true, false])
+        #expect(on.stops.map { $0.name != nil } == [true, false, true, true] && on.signs.isEmpty)
+    }
+
+    @Test func aJourneyIsPutTogetherAgainWhenItLooksDifferent() {
+        var d = JourneyMapDrawing()
+        d.show(train())
+        d.show(train(late: 120))
+        #expect(d.builds == 1)
+        // another platform: its sign, but the ways are the same
+        d.show(train(platform: "8"))
+        #expect(d.builds == 2 && d.parts?.signs.first?.label == "8" && d.reads == 3)
+        // a walk asked again, and once more the same
+        let way = [c(7.4391, 46.951), c(7.44, 46.95)]
+        d.show(train(platform: "8"), rerouted: [0: way])
+        d.show(train(platform: "8"), rerouted: [0: way])
+        #expect(d.builds == 3 && d.reads == 3 && d.parts?.lines.first?.coordinates.first?.latitude == 46.951)
+        d.show(nil)
+        #expect(d.parts == nil)
+    }
+
+    @Test func anotherStepIsDrawnAtOnce() {
+        var d = JourneyMapDrawing()
+        d.show(train(), progress: .init(step: 1, km: 39.95))
+        func go(_ p: JourneyMapParts.Progress?) -> [Bool] {
+            let new = d.go(to: p, metresPerPoint: 50)
+            return [new.lines, new.marks]
+        }
+        #expect(go(.init(step: 1, km: 39.99)) == [false, false])
+        #expect(go(.init(step: 2, km: 0)) == [true, true])
+        #expect(go(nil) == [true, true])
     }
 
     private static func encode(_ pts: [CLLocationCoordinate2D]) -> String {
