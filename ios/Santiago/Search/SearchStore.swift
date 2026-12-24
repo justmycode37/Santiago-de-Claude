@@ -205,6 +205,9 @@ final class SearchStore {
         if assigning == nil, app.isTripOpen || app.tripWaits {
             query = switch new { case .from: app.from?.name ?? ""; case .via: isMore ? "" : app.vias.first?.place.title ?? ""; case .to: app.to?.name ?? "" }
             isUntouched = !query.isEmpty
+        } else if assigning == nil, new == .to, let openName {
+            query = openName
+            isUntouched = true
         }
         app.menu = .closed
         app.searching = true
@@ -231,9 +234,14 @@ final class SearchStore {
             app.path.removeAll { $0 == .languageCourses }
             begin(.to)
         case .to:
-            app.to = nil
-            app.showJourneyList()
-            app.journeys.clear()
+            if app.isTripOpen || app.tripWaits {
+                app.to = nil
+                app.showJourneyList()
+                app.journeys.clear()
+            } else {
+                closeList()
+                app.popToRoot()
+            }
             begin(.to)
         }
     }

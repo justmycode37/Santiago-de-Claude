@@ -287,6 +287,23 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertFalse(app.searching)
     }
 
+    /// The search bar over an open list says which; its cross closes the list.
+    func testTheFieldNamesTheOpenList() {
+        XCTAssertNil(store.openName)
+        let list = showList()
+        XCTAssertEqual(store.openName, store.list?.title)
+        store.select(list[0])
+        XCTAssertEqual(store.openName, store.list?.title, "a place of it is part of it")
+        store.begin()
+        XCTAssertEqual([store.query, store.typed], [store.openName, ""])
+        store.clear(.to)
+        XCTAssertNil(store.list)
+        XCTAssertNil(store.openName)
+        XCTAssertEqual(app.path, [])
+        XCTAssertTrue(app.searching)
+        XCTAssertEqual(store.query, "")
+    }
+
     // MARK: The pins
 
     func testTheListsPinsLeaveTheMapToATrip() {

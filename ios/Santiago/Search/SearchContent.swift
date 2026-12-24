@@ -7,8 +7,8 @@ struct SearchContent: View {
     @Environment(SearchStore.self) private var search
     @State private var height: CGFloat = 0
 
-    /// (a stop on the way is only searched for)
-    private var isEmpty: Bool { search.typed.isEmpty && search.field == .via && search.assigning == nil }
+    /// (a stop on the way is only searched for; what the field said already is not looked for again)
+    private var isEmpty: Bool { search.isUntouched || search.typed.isEmpty && search.field == .via && search.assigning == nil }
 
     var body: some View {
         if !isEmpty {
