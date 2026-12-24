@@ -10,16 +10,30 @@ final class WorldLayer: MLNCustomStyleLayer {
     /// Kept outside: a change of style takes the layer with it, and the world stays.
     weak var renderer: WorldRenderer?
     weak var beat: WorldBeat?
+    #if DEBUG
+    /// When the world was done with its share of a frame, for `WorldStages`.
+    private var prepared = 0.0
+    #endif
 
     nonisolated override func preDraw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated {
             guard let renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
+            #if DEBUG
+            let began = CACurrentMediaTime()
+            defer { WorldStages.took("prepare", since: began); prepared = CACurrentMediaTime() }
+            #endif
             renderer.prepare(MapCamera(context), commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: renderer.isBehind ? 1 / 60 : beat?.due ?? 1 / 60)
         }
     }
 
     nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
-        MainActor.assumeIsolated { if let e = self.renderEncoder { renderer?.compose(e) } }
+        MainActor.assumeIsolated {
+            #if DEBUG
+            // (in between MapLibre asks the system for the picture it draws into, and waits for it)
+            if prepared > 0 { WorldStages.took("from prepare to the map's pass", since: prepared); prepared = 0 }
+            #endif
+            if let e = self.renderEncoder { renderer?.compose(e) }
+        }
     }
 }
 
@@ -242,6 +256,7 @@ final class WorldMap: MapWorld {
 
     func land(at c: CLLocationCoordinate2D) -> Double? { renderer.context.height(at: c) }
     var landVersion: Int { renderer.context.ground?.version ?? 0 }
+    var standVersion: Int { landVersion &* 1024 &+ (renderer.context.rails?.railsVersion ?? 0) &* 2 &+ (renderer.context.decks == nil ? 0 : 1) }
     func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0 }
 
     /// (each who asks keeps a copy of its own: it remembers the portals)
@@ -304,7 +319,7 @@ final class WorldMap: MapWorld {
         mayFetch()
         asksForFrame(always: true)
     }
-    var isWhole: Bool { renderer.isWhole || (isOffline || !door.isOpen) && renderer.hasWhatThereIs }
+    var isWhole: Bool { renderer.isDone(alone: isOffline || !door.isOpen) }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }

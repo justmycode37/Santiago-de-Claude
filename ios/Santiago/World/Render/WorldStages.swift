@@ -1,5 +1,6 @@
 import Foundation
 import os
+import QuartzCore
 
 /// When what the world needs to be seen was there, in seconds since the app was started: a line in the log for each, the first time only. In debug builds; nothing of it
 /// is in the app people get.
@@ -19,7 +20,14 @@ enum WorldStages {
         let seconds = Date().timeIntervalSince1970 - began
         log.notice("\(seconds, format: .fixed(precision: 3), privacy: .public) \(stage, privacy: .public)")
     }
+    /// What the main thread stood still for, 30 ms or more: a line each time.
+    static func took(_ what: String, since: CFTimeInterval) {
+        let took = CACurrentMediaTime() - since
+        guard took >= 0.03 else { return }
+        log.notice("\(Date().timeIntervalSince1970 - began, format: .fixed(precision: 3), privacy: .public) main thread: \(Int(took * 1000)) ms \(what, privacy: .public)")
+    }
     #else
+    @inline(__always) static func took(_ what: @autoclosure () -> String, since: @autoclosure () -> CFTimeInterval) {}
     @inline(__always) static func reach(_ stage: @autoclosure () -> String, _ isThere: @autoclosure () -> Bool = true) {}
     #endif
 }

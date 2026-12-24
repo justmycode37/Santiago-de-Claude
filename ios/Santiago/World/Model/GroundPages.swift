@@ -16,6 +16,8 @@ nonisolated struct GroundPages: Sendable {
     static let reach = 16
     static let window = reach * 2
     static let levels = last - first + 1
+    /// So many levels coarser, or more, is what comes in the place of a page that cannot be had.
+    static let stead = 2
     /// Seconds a page takes to show.
     static let fade = 0.25
 
@@ -52,6 +54,8 @@ nonisolated struct GroundPages: Sendable {
     private(set) var lacking = 0
     /// Grows while there are more pages wanted than layers: everything a little less sharp, instead of something missing.
     private(set) var strain = 1.0
+    /// The last one that was too little for this view, and how many pages were wanted just above it.
+    private var tight = (strain: 0.0, wanted: 0, view: SIMD8<Double>.zero)
     /// Metres from the eye within which level 0 would be wanted sharper, in this frame.
     private(set) var near = 0.0
     /// A page is still fading in.
@@ -64,7 +68,9 @@ nonisolated struct GroundPages: Sendable {
     /// The finest level of a page that is there, counted from `first`: the table is filled down to it, and nobody looks further.
     private(set) var finest = 0
     private var version = 0
-    private var stack: [TileKey] = [], missing: [TileKey] = []
+    private var stack: [TileKey] = [], missing: [TileKey] = [], empty: [TileKey] = []
+    /// Of the wishes those that cannot be had for now; what is to come in the place of such a one; and all of those there may be a layer for.
+    private var lost: [TileKey: Float] = [:], steads: [TileKey: TileKey] = [:], coming: Set<TileKey> = []
     /// There are pages of another look.
     private var isMixed = false
 
@@ -86,11 +92,13 @@ nonisolated struct GroundPages: Sendable {
     ///   - bounds: where there are pictures
     ///   - most: the finest level there is
     ///   - nothing: pages there is no picture of
+    ///   - lacks: whether a page cannot be had for now: something of it was asked for in vain, and will be again
     ///   - heights: the lowest and the highest land in a page, metres above the sea
-    mutating func choose(_ frame: WorldFrame, sharp: Double, count: Int, bounds: MercatorRect, most: Int = last, nothing: Set<TileKey> = [], heights: (TileKey) -> (Double, Double)) {
+    mutating func choose(_ frame: WorldFrame, sharp: Double, count: Int, bounds: MercatorRect, most: Int = last, nothing: Set<TileKey> = [], lacks: (TileKey) -> Bool = { _ in false }, heights: (TileKey) -> (Double, Double)) {
         wishes.removeAll(keepingCapacity: true)
         (wanted, bare, moving) = (0, 0, false)
         missing.removeAll(keepingCapacity: true)
+        empty.removeAll(keepingCapacity: true)
         near = Self.distance(frame, sharp: sharp * strain)
         let near = near, eye = frame.eye, anchor = frame.anchor
         let n = Double(1 << Self.first)
@@ -111,40 +119,95 @@ nonisolated struct GroundPages: Sendable {
             if !splits, !(home[k].map { layers[$0]!.born.map { frame.time - $0 >= Self.fade } ?? false } ?? false) { missing.append(k) }
             if let i = home[k] {
                 layers[i]!.used = count
-                if let b = layers[i]!.born { if frame.time - b < Self.fade { moving = true; hold(k, count) } } else if !hold(k, count) { bare += 1 }
+                if let b = layers[i]!.born { if frame.time - b < Self.fade { moving = true; hold(k, count, frame.time) } } else if !hold(k, count, frame.time) { empty.append(k) }
                 // (another look: there is something to be seen, so the nearest first)
                 if layers[i]!.look != look(of: k) { wishes.append(Wish(key: k, rank: TileQueue.rank(away: away))) }
             } else {
-                if !hold(k, count) { bare += 1 }
+                if !hold(k, count, frame.time) { empty.append(k) }
                 wishes.append(Wish(key: k, rank: TileQueue.rank(away: away) * (isGround ? 0.05 : 1)))
             }
         }
-        // (all has become coarser, or the eye went away: until that has come the finer ones are seen)
-        if !missing.isEmpty { for i in layers.indices where layers[i].map({ p in p.born != nil && p.used < count && missing.contains { Self.isUnder(p.key, $0) } }) ?? false { layers[i]!.held = count } }
+        lost.removeAll(keepingCapacity: true)
+        for w in wishes where lacks(w.key) { lost[w.key] = w.rank }
+        steads.removeAll(keepingCapacity: true)
+        for k in empty where lost[k] != nil { steads[k] = stead(for: k, lacks, nothing) }
+        // (all has become coarser, or the eye went away: until that has come, or something in its place, the finer ones are seen. If nothing more comes they are seen only
+        // as long as nobody needs their layers: they would else keep them for good)
+        missing.removeAll { lost[$0] != nil && steads[$0] == nil }
+        if !missing.isEmpty { for i in layers.indices where layers[i].map({ p in p.born != nil && p.used < count && missing.contains { Self.isUnder(p.key, $0) } }) ?? false { hold(i, count, frame.time) } }
         // (all that is seen is there: what still has the old look must not come up later)
         if isMixed, wishes.isEmpty {
             isMixed = false
             for i in layers.indices where layers[i].map({ $0.look != look(of: $0.key) }) ?? false { free(i) }
         }
-        wishes.sort { $0.rank < $1.rank }
+        // (what cannot be had for now comes last: it is asked for again, but takes nobody's turn)
+        (lacking, bare) = (wishes.count, empty.count)
+        sort()
         // No layer is free, and all that could go is still seen: only those are made that take the place of what is seen there itself, and that makes room for the others.
-        lacking = wishes.count
+        var isBlocked = false
         if lacking > 0, !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true }) {
-            wishes.removeAll { w in !layers.contains { $0.map { $0.held == count && Self.isUnder($0.key, w.key) } ?? false } }
+            wishes.removeAll { w in
+                let goes = !layers.contains { $0.map { $0.held == count && Self.isUnder($0.key, w.key) } ?? false }
+                if goes, lost[w.key] == nil { isBlocked = true }
+                return goes
+            }
         }
+        // (of two as near the one that is wanted for itself comes first)
+        coming.removeAll(keepingCapacity: true)
+        for k in empty { if let a = steads[k], let rank = lost[k], !coming.contains(a) {
+            if layers.contains(where: { mayTake($0, for: a, count) }) { coming.insert(a); wishes.append(Wish(key: a, rank: rank * 1.01 + 1)) } else { isBlocked = true }
+        } }
+        if !coming.isEmpty { sort() }
+        // There is room for all that is wanted, but what is still seen keeps it, and what could come has none: that would stay so until the map moves.
+        let isLocked = isBlocked && wishes.allSatisfy { lost[$0.key] != nil } && !moving
         let load = Double(wanted) / Double(layers.count)
-        if load > 1 { strain = min(4, strain * 1.03); moving = moving || strain < 4 } else if load < 0.75, strain > 1 { strain = max(1, strain * 0.99) }
+        let view = SIMD8(eye.x, eye.y, eye.z, anchor.x, anchor.y, frame.bearing, frame.pitch, frame.zoom)
+        let isStill = view == tight.view
+        if !isStill { tight = (0, 0, view) }
+        if load > 1 || isLocked {
+            (tight.strain, tight.wanted) = (strain, 0)
+            strain = min(4, strain * 1.03)
+            moving = moving || strain < 4
+        } else if load < 0.75 || isStill, strain > 1 {
+            // (while the map moves only with room to spare, or it would go to and fro all the time. One that stands still tries each step: how many are wanted says nothing
+            // about the next one, the same place at Berne wants 27 of 33 at 1.04 and 32 at 1)
+            // (not back to where it was too much, or a map at rest would go to and fro between the two; but if less is wanted by now, the land being better known, it is tried again)
+            if strain * 0.99 > tight.strain { (strain, moving) = (max(1, strain * 0.99), true) } else if tight.wanted == 0 { tight.wanted = wanted } else if tight.wanted != wanted { (tight.strain, moving) = (0, true) }
+        }
     }
+
+    /// The land is better known than when there was too much: what was too little then need not be now. (As long as nothing is known of it, it may be anywhere up to the highest
+    /// mountain, and far more pages are wanted.) - Returns: whether that is to be tried, in another frame
+    mutating func landIsKnown() -> Bool { tight = (0, 0, tight.view); return strain > 1 }
+
+    private mutating func sort() { wishes.sort { (lost[$0.key] == nil ? 0 : 1, $0.rank) < (lost[$1.key] == nil ? 0 : 1, $1.rank) } }
+
+    /// What comes in the place of a page that cannot be had, with nothing above it but something far too coarse: the next one above it that can. nil: that is there.
+    private func stead(for k: TileKey, _ lacks: (TileKey) -> Bool, _ nothing: Set<TileKey>) -> TileKey? {
+        for up in stride(from: Int(k.level) - Self.stead, through: Self.first, by: -1) {
+            let a = Self.parent(k, up: Int(k.level) - up)
+            if home[a].map({ layers[$0]!.born != nil }) ?? false { return nil }
+            if !nothing.contains(a), !lacks(a) { return a }
+        }
+        return nil
+    }
+    /// The layer of one in the place of another: a free one, or that of a page nobody sees or that it covers itself. (Of two such pages each would else take the other's, for ever.)
+    private func mayTake(_ p: Page?, for k: TileKey, _ count: Int) -> Bool { p.map { $0.used < count && ($0.held < count || Self.isUnder($0.key, k)) } ?? true }
 
     /// What is seen where a page is missing or still fades in, the next one above it that is there, is the last to go.
     /// - Returns: whether there is one that is not much coarser: a town is still a town in it
-    @discardableResult private mutating func hold(_ k: TileKey, _ count: Int) -> Bool {
+    @discardableResult private mutating func hold(_ k: TileKey, _ count: Int, _ time: Double) -> Bool {
         var up = k
         while Int(up.level) > Self.first {
             up = Self.parent(up)
-            if let i = home[up], layers[i]!.born != nil { (layers[i]!.used, layers[i]!.held) = (max(layers[i]!.used, count - 1), count); return k.level - up.level <= 3 }
+            if let i = home[up], layers[i]!.born != nil { layers[i]!.used = max(layers[i]!.used, count - 1); hold(i, count, time); return k.level - up.level <= 3 }
         }
         return false
+    }
+    /// (one that fades in still does so to its end, wanted for itself or not: the table would else keep its first step)
+    private mutating func hold(_ i: Int, _ count: Int, _ time: Double) {
+        layers[i]!.held = count
+        if let b = layers[i]!.born, time - b < Self.fade { moving = true }
     }
     /// Without that page there would still be one that is not much coarser.
     private func falls(_ k: TileKey) -> Bool { (1...3).contains { up in Int(k.level) - up >= Self.first && home[Self.parent(k, up: up)].map { layers[$0]!.born != nil } ?? false } }
@@ -162,9 +225,10 @@ nonisolated struct GroundPages: Sendable {
     mutating func take(_ k: TileKey, count: Int) -> Int? {
         if let i = home[k] { return layers[i]!.look == look(of: k) ? nil : i }
         var best: Int?, least = (0, 0)
+        let isStead = coming.contains(k)
         for i in layers.indices {
             guard let p = layers[i] else { best = i; break }
-            guard p.used < count else { continue }
+            guard p.used < count, !isStead || mayTake(p, for: k, count) else { continue }
             // (of what is still seen first what this page itself takes the place of, then what has something not much coarser above it, and nothing else)
             let rank = (p.held < count ? 0 : Self.isUnder(p.key, k) ? 1 : 2, p.used)
             if best == nil || rank < least, rank.0 < 2 || falls(p.key) { (best, least) = (i, rank) }
@@ -200,6 +264,8 @@ nonisolated struct GroundPages: Sendable {
     }
 
     func has(_ k: TileKey) -> Bool { home[k] != nil }
+    /// Pages are missing that can be had, as far as is known.
+    var isWaiting: Bool { wishes.contains { lost[$0.key] == nil } }
 
     /// Writes the table for this frame.
     mutating func fill(_ frame: WorldFrame) {

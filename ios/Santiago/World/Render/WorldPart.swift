@@ -80,6 +80,8 @@ protocol WorldGround: AnyObject {
     var isThere: Bool { get }
     /// How many of its own pictures of the ground are there: until then the flat map's lies on it (`FlatSight`).
     var pictures: GroundPictures { get }
+    /// Something of it is on its way still that is not being loaded any more: read, drawn, copied, or waiting for its turn.
+    var isAtWork: Bool { get }
     /// Binds the pictures of the ground and what it takes to read them: fragment textures 0–3, fragment buffer 1.
     func bind(_ encoder: any MTLRenderCommandEncoder)
 }
@@ -88,6 +90,7 @@ enum GroundPictures { case few, most, all }
 
 extension WorldGround {
     var pictures: GroundPictures { .all }
+    var isAtWork: Bool { false }
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
 }
 
@@ -103,6 +106,8 @@ final class WorldContext {
     var triangles = 0
     /// Those of the vehicles in the frame before: they come after the trees, which leave them their room.
     var vehicles = 0
+    /// And how often the graphics chip would have to be told to draw for them (0: there are none): the buildings leave them so much of `quality.calls`.
+    var vehicleCalls = 0
     /// How often the parts tell the graphics chip to draw in this frame, over all passes: `Budget.calls` at most. Who comes last makes do with what is left.
     var calls = 0
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
@@ -117,7 +122,7 @@ final class WorldContext {
     var isCalm = false
 
     /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
-    var lean = false
+    var lean = false { didSet { feed.isConstrained = lean } }
 
     /// The buildings of swisstopo's that something of ours stands in the place of (`BuildingMesh.key` of their ids): they are left
     /// out at every level from the next frame on. A landmark puts its own in once its model is there to be drawn, not

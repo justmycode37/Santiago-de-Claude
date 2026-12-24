@@ -268,15 +268,38 @@ final class LiveVehiclesStore {
         }
         for v in list { answers[v.tripKey] = v }
         vehicles = MapVehicle.merge(vehicles, list.map { v in
-            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
+            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name,
+                                                                                  near: (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate, trip: v.tripKey),
                        line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
                        live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)
         })
+        #if DEBUG
+        if let n = Self.crowd { vehicles = Self.crowd(of: n, vehicles) }
+        #endif
         let keys = Set(vehicles.map(\.id))
         answers = answers.filter { keys.contains($0.key) }
         if isStale { isStale = false }
         tick()
     }
+
+    #if DEBUG
+    /// So many are known, whatever the time of day, to measure what they cost (`WorldScenes`): the last ones are left out, or all go again some seconds behind themselves.
+    static var crowd: Int?
+    private static func crowd(of n: Int, _ all: [MapVehicle]) -> [MapVehicle] {
+        let real = all.filter { !$0.id.contains("~") }
+        guard !real.isEmpty else { return [] }
+        return (0..<n).map { i in
+            var v = real[i % real.count]
+            let k = i / real.count
+            guard k > 0 else { return v }
+            v.id += "~\(k)"
+            v.hop.dep += Double(25 * k)
+            v.hop.arr += Double(25 * k)
+            v.hop.t = v.hop.t.map { $0 + Double(25 * k) }
+            return v
+        }
+    }
+    #endif
 
     private func clear() {
         answers = [:]

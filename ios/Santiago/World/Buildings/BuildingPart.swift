@@ -66,7 +66,7 @@ final class BuildingPart: WorldPart {
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
         // (no room a while ago: now there may be some)
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
-        let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality
+        let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality || reserve != after(world)
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
         if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
@@ -92,6 +92,8 @@ final class BuildingPart: WorldPart {
             }
             if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
         }
+        // (once more for what is under roofs, `cover`)
+        if world.vehicles > 0 { for d in draws where d.cell.canopies.contains(true) { for (p, has) in zip(d.cell.parts, d.cell.canopies) where has { triangles += Int(d.cell.span(p, d.level).count) / 3 } } }
         world.triangles += triangles
         world.calls += calls
         // (a level that was due during another change comes after it)
@@ -110,14 +112,16 @@ final class BuildingPart: WorldPart {
         store.move(to: new, gpu)
     }
 
-    /// What the trees need of the draws, who come after.
+    /// What the trees need of the draws, who come after; and what the vehicles do, in steps, or the houses at the edge would come and go with every bus.
     private static let after = 60
+    private var reserve = 0
+    private func after(_ world: WorldContext) -> Int { Self.after + (world.vehicleCalls + 19) / 20 * 20 }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
         chosen = (frame.eye, frame.look, now)
         isStale = false
-        quality = world.quality
+        (quality, reserve) = (world.quality, after(world))
         let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
         let isLoading = world.feed.isBusy
@@ -130,7 +134,7 @@ final class BuildingPart: WorldPart {
             if c.away <= reach { near.append(c.away) }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - Self.after), now: crowd)
+        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
@@ -171,7 +175,7 @@ final class BuildingPart: WorldPart {
             if let fading { faces(e, frame, fading, fading: true) }
             if let canopy { canopies(e, frame, canopy, copies: 1) }
         case .decal: if let shadow { canopies(e, frame, shadow, copies: 4) }
-        case .moving: if let cover { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }
+        case .moving: if let cover, world.vehicles > 0 { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }
         case .glass: break
         }
     }

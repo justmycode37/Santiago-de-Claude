@@ -91,6 +91,37 @@ struct VehicleLayoutTests {
         #expect(went > 1 && abs(gone - went) < 0.1)
     }
 
+    /// On the resting map only those are laid anew that are seen to have moved, or look otherwise: the others keep their number.
+    @Test func whoHasNotMovedLiesAsItLay() throws {
+        let s = at(0), n = at(400), layout = VehicleLayout()
+        let goes = tram("goes", VehicleHop(from: s, to: n, dep: 0, arr: 40, nextSeq: 5, way: way(s, n), mode: .tram))
+        var stands = tram("stands", VehicleHop(from: at(0, 90), to: at(400, 90), dep: -5e8, arr: 5e8, nextSeq: 5, way: way(at(0, 90), at(400, 90)), mode: .tram))
+        func place(_ t: Double, slack: Double, exact: String? = nil) -> [String: VehicleLayout.Placed] {
+            let list = [goes, stands]
+            layout.step(list, at: t, clock: t)
+            return Dictionary(uniqueKeysWithValues: layout.place(list, clock: t, slack: slack, exact: exact) { _, _ in .yes }.map { ($0.vehicle.id, $0) })
+        }
+        for t in stride(from: 9.0, through: 10, by: 0.1) { _ = place(t, slack: 0.5) }
+        let first = place(10, slack: 0), later = place(10.02, slack: 0.5)
+        #expect(later["goes"]?.stamp == first["goes"]?.stamp && later["stands"]?.stamp == first["stands"]?.stamp)
+        // (what it is behind by does not add up)
+        var last = try #require(first["goes"]), jumps = 0
+        for k in 1...40 {
+            let p = try #require(place(10.02 + Double(k) * 0.02, slack: 0.5)["goes"]), gone = east(try #require(p.cars?.last?.1)) - east(try #require(last.cars?.last?.1))
+            #expect(p.stamp == last.stamp ? gone == 0 : gone > 0.5 && gone < 1)
+            jumps += p.stamp == last.stamp ? 0 : 1
+            last = p
+        }
+        #expect(jumps > 5 && jumps < 20)
+        // the one the camera goes along with lies exactly where it is
+        #expect(place(10.83, slack: 0.5, exact: "goes")["goes"]?.stamp != last.stamp)
+        // one that has not moved at all lies as it lay without any slack, until it looks otherwise
+        #expect(place(10.9, slack: 0)["stands"]?.stamp == first["stands"]?.stamp)
+        stands.live = false
+        let faded = try #require(place(11, slack: 0.5)["stands"])
+        #expect(faded.stamp != first["stands"]?.stamp && !faded.vehicle.live)
+    }
+
     @Test func threeAtOneStopStandInARow() throws {
         let s = at(0), n = at(400), p = at(-400), layout = VehicleLayout()
         layout.bodies.stopMark = { q, _ in LiveGeo.distM(q, s) < 1 ? s : nil }
@@ -241,7 +272,7 @@ struct VehicleLayoutTests {
     }
 
     @Test func aMakeIsFoundOnce() {
-        let makes = VehicleMakes(), a = makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "9")
+        let makes = VehicleMakes(roster: { nil }), a = makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "9")
         #expect(a == .of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "9") && a == makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "9"))
         #expect(makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "6") != a)
     }
@@ -257,6 +288,9 @@ struct VehicleLayoutTests {
         #expect(!VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: false))
         #expect(VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: true))
         #expect(VehicleLook.due(since: 0.016, pointsPerSecond: 40, tilted: false, free: false))
+        // in the world whenever the fastest has gone half a point, and no more often than it is drawn
+        #expect(!VehicleLook.due(since: 0.04, pointsPerSecond: 10, tilted: true, free: false, least: 1 / 30) && VehicleLook.due(since: 0.05, pointsPerSecond: 10, tilted: true, free: false, least: 1 / 30))
+        #expect(!VehicleLook.due(since: 0.02, pointsPerSecond: 90, tilted: true, free: false, least: 1 / 30) && VehicleLook.due(since: 0.033, pointsPerSecond: 90, tilted: true, free: false, least: 1 / 30))
         #expect(VehicleLook.shade(0xFF8000, 0.5) == 0x804000)
         #expect(VehicleLook.shade(0x000000, 1.5) == 0x808080)
     }
@@ -301,5 +335,24 @@ struct VehicleLayoutTests {
         let p = try #require(layout.place([v], clock: 0) { _, _ in .yes }.first)
         #expect(p.tunnel.count == v.make.parts.count)
         #expect(p.tunnel.first == false && p.tunnel.last == true)
+    }
+
+    /// However seldom it is drawn, each has been looked at within a second; and nobody comes into the picture unseen.
+    @Test func whatIsDoneNowAndThenIsDoneInTime() {
+        for (n, every) in [(3, 0.25), (80, 0.25), (200, 0.25), (200, 1 / 30.0), (1000, 1 / 60.0), (200, 3)] {
+            var left = n, time = 0.0
+            while left > 0 { left -= VehicleLook.looks(of: n, since: every); time += every }
+            #expect(time <= max(1, every) + every, "\(n) every \(every) s")
+        }
+        for (speed, perMetre) in [0.0, 5, 40, 90].flatMap({ s in [0.3, 2.5, 20].map { (s, $0) } }) {
+            let p = speed * perMetre
+            // (from one drawing to the next where nothing else moves)
+            #expect(!VehicleLook.due(since: 0.2, pointsPerSecond: 0, tilted: true, free: false) && VehicleLook.ahead(p) >= p * 0.25)
+            for gap in [0.0, 10, 100, 1000, 10000] {
+                let t = VehicleLook.away(gap, speed: speed, pointsPerMetre: perMetre)
+                #expect(t >= 0 && t <= 1 && (t == 0 || (t + 0.25) * p < gap), "\(speed) m/s, \(perMetre), \(gap): \(t)")
+            }
+        }
+        #expect(VehicleLook.away(1000, speed: 10, pointsPerMetre: 2.5) == 1)
     }
 }

@@ -95,9 +95,10 @@ private nonisolated struct TunnelLines: Sendable {
     }
 
     func isUnder(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool {
-        let px = (a.longitude + b.longitude) / 2, py = (a.latitude + b.latitude) / 2, cx = Self.cellOf(px), cy = Self.cellOf(py)
+        let px = (a.longitude + b.longitude) / 2, py = (a.latitude + b.latitude) / 2, r = Self.cell * 0.4
         let kx = LiveGeo.kx(at: py), ky = LiveGeo.mPerDeg, dx = (b.longitude - a.longitude) * kx, dy = (b.latitude - a.latitude) * ky, dl = hypot(dx, dy)
-        for x in cx - 1...cx + 1 { for y in cy - 1...cy + 1 {
+        // (what is within `snap`, and as far again as a line may cut the corner of a cell without being in it: two or three cells of nine)
+        for x in Self.cellOf(px - r)...Self.cellOf(px + r) { for y in Self.cellOf(py - r)...Self.cellOf(py + r) {
             for n in cells[Self.key(x, y)] ?? [] {
                 let i = Int(n), sx = (bx[i] - ax[i]) * kx, sy = (by[i] - ay[i]) * ky, l2 = sx * sx + sy * sy
                 guard l2 > 0, dl == 0 || abs(sx * dx + sy * dy) >= Self.along * l2.squareRoot() * dl else { continue }
