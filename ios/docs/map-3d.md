@@ -126,8 +126,17 @@ mistake in one fails a test and is not first seen on a phone. All parts are buil
 
 ### Before the map is opened
 The app opens on Now. 0.4 s after that page is there the world is made behind it, and the map draws its first picture to the end, so that opening it shows 3D in the first frame (`MapHost.makeWorldAhead`).
-It is left until the map is opened in Low Power Mode, on a hot phone, for who has not looked at the map in the last five starts, and at the start after one in which the app went meanwhile (`WorldAhead`).
-The diary below is not open for it: 3D is not on the screen.
+It is left until the map is opened in Low Power Mode, on a hot phone, and for who has not looked at the map in the last five starts (only starts that somebody sees count). Went the app meanwhile, the next start leaves it, and after
+two such falls in a row this build does not try again (`WorldAhead`). The diary below is not open for it: 3D is not on the screen.
+
+- **It has time until somebody asks.** What is built runs at low priority; is the map opened meanwhile, all of it is lifted (`WorldRenderer.hurry`). While the page in front is scrolled the map draws nothing.
+- **It costs no data that somebody pays for** (`WorldDoor`). As long as nobody looks at the map, Low Data Mode and, unless the map was looked at in this start or the last, mobile data mean: only what is in the app and on the disk. As
+  the map is opened the rest is asked for at once.
+- **It ends with the app out of sight.** Nothing is begun unless the app is in front. In the background the map is hidden, nothing is loaded and no frame asked for (a followed trip keeps the app going there, and iOS ends one whose
+  graphics chip works); it goes on as the app comes back (`MapHost.wentBehind`, `cameBack`).
+- **It gives way.** On a memory warning behind another page the map goes to sleep at once. Has nobody looked at it since the app was started, the world goes, and is not made ahead again in this start; the same when the app goes to the
+  background, and then it is made again on the way back for who used the map the last time.
+- **Under the camera (AR), a station in 3D or a piste map** nothing is waited for: they need the phone, and the map sleeps after 2 s, whole or not (`MapModel.Away`).
 
 ### The land
 A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 380,000 triangles
@@ -344,7 +353,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
 | App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 14.9: stations 5.6, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
-| At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
+| At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`), but for the first picture behind another page (above) |
 
 **Few draws first.** The limit of draws is the phone's own (`Budget.room`): it begins with 450, and gets 150 more, up to 900, for every 3 s of moving frames that were nearly full of them, on time, and took the graphics
 chip less than half of the frame. Late frames with more than 450 take 150 back, and the next try waits four times as long. What was reached is kept with the diary (below) for the next start. With 450 a town seen from zoom 14 ends
@@ -397,7 +406,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
 | Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
 | The map is flat again | loading stops at once; after 20 s, or with a memory warning, all of it goes, but for the coarse land that is in the app |
-| Another page is in front of the map (`MapModel.isAway`) | the picture is finished first, at 30 frames a second and for 16 s at most (`WorldRenderer.isWhole`; as long as the flat map's picture is needed on the land it is not). Then the map sleeps (`isAsleep`): no frames, no loading, and all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again. The first position, or another theme, wakes it for one picture |
+| Another page is in front of the map (`MapModel.isAway`) | the picture is finished first, at 30 frames a second and for 16 s at most, scrolling not counted (`WorldRenderer.isWhole`; as long as the flat map's picture is needed on the land it is not). Then the map sleeps (`isAsleep`): no frames, no loading, and all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again. The first position, or another theme, wakes it for one picture |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
 | A damaged tile or model | it is left out, a tile for a day; the decoders check every length and every index before they read |
 | A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets for half a minute, and one step less detail; then memoryless ones again; pages it was to copy are made again |

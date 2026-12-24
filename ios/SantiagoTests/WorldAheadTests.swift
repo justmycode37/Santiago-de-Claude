@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import Foundation
 import Metal
+import os
 import Testing
 @testable import Santiago
 
@@ -15,6 +16,40 @@ struct WorldAheadTests {
         #expect(looks == [true, false], "only the first look is news")
         a.start(build: "1")
         #expect(a.may(isSparing: false) && !a.may(isSparing: true))
+    }
+
+    /// Somebody who opens the map each time, on a phone that always ends the app over it: two times, and this build leaves it.
+    @Test func twoFallsInARowAreEnough() {
+        var a = WorldAhead(), tries = 0
+        for _ in 0..<12 {
+            a.start(build: "1")
+            if a.may(isSparing: false) { tries += 1; _ = a.making(true) } else { _ = a.looked() }
+        }
+        #expect(tries == WorldAhead.most)
+        a.start(build: "2")
+        #expect(a.may(isSparing: false), "another build may do better")
+        // One that came to its end lies between.
+        _ = a.making(true)
+        a.start(build: "2")
+        a.start(build: "2")
+        let news = [a.making(true), a.made(), a.made(), a.making(false)]
+        #expect(news == [true, true, false, true])
+        _ = a.making(true)
+        a.start(build: "2")
+        a.start(build: "2")
+        #expect(a.may(isSparing: false))
+    }
+
+    /// On mobile data only who uses the map has it loaded ahead.
+    @Test func whoLookedTheLastTimeIsKnown() {
+        var a = WorldAhead()
+        a.start(build: "1")
+        #expect(!a.wasUsed, "the first start of all")
+        _ = a.looked()
+        a.start(build: "2")
+        #expect(a.wasUsed)
+        a.start(build: "2")
+        #expect(!a.wasUsed)
     }
 
     /// The app went while it was being made: the next start leaves it, the one after that tries again.
@@ -35,6 +70,41 @@ struct WorldAheadTests {
         for now in [true, false] { _ = a.making(now) }
         a.keep(in: d)
         #expect(start("2").may(isSparing: false))
+    }
+}
+
+/// What the world may fetch while nobody looks at it.
+struct WorldDoorTests {
+    @Test func noDataIsSpentThatSomebodyPaysFor() {
+        func isOpen(_ path: WorldDoor.Path?, away: Bool = true, used: Bool = false) -> Bool { WorldDoor.isOpen(isAway: away, path: path, isUsed: used) }
+        let wifi = WorldDoor.Path(), mobile = WorldDoor.Path(isExpensive: true), low = WorldDoor.Path(isConstrained: true)
+        #expect(isOpen(wifi) && isOpen(mobile, used: true))
+        #expect(!isOpen(mobile) && !isOpen(low) && !isOpen(low, used: true) && !isOpen(nil, used: true))
+        for p in [wifi, mobile, low, nil] { #expect(isOpen(p, away: false), "somebody looks") }
+    }
+
+    private struct Tiles: TileSource {
+        let name = "door", version = 1, isMapped = false
+        func url(_ key: TileKey) -> URL? { URL(string: "https://example.org/\(key.x)") }
+        func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { nil }
+    }
+
+    /// Closed nothing goes out, and what was wished for comes as soon as it opens.
+    @MainActor @Test func whatWasWishedForComesOnceItOpens() async throws {
+        let asked = OSAllocatedUnfairLock(initialState: 0), door = WorldDoor { _ in asked.withLock { $0 += 1 }; return (Data([1]), 200) }
+        // (a clock that stands: nothing is tried again by itself)
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "door-\(UUID())"), clock: { 0 }, fetch: door.fetch)
+        var came = 0
+        let source = feed.add(Tiles()) { _, _ in came += 1 }
+        feed.want(source, [.init(key: TileKey(10, 1, 1), rank: 0)])
+        for _ in 0..<5000 where feed.counts.failed == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(feed.counts.failed == 1 && asked.withLock { $0 } == 0 && !feed.isBusy)
+        #expect(door.open(true))
+        feed.again()
+        for _ in 0..<5000 where came == 0 { feed.deliver(); try await Task.sleep(for: .milliseconds(2)) }
+        #expect(came == 1 && asked.withLock { $0 } == 1)
+        #expect(!door.open(true) && !door.open(false) && !door.isOpen)
+        feed.rest()
     }
 }
 
@@ -103,6 +173,78 @@ struct WorldAheadTests {
         #expect(r.isWhole, "a flat map waits for nothing")
         r.sleep()
         #expect(!part.has, "nobody is to see it")
+    }
+
+    /// Opened while it is being built, one second after the start: all that is under way is lifted, also what a part has begun for itself.
+    @Test func anEarlyLookLiftsWhatIsUnderWay() async throws {
+        final class Slow: WorldPart {
+            var saw: [TaskPriority] = [], mayEnd = false
+            func build(_ gpu: WorldGPU) async throws {
+                let inside = Task {
+                    saw.append(Task.currentPriority)
+                    while !mayEnd, Task.currentPriority < .userInitiated { try? await Task.sleep(for: .milliseconds(2)) }
+                    saw.append(Task.currentPriority)
+                }
+                await inside.value
+            }
+            func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        let slow = Slow(), device = try #require(MTLCreateSystemDefaultDevice()), feed = feed
+        let made = await Task(priority: .utility) {
+            let r = WorldRenderer(device: device, feed: feed)
+            r?.isBehind = true
+            r?.add(slow)
+            return r
+        }.value
+        let r = try #require(made)
+        for _ in 0..<5000 where slow.saw.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+        try #require(slow.saw == [.utility])
+        r.isBehind = false
+        for _ in 0..<5000 where slow.saw.count < 2 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(slow.saw.count == 2 && slow.saw.last ?? .background >= .userInitiated)
+        slow.mayEnd = true
+    }
+
+    /// One part cannot be built, another is on its way still: that is not all of it.
+    @Test func aWorldInTheMakingIsNotWhole() async throws {
+        final class Broken: WorldPart {
+            func build(_ gpu: WorldGPU) async throws { throw CocoaError(.featureUnsupported) }
+            func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        final class Late: WorldPart {
+            var go: CheckedContinuation<Void, Never>?
+            func build(_ gpu: WorldGPU) async throws { await withCheckedContinuation { go = $0 } }
+            func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        let late = Late(), device = try #require(MTLCreateSystemDefaultDevice()), r = try #require(WorldRenderer(device: device, feed: feed))
+        r.add(Broken())
+        r.add(late)
+        for _ in 0..<5000 where late.go == nil || r.troubles.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(!r.isWhole && !r.hasWhatThereIs)
+        late.go?.resume()
+        for _ in 0..<5000 where !r.isBuilt { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(!r.isWhole && !r.hasWhatThereIs, "the map has not drawn a frame yet, so nobody has asked for anything")
+    }
+
+    /// The world does not come in while one of its parts is being built still: the map's lines and names would go before the world has its own.
+    @Test func nothingIsShownBeforeAllIsBuilt() async throws {
+        final class Late: WorldPart {
+            var go: CheckedContinuation<Void, Never>?
+            func build(_ gpu: WorldGPU) async throws { await withCheckedContinuation { go = $0 } }
+            func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        let part = Loads(), late = Late(), p = try await world(part), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)
+        part.isReady = true
+        r.add(late)
+        for _ in 0..<30 { await p.draw(camera) }
+        #expect(r.blend == 0 && r.frame != nil, "what it needs is asked for all the same")
+        for _ in 0..<5000 where late.go == nil { try await Task.sleep(for: .milliseconds(2)) }
+        late.go?.resume()
+        #expect(await p.rest(camera, within: 60) { r.blend == 1 })
     }
 
     /// Nobody looks at 3D: were the app to go now, that says nothing against it.
