@@ -29,7 +29,7 @@ struct SimulatedTime: View {
         private struct Look: ButtonStyle {
             func makeBody(configuration: Configuration) -> some View {
                 configuration.label.foregroundStyle(Palette.barText).padding(EdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 6)).frame(minHeight: 30)
-                    .surface(configuration.isPressed ? Palette.pressed : Palette.barBg, in: RoundedRectangle(cornerRadius: 15))
+                    .surface(configuration.isPressed ? Palette.pressed : Palette.barBg, in: RoundedRectangle(cornerRadius: 15, style: .circular))
                     .contentShape(Rectangle().inset(by: -7))
             }
         }

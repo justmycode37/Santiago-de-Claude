@@ -16,7 +16,7 @@ struct FareDialog: View {
     init(_ part: Part) { _open = State(initialValue: part == .profile ? [.profile] : part == .history ? [.history] : []) }
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .circular)
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
             VStack(spacing: 0) {
@@ -178,7 +178,7 @@ private struct FareCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .circular)
         VStack(alignment: .leading, spacing: 5) { content }
             .padding(.horizontal, 17).padding(.vertical, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,7 +210,7 @@ private struct FareDetails<Title: View, Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 13)
+        let shape = RoundedRectangle(cornerRadius: 13, style: .circular)
         VStack(alignment: .leading, spacing: 0) {
             Button { isOpen.toggle() } label: {
                 HStack(spacing: 6) {
@@ -361,7 +361,7 @@ private struct TripFares: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 11)
+        let shape = RoundedRectangle(cornerRadius: 11, style: .circular)
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(line: "\(trip.from) → \(trip.to)").type(14, 700, line: 20.3)
@@ -427,7 +427,7 @@ struct FareInput: View {
 
     struct Box: ViewModifier {
         func body(content: Content) -> some View {
-            let shape = RoundedRectangle(cornerRadius: 8)
+            let shape = RoundedRectangle(cornerRadius: 8, style: .circular)
             content.padding(.horizontal, 9).padding(.vertical, 7).frame(minHeight: 39.2).background(Palette.sheetBg, in: shape).overlay { shape.strokeBorder(Palette.hair, lineWidth: 1) }
                 .contentShape(Rectangle())
         }
@@ -449,8 +449,8 @@ private struct FareCheck: View {
     var body: some View {
         Button { isOn.toggle() } label: {
             HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 5).fill(isOn ? Palette.userBlue : Palette.sheetBg)
-                    .overlay { if isOn { Icon(WebIcon.K.check, size: 14, line: 3).foregroundStyle(.white) } else { RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.barSecondary, lineWidth: 1) } }
+                RoundedRectangle(cornerRadius: 5, style: .circular).fill(isOn ? Palette.userBlue : Palette.sheetBg)
+                    .overlay { if isOn { Icon(WebIcon.K.check, size: 14, line: 3).foregroundStyle(.white) } else { RoundedRectangle(cornerRadius: 5, style: .circular).strokeBorder(Palette.barSecondary, lineWidth: 1) } }
                     .frame(width: 20, height: 20)
                 Text(title).type(14, weight, line: 20.3).multilineTextAlignment(.leading)
             }
@@ -471,7 +471,7 @@ struct FareButtonStyle: PrimitiveButtonStyle {
     private struct Look: ButtonStyle {
         let isMain: Bool
         func makeBody(configuration: Configuration) -> some View {
-            let shape = RoundedRectangle(cornerRadius: 9)
+            let shape = RoundedRectangle(cornerRadius: 9, style: .circular)
             configuration.label.type(14, 600, line: 20.3).foregroundStyle(isMain ? Palette.accentInk : Palette.barText)
                 .padding(.horizontal, 13).padding(.vertical, 8).frame(minHeight: 44)
                 .background(Palette.pressed, in: shape).overlay { shape.strokeBorder(Palette.hair, lineWidth: 1) }

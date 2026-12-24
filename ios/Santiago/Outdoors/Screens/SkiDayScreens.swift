@@ -177,7 +177,7 @@ private struct SkiDayTime: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
             .padding(.leading, 14)
-            .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 12, style: .circular))
         }
         .buttonStyle(PressFade())
         .accessibilityElement(children: .combine)

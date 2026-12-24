@@ -15,7 +15,7 @@ struct SmallBadge: View {
 
     var body: some View {
         // Where iOS draws in one colour (tinted, clear, the Lock Screen, StandBy at night) a filled badge would hide its own number: it is an outline there.
-        let isFull = mode == .fullColor, shape = RoundedRectangle(cornerRadius: 4)
+        let isFull = mode == .fullColor, shape = RoundedRectangle(cornerRadius: 4, style: .circular)
         Text(verbatim: label)
             .font(font.weight(.bold).monospacedDigit())
             .foregroundStyle(isFull ? AnyShapeStyle(foreground) : AnyShapeStyle(.primary))

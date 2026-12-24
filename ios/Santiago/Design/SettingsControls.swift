@@ -78,8 +78,8 @@ struct SetFind: View {
             .submitLabel(.search)
             .padding(EdgeInsets(top: 0, leading: 38, bottom: 0, trailing: 12))
             .frame(minHeight: 44)
-            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { if isTyping { RoundedRectangle(cornerRadius: 12).inset(by: -1).stroke(Palette.userBlue, lineWidth: 2) } }
+            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+            .overlay { if isTyping { RoundedRectangle(cornerRadius: 12, style: .circular).inset(by: -1).stroke(Palette.userBlue, lineWidth: 2) } }
             .overlay(alignment: .leading) { Icon(WebIcon.Bar.find, size: 18, line: 2.4).foregroundStyle(Palette.barSecondary).padding(.leading, 10) }
             .contentShape(Rectangle())
             .onTapGesture { isTyping = true }
@@ -100,7 +100,7 @@ struct SetHead<Link: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            title.textCase(.uppercase).type(13, tracking: 0.26).foregroundStyle(Palette.barSecondary)
+            title.textCase(.uppercase).type(13, line: 16, tracking: 0.26).foregroundStyle(Palette.barSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             link.type(15).buttonStyle(.setButton)
@@ -179,7 +179,7 @@ struct SetGroup<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }.padding(.vertical, 4).frame(maxWidth: .infinity)
-            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20))
+            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20, style: .circular))
     }
 }
 
@@ -191,7 +191,7 @@ struct SetProse<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) { content }.type(15, line: 21).foregroundStyle(Palette.barText).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20))
+            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20, style: .circular))
     }
 }
 
@@ -401,9 +401,9 @@ struct SetSelect<Value: Hashable>: View {
                 Image(systemName: "chevron.up.chevron.down").font(.web(12, 600)).frame(width: 10)
             }
             .foregroundStyle(Palette.barText)
-            .padding(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 7))
+            .padding(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 9))
             .frame(minHeight: 32)
-            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 6))
+            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 6, style: .circular))
             .contentShape(Rectangle().inset(by: -6))
         }
         .haptic(.select, trigger: value)
@@ -424,7 +424,7 @@ struct SetStepper: View {
             button(WebIcon.Settings.minus, less, by: -step)
             button(WebIcon.Settings.plus, more, by: step)
         }
-        .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 10))
+        .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 10, style: .circular))
     }
 
     private func button(_ icon: WebIcon, _ label: LocalizedStringKey, by change: Int) -> some View {
@@ -440,7 +440,7 @@ struct SetStepper: View {
         private struct Look: ButtonStyle {
             @Environment(\.isEnabled) private var isEnabled
             func makeBody(configuration: Configuration) -> some View {
-                configuration.label.opacity(isEnabled ? 1 : 0.3).background(configuration.isPressed ? Palette.spFill : .clear, in: RoundedRectangle(cornerRadius: 10))
+                configuration.label.opacity(isEnabled ? 1 : 0.3).background(configuration.isPressed ? Palette.spFill : .clear, in: RoundedRectangle(cornerRadius: 10, style: .circular))
             }
         }
     }
@@ -544,7 +544,7 @@ struct SetRowStyle: PrimitiveButtonStyle {
 
     private struct Look: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label.background(configuration.isPressed ? Palette.spFill : .clear, in: RoundedRectangle(cornerRadius: 20))
+            configuration.label.background(configuration.isPressed ? Palette.spFill : .clear, in: RoundedRectangle(cornerRadius: 20, style: .circular))
         }
     }
 }

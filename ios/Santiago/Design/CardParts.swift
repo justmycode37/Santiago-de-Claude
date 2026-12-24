@@ -116,7 +116,7 @@ struct CardActionLook: ButtonStyle {
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .frame(minHeight: 36)
-            .background(isMain ? Palette.userBlue : Palette.tonal, in: RoundedRectangle(cornerRadius: 18))
+            .background(isMain ? Palette.userBlue : Palette.tonal, in: RoundedRectangle(cornerRadius: 18, style: .circular))
             .contentShape(Rectangle().inset(by: -4))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
@@ -229,7 +229,7 @@ struct CardField: View {
         .padding(.leading, leading)
         .padding(.trailing, 14)
         .frame(minHeight: 44)
-        .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 12))
+        .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 12, style: .circular))
         .contentShape(Rectangle())
         .onTapGesture { isTyping.wrappedValue = true }
     }

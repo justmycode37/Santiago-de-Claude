@@ -102,6 +102,6 @@ struct IconTile: View {
 
     var body: some View {
         Icon(icon, size: 20, line: 2.1).foregroundStyle(icon.ink).frame(width: 32, height: 32)
-            .background(icon.tile ?? Palette.navy, in: RoundedRectangle(cornerRadius: 9))
+            .background(icon.tile ?? Palette.navy, in: RoundedRectangle(cornerRadius: 9, style: .circular))
     }
 }

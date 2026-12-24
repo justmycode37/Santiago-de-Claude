@@ -48,7 +48,7 @@ struct JourneyFare: View {
                         chevron
                     }
                     .padding(.vertical, 5).padding(.horizontal, 8).frame(minHeight: 44)
-                    .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 8))
+                    .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 8, style: .circular))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.feltPlain)
@@ -82,14 +82,14 @@ struct JourneyFare: View {
     // MARK: The trip's own fare
 
     private func form(_ trip: FareSubject, saved date: String?, _ shown: FareQuote.Shown?) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12), kept = fares.findConfirmed(id: trip.id)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .circular), kept = fares.findConfirmed(id: trip.id)
         return VStack(alignment: .leading, spacing: 0) {
             if shown?.isLive != true {
                 (shown != nil && date != nil ? Text("Saved on \(date!). Enter the price for this trip.") : Text("Enter the price you paid, if known."))
                     .foregroundStyle(Palette.ink2).padding(.bottom, 8)
             }
             VStack(alignment: .leading, spacing: 3) {
-                let name: LocalizedStringKey = half ? "Half Fare (CHF)" : "Full fare (CHF)", field = RoundedRectangle(cornerRadius: 8)
+                let name: LocalizedStringKey = half ? "Half Fare (CHF)" : "Full fare (CHF)", field = RoundedRectangle(cornerRadius: 8, style: .circular)
                 Text(name).accessibilityHidden(true)
                 TextField(text: Binding { typed ?? known(kept) } set: { if $0 != typed ?? known(kept) { typed = $0 } }, prompt: nil) { Text(name) }
                     .type(16, line: 20).foregroundStyle(Palette.ink).keyboardType(.decimalPad)

@@ -84,7 +84,7 @@ struct EventDetailScreen: View {
             }
             .padding(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 14))
+            .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 14, style: .circular))
             .padding(.bottom, 24)
             words(event.about)
             Text("Who it’s for").type(20, 700).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
@@ -134,7 +134,7 @@ struct EventDetailScreen: View {
                     .foregroundStyle(Palette.barText)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
-                    .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
+                    .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
                 }
                 .haptic(.select, trigger: eventID)
                 .accessibilityLabel("Events at this map pin")
@@ -213,7 +213,7 @@ private struct EventButtonStyle: PrimitiveButtonStyle {
     private struct Look: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
             configuration.label.type(17, 600).foregroundStyle(.white).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 52)
-                .background(configuration.isPressed ? Palette.userBlue.mix(with: .black, by: 0.18, in: .device) : Palette.userBlue, in: RoundedRectangle(cornerRadius: 14))
+                .background(configuration.isPressed ? Palette.userBlue.mix(with: .black, by: 0.18, in: .device) : Palette.userBlue, in: RoundedRectangle(cornerRadius: 14, style: .circular))
                 .contentShape(Rectangle())
         }
     }

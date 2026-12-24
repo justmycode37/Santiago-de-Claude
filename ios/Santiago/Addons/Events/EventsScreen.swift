@@ -29,7 +29,7 @@ struct EventsScreen: View {
                 SetHead(Text("\(list.count) events"))
                 LazyVStack(spacing: 0) { ForEach(list) { row($0, isFirst: $0.id == list.first?.id) } }
                     .padding(.vertical, 4)
-                    .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20))
+                    .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20, style: .circular))
             } else if ready { SetFoot("No events match. Turn off a filter to see more.") }
         }
         .scrollDismissesKeyboard(.immediately)

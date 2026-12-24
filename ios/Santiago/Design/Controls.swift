@@ -104,7 +104,7 @@ struct Toast: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, 16)
         .padding(.vertical, actions.isEmpty ? 10 : 4)
-        .surface(in: RoundedRectangle(cornerRadius: 18))
+        .surface(in: RoundedRectangle(cornerRadius: 18, style: .circular))
     }
 }
 
@@ -131,7 +131,7 @@ struct ChipLook: ButtonStyle {
             .padding(.vertical, 4)
             .frame(minHeight: 30)
             .foregroundStyle(on ? Color.white : Palette.barText)
-            .background(on ? Palette.navy : Palette.pressed, in: RoundedRectangle(cornerRadius: 15))
+            .background(on ? Palette.navy : Palette.pressed, in: RoundedRectangle(cornerRadius: 15, style: .circular))
             .contentShape(Rectangle().inset(by: -7)) // (30 high to look at, 44 to touch)
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
@@ -177,7 +177,7 @@ struct PillLook: ButtonStyle {
             .padding(.horizontal, isStart ? 20 : isSmall ? 12 : 16)
             .frame(minHeight: isSmall ? 32 : 44)
             .foregroundStyle(isStart ? Palette.onBrand : Palette.ink)
-            .background(isStart ? Palette.brand : ground, in: RoundedRectangle(cornerRadius: 22))
+            .background(isStart ? Palette.brand : ground, in: RoundedRectangle(cornerRadius: 22, style: .circular))
             .contentShape(Rectangle().inset(by: isSmall ? -6 : 0))
             .colorMultiply(Color(white: configuration.isPressed ? 0.94 : 1))
             .opacity(isEnabled ? 1 : 0.5)
@@ -262,8 +262,8 @@ struct CardActionLabel: View {
         .padding(.horizontal, 7)
         .foregroundStyle(prominent ? Palette.onBrand : Palette.ink)
         .frame(maxWidth: .infinity, minHeight: 56)
-        .background(prominent ? Palette.brand : Palette.tonal, in: RoundedRectangle(cornerRadius: 16))
-        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .background(prominent ? Palette.brand : Palette.tonal, in: RoundedRectangle(cornerRadius: 16, style: .circular))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .circular))
     }
 }
 
@@ -385,7 +385,7 @@ struct Skeleton: View {
     @State private var isOver = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 12).fill(Palette.tonal)
+        RoundedRectangle(cornerRadius: 12, style: .circular).fill(Palette.tonal)
             .overlay {
                 GeometryReader { g in
                     LinearGradient(colors: [Palette.tonal, Palette.tonal2, Palette.tonal], startPoint: .leading, endPoint: .trailing)
@@ -393,7 +393,7 @@ struct Skeleton: View {
                         .offset(x: g.size.width * (isOver ? 1.2 : -1.4))
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .circular))
             .frame(height: height)
             .padding(8)
             .onAppear { if !still { withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { isOver = true } } }

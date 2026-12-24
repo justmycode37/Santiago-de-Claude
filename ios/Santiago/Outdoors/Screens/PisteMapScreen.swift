@@ -40,7 +40,7 @@ struct PisteMapScreen: View {
 
     /// `.ski-map-note`
     private func note(@ViewBuilder _ what: () -> some View) -> some View {
-        what().type(14).foregroundStyle(Palette.barText).padding(.horizontal, 16).padding(.vertical, 10).surface(in: RoundedRectangle(cornerRadius: 16)).padding(16)
+        what().type(14).foregroundStyle(Palette.barText).padding(.horizontal, 16).padding(.vertical, 10).surface(in: RoundedRectangle(cornerRadius: 16, style: .circular)).padding(16)
     }
 
     nonisolated static let maxBytes = 40_000_000

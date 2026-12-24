@@ -219,7 +219,7 @@ struct TourButton: View {
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: kind == .quiet ? 48 : 52)
                 .background {
-                    let shape = RoundedRectangle(cornerRadius: 14)
+                    let shape = RoundedRectangle(cornerRadius: 14, style: .circular)
                     switch kind {
                     case .primary: shape.fill(isDown ? Palette.userBlue.mix(with: .black, by: 0.18, in: .device) : Palette.userBlue)
                     case .soft: shape.fill(Palette.spFill)
@@ -236,7 +236,7 @@ struct TourButton: View {
 private struct TourStep: View {
     let number: Int
     var body: some View {
-        Text("Question \(number) of 2").textCase(.uppercase).type(13, tracking: 0.26).foregroundStyle(Palette.obDim).padding(EdgeInsets(top: 0, leading: 16, bottom: 6, trailing: 16))
+        Text("Question \(number) of 2").textCase(.uppercase).type(13, line: 16, tracking: 0.26).foregroundStyle(Palette.obDim).padding(EdgeInsets(top: 0, leading: 16, bottom: 6, trailing: 16))
     }
 }
 
@@ -317,7 +317,7 @@ private struct TourDrawing: View {
         }
         .aspectRatio(Self.width / Self.height, contentMode: .fit)
         .background(Palette.obArt)
-        .clipShape(RoundedRectangle(cornerRadius: 28))
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .circular))
         .accessibilityHidden(true)
     }
 }

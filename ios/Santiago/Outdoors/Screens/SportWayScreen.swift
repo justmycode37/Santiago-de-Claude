@@ -77,7 +77,7 @@ struct SportWayScreen: View {
     }
 
     private func option(_ r: SportRoute, isOn: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .circular)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 7) {
                 SportDot(sport: sport, grade: r.hardest, kind: r.usesWays ? .way : r.liftCount > 0 ? .lift : .walk)

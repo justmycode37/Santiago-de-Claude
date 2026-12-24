@@ -36,7 +36,7 @@ struct LanguageScreen: View {
             }
         }
         .padding(.vertical, 4)
-        .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20))
+        .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20, style: .circular))
     }
 
     private func row(_ language: AppLanguage, _ current: AppLanguage) -> some View {

@@ -6,7 +6,7 @@ struct MapPanel<Content: View>: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20), below = app.screen.foot + 10
+        let shape = RoundedRectangle(cornerRadius: 20, style: .circular), below = app.screen.foot + 10
         FittedScroll(most: app.screen.size.height * 0.55) {
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,7 +58,7 @@ struct Segments<Value: Hashable>: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background {
                             if isOn {
-                                RoundedRectangle(cornerRadius: 10).fill(Color(light: 0xFFFFFF, dark: 0x636366)).shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                                RoundedRectangle(cornerRadius: 10, style: .circular).fill(Color(light: 0xFFFFFF, dark: 0x636366)).shadow(color: .black.opacity(0.15), radius: 2, y: 1)
                             }
                         }
                         .contentShape(Rectangle())
@@ -69,7 +69,7 @@ struct Segments<Value: Hashable>: View {
             }
         }
         .padding(3)
-        .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
+        .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }

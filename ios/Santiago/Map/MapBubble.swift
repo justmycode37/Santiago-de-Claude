@@ -24,7 +24,7 @@ struct MapBubbles: View {
                 FittedScroll(most: min(size.height * 0.52, 420)) { SheetDestination(route: route) }
                     .frame(width: min(320 * unit, size.width - 32) - 28)
                     .padding(EdgeInsets(top: 12, leading: 14, bottom: 10, trailing: 14))
-                    .surface(in: RoundedRectangle(cornerRadius: 16))
+                    .surface(in: RoundedRectangle(cornerRadius: 16, style: .circular))
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { card = $0 }
                     .offset(x: at.x, y: at.y)
                     .opacity(card.height < 40 ? 0 : 1) // (not before it is known how large it is)
@@ -121,8 +121,8 @@ struct BubbleButtonStyle: PrimitiveButtonStyle {
             configuration.label.type(15, 600).foregroundStyle(isMain ? Color.white : Palette.barText)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(isMain ? Palette.userBlue : isPressed ? Palette.pressed : Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
-                .overlay { if isMain, isPressed { RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.18)) } }
+                .background(isMain ? Palette.userBlue : isPressed ? Palette.pressed : Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+                .overlay { if isMain, isPressed { RoundedRectangle(cornerRadius: 12, style: .circular).fill(.black.opacity(0.18)) } }
                 .contentShape(Rectangle())
                 .padding(.top, 10)
         }

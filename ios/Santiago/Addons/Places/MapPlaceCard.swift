@@ -28,7 +28,7 @@ struct MapPlaceCard: View {
         FlowRows(spacing: 6) {
             ForEach(facts, id: \.self) { f in
                 Text(verbatim: SearchWords.facts([f])).type(12, 600).foregroundStyle(Palette.barText).padding(.horizontal, 9).padding(.vertical, 3)
-                    .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 10))
+                    .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 10, style: .circular))
             }
         }
         .padding(.top, 10)

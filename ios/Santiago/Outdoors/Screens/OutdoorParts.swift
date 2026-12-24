@@ -15,12 +15,12 @@ struct SportDot: View {
     var body: some View {
         Group {
             switch kind {
-            case .lift: RoundedRectangle(cornerRadius: 2).fill(Palette.barText)
+            case .lift: RoundedRectangle(cornerRadius: 2, style: .circular).fill(Palette.barText)
             case .walk: Circle().strokeBorder(Color(hex: 0x8E8E93), lineWidth: 2)
             case .way:
                 let ink = grade == nil ? Color(hex: 0x7A7A80) : Color(sport.ink(grade))
                 if sport == .mtb, let grade, grade > 3 { // (hard: a diamond, not only a colour)
-                    RoundedRectangle(cornerRadius: 2).fill(ink).scaleEffect(0.85).rotationEffect(.degrees(45))
+                    RoundedRectangle(cornerRadius: 2, style: .circular).fill(ink).scaleEffect(0.85).rotationEffect(.degrees(45))
                 } else { Circle().fill(ink) }
             }
         }
