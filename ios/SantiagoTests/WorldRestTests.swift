@@ -104,13 +104,14 @@ import Testing
         // (from above the first to the west, from above the second to the east: the other one is behind)
         let views = [(0.0, 270.0), (3000, 90)].map { v in let at = BridgeTests.frame.place(SIMD2(v.0, 0)); return p.camera(at.latitude, at.longitude, 17, 60, v.1) }
         func look(_ i: Int, until: () -> Bool) async throws {
-            // (and until the land is known well enough for the world to be shown, and the bridges stand on the finest of it: for 40 frames nothing new)
+            // (and until the land is known well enough for the world to be shown, and the bridges stand on the finest of it. A square is looked at again after a second,
+            // `BridgeUpkeep`: for longer than that nothing new)
             func isThere() -> Bool { p.renderer.blend == 1 && bridges.numbers.making == 0 && until() }
-            var same = 0, last = bridges.numbers
-            let began = ContinuousClock.now
-            while same < 40, began.duration(to: .now) < .seconds(15) {
+            var last = bridges.numbers, since = ContinuousClock.now
+            let began = since
+            while since.duration(to: .now) < .seconds(1.5), began.duration(to: .now) < .seconds(12) {
                 await p.draw(views[i])
-                (same, last) = (isThere() && bridges.numbers == last ? same + 1 : 0, bridges.numbers)
+                if !isThere() || bridges.numbers != last { (last, since) = (bridges.numbers, .now) }
                 try await Task.sleep(for: .milliseconds(4))
             }
             #expect(isThere(), "\(bridges.numbers), \(p.renderer.blend)")

@@ -50,7 +50,7 @@ final class TileFeed {
     /// No tile is nearly as large, bytes: what is comes from somebody else.
     private nonisolated static let largest = 40_000_000
 
-    let fetch: Fetch
+    nonisolated let fetch: Fetch
     private let folder: URL, clock: () -> Double
     private var sources: [(shelf: TileShelf, source: any TileSource, take: Take)] = []
     private var queue = TileQueue()
