@@ -156,10 +156,20 @@ final class MapHost: NSObject {
 
     func placeCredit() {
         let r = seenRect, size = view.credit.bounds.size
+        let before = view.credit.frame, wasHidden = view.credit.isHidden
         view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
         view.credit.isHidden = r.height < size.height + 8
         view.handle.frame = r
+        guard isReady, view.credit.frame != before || view.credit.isHidden != wasHidden else { return }
+        // (not in every frame in which a finger pulls the sheet)
+        creditStays?.cancel()
+        creditStays = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, let self, !isMoving else { return }
+            namesSoon()
+        }
     }
+    private var creditStays: Task<Void, Never>?
 
     // MARK: Moving the camera
 
@@ -679,9 +689,9 @@ final class MapHost: NSObject {
     /// Seconds from one layout to the next while the map moves: in the world, where they are of the ground's names too, as on MapLibre's own (0.3).
     private var namesOften: Double { showsFlat ? 0 : 0.25 }
 
-    /// Where the names and signs are that go before the vehicles' labels: of what is chosen, and the traveller's own. Points of the map's view, as of the last layout.
-    var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } }
-    private var placed: (items: [MapLabelLayout.Item], sides: [Int?]) = ([], [])
+    /// Where the names and signs are that go before the vehicles' labels: of what is chosen, the traveller's own, and who the map is from. Points of the map's view, as of the last layout.
+    var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } + placed.reserved }
+    private var placed: (items: [MapLabelLayout.Item], sides: [Int?], reserved: [CGRect]) = ([], [], [])
 
     /// The world shows other labels of vehicles than before, or they have moved on (`MapWorld.labels`).
     func labelsMoved() { namesSoon() }
@@ -734,8 +744,9 @@ final class MapHost: NSObject {
                 owners.append(a)
             }
         }
-        let sides = MapLabelLayout.place(items, taken: world?.labels ?? [])
-        placed = (items, sides)
+        let credit = view.credit.isHidden ? nil : view.credit.frame, reserved = credit.map { [$0] } ?? []
+        let sides = MapLabelLayout.place(items, taken: world?.labels ?? [], reserved: reserved)
+        placed = (items, sides, reserved)
         for (a, side) in zip(owners, sides) where a.nameSide != side || (side != nil && a.view == nil && a.marker.writing != nil) {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
@@ -748,7 +759,14 @@ final class MapHost: NSObject {
             if a.isBehind { later = true }
         }
         // (hidden, it is not laid out; when it comes back it has its own names in place of the world's)
-        if showsFlat { room.take(owners.compactMap { $0.marker.writing == nil ? $0.nameRoom(theme) : nil }, in: style) }
+        if showsFlat {
+            var taken = owners.compactMap { $0.marker.writing == nil ? $0.nameRoom(theme) : nil }
+            // (its place on the map is another in every frame of a move: only at rest)
+            if !isMoving, let c = credit {
+                taken.append(.init(at: view.coordinate(at: CGPoint(x: c.midX, y: c.midY)), area: CGRect(x: -c.width / 2, y: -c.height / 2, width: c.width, height: c.height)))
+            }
+            room.take(taken, in: style)
+        }
         if later { namesSoon() }
     }
 

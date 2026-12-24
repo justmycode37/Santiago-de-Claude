@@ -14,9 +14,9 @@ struct RootView: View {
             // (what is typed in is the strip's field, or one of an opened page: then the page ends at the keyboard, which covers strip and tabs)
             pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
             if app.searching { SearchPageView().transition(.opacity).zIndex(1) }
-            ShellFoot(foot: app.footInset, isAway: sheetIsUp)
+            ShellFoot(isAway: sheetIsUp)
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                .ignoresSafeArea(app.searching ? [] : .keyboard)
+                .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
                 .zIndex(2)
         }
         .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).ignoresSafeArea(.keyboard) } }
@@ -36,12 +36,14 @@ struct RootView: View {
         .onAppear {
             search.attach(app)
             search.hasEvents = { [addons] in addons.isEnabled(.events) }
+            app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
             app.started()
         }
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
         .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
-        .onChange(of: AppText.bundle) { _, _ in search.languageChanged() }
+        .onChange(of: search.hasLeftPick) { _, left in if left { search.dropPick() } }
+        .onChange(of: AppText.bundle) { _, _ in search.languageChanged(); app.journeys.languageChanged() }
         .journeyLinks()
         .outsideRoot()
     }
@@ -90,7 +92,6 @@ enum ShellSize {
 
 /// The strip and the tabs. While the search is open only the strip is left: it is the field then, and stands on the keyboard.
 struct ShellFoot: View {
-    let foot: CGFloat
     /// The sheet over the map has the foot of the screen.
     let isAway: Bool
     @Environment(AppModel.self) private var app
@@ -109,7 +110,7 @@ struct ShellFoot: View {
             if !app.searching { PageTabs().transition(.opacity) }
         }
         .padding(.horizontal, ShellSize.side)
-        .padding(.bottom, app.searching ? 10 : max(ShellSize.foot, 8) - foot)
+        .padding(.bottom, app.searching ? 10 : ShellSize.foot)
         .frame(maxWidth: .infinity)
         .animation(.smooth(duration: 0.28), value: showsStrip)
         .opacity(isAway || app.askingLocation ? 0 : 1)

@@ -49,9 +49,12 @@ nonisolated enum WalkWords {
     private static func start(_ s: String) -> String? {
         if let m = s.wholeMatch(of: #/Head ([a-z-]+)/#) { return compass(m.1).map { String(localized: "Head \($0)") } }
         guard let m = s.wholeMatch(of: #/Start on level ([^\s,]+)(?:, heading ([a-z-]+))?/#) else { return nil }
-        guard let to = m.2 else { return String(localized: "Start on level \(String(m.1))") }
-        return compass(to).map { String(localized: "Start on level \(String(m.1)), heading \($0)") }
+        guard let to = m.2 else { return String(localized: "Start on level \(floor(m.1))") }
+        return compass(to).map { String(localized: "Start on level \(floor(m.1)), heading \($0)") }
     }
+
+    /// "−1", its sign with it in Arabic and Hebrew too.
+    private static func floor(_ s: Substring) -> String { SignedNumber.kept(String(s), isRightToLeft: AppText.language.isRightToLeft) }
 
     private static func compass(_ s: Substring) -> String? {
         switch s {
@@ -72,7 +75,7 @@ nonisolated enum WalkWords {
         if let m = s.wholeMatch(of: #/Take the moving walkway \(([\d.]+ k?m)\)/#) { return String(localized: "Take the moving walkway (\(String(m.1)))") }
         // (the level comes after the way: "Walk 40 m along Aarstrasse on level 1")
         guard let m = s.wholeMatch(of: #/Walk ([\d.]+ k?m)(?: (.+?))??(?: on level (\S+))?/#), let out = walk(String(m.1), m.2) else { return nil }
-        return m.3.map { String(localized: "\(out) on level \(String($0))") } ?? out
+        return m.3.map { String(localized: "\(out) on level \(floor($0))") } ?? out
     }
 
     private static func walk(_ far: String, _ way: Substring?) -> String? {
@@ -116,7 +119,7 @@ nonisolated enum WalkWords {
         if let m = s.wholeMatch(of: #/(Take the lift)(?: (up|down))? to (?!ground level$|level \S+$)(.+)/#), let out = way(m.1, m.2) { return String(localized: "\(out), to \(String(m.3))") }
         guard let m = s.wholeMatch(of: #/(Take the stairs|Take the escalator|Take the ramp beside the stairs|Take the ramp|Take the lift|Go)(?: (up|down))?(?: to (ground level|level (\S+)))?(?: \((.+)\))?/#),
               var out = way(m.1, m.2) else { return nil }
-        if let level = m.4 { out = String(localized: "\(out) to level \(String(level))") } else if m.3 != nil { out = String(localized: "\(out) to ground level") }
+        if let level = m.4 { out = String(localized: "\(out) to level \(floor(level))") } else if m.3 != nil { out = String(localized: "\(out) to ground level") }
         guard let more = m.5 else { return out }
         if more == "stairs or lift not mapped" { return "\(out) (\(String(localized: "stairs or lift not mapped")))" }
         if let steps = more.wholeMatch(of: #/(\d+) steps?/#), let n = Int(steps.1) { return "\(out) (\(String(localized: "\(n) steps")))" }

@@ -6,6 +6,8 @@ import SwiftUI
 struct SideMenu: View {
     let menu: MenuState
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
+    /// How high what floats at the foot is: the list ends above it.
+    @State private var foot: CGFloat = 80
 
     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
@@ -15,8 +17,8 @@ struct SideMenu: View {
                 .contentShape(Rectangle())
                 .onTapGesture { menu.close() }
                 .accessibilityHidden(true)
-            if !MenuPart.list.isLeftOut { SideMenuList(menu: menu).modifier(MenuFade(menu: menu, slides: true)) }
-            if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.modifier(MenuFade(menu: menu, from: 0.5)) }
+            if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
+            if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 } }.modifier(MenuFade(menu: menu, from: 0.5)) }
         }
         .allowsHitTesting(menu.isOpen)
         .accessibilityHidden(!menu.isOpen)
@@ -28,12 +30,12 @@ struct SideMenu: View {
 /// The pages, and what is not needed every day.
 private struct SideMenuList: View {
     let menu: MenuState
+    let foot: CGFloat
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
-    @Environment(\.dynamicTypeSize) private var size
     @AccessibilityFocusState private var isFocused: Bool
 
     var body: some View {
@@ -61,7 +63,7 @@ private struct SideMenuList: View {
             }
             .padding(.horizontal, 26)
             .padding(.top, 38)
-            .padding(.bottom, size.isAccessibilitySize ? 180 : 110)
+            .padding(.bottom, foot + 30)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
@@ -123,21 +125,25 @@ private struct SideMenuFoot: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
+
+    /// (three of them stay beside each other on the narrowest iPhone)
+    private var symbol: CGFloat { 19 * min(max(scale, 1), 1.7) }
+    private var room: CGSize { CGSize(width: 27 + symbol, height: 31 + symbol) }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack { newTrip; Spacer(minLength: 12); tools }
-            VStack(alignment: .leading, spacing: 10) { newTrip; tools } // (large text, a narrow iPhone)
+            HStack { newTrip.lineLimit(1).fixedSize(); Spacer(minLength: 12); tools }
+            VStack(alignment: .leading, spacing: 10) { newTrip.labelStyle(.titleOnly).lineLimit(1).minimumScaleFactor(0.5); tools } // (large text, a narrow iPhone: as large as there is room on one line)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, 20)
         .padding(.bottom, 4)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var newTrip: some View {
-        Button { menu.close(); app.newTrip() } label: { Label("New trip", systemImage: "plus").fontWeight(.semibold).padding(.horizontal, 6).lineLimit(1).fixedSize() }.mainButton()
+        Button { menu.close(); app.newTrip() } label: { Label("New trip", systemImage: "plus").fontWeight(.semibold).padding(.horizontal, 6) }.mainButton()
     }
 
     private var tools: some View {
@@ -158,7 +164,7 @@ private struct SideMenuFoot: View {
             Button("Dark", systemImage: "moon") { Haptics.play(.select); set("dark") }
             Button("Same as the iPhone", systemImage: "iphone") { Haptics.play(.select); set("system") }
         } label: {
-            Image(systemName: isDark ? "sun.max" : "moon").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 50).contentShape(Rectangle())
+            Image(systemName: isDark ? "sun.max" : "moon").font(.system(size: symbol, weight: .medium)).frame(width: room.width, height: room.height).contentShape(Rectangle())
                 .contentTransition(still ? .opacity : .symbolEffect(.replace))
         } primaryAction: { Haptics.play(.toggle(isDark)); set(isDark ? "light" : "dark") }
             .foregroundStyle(.primary)
@@ -168,8 +174,8 @@ private struct SideMenuFoot: View {
     /// (the whole app fades to it: `WindowLook`)
     private func set(_ look: String) { app.settings.settings.appearance = look }
 
-    private func button(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 46, height: 50).contentShape(Rectangle()) }
+    private func button(_ name: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: name).font(.system(size: symbol, weight: .medium)).frame(width: room.width, height: room.height).contentShape(Rectangle()) }
             .buttonStyle(PressFade())
             .accessibilityLabel(label)
     }

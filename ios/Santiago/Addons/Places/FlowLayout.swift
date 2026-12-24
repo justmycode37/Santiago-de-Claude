@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Lays its children in rows, wrapping where a row is full.
+/// Lays its children in rows, wrapping where a row is full. One that is wider than a row gets the row's width, and breaks.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
@@ -27,7 +27,8 @@ struct FlowLayout: Layout {
     private func arrange(_ maxWidth: CGFloat, _ subviews: Subviews) -> [Row] {
         var rows = [Row()]
         for (i, view) in subviews.enumerated() {
-            let size = view.sizeThatFits(.unspecified)
+            var size = view.sizeThatFits(.unspecified)
+            if size.width > maxWidth { size = view.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil)) }
             if rows[rows.count - 1].width + size.width > maxWidth, !rows[rows.count - 1].items.isEmpty { rows.append(Row()) }
             rows[rows.count - 1].items.append((i, size))
             rows[rows.count - 1].width += size.width + (rows[rows.count - 1].items.count > 1 ? spacing : 0)

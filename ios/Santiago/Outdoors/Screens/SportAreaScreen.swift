@@ -28,6 +28,7 @@ private struct SportAreaContent: View {
     @Environment(AppModel.self) private var app
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var showsAllLifts = false
     @State private var showsAllPlaces = false
 
@@ -38,6 +39,7 @@ private struct SportAreaContent: View {
         if sport == .ski {
             Text(verbatim: SportText.season(AppClock.now)).font(.subheadline)
         }
+        if store.saysItMeasures(app.location) { SportMeasuringRow(store: store) } else if store.saysItEnded(app.location) { SportMeasuringEnded(store: store) }
         OutdoorFacts(facts: [
             .init(id: "lifts", label: "Lifts", value: "\(lifts.count)"),
             .init(id: "places", label: "Places", value: "\(area.places.count)"),
@@ -107,7 +109,7 @@ private struct SportAreaContent: View {
             }
             if !showsAllLifts, rows.count > Self.few { ShowAllButton(count: rows.count, isOn: $showsAllLifts) }
         }
-        .animation(.default, value: store.lifts?.known[area.id])
+        .animation(still ? nil : .default, value: store.lifts?.known[area.id])
         .task(id: store.lifts?.isOn) { await store.lifts?.status(of: area) }
     }
 
@@ -141,6 +143,47 @@ private struct SportAreaContent: View {
                 .buttonStyle(.row)
             }
             if !showsAllPlaces, area.places.count > Self.few { ShowAllButton(count: area.places.count, isOn: $showsAllPlaces) }
+        }
+    }
+}
+
+extension SportStore {
+    /// Your speed is measured right now, or would be had you not stopped it.
+    func saysItMeasures(_ location: LocationService) -> Bool { location.isPrecise && (watching != .off || isStoppedToday) }
+    /// It ended by itself.
+    func saysItEnded(_ location: LocationService) -> Bool { location.isPrecise && hasEnded }
+}
+
+/// That your speed is measured, also with the phone locked, and how to stop it: what the blue sign in the status bar is there for.
+/// On an area's card, and in Settings › Privacy.
+struct SportMeasuringRow: View {
+    let store: SportStore
+
+    var body: some View {
+        let isStopped = store.isStoppedToday, isSki = store.sport == .ski
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isStopped ? "Your speed is not measured today" : isSki ? "Measuring your skiing speed" : "Measuring your riding speed")
+                    .font(.subheadline.weight(.semibold))
+                Text(isStopped ? (isSki ? "You stopped it. It starts again tomorrow in a ski area." : "You stopped it. It starts again tomorrow in a bike area.")
+                    : "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Button(isStopped ? "Measure again" : "Stop measuring") { if isStopped { store.measureAgain() } else { store.stopMeasuring() } }.buttonStyle(.chip())
+        }
+    }
+}
+
+/// That measuring ended by itself, on an area's card.
+struct SportMeasuringEnded: View {
+    let store: SportStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Measuring your speed has ended: nothing was measured for a while.")
+                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Measure again") { store.measureAgain() }.buttonStyle(.chip())
         }
     }
 }

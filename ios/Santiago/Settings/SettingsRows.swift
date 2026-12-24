@@ -67,13 +67,13 @@ struct SettingStepper: View {
 
     var body: some View {
         Stepper(value: felt, in: range, step: step) {
-            SettingLabel(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol)
+            SettingLabel(title: title, value: Text(verbatim: SwissTime.minutes(value)).monospacedDigit(), symbol: symbol)
                 .contentTransition(.numericText(value: Double(value)))
                 .animation(.snappy, value: value)
         }
         .accessibilityElement()
         .accessibilityLabel(title)
-        .accessibilityValue("\(value) min")
+        .accessibilityValue(Text(verbatim: SwissTime.minutes(value)))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: felt.wrappedValue = min(range.upperBound, value + step)

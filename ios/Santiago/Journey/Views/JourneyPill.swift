@@ -29,7 +29,7 @@ struct JourneyPill: View {
                     TripLineView(line: line, at: shownAt).frame(height: 40).animation(still ? nil : .smooth, value: shownAt)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         time(line.arrival)
-                        if line.late > 0 { Text(verbatim: "+\(line.late)").font(.caption.bold().monospacedDigit()).fixedSize() }
+                        if line.late > 0 { Text(verbatim: SwissTime.shortDelay(line.late)).font(.caption.bold().monospacedDigit()).fixedSize() }
                     }
                     .foregroundStyle(line.late > 0 ? Palette.alert : .primary)
                 }

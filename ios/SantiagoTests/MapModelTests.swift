@@ -155,6 +155,15 @@ struct MapLabelLayoutTests {
         other.places = [peak.icon]
         #expect(MapLabelLayout.place([peak, wall, other]) == [nil, 0, 0])
     }
+    /// Who the map is from is not written over.
+    @Test func whatIsReservedStaysFree() {
+        #expect(MapLabelLayout.place([item(1, x: 0)], reserved: [CGRect(x: -20, y: 14, width: 60, height: 12)]) == [1])
+        #expect(MapLabelLayout.place([item(1, x: 0)], reserved: [CGRect(x: -20, y: 0, width: 200, height: 40)]) == [nil])
+        #expect(MapLabelLayout.place([item(1, x: 0, always: true)], reserved: [CGRect(x: -20, y: 0, width: 200, height: 40)]) == [0])
+        var peak = item(1, x: 0)
+        (peak.isOne, peak.isFirst) = (true, true)
+        #expect(MapLabelLayout.place([peak], reserved: [peak.icon]) == [nil], "nor are the names of the world's ground")
+    }
     @Test func theOpenOneAlways() {
         // between two others there is no room for its name
         func names(always: Bool) -> [Int?] { MapLabelLayout.place([item(1, x: 0), item(2, x: 60), item(3, x: 30, always: always)]) }

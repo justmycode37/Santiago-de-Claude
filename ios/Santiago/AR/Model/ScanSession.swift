@@ -155,6 +155,8 @@ final class ScanSession {
 
     func evidence(_ uic: Int) -> Evidence { evidenceOf[uic] ?? Evidence() }
     func update(_ uic: Int, _ change: (inout Evidence) -> Void) { change(&evidenceOf[uic, default: Evidence()]) }
+    /// An answer to something asked in `generation`: nothing changes when the picture's source has changed since.
+    func update(_ uic: Int, askedIn asked: Int, _ change: (inout Evidence) -> Void) { if asked == generation { update(uic, change) } }
 
     /// Another picture source (a photo, the camera again): what was read before says nothing about it.
     func reset() {

@@ -43,7 +43,7 @@ nonisolated extension StationRouter {
         guard AppText.language != .english else { return place }
         let parts = place.components(separatedBy: " and ").map { p -> String in
             if let n = after("platform ", p), n.allSatisfy({ $0.isNumber || $0 == "/" }) { return String(localized: "platform \(n)") }
-            if let n = after("level ", p) { return String(localized: "level \(n)") }
+            if let n = after("level ", p) { return String(localized: "level \(SignedNumber.kept(n, isRightToLeft: AppText.language.isRightToLeft))") }
             let bare = after("the ", p) ?? p
             return word(bare.lowercased()) ?? bare
         }

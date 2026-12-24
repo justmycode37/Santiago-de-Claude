@@ -77,7 +77,8 @@ struct ExploreListScreen: View {
     }
 
     private func heading(_ title: LocalizedStringKey) -> some View {
-        Text(title).font(.subheadline).foregroundStyle(.secondary).textCase(nil).listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20))
+        // (the colour itself: `.secondary` of a header, grey already, is too pale to read)
+        Text(title).font(.subheadline).foregroundStyle(Color.secondary).textCase(nil).listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20))
     }
 
     private var footer: some View {
@@ -95,7 +96,7 @@ struct ExploreListScreen: View {
             layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: r.title).foregroundStyle(.primary)
-                    if !r.line.isEmpty { Text(verbatim: r.line).font(.subheadline).foregroundStyle(.secondary) }
+                    if !r.line.isEmpty { PartsText(r.line).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

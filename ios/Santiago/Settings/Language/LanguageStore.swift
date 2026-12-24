@@ -76,7 +76,9 @@ final class LanguageStore {
     /// Asks for what is missing; false when some of it did not come.
     private func load(_ language: AppLanguage) async -> Bool {
         let files = files, strings = strings, send = send
-        var texts = await Task.detached { files.texts(language) }.value
+        let kept = await Task.detached { files.texts(language) }.value
+        var texts = TranslationText.tidy(kept, language)
+        if texts != kept { await show(texts, language) } // (kept by a version that did not tidy them)
         // (a second round for the few whose answer lost a number)
         for _ in 0..<2 {
             let missing = TranslationText.missing(strings, texts: texts)
@@ -97,7 +99,7 @@ final class LanguageStore {
                 for await answers in group {
                     guard !Task.isCancelled else { group.cancelAll(); return }
                     guard let answers else { failed = true; group.cancelAll(); break }
-                    texts.merge(answers) { _, new in new }
+                    texts.merge(TranslationText.tidy(answers, language)) { _, new in new }
                     done += answers.count
                     state = .loading(Double(done) / Double(missing.count))
                     if done == missing.count || shown.duration(to: .now) > .seconds(1) {

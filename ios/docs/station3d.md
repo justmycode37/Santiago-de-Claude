@@ -47,6 +47,8 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
   Putting a finished build in its place takes the main actor some 10 to 20 ms of processor time on the Mac (Zürich HB, Bern).
 - **Position.** `IndoorNavigator` feeds GPS, compass, steps and air pressure to the filter while a view is open and for ten
   minutes after. `IndoorNavigator.shared.sign(text)` takes what the AR camera reads. Nothing leaves the phone.
+  Out of sight the sensors rest, also while a followed journey keeps the app running. Only the view opened last counts (`opened(_:day:by:)`).
+- **Half floors.** A few layouts have floors at −0.5 or 0.5: compare levels with `levels.floor(of:)`, not `rounded()`.
 
 ## Checks
 

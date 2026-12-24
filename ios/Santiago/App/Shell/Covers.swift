@@ -8,16 +8,12 @@ struct MapSheetHost: ViewModifier {
     let isWanted: Bool
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @Environment(Outdoors.self) private var outdoors
     @State private var turn = CoverTurn()
     /// The height of the screen.
     @State private var screen: CGFloat = 0
 
     private var isShown: Bool { isWanted && turn.host != .page }
-    private var wantsCover: Bool {
-        app.showSettings || app.showAR || app.station3D != nil || app.showOnboarding || app.wantsOnboarding || app.tripSheet != nil || app.showMapLayers
-            || search.page != nil || outdoors.openMap != nil
-    }
+    private var wantsCover: Bool { app.hasCover(search) }
 
     func body(content: Content) -> some View {
         content
@@ -73,6 +69,8 @@ private struct Covers: ViewModifier {
     let isOn: Bool
     let gone: () -> Void
     @Environment(AppModel.self) private var app
+    @Environment(Addons.self) private var addons
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(SearchStore.self) private var search
     @Environment(Outdoors.self) private var outdoors
 
@@ -88,7 +86,7 @@ private struct Covers: ViewModifier {
             .sheet(isPresented: $app.showMapLayers.only(isOn), onDismiss: {
                 outdoors.openNextMap()
                 gone()
-            }) { MapLayersSheet() }
+            }) { MapLayersSheet { MapLayersSheet.height(app: app, addons: addons, outdoors: outdoors, size: typeSize) } }
             .sheet(item: Bindable(search).page.only(isOn), onDismiss: gone) { SearchPageScreen(page: $0) }
             .fullScreenCover(isPresented: $app.showAR.only(isOn), onDismiss: gone) { ARScreen() }
             .fullScreenCover(item: $app.station3D.only(isOn), onDismiss: gone) { r in
@@ -119,6 +117,15 @@ extension Binding {
 }
 
 extension AppModel {
+    /// Something lies over the whole app, or is asked for: each thing that `Covers` presents.
+    func hasCover(_ search: SearchStore) -> Bool {
+        showSettings || showAR || station3D != nil || showOnboarding || wantsOnboarding || tripSheet != nil || showMapLayers || pisteMap != nil || search.page != nil
+    }
+
+    /// The page itself is on show: nothing opened from it, no search and no cover over it. Only then it asks for anything, and only then your
+    /// position is sent for it (Settings › Privacy). (Under the side menu one still sees it.)
+    func isOnShow(_ page: AppPage, _ search: SearchStore) -> Bool { isLookedAt(page, nil, search) }
+
     /// The sheet was pulled away: what was in it is closed, and the strip and the tabs are there again. (A trip under way goes on, in the strip.)
     func sheetPulledDown(_ search: SearchStore) {
         guard page == .map else { return }

@@ -57,7 +57,7 @@ nonisolated struct ExploreData: Sendable {
         }
     }
 
-    /// A museum, a castle, a zoo … with its opening hours.
+    /// A museum, a castle, a zoo … with its opening hours, or a sight in the open.
     struct Trip: Identifiable, Hashable, Sendable {
         /// OpenStreetMap's ("node/372").
         var id: String
@@ -70,6 +70,10 @@ nonisolated struct ExploreData: Sendable {
         /// "yes", "limited", "no" or nothing.
         var wheelchair: String
         var at: SportPoint
+        /// A historic town, a viewpoint, a park, a bridge or a fountain: it has no door, and no hours.
+        var isOutside = false
+        /// How high up one walks to it (m); 0: a stop is right there, or it is none of the mountains'.
+        var top = 0
     }
 
     var ski: [Area] = []
@@ -93,7 +97,7 @@ nonisolated struct ExploreData: Sendable {
         ski = rows("ski").compactMap(Area.init)
         mtb = rows("mtb").compactMap(Area.init)
         hikes = rows("hikes").compactMap(Hike.init)
-        trips = rows("trips").compactMap(Trip.init)
+        trips = rows("trips").compactMap { Trip($0) } + rows("sights").compactMap(Trip.init(outside:))
     }
 
     /// A row of a file: texts and numbers in the order the script writes them.
@@ -136,5 +140,10 @@ nonisolated private extension ExploreData.Trip {
         guard let id = r.text(0), let kind = r.text(1), let name = r.text(2), let town = r.text(3), let hours = r.text(4), let website = r.text(5), let chair = r.text(6),
               let at = r.point(7) else { return nil }
         self.init(id: id, kind: kind, name: name, town: town, hours: hours, website: website, wheelchair: chair, at: at)
+    }
+
+    init?(outside r: ExploreData.Row) {
+        guard let id = r.text(0), let kind = r.text(1), let name = r.text(2), let town = r.text(3), let at = r.point(4), let top = r.int(6) else { return nil }
+        self.init(id: id, kind: kind, name: name, town: town, hours: "", website: "", wheelchair: "", at: at, isOutside: true, top: top)
     }
 }

@@ -363,7 +363,7 @@ struct TripHistoryScreen: View {
             let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "\(trip.from) → \(trip.to)").foregroundStyle(.primary)
+                    Text(line: "\(trip.from) → \(trip.to)").foregroundStyle(.primary)
                     if let d = trip.departureDate { Text(verbatim: SwissTime.clock(d.kanteSeconds)).font(.footnote).foregroundStyle(.secondary) }
                 }
                 if !large { Spacer(minLength: 8) }
@@ -408,7 +408,7 @@ private struct TripFareEditor: View {
                 Section {
                     LabeledContent("Full fare (CHF)") { FareField(value: $fare, label: "Full fare (CHF)") }
                     LabeledContent("Half Fare (CHF)") { FareField(value: $half, label: "Half Fare (CHF)") }
-                } header: { Text(verbatim: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { Text("Enter the price you paid, if known.") }
+                } header: { Text(line: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { Text("Enter the price you paid, if known.") }
             }
             .navigationTitle(Text("Trip fares"))
             .navigationBarTitleDisplayMode(.inline)
