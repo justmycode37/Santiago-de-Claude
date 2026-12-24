@@ -5,15 +5,19 @@ extension PresentationDetent {
     static let peek = PresentationDetent.height(76)
     static let half = PresentationDetent.fraction(0.52)
     /// Under way: what to do now (so high) with the buttons under it.
-    static func now(_ content: CGFloat) -> PresentationDetent { .height(min(360, max(216, (content / 12).rounded(.up) * 12 + 100))) }
+    static func now(_ content: CGFloat) -> CGFloat { min(360, max(216, (content / 12).rounded(.up) * 12 + 100)) }
     /// Up to the trip's card: a strip of the map with the route stays in sight below it, a narrower one where the card is tall.
     /// - Parameters:
     ///   - card: its lower edge (`AppModel.topCard`), 0 while it is not known yet
     ///   - free: the share of the screen above the sheet at least; none under way, where every step counts
-    static func below(card: CGFloat, screen: CGFloat, free: CGFloat = 0.35) -> PresentationDetent {
-        guard card > 0, screen > 0 else { return .fraction(0.71) }
+    static func below(card: CGFloat, screen: CGFloat, free: CGFloat = 0.35) -> CGFloat? {
+        guard card > 0, screen > 0 else { return nil }
         let edge = max(card + 14, screen * free)
-        return .height((screen - edge - 18).rounded()) // (a sheet is 18 points taller than it is asked to be, for the safe area)
+        return (screen - edge - 18).rounded() // (a sheet is 18 points taller than it is asked to be, for the safe area)
+    }
+    /// Whether half the screen is a height of its own between these two: on a small iPhone the lowest may be as high, or the highest as low.
+    static func hasHalf(low: CGFloat, top: CGFloat, screen: CGFloat) -> Bool {
+        screen <= 0 || (low + 40 < screen * 0.52 && top - 40 > screen * 0.52)
     }
 }
 
