@@ -280,7 +280,7 @@ final class TrackingStore {
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
         if f.isOver(arrivedAt: arrivedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(isHidden: isHidden, isPrecise: app.location.isPrecise, now: now))
-        keepsScreenOn = f.keepsScreenOn(now: now)
+        keepsScreenOn = f.keepsScreenOn(isSaving: ProcessInfo.processInfo.isLowPowerModeEnabled, now: now)
 
         let g = f.guidance(now: now, edges: edges), at = f.progress(now: now), step = place?.i
         if guidance != g { guidance = g }

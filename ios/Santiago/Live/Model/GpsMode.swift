@@ -27,14 +27,26 @@ nonisolated extension TripFollower {
     private func gpsMode(isHidden: Bool, now: Double) -> GpsMode {
         if arrivedForGood || now > trip.end + T.liveS { return .off }
         guard isLive(now: now) else { return trip.start - now <= GpsMode.coarseAheadS ? isHidden ? .coarse : .precise : .off }
-        guard isHidden, let t = activeTrack(now: now), isBoarded(t, now: now), let t1 = trip.steps[t.i].t1, t1 - now > GpsMode.rideLeftS,
-              layout.lens[t.i] - t.kmIn > GpsMode.rideLeftKm else { return .precise }
-        return .ride
+        return isHidden && activeTrack(now: now).map { hasLongToRide($0, now: now) } == true ? .ride : .precise
+    }
+    /// On board, with a while to go before they get off.
+    private func hasLongToRide(_ t: TrackState, now: Double) -> Bool {
+        guard isBoarded(t, now: now), let t1 = trip.steps[t.i].t1 else { return false }
+        return t1 - now > GpsMode.rideLeftS && layout.lens[t.i] - t.kmIn > GpsMode.rideLeftKm
     }
 
     /// Following ends by itself: this long after arriving, or once the trip is long over.
     static let arrivedS = 600.0
     func isOver(arrivedAt: Double?, now: Double) -> Bool { now > trip.end + T.liveS || arrivedAt.map { now - $0 > Self.arrivedS } == true }
-    /// The screen stays on until they are there, or shortly after the trip should have ended.
-    func keepsScreenOn(now: Double) -> Bool { isLive(now: now) && track?.arrived != true && now <= trip.end + Self.endedS }
+    /// The screen stays on while they walk, change and are soon to get off, until they are there, or shortly after the trip should have ended. On a
+    /// ride with a while to go the phone locks as it always does: it is in a pocket or on the table, and the alarm for their stop comes there too.
+    /// (On purpose not as on the web, where the screen stays on all along: there nothing goes on once it is off.)
+    /// - Parameter isSaving: Low Power Mode is on
+    func keepsScreenOn(isSaving: Bool = false, now: Double) -> Bool {
+        guard !isSaving, isLive(now: now), track?.arrived != true, now <= trip.end + Self.endedS else { return false }
+        if hasPosition(now: now), let track { return !hasLongToRide(track, now: now) }
+        // (without a position by the clock)
+        guard let i = timeProgress(now: now)?.i, trip.steps[i].kind == .ride, let t1 = trip.steps[i].t1 else { return true }
+        return t1 - now <= GpsMode.rideLeftS
+    }
 }

@@ -52,6 +52,31 @@ final class LiveTripBarTests: XCTestCase {
         XCTAssertFalse(f.keepsScreenOn(now: f.trip.start - 7200))
     }
 
+    func testTheScreenStaysOnWhereItIsLookedAt() {
+        var m = traveller()
+        let trip = m.f.trip
+        XCTAssertTrue(m.f.keepsScreenOn(now: trip.start - 600))
+        for s in stride(from: 0.0, through: 230, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
+        XCTAssertTrue(m.f.keepsScreenOn(now: m.now), "on foot")
+        XCTAssertFalse(m.f.keepsScreenOn(isSaving: true, now: m.now), "Low Power Mode")
+        for s in stride(from: 0.0, through: 50, by: 10) { m.fix(300, 0, start + 300 + s) }
+        XCTAssertTrue(m.f.keepsScreenOn(now: m.now), "at the stop")
+        for s in stride(from: 0.0, through: 100, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
+        XCTAssertFalse(m.f.keepsScreenOn(now: m.now), "five minutes to go")
+        for s in stride(from: 110.0, through: 300, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
+        XCTAssertTrue(m.f.keepsScreenOn(now: m.now), "soon to get off")
+        XCTAssertFalse(m.f.keepsScreenOn(isSaving: true, now: m.now))
+    }
+
+    /// With location off the clock says whether they ride.
+    func testWithoutAPositionTheScreenGoesByTheTimetable() {
+        let f = traveller().f
+        XCTAssertTrue(f.keepsScreenOn(now: start + 100), "on foot")
+        XCTAssertFalse(f.keepsScreenOn(now: start + 400))
+        XCTAssertTrue(f.keepsScreenOn(now: start + 760 - 170), "soon to get off")
+        XCTAssertTrue(f.keepsScreenOn(now: start + 800), "on foot")
+    }
+
     func testTheMapShowsHowFarTheyAreAndOnlyTheWalksThatMoved() throws {
         var m = traveller()
         let planned = m.f.trip
