@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import simd
 
 /// A vehicle as the map draws it. `Live/` makes them of the engine's answers; `hop` says where it is at any moment.
 nonisolated struct MapVehicle: Identifiable, Sendable {
@@ -70,7 +71,7 @@ nonisolated final class VehicleLayout {
 
     private static let roomM = 3.0, moveUp = 6.0, glideUpS = 3.0, lookM = 400.0, brake = 1.2, accel = 1.2
     /// How often is looked who is in whose way (s), and how fast one gives way to the side (m/s).
-    private static let lookS = 0.1, giveWay = 0.8, asideM = 1.8, cutS = 3.0
+    private static let lookS = 0.1, giveWay = 0.8, asideM = 1.8, passM = 0.3, cutS = 3.0
 
     init(bodies: VehicleBodies = VehicleBodies()) { self.bodies = bodies }
 
@@ -194,6 +195,30 @@ nonisolated final class VehicleLayout {
 
     private static func kind(_ v: MapVehicle) -> Int { v.make.road ? 1 : v.hop.mode == .rail ? 2 : v.hop.mode == .tram ? 3 : 4 + v.hop.mode.rawValue }
 
+    /// The two cars of a funicular beside each other in their loop: the survey has some loops narrower than two cars are, so each goes over to its own side, the right one, by half of what is missing:
+    /// never further than one sees, and softly, as it looks a little ahead and back.
+    private func pass(_ cars: [Item]) {
+        for (n, A) in cars.enumerated() { for B in cars.dropFirst(n + 1) {
+            let reach = max(4, max(A.s.speed, B.s.speed) * 1.5), wide = (A.v.make.width + B.v.make.width) / 2 + 0.05
+            guard LiveGeo.distM(A.s.coordinate, B.s.coordinate) < (A.len + B.len) / 2 + 2 * reach + 2 else { continue }
+            func ends(_ P: Item, _ on: Double) -> [SIMD2<Double>]? {
+                let share = P.s.hop.standing ? P.s.f : min(1, max(0, P.s.f + on / VehicleMotion.wayLenM(P.s.hop, paths: bodies.paths)))
+                guard let l = bodies.body(P.s.hop, share: share, length: P.len, before: P.s.before, back: held[P.v.id]?.back ?? 0), l.count > 1 else { return nil }
+                return [l[0], l[l.count - 1]].map { let p = LiveGeo.xy($0, from: A.s.coordinate); return SIMD2(p.x, p.y) }
+            }
+            func away(_ p: SIMD2<Double>, _ l: [SIMD2<Double>]) -> Double { let d = l[1] - l[0]; return simd_distance(p, l[0] + d * min(1, max(0, simd_dot(p - l[0], d) / max(simd_length_squared(d), 0.01)))) }
+            for k in -4...4 {
+                let x = Double(k) / 4
+                guard let a = ends(A, x * reach), let b = ends(B, x * reach) else { continue }
+                let missing = wide - min(away(a[0], b), away(a[1], b), away(b[0], a), away(b[1], a))
+                // (nearer still they are on one track: the car that has come and the same one that goes back, in a station)
+                guard missing > 0, missing < 1.5 else { continue }
+                let by = min(Self.passM, missing / 2) * (1 + cos(.pi * x)) / 2
+                for P in [A, B] { asides[P.v.id] = max(asides[P.v.id] ?? 0, by) }
+            }
+        } }
+    }
+
     /// Looks at the vehicles near each other, along the ways they really take: round curves, over switches and crossings. Of two
     /// in the same place the later one waits; two that come towards each other on one line each keep to their left (rails) or
     /// right (roads).
@@ -201,11 +226,12 @@ nonisolated final class VehicleLayout {
         waits = [:]
         asides = [:]
         cuts = cuts.filter { metAt - $0.value.at < Self.cutS }
+        pass(items.filter { $0.v.hop.mode == .funicular })
         guard let zero = items.first?.c else { return }
         let kx = LiveGeo.kx(at: zero.latitude), ky = LiveGeo.mPerDeg
         let tracks: [(n: Int, kind: Int, track: VehicleTrack)] = items.indices.compactMap { n in
             let P = items[n]
-            // (a funicular's two cars have a track each in their loop, `FunicularTracks`, and may be closer there than any others: none gives way)
+            // (a funicular's two cars have a track each in their loop, `FunicularTracks`, and may be closer there than any others: none waits, `pass`)
             guard P.v.make.rail || P.v.make.road, P.v.hop.mode != .funicular else { return nil }
             let h = held[P.v.id], u = h?.speed ?? P.s.speed, look = min(Self.lookM, u * u / (2 * Self.brake * 0.8) + 25)
             guard let line = bodies.body(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: h?.back ?? 0, ahead: look) else { return nil }

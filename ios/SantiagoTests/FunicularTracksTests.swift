@@ -44,7 +44,7 @@ struct FunicularTracksTests {
         #expect(LiveGeo.distM(Self.at(up, 15), Self.at(down, length - 15)) < 1)
     }
 
-    /// Both cars as the map lays them, from one end to the other: each stays on its own rails, and neither gives way to the other, though their tracks may be nearer than any others (Marzilibahn, 2.4 m).
+    /// Both cars as the map lays them, from one end to the other: each stays on its own rails, neither waits for the other, and their sides do not touch. (The Marzilibahn's tracks, 2.4 m apart at one place only, are too near for that: there they go over by half a metre.)
     @Test(arguments: ["Polybahn", "Marzilibahn"]) func asTheyAreLaidEachStaysOnItsRails(name: String) throws {
         let f = try Self.all(), marzili = try #require(f.lines.first { LiveGeo.distM($0.right[0], CLLocationCoordinate2D(latitude: 46.9452, longitude: 7.4430)) < 30 })
         #expect(FunicularTracks.app.lines.count == f.lines.count)
@@ -58,7 +58,7 @@ struct FunicularTracksTests {
                               make: .of(mode: .funicular, category: "FUN", operator: "", name: "24"), line: ShownLine(category: "FUN", number: "24"), headsign: "")
         }
         let cars = [car("up", texts.0), car("down", texts.1)], rails = cars.map { HopPaths().line($0.hop.way!.path!).points }, layout = VehicleLayout()
-        var off = 0.0, least = Double.infinity
+        var off = 0.0, least = Double.infinity, clear = Double.infinity
         for k in 0...900 {
             let t = Double(k) / 10
             layout.step(cars, at: t, clock: t)
@@ -71,12 +71,17 @@ struct FunicularTracksTests {
                     if min(LiveGeo.distM(c, own[0]), LiveGeo.distM(c, own[own.count - 1])) > 14 { off = max(off, zip(own, own.dropFirst()).map { Self.away(c, $0, $1) }.min() ?? .infinity) }
                 } }
             }
-            // (their places on the rails: a car longer than the loop is wide would cut its corners)
+            // from side to side, not only from the middle of one to the middle of the other
+            if let (a, b) = placed[0].cars?.first, let (c, d) = placed[1].cars?.first {
+                let axes = [Self.away(a, c, d), Self.away(b, c, d), Self.away(c, a, b), Self.away(d, a, b)].min()!
+                clear = min(clear, axes - (placed[0].vehicle.make.width + placed[1].vehicle.make.width) / 2)
+            }
             let mid = cars.compactMap { layout.middle(of: $0.id, clock: t) }
             if mid.count == 2 { least = min(least, LiveGeo.distM(mid[0], mid[1])) }
         }
-        #expect(off < 0.1, "\(off) m off the rails")
+        #expect(off < (name == "Polybahn" ? 0.15 : 0.65), "\(off) m off the rails")
         #expect(least > 1.8, "\(least) m from one to the other")
+        #expect(clear > 0, "\(clear) m between their sides")
     }
 
     /// Everywhere on the surveyed track: up at an even slope, also in both stations and over the street, whatever the land under it is.
