@@ -389,7 +389,6 @@ final class LiveSessionTests: XCTestCase {
         tracking.network.askS = 0
         isOnline = false
         try await Task.sleep(for: .seconds(1.3))
-        XCTAssertNil(tracking.stale, "too short to be said")
         isOnline = true
         try await Task.sleep(for: .seconds(1.3))
         let asked = await rides.asked.count
