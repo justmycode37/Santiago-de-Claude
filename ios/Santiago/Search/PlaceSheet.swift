@@ -164,8 +164,7 @@ private struct SavePlaceMenu: View {
                 Menu { choices(saved) } label: { RoundGlassLabel(saved?.role == .home ? AppSymbol.houseFilled : "briefcase.fill", isOn: true) }
             }
         }
-        .buttonStyle(PressFade())
-        .haptic(trigger: saved?.role) { StarButton.haptic($0, $1) }
+        .buttonStyle(PressFadeLook())
         .accessibilityLabel(saved == nil ? Text("Save") : Text(saved!.role.word))
         .accessibilityHint(saved == nil ? Text("Hold for Home and Work") : Text(verbatim: ""))
     }
