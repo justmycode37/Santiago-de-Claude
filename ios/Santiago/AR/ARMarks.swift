@@ -102,6 +102,8 @@ struct GuidanceCard: View {
     let subtitle: String
     /// How far to turn to face the target; nil: no arrow.
     let turn: Double?
+    /// How the phone is held: the arrow stands upright with it, the words stay with the app.
+    var up = ScreenEdge.top
     /// The vehicle was found: the card says so in the same colour as its label.
     let mine: Bool
     @Environment(\.accessibilityReduceMotion) private var still
@@ -138,7 +140,7 @@ struct GuidanceCard: View {
         return layout {
             Group {
                 if let turn, !mine {
-                    Image(systemName: "arrow.up").foregroundStyle(Palette.accentInk).rotationEffect(.degrees(turn)).animation(still ? nil : .smooth(duration: 0.2), value: turn)
+                    Image(systemName: "arrow.up").foregroundStyle(Palette.accentInk).rotationEffect(.degrees(turn + up.degrees)).animation(still ? nil : .smooth(duration: 0.2), value: turn)
                 } else { Image(systemName: symbol).foregroundStyle(mine ? AnyShapeStyle(yours) : AnyShapeStyle(.primary)).contentTransition(.symbolEffect(.replace)) }
             }
             .font(.title.weight(.medium))
@@ -160,6 +162,7 @@ struct VehicleOutline: View {
     let mark: ARGuidanceStore.VehicleMark
     let frame: CGRect
     let screen: CGSize
+    var up = ScreenEdge.top
     @State private var label = CGSize.zero
 
     private var colour: Color { mark.kind == .green ? yours : mark.misleads ? Palette.alert : mark.kind == .red ? Color(white: 0.78) : .white.opacity(0.7) }
@@ -176,7 +179,7 @@ struct VehicleOutline: View {
                 .accessibilityHidden(true)
             if !mark.text.isEmpty {
                 text.wordsOnPicture().onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
-                    .position(MarkLabel.place(label, over: frame, in: screen))
+                    .position(MarkLabel.place(label, over: frame, in: screen, up: up))
             }
         }
     }
@@ -191,7 +194,7 @@ struct VehicleOutline: View {
         .padding(.horizontal, 12)
         .padding(.vertical, strong ? 7 : 5)
         .background(.black.opacity(strong ? 0.74 : 0.6), in: .rect(cornerRadius: 16, style: .continuous))
-        .frame(maxWidth: max(120, screen.width * 0.8))
+        .frame(maxWidth: max(120, min(screen.width, screen.height) * 0.8))
         .fixedSize(horizontal: false, vertical: true)
         // (whole, but no larger than this: it lies on the vehicle it speaks of, above the card)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -203,9 +206,13 @@ enum MarkLabel {
     /// What the buttons at the top take.
     static let top = 122.0
 
-    static func place(_ size: CGSize, over f: CGRect, in screen: CGSize) -> CGPoint {
-        let above = f.minY - 6 - size.height, y = above >= top ? above : min(max(f.minY + 8, top), screen.height * 0.6)
-        let x = min(max(f.minX, 10), max(10, screen.width - size.width - 10))
+    /// `up`: the phone is held that way, and the app's buttons and card lie at other sides of what its holder sees.
+    static func place(_ size: CGSize, over f: CGRect, in screen: CGSize, up: ScreenEdge = .top) -> CGPoint {
+        let first = up == .top ? top : up == .bottom ? screen.height * 0.4 : 10
+        let left = up == .right ? top : up == .left ? screen.width * 0.4 : 10
+        let right = up == .right ? screen.width * 0.6 : up == .left ? screen.width - top : screen.width - 10
+        let above = f.minY - 6 - size.height, y = above >= first ? above : min(max(f.minY + 8, first), screen.height * 0.6)
+        let x = min(max(f.minX, left), max(left, right - size.width))
         return CGPoint(x: x + size.width / 2, y: y + size.height / 2)
     }
 }
@@ -215,6 +222,7 @@ struct SignOutline: View {
     let mark: ARGuidanceStore.SignMark
     let frame: CGRect
     let screen: CGSize
+    var up = ScreenEdge.top
     let dims: Bool
     @State private var label = CGSize.zero
 
@@ -243,7 +251,7 @@ struct SignOutline: View {
             .background(.black.opacity(0.74), in: Capsule())
             .wordsOnPicture()
             .onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
-            .position(MarkLabel.place(label, over: frame, in: screen))
+            .position(MarkLabel.place(label, over: frame, in: screen, up: up))
         }
         .accessibilityHidden(true) // (Scan's card and the guidance say it)
     }

@@ -169,7 +169,12 @@ struct ARLiveView: View {
         ZStack {
             pictures.onPicture().ignoresSafeArea()
             GeometryReader { geo in
-                marks(ScreenFit(picture: store.pictureSize, screen: geo.size), in: geo.size)
+                // (laid out upright for whoever holds the phone, then turned with it: outlines on what they mark, words and arrows upright)
+                let size = store.up.upright(geo.size)
+                marks(ScreenFit(picture: store.pictureSize, screen: size), in: size)
+                    .frame(width: size.width, height: size.height)
+                    .rotationEffect(.degrees(store.up.degrees))
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
                     .onChange(of: geo.size, initial: true) { _, s in store.screen = s }
             }
             .onPicture()
@@ -244,9 +249,9 @@ struct ARLiveView: View {
     @ViewBuilder private func marks(_ fit: ScreenFit?, in size: CGSize) -> some View {
         ZStack {
             if let fit {
-                if let s = store.sign, store.vehicles.isEmpty || !typeSize.isAccessibilitySize { SignOutline(mark: s, frame: fit.rect(s.box), screen: size, dims: store.isScan).offset(offset(store.signShift, fit)) }
+                if let s = store.sign, store.vehicles.isEmpty || !typeSize.isAccessibilitySize { SignOutline(mark: s, frame: fit.rect(s.box), screen: size, up: store.up, dims: store.isScan).offset(offset(store.signShift, fit)) }
                 ForEach(store.vehicles) { v in
-                    VehicleOutline(mark: v, frame: fit.rect(v.box), screen: size)
+                    VehicleOutline(mark: v, frame: fit.rect(v.box), screen: size, up: store.up)
                         .animation(still ? nil : .smooth(duration: 0.3), value: v)
                         .transition(.opacity)
                 }
@@ -255,7 +260,7 @@ struct ARLiveView: View {
                     TapRing().position(fit.rect(TextBox(t.x, t.y, 0, 0)).origin)
                 }
             }
-            ForEach(store.tags) { TagView(tag: $0, width: size.width * 0.8).position(x: $0.x * size.width, y: $0.y * size.height).transition(.opacity) }
+            ForEach(store.tags) { TagView(tag: $0, width: min(size.width, size.height) * 0.8).position(x: $0.x * size.width, y: $0.y * size.height).transition(.opacity) }
             if plain || !store.arrowOnGround, store.vehicles.isEmpty, let turn = store.turn { TurnArrow(turn: turn).position(x: size.width / 2, y: size.height * 0.27) }
         }
         .animation(still ? nil : .smooth(duration: 0.25), value: store.vehicles.map(\.id))
@@ -311,7 +316,7 @@ struct ARLiveView: View {
     }
 
     private var guidance: some View {
-        GuidanceCard(phase: store.phase, title: store.title, subtitle: store.subtitle, turn: store.turn, mine: found)
+        GuidanceCard(phase: store.phase, title: store.title, subtitle: store.subtitle, turn: store.turn, up: store.up, mine: found)
     }
 
     /// The traveller's own vehicle is on the picture: the way is not needed any more.
