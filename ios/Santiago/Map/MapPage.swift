@@ -21,9 +21,9 @@ struct MapPage: View {
             .background { MapTraveller() }
             .overlay {
                 VStack(spacing: 0) {
-                    EdgeBlur(edge: .top, span: EdgeReach.top(safe: screen.top))
+                    EdgeBlur(edge: .top, span: EdgeReach.top(safe: screen.top), isPhoto: app.map.style == .satellite)
                     Spacer(minLength: 0)
-                    EdgeBlur(edge: .bottom, span: EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight))
+                    EdgeBlur(edge: .bottom, span: EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight), isPhoto: app.map.style == .satellite)
                         .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
                 }
                 .ignoresSafeArea()

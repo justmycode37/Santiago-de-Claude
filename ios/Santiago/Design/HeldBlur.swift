@@ -7,6 +7,9 @@ final class HeldBlur: UIVisualEffectView {
     /// In points, up to the system's own (30 light, 20 dark).
     var radius: CGFloat { didSet { if radius != oldValue { showRadius() } } }
 
+    /// Nothing but soft: without the white or black and the stronger colours of the system's (over the aerial photos).
+    var isPlain = false { didSet { if isPlain != oldValue { hold() } } }
+
     private let isStill: Bool
     private let fade = FadeView()
     private var animator: UIViewPropertyAnimator?
@@ -38,6 +41,7 @@ final class HeldBlur: UIVisualEffectView {
     override func layoutSubviews() {
         super.layoutSubviews()
         if fade.frame != bounds { fade.frame = bounds }
+        if isPlain { makePlain() }
     }
 
     override func didMoveToWindow() {
@@ -73,6 +77,11 @@ final class HeldBlur: UIVisualEffectView {
             (animator, effect) = (nil, nil)
             return
         }
+        for v in subviews.dropFirst() where v !== contentView { v.isHidden = isPlain }
+        guard !isPlain else {
+            effect = UIBlurEffect(style: .light)
+            return makePlain()
+        }
         let a = animator ?? animate()
         a.fractionComplete = min(1, radius / (isDark ? 20 : 30))
         if isStill {
@@ -81,6 +90,14 @@ final class HeldBlur: UIVisualEffectView {
         } else {
             animator = a
         }
+    }
+
+    /// Of the system's views the first has what lies behind, softened by two filters, and the last what is put into it; between them is the
+    /// colour. (Should they be others one day, it is the system's blur as it comes.)
+    private func makePlain() {
+        for v in subviews.dropFirst() where v !== contentView { v.isHidden = true }
+        subviews.first?.layer.setValue(radius, forKeyPath: "filters.gaussianBlur.inputRadius")
+        subviews.first?.layer.setValue(1, forKeyPath: "filters.colorSaturate.inputAmount")
     }
 
     private final class FadeView: UIView {

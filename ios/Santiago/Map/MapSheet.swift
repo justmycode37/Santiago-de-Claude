@@ -10,6 +10,9 @@ struct MapSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// What the system keeps free at the foot of the sheet. For the iPhone's home indicator it should be `app.footInset`, but with the two
+    /// ordinary heights it gives nothing, and what floats at the foot would lie under it.
+    @State private var given: CGFloat = 0
     /// What was opened first: it stays to be seen while the sheet goes.
     @State private var first: SheetRoute?
 
@@ -35,6 +38,8 @@ struct MapSheet: View {
     }
     private var resting: PresentationDetent { .resting(at: app.detent, lowest: lowest, top: top, hasHalf: hasHalf, isFollowing: isFollowing) }
 
+    private var missing: CGFloat { max(0, app.footInset - given) }
+
     /// The list of places, or the wait for a tap on the map, lies under what is opened from it; else what was opened first is the ground
     /// itself, with nothing to go back to.
     private var hasGround: Bool { search.pickingOnMap != nil || search.list != nil }
@@ -47,12 +52,14 @@ struct MapSheet: View {
     var body: some View {
         NavigationStack(path: pushed) {
             ground
+                .safeAreaPadding(.bottom, missing)
                 .containerBackground(background, for: .navigation)
                 .navigationDestination(for: SheetRoute.self) {
-                    SheetDestination(route: $0).containerBackground(background, for: .navigation)
+                    SheetDestination(route: $0).safeAreaPadding(.bottom, missing).containerBackground(background, for: .navigation)
                 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { given = $0 }
         .onChange(of: app.mapPath.first, initial: true) { _, now in if let now { first = now } }
         // (the rest of the app knows three heights: peek, half and large. The card and what to do now grow and shrink: any height but the
         // other two is the top one)

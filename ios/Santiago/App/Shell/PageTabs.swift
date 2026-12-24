@@ -6,6 +6,7 @@ struct PageTabs: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.colorScheme) private var scheme
     /// The pill's two ends, from the left of the tabs.
     @State private var ends: (left: CGFloat, right: CGFloat)?
     /// The tab under the finger that slides, and how fast it goes.
@@ -47,7 +48,7 @@ struct PageTabs: View {
         return Image(symbol: isOn ? p.filledSymbol : p.symbol)
             .font(.system(size: 21, weight: .medium))
             .contentTransition(still ? .identity : .symbolEffect(.replace.offUp.wholeSymbol, options: .speed(2)))
-            .foregroundStyle(isOn ? .primary : .secondary)
+            .foregroundStyle(isOn ? AnyShapeStyle(.primary) : app.isOnPhoto && scheme == .dark ? AnyShapeStyle(.primary.opacity(EdgeReach.quiet)) : AnyShapeStyle(.secondary))
             .scaleEffect(isHeld && isOn && !still ? 1.18 : 1) // (what is under the lens is larger)
             .animation(.snappy(duration: 0.2), value: isHeld)
             .animation(.snappy(duration: 0.2), value: isOn)

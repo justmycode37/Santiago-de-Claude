@@ -138,6 +138,18 @@ struct EdgeReachTests {
         #expect(s.share(at: 110) < 0.03)
         #expect(EdgeReach.Span(end: 0, full: 0).share(at: 0) == 0)
     }
+
+    /// Over the brightest there can be, snow, white and the tabs that are not chosen stay readable, these also where the edge is not yet all there.
+    @Test func whiteIsReadOverAnyPhoto() {
+        func light(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        func contrast(_ white: Double, _ share: Double) -> Double {
+            let ground = (1 + (EdgeReach.brightest - 1) * share) * (1 - EdgeReach.shade * share)
+            return (light(white + ground * (1 - white)) + 0.05) / (light(ground) + 0.05)
+        }
+        #expect(contrast(1, 1) >= 4.5)
+        let iconTop: CGFloat = 64 // from the foot of the screen
+        #expect(contrast(EdgeReach.quiet, EdgeReach.foot(tabs: 80, gap: 10, strip: 54).share(at: iconTop)) >= 3)
+    }
 }
 
 struct MenuVeilTests {
