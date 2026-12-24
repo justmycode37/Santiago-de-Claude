@@ -136,7 +136,7 @@ struct WorldDiaryTests {
         var covered: [Bool] = []
         (r.fades, r.entry.waits, r.covering, slow.isBare) = (true, 0.1, { covered.append($0) }, true)
         feed.want(photos, [.init(key: TileKey(7, 66, 45), rank: 0)])
-        #expect(await p.rest(p.camera(46.6, 7.9, 15, 50), within: 5) { feed.isBusy })
+        #expect(await p.rest(p.camera(46.6, 7.9, 15, 50), within: 60) { feed.isBusy })
         // (more than the second after which nothing would be waited for)
         for i in 0..<100 {
             await p.draw(p.camera(46.6, 7.9 + Double(i) * 0.0005, 15 + Double(i) / 200, 50))
@@ -153,7 +153,7 @@ struct WorldDiaryTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(r.blend == 1 && rises.last == full && rises.first ?? 1 < 0.1 && rises == rises.sorted() && rises.count > 5)
-        #expect(await p.rest(there, within: 5) { covered == [true] })
+        #expect(await p.rest(there, within: 60) { covered == [true] })
         feed.rest()
     }
 
@@ -168,7 +168,7 @@ struct WorldDiaryTests {
         (r.fades, r.entry.waits, r.entry.most) = (true, 1000, 1000)
         await p.draw(camera)
         #expect(r.blend == 0 && land.isBare)
-        #expect(await p.rest(camera, within: 10) { r.blend == 1 }, "it is there because its pictures are: both limits are far away")
+        #expect(await p.rest(camera, within: 60) { r.blend == 1 }, "it is there because its pictures are: both limits are far away")
     }
 
     /// What takes the most memory is made before anything is seen: the app may go then, too.

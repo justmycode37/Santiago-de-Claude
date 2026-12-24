@@ -95,6 +95,107 @@ struct MapHostTests {
         #expect(world.sleeps == [true, false], "and the world in 3D with it")
     }
 
+    /// Who is followed walks on while another page is on show: the map stands still behind it, and goes to them as it is opened.
+    @Test func aFollowedMapStandsStillBehindAnotherPage() async {
+        #expect(await until { layer.settled > 0 })
+        model.located(Self.hb)
+        model.follow = .location
+        #expect(await until { host.isAtRest })
+        host.dozes = .seconds(60)
+        model.isAway = true
+        let there = Self.c(8.5450, 47.3790), was = host.frame.center
+        model.located(there)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(!model.isAsleep && host.isAtRest && abs(host.frame.center.longitude - was.longitude) < 1e-6)
+        model.isAway = false
+        #expect(await until { let p = host.view.point(for: there); return abs(p.y - host.freeRect.midY) < 2 && abs(p.x - host.freeRect.midX) < 2 })
+    }
+
+    /// The map's model goes while the map waits to fall asleep: nothing asks it any more.
+    @Test func aMapWhoseModelHasGoneEndsQuietly() async {
+        weak var gone: MapModel?
+        var host: MapHost?
+        do {
+            let model = MapModel(defaults: UserDefaults(suiteName: "map-host-tests-gone")!)
+            gone = model
+            host = model.hostView()
+            host?.dozes = .milliseconds(20)
+            model.isAway = true
+        }
+        #expect(await until { gone == nil })
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(host?.view.map.isHidden == false)
+        host = nil
+    }
+
+    /// The real one, over a map that is open, with the phone in the pocket: whoever wants one, the map, the vehicles, the names or a part of the world, no frame is asked for.
+    @Test func theWorldAsksForNoFrameInTheBackground() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let world = try #require(WorldMap(host, device: device)), traffic = Self.train()
+        world.renderer.blend = 1
+        var signs = 0.0
+        func all() async -> [Int] {
+            let steps: [() -> Void] = [
+                { world.shapesChanged() }, { world.asleep(false) }, { world.themeChanged(MapTheme(dark: true, satellite: false, textScale: 1, strong: false)) },
+                { world.drive(traffic, now: true) }, { signs += 1; world.laidOut([WorldSign(at: Self.hb, area: CGRect(x: 0, y: 0, width: signs, height: 9))], reserved: []) },
+            ]
+            var asked = steps.map { let was = world.asks; $0(); return world.asks - was }
+            // (a part of the world is heard a moment later, and perhaps one whose programs have just been made with it)
+            let was = world.asks
+            world.renderer.wantsFrame()
+            await withCheckedContinuation { go in DispatchQueue.main.async { go.resume() } }
+            asked.append(min(1, world.asks - was))
+            return asked
+        }
+        #expect(await all() == [1, 1, 1, 1, 1, 1])
+        model.isBehind = true
+        #expect(await all() == [0, 0, 0, 0, 0, 0])
+        model.isBehind = false
+        #expect(await all() == [1, 1, 1, 1, 1, 1])
+    }
+    private static func train() -> Traffic {
+        let t = Traffic()
+        t.begin(round: hb)
+        t.add([Traffic.Coach(height: 4)])
+        return t
+    }
+
+    /// The phone is locked while the map behind another page is still drawn (a followed trip may keep the app going): that ends at once, a place that comes then draws nothing
+    /// either, and it goes on once the app is back.
+    @Test func nothingIsDrawnInTheBackground() async {
+        let world = World("pocket"), map = host.view.map // (not "background": the map has a layer of that name)
+        host.world = world
+        host.dozes = .seconds(60)
+        model.isAway = true
+        #expect(!map.isHidden)
+        host.wentBehind()
+        #expect(map.isHidden && world.sleeps == [true] && !model.isAsleep)
+        host.open(at: Self.c(7.44, 46.95))
+        #expect(map.isHidden)
+        host.dozes = .milliseconds(20)
+        host.cameBack()
+        #expect(!map.isHidden)
+        #expect(await until { model.isAsleep && map.isHidden })
+        // On show it stays as it is: iOS takes the app's picture for the switcher.
+        model.isAway = false
+        host.wentBehind()
+        #expect(!map.isHidden)
+    }
+
+    /// What looks at the ground lies over all of it, and under the first of the layers' shapes.
+    @Test func theLookAtTheGroundLiesUnderTheShapes() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        layer.surface.setShapes([line("way", .journey)])
+        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), world = World("one")
+        world.sight = MLNBackgroundStyleLayer(identifier: "one-sight")
+        host.world = world
+        let all = (host.view.map.style?.layers ?? []).map(\.identifier), at = try #require(all.firstIndex(of: "one-sight")), first = try #require(all.firstIndex(of: way))
+        #expect(at < first && all.last == "one")
+        #expect(at < (all.firstIndex(of: MapStyle.shapes) ?? all.count))
+        host.world = nil
+        #expect(host.view.map.style?.layers.contains { $0.identifier == "one-sight" } == false)
+    }
+
     /// A tilted map that jumps tells the world: the land there may be a thousand metres higher, and the place would not be in the middle.
     @Test func theWorldKnowsOfAJump() async throws {
         #expect(await until { layer.settled > 0 })
@@ -180,8 +281,17 @@ struct MapHostTests {
         init(_ name: String, most: Double = MapZoom.pitch) { (identifier, highestPitch) = (name, most) }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
         var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
-        func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return sea }
+        /// How high the land is at a place, where it is not the same all over.
+        var slope: ((CLLocationCoordinate2D) -> Double)?
+        func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return slope?(c) ?? sea }
         func up(_ sea: Double) -> Double { sea * blend }
+        var isSeen: Bool { blend > 0 }
+        var drives = 0.0, takes = false, driven: (coaches: [Traffic.Coach], vehicles: Int, zero: LocalFrame)?
+        func drive(_ t: Traffic, now: Bool) { driven = (t.coaches, t.vehicles.count, t.zero); drove() }
+        var drove: () -> Void = {}
+        /// What the ways' heights are, when they are known, and the metres that were asked for.
+        var ways: WayHeights?, asked: [Double] = []
+        func heights(of ride: RideWay, near metres: Double) -> RideHeights? { asked.append(metres); return ways.map { RideHeights(ride, now: $0) } }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         var labels: [CGRect] = [], signs: [WorldSign] = [], reserved: [CGRect] = []
@@ -192,9 +302,30 @@ struct MapHostTests {
         var flights: [(to: CLLocationCoordinate2D, takes: Double)] = [], sleeps: [Bool] = []
         func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { flights.append((c, takes)) }
         func asleep(_ now: Bool) { sleeps.append(now) }
+        /// Made anew for each style, as the real one, unless the test brings its own.
+        var sight: MLNStyleLayer?, hasSight = false
+        func ground() -> MLNStyleLayer? { sight ?? (hasSight ? MLNBackgroundStyleLayer(identifier: identifier + "-sight") : nil) }
         func stop() {}
         func themeChanged(_ t: MapTheme) {}
-        func shapesChanged() {}
+        var shapes = 0
+        func shapesChanged() { shapes += 1 }
+    }
+
+    /// The world takes its picture of the flat map over the ground and under all that is ours; over photos also under the map's own lines, which the world's photos lack.
+    @Test func thePictureOfTheGroundHasNoLinesOverPhotos() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        layer.surface.setShapes([line("way", .journey)])
+        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier)
+        func order() -> [String] { (host.view.map.style?.layers ?? []).map(\.identifier) }
+        let world = World("one")
+        world.hasSight = true
+        host.world = world
+        let drawnMap = order(), at = try #require(drawnMap.firstIndex(of: "one-sight"))
+        #expect(at < drawnMap.firstIndex(of: way) ?? 0 && at > drawnMap.lastIndex { $0.contains("road") && !$0.contains("number") } ?? 1000)
+        model.style = .satellite
+        #expect(await until { order().contains("swissimage") && order().contains("one-sight") })
+        #expect(Array(order().prefix(4)) == ["background", "swissimage", "beyond", "one-sight"])
+        model.style = .standard
     }
 
     /// What is flat goes and comes back as it was, with another ground too, and there is one world at most.
@@ -338,6 +469,36 @@ struct MapHostTests {
         #expect(host.showsFlat && world.flights.last?.to.longitude == 8.55, "the world knows where it is to come")
     }
 
+    /// Finer land comes in for the coarse one, 40 m lower: the sign seen goes down to it, it does not jump.
+    @Test func aSignGoesSoftlyToTheFinerLand() async throws {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("stop")])
+        let stop = try #require(layer.surface.markers["stop"]), world = World("one")
+        (world.sea, world.landVersion) = (100, 1)
+        host.world = world
+        model.setCamera(zoom: 16, pitch: 50, duration: 0)
+        #expect(await until { stop.view != nil && host.frame.pitch > 49 && host.isAtRest })
+        let coarse = try #require(stop.view).center.y
+        (world.sea, world.landVersion) = (60, 2)
+        host.heightsChanged()
+        #expect(abs(try #require(stop.view).center.y - coarse) < 2)
+        #expect(await until { stop.land?.ground.isMoving(at: CACurrentMediaTime()) == false })
+        #expect(await until { (stop.view?.center.y ?? coarse) > coarse + 10 })
+        #expect(stop.land?.ground.seen(at: CACurrentMediaTime()) == 60)
+        #expect(await until { !host.isGliding })
+        // on a map that sleeps it is there at once
+        model.isAsleep = true
+        (world.sea, world.landVersion) = (90, 3)
+        host.heightsChanged()
+        #expect(stop.land?.ground.seen(at: CACurrentMediaTime()) == 90 && !host.isGliding)
+        model.isAsleep = false
+        (world.sea, world.landVersion) = (50, 4)
+        host.heightsChanged()
+        #expect(host.isGliding)
+        host.close()
+        #expect(!host.isGliding, "nothing goes on for a map that has gone")
+    }
+
     /// The world draws the ground's names: it is told where the map's own signs and their names are, seen from their places, from when the map begins to tilt.
     @Test func theWorldKnowsTheMapsSigns() async throws {
         #expect(await until { layer.settled > 0 })
@@ -361,11 +522,12 @@ struct MapHostTests {
     }
 
     /// In the world names are laid out on the way, too: a stop that comes into view has its name before the map stands still.
-    @Test func namesComeWhileTheWorldTurns() async throws {
+    /// Also as long as the flat map goes on under it.
+    @Test(arguments: [false, true]) func namesComeWhileTheWorldTurns(isFlatThere: Bool) async throws {
         #expect(await until { layer.settled > 0 })
         let world = World("one")
         host.world = world
-        host.showsFlat = false
+        host.showsFlat = isFlatThere
         model.setCamera(center: Self.hb, zoom: 15, heading: 0, pitch: 50, duration: 0)
         layer.surface.setMarkers([marker("here") { $0.name = "Here" }, marker("east", Self.c(8.5468, 47.3779)) { $0.name = "East" }])
         let here = try #require(layer.surface.markers["here"]), east = try #require(layer.surface.markers["east"])
@@ -711,8 +873,7 @@ struct MapHostTests {
         #expect(model.moves == moves + 1)
     }
 
-    /// The first position comes when the map sleeps: it is woken for a picture of the place, and sleeps on. Not where the world covers it, which would
-    /// have no land there yet.
+    /// The first position comes when the map sleeps: it is woken for a picture of the place, in 3D too, and sleeps on.
     @Test(arguments: [false, true]) func theFirstPositionWakesAMapThatSleeps(inWorld: Bool) async {
         let name = "map-host-tests-first-\(inWorld)", defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
@@ -724,12 +885,14 @@ struct MapHostTests {
         screen.layoutIfNeeded()
         model.isAway = true
         #expect(await until { host.view.map.isHidden && model.isAsleep })
+        let world = World("world")
         if inWorld {
-            host.world = World("world")
+            host.world = world
             host.showsFlat = false
         }
         model.located(Self.hb)
-        #expect(host.view.map.isHidden == inWorld && model.isAsleep, "for the layers it sleeps on")
+        #expect(!host.view.map.isHidden && model.isAsleep, "for the layers it sleeps on")
+        #expect(world.behinds == (inWorld ? [true] : []), "the world gets its land there meanwhile")
         #expect(abs(host.frame.center.latitude - Self.hb.latitude) < 1e-4 && abs(host.frame.zoom - 15) < 0.05)
         #expect(await until { host.view.map.isHidden })
         model.located(Self.c(8.55, 47.38))

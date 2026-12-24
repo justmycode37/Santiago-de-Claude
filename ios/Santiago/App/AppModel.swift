@@ -210,6 +210,10 @@ final class AppModel {
         path = []
     }
 
+    /// The trip may move the map: its list or one of its journeys is on top of the sheet. What is opened over them (the guide, a vehicle, a place)
+    /// has the map to itself, however they change below it.
+    var tripHasMap: Bool { path.last?.isTrip == true }
+
     /// (a trip that was open is over with it, unless it is being followed: `journeyLinks`)
     func popToRoot() { path.removeAll() }
 

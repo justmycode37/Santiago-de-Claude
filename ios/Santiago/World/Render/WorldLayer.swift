@@ -14,18 +14,44 @@ final class WorldLayer: MLNCustomStyleLayer {
     nonisolated override func preDraw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated {
             guard let renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
-            let m = context.projectionMatrix
-            // (tilt and field of view come in radians, whatever MapLibre 7.1.0's header says; the direction in degrees)
-            let degrees = 180 / Double.pi
-            let camera = MapCamera(
-                middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch * degrees, bearing: context.direction, fieldOfView: context.fieldOfView * degrees, size: context.size,
-                projection: simd_double4x4(SIMD4(m.m00, m.m01, m.m02, m.m03), SIMD4(m.m10, m.m11, m.m12, m.m13), SIMD4(m.m20, m.m21, m.m22, m.m23), SIMD4(m.m30, m.m31, m.m32, m.m33)))
-            renderer.prepare(camera, commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: beat?.due ?? 1 / 60)
+            renderer.prepare(MapCamera(context), commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: beat?.due ?? 1 / 60)
         }
     }
 
     nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated { if let e = self.renderEncoder { renderer?.compose(e) } }
+    }
+}
+
+extension MapCamera {
+    init(_ context: MLNStyleLayerDrawingContext) {
+        let m = context.projectionMatrix
+        // (tilt and field of view come in radians, whatever MapLibre 7.1.0's header says; the direction in degrees)
+        let degrees = 180 / Double.pi
+        self.init(
+            middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch * degrees, bearing: context.direction, fieldOfView: context.fieldOfView * degrees, size: context.size,
+            projection: simd_double4x4(SIMD4(m.m00, m.m01, m.m02, m.m03), SIMD4(m.m10, m.m11, m.m12, m.m13), SIMD4(m.m20, m.m21, m.m22, m.m23), SIMD4(m.m30, m.m31, m.m32, m.m33)))
+    }
+}
+
+extension WorldLook {
+    init(_ t: MapTheme) {
+        self = t.dark ? .dark : .light
+        (satellite, strong) = (t.satellite, t.strong)
+    }
+}
+
+/// Right above the ground of the flat map: the world takes a picture of it there (`FlatSight`).
+final class SightLayer: MLNCustomStyleLayer {
+    weak var renderer: WorldRenderer?
+    /// What it lies on (`WorldLook.ground`).
+    var ground = 0
+
+    nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
+        MainActor.assumeIsolated {
+            guard let renderer, let e = self.renderEncoder, let size = mapView.backendResource().mtkView?.drawableSize else { return }
+            renderer.take(e, pixels: SIMD2(Int(size.width), Int(size.height)), ground: ground)
+        }
     }
 }
 
@@ -73,7 +99,7 @@ final class WorldMap: MapWorld {
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
     private var isOffline = false
-    private let names = NamePart(), lines = LinePart()
+    private let names = NamePart(), lines = LinePart(), traffic = TrafficPart()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
@@ -85,18 +111,19 @@ final class WorldMap: MapWorld {
         themeChanged(host.theme)
         r.wantsFrame = { [weak self] in
             // (not from within a frame: the map would take it as part of this one)
-            DispatchQueue.main.async { if let self, !self.isCovered { self.layerNow?.setNeedsDisplay() } }
+            DispatchQueue.main.async { self?.asksForFrame() }
         }
         r.isHeld = { [weak host] in host?.isHeld ?? false }
         r.covering = { [weak host] all in host?.showsFlat = !all }
         r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
+        rides.changed = { [weak host] in host?.heightsChanged() }
         r.middleMoved = { [weak host] in DispatchQueue.main.async { host?.middleMoved() } }
         let center = NotificationCenter.default
         watching = [
-            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.warned(); r?.shrink() } },
+            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self, weak r] _ in MainActor.assumeIsolated { r?.watch?.warned(); r?.shrink(); self?.rides.clear() } },
             center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.isAway = true } },
-            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.isAway = false } },
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.shrink() } },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.renderer.watch?.isAway = false; self?.asksForFrame() } },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self, weak r] _ in MainActor.assumeIsolated { r?.context.feed.rest(); r?.shrink(); self?.rides.clear() } },
             center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
             center.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.context.isCalm = UIAccessibility.isReduceMotionEnabled } },
             center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
@@ -125,18 +152,25 @@ final class WorldMap: MapWorld {
         WorldParts.add(to: r)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
         r.add(lines)
+        r.add(traffic)
+        traffic.blend = { [weak r] in r?.blend ?? 0 }
+        traffic.gives = { [weak host] in host?.drivesChanged() }
         r.add(names)
         cover()
         Task { [weak self] in let t = await RailTunnels.loadHeights(); self?.tunnels = t }
         // (for the next start; not while the map is still being drawn for the first time)
-        Task(priority: .background) {
-            try? await Task.sleep(for: .seconds(20))
+        dated = Task(priority: .background) {
+            guard (try? await Task.sleep(for: .seconds(20))) != nil else { return }
             await BuildingSets.ask(TileFeed.web)
             await DatedSet.askAll(TileFeed.web)
         }
     }
 
+    private var dated: Task<Void, Never>?
+
     isolated deinit {
+        dated?.cancel()
+        renderer.end()
         watching.forEach(NotificationCenter.default.removeObserver)
         path.cancel()
     }
@@ -148,8 +182,18 @@ final class WorldMap: MapWorld {
             // (it says so before the value is the new one)
             Task { @MainActor [weak self] in self?.cover() }
         }
-        if was, !isCovered { layerNow?.setNeedsDisplay() }
+        if was, !isCovered { asksForFrame() }
     }
+
+    /// The one place for it. (None in the background: iOS ends an app whose graphics chip works there. What came meanwhile is drawn once it is in front again.)
+    /// - Parameter always: the map asks, not the world: also while it is covered
+    private func asksForFrame(always: Bool = false) {
+        guard let host, !host.model.isBehind, always || !isCovered else { return }
+        asks += 1
+        layerNow?.setNeedsDisplay()
+    }
+    /// For the tests.
+    private(set) var asks = 0
 
     private func network(_ offline: Bool, _ lean: Bool) {
         renderer.context.lean = lean
@@ -169,6 +213,22 @@ final class WorldMap: MapWorld {
         return l
     }
 
+    func ground() -> MLNStyleLayer? {
+        let l = SightLayer(identifier: identifier + "-sight")
+        l.renderer = renderer
+        if let host { l.ground = WorldLook(host.theme).ground }
+        #if DEBUG && targetEnvironment(simulator)
+        if let host { standIn = SightStandIn(beside: host.view.map, style: MapStyle(host.theme).json, ground: l.ground, sight: renderer.context.sight) { [weak renderer] in renderer?.wantsFrame() } }
+        renderer.takes = { [weak self] in self?.standIn?.follow() }
+        #endif
+        return l
+    }
+    #if DEBUG && targetEnvironment(simulator)
+    private var standIn: SightStandIn?
+    #endif
+    func drawn(whole: Bool) { renderer.drawn(whole: whole) }
+    var isSeen: Bool { renderer.blend > 0 }
+
     func land(at c: CLLocationCoordinate2D) -> Double? { renderer.context.height(at: c) }
     var landVersion: Int { renderer.context.ground?.version ?? 0 }
     func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0 }
@@ -177,15 +237,29 @@ final class WorldMap: MapWorld {
     private var tunnels: TunnelHeights?
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double {
         guard renderer.blend > 0, let f = renderer.frame else { return 0 }
+        return stand(at: c, toward: toward, mode, under: under).map { f.up($0.sea) } ?? 0
+    }
+    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? {
         let world = renderer.context, way: WorldWay? = switch mode {
         case .rail, .tram, .metro, .funicular, .rack: .rail
         case .boat, .cableway, .lift: nil
         default: .road
         }
-        guard let way else { return world.height(at: c).map(f.up) ?? 0 }
-        if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return f.up(h) }
-        return world.way(at: c, toward: toward, on: way).map { f.up($0.height) } ?? 0
+        guard let way else { return world.height(at: c).map { ($0, world.before(at: c)) } }
+        if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return (h, 0) }
+        return world.way(at: c, toward: toward, on: way).map { ($0.height, $0.before) }
     }
+
+    var drives: Double { traffic.share }
+    var takes: Bool { traffic.canDraw && renderer.context.ground?.isThere == true }
+    func drive(_ t: Traffic, now: Bool) {
+        traffic.drive(t)
+        if now, !isCovered, traffic.isNew, renderer.blend > 0 { asksForFrame() }
+    }
+
+    /// (made only while somebody sees the world)
+    private let rides = WorldRides()
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights? { renderer.blend > 0 ? rides.heights(of: ride, near: metres, renderer.context) : nil }
 
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
         guard renderer.blend > 0, let f = renderer.frame else { return false }
@@ -194,7 +268,7 @@ final class WorldMap: MapWorld {
 
     /// (the vehicles are the map's own still)
     var labels: [CGRect] { [] }
-    func laidOut(_ signs: [WorldSign], reserved: [CGRect]) { if names.stand(beside: signs, labels: labels, reserved: reserved), renderer.blend > 0 { layerNow?.setNeedsDisplay() } }
+    func laidOut(_ signs: [WorldSign], reserved: [CGRect]) { if names.stand(beside: signs, labels: labels, reserved: reserved), renderer.blend > 0 { asksForFrame(always: true) } }
 
     func place(under p: CGPoint) -> CLLocationCoordinate2D? {
         guard renderer.blend > 0, let f = renderer.frame else { return nil }
@@ -207,15 +281,17 @@ final class WorldMap: MapWorld {
     }
 
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
-    func asleep(_ now: Bool) { if now { renderer.sleep() } else { layerNow?.setNeedsDisplay() } }
+    func asleep(_ now: Bool) {
+        guard now else { asksForFrame(always: true); return }
+        renderer.sleep()
+        rides.clear()
+    }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
 
     func themeChanged(_ t: MapTheme) {
-        var look = t.dark ? WorldLook.dark : .light
-        (look.satellite, look.strong) = (t.satellite, t.strong)
-        renderer.context.look = look
+        renderer.context.look = WorldLook(t)
         draw(t)
     }
 
@@ -241,6 +317,6 @@ final class WorldMap: MapWorld {
                 LinePart.Look(colour: s.zooms.contains(zoom) ? ink : SIMD4(ink.x, ink.y, ink.z, 0), width: s.width.value(at: zoom), dash: s.dash, isRound: s.cap == .round)
             }
         }
-        layerNow?.setNeedsDisplay()
+        asksForFrame(always: true)
     }
 }

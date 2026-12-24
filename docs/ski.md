@@ -269,7 +269,8 @@ within 6 % of the picture's width (median); a link: its address only.
 the candidate points, and `fit` prints each point's left-out error and draws (`--overlay`) where every lift lands,
 each of its vertices, and names the lifts whose middle strays over 2 % of the width off the line between their ends
 (a painted lift is straight); aim for at least 8 points and a median within 5 %. A lift that strays needs a point
-nearer it: one of its own vertices, read at the same share of the way along the painted line.
+nearer it: one of its own vertices, read at the same share of the way along the painted line, or at the share of
+the run's points beside it: two points close on the ground but far apart on the picture make the dot jump back.
 Then draw the runs the same way (`mapPixel` over the `pistes` of `ski/<id>.json`): you are on them more than on the
 lifts, and a run far from any lift (a valley run, the back of a summit) can land in the painted sky though every lift
 fits. Pin those with the run's own vertices, at its hairpins and its end.

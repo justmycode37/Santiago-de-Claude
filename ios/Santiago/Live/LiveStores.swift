@@ -16,11 +16,12 @@ struct LiveStores: ViewModifier {
     private struct Wanted: Equatable {
         var region: RegionKey?
         var on: Bool
-        var isSeen: Bool
+        var isAsleep: Bool
+        var isAway: Bool
     }
 
     private var wanted: Wanted {
-        Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles, isSeen: !app.map.isAsleep)
+        Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles, isAsleep: app.map.isAsleep, isAway: app.map.isAway)
     }
 
     func body(content: Content) -> some View {

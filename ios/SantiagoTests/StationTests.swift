@@ -111,13 +111,14 @@ import Testing
     /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres it is panned there from the west (else it jumps)", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`. `STATION_WITHOUT=trees` tells what is a tree.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["STATION_LOOK"], let folder = Self.environment["STATION_SHOTS"], let file = try Self.file else { return }
+        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources")
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
         var places: [String: CLLocationCoordinate2D] = [:]
         for i in file.rows.indices { places[try file.plan(i).name.replacingOccurrences(of: " ", with: "_")] = file.rows[i].place }
         let feed = Self.feed
         let part = StationPart(file: { file }), few = Self.stops, stops = few.map { f in StationPart(file: { f }, apart: { [] }, onLand: true) }
         let made = await WorldPicture(size: CGSize(width: 600, height: 600), scale: 2, feed: feed) {
-            $0.add(LandPart()); $0.add(part); if let stops { $0.add(stops) }; $0.add(BuildingPart())
+            $0.add(LandPart()); $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\\($0)")) }); $0.add(BridgePart { (try? Data(contentsOf: resources.appending(path: "Data/Map/bridges.bin"))).flatMap { BridgeFile($0) } }); $0.add(part); if let stops { $0.add(stops) }; $0.add(BuildingPart())
         }
         let p = try #require(made)
         for t in p.renderer.troubles { print("TROUBLE \(t.prefix(1500))") }

@@ -25,7 +25,7 @@ struct VehicleCardScreen: View {
         }
         .sceneScroll()
         .sheetHead { head }
-        .accessibilityAction(.escape, close)
+        .accessibilityAction(.escape, leave)
         .onAppear {
             vehicles.open(key)
             if !wasFollowed, vehicles.followedKey != key { vehicles.follow(key) }
@@ -38,7 +38,7 @@ struct VehicleCardScreen: View {
         .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
     }
 
-    private func close() { app.path.removeAll { $0 == .vehicle(key) } }
+    private func leave() { app.leave(vehicle: key, vehicles) }
 
     /// Its line and where it goes, and whether the map goes along with it.
     private var head: some View {
@@ -63,7 +63,7 @@ struct VehicleCardScreen: View {
             .accessibilityShowsLargeContentViewer()
             .accessibilityLabel("Follow")
             .accessibilityAddTraits(isFollowed ? .isSelected : [])
-            CloseButton(action: close)
+            CloseButton(label: isFollowed ? "Stop following" : "Close", action: leave)
         }
         .padding(.leading, 14)
         .padding(.trailing, 10)
@@ -175,5 +175,13 @@ struct VehicleCardScreen: View {
         } else if vehicles.trip?.failure == nil {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 20)
         }
+    }
+}
+
+extension AppModel {
+    /// Out of a vehicle's card: the map stays where it is, with what the card was opened from.
+    func leave(vehicle key: String, _ vehicles: LiveVehiclesStore) {
+        if vehicles.followedKey == key { vehicles.stopFollowing() }
+        path.removeAll { $0 == .vehicle(key) }
     }
 }

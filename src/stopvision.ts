@@ -607,9 +607,11 @@ async function ensureModel() {
   const fetchBytes = async () => checkedModel({ url: new URL(hfFile(mSpec), document.baseURI).href, sha256: mSpec.sha256, old: hfOldKey(mSpec) },
     typeof caches !== 'undefined' ? await caches.open('stopvision-model').catch(() => null) : null);
   try {
-    const buf = await fetchBytes(), p = index?.pca, threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+    const [buf] = await Promise.all([fetchBytes(), window.STOP_IMAGES_PCA || loadScript('stop-images/pca.js')]);
     if (stale(mine)) return releaseModel();
-    pcaData = p ? { k: p.k, mean: new Float32Array(b64buf(p.mean)), w: new Int8Array(b64buf(p.w)), scale: new Float32Array(b64buf(p.scale)) } : null;
+    // A missing PCA throws here on purpose: without it the fingerprints do not compare with the photos'.
+    const p = window.STOP_IMAGES_PCA!, threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+    pcaData = { k: p.k, mean: new Float32Array(b64buf(p.mean)), w: new Int8Array(b64buf(p.w)), scale: new Float32Array(b64buf(p.scale)) };
     try {
       worker = new Worker(workerUrl = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })));
       await new Promise<void>((resolve, reject) => {

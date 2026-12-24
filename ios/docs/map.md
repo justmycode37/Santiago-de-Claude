@@ -14,7 +14,7 @@ are MapLibre GL JS's, worked out again. The ground is swisstopo's vector map (or
 | `MapShape.swift` | Lines, areas, circles and tiles on the ground |
 | `MapTiles.swift` | Picture tiles of a web map |
 | `MapGround.swift` | A sheet of the map that a layer draws on by itself, frame by frame |
-| `VehicleArt.swift` | A vehicle's parts and badge |
+| `VehicleArt.swift` | A vehicle's parts and badge on the flat map, in its line's colour as on the web; in 3D they are the operators' own ([vehicles.md](vehicles.md)) |
 | `MapDraw.swift` | The app's own pins, boards and signs as `MapIcon`s |
 | `MapHost.swift` | The view itself: camera, diffing, names |
 | `MapTouches.swift` | Says where the fingers are; what they do to the map is `MapSteer`'s |
@@ -200,7 +200,8 @@ that draws without markers answers `hits(at:)`: so do the stops, which are swiss
 
 `VehicleLayer` draws what a `VehicleSource` knows; `LiveVehiclesStore` is one. The source says which vehicles there are, the
 engine's time, which one is followed or open. It owns a `VehicleLayout` (pure, tested), which the layer moves on: where each
-vehicle is, how its parts lie along the way, who waits behind whom.
+vehicle is, how its parts lie along the way, who waits behind whom. They are off until somebody
+turns them on (`Settings.liveVehicles`), as on the web.
 
 | Zoom | What is drawn |
 |---|---|
@@ -210,7 +211,9 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 | 17 | Where it goes; the doors of the one followed, and the sectors of the platform it comes to |
 
 - One that is not in the timetable has a yellow rim round its badge, and its card says so.
-- Faded: known from the timetable only, or no answer for a while. While one is followed the others step back.
+- Without live data (the timetable only, or data that is old) it is fainter on the flat map, body and badge, as on the web, and VoiceOver says so. In 3D its body is as solid as any other (`VehicleLook.inWorld`):
+  pale means there that something is hidden, behind a house or in a tunnel.
+- No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
 - Tilted, the bodies have sides and windows: pictures laid over each side, not paths.

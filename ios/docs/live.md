@@ -40,6 +40,13 @@ to go and the steps; the sheet stops below the bar. End, Recenter (only while th
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
 glass under the bar, whatever the sheet shows. Everywhere else the bar at the top (`TripPill`) says how it goes, and a tap on it leads back.
 
+**Start** goes to where they are at once, however long before the trip: as close as one walks, tilted, turned to where the
+phone points. While the compass is disturbed (`FollowCam.trusts`) the map is turned the way the trip goes. Until a position comes it goes by the timetable: at the trip's first place before it begins, then along the trip; the location button does not say
+that the map follows (`FollowCamera.isHere`). A move by hand ends it, the location button brings it back.
+
+**A vehicle's card** has a way out at every height, whether it is followed or only open: the ✕ in its head, as on the web, or a swipe down (`AppModel.leave(vehicle:)`). The map stays
+where it is.
+
 ## GPS and the battery
 
 `GpsMode` asks for as little as the step needs: precise on foot, at a stop, soon to get off or with the app on screen; ten metres on board out

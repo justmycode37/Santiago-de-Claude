@@ -187,11 +187,52 @@ final class ShellHostTests: XCTestCase {
         XCTAssertFalse(app.tripWaits)
     }
 
+    /// Out of a vehicle that is followed, in one tap: the map stays where it is, with what was open below.
+    func testLeavingAVehicleEndsFollowingIt() {
+        let app = AppModel(kante: KanteClient(baseURL: nil)), vehicles = LiveVehiclesStore(app: app)
+        app.open(.vehicle("1|2"))
+        vehicles.open("1|2")
+        vehicles.follow("1|2")
+        XCTAssertTrue(app.map.hasCamera(vehicles))
+        app.leave(vehicle: "1|2", vehicles)
+        XCTAssertNil(vehicles.followedKey)
+        XCTAssertFalse(app.map.hasCamera(vehicles))
+        XCTAssertTrue(app.path.isEmpty)
+
+        // (from a journey back to it)
+        app.path = [.journeyDetail("a"), .vehicle("1|2")]
+        app.leave(vehicle: "1|2", vehicles)
+        XCTAssertEqual(app.path, [.journeyDetail("a")])
+    }
+
+    /// Under a guide or a vehicle the map goes along with, a list of journeys that changes does not take it.
+    func testWhenATripMayMoveTheMap() {
+        let app = AppModel(), bern = AppPlace(name: "Bern", coordinate: .init(latitude: 46.95, longitude: 7.44), kind: .stop)
+        for (path, may) in [
+            ([], false),
+            ([.journeys], true),
+            ([.journeys, .journeyDetail("a")], true),
+            ([.journeys, .journeyDetail("a"), .tracking("a")], false),
+            ([.journeys, .journeyDetail("a"), .tracking("a"), .departures(bern)], false),
+            // (a new trip, asked for from a guide)
+            ([.tracking("a"), .place(bern), .journeys], true),
+            ([.tracking("a"), .place(bern), .journeys, .tracking("b")], false),
+            // (followed or only looked at)
+            ([.journeys, .journeyDetail("a"), .vehicle("1|2")], false),
+            ([.vehicle("1|2"), .journeys], true),
+            ([.journeys, .journeyDetail("a"), .departures(bern)], false),
+            ([.journeys, .place(bern)], false),
+        ] as [([SheetRoute], Bool)] {
+            app.path = path
+            XCTAssertEqual(app.tripHasMap, may, "\\(path)")
+        }
+    }
+
     /// VoiceOver finds only what lies on top: the home sheet, the menu's buttons only while they are out, the search, a page.
     func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)
         defer { VoiceOverTree.read(false) }
-        let app = AppModel(), live = LiveServices(app: app)
+        let app = AppModel(kante: KanteClient(baseURL: nil)), live = LiveServices(app: app)
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
             .environment(SearchStore()).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
@@ -221,6 +262,19 @@ final class ShellHostTests: XCTestCase {
         try await expect([.map, .home], "and back")
         app.showSettings = true
         try await expect([.settings], "Settings")
+        app.showSettings = false
+
+        // a vehicle that is followed: a way out at every height
+        app.path = [.vehicle("1|2")]
+        for detent in [PresentationDetent.mid, .low, .full] {
+            app.detent = detent
+            var found: [String] = []
+            for _ in 0..<40 where found != ["Stop following"] {
+                try await Task.sleep(for: .milliseconds(100))
+                found = VoiceOverTree.labels(in: window).filter { ["Close", "Stop following"].contains($0) }
+            }
+            XCTAssertEqual(found, ["Stop following"], "\\(detent)")
+        }
     }
 }
 
@@ -244,6 +298,8 @@ enum VoiceOverTree {
     }
 
     static func labels(in window: UIWindow) -> [String] { elements(of: window).compactMap(\.accessibilityLabel) }
+    /// Where the first of that name is (in the window, which fills the screen).
+    static func frame(of names: Set<String>, in window: UIWindow) -> CGRect? { elements(of: window).first { $0.accessibilityLabel.map(names.contains) == true }?.accessibilityFrame }
 
     private static func elements(of o: NSObject) -> [NSObject] {
         if o.accessibilityElementsHidden { return [] }

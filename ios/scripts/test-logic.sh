@@ -63,6 +63,8 @@ done
 grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
 grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
 grep -E "Test run with" "$log" | tail -1 || true
+# (a test that this Mac cannot do passes without having looked at anything: it says so)
+grep -aE "^NOT TESTED" "$log" | sort | uniq -c || true
 [ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"
 [ $strings = 0 ] || echo "FAILED: the texts listed at the top"
 [ $ok$strings = 00 ] && echo "PASSED"
