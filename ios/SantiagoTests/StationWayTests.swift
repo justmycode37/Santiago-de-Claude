@@ -89,13 +89,16 @@ final class StationWayTests: XCTestCase {
         XCTAssertFalse(parts.floors.isEmpty)
     }
 
-    /// The timetable can have two platforms at one spot: they are two questions, and one the model does not have has no answer.
+    /// The timetable can have two platforms at one spot: they are two questions. One the model does not have is where the timetable has it.
     func testAnotherPlatformIsAnotherWay() async throws {
         let one = timeline(), three = timeline(platform: "3")
         XCTAssertNotEqual(try ask(one), try ask(three))
-        let a = try await way(one), b = try await way(three), nine = try await way(timeline(platform: "9"))
+        let a = try await way(one), b = try await way(three)
         XCTAssertGreaterThan(OutsideModel.distanceM(try XCTUnwrap(a?.inside.coordinates.last), try XCTUnwrap(b?.inside.coordinates.last)), 10)
-        XCTAssertNil(nine)
+        let found = try await way(timeline(platform: "9")), nine = try XCTUnwrap(found)
+        XCTAssertFalse(nine.inside.endsAtPlatform)
+        let end = try XCTUnwrap(Polyline.decode(nine.walk(for: one.steps[0].walks[0]).geometry).last)
+        XCTAssertLessThan(OutsideModel.distanceM(end, bern), 3)
     }
 
     /// In another language the directions are asked for again.

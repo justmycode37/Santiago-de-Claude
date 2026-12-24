@@ -45,8 +45,8 @@ struct PlaceSheet: View {
             .animation(.smooth, value: details)
         }
         .softEdges()
-        .safeAreaBar(edge: .top, spacing: 0) { head }
         .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.isPeeking ? 0 : 1) }
+        .cardHead { head }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityAction(.escape, close)
         .onAppear { search.cardOpened(SearchResult(place: current)) }
@@ -85,13 +85,13 @@ struct PlaceSheet: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
-    /// "Restaurant · 120 m", "Train, Bus", "3011 Bern": what it is.
+    /// "Restaurant · 120 m", "Train, Bus", "3011 Bern": what it is; of a place without a name, whose title says it, only how far.
     private var kindLine: Text? {
         let c = current.category.flatMap { $0.isEmpty ? nil : $0 } ?? (details.category.isEmpty ? nil : details.category)
         let isNamedPin = current.kind == .pin && current.name != SearchStore.pinName
         let kind = c ?? (isNamedPin ? SearchStore.pinName : current.subtitle.map(HistoryRules.stableSubtitle))
         let metres = app.location.location.map { LatLon($0.coordinate).metres(to: LatLon(current.coordinate)) }
-        let parts = [kind.map { SearchWords.line($0) }, metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
+        let parts = [kind.map { SearchWords.line($0) }.flatMap { $0 == current.name ? nil : $0 }, metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
         return parts.isEmpty ? nil : Text(verbatim: SearchWords.join(parts, stacked: typeSize.isAccessibilitySize))
     }
 

@@ -4,7 +4,8 @@ import Testing
 
 /// A page that plans from "here", on a phone that lies on the table.
 struct StillHereTests {
-    /// The phone as iOS has it: with a filter it says nothing while it lies still, asked for the exact position a fix comes after a moment.
+    /// The phone as iOS has it: while it lies still it says nothing, also asked for the exact position, until it is made to begin again; then a
+    /// fix comes after a moment.
     private struct Phone {
         var fix: StillHere.Fix? = .init(accuracy: 6, at: 0)
         var accuracy = 6.0, delay = 4.0, hasReception = true
@@ -12,10 +13,11 @@ struct StillHereTests {
         var asked = 0.0
         var since: Double?
 
-        mutating func second(_ now: Double, needs: Set<LocationNeed>) {
+        mutating func second(_ now: Double, _ step: StillHere.Step) {
+            let needs: Set<LocationNeed> = step == .rest ? [] : [.way]
             guard LocationPlan.of(tracking: .off, needs: needs, isInFront: true, isSettled: true).filterM == nil else { return since = nil }
             asked += 1
-            since = since ?? now
+            if step == .ask(anew: true) { since = now }
             if hasReception, let since, now - since >= delay { fix = .init(accuracy: accuracy, at: now) }
         }
     }
@@ -26,7 +28,7 @@ struct StillHereTests {
         for s in from..<(from + seconds) {
             let now = Double(s)
             let step = keeps ? still.step(phone.fix, now: now) : .rest
-            phone.second(now, needs: step == .rest ? [] : [.way])
+            phone.second(now, step)
             if !(phone.fix.map { StillHere.isGood($0, now: now) } ?? false) { missing += 1 }
         }
         return missing

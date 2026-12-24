@@ -23,7 +23,7 @@ struct PlaceListView: View {
         }
         .sheetList()
         .animation(.smooth, value: list.places.map(\.id))
-        .safeAreaBar(edge: .top, spacing: 0) {
+        .cardHead {
             VStack(spacing: 0) {
                 SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.found.isEmpty ? nil : count, onClose: search.closeList)
                 if list.knowsHours || list.openNow { filters }

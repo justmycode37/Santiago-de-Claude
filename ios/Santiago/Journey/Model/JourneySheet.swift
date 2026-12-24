@@ -451,7 +451,7 @@ nonisolated extension JourneyTimeline {
             let turn = m > 0 ? shown[m - 1] : nil, a = turn.map { $0.k + 1 } ?? lo, b = m < shown.count ? shown[m].k : hi
             let count = b - a + (m < shown.count || (before.isEmpty && after.isEmpty) ? 1 : 0)
             let from = turn.map { stops[$0.k].live(arrival: false) } ?? t0, to = m < shown.count ? stops[shown[m].k].live(arrival: true) : t1
-            let time = dur(max(0, (to ?? 0) - (from ?? 0)))
+            let time = SwissTime.shortDuration(from: from ?? 0, to: to ?? 0)
             return .init(line: turn?.line ?? r.line, headsign: turn?.to ?? r.headsign,
                          summary: b > a ? (count == 1 ? String(localized: "1 stop · \(time)") : String(localized: "\(count) stops · \(time)")) : count > 0 ? String(localized: "Non-stop · \(time)") : time,
                          stops: a < b ? (a..<b).map { k in

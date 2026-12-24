@@ -96,6 +96,7 @@ extension SearchStore {
         pageBefore = nil
         if !mapBefore.isEmpty { app?.putBack(mapBefore, tripFrom: tripBefore) }
         (mapBefore, tripBefore) = ([], nil)
+        app?.tripWaits = false
         isNamingSpot = false
         spotTask?.cancel()
         spotTask = nil
@@ -139,6 +140,7 @@ extension SearchStore {
         pickingOnMap = pick
         guard let app else { return }
         if case .trip = pick { (mapBefore, tripBefore) = (app.mapPath, app.tripCameFrom) }
+        app.tripWaits = mapBefore.contains(where: \.isTrip)
         if app.page != .map { pageBefore = app.page }
         app.page = .map
         app.popToRoot()

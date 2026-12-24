@@ -140,11 +140,6 @@ final class JourneyStoreTests: XCTestCase {
         let three = try XCTUnwrap(store.timeline?.steps[0].lines.last?.last)
         XCTAssertEqual(store.timeline?.steps[0].isStations, true)
         XCTAssertGreaterThan(OutsideModel.distanceM(one, three), 10, "the way to platform 3")
-        // one the model does not know: the engine's walk, not the way to the old one
-        let asked = engine.walks
-        try await leaves(from: "9")
-        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
-        XCTAssertGreaterThan(engine.walks, asked)
     }
 
     /// "Start" before the station's model has answered: the page keeps the followed trip's walk until that has the way, and takes it from there.

@@ -34,9 +34,9 @@ nonisolated struct PagePaths<Route: Hashable>: Equatable {
 
     mutating func clear() { stacks = [:] }
 
-    /// What was open on Now or Explore has been left for good: it is nowhere any more, also not on the map.
+    /// What was open on a page has been left for good: it is nowhere any more.
     func isLeft(in now: PagePaths, _ isIt: (Route) -> Bool) -> Bool {
-        AppPage.allCases.contains { $0 != .map && self[$0].contains(where: isIt) } && !now.everywhere.contains(where: isIt)
+        everywhere.contains(where: isIt) && !now.everywhere.contains(where: isIt)
     }
 
     /// One trip at a time: where one has just been opened on a page, it leaves the others.

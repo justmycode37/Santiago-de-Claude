@@ -83,7 +83,8 @@ For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search
 Tables (kinds of place, modes, days) stay English in the model, because the search compares them; `SearchWords.string`, `.line` and
 `OpenText` put them into the app's language where they are shown. Sentences are made with `String(localized:)`; the kind in them comes
 from `KindWord.inSentence`, which keeps German nouns large. What the engine names in English ("Pharmacy", "Italian") is listed in
-`Model/PlaceKindWords`, from where the string catalog has it; a rare kind that is not there stays in English.
+`Model/PlaceKindWords`, from where the string catalog has it, and so is what the map calls its places (`scripts/check-strings.mjs` compares
+them with `src/map-layers.ts`); a rare kind that is not there stays in English.
 
 ## Tests
 

@@ -853,7 +853,7 @@ final class JourneyStore {
             guard before == liveRound else { return }
             stationWays.merge(found) { _, new in new }
         }
-        // (two platforms can share one spot: the way to the old one goes all the same, and the engine is asked where the model knows none)
+        // (two platforms can share one spot: the way to the old one goes all the same, and the engine is asked where the model has no way)
         for i in due { timelines[id]?.steps[i].isStations = false }
         takeStationWays(id)
         let rest = due.filter { timelines[id]?.steps[$0].isStations != true }

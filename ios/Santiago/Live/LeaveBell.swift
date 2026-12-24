@@ -35,3 +35,25 @@ struct LeaveBell: View {
         }
     }
 }
+
+/// On Now: the reminders that are set, also for a trip whose page is closed. A tap opens the trip, the ✕ takes the reminder back.
+struct LeaveReminders: View {
+    let now: Double
+
+    @Environment(ReminderCenter.self) private var reminders
+    @Environment(TrackingStore.self) private var tracking
+
+    var body: some View {
+        // (what is followed is in the strip)
+        let followed = tracking.trip.map(TripReminders.tripID)
+        ForEach(reminders.rules.waiting(now: now).filter { $0.trip != followed }, id: \.trip) { l in
+            let time = SwissTime.clock(UInt32(l.at))
+            QuietRow(symbol: "bell", title: Text("Reminder set"),
+                     detail: Text(verbatim: [l.destination, l.isSnoozed == true ? time : String(localized: "Leave at \(time)")].filter { !$0.isEmpty }.joined(separator: " · ")),
+                     putAway: {
+                         withAnimation(.smooth) { reminders.takeBack(l) }
+                         Haptics.play(.toggle(false))
+                     }, putAwayLabel: "Reminder set: cancel it") { reminders.open(l) }
+        }
+    }
+}

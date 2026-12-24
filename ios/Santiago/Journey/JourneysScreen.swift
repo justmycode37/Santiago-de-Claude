@@ -50,9 +50,7 @@ struct JourneysScreen: View {
         }
         .sceneScroll()
         .softEdges()
-        .safeAreaBar(edge: .top, spacing: 0) {
-            header
-        }
+        .cardHead { header }
         .ownHeader(swipesBack: isPage || hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
         .refreshable {
             pulled = true
@@ -209,14 +207,16 @@ struct JourneysScreen: View {
     }
 
     private func tabs(_ walk: Journey) -> some View {
-        let fastest = store.journeys.map(\.durationS).min() ?? 0
+        // as the rows and the walk's card say it
+        func minutes(_ j: Journey) -> Int { store.timelines[j.id].map { SwissTime.shownMinutes(from: $0.start, to: $0.end) } ?? j.durationS / 60 }
+        let fastest = store.journeys.map(minutes).min() ?? 0
         return Picker("Way to go", selection: Binding(get: { onFoot }, set: { foot in
             Haptics.play(.select)
             onFoot = foot
             if let j = foot ? walk : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys.first { store.select(j) }
         })) {
-            Text("Public transport · \(SwissTime.shortDuration(fastest))").tag(false)
-            Text("On foot · \(SwissTime.shortDuration(walk.durationS))").tag(true)
+            Text("Public transport · \(SwissTime.shortDuration(fastest * 60))").tag(false)
+            Text("On foot · \(store.timelines[walk.id].map { SwissTime.shortDuration(from: $0.start, to: $0.end) } ?? SwissTime.shortDuration(walk.durationS))").tag(true)
         }
         .pickerStyle(.segmented)
         .padding(.vertical, 8)
@@ -270,7 +270,7 @@ struct JourneysScreen: View {
         return Button { open(walk.id) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 if let day = head.day { Text(verbatim: day).font(.headline) }
-                Text(verbatim: SwissTime.shortDuration(walk.durationS)).font(.title.bold())
+                Text(verbatim: SwissTime.shortDuration(from: t.start, to: t.end)).font(.title.bold())
                 Text(verbatim: "\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
                 Label("Walking directions", systemImage: "figure.walk").labelStyle(TightLabel()).foregroundStyle(Palette.accentInk).padding(.top, 6)
             }

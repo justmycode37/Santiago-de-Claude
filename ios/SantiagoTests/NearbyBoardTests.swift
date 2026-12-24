@@ -41,6 +41,23 @@ final class NearbyBoardTests: XCTestCase {
         XCTAssertEqual(shown(b, failed: true, after: 5), "To 0, To 1 as of then", "no answer: at once")
     }
 
+    func testInLowPowerModeABoardIsLiveForLonger() {
+        func asOf(_ every: Double) -> Bool {
+            guard case .departures(_, let asOf) = NearbyBoard.shown(board(10), failed: false, every: every, now: read.addingTimeInterval(75)) else { return false }
+            return asOf != nil
+        }
+        XCTAssertTrue(asOf(NearbyBoard.everyS))
+        XCTAssertFalse(asOf(NearbyBoard.savingS), "it is asked for once a minute only")
+    }
+
+    func testWhatChangesAndWhen() {
+        XCTAssertTrue(board(1, 2).looksLike(board(1, 2), now: read))
+        XCTAssertFalse(board(1, 2).looksLike(board(1, 3), now: read))
+        XCTAssertFalse(board(1, 2).looksLike(board(1), now: read))
+        XCTAssertTrue(board(1, 2, 3, 4, 5).looksLike(board(1, 2, 3, 4, 9), now: read), "the fifth is not on the page")
+        XCTAssertEqual(board(1, 2).goes(after: read.addingTimeInterval(95)).map { $0.timeIntervalSince(read) }, [150])
+    }
+
     func testWithoutADepartureLeft() {
         XCTAssertEqual(shown(nil), "loading")
         XCTAssertEqual(shown(nil, failed: true), "unavailable")

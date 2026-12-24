@@ -64,4 +64,152 @@ final class ShellHostTests: XCTestCase {
         try await Task.sleep(for: .seconds(1))
         XCTAssertNotNil(app.to, "the one that is followed goes on")
     }
+
+    /// A link or a widget takes the map's sheet from a trip: it is over too. Given a new start, it only loses its page.
+    func testATripOverTheMapEndsWithItsSheet() async throws {
+        let app = AppModel(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), place = AppPlace.currentLocation(CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391))
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func open() async throws {
+            app.page = .map
+            app.open(.journeys)
+            try await Task.sleep(for: .milliseconds(200))
+        }
+
+        app.to = place
+        try await open()
+        app.popToRoot()
+        for _ in 0..<500 where app.to != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(app.to)
+
+        try await open()
+        app.from = place
+        app.popToRoot()
+        app.searching = true
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(app.from, "the search asks for where to")
+    }
+
+    /// One of its places is picked on the map: the trip's sheet makes way for that, and the trip is not over.
+    func testATripWaitsForATapOnTheMap() async throws {
+        let app = AppModel(), search = SearchStore(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        search.attach(app)
+        app.to = .currentLocation(CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391))
+        app.page = .map
+        app.open(.journeys)
+        try await Task.sleep(for: .milliseconds(200))
+        search.pickOnMap(.trip(.from))
+        XCTAssertFalse(app.showsTrip)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(app.to)
+        search.leavePicking()
+        XCTAssertTrue(app.showsTrip)
+        XCTAssertFalse(app.tripWaits)
+    }
+
+    /// A vehicle's card over the guide, pulled down: the map, not the page the trip came from.
+    func testPullingDownACardUnderWayLeavesTheMap() {
+        let app = AppModel(), search = SearchStore()
+        app.page = .now
+        app.paths[.now] = [.journeys, .journeyDetail("a")]
+        app.showOnMap()
+        app.open(.tracking("a"))
+        app.open(.vehicle("1|2"))
+        app.sheetPulledDown(search)
+        XCTAssertEqual(app.page, .map)
+        XCTAssertTrue(app.paths.everywhere.isEmpty)
+    }
+
+    /// (what the app says for a moment stands over the strip, wherever that is there)
+    func testTheStripIsOnAnOpenedPageOnlyUnderWay() {
+        let app = AppModel()
+        app.page = .now
+        XCTAssertTrue(app.showsStrip(isUnderWay: false))
+        app.open(.events)
+        XCTAssertFalse(app.showsStrip(isUnderWay: false))
+        XCTAssertTrue(app.showsStrip(isUnderWay: true))
+        app.searching = true
+        XCTAssertTrue(app.showsStrip(isUnderWay: false), "it is the field of the search")
+    }
+
+    /// VoiceOver finds the page in front, and the menu only while it is open.
+    func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let app = AppModel(), live = LiveServices(app: app)
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        app.page = .now
+        window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
+            .environment(SearchStore()).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        func expect(_ there: Set<VoiceOverTree.Part>, _ when: String) async throws {
+            var found: Set<VoiceOverTree.Part> = []
+            for _ in 0..<40 where found != there || found.isEmpty {
+                try await Task.sleep(for: .milliseconds(100))
+                found = VoiceOverTree.parts(in: window)
+            }
+            XCTAssertEqual(found, there, when)
+        }
+        try await expect([.now], "at the start")
+        app.show(.map)
+        try await expect([.map], "the map")
+        app.show(.explore)
+        try await expect([.explore], "Explore")
+        app.menu.open()
+        try await expect([.menu], "the menu over Explore")
+        app.menu.close()
+        try await expect([.explore], "the menu closed")
+        app.open(.addons)
+        try await expect([.opened], "a page opened on Explore")
+        app.show(.now)
+        try await expect([.now], "Now, with that one behind it")
+        app.searching = true
+        try await expect([.search], "the search")
+        app.searching = false
+        app.show(.explore)
+        try await expect([.opened], "back on the opened page")
+    }
+}
+
+/// The elements VoiceOver goes through.
+private enum VoiceOverTree {
+    enum Part: CaseIterable { case now, map, explore, opened, menu, search }
+
+    static func parts(in window: UIWindow) -> Set<Part> {
+        let all = elements(of: window)
+        func has(_ label: String, _ trait: UIAccessibilityTraits = []) -> Bool { all.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.isSuperset(of: trait) } }
+        return Set(Part.allCases.filter {
+            switch $0 {
+            case .now: has("Now", .header)
+            case .map: has("© swisstopo")
+            case .explore: has("Explore", .header)
+            case .opened: has("Add-ons", .header)
+            case .menu: has("New trip")
+            case .search: has("Close the search")
+            }
+        })
+    }
+
+    private static func elements(of o: NSObject) -> [NSObject] {
+        if o.accessibilityElementsHidden { return [] }
+        if let v = o as? UIView, v.isHidden || v.alpha < 0.01 { return [] }
+        if o.isAccessibilityElement { return [o] }
+        return ((o.accessibilityElements as? [NSObject]) ?? (o as? UIView)?.subviews ?? []).flatMap(elements)
+    }
+
+    /// SwiftUI makes its elements only while something reads them, as VoiceOver does.
+    static func read(_ on: Bool) {
+        let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW)
+        for name in ["_AXSSetAutomationEnabled", "_AXSApplicationAccessibilitySetEnabled"] {
+            if let f = dlsym(library, name) { unsafeBitCast(f, to: (@convention(c) (Int32) -> Void).self)(on ? 1 : 0) }
+        }
+    }
 }

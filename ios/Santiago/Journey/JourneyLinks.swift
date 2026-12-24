@@ -20,11 +20,12 @@ private struct JourneyLinks: ViewModifier {
             .onChange(of: app.paths) { old, now in if old.isLeft(in: now, \.isTrip) { left() } }
     }
 
-    /// Back from the timetable: the trip is over, as with the ✕ over the map, unless it is being followed. (Once the page is gone, so that it does not empty on its way out.)
+    /// Back from the timetable, or something else took its place: the trip is over, as with the ✕ over the map, unless it is being followed or
+    /// has only just been given its start, or waits for a tap on the map. (Once the page is gone, so that it does not empty on its way out.)
     private func left() {
         Task {
             try? await Task.sleep(for: .milliseconds(450))
-            if !app.paths.everywhere.contains(where: \.isTrip) { store.close() }
+            if !app.paths.everywhere.contains(where: \.isTrip), !app.asksWhereTo, !app.tripWaits { store.close() }
         }
     }
 }

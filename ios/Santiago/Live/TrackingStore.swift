@@ -178,9 +178,6 @@ final class TrackingStore {
     /// So long is a position waited for before another way is looked for.
     private static let findS = 10.0
 
-    /// A journey is followed, or was when the app ended and is not over: the reminders are not the journeys' on show.
-    var holdsTrip: Bool { isTracking || KeptTrip(defaults) != nil }
-
     /// The app was started, or is back in front: a journey was followed when it ended, and is not over. Its alarms stay until they say whether it goes on.
     func lookBack() {
         guard !isTracking, !isResuming else { return }
