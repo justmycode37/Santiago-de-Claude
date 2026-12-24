@@ -18,13 +18,16 @@ private struct TripOfferCard: View {
     var body: some View {
         Button { offer.take() } label: {
             JourneyCardRow {
-                Image(systemName: offer.symbol).font(.system(size: 18, weight: .medium))
+                Icon(offer.sport.icon, size: 20)
             } text: {
                 Text(verbatim: offer.title).sheetType(16, 700)
-                WrapLayout(spacing: 4, lineSpacing: 3) {
+                // (as one line of text with the badges in it: it breaks between any two words)
+                WrapLayout(spacing: 0, lineSpacing: 0) {
                     words(offer.before)
-                    if offer.lines.isEmpty { Text("on foot") }
-                    ForEach(Array(offer.lines.enumerated()), id: \.offset) { LineBadge($1, size: .small, hasIcon: $1.needsIcon) }
+                    if offer.lines.isEmpty { words(String(localized: "on foot")) }
+                    ForEach(Array(offer.lines.enumerated()), id: \.offset) { n, line in
+                        LineBadge(line, size: .small, hasIcon: line.needsIcon).padding(.trailing, n == offer.lines.count - 1 ? 4 : 0)
+                    }
                     words(offer.after)
                 }
                 .sheetType(14)
@@ -38,8 +41,7 @@ private struct TripOfferCard: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    @ViewBuilder private func words(_ s: String) -> some View {
-        let text = s.trimmingCharacters(in: .whitespaces)
-        if !text.isEmpty { Text(verbatim: text) }
+    private func words(_ text: String) -> some View {
+        ForEach(Array(text.split(separator: " ").enumerated()), id: \.offset) { Text(verbatim: String($1)).padding(.trailing, 4) }
     }
 }

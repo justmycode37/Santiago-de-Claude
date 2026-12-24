@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// What runs down beside a row of the timeline (`.tl-rail`): a ride's bar in its colour, or the dots of a walk.
+/// What runs down beside a row of the timeline (`.tl-rail`): a ride's bar in its colour, the dots of a walk, or the thin line of a way on skis or by bike.
 enum Rail: Equatable {
     case line(Color)
     case walk
+    case sport
 
     static func ink(_ line: ShownLine) -> Color { LineColors.color(for: line).stroke }
 
@@ -76,6 +77,8 @@ private struct RailLines: View {
             let top = from == nil || (above != nil && !begins) ? 0 : Rail.end, foot = to == nil || below != nil ? 0 : Rail.end
             context.fill(UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: foot, bottomTrailingRadius: foot, topTrailingRadius: top, style: .circular)
                 .path(in: CGRect(x: 0, y: y0, width: size.width, height: max(0, y1 - y0))), with: .color(color))
+        case .sport:
+            context.fill(Path(roundedRect: CGRect(x: 6, y: y0, width: 4, height: y1 - y0), cornerRadius: 2), with: .color(Palette.ink2))
         case .walk:
             for y in stride(from: 13.5, to: y1 + 4, by: 18) { context.fill(Path(ellipseIn: CGRect(x: size.width / 2 - 4, y: y - 4, width: 8, height: 8)), with: .color(Palette.dot)) }
         }

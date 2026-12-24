@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension Sport {
+    /// The skier, the bicycle.
+    var icon: WebIcon { self == .ski ? WebIcon.Sport.ski : WebIcon.Sport.bike }
+}
+
 /// The dot before a run, a trail, a lift or a walk (`.ski-dot`, `.mtb-dot`). The word beside it says the same.
 struct SportDot: View {
     let sport: Sport

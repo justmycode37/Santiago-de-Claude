@@ -200,11 +200,11 @@ private enum SceneTrip {
 private final class SceneAddon: TripAddon {
     func offers(now: Date) -> [TripOffer] {
         let line = ShownLine(category: "IC", number: "8", operator: "SBB")
-        return [TripOffer(id: "ski-down", title: "Ski down to Furi", symbol: "figure.skiing.downhill", before: "About 18 min on skis, then ", lines: [line], after: " · arrive 14:05") {}]
+        return [TripOffer(id: "ski-down", title: "Ski down to Furi", sport: .ski, before: "About 18 min on skis, then ", lines: [line], after: " · arrive 14:05") {}]
     }
     func time(_ side: TripSide, of journey: Journey) -> Date? { side == .start ? journey.departure - 1080 : nil }
     func part(_ side: TripSide, of journey: Journey) -> TripPart? {
-        side == .end ? nil : TripPart(id: "ski", symbol: "figure.skiing.downhill", title: "Ski down to Furi", detail: "With red · 1 lift", duration: "18 min", steps: [
+        side == .end ? nil : TripPart(id: "ski", sport: .ski, title: "Ski down to Furi", detail: "With red · 1 lift", duration: "18 min", steps: [
             .init(id: 0, kind: .lift, title: "Rothorn", what: "Gondola", detail: "6 min"),
             .init(id: 1, kind: .way, grade: 2, title: "Riffelalp", what: "Red run", detail: "12 min"),
         ], place: (journey.departure - 1080, "Gornergrat")) {}

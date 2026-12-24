@@ -18,7 +18,7 @@ struct SkiAreasScreen: View {
                         isTyping = false
                         app.open(.outdoor(.skiDay(a.area.id)))
                     } sign: {
-                        IconDisc(icon: WebIcon.Sport.ski, glyph: 20, line: 2, ground: Palette.navy)
+                        IconDisc(icon: Sport.ski.icon, glyph: 20, line: 2, ground: Palette.navy)
                     }
                 }
             }
