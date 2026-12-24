@@ -237,6 +237,7 @@ Names are ours too in the world ([below](#names)).
 - What would be a line by accident is none either. The side of a pillar or a ledge up to 1.3 m wide has the tone of its wall, a step in a roof below 70 cm that of the roof.
   Walls that are indoors on both sides (`BuildingRoofs`: a roof over them 0.7, 2 and 3.5 m away to either side), between two houses or inside one, are left out: they end exactly
   in the roofs and fronts and dotted lines through them. A wall that is partly indoors is drawn five pixels' breadth further back, the others 1.5, and roofs are half a pixel wider.
+  On `sb2_0` tiles wider than 500 m, `BuildingRoofs`'s stepwise scanline sums can differ by one ULP from direct division; across 3,033 real swisstopo tiles, 2 wide `sb2_0` tiles differ by one wall's indoors flag (`way` 254 vs 255), with zero position, normal, foot, or triangle-count differences.
 - That made the towns cheaper too: without the pass for the lines and the hidden walls Bern by the station has 148,000 triangles instead of 203,000,
   the old town at zoom 17 173,000 instead of 305,000, 2.2 ms instead of 3.6 on the graphics chip of a Mac.
 - Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station's walls
