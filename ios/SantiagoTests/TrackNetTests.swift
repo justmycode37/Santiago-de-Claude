@@ -192,8 +192,14 @@ nonisolated struct TrackNetTests {
         let a = await ways.lay(hops), n = await ways.count, b = await ways.lay(hops)
         #expect(await ways.count == n && zip(a, b).allSatisfy { $0.way == $1.way && $0.behind == $1.behind && $0.onward == $1.onward })
         #expect(zip(a, hops).contains { $0.way != $1.way })
-        try await Task.sleep(for: .seconds(0.5))
+        for _ in 0..<200 where await ways.hasNet { try await Task.sleep(for: .milliseconds(50)) }
         #expect(await !ways.hasNet, "the survey is let go")
+        // (also when nobody waits for the answer any more)
+        let left = TrackWays(rest: 0.05) { tracks }, task = Task { await left.lay(hops) }
+        task.cancel()
+        _ = await task.value
+        for _ in 0..<200 where await left.hasNet { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(await !left.hasNet)
         let none = await TrackWays { nil }.lay(hops)
         #expect(zip(none, hops).allSatisfy { $0.way == $1.way }, "without a survey the engine's")
     }

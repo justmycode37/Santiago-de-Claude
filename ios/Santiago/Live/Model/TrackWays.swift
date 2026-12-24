@@ -84,6 +84,7 @@ actor TrackWays {
         turn += 1
         let turn = turn, names = hops.map(Name.init)
         if names.contains(where: { $0.map { laid[$0] == nil } ?? false }) {
+            defer { letGo() }
             guard let net = await open() else { return hops }
             for (v, name) in zip(hops, names) {
                 guard let name, laid[name] == nil else { continue }
@@ -91,7 +92,6 @@ actor TrackWays {
                 let l = net.lay(v)
                 laid[name] = Laid(behind: l.behind?.path, now: l.way?.path, next: l.onward?.way.path, point: l.point.flatMap { p in v.point.map { $0.latitude == p.latitude && $0.longitude == p.longitude } ?? false ? nil : p }, used: turn)
             }
-            letGo()
         }
         let out = zip(hops, names).map { v, name in
             guard let name, let l = laid[name] else { return v }
@@ -110,8 +110,9 @@ actor TrackWays {
     /// The way of each train ride of a journey, by its step, as its train takes it: those that are not the engine's.
     func lines(_ rides: [Int: JourneyRide]) async -> [Int: LiveLine] {
         let trains = rides.filter { $0.value.mode == .rail }
-        guard !trains.isEmpty, let net = await open() else { return [:] }
+        guard !trains.isEmpty else { return [:] }
         defer { letGo() }
+        guard let net = await open() else { return [:] }
         return trains.compactMapValues { r in Task.isCancelled ? nil : JourneyGeometry.rideStops(r).flatMap { net.lay(JourneyGeometry.ridePath(r), stops: $0) } }
     }
 
