@@ -4,10 +4,10 @@
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]
-#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--sideways] [--phone SE] [-- -key value …]
+#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
 #       --calm: Reduce Motion and Reduce Transparency are on for this picture; --contrast: Increase Contrast is
-#       --sideways: the iPhone lies on its side; --phone SE: the smallest iPhone (375 × 667, with a home button), started for this picture only
+#       --phone SE: the smallest iPhone (375 × 667, with a home button), started for this picture only
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
 #   scripts/dev.sh reboot                      restarts the simulators (a system prompt left open lies over every picture)
@@ -103,11 +103,11 @@ sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
   ok=$?; [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok ;;
 shot)
   scene="$1"; out="$2"; shift 2
-  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled phone= sideways=NO args=()
+  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled phone= args=()
   while [ $# -gt 0 ]; do case "$1" in
     --dark) look=dark; shift ;; --wait) wait=$2; shift 2 ;; --loc) loc=$2; shift 2 ;;
     --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --calm) calm=1; shift ;; --contrast) contrast=enabled; shift ;;
-    --sideways) sideways=YES; shift ;; --phone) phone=" $2"; shift 2 ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
+    --phone) phone=" $2"; shift 2 ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
   esac; done
   [ -d "$app" ] || { echo "no build yet: scripts/dev.sh build" >&2; exit 1; }
   in_slot; id=$(device "$SLOT$phone")
@@ -129,7 +129,7 @@ shot)
   fi
   # (the default settings, "{}", whatever the last scene left there: another language, for one)
   pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
-    -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -AppleLanguages "($lang)" -santiago.sideways $sideways ${args[@]+"${args[@]}"} | awk '{print $2}')
+    -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
   [ -n "$pid" ] || exit 1
   sleep "$wait"
   if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it
