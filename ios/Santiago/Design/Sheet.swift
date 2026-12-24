@@ -19,6 +19,16 @@ extension PresentationDetent {
     static func hasHalf(low: CGFloat, top: CGFloat, screen: CGFloat) -> Bool {
         screen <= 0 || (low + 40 < screen * 0.52 && top - 40 > screen * 0.52)
     }
+    /// Where the sheet rests for one of the three heights the rest of the app knows. Without a half of its own that is the lowest under
+    /// way, where the map matters more, else the top one.
+    static func resting(at detent: PresentationDetent, lowest: PresentationDetent, top: PresentationDetent, hasHalf: Bool, isFollowing: Bool) -> PresentationDetent {
+        switch detent {
+        case .large: top
+        case .peek: lowest
+        case .half where !hasHalf: isFollowing ? lowest : top
+        default: detent
+        }
+    }
 }
 
 /// A section's heading in the sheet: "Nearby departures", "Recent", with something to do at its end.
