@@ -6,23 +6,31 @@ import Foundation
 /// for hundreds of metres right above a railway tunnel (Bahnhofplatz in Zürich).
 nonisolated struct RailTunnels: Sendable {
     private var trains: TunnelLines, trams: TunnelLines
-    /// How high the rails lie in them. (Its own copy for each who asks: it remembers.)
-    let heights: TunnelHeights
 
     var count: Int { trains.count + trams.count }
 
     init(trains: [[CLLocationCoordinate2D]], trams: [[CLLocationCoordinate2D]] = []) {
         self.trains = TunnelLines(trains)
         self.trams = TunnelLines(trams)
-        heights = TunnelHeights(trains: trains, trams: trams)
     }
 
     /// One encoded polyline (precision 5) a line: those of trains, an empty line, those of trams and metros.
     init(text: String) {
+        let l = Self.lines(text)
+        self.init(trains: l.trains, trams: l.trams)
+    }
+
+    /// How high the rails lie in them. Only the world in 3D asks: it is made apart, and each who asks keeps a copy, as it remembers.
+    static func heights(text: String) -> TunnelHeights {
+        let l = lines(text)
+        return TunnelHeights(trains: l.trains, trams: l.trams)
+    }
+
+    private static func lines(_ text: String) -> (trains: [[CLLocationCoordinate2D]], trams: [[CLLocationCoordinate2D]]) {
         let parts = text.split(separator: "\n", omittingEmptySubsequences: false).split(separator: "", maxSplits: 1).map { part in
             part.filter { !$0.isEmpty }.map { Polyline.decode(String($0), precision: 5) }
         }
-        self.init(trains: parts.first ?? [], trams: parts.count > 1 ? parts[1] : [])
+        return (parts.first ?? [], parts.count > 1 ? parts[1] : [])
     }
 
     /// The parts of a ride in tunnels, in shares of its length on the map (as `MapShape.trim` counts).
@@ -104,14 +112,15 @@ private nonisolated struct TunnelLines: Sendable {
 extension RailTunnels {
     /// The app's own, read once, off the main actor.
     nonisolated static func load() async -> RailTunnels? { await all.value }
-    private static let all = Task { await read() }
+    private static let all = Task { await read(RailTunnels.init(text:)) }
+    nonisolated static func loadHeights() async -> TunnelHeights? { await read(heights(text:)) }
 
-    private nonisolated static func read() async -> RailTunnels? {
+    private nonisolated static func read<T: Sendable>(_ make: @escaping @Sendable (String) -> T) async -> T? {
         await Task.detached(priority: .utility) {
             guard let url = Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt")
                     ?? Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt", subdirectory: "Data/Map"),
                   let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-            return RailTunnels(text: text)
+            return make(text)
         }.value
     }
 }

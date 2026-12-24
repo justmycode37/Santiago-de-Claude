@@ -49,6 +49,20 @@ import UniformTypeIdentifiers
         return (c.gpuEndTime - c.gpuStartTime, c.error)
     }
 
+    /// As on a map that stands still: a frame only when the world asks for one. - Returns: whether it came to `isDone`
+    func rest(_ camera: MapCamera, until isDone: () throws -> Bool) async rethrows -> Bool {
+        var isWanted = true
+        renderer.wantsFrame = { isWanted = true }
+        for _ in 0..<2000 {
+            if isWanted {
+                isWanted = false
+                await draw(camera)
+                if try isDone() { return true }
+            } else { try? await Task.sleep(for: .milliseconds(2)) }
+        }
+        return false
+    }
+
     /// Red, green, blue, 0…1, at a point of the screen.
     func colour(_ p: CGPoint) -> SIMD3<Double> {
         var v = [UInt8](repeating: 0, count: 4)

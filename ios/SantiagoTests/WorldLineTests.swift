@@ -65,15 +65,30 @@ struct WorldLineTests {
     @Test func aTunnelIsStraight() throws {
         let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(4000, 0)]], tunnels: [0.25...0.75]))
         func land(_ s: Double) -> Double { s <= 1000 ? 500 : s >= 3000 ? 560 : 500 + 900 * sin((s - 1000) / 2000 * .pi) + (s - 1000) * 0.03 }
-        let z = l.heights(l.corners.map { land($0.along) })
+        /// The same by the place: the line goes east from the middle.
+        func at(_ c: CLLocationCoordinate2D) -> Double { land(LocalFrame(Self.bern).metres(c).x) }
+        let z = l.heights(l.corners.map { land($0.along) }) { at($0) }
         for (c, h) in zip(l.corners, z) {
             let h = try #require(h)
             if c.tunnel == nil { #expect(h == land(c.along)) } else { #expect(abs(h - (500 + (c.along - 1000) * 0.03)) <= WorldLines.cover + 0.1 && h <= land(c.along)) }
         }
         #expect(l.corners.contains { abs($0.along - 1000) < 0.1 } && l.corners.contains { abs($0.along - 3000) < 0.1 })
         // one portal beyond the land that is known: level from the other
-        let half = l.heights(l.corners.map { $0.along > 2000 ? nil : land($0.along) })
+        let half = l.heights(l.corners.map { $0.along > 2000 ? nil : land($0.along) }) { LocalFrame(Self.bern).metres($0).x > 2000 ? nil : at($0) }
         #expect(zip(l.corners, half).allSatisfy { $0.along > 3000 ? $1 == nil : $1 != nil })
+        let none = l.heights(l.corners.map { land($0.along) }) { _ in nil }
+        #expect(zip(l.corners, none).allSatisfy { ($0.tunnel == nil) == ($1 != nil) }, "a gap, not a line over the hill")
+    }
+
+    /// A train is in the tunnel: the line behind it and the line ahead meet at it, deep under the mountain, as high as without it.
+    @Test(arguments: [0.3, 0.5, 0.74]) func aTrainInATunnelDoesNotLiftItsLine(share: Double) throws {
+        let way = [Self.at(0, 0), Self.at(4000, 0)]
+        func land(_ c: CLLocationCoordinate2D) -> Double { let s = LocalFrame(Self.bern).metres(c).x; return s <= 1001 ? 500 : s >= 2999 ? 560 : 2500 }
+        for trim in [0...share, share...1] {
+            let l = Self.corners(WorldLine(ways: [way], trim: trim, tunnels: [0.25...0.75])), z = l.heights(l.corners.map { land(WorldLines.place($0.at)) }) { land($0) }
+            #expect(l.corners.contains { abs($0.along - share * 4000) < 0.1 && $0.tunnel != nil })
+            for (c, h) in zip(l.corners, z) where c.tunnel != nil { #expect(abs(try #require(h) - (500 + (c.along - 1000) * 0.03)) <= WorldLines.cover + 0.2, "\(c.along)") }
+        }
     }
 
     // MARK: Drawn
@@ -111,13 +126,70 @@ struct WorldLineTests {
         }
     }
 
-    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies.
-    @Test func aTunnelIsFainter() async throws {
-        try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]))]) { p, at in
-            let free = p.colour(try at(-60, -40, 0)), under = p.colour(try at(60, -40, -4))
-            #expect(free.z > 0.9 && free.x < 0.1, "\(free)")
-            #expect(under.x > 0.2 && under.x < 0.7 && under.z > under.x + 0.2, "\(under)")
+    /// The buffers are full: the line there is stays, and the new one comes once there is room again.
+    @Test func aLineWithoutRoomWaits() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let part = LinePart()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60), arena = p.renderer.gpu.arena
+        func isBlue(_ north: Double) throws -> Bool {
+            let f = try #require(p.renderer.frame), c = p.colour(try #require(f.point(f.metres(Self.at(-30, north), height: 540))))
+            return c.z > 0.9 && c.x < 0.1
         }
+        func draw(_ isDone: () throws -> Bool) async throws { for _ in 0..<200 { await p.draw(camera); if try isDone() { return }; try await Task.sleep(for: .milliseconds(5)) } }
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]]))]
+        try await draw { part.isSettled }
+        #expect(try isBlue(40))
+        let limit = arena.limit
+        var others: [WorldArena.Slice] = []
+        arena.limit = 0
+        for n in [1 << 20, 1 << 14, 256] { while let s = arena.take(n) { others.append(s) } }
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]))]
+        for _ in 0..<30 { await p.draw(camera); try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try isBlue(40) && !isBlue(-40) && !part.isSettled)
+        arena.limit = limit
+        others.forEach { arena.give($0, after: 0) }
+        try await draw { part.isSettled }
+        await p.draw(camera)
+        #expect(try !isBlue(40) && isBlue(-40))
+    }
+
+    /// Other lines while the last ones are chosen, and a bridge a moment after them: a map that stands still shows both.
+    @Test func whatComesMeanwhileIsDrawnAtRest() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        final class Bridge: WorldDecks {
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { (600, 1) }
+        }
+        let part = LinePart(), bridge = Bridge()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
+        func isBlue(_ north: Double, up: Double = 0) throws -> Bool {
+            let f = try #require(p.renderer.frame), c = p.colour(try #require(f.point(f.metres(Self.at(-60, north), height: 540 + up))))
+            return c.z > 0.9 && c.x < 0.1
+        }
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]))]
+        await p.draw(camera)
+        #expect(!part.isSettled)
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]]))]
+        let other = try await p.rest(camera) { try part.isSettled && isBlue(40) }
+        #expect(try other && !isBlue(-40))
+        p.renderer.context.decks = bridge
+        let onBridge = try await p.rest(camera) { try isBlue(40, up: 60) }
+        #expect(onBridge)
+    }
+
+    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies; but one that is faint already is no stronger than before the tunnel.
+    @Test(arguments: [(alpha: Float(1), under: 0.6), (0.25, 0.25)]) func aTunnelIsFainter(line: (alpha: Float, under: Double)) async throws {
+        var seen: [(free: Double, under: Double)] = []
+        for colour in [SIMD4<Float>(1, 0, 0, line.alpha), SIMD4(0, 0, 1, line.alpha)] {
+            try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]), colour)]) { p, at in
+                seen.append((p.colour(try at(-60, -40, 0)).z, p.colour(try at(60, -40, -4)).z))
+            }
+        }
+        guard seen.count == 2 else { return }
+        // (the blue line's blue less the red one's is what the line covers, whatever the ground's colour)
+        let free = seen[1].free - seen[0].free, under = seen[1].under - seen[0].under
+        #expect(abs(free - Double(line.alpha)) < 0.05 && abs(under - line.under) < 0.05, "\(free), \(under)")
     }
 
     /// The post stands on the line that runs along the ground towards the eye: in front of it nothing covers the line.

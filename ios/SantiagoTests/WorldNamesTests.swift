@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Santiago
@@ -19,7 +20,8 @@ struct WorldNamesTests {
     private static func zig(_ v: Int) -> UInt64 { UInt64(bitPattern: Int64(v << 1 ^ v >> 63)) }
 
     private struct Thing { var layer: String, points: [SIMD2<Int>], words: [String: String] }
-    private static func tile(_ things: [Thing]) throws -> VectorTile {
+    private static func tile(_ things: [Thing]) throws -> VectorTile { try VectorTile(packed(things), points: true) }
+    private static func packed(_ things: [Thing]) -> Data {
         var out: [UInt8] = []
         for (name, list) in Dictionary(grouping: things, by: \.layer) {
             var keys: [String] = [], values: [String] = [], features: [UInt8] = []
@@ -40,7 +42,7 @@ struct WorldNamesTests {
             out += field(3, field(1, Array(name.utf8)) + features + keys.flatMap { field(3, Array($0.utf8)) }
                 + values.flatMap { v in field(4, Double(v).map { whole(4, Int($0)) } ?? field(1, Array(v.utf8))) } + whole(5, 4096) + whole(15, 2))
         }
-        return try VectorTile(Data(out), points: true)
+        return Data(out)
     }
 
     /// Letters that are full squares of 12 × 18 with room of 14.
@@ -165,7 +167,36 @@ struct WorldNamesTests {
         #expect(NameWriting.ranges("Zürich – Œ") == [0, 1, 32])
         let data = Self.letters().prefix(1200)
         for n in stride(from: 1, to: data.count, by: 7) { _ = try? NameGlyphs(data.prefix(n)) }
-        for i in stride(from: 0, to: data.count, by: 3) { var d = data; d[i] ^= 0x81; _ = try? NameGlyphs(d) }
+        // (what can still be read of damaged ones is drawn, wherever it stands)
+        let whole = Self.letters()
+        for i in stride(from: 0, to: 1200, by: 3) {
+            for change in [0x81, 0x7f, 0x40] as [UInt8] {
+                var d = whole
+                d[i] ^= change
+                if let g = try? NameGlyphs(d) { _ = NameWriting("\u{0}\u{1}\u{2}", Self.look) { g.glyphs[$0] }.pixels(scale: 1) }
+            }
+        }
+        for (left, top) in [(0, -120), (0, 120), (-120, 0), (120, 0)] {
+            let far = NameGlyphs.Glyph(width: 12, height: 18, left: left, top: top, advance: 14, bits: [UInt8](repeating: 255, count: 18 * 24))
+            #expect(NameWriting("A", Self.look) { _ in far }.pixels(scale: 2).bytes.allSatisfy { $0 == 0 })
+        }
+    }
+
+    /// "Not now" is not "there are none": else names would be without those letters for two weeks.
+    @MainActor @Test func lettersThatAreRefusedAreAskedForAgain() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "glyphs-\(UUID())"), key = TileKey(0, 0, 0), letters = Self.letters()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let refused = TileFeed(folder: folder, fetch: { _ in (Data(), 403) }), n = refused.add(GlyphSource()) { _, _ in Issue.record("it is not known whether there are any") }
+        refused.want(n, [.init(key: key, rank: 0)])
+        for _ in 0..<400 where refused.counts.failed == 0 { try await Task.sleep(for: .milliseconds(5)); refused.deliver() }
+        #expect(refused.counts.failed == 1 && refused.counts.empty == 0)
+        // …and the next start of the app gets them; none are "none" only when the service says so with an empty file.
+        let feed = TileFeed(folder: folder, fetch: { $0.path.hasSuffix("/0-255.pbf") ? (letters, 200) : (Data(Self.field(1, Self.field(1, Array("Plain".utf8)))), 200) })
+        var got: [TileKey: Bool] = [:]
+        let m = feed.add(GlyphSource()) { got[$0] = $1 != nil }
+        feed.want(m, [.init(key: key, rank: 0), .init(key: TileKey(0, 3, 0), rank: 1)])
+        for _ in 0..<400 where got.count < 2 { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        #expect(got == [key: true, TileKey(0, 3, 0): false])
     }
 
     @Test func aNameIsWrittenWithItsHalo() throws {
@@ -179,6 +210,52 @@ struct WorldNamesTests {
         #expect(at(2.5, 17) == [255, 255, 255, 255], "the halo beside it")
         #expect(at(0.5, 17) == [0, 0, 0, 0] && at(9, 1) == [0, 0, 0, 0])
         #expect(p.bytes.enumerated().allSatisfy { i, v in v <= p.bytes[i | 3] })
+    }
+
+    /// An accent apart from its letter, and one swisstopo's typefaces lack: the first is written whole, the second without it, and no letter goes missing.
+    @Test func noLetterGoesMissing() {
+        #expect(NameWriting.ranges("Zu\u{308}rich") == [0] && NameWriting.ranges("Œ") == [1] && NameWriting.ranges("Hạ") == [0, 30] && NameWriting.ranges("a\u{2011}b") == [0, 32])
+        func letters(_ text: String) -> [UInt32] {
+            var asked: [UInt32] = []
+            _ = NameWriting(text, Self.look) { c in
+                guard c < 0x180 else { return nil }
+                asked.append(c)
+                return NameGlyphs.Glyph(advance: 14)
+            }
+            // (each is asked for three times: twice how wide it is, and where it stands)
+            return Array(asked.suffix(asked.count / 3))
+        }
+        #expect(letters("Zu\u{308}r") == Array("Zür".unicodeScalars.map(\.value)))
+        #expect(letters("Hạ\u{2011}ế") == Array("Ha-e".unicodeScalars.map(\.value)))
+        #expect(letters("5\u{2032}\u{202f}山") == Array("5' ".unicodeScalars.map(\.value)))
+    }
+
+    /// A map that stands still: names come with their letters, take on the dark map's colours right after, and stand where the land is, not where the map's middle is.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesComeToAMapAtRest() async throws {
+        // (one of them on a mountain so high that it is behind the eye)
+        let two = Self.packed([Thing(layer: "place", points: [Self.at(0, 0)], words: ["name:latin": "ABCDE", "class": "village", "rank": "5"]),
+                               Thing(layer: "place", points: [Self.at(0, 400)], words: ["name:latin": "FGHIJ", "class": "village", "rank": "5"])])
+        let here = "/14/\(Self.key.x)/\(Self.key.y).pbf", font = Self.letters(), middle = LocalFrame(Self.valley)
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "names-\(UUID())"), fetch: { url in
+            let path = url.path
+            if path.hasSuffix("tiles.json") { return (Data("{}".utf8), 200) }
+            if path.contains("/fonts/") { return (font, 200) }
+            return path.hasSuffix(here) ? (two, 200) : (Data(), 404)
+        })
+        GroundDrawing.folder = Self.folder
+        let part = NamePart(), made = await WorldPicture(feed: feed) { $0.add(GridPart(Self.valley, height: 800, heights: { middle.metres($0).y > 200 ? 4500 : 800 })); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        var shown: [NamePart.Shown] = []
+        part.show = { shown = $0 }
+        #expect(await p.rest(camera) { !shown.isEmpty })
+        #expect(shown.map(\.name.text) == ["ABCDE"])
+        let light = try #require(shown.first).name.look.ink
+        p.renderer.context.look = .dark
+        #expect(await p.rest(camera) { shown.first.map { $0.name.look.ink.x > light.x } == true }, "the change is not forgotten")
+        // …and they are there again after the tiles were given back.
+        p.renderer.shrink()
+        shown = []
+        #expect(await p.rest(camera) { !shown.isEmpty })
     }
 
     @Test func longNamesAreBrokenAndHeightsAreSmaller() throws {

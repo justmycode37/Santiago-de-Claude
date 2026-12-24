@@ -47,6 +47,8 @@ protocol WorldGround: AnyObject {
     func height(at p: CLLocationCoordinate2D) -> Double?
     /// Another number whenever a height may have become another.
     var version: Int { get }
+    /// The same heights as they are now, to look at many of them away from the main thread.
+    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { get }
     /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.

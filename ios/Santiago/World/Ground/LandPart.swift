@@ -24,6 +24,7 @@ final class LandPart: WorldPart, WorldGround {
     private(set) var slack = 0.0
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
     var version: Int { store.version }
+    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { [slots = store.slots] in LandStore.height(at: $0, slots) } }
     func off(at p: CLLocationCoordinate2D) -> Double? { store.off(at: p) }
 
     func build(_ gpu: WorldGPU) async throws {

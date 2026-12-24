@@ -30,8 +30,8 @@ nonisolated struct WorldLines: Sendable {
         /// The tunnel it is in (`tunnels`).
         var tunnel: Int?
     }
-    /// From where to where along the line, metres.
-    struct Tunnel: Sendable, Equatable { var from: Double, to: Double }
+    /// From where to where along the line, metres, and its portals on Mercator's square, whether that part of the line is drawn or not.
+    struct Tunnel: Sendable, Equatable { var from: Double, to: Double, portals: [SIMD2<Double>] }
 
     private(set) var corners: [Corner] = []
     private(set) var tunnels: [Tunnel] = []
@@ -63,7 +63,12 @@ nonisolated struct WorldLines: Sendable {
         let from = (line.trim?.lowerBound ?? 0) * all, to = (line.trim?.upperBound ?? 1) * all
         guard to > from else { return }
         let first = tunnels.count
-        tunnels += line.tunnels.map { Tunnel(from: $0.lowerBound * all, to: $0.upperBound * all) }
+        func along(_ s: Double) -> SIMD2<Double> {
+            var done = 0.0
+            for (i, l) in lengths.enumerated() where l > 0 { if done + l >= s { return p[i] + (p[i + 1] - p[i]) * max(0, (s - done) / l) }; done += l }
+            return p[p.count - 1]
+        }
+        tunnels += line.tunnels.map { t in Tunnel(from: t.lowerBound * all, to: t.upperBound * all, portals: [along(t.lowerBound * all), along(t.upperBound * all)]) }
         /// Portals and the ends of the drawn part are corners whatever the distance.
         let fixed = ([from, to] + tunnels[first...].flatMap { [$0.from, $0.to] }).filter { $0 >= from && $0 <= to }.sorted()
         var next = 0, done = 0.0, last = -Double.infinity, isFirst = true
@@ -116,21 +121,28 @@ nonisolated struct WorldLines: Sendable {
         return SIMD2(d.x, -d.y)
     }
 
+    /// A place on Mercator's square.
+    static func place(_ at: SIMD2<Double>) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * at.y))) * 180 / .pi, longitude: at.x * 360 - 180) }
+
     /// Metres of rock over a line in a tunnel, and how far from the portal it is that deep.
     static let cover = 4.0, ramp = 60.0
 
     /// The line's heights from the land's: on the land outside, in a tunnel straight from one portal's height to the other's, and under
     /// whatever valley lies between. nil: the land is not known there.
-    func heights(_ land: [Double?]) -> [Double?] {
+    /// - Parameters:
+    ///   - land: at the corners
+    ///   - portal: the land's height at a portal. The line may begin or end inside of the mountain (at the train), far from both.
+    func heights(_ land: [Double?], portal: (CLLocationCoordinate2D) -> Double?) -> [Double?] {
         var out = land, i = 0
         while i < corners.count {
             guard let t = corners[i].tunnel else { i += 1; continue }
             var e = i
             while e + 1 < corners.count, !corners[e + 1].starts, corners[e + 1].tunnel == t { e += 1 }
-            let tunnel = tunnels[t], a = land[i], b = land[e]
+            let tunnel = tunnels[t], a = portal(Self.place(tunnel.portals[0])), b = portal(Self.place(tunnel.portals[1]))
             for k in i...e {
-                let s = corners[k].along, share = corners[e].along > corners[i].along ? (s - corners[i].along) / (corners[e].along - corners[i].along) : 0
-                guard let from = a ?? b, let to = b ?? a else { break }
+                let s = corners[k].along, share = min(1, max(0, (s - tunnel.from) / max(tunnel.to - tunnel.from, 1e-9)))
+                // (a gap is better than a line over the mountain)
+                guard let from = a ?? b, let to = b ?? a else { out[k] = nil; continue }
                 let straight = from + (to - from) * share, deep = min(1, max(0, min(s - tunnel.from, tunnel.to - s) / Self.ramp)) * Self.cover
                 out[k] = min(straight, (land[k] ?? straight) - deep)
             }

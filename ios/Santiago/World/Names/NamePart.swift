@@ -6,8 +6,10 @@ import simd
 
 /// Letters of swisstopo's typefaces from the service the flat map has them from: `level` is the typeface (`NameStyle.fonts`), `x` which 256.
 nonisolated struct GlyphSource: TileSource {
-    let name = "glyphs", version = 1
+    let name = "glyphs", version = 2
     let limit = 20_000_000
+    /// (letters a typeface does not have come as an empty file: any other answer says "not now", and a name waits for them)
+    let empty: Set<Int> = []
     func url(_ k: TileKey) -> URL? {
         guard NameStyle.fonts.indices.contains(Int(k.level)), let font = NameStyle.fonts[Int(k.level)].addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
         return URL(string: "https://vectortiles.geo.admin.ch/fonts/\(font)/\(k.x * 256)-\(k.x * 256 + 255).pbf")
@@ -53,9 +55,12 @@ final class NamePart: WorldPart {
     nonisolated static func rank(_ away: Double) -> Float { max(100, TileQueue.rank(away: away) * 0.7) }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
-        guard frame.time - asked > Self.often, !isBusy else { return false }
-        let now = [frame.middle.latitude, frame.middle.longitude, frame.zoom, frame.pitch, frame.bearing, frame.shift, world.look.isDark ? 1 : 0, world.look.satellite ? 1 : 0]
+        guard !isBusy else { return false }
+        let now = [frame.middle.latitude, frame.middle.longitude, frame.zoom, frame.pitch, frame.bearing, frame.shift, world.look.isDark ? 1 : 0, world.look.satellite ? 1 : 0,
+                   Double(world.ground?.version ?? 0)]
         guard now != camera || seen != version else { return false }
+        // (a map that stands still has no other frame for it)
+        guard frame.time - asked > Self.often else { world.soon(Self.often - (frame.time - asked)); return false }
         (asked, camera, seen) = (frame.time, now, version)
         let feed = world.feed
         if tiles == nil {
@@ -78,8 +83,8 @@ final class NamePart: WorldPart {
         if blobs.count > 120 { blobs = blobs.filter { keys.contains($0.key) } }
         isBusy = true
         let there = wishes.compactMap { w in blobs[w.key].map { (w.key, $0) } }, style = world.look.satellite ? "ground-satellite" : world.look.isDark ? "ground-dark" : "ground-light"
-        Task { [maker, glyphs, noGlyphs] in
-            let (names, missing) = await maker.names(there, style, frame, glyphs, noGlyphs)
+        Task { [maker, glyphs, noGlyphs, land = world.ground?.heights] in
+            let (names, missing) = await maker.names(there, style, frame, glyphs, noGlyphs, land: land ?? { @Sendable _ in nil })
             isBusy = false
             if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty {
                 wantedGlyphs = missing
@@ -95,7 +100,8 @@ final class NamePart: WorldPart {
     func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
 
     func shrink() {
-        (blobs, camera) = ([:], [])
+        // (the tiles are asked for again, by a map at rest too)
+        (blobs, camera, wanted) = ([:], [], [])
         Task { [maker] in await maker.shrink() }
     }
 }
@@ -115,14 +121,15 @@ private actor NameMaker {
 
     func shrink() { (read, pictures) = ([:], [:]) }
 
-    func names(_ tiles: [(TileKey, TileBlob)], _ styleName: String, _ frame: WorldFrame, _ letters: [TileKey: TileBlob], _ none: Set<TileKey>) -> ([NamePart.Shown], missing: Set<TileKey>) {
+    func names(_ tiles: [(TileKey, TileBlob)], _ styleName: String, _ frame: WorldFrame, _ letters: [TileKey: TileBlob], _ none: Set<TileKey>,
+               land: @Sendable (CLLocationCoordinate2D) -> Double?) -> ([NamePart.Shown], missing: Set<TileKey>) {
         count += 1
         if style?.name != styleName { style = GroundDrawing.file(styleName).flatMap { try? NameStyle($0) }.map { (styleName, $0) }; read = [:] }
         guard let style = style?.style else { return ([], []) }
         let keys = Set(tiles.map(\.0))
         read = read.filter { keys.contains($0.key) }
         for (key, blob) in tiles where read[key] == nil { read[key] = VectorSource.tile(blob, names: style.names, points: true) }
-        let all = WorldNames.names(tiles.compactMap { t in read[t.0].map { (t.0, $0) } }, style, frame) { _ in nil }
+        let all = WorldNames.names(tiles.compactMap { t in read[t.0].map { (t.0, $0) } }, style, frame, land: land)
         var out: [NamePart.Shown] = [], missing: Set<TileKey> = []
         for n in all.sorted(by: { $0.importance < $1.importance }).prefix(Self.most) {
             let key = NamePicture.Key(text: n.text, look: n.look)
