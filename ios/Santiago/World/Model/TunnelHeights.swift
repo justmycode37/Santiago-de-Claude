@@ -2,8 +2,8 @@ import CoreLocation
 import Foundation
 import simd
 
-/// How high the rails lie in a tunnel, for trains and for the journey's line: straight from the land's height at one portal to that at the
-/// other. OpenStreetMap has no heights of rails, and cuts a tunnel into several lines; those that meet are one here. Where
+/// How high the rails lie in a tunnel, for trains and for the journey's line: straight from the way's height before one portal to that
+/// before the other. OpenStreetMap has no heights of rails, and cuts a tunnel into several lines; those that meet are one here. Where
 /// tunnels branch inside a mountain the branch is as high as the portals round it make it, the nearer ones more.
 nonisolated struct TunnelHeights: Sendable {
     private var trains: TunnelNet, trams: TunnelNet
@@ -11,12 +11,12 @@ nonisolated struct TunnelHeights: Sendable {
     /// - Parameters: the lines of `rail-tunnels.txt`
     init(trains: [[CLLocationCoordinate2D]], trams: [[CLLocationCoordinate2D]] = []) { (self.trains, self.trams) = (TunnelNet(trains), TunnelNet(trams)) }
 
-    /// Metres above the sea; nil outside of a tunnel, and while the land at one of its portals is not known.
+    /// Metres above the sea; nil outside of a tunnel, and while the land before one of its portals is not known.
     /// - Parameters:
     ///   - version: the portals' heights are remembered for as long as it stays the same (`MapWorld.landVersion`)
-    ///   - land: the land's height at a place
-    mutating func height(at c: CLLocationCoordinate2D, _ mode: Kante_V1_Mode, version: Int, land: (CLLocationCoordinate2D) -> Double?) -> Double? {
-        mode == .tram || mode == .metro ? trams.height(at: c, version, land) : trains.height(at: c, version, land)
+    ///   - way: the height of the rails outside of a tunnel, on a bridge too, and where they go there, east and north (`WorldContext.way`)
+    mutating func height(at c: CLLocationCoordinate2D, _ mode: Kante_V1_Mode, version: Int, way: (CLLocationCoordinate2D, SIMD2<Double>) -> Double?) -> Double? {
+        mode == .tram || mode == .metro ? trams.height(at: c, version, way) : trains.height(at: c, version, way)
     }
 
     /// The portals of the tunnel a place is in; empty outside.
@@ -30,6 +30,8 @@ private nonisolated struct TunnelNet: Sendable {
     private struct Piece: Sendable { var a: SIMD2<Double>, b: SIMD2<Double>, way: Int, start: Double }
     private struct Whole: Sendable { var portals: [Int], forks: [Int], ways: [Int] }
 
+    /// By node, for the portals: a place a little outside, and the direction out. The land at the portal itself is often the top of the rock.
+    private var outsides: [Int: (at: CLLocationCoordinate2D, toward: SIMD2<Double>)] = [:]
     private var nodes: [CLLocationCoordinate2D] = [], ways: [Way] = [], pieces: [Piece] = [], cells: [SIMD2<Int32>: [Int32]] = [:]
     private var wholes: [Whole] = [], wholeOf: [Int] = []
     /// By whole: the portals' heights, and all nodes' from them.
@@ -98,6 +100,13 @@ private nonisolated struct TunnelNet: Sendable {
             ways.append(Way(from: node(start), to: node(here), length: max(along, 0.01)))
         }
         for p in places.indices where at[p].count != 2 { for i in at[p] where !used[i] { follow(p, i) } }
+        for p in places.indices where at[p].count == 1 {
+            let part = parts[at[p][0]], points = part.from == p ? part.points : part.points.reversed()
+            // (the last metres of a line may point anywhere)
+            guard let n = number[p], let inside = points.first(where: { simd_length($0 - points[0]) >= WorldLines.outside }) ?? points.last, inside != points[0] else { continue }
+            let out = simd_normalize(points[0] - inside)
+            outsides[n] = (Self.frame.place(points[0] + out * WorldLines.outside), out)
+        }
         // (what goes round in a circle has no portal: it is left without heights)
         for i in parts.indices where !used[i] { follow(parts[i].from, i) }
 
@@ -136,11 +145,11 @@ private nonisolated struct TunnelNet: Sendable {
 
     func portals(at c: CLLocationCoordinate2D) -> [CLLocationCoordinate2D] { find(c).map { wholes[wholeOf[ways[$0.way].from]].portals.map { nodes[$0] } } ?? [] }
 
-    mutating func height(at c: CLLocationCoordinate2D, _ version: Int, _ land: (CLLocationCoordinate2D) -> Double?) -> Double? {
+    mutating func height(at c: CLLocationCoordinate2D, _ version: Int, _ way: (CLLocationCoordinate2D, SIMD2<Double>) -> Double?) -> Double? {
         guard let f = find(c) else { return nil }
         let w = ways[f.way], k = wholeOf[w.from]
         if known[k]?.version != version {
-            let heights = wholes[k].portals.compactMap { land(nodes[$0]) }
+            let heights = wholes[k].portals.compactMap { n in outsides[n].flatMap { way($0.at, $0.toward) } }
             if heights.isEmpty || heights.count < wholes[k].portals.count { known[k] = (version, [], [:]) } else if let old = known[k], old.portals == heights {
                 known[k]!.version = version
             } else { known[k] = (version, heights, solve(wholes[k], heights)) }
