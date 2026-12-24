@@ -837,7 +837,7 @@ final class OutdoorsStoresTests: XCTestCase {
     // MARK: Hikes
 
     private func hikes(_ answer: @escaping @Sendable (URL) throws -> String = { _ in throw URLError(.notConnectedToInternet) }) -> HikeStore {
-        HikeStore(folder: folder) { request in Data(try answer(request.url!).utf8) }
+        HikeStore(folder: folder, fetch: { request in Data(try answer(request.url!).utf8) })
     }
 
     private func gpx(_ name: String, _ body: String) throws -> URL {
