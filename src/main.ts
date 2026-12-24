@@ -9,7 +9,7 @@ import './engine-departures.ts';
 import './engine-journey.ts';
 import './live.ts';
 import './places.ts';
-import './station3d.ts';
+import { Station3D } from './station3d.ts';
 import { map, setTwoFingerTurn } from './app/map.ts';
 import * as overlays from './app/overlays.ts';
 import * as location from './app/location.ts';
@@ -194,6 +194,7 @@ addEventListener('app:stop-following', () => { if (journeyNav.followLayer.isOpen
 startExtensions(overlays.firstView);
 overlays.firstView.then(() => {
   KANTE.load();
+  Station3D.fetchRouter();
   const check = () => { try { checkSwissRules(Date.now()); } catch {} };
   'requestIdleCallback' in window ? requestIdleCallback(check, { timeout: 5000 }) : setTimeout(check, 1000);
 });
