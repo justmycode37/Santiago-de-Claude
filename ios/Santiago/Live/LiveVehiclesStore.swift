@@ -89,10 +89,8 @@ final class LiveVehiclesStore {
 
     /// Whether the map shows them now: Settings has them on and the map is seen and close enough, or a journey's rides are watched.
     private var wanted: Bool {
-        guard active else { return false }
-        if watched != nil || line != nil { return true }
-        if app.map.isAsleep { return false }
-        return followedKey != nil || app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
+        guard active, !app.map.isAsleep else { return false } // (those of a followed trip, too, are for the map alone)
+        return watched != nil || line != nil || followedKey != nil || app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
     }
 
     /// Called whenever the map has moved, Settings changed or the app came back: the stream or poll is kept, moved to the

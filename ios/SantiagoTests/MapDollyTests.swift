@@ -104,6 +104,18 @@ struct MapDollyTests {
         #expect(d.insets[2] == 300)
     }
 
+    /// Seen again, and nobody knows yet where the vehicle is: once somebody does the camera is there in one frame, however far that is.
+    @Test func whoWaitedForThePlaceIsThereAtOnce() {
+        var d = MapDolly(Self.shot(0), insets: .zero, at: 0)
+        d.isCalm = true
+        d.goAlong(zoom: Self.zoom, heading: 0, pitch: 0, takes: 0.9)
+        d.move(to: 0.02)
+        d.move(to: 0.04)
+        #expect(abs(Self.metres(d.shot)) < 0.01)
+        d.move(to: 0.06, place: Self.at(5000))
+        #expect(abs(Self.metres(d.shot) - 5000) < 0.1)
+    }
+
     /// The app was away for a while.
     @Test func afterAPauseItIsWhereItBelongs() {
         var d = MapDolly(Self.shot(0), insets: .zero, at: 0)

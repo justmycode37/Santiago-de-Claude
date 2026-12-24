@@ -314,15 +314,18 @@ final class MapHost: NSObject {
         if let a = along {
             if dolly == nil {
                 if a.isTheirs { (along!.zoom, along!.pitch) = (map.zoomLevel, map.camera.pitch) }
-                (along!.waits, along!.isTheirs) = (false, false)
+                along!.isTheirs = false
                 var d = MapDolly(seen, insets: map.contentInset.vector, at: now)
                 d.isCalm = UIAccessibility.isReduceMotionEnabled || a.waits
                 d.goAlong(zoom: along!.zoom, heading: a.heading, pitch: along!.pitch, takes: Self.over)
                 d.set(insets: model.insets.vector, takes: Self.over)
                 dolly = d
             }
-            dolly!.move(to: now, place: a.place())
-            dolly!.isCalm = UIAccessibility.isReduceMotionEnabled
+            // (seen again it is there at once, though it may take a moment until somebody knows where that is)
+            let at = a.place()
+            dolly!.isCalm = UIAccessibility.isReduceMotionEnabled || a.waits
+            dolly!.move(to: now, place: at)
+            if at != nil { along!.waits = false }
         } else {
             dolly?.move(to: now)
             if dolly?.isThere == true { dolly!.arrive() }
@@ -428,7 +431,7 @@ final class MapHost: NSObject {
         let c = center ?? middle, h = heading ?? frame.heading, height = view.bounds.height
         let z = zoom ?? distance.map { MapZoom.zoom(distance: $0, latitude: c.latitude, height: height) } ?? frame.zoom
         let near = min(max(z, MapZoom.min), MapZoom.max)
-        let wished = pitch.flatMap { $0 > 0 ? $0 : nil }, flat = pitch == nil ? frame.pitch : 0
+        let wished = pitch.flatMap { $0 > 0 ? $0 : nil }, flat = pitch == nil && !MapModel.has3D ? frame.pitch : 0
         // (3D may be switched on or off before it is asked again)
         let make = { [unowned self] in Camera(center: c, zoom: near, heading: h, pitch: wished ?? (model.in3D ? lie(at: near) : flat)) }
         go(duration: duration, curve: curve, make)
