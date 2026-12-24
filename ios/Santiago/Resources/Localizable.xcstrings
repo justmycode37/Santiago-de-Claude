@@ -52919,6 +52919,50 @@
         }
       }
     },
+    "While your iPhone is locked, delays and platform changes are not noticed, and the alarm for your stop goes by the last known times.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei gesperrtem iPhone werden Verspätungen und Gleiswechsel nicht bemerkt, und der Alarm für Ihren Halt richtet sich nach den zuletzt bekannten Zeiten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lorsque l’iPhone est verrouillé, les retards et les changements de voie ne sont pas remarqués, et l’alarme pour votre arrêt suit les dernières heures connues."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con l’iPhone bloccato, ritardi e cambi di binario non vengono notati, e l’avviso per la tua fermata segue gli ultimi orari noti."
+          }
+        }
+      }
+    },
+    "While your iPhone is locked, delays and platform changes are not noticed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei gesperrtem iPhone werden Verspätungen und Gleiswechsel nicht bemerkt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lorsque l’iPhone est verrouillé, les retards et les changements de voie ne sont pas remarqués."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con l’iPhone bloccato, ritardi e cambi di binario non vengono notati."
+          }
+        }
+      }
+    },
     "Who is responsible": {
       "localizations": {
         "de": {
@@ -56318,6 +56362,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "poco fa"
+          }
+        }
+      }
+    },
+    "last known: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zuletzt bekannt: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dernière heure connue : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ultimo orario noto: %@"
           }
         }
       }

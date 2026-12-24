@@ -92,13 +92,14 @@ final class LiveSessionTests: XCTestCase {
     ///   - ways: those through the 3D stations
     ///   - walk: the engine's
     private func restart(reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil, ways: @escaping (Set<StationAsk>) async -> [StationAsk: StationWay] = { _ in [:] },
-                         walk: @escaping @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk = { _ in throw KanteError(reason: .down) }) {
+                         walk: @escaping @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk = { _ in throw KanteError(reason: .down) },
+                         online: @escaping () -> Bool = { true }) {
         let rides = rides!, clock = EngineClock()
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         let engine = JourneyEngine(known: { nil }, ready: { nil }, plan: { _ in throw KanteError(reason: .down) }, walk: walk,
                                    trip: { await rides.trip($0) }, saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
         tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock), reminders: reminders, clock: clock, engine: engine, defaults: defaults, reopen: reopen,
-                                 stationWays: ways)
+                                 stationWays: ways, online: online)
     }
     /// The app was ended while the train `id` was followed, and is started again.
     private func leaveOff(_ id: String = "old", in minutes: Double = 5, reopen: @escaping (SharedJourney) async -> JourneyStore.Reopened) async {
@@ -354,6 +355,63 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound])
     }
 
+    /// Into a tunnel: the page says that the times are old, and out of it they are asked for at once.
+    func testOutOfATunnelTheLiveTimesAreAskedForAtOnce() async throws {
+        var isOnline = true
+        restart(online: { isOnline })
+        list("a", in: 5)
+        await rides.tell(.with { t in
+            t.tripID = "trip-a"
+            t.liveInfo.state = .predicted
+        })
+        tracking.start(journeyID: "a")
+        await until("it is asked for") { await rides.asked.count == 1 }
+        await rides.answer()
+        await until("its live times are there") { tracking.trip?.hasHeard(ride: 0) == true }
+        XCTAssertNil(tracking.stale)
+        (tracking.network.offlineS, tracking.network.askS) = (0.5, 0)
+        isOnline = false
+        await until("it is said") { tracking.stale == .init(text: "Offline · check times at the stop", isOffline: true) }
+        let asked = await rides.asked.count
+        XCTAssertEqual(asked, 1, "not half a minute later yet")
+        isOnline = true
+        await until("they are asked for") { await rides.asked.count == 2 }
+        await until("nothing is old") { tracking.stale == nil }
+    }
+
+    /// They go on every second, on the same step: what lists the steps hears nothing of it.
+    func testOnTheSameStepTheListOfStepsIsLeftAlone() async throws {
+        list("a", in: -5)
+        tracking.start(journeyID: "a")
+        await until("they are on the train") { tracking.currentStep == 0 && tracking.mapProgress != nil }
+        nonisolated(unsafe) var isTold = false
+        withObservationTracking { _ = tracking.currentStep } onChange: { isTold = true }
+        let place = tracking.place, progress = tracking.mapProgress
+        await until("they have gone on") { tracking.place != place && tracking.mapProgress != progress }
+        XCTAssertFalse(isTold)
+        tracking.stop()
+        XCTAssertNil(tracking.currentStep)
+        XCTAssertNil(tracking.mapProgress)
+    }
+
+    /// What was asked for before the network went is not given up when it is back.
+    func testWhatIsAskedForIsNotGivenUpInATunnel() async throws {
+        var isOnline = true
+        restart(online: { isOnline })
+        list("a", in: 5)
+        tracking.start(journeyID: "a")
+        await until("it is asked for") { await rides.asked.count == 1 }
+        tracking.network.askS = 0
+        isOnline = false
+        try await Task.sleep(for: .seconds(1.3))
+        isOnline = true
+        try await Task.sleep(for: .seconds(1.3))
+        let asked = await rides.asked.count
+        XCTAssertEqual(asked, 1)
+        await rides.answer()
+        await until("its answer counts") { tracking.trip?.rides[0].trouble() == .cancelled }
+    }
+
     /// In a pocket and without an answer of the engine: the train has gone by its timetable, and they are still far from it on the way there.
     /// (At the stop itself it may just be late: there only a measured departure counts, `testWhenABusHasGoneWithoutThem`.)
     func testAMissedRideIsSaidWithoutTheEngine() async throws {
@@ -391,7 +449,7 @@ final class LiveSessionTests: XCTestCase {
         await until("the trip has it") { tracking.trip?.steps[0].isStations == true }
         XCTAssertEqual(app.journeys.timelines["a"]?.steps[0].isStations, true)
         XCTAssertEqual(tracking.trip?.steps[0].walkS, app.journeys.timelines["a"]?.steps[0].walkS)
-        XCTAssertFalse(tracking.drawing.ways.isEmpty, "the map draws it")
+        XCTAssertFalse(tracking.mapWays.isEmpty, "the map draws it")
         // another platform
         let was = try XCTUnwrap(tracking.trip?.steps[0].walkS), leg = try XCTUnwrap(tracking.trip?.rides[0].legs[0])
         await rides.tell(.with { r in

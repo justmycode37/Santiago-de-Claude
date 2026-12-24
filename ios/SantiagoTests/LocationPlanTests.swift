@@ -19,7 +19,50 @@ struct LocationPlanTests {
         #expect(!plan(.off, [.map, .way, .measure, .compass], front: false).runs)
         #expect(!plan(front: false, settled: false).runs)
         for mode in [GpsMode.coarse, .ride, .precise] { #expect(plan(mode, front: false).runs) }
-        #expect(plan(.ride, front: false) == LocationPlan(accuracy: .tenMetres, filterM: 15) && plan(.coarse, front: false) == LocationPlan(accuracy: .kilometre, filterM: 500))
+        #expect(plan(.ride, front: false) == LocationPlan(accuracy: .tenMetres, spacing: .ride))
+        #expect(plan(.coarse, front: false) == LocationPlan(accuracy: .hundredMetres, spacing: .coarse))
+    }
+
+    /// Since iOS 16.4 an app out of sight that filters by distance, or asks for a place coarser than 100 m, may be put to sleep: the trip would then
+    /// not begin half an hour before its start. (`Accuracy` has nothing coarser.)
+    @Test func iOSHasNoReasonToPutTheAppToSleep() {
+        let needs: [LocationNeed] = [.map, .way, .camera, .measure, .record, .recordAtRest, .compass]
+        let groups: [[LocationNeed]] = [[], needs] + needs.map { [$0] }
+        for mode in [GpsMode.off, .coarse, .ride, .precise] {
+            for some in groups {
+                for settled in [true, false] {
+                    let p = plan(mode, Set(some), front: false, settled: settled)
+                    #expect(p.filterM == nil, "\(mode) \(some)")
+                    #expect(p.runs == LocationPlan.goesOnUnseen(tracking: mode, needs: Set(some)), "\(mode) \(some)")
+                }
+            }
+        }
+    }
+
+    /// At home, 45 minutes before the trip, a fix a second: one a minute is looked at.
+    @Test func aPhoneThatLiesStillCostsLittle() {
+        let home = LatLon(lat: 46.948, lon: 7.44)
+        func looked(_ s: FixSpacing?, seconds: Int, _ at: (Int) -> LatLon) -> [Int] {
+            var sieve = FixSieve()
+            return (0..<seconds).filter { sieve.passes(at($0), time: 1000 + Double($0), s) }
+        }
+        #expect(looked(.coarse, seconds: 600) { _ in home } == Array(stride(from: 0, to: 600, by: 60)))
+        #expect(looked(nil, seconds: 5) { _ in home } == [0, 1, 2, 3, 4], "each, where each is wanted")
+        // a train that stands: before the trip would go on by the timetable
+        #expect(looked(.ride, seconds: 60) { _ in home } == [0, 10, 20, 30, 40, 50] && FixSpacing.ride.seconds * 1000 < TrackTuning.rideStaleMs)
+        // … at 5 m/s every 15 m, at 30 m/s each
+        func east(_ v: Double) -> (Int) -> LatLon { { LatLon(lat: 46.948, lon: 7.44 + Double($0) * (v + 0.05) / 75_990) } }
+        #expect(looked(.ride, seconds: 10, east(5)) == [0, 3, 6, 9] && looked(.ride, seconds: 4, east(30)) == [0, 1, 2, 3])
+    }
+
+    /// An old fix, or a clock that was set back, holds nothing up.
+    @Test func afterABreakTheNextFixCounts() {
+        var sieve = FixSieve()
+        let at = LatLon(lat: 46.948, lon: 7.44)
+        func passes(_ time: Double, _ s: FixSpacing?) -> Bool { sieve.passes(at, time: time, s) }
+        #expect(passes(1000, .coarse) && !passes(1059, .coarse) && passes(1060, .coarse))
+        #expect(passes(500, .coarse))
+        #expect(!passes(505, .ride) && passes(505, nil), "back in front: each one")
     }
 
     /// A day on skis or a bike is a reason of its own, beside the journey's.

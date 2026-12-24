@@ -20,7 +20,7 @@ struct TrackingScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
                         VStack(alignment: .leading, spacing: 20) {
-                            if let g = tracking.guidance { NowHead(guidance: g) }
+                            TripNowHead()
                             hint
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
@@ -68,22 +68,29 @@ struct TrackingScreen: View {
     private func steps(_ trip: JourneyTimeline) -> some View {
         var c = SheetContext(app: app, store: app.journeys, journey: trip.journey, now: Date(timeIntervalSince1970: tracking.now))
         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
-        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.place?.i)
+        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.currentStep)
     }
 
     /// What keeps the app from saying where to go and when to get off, and the way to change it; the first one that is so.
     @ViewBuilder private var hint: some View {
         if tracking.gpsOff {
-            hint("Location is off: the journey is followed by its timetable.", "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
+            hint("Location is off: the journey is followed by its timetable.", detail: blind, "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
         } else if tracking.gpsRough {
             hint("Precise location is off: the journey is followed by its timetable.", "Use exact location") { app.location.askForPrecise() }
-        } else if reminders.isDenied, app.settings.settings.alightBuzz || app.settings.settings.tripNotice {
+        } else if reminders.isDenied, tracking.wantsNotices {
             hint("Notifications are off: with the app closed nothing tells you when to get off.", "Turn them on in Settings") { open(UIApplication.openNotificationSettingsURLString) }
         }
     }
-    private func hint(_ text: LocalizedStringKey, _ button: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+    /// Without a position iOS lets the app do nothing out of sight.
+    private var blind: LocalizedStringKey {
+        tracking.wantsNotices && !reminders.isDenied
+            ? "While your iPhone is locked, delays and platform changes are not noticed, and the alarm for your stop goes by the last known times."
+            : "While your iPhone is locked, delays and platform changes are not noticed."
+    }
+    private func hint(_ text: LocalizedStringKey, detail: LocalizedStringKey? = nil, _ button: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text).fixedSize(horizontal: false, vertical: true)
+            if let detail { Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             Button(button, action: action).buttonStyle(.chip())
         }
     }
@@ -111,6 +118,18 @@ struct TrackingScreen: View {
         } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
             app.map.show(at, zoom: 18)
         } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: 17) }
+    }
+}
+
+/// What to do now, and that the live times are old. (Its metres change with every fix: read here, the steps below are not built again for them.)
+private struct TripNowHead: View {
+    @Environment(TrackingStore.self) private var tracking
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let g = tracking.guidance { NowHead(guidance: g) }
+            if let s = tracking.stale { QuietLine(text: Text(line: s.text), symbol: s.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
+        }
     }
 }
 

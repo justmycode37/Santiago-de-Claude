@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -164,6 +164,11 @@ A line with an outline is two shapes, the outline with the lower `order`. `dash`
 `line-dasharray`. `trim: 0.3...1` draws only that part of a `.line` (in shares of its length on the map: `JourneyMapParts.share(of:atKm:)`
 works it out from kilometres): the way behind you and the way ahead are two shapes of one line, and as you go only their `trim`
 changes. A dynamic `UIColor` follows light and dark.
+
+A followed journey is told every second where the traveller is. `JourneyMapDrawing` reads its ways and looks for its stops along them once,
+until they are others, and moves the `trim` by no less than two points on the screen. While the world in 3D covers the flat map, a shape's new
+way goes to MapLibre only when the flat map is seen again (`PlacedShape.isBehind`). The stops, boards and names are gone through when one of
+them is passed, not with the line.
 
 ### What lies on top
 

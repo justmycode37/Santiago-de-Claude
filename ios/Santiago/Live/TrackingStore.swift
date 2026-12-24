@@ -23,7 +23,13 @@ final class TrackingStore {
     private(set) var isArrived = false
     /// Live times and position are followed already (from half an hour before the start).
     private(set) var isLive = false
-    private(set) var drawing = TripDrawing()
+    /// The live times shown are old: without a network, in a tunnel, or because nothing has come for a while.
+    private(set) var stale: StaleTimes?
+    /// The step they are on. (`place` moves with every fix: a list of steps that read it would be built again every second.)
+    private(set) var currentStep: Int?
+    /// For the map: how far they are, and the walks that go another way than planned, by the journey's parts.
+    private(set) var mapProgress: JourneyMapParts.Progress?
+    private(set) var mapWays: [Int: [CLLocationCoordinate2D]] = [:]
     /// "Looks like you're on the 12 to Bern".
     private(set) var offer: RideOfferText?
     /// "Have you been to …?", before a new way leaves the via out.
@@ -34,6 +40,7 @@ final class TrackingStore {
     /// They wanted to, but it is not offered any more: its alarms are all that is left of it.
     private(set) var isGone = false
 
+    struct StaleTimes: Equatable { var text: String, isOffline: Bool }
     struct ViaQuestion: Identifiable { var id: Int; var via: String; fileprivate var answer: (Bool) -> Void }
 
     var isTracking: Bool { journeyID != nil }
@@ -83,6 +90,8 @@ final class TrackingStore {
     @ObservationIgnored private var wantsAnotherWay = false
     /// … and they are found, or at this time.
     @ObservationIgnored private var anotherWayBy: Double?
+    @ObservationIgnored private let online: () -> Bool
+    @ObservationIgnored var network = NetworkWatch()
     @ObservationIgnored private let reopen: (SharedJourney) async -> JourneyStore.Reopened
     @ObservationIgnored private let stationWays: (Set<StationAsk>) async -> [StationAsk: StationWay]
     /// So long a walk with a moved platform waits for the station's own way (s); then it has the engine's until that comes.
@@ -105,13 +114,15 @@ final class TrackingStore {
     /// - Parameters:
     ///   - reopen: finds a kept journey again
     ///   - stationWays: the ways through the 3D stations
+    ///   - online: whether the phone has a network
     init(app: AppModel, live: LiveVehiclesStore, reminders: ReminderCenter, clock: EngineClock = EngineClock(), engine: JourneyEngine? = nil,
          defaults: UserDefaults = .standard, reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil,
-         stationWays: ((Set<StationAsk>) async -> [StationAsk: StationWay])? = nil) {
+         stationWays: ((Set<StationAsk>) async -> [StationAsk: StationWay])? = nil, online: (() -> Bool)? = nil) {
         (self.app, self.live, self.reminders, self.clock, self.defaults) = (app, live, reminders, clock, defaults)
         self.engine = engine ?? JourneyEngine(app.kante)
         self.reopen = reopen ?? { await app.journeys.reopen($0) }
         self.stationWays = stationWays ?? { await app.journeys.ways($0) }
+        self.online = online ?? { app.journeys.isOnline }
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
         camera.here = { [weak self] in self?.cameraHere }
@@ -147,12 +158,6 @@ final class TrackingStore {
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
         app.location.onFix = { [weak self] l in self?.fix(l) }
         app.location.start()
-        loop = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.tick()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
         tick()
         camera.start()
         Task { [reminders, wantsNotices] in
@@ -161,7 +166,22 @@ final class TrackingStore {
         }
     }
     /// What is said on the way is wanted, in one way or the other.
-    private var wantsNotices: Bool { settings.tripNotice || settings.alightBuzz }
+    var wantsNotices: Bool { settings.tripNotice || settings.alightBuzz }
+
+    /// Looks again every second, less often where nobody sees it and nothing happens yet.
+    private func goRound() {
+        loop?.cancel()
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .seconds(self?.pauseS ?? 1))
+            }
+        }
+    }
+    private var pauseS: Double {
+        guard let f = follower, anotherWayBy == nil else { return 1 }
+        return f.pauseS(isHidden: isHidden, alarms: [reminders.rules.leave?.at, reminders.rules.snoozed?.at].compactMap(\.self), now: now)
+    }
 
     /// Follows `f`, a journey just started or planned on from where they are.
     private func begin(_ f: TripFollower, id: String) {
@@ -180,6 +200,7 @@ final class TrackingStore {
         // (the planner may not have had the ways through the stations yet: its walks are this trip's own from here on)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && !f.trip.steps[$0].isStations }
         run("stations") { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
+        goRound()
     }
 
     // MARK: After the app was ended
@@ -233,9 +254,10 @@ final class TrackingStore {
         dropLateWays()
         (loop, follower, planned, watch, own, near) = (nil, nil, nil, nil, nil, [:])
         (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
-        (journeyID, trip, guidance, place, offer, question) = (nil, nil, nil, nil, nil, nil)
-        (share, isByPosition, isArrived, isLive, isReplanning, drawing) = (0, false, false, false, false, TripDrawing())
-        (riding, firstUnboarded, anotherWayBy) = ([], 0, nil)
+        (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
+        (share, isByPosition, isArrived, isLive, isReplanning) = (0, false, false, false, false)
+        (currentStep, mapProgress, mapWays) = (nil, nil, [:])
+        (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         app.journeys.followedID = nil
         app.location.onFix = nil
         app.location.setTracking(.off)
@@ -265,7 +287,10 @@ final class TrackingStore {
         guard follower != nil else { return }
         follower!.options = walking // (step-free, say, chosen on the way counts at once)
         if let ask = follower!.follow(now: now) { walk(ask) }
-        if nextPoll.map({ ContinuousClock.now >= $0 }) ?? true { poll() }
+        // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
+        let t = ContinuousClock.now
+        network.look(isOnline: online(), at: t)
+        if network.isDue(at: t) || nextPoll.map({ t >= $0 }) ?? true { poll() }
         update()
         if let by = anotherWayBy, let f = follower, gpsOff || now >= by || f.surePlace(now: now).here != nil {
             anotherWayBy = nil
@@ -280,20 +305,21 @@ final class TrackingStore {
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
         if f.isOver(arrivedAt: arrivedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(isHidden: isHidden, isPrecise: app.location.isPrecise, now: now))
-        keepsScreenOn = f.keepsScreenOn(now: now)
+        keepsScreenOn = f.keepsScreenOn(isSaving: ProcessInfo.processInfo.isLowPowerModeEnabled, now: now)
 
         let g = f.guidance(now: now, edges: edges), at = f.progress(now: now), step = place?.i
         if guidance != g { guidance = g }
         if place != at { place = at }
+        set(\.currentStep, at?.i)
         set(\.isByPosition, f.activeTrack(now: now) != nil)
         set(\.isArrived, f.track?.arrived == true)
         set(\.isLive, f.isLive(now: now))
+        set(\.stale, staleTimes(f, now: now))
         set(\.riding, f.riding)
         set(\.firstUnboarded, f.firstUnboarded(now: now))
         set(\.share, (f.share(now: now) * 500).rounded() / 500)
-        if drawnVersion != f.version, let planned { (drawnVersion, drawing.ways) = (f.version, f.mapWays(planned: planned)) }
-        let p = f.mapProgress(now: now)
-        if drawing.progress != p { drawing.progress = p }
+        if drawnVersion != f.version, let planned { (drawnVersion, mapWays) = (f.version, f.mapWays(planned: planned)) }
+        set(\.mapProgress, f.mapProgress(now: now))
         // (its times move with every fix on a rerouted walk: for the list every few seconds are enough)
         if isNews || step != at?.i || now - tripAt > 10 {
             tripAt = now
@@ -305,16 +331,22 @@ final class TrackingStore {
                 kept?.keep(defaults)
             }
         }
-        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, now: now))
+        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isBlind: gpsOff, now: now))
         reminders.run(reminders.rules.following(f.trip, journey: kept?.journey, isLive: f.isLive(now: now), wanted: wantsNotices, now: now))
         tell(g, f)
         // (a ride is missed by the clock and their place too, without an answer of the engine)
         reminders.run(reminders.rules.changed(f, isHidden: isHidden, wanted: settings.tripNotice, now: now))
         if let g {
-            if settings.tripNotice { activity.show(f, g, now: now, isVisible: !isHidden) } else { activity.end() }
+            if settings.tripNotice { activity.show(f, g, stale: stale?.text, now: now, isVisible: !isHidden) } else { activity.end() }
         }
         watchVehicles(f, now: now)
         lookForAnotherRide()
+    }
+    /// (while they are asked for the page waits with saying so, but what it says stays until they have come)
+    private func staleTimes(_ f: TripFollower, now: Double) -> StaleTimes? {
+        guard f.track?.arrived != true else { return nil }
+        let isOffline = network.isOffline(at: .now)
+        return f.trip.stale(now: Date(timeIntervalSince1970: now), offline: isOffline, asking: stale == nil && tasks.isRunning("trips")).map { StaleTimes(text: $0, isOffline: isOffline) }
     }
     private func set<V: Equatable>(_ key: ReferenceWritableKeyPath<TrackingStore, V>, _ v: V) { if self[keyPath: key] != v { self[keyPath: key] = v } }
 
@@ -332,6 +364,7 @@ final class TrackingStore {
         if on { reminders.rules.hidden(f, now: now) } else {
             reminders.run(reminders.rules.shown())
             nextPoll = nil
+            goRound() // (it may be in a longer pause)
             tick()
         }
     }
@@ -358,7 +391,7 @@ final class TrackingStore {
     func relabel() {
         reminders.relabel()
         guard let f = follower else { return }
-        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, now: now))
+        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, isBlind: gpsOff, now: now))
         // (the directions through a station are written once, in the language of then; a walk from where they stood is the engine's)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].reroute == nil }
         dropLateWays() // (in the language of then, as those under way)
@@ -384,11 +417,13 @@ final class TrackingStore {
     private func poll() {
         guard let f = follower, !tasks.isRunning("trips") else { return }
         nextPoll = .now + .seconds(JourneyTimeline.pollS)
+        network.asked(at: .now)
         let asks = f.trip.toAsk(now: now), engine = engine
         guard !asks.isEmpty else { return }
         run("trips") { [weak self] isMine in
             let answers = await Self.all(asks) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
             guard isMine(), let self, follower != nil else { return }
+            if answers.contains(where: { $0.1 != nil }) { network.answered() }
             _ = follower!.took(answers.map { (ask: $0.0, trip: $0.1) }, now: now)
             update(isNews: true)
             // (beside the live times: the next ones never wait for a walk)

@@ -212,6 +212,32 @@ struct MapHostTests {
         #expect(host.showsFlat && seen() == before.filter { $0.key != way })
     }
 
+    /// Under the world in 3D the way behind a traveller goes on every second: the flat map gets it when it is seen again.
+    @Test func aWayThatMovesOutOfSightIsBroughtLater() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        func show(_ share: Double) { layer.surface.setShapes([line("way", .journey) { $0.trim = 0...share }]) }
+        show(0.2)
+        let way = try #require(layer.surface.shapes["way"])
+        /// Where the line ends that MapLibre has.
+        func end() -> Double? {
+            guard let id = (way.layers.first as? MLNLineStyleLayer)?.sourceIdentifier, let source = host.view.map.style?.source(withIdentifier: id) as? MLNShapeSource,
+                  let drawn = source.shape as? MLNPolyline, drawn.pointCount > 0 else { return nil }
+            return drawn.coordinates[Int(drawn.pointCount) - 1].longitude
+        }
+        func ends(at share: Double) -> Bool {
+            guard case .line(let all) = way.shape.geometry, let want = MapOutline.part(of: all, 0...share).last, let end = end() else { return false }
+            return abs(end - want.longitude) < 1e-9
+        }
+        show(0.3)
+        #expect(!way.isBehind && ends(at: 0.3))
+        host.showsFlat = false
+        #expect(!way.isBehind)
+        show(0.4)
+        #expect(way.isBehind && way.shape.trim == 0...0.4 && ends(at: 0.3))
+        host.showsFlat = true
+        #expect(!way.isBehind && ends(at: 0.4))
+    }
+
     /// On satellite pictures every name is white, whatever colour it has on the map.
     @Test func namesAreWhiteOnPictures() {
         let stop = MapNameStyle(ink: 0x176B87, darkInk: 0x65B5CE)

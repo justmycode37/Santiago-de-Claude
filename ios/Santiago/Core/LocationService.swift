@@ -154,7 +154,6 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         case .best: kCLLocationAccuracyBest
         case .tenMetres: kCLLocationAccuracyNearestTenMeters
         case .hundredMetres: kCLLocationAccuracyHundredMeters
-        case .kilometre: kCLLocationAccuracyKilometer
         }
         manager.distanceFilter = next.filterM ?? kCLDistanceFilterNone
         if next.runs != was?.runs { if next.runs { manager.startUpdatingLocation() } else { manager.stopUpdatingLocation() } }
@@ -175,7 +174,12 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let isPretending = false
     #endif
 
-    private func take(_ locations: [CLLocation]) {
+    @ObservationIgnored private var sieve = FixSieve()
+
+    private func take(_ all: [CLLocation]) {
+        // (whoever simulates a place is there until the next fix, near or not)
+        if isSimulated { sieve = FixSieve() }
+        let locations = all.filter { sieve.passes(LatLon($0.coordinate), time: $0.timestamp.timeIntervalSince1970, plan?.spacing) }
         guard let last = locations.last else { return }
         (location, isSimulated) = (last, false)
         // (once allowed, the next fix may still be an old one)
@@ -210,6 +214,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private func forget() {
         stop()
         (location, heading, headingAccuracy, recentFixes, isRough, isSimulated) = (nil, nil, nil, [], false, false)
+        sieve = FixSieve()
     }
 
     /// What the traveller lets the app know, as iOS says it.
