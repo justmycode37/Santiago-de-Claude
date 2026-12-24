@@ -18,6 +18,7 @@ struct MapPage: View {
     var body: some View {
         MapCanvas(map: app.map, isBehind: app.isBehind(.map))
             .ignoresSafeArea()
+            .background { MapTraveller() }
             .overlay {
                 VStack(spacing: 0) {
                     EdgeBlur(edge: .top, span: EdgeReach.top)
@@ -35,12 +36,6 @@ struct MapPage: View {
             .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
-            .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) } }
-            .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
-            .onChange(of: app.location.isAuthorized, initial: true) { _, may in
-                app.map.showsUser = may
-                if !may, app.location.location == nil { app.map.forgetPlace() }
-            }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
             .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
@@ -83,6 +78,22 @@ struct MapPage: View {
             async let tunnels = RailTunnels.load()
             await live.know(index, tunnels)
         }
+    }
+}
+
+/// Hands on to the map where the traveller is and faces. A view of its own: the compass and the GPS speak many times a second, and nothing
+/// else of the page is made again for them.
+private struct MapTraveller: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Color.clear
+            .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) } }
+            .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
+            .onChange(of: app.location.isAuthorized, initial: true) { _, may in
+                app.map.showsUser = may
+                if !may, app.location.location == nil { app.map.forgetPlace() }
+            }
     }
 }
 
