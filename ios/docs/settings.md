@@ -18,7 +18,8 @@ speed to the preset that fits, and `PaceNotice` says so on the home sheet until 
 duration are kept, on the device.
 
 **Testing tools** (developer mode): logs a walk (also one drawn on the map, which the simulated location then walks), runs the check,
-sets the clock, adds dummy trips. What they report stays in English.
+sets the clock, adds dummy trips. What they report stays in English. Developer mode is in debug builds only (`dev.sh build`, `test`, `shot`): a release build has no
+switch for it and reads a stored one as off.
 
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
 address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in

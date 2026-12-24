@@ -55,7 +55,10 @@ enum HillChoice: String, CaseIterable, Identifiable {
 /// Where Settings can be opened at (`AppModel.openSettings`): one of its sections, or a page of its own.
 enum SettingsPlace: Hashable {
     case access, speed, display, about
-    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), developer, fares, tripHistory, travelProfile, events, mapLayers
+    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), fares, tripHistory, travelProfile, events, mapLayers
+    #if DEBUG
+    case developer
+    #endif
 
     var isSection: Bool {
         switch self {
@@ -80,12 +83,14 @@ struct SettingsDestination: View {
         case .privacy: PrivacyScreen()
         case .credits: AcknowledgementsScreen()
         case .acknowledgement(let name): if let item = Acknowledgement.named(name) { AcknowledgementScreen(item: item) }
-        case .developer: DeveloperScreen()
         case .fares: FareSuggestionsScreen()
         case .tripHistory: TripHistoryScreen()
         case .travelProfile: FareProfileScreen()
         case .events: EventsScreen()
         case .mapLayers: MapLayersScreen()
+        #if DEBUG
+        case .developer: DeveloperScreen()
+        #endif
         }
     }
 }
@@ -120,7 +125,9 @@ struct SettingsScreen: View {
                     displaySection($store.settings)
                     aboutSection
                     resetSection
+                    #if DEBUG
                     developerSection($store.settings)
+                    #endif
                 }
                 .task {
                     guard let place = app.settingsPlace else { return }
@@ -286,6 +293,7 @@ struct SettingsScreen: View {
         AppClock.shared.stop()
     }
 
+    #if DEBUG
     private func developerSection(_ s: Binding<Settings>) -> some View {
         Section {
             SettingToggle(title: "Developer mode", symbol: "hammer", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
@@ -299,6 +307,7 @@ struct SettingsScreen: View {
             }
         }
     }
+    #endif
 }
 
 /// Settings › Transport types: what to travel with, at least one.
