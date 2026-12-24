@@ -16,6 +16,7 @@ struct OnboardingScreen: View {
 
     @State private var page = Self.firstPage
     @State private var player = DemoPlayer()
+    @State private var choosingLanguage = false
 
     var body: some View {
         ZStack {
@@ -32,6 +33,11 @@ struct OnboardingScreen: View {
         }
         .background(Palette.page.ignoresSafeArea())
         .interactiveDismissDisabled()
+        .sheet(isPresented: $choosingLanguage) {
+            NavigationStack {
+                LanguageScreen().toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { choosingLanguage = false } } }
+            }
+        }
         .onAppear { if page == .demo { player.start(reduceMotion: reduceMotion) } }
     }
 
@@ -80,6 +86,7 @@ struct OnboardingScreen: View {
             Text("Want to see what the app can do for you?").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
             Text("Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.")
                 .font(.title3).foregroundStyle(.secondary)
+            LanguageOfferLine { choosingLanguage = true }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: 480, alignment: .leading)
@@ -207,7 +214,7 @@ struct TourButton: View {
 
     var body: some View {
         if quiet {
-            Button(action: action) { label.foregroundStyle(Palette.accentInk).padding(.vertical, 8).contentShape(Rectangle()) }.buttonStyle(PressFade())
+            Button(action: action) { label.foregroundStyle(Palette.accentInk).padding(.vertical, 8).contentShape(Rectangle()) }.buttonStyle(.words)
         } else {
             Button(action: action) { label }.mainButton()
         }

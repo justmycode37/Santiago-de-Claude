@@ -51,6 +51,15 @@ struct LanguageTests {
         #expect(ar.isRightToLeft && AppLanguage.of("he")!.isRightToLeft && !AppLanguage.of("tr")!.isRightToLeft)
     }
 
+    /// Said once, in the iPhone's language, to whoever has not chosen one: the app has theirs too.
+    @Test func theirLanguageIsOffered() {
+        #expect(LanguageOffer(chosen: nil, device: ["sq-CH", "de-CH"])?.language.code == "sq" && LanguageOffer(chosen: nil, device: ["pt-PT"])?.text.hasPrefix("A app") == true)
+        #expect(LanguageOffer(chosen: nil, device: ["cy-GB"])?.text == "Cymraeg") // no sentence: its own name
+        #expect(LanguageOffer(chosen: nil, device: ["de-CH", "sq"]) == nil && LanguageOffer(chosen: "en", device: ["sq-CH"]) == nil)
+        #expect(LanguageOffer(chosen: nil, device: ["tlh"]) == nil && LanguageOffer(chosen: nil, device: []) == nil)
+        for code in LanguageOffer.sentences.keys { #expect(AppLanguage.of(code)?.code == code && AppLanguage.of(code)?.isOwn == false, "\(code)") }
+    }
+
     @Test func namesAndSearch() {
         let de = AppLanguage.of("de")!, fr = AppLanguage.of("fr")!, en = AppLanguage.english
         #expect(fr.name(in: en) == "French" && fr.name(in: de) == "Französisch" && fr.ownName == "Français" && en.ownName == "English")
