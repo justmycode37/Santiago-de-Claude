@@ -288,6 +288,10 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
 - **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. For names that is part of the
   same answer; of the stops a few are looked at in each frame (0.06 ms), all of them within about a second, and once more when the map has come to rest. The traveller, the journey's own signs and what is chosen are always seen. Buildings hide nothing.
 
+- **What it costs**: measured in the simulator while the map turns (`world-meter:`, and `world-meter-bare:` without names), the main thread needs 0.004 ms for names in a usual frame and 0.03 to 0.05 ms at 99 %. In
+  nine runs each over Zürich and Lauterbrunnen, 1.5 % of the frames were late with names, 1.7 % without: no difference that can be told from the Mac's other work.
+- **Short of memory, or behind another page**: names that are seen stay, with the tiles they are from; out of sight all of it goes, the picture too.
+
 Not there: numbers of roads, heights along contour lines, names along glaciers (all lie flat on the ground), and swisstopo's small pictures beside sights and waterfalls (their names are).
 
 ## Budgets
