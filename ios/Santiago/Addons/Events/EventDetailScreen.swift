@@ -52,7 +52,7 @@ struct EventDetailScreen: View {
     private func head(_ event: CommunityEvent) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: event.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            Text(verbatim: event.whenLine).font(.headline).foregroundStyle(.secondary)
+            PartsText(event.whenLine).font(.headline).foregroundStyle(.secondary)
             if event.isOver(at: AppClock.now) {
                 Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
             }
@@ -122,7 +122,7 @@ struct EventDetailScreen: View {
         if !dates.isEmpty {
             LazyVStack(alignment: .leading, spacing: 0) {
                 Text("Other dates").font(.title3.bold()).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
-                ForEach(dates) { item in link(item.event) { Text(verbatim: item.event.whenLine) } }
+                ForEach(dates) { item in link(item.event) { PartsText(item.event.whenLine) } }
             }
         }
         if !others.isEmpty {
