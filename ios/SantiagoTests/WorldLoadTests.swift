@@ -390,7 +390,7 @@ import Testing
     }
 
     /// `TileShelf` enforces its disk byte limit on the very first write of a session, trimming oversized folders from earlier runs even after a single tiny write.
-    @Test func tileShelfEnforcesLimitOnFirstWrite() throws {
+    @Test func tileShelfEnforcesLimitOnFirstWrite() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-limit-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let sub = folder.appending(path: "trim-1", directoryHint: .isDirectory)
@@ -408,14 +408,19 @@ import Testing
             try FileManager.default.setAttributes([.modificationDate: baseDate.addingTimeInterval(Double(i) * 10)], ofItemAtPath: file.path)
         }
 
-        // Open a fresh shelf with limit = 10 KB and write one tiny tile (< 10% of limit).
+        // Open a fresh shelf with limit = 10 KB and write one tiny tile (< 10% of limit); background `tidy()` trims promptly without blocking the write.
         let shelf = TileShelf(folder: folder, name: "trim", version: 1, limit: 10_000)
         var tinyW = TileBlob.Writer()
         tinyW.add([UInt8](repeating: 1, count: 64))
         shelf.write(TileKey(10, 99, 0), try tinyW.blob())
 
-        let urls = try FileManager.default.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey])
-        let totalBytes = urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        var totalBytes = Int.max
+        for _ in 0..<200 {
+            let urls = try FileManager.default.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey])
+            totalBytes = urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            if totalBytes <= 10_000 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(totalBytes <= 10_000, "oversized folder (\(totalBytes) B) must be trimmed to <= 10 KB on first write")
         // Oldest tiles evicted; newest tile kept.
         #expect(shelf.read(TileKey(10, 0, 0)) == nil)
