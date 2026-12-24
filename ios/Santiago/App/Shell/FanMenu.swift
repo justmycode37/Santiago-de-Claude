@@ -17,16 +17,19 @@ struct FanMenuButton: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            ForEach(Array(items.enumerated()), id: \.element) { i, item in
-                button(item)
-                    .overlay(alignment: .trailing) { label(item).offset(x: -Fab.size - 8) }
-                    .scaleEffect(isOpen || still ? 1 : 0.4)
-                    .offset(y: isOpen || still ? CGFloat(i + 1) * Self.step : 0)
-                    .animation(isOpen ? WebCurve.bounce.animation(0.3).delay(Double(i) * 0.02) : WebCurve.spring.animation(0.22), value: isOpen)
-                    .opacity(isOpen ? 1 : 0)
-                    .animation(.easeOut(duration: 0.15), value: isOpen)
+            ZStack(alignment: .topTrailing) {
+                ForEach(Array(items.enumerated()), id: \.element) { i, item in
+                    button(item)
+                        .overlay(alignment: .trailing) { label(item).offset(x: -Fab.size - 8) }
+                        .scaleEffect(isOpen || still ? 1 : 0.4)
+                        .offset(y: isOpen || still ? CGFloat(i + 1) * Self.step : 0)
+                        .animation(isOpen ? WebCurve.bounce.animation(0.3).delay(Double(i) * 0.02) : WebCurve.spring.animation(0.22), value: isOpen)
+                        .opacity(isOpen ? 1 : 0)
+                        .animation(.easeOut(duration: 0.15), value: isOpen)
+                }
             }
             .allowsHitTesting(isOpen)
+            .accessibilityElement(children: .contain)
             .accessibilityHidden(!isOpen)
             looks.offset(x: -Self.step, y: CGFloat(items.count) * Self.step)
             main
