@@ -211,6 +211,23 @@ struct JourneyMapPartsTests {
         #expect(d.parts == nil)
     }
 
+    /// A train's line is led to its platforms once for each way and platform, and goes back when that is the usual one again.
+    @Test func theLineIsLedToThePlatforms() throws {
+        var d = JourneyMapDrawing()
+        d.show(train())
+        let rides = d.takeNew(), step = try #require(rides.keys.first), way = JourneyGeometry.ridePath(try #require(rides[step]))
+        #expect(d.takeNew().isEmpty, "asked once")
+        let led = LiveLine(way.map { LiveGeo.offset($0, east: 0, north: 20) }, cum: LiveGeo.cumKm(way))
+        func line() -> CLLocationCoordinate2D? { d.parts?.lines.first { $0.step == step && $0.kind == .ride }?.coordinates.first }
+        #expect(d.lay([step: led], of: rides) && line()?.latitude == led.points[0].latitude)
+        d.show(train(late: 120))
+        #expect(d.takeNew().isEmpty && line()?.latitude == led.points[0].latitude, "other times are the same line")
+        #expect(d.lay([:], of: rides) && line()?.latitude == way[0].latitude)
+        #expect(!d.lay([:], of: rides))
+        d.show(nil)
+        #expect(d.takeNew().isEmpty && !d.lay([step: led], of: rides))
+    }
+
     @Test func anotherStepIsDrawnAtOnce() {
         var d = JourneyMapDrawing()
         d.show(train(), progress: .init(step: 1, km: 39.95))
