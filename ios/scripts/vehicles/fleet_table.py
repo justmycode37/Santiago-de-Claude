@@ -1,5 +1,6 @@
 """Puts fleet/*.json together into the app's `fleet.json`: which formations there are, and which run on which lines. See README.md, "Lines"."""
 import json, re, sys
+from itertools import product
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MODES = {'rail', 'tram', 'metro', 'funicular', 'rack', 'cable', 'boat', 'bus'}
@@ -57,6 +58,10 @@ def make(cars, out):
                 if k in n: n[k] = [q.upper() for q in n[k]]
             if bad := set(n.get('mode', [])) - MODES: wrong.append(f'{f.name}: no such mode: {bad}')
             n['use'] = uses(r['use']); n['from'] = f.name; table['rules'].append(n)
+    said = {}
+    for r in table['rules']:
+        for key in product([r.get('op')], *(r.get(k, ['']) for k in ('mode', 'cat', 'line', 'in'))):
+            if said.setdefault(key, r) is not r: wrong.append(f"{said[key]['from']} and {r['from']} both say what {' '.join(q for q in key if q)} is")
     owners = {}
     for key, names in table['operators'].items():
         for n in names:
