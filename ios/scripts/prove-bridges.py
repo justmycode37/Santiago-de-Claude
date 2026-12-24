@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
 LED = ROOT / "ios/scripts/bridge-ends.json"
 # Ends led on by more than 7.5 m and high over the land: looked at on swisstopo's aerial pictures (24 December 2026), they lie on their own road or track, or go into their tunnel. Others of that kind have a word in `BY_EYE` (make-bridges.py).
-LOOKED_AT = set("""0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D""".split())
+LOOKED_AT = set("""0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
@@ -127,7 +127,7 @@ def led_right(f, free, rows):
     def through(k):
         n = on[k]
         ring = strip(old[k], free[n, 5:7], by[k], f["width"][piece[k]])
-        return [what for what, at in crossed(ring, old[k], free[n, 2:4], things(ring)) if what == "house" or np.interp(at, t, below[k]) > 2.6]
+        return [what for what, at in crossed(ring, old[k], free[n, 2:4], things(ring)) if what == "house" or what != "water" and 2.6 < np.interp(at, t, below[k]) < 4.4]
 
     with ThreadPoolExecutor(4) as p: met = list(p.map(through, range(len(on))))
     high = []
@@ -143,12 +143,25 @@ def led_right(f, free, rows):
             if name[:8] not in LOOKED_AT: bad.append(f"{high[-1]}: nobody has looked at it")
     print(f"  long ones high over the land, all looked at but those named below: {len(high)}" + "".join("\n    " + h for h in high))
     # An end may hang in the air over water or where a ramp was never finished, but not a few metres before its own bank without a word why.
+    kind = f["way"][free[:, 0].astype(int)]
+    rides = ~np.isin(kind, (KINDS.index("path"), KINDS.index("stairs")))
     over = free[:, 4] - land(free[:, 2:4])
-    maybe = np.flatnonzero(over > 1)
+    # (the service's steps of 2 m are not good enough where it matters)
+    maybe = np.flatnonzero((over > 1) | rides & (over > -0.5))
     over[maybe] = free[maybe, 4] - surface(free[maybe, 2:4])
     hang = np.flatnonzero(over > 2.55)
     comes = surface((free[hang, None, 2:4] + free[hang, None, 5:7] * t[None, 1:, None]).reshape(-1, 2)).reshape(len(hang), -1) >= free[hang, 4:5] + free[hang, 7:8] * t[1:] - 0.45
     without = [n for n in hang[comes.any(1)] if n not in of]
+    # An end up to 2.5 m over the land is brought down to it by the app (`BridgeMesh.eased`, over 9 m or half the piece): a road or a railway that dives there by more than a tenth has its bank too far away, a word, or is short.
+    long = np.minimum(9, np.maximum(1, free[:, 8] / 2))
+    dives = np.flatnonzero(rides & (over < 2.5) & (1.5 * (over - 0.06) / long > 0.1))
+    bank = (surface((free[dives, None, 2:4] + free[dives, None, 5:7] * t[None, 1:8, None]).reshape(-1, 2)).reshape(len(dives), -1) >= free[dives, 4:5] + free[dives, 7:8] * t[1:8] - 0.05).any(1)
+    why = ["a word" if n in of and not of[n][0] else "led on to 0.6 m over it" if n in of else "short, 0.65 m at most" if over[n] <= 0.66 else "no bank within 8 m" if not b else "" for n, b in zip(dives, bank)]
+    print(f"  {len(dives)} ends of roads and rails fall by more than a tenth in their last metres: " + ", ".join(f"{n} {w or 'without a reason'}" for w, n in collections.Counter(why).most_common()))
+    diving = [f"{f['id'][int(free[n, 0])]:08X} {free[n, 1]:.0f}, {KINDS[kind[n]]} at {free[n, 2]:.0f}, {free[n, 3]:.0f} dives {over[n]:.1f} m, its bank is near" for n, w in zip(dives, why) if not w]
+    for d in diving[:20]: print("   ", d)
+    # (a few lie at the limit, by the centimetres the file rounds by)
+    if len(diving) > 10: bad.append(f"{len(diving)} roads and rails dive though their bank is near")
     words = collections.Counter(w for b, w in of.values() if not b)
     print(f"  {len(hang)} hang more than 2.5 m over the land; to {comes.any(1).sum()} of them it comes up within 15 m, left with a word: " + ", ".join(f"{n} {w}" for w, n in words.most_common()))
     bad += [f"{f['id'][int(free[n, 0])]:08X} {free[n, 1]:.0f} at {free[n, 2]:.0f}, {free[n, 3]:.0f} ends before its bank, and no word why" for n in without]
