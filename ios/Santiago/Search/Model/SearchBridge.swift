@@ -31,7 +31,7 @@ extension SearchResult {
         address = p.info?[PlaceInfo.address]
         photo = p.info?[PlaceInfo.image]
         photoIsLogo = p.info?[PlaceInfo.photoIsLogo] == "1"
-        if p.origin == .pin { iconOverride = SearchIcon(symbol: "mappin") }
+        iconOverride = p.origin == .pin ? SearchIcon(symbol: "mappin") : p.symbol.map { SearchIcon(symbol: $0) }
     }
 }
 
