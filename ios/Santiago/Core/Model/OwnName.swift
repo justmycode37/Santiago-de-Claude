@@ -7,7 +7,7 @@ nonisolated enum OwnName: Hashable, Codable, Sendable {
     case kind(word: String)
     /// What it is and whose: "Pharmacy (Amavita)".
     case kindOf(word: String, name: String)
-    /// "Bern, platform 7", "Zytglogge, bay B"
+    /// "Bern, platform 7", "Schanzenstrasse, bay B"
     case platform(stop: String, ref: String, of: QuayText.Kind)
     /// "Dropped pin"
     case pin
@@ -22,15 +22,16 @@ nonisolated enum OwnName: Hashable, Codable, Sendable {
         self = .kindOf(word: category, name: String(name.dropFirst(category.count + 2).dropLast()))
     }
 
+    // (the language is said here: the short `String(localized:)` that knows it is not part of what the logic tests compile)
     var shown: String {
         switch self {
         case .kind(let word): AppText.string(word)
         case .kindOf(let word, let name): "\(AppText.string(word)) (\(name))"
-        case .platform(let stop, let ref, .platform): String(localized: "\(stop), platform \(ref)")
-        case .platform(let stop, let ref, .bay): String(localized: "\(stop), bay \(ref)")
-        case .platform(let stop, let ref, .pier): String(localized: "\(stop), pier \(ref)")
-        case .pin: String(localized: "Dropped pin")
-        case .start(let hike): if let hike { String(localized: "Start of \(hike)") } else { String(localized: "Start of hike") }
+        case .platform(let stop, let ref, .platform): String(localized: "\(stop), platform \(ref)", bundle: AppText.bundle, locale: AppText.locale)
+        case .platform(let stop, let ref, .bay): String(localized: "\(stop), bay \(ref)", bundle: AppText.bundle, locale: AppText.locale)
+        case .platform(let stop, let ref, .pier): String(localized: "\(stop), pier \(ref)", bundle: AppText.bundle, locale: AppText.locale)
+        case .pin: String(localized: "Dropped pin", bundle: AppText.bundle, locale: AppText.locale)
+        case .start(let hike): if let hike { String(localized: "Start of \(hike)", bundle: AppText.bundle, locale: AppText.locale) } else { String(localized: "Start of hike", bundle: AppText.bundle, locale: AppText.locale) }
         }
     }
 
