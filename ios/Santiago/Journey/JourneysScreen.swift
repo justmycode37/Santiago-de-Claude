@@ -69,6 +69,7 @@ struct JourneysScreen: View {
         .refreshable {
             pulled = true
             await store.refresh()
+            if store.phase == .loaded { Haptics.refreshed() } // (else what went wrong is felt already)
             pulled = false
         }
         .sharesJourney($share)

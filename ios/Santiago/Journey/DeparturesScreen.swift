@@ -132,7 +132,10 @@ struct DeparturesScreen: View {
         .navigationTitle(Text("Departures"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
-        .refreshable { await model.load(stop) }
+        .refreshable {
+            await model.load(stop)
+            Haptics.refreshed(model.staleNote == nil && model.phase == .loaded)
+        }
         .boardTurns(turn) {
             await model.open(stop, stops: app.stops as? StopStore)
             showOnMap()
