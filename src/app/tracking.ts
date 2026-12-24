@@ -15,11 +15,12 @@ import type { Fix } from '../gps-filter.ts';
 import { hillStart, type HillCue, type StreetSegment } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
 import { journey, searchState, tracking, type JourneyVia } from './state.ts';
+import { viasOf } from '../shared-journey.ts';
 import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
-import { LiveState, PositionState, type Trip } from '../kante-api.ts';
+import { LiveState, PositionState, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
 interface TripPlace { i: number; kmIn: number; walkedKmIn?: number }
 export interface TimedPlace extends TripPlace { ended?: boolean }
@@ -31,7 +32,7 @@ export interface TrackState extends TripSnap {
 type VehicleState = { km: number; at?: string | null; from?: string | null; to?: string | null }
   & ({ engine: KanteAdvancedPosition; tNow: number; trip: Trip } | { engine?: undefined; tNow?: undefined; trip?: undefined });
 type MapTile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['getTileByID']>>;
-const POOR_ACC = 50, OFF_POOR_MS = 8000, BOARDED_KM = 0.3, RIDE_STALE_MS = 15000, ASK_MS = 10000;
+const POOR_ACC = 50, OFF_ACC = 150, OFF_POOR_MS = 8000, BOARDED_KM = 0.3, RIDE_STALE_MS = 15000, ASK_MS = 10000;
 const ROLLING = { ms: 8000, windowMs: 20000, speed: 6, maxAcc: 30, maxAccMoving: 60, jump: 0.7 };
 const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
 const cumOf = new WeakMap<LngLat[], number[]>(), streetCache = new WeakMap<MapTile, StreetSegment[]>(), resolvedGrade = new WeakMap<RoutedWalk, HillCue | null>();
@@ -247,7 +248,7 @@ function trackOnce() {
     ...rest, i: journey.steps.length - 1, kmIn: 0, km: lay.total, v: tracking.geoVersion, offCount: 0, off: false, onRoute: true, arrived: true, missed: null, ...extra,
   });
   if (tracking.arrivedAt === journey.steps) return void (tracking.track = arrive(s));
-  const here = journey.steps[s.i], tolAcc = Math.min(Math.max(userAccuracy, rawAcc), 150);
+  const here = journey.steps[s.i], tolAcc = Math.min(Math.max(userAccuracy, rawAcc), OFF_ACC);
   const tol = isRoutedFoot(here) && !s.guess ? Math.max(25, tolAcc) + 20 : Math.max(35, tolAcc) + 30;
   const plat = s.d > 30 ? toPlatform(s) : Infinity, onPlat = plat <= tol, near = Math.min(s.d, free ? free.d : Infinity, plat), onRoute = !!tracking.track?.onRoute || near <= tol;
   if (notOnItYet() && !onRoute) return void (tracking.track = null);
@@ -291,19 +292,42 @@ export function journeyProgress(): TripPlace | null {
   const t = activeTrack(), p = t && ridingPlace(t, nowMs());
   return t ? (p === t ? p : { ...t, ...p }) : journey.steps.length ? timeProgress() : null;
 }
+export interface Aboard { leg: RideLeg; last: StopCall; lastSeq: number; nextSeq: number }
+/** The vehicle you are on, and the stops around you: by GPS, or without any good enough (a tunnel) by the live times of the trip you follow. */
+export function aboardNow(now = nowMs()): Aboard | null {
+  const t = activeTrack(), blind = !gpsOn() || ((takenFix()?.acc ?? 0) > OFF_ACC && !notOnItYet());
+  const p = t || (blind && document.body.classList.contains('following')) ? journeyProgress() : null, st = p && journey.steps[p.i];
+  if (st?.type !== 'ride' || gotAt(st) != null || t?.missed || t?.arrived) return null;
+  if (t ? !st.s.legs[0].onboard && !movedOff(st, t.kmIn) : now >= st.t1!) return null;
+  const { s } = st, k = st.stopIdx[Math.max(0, stopKms(st).findLastIndex((km) => km <= p!.kmIn + 0.03))];
+  const n = Math.max(0, s.seqIdx.findLastIndex((m) => Math.min(...m.values()) <= k)), calls = [...s.seqIdx[n]];
+  const next = calls.find(([, x]) => x > k && !s.stops[x].skipped);
+  return next ? { leg: s.legs[n], last: s.stops[k], lastSeq: calls.findLast(([, x]) => x <= k)![0], nextSeq: next[0] } : null; // (null: as good as where you get off)
+}
+/** Without GPS, not on a vehicle: the stop where you got off last by the live times (or are about to). */
+export const gotOffAt = (now = nowMs()): StopCall | null =>
+  (gpsOn() ? null : journey.steps.findLast((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 <= now)?.s.to) ?? null;
 export const sayViaLeftOut = () =>
   void (journey.via && showToast([{ asIs: journey.via.title }, 'is too close to the start or destination to route through it. Planned without it this time.'], 6000));
-export function viaDone(onBoard = false): boolean {
-  const v = journey.via, { t, p, here } = gpsPlace(), s = v && t ? viaNow(journey.steps, v.kanteId, v.stayS, p, nowMs(), here) : null;
+/** `nth`: of several vias, from the first. */
+export function viaDone(onBoard = false, nth = 0): boolean {
+  const v = viasOf(journey.via)[nth], { t, p, here } = gpsPlace(), s = v && t ? viaNow(journey.steps, v.kanteId, v.stayS, p, nowMs(), here, viasOf(v).length) : null;
   return !!s && (s.behind || (onBoard && !v!.kanteId?.startsWith('st:') && s.at != null));
 }
-export function askViaDone(via: JourneyVia, still: () => boolean, then: (gone: boolean | null) => void) {
+function askViaDone(via: JourneyVia, still: () => boolean, then: (gone: boolean | null) => void) {
   const id = ++tracking.viaAsk, say = (gone: boolean | null) => {
     if (id !== tracking.viaAsk) return;
     tracking.viaAsk++;
     if (still()) then(gone);
   };
   showToast(['Have you been to', { asIs: `${via.title}?` }], ASK_MS, [{ label: 'Yes', run: () => say(true) }, { label: 'No', run: () => say(false) }], () => say(null));
+}
+/** At one of several vias, a place: the engine plans nothing from so near through it. */
+const atVia = (v: JourneyVia | undefined) => !!v && !!journey.via?.next && !v.kanteId?.startsWith('st:') && !!userLngLat && gpsOn() && distKm(userLngLat, v.lngLat) < 0.03;
+/** Asks about each via you look done with, from the first, up to one you have not been to; `then` gets how many you have. `at`: also about one you are at. */
+export function askViasDone(onBoard: boolean, still: () => boolean, then: (been: number) => void, at = false, been = 0): void {
+  if (!viaDone(onBoard, been) && !(at && atVia(viasOf(journey.via)[been]))) return then(been);
+  askViaDone(viasOf(journey.via)[been], still, (gone) => (gone ? askViasDone(onBoard, still, then, at, been + 1) : then(been)));
 }
 export const gpsPlace = () =>
   ((t) => ({ t, p: !t ? null : t.off || t.offCount ? t.lastOn ?? { i: 0, kmIn: 0 } : t, here: t ? userLngLat : null }))(userLngLat && gpsOn() ? tracking.track : null);
@@ -386,9 +410,10 @@ function streets(tile: MapTile): StreetSegment[] {
       line.slice(1).map((b, i) => ({ a: line[i] as LngLat, b: b as LngLat, separated: !!p.brunnel || p.subclass === 'steps' || !!Number(p.layer) }))));
   return streetCache.set(tile, result).get(tile)!;
 }
+/** (`minZ`: the zoom it was made for; one of the last zoom the source has serves every zoom above it too) */
 const loadedAt = (src: string, origin: LngLat, minZ: number) => map.style?.tileManagers[src]?.getRenderableIds()
   .map((id) => map.style.tileManagers[src].getTileByID(id))
-  .find((t) => !!t && t.tileID.canonical.z >= minZ && Math.floor(mercX(origin[0]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.x
+  .find((t) => !!t && t.tileID.overscaledZ >= minZ && Math.floor(mercX(origin[0]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.x
     && Math.floor(mercY(origin[1]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.y);
 export function walkingGrade(path: RoutedWalk, fix: Fix | null, now: number): HillCue | null {
   const origin = path.coords[0], f = path.facts;

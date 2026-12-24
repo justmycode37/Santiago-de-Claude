@@ -11,7 +11,9 @@ export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, { clean: 
 const SAVED_LOC = LAST_LOCATION_KEY.get();
 export const openedOnFallback = !SAVED_LOC;
 const IS_WEBKIT_MOBILE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// MapLibre reads its tiles in one worker, but for Safari's three; a processor is left for the page
 if (IS_WEBKIT_MOBILE || /^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent)) maplibregl.setWorkerCount(3);
+else maplibregl.setWorkerCount(Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 1)));
 declare const __CHECK_STYLES__: boolean | undefined;
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
 export const MAP_BOUNDS: [LngLat, LngLat] = [[4.5, 44.9], [12.2, 48.6]];
@@ -20,6 +22,7 @@ export const map = new maplibregl.Map({
   container: 'map', pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': getComputedStyle(root).getPropertyValue('--page-bg').trim() } }] },
   center: SAVED_LOC || FALLBACK, zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM, minZoom: 6, maxZoom: 20, maxBounds: MAP_BOUNDS,
+  zoomLevelsToOverscale: undefined, // the tiles end at zoom 14: cutting them for 15 and on reads the whole tile again for each piece
   attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, maxPitch: 60,
   bearingSnap: 0, fadeDuration: 120, refreshExpiredTiles: false, validateStyle: CHECK_STYLES,
 });

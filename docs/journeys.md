@@ -99,6 +99,16 @@ makes it get off there and board again at least that much later. The row's ✕ t
 it; Close ends it with the trip, while ⇅, another destination and another time keep it. Leaving the field with no
 station picked closes the row again.
 
+**Up to three vias** (`MAX_VIAS`): "+ Via" stays and adds one more, after those there are, as "Via here" does. With
+several, each has a row of its own (`viaRowOf()`): its name over its stay (a tap sets it), an arrow to change places
+with the one above (the first: below), and ✕. The rows step aside while you search. ⇅ turns their order round too. Adding one when GPS has you
+past another takes that one off, and says so. `journey.via` is the first via and
+has the others behind it (`JourneyVia.next`; `viasOf()`, `chainVias()` in `src/shared-journey.ts`), so whatever passes
+the via on passes all: the history, a saved journey, a link, a plan from on board. The stays together are 12 h at most. `placeVias()` in `src/app/journey-steps.ts` finds each in the
+journey, in order, and marks its steps with its count from the last (the ones you have been to go from the front).
+A short link's record holds one via only, so a trip with several is always shared with its `#r=` link (five fields per
+via), which a version of the app from before them refuses rather than leaving one out.
+
 The sheet shows the station as a stop of its own, with the stay ("Via · stay at least 30 min"): before the change there
 (after its walk when that leads there from another station), before the first ride when it is walked to from the
 start, after the last ride when the destination is walked to from there (that walk leaves after the stay, as the
@@ -124,7 +134,10 @@ vehicle skip no longer counts as going through it: the sheet says "No longer goe
 The engine decides when a via is too close: a via station that is an end's station, or a via place under 10 m of an
 end. That request is asked again without it (`ask()` in `src/engine-journey.ts`), its journeys marked
 (`Journey.viaLeftOut`: no via in their timeline), and the app says so; the via stays, and every other request
-(Earlier, Later, the "Less outside" companion, the next plan) asks through it again.
+(Earlier, Later, the "Less outside" companion, the next plan) asks through it again. With several vias none is left out:
+nothing is planned, and the app says which rule it is (`viaRefusal()`): one is too close to an end, or two places in a
+row are within walking distance of each other, which the engine wants as one via with a stay for both. Such a plan may
+take 30 s, twice as long as another, before it counts as too slow (`KANTE.plan()`).
 
 With an engine that plans through any place (GetMeta's "via_place"), the via is any place: its row searches as the
 destination's does (stations, stops, addresses, places), and its pin can be dragged or tapped onto the map, or "Via
@@ -144,6 +157,20 @@ empty); the links and saved journeys through a station from before still open as
 and would plan as if it were not there, so a link's or reload's via is let go there, with "Via stops aren't available
 right now". A trip with a via waits for the engine's features before it is planned (a link or reload comes before
 them); the meta not answering, it asks through the via as a place all the same.
+
+**While you are on a vehicle** a via added, changed (its stay too) or removed plans on from that vehicle, not from the
+middle of its line (`replanVia()` in `src/app/pill.ts`, through `KanteJourney.onboard()` as in "Another vehicle than
+planned" below). `aboardNow()` in `src/app/tracking.ts` tells which one: by GPS past the platform you boarded at and not
+yet where you get off, or, following without GPS good enough to tell (a tunnel), by the live times. Following but between
+vehicles, it plans from where you are (without GPS: from the stop you got off at last by the live times). Either way it leaves now, whatever start and time were picked, unless the trip has
+not begun yet. With no answer or no way on, the journey stays as it was, with the via it had.
+
+Under way the fields are hidden: "Add a via stop" ("Change the via stop", for its stay too) behind the ⋯ button shows them
+(`openVia()` in `src/app/trip-ends.ts`) until it is planned or you tap elsewhere, and the trip is still followed after.
+There is one via at a time there: another takes its place. A trip planned with several is followed with all of them, but
+they are changed only before you set off (the ⋯ button and "Via here" are not offered). Replan asks "Have you been to …?"
+of each GPS has you done with or at, from the first (`askViasDone()`), and plans on through the rest. A reload finds such a journey again from the stop passed last. While
+the vehicle stands at a stop, the way on starts at its next stop, not there.
 
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
 a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.
@@ -717,6 +744,41 @@ opens the two fields.
 
 Location refused says what to do for the phone and browser it is on (the Android app: Android's settings, with a
 button to them), at start as from "Show my location" (`sayBlocked()`).
+
+## The last way home: `lastConnection()` (`src/last-connection.ts`), `src/app/last-way-home.ts`
+
+In the evening, with a [Home saved](search-history.md#saved-places), the app says when the last sensible connection home
+leaves. The time is when to leave where you are, the walk to the stop included.
+
+**Which one is the last.** An evening belongs to its day from 17:00 and goes on to 04:00 the next morning
+(`eveningOf()`). The engine is asked for the way home that arrives by 05:00, and of its answer the last one counts that
+
+- has a first ride that leaves before 04:00 (a first train at 04:30 is no way home, a night bus at 02:10 is),
+- is not cancelled and has no change that is already missed, and
+- takes at most an hour longer than the quickest one of the answer (not a night spent at a station).
+
+The number of changes does not matter; of two that leave together, the one with fewer changes counts. Weekends need no
+rule of their own: the night network is in the timetable. A night connection that leaves before 04:00 but is home only
+after 05:00 (a long way on a Saturday night) is not found; the one before it is named instead.
+
+**Where it shows.**
+
+- **The home sheet**, under Home and Work: "Leave by 00:06", from half an hour before "Leave in 23 min", then "Time to
+  leave", and once its first ride has left "Left at 00:11". A tap plans that journey (once it is time to leave: the way
+  home from now).
+- **A warning** half an hour before, once, and again when the time has become more than 5 min earlier (a cancellation,
+  another place): "Last way home: leave by 00:06", with "Show"; or "The last way home has already left, at 23:11" where
+  the one it told of is cancelled and the one before is gone. Only while the app is open.
+- **An open journey** that arrives in the evening: "Last way home from there" below its last stop, or a notice at the top
+  when it arrives after that one has left.
+
+**When it says nothing.** No Home saved; no position; home less than 500 m away, or no longer a walk than the maximum
+walk of Settings; faster than 5 m/s (riding); the way home is planned already; following a trip that has not arrived.
+
+**What it asks.** `lastConnection()` plans once, and asks for up to three pages before it where it holds only cancelled
+connections or those of the next morning ("Less outside" adds one request to the first). The home sheet's and the
+open journey's answer are each kept for 10 min or until you have moved 500 m, and for a minute from the warning until half
+an hour after its first ride has left (delays), or when the engine could not be reached. Changed routing settings ask again.
 
 ## When the engine cannot answer
 

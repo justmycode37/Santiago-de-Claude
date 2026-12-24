@@ -8,10 +8,13 @@ import * as MTB from '../src/extensions/mtb/route.ts';
 import type { Difficulty, History as MtbHistory, Kept, Kind as MtbKind, MtbArea, Prefs as MtbPrefs, Stretch, Tracker as MtbTracker, Trail } from '../src/extensions/mtb/route.ts';
 import * as SKI from '../src/extensions/ski/route.ts';
 import type { AreaMaps, PisteMap, RadarLift, RadarResort } from '../src/extensions/ski/route.ts';
+import * as DAY from '../src/extensions/ski/day.ts';
 import * as SC from '../src/extensions/sport-core.ts';
 import type { History as SkiHistory, LngLat as ExtLL, SkiArea, SkiLift as Lift, Tracker as SkiTracker } from '../src/extensions/sport-core.ts';
 import { Bikes } from '../src/kante-api.ts';
 import * as HK from '../src/extensions/hiking/hikes.ts';
+import * as HP from '../src/extensions/hiking/progress.ts';
+import { cumKm, offset, pointAtKm } from '../src/geo.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
 import { SRC_URL, anyProxy, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
@@ -508,7 +511,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
   const bent: PisteMap = { ...flat, p: flat.p.map((q, i) => (i === 4 ? [q[0], q[1], q[2] + 40, q[3]] : q)) }, half = SKI.mapPixel(bent, [8.01, 46.005]);
   const col: PisteMap = { ...flat, p: [0, 1, 2, 3, 4].map((i) => [8 + i * 0.005, 46 + i * 0.003, 100 + i * 200, 100 + i * 150]) };
   const mvMap: PisteMap = { ...flat, p: flat.p.map(([lon, ...q]) => [lon + 0.01, ...q] as [number, number, number, number]) };
-  const pickM = (ids: string[], ll: ExtLL) => ((x) => x && x.id + (x.m === mvMap ? ':moved' : ''))(SKI.pickMap({ x: flat, z: [{ url: 'l' }, mvMap], l: { url: 'l' } }, ids, ll));
+  const pickM = (ids: string[], ll: ExtLL) => ((x) => x && x.id + (x.m === mvMap ? ':moved' : ''))(SKI.pickMap({ x: flat, z: [{ url: 'l' }, mvMap], w: [flat, mvMap], l: { url: 'l' } }, ids, ll));
   const big = { id: 'big', b: [7.99, 46, 8.03, 46.03] as [number, number, number, number] }, small = { id: 'small', b: [8, 46, 8.01, 46.01] as [number, number, number, number] };
   const at = (loaded: [string, SkiArea][], ll: ExtLL = [8.005, 46.005], m = 0) => SKI.areasAt([big, small], new Map(loaded), ll, m).map((a) => a.id).join();
   const bigD: SkiArea = { ...area(), b: big.b, pistes: [{ d: 'easy', c: [[8.005, 46.006], [8.005, 46.004]] }], lifts: [] };
@@ -572,7 +575,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     valley(trip(rPart('B', 'Village')), trip(rPart('FUN', 'Foot'), rPart('IR', 'City'))), valley(trip(wlk), trip(rPart('B', 'Village'), rPart('GB', 'Up'))),
     hm(SC.downAt({ date: '', time: '' }, d13('11:00') + 20_000, 840)), hm(SC.downAt({ date: '', time: '' }, d13('23:50'), 900)),
     hm(SC.downAt({ date: '2026-12-14', time: '09:00' }, d13('23:50'), 600)), hm(SC.downAt({ date: '', time: '08:00' }, d13('11:00'), 600)),
-    pickM(['x', 'z'], [8.012, 46.005]), pickM(['x', 'z'], [7.99, 46.005]), pickM(['x', 'l'], [7.95, 46.005]), pickM(['x'], [9, 47]),
+    pickM(['x', 'z'], [8.012, 46.005]), pickM(['w'], [8.012, 46.005]), pickM(['w'], [8.02, 46.019]), pickM(['x', 'l'], [7.95, 46.005]), pickM(['x'], [9, 47]),
     pickM(['z', 'x'], [9, 47]), pickM(['l', 'x'], [9, 47]), pickM(['l', 'x'], [8, 46.005]), pickM(['y'], [8, 46.005]), pickM(['y', 'l'], [9, 47]), pickM(['y', 'x'], [8, 46.005]),
     at([['big', bigD], ['small', smD]]), at([]), at([['small', smD]]), at([], [8.0105, 46.005], 0.001), at([], [9, 47]), at([], [8.0312, 46.005], 0.001),
     pickA([B, A], [], S, inB), pickA([B, A], [], inB, V), pickA([A], [B], inB, V), pickA([A], [B], null, V),
@@ -582,9 +585,35 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     on([B], S, inB, inB), on([A], S, [9, 47], null), on([A], null, [9, 47], V), on([A], null, null, V), on([A], null, V, null)],
   [{ '2026-12-12': { novice: { s: 10, m: 50, top: 20 } } }, 40, 36, 80, 5, 'Valley', 'Foot', null,
     '2026-12-13 11:15', '2026-12-14 00:05', '2026-12-14 09:10', '2026-12-13 11:10',
-    'z:moved', 'x', 'x', 'x', 'z', 'l', 'x', null, null, 'x', 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
+    'x', 'w:moved', 'w', 'x', 'x', 'z', 'l', 'x', null, null, null, 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
     'A top way', 'B top none', null, 'A your position way', 'A,B/', 'A,B/', 'A/B', 'B/A', 'B/A null', 'A,B/ A top way',
     'A your position way', null, 'A top way', 'A', 'B,A', 'outside', 'on', 'outside', 'on', '-']);
+});
+
+test('Ski day: which valley station, and which journey there', () => {
+  const real = (id: string) => JSON.parse(fs.readFileSync(`ski/${id}.json`, 'utf8')) as SkiArea, names = (id: string, max?: number) => DAY.valleys(real(id), () => null, max).map((v) => v.name);
+  const adel = names('adelboden-lenk', 99), foot = (id: string, re: RegExp) => real(id).lifts.find((l) => re.test(l.n || ''))!.c[0];
+  assert(adel[0] === 'Oey-Bergläger' && !adel.some((n) => /Tschenten/.test(n)) && names('adelboden-lenk').length <= DAY.MAX_PLANS, `Adelboden: ${adel}`);
+  // (a village's walk between two lifts, and a side that reaches 39% of the area, are not cut off)
+  assert(names('flumserberg').some((n) => /Unterterzen/.test(n)) && names('hoch-ybrig').some((n) => /Weglosen/.test(n)), 'stations a short walk from the next lift');
+  const chable = foot('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon', /^Châble/);
+  const v4 = DAY.valleys(real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'), (p) => ({ m: 50, train: SC.distM(p, chable) < 300 }));
+  assert(SC.distM(v4[0].ll, chable) < 300, `4 Vallées: ${v4.map((v) => v.name)}`);
+  // (no stop near any lift, as in Braunwald, up a funicular: all are compared)
+  assert(DAY.valleys(real('braunwald'), () => ({ m: DAY.STOP_M + 1, train: false })).length > 0, 'an area with no stop near');
+
+  const T = (n: string, km: number, dep: number, arr: number, changes = 0) => ({ v: { lift: 0, name: n, ll: [8, 46] as ExtLL, km, lifts: [] }, trip: { dep: dep * 60_000, arr: arr * 60_000, changes } });
+  const order = (l: ReturnType<typeof T>[], soonest?: boolean) => DAY.rankTrips(l, soonest).map((x) => x.v.name).join();
+  eq([order([T('far', 80, 0, 90), T('near', 80, 60, 90)]), order([T('small', 20, 61, 90), T('big', 80, 60, 90)]), order([T('small', 20, 75, 90), T('big', 80, 60, 90)]),
+    order([T('two', 80, 61, 90, 2), T('one', 80, 60, 90, 1)]), order([T('late', 80, 60, 120), T('soon', 80, 50, 100)], true), order([])],
+  ['near,far', 'big,small', 'small,big', 'one,two', 'soon,late', '']);
+  const j = (dep: number, arr: number) => ({ dep, arr, transfers: 1 }), pick = (...a: Parameters<typeof DAY.pickTrip>) => ((x) => x && [x.trip.dep / 1000, x.trip.arr / 1000, !!x.j])(DAY.pickTrip(...a));
+  eq([pick([j(100, 200), j(150, 260), j(250, 310)], null, 0, 300), pick([j(100, 200)], null, 120, 300), pick([j(100, 200)], 50, 0, 300),
+    pick([j(100, 200), j(150, 190)], null, 0, 500, true), pick([j(100, 200)], 60, 0, 500, true), pick([j(600, 700)], null, 0, 500, true)],
+  [[150, 260, true], null, [250, 300, false], [150, 190, true], [0, 60, false], null]);
+  // (closed only when no gondola there is open: Le Châble has two)
+  const v4a = real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'), other = v4a.lifts.findIndex((l) => l.n === 'Châble - Verbier'), says = (o: boolean | null) => v4a.lifts.map((_, i) => (i === v4[0].lift ? false : i === other ? o : null));
+  eq([true, false, null].map((o) => DAY.shutAt(v4a, v4[0], says(o))), [false, true, true]);
 });
 
 await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async () => {
@@ -907,6 +936,109 @@ test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thin
     HK.formatDuration(152), HK.formatDuration(120), HK.formatDuration(2)],
   [{ n: 2, kind: 'National' }, { name: 'Gantrisch-Panoramaweg', stretch: 'Plaffeien (Zollhaus) – Gurnigelbad' },
     [[-1, 0], [0, 0], [0, 0], [1, 0], [1, 0], [2, 0]], [0, 1, 1, 2, 2, 3], 0, { up: 0, down: 0 }, { up: 250, down: 50 }, 120, 150, '2 h 30 min', '2 h', '5 min']);
+});
+
+/** Trails in kilometres east and north of 8, 47. */
+const hikeLine = (...xy: [number, number][]): HP.Line => {
+  const corners = xy.map(([x, y]) => offset([8, 47], x * 1000, y * 1000)), at = cumKm(corners), n = Math.round(at.at(-1)! / 0.02);
+  const pts = Array.from({ length: n + 1 }, (_, i) => pointAtKm(corners, at, (at.at(-1)! * i) / n));
+  return { pts, cum: cumKm(pts) };
+};
+/** Walks `kms` one after the other at 4 km/h, a fix every 10 s and a few metres off; `gapS`: how long the phone was away before. */
+const hikeWalk = (line: HP.Line, kms: [from: number, to: number, gapS?: number][], walk: HP.Walk | null = null) => {
+  let t = walk?.seen ?? 1e12, i = 0;
+  const seen: (HP.Progress | null)[] = [];
+  for (const [from, to, gapS = 10] of kms) {
+    t += (gapS - 10) * 1000;
+    const n = Math.max(1, Math.round(Math.abs(to - from) / (4 / 360)));
+    for (let k = 0; k <= n; k++) {
+      const ll = offset(pointAtKm(line.pts, line.cum, from + ((to - from) * k) / n), 6 * Math.sin(++i), 6 * Math.cos(i * 1.7));
+      walk = HP.follow(line, walk, { ll, acc: 10, t: t += 10_000 });
+      seen.push(walk && HP.progressOf(line, walk));
+    }
+  }
+  return { walk: walk!, seen, last: seen.at(-1) };
+};
+const hikeSays = (p: HP.Progress | null | undefined) => (p ? `${p.left.toFixed(1)} left, ${p.dir > 0 ? 'to the end' : 'to the start'}${p.arrived ? ', there' : ''}` : 'unsure');
+const LOOP = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0]); // 8 km
+const BACK = hikeLine([0, 0], [4, 0], [0, 0]); // 4 km there, 4 km back
+const ZIGZAG = hikeLine([-0.5, 0], [0.15, 0], [0.15, 0.015], [0, 0.015], [0, 0.03], [0.15, 0.03], [0.15, 0.045], [0, 0.045], [0, 0.06], [0.5, 0.06]); // legs 150 m long, 15 m apart
+const HAIRPIN = hikeLine([0, 0], [1, 0], [1, 0.03], [0, 0.03], [0, 0.06], [1, 0.06]); // 3 legs 30 m apart
+test('a hike: what is left on a loop, there and back, and between hairpins', () => {
+  const run = (line: HP.Line, ...kms: [number, number, number?][]) => hikeSays(hikeWalk(line, kms).last);
+  eq([run(LOOP, [0, 0]), run(LOOP, [0, 3]), run(LOOP, [0, 8]), run(LOOP, [8, 7]), run(LOOP, [5, 6]), run(LOOP, [6, 5])],
+    ['8.0 left, to the end', '5.0 left, to the end', '0.0 left, to the end, there', '7.0 left, to the start', '2.0 left, to the end', '5.0 left, to the start']);
+  eq([run(BACK, [0, 0]), run(BACK, [0, 3]), run(BACK, [0, 5]), run(BACK, [0, 8]), run(BACK, [2, 2]), run(BACK, [2, 2.2]), run(BACK, [6, 6.2])],
+    ['8.0 left, to the end', '5.0 left, to the end', '3.0 left, to the end', '0.0 left, to the end, there', 'unsure', '5.8 left, to the end', '1.8 left, to the end']);
+  // At the far end of the trail, then back the way you came.
+  const { seen: back } = hikeWalk(LOOP, [[4, 8], [8, 8], [8, 7.8]]), there = back.findIndex((p) => p?.arrived);
+  assert(there > 0 && back.slice(there).every((p) => !p || p.arrived || p.dir < 0 || p.left < 0.15) && hikeSays(back.at(-1)) === '7.8 left, to the start');
+  // Halfway, both ways have the same way left, but not the same climb: not said before you move.
+  eq([run(LOOP, [4, 4]), run(LOOP, [4, 4.2]), run(LOOP, [4, 3.8])], ['unsure', '3.8 left, to the end', '3.8 left, to the start']);
+  // Turned round before the far end: what is left is the way back, not the way on.
+  eq([run(BACK, [0, 3], [3, 2]), run(HAIRPIN, [0, 1.56]), run(HAIRPIN, [0, 2.56])], ['2.0 left, to the start', '1.5 left, to the end', '0.5 left, to the end']);
+  // Never a wrong number on the way.
+  for (const [line, to] of [[LOOP, 8], [BACK, 8], [HAIRPIN, 3.06], [ZIGZAG, 1.66]] as const) {
+    const { seen } = hikeWalk(line, [[0, to]]);
+    const off = seen.filter((p, k) => p && Math.abs(line.cum.at(-1)! - (to * k) / (seen.length - 1) - p.left) > 0.12).length;
+    assert(!off && seen.filter(Boolean).length > seen.length * 0.9, `${off} wrong, ${seen.filter(Boolean).length} of ${seen.length} shown`);
+  }
+});
+test('a hike: the phone back out of the pocket, breaks, and off the trail', () => {
+  // Away for 45 min: 3 km on, past the far end; or for 5 min only: 300 m on, still before it.
+  eq([[1, 4, 2700], [2.8, 5.8, 2700], [3.4, 3.7, 270]].map(([a, b, s]) => hikeSays(hikeWalk(BACK, [[0, a], [b, b, s]]).last)),
+    ['4.0 left, to the end', '2.2 left, to the end', '4.3 left, to the end']);
+  // Ten minutes later at a place passed both ways: 100 m on after a rest, or already on the way back? Not said until you walk on.
+  eq([hikeWalk(BACK, [[0, 3.5], [3.6, 3.6, 600]]), hikeWalk(BACK, [[0, 3.5], [3.6, 3.8, 600]]), hikeWalk(BACK, [[0, 3.5], [4.4, 4.6, 600]])].map((r) => hikeSays(r.last)),
+    ['unsure', '4.2 left, to the end', '3.4 left, to the end']);
+  // With a steady GPS: an hour later at the very place it was last seen at, on the way back by now? But a rest seen all along is no time to have walked in.
+  const still = (walk: HP.Walk, s: number) => HP.follow(BACK, walk, { ll: walk.at.ll, acc: 10, t: walk.t + s * 1000 })!;
+  const { walk: hutUp } = hikeWalk(BACK, [[0, 3.5]]), rested = Array.from({ length: 60 }).reduce<HP.Walk>((w) => still(w, 10), hutUp);
+  eq([hikeSays(HP.progressOf(BACK, still(hutUp, 3600))), hikeSays(HP.progressOf(BACK, rested))], ['unsure', '4.5 left, to the end']);
+  assert(hikeWalk(BACK, [[3.5, 3.7]], rested).seen.every((p) => p && p.left > 4.2));
+  // An hour on a bench by the trail changes nothing.
+  const bench = hikeWalk(LOOP, [[0, 3], ...Array.from({ length: 180 }, (): [number, number] => [3, 3])]);
+  assert(bench.seen.slice(-300).every((p) => p && Math.abs(p.left - 5) < 0.05 && p.dir > 0));
+  const { walk } = hikeWalk(LOOP, [[0, 3]]), at = (km: number, side: number) => offset(pointAtKm(LOOP.pts, LOOP.cum, km), side, 0);
+  const hut = HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 300_000 })!;
+  assert(Math.abs(hut.off! - 200) < 15 && hikeSays(HP.progressOf(LOOP, hut)) === '5.0 left, to the end');
+  eq([hikeSays(hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).last), hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).walk.off], ['4.8 left, to the end', undefined]);
+  // Out of the pocket beside the trail: not where it was last seen.
+  const seenOff = HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 30_000 })!, later = HP.follow(LOOP, seenOff, { ll: at(3.2, 200), acc: 10, t: walk.t + 900_000 })!;
+  eq([hut, seenOff, later].map((w) => w.unseen > 0), [true, false, true]);
+  // A quarter of an hour beside the trail, seen all along, then back on it 90 m earlier: not on the way back.
+  const beside = Array.from({ length: 90 }).reduce<HP.Walk>((w) => HP.follow(BACK, w, { ll: offset(hutUp.at.ll, 0, 70), acc: 10, t: w.seen + 10_000 })!, hutUp);
+  const again = hikeWalk(BACK, [[3.41, 3.6]], beside);
+  assert(beside.off! > 60 && again.walk.off == null && hikeSays(again.last) === '4.4 left, to the end' && again.seen.every((p) => !p || p.left > 4.2));
+  // Opened at a loop's start, then in the pocket: walked the other way, or fast the signed way? Not said until you walk on.
+  eq([hikeWalk(LOOP, [[0, 0], [5, 5, 3600]]), hikeWalk(LOOP, [[0, 0], [5, 4.8, 3600]]), hikeWalk(LOOP, [[0, 0], [3, 3.2, 3600]])].map((r) => hikeSays(r.last)),
+    ['unsure', '4.8 left, to the start', '4.8 left, to the end']);
+  // ... also where the loop ends 20 m from its start, or is a small one at the far end.
+  const open = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0.02]), summit = hikeLine([0, 0], [4, 0], [4.3, 0.3], [4.6, 0], [4.3, -0.3], [4, 0], [0, 0]);
+  eq([hikeWalk(open, [[0, 0], [5, 5, 3600]]), hikeWalk(summit, [[0, 0], [5, 5, 3600]])].map((r) => hikeSays(r.last)), ['unsure', 'unsure']);
+  // ... or 70 m from it; there, going on to the start (or, the other way round, to the end) is not setting off again.
+  const wide = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0.07]), whole = wide.cum.at(-1)!;
+  eq([hikeWalk(wide, [[0, 0], [5, 5, 3600]]), hikeWalk(wide, [[0, 0], [5, 4.8, 3600]])].map((r) => hikeSays(r.last)), ['unsure', '4.8 left, to the start']);
+  for (const [from, to, y] of [[whole - 1, whole, [70, 0]], [1, 0, [0, 70]]] as const) {
+    let { walk: w } = hikeWalk(wide, [[from, to]]);
+    for (let i = 0; i <= 12; i++) w = HP.follow(wide, w, { ll: offset([8, 47], 0, y[0] + (y[1] - y[0]) * Math.min(1, i / 7)), acc: 10, t: w.seen + 10_000 })!;
+    assert(HP.progressOf(wide, w)?.arrived, hikeSays(HP.progressOf(wide, w)));
+  }
+  // Too coarse to use, or never on the trail: nothing.
+  eq([HP.follow(LOOP, walk, { ll: at(5, 0), acc: 200, t: walk.t + 10_000 }) === walk, HP.follow(LOOP, null, { ll: at(3, 900), acc: 5, t: 1 })], [true, null]);
+});
+test('a hike: its heights are where they were measured', () => {
+  // 1 km straight in 2 points, then 1 km of bends in 598 that the thinned line cuts short.
+  const pts: HK.HikePoint[] = [[8, 47], ...Array.from({ length: 598 }, (_, i): HK.HikePoint => [...offset([8, 47], i % 2 ? 1.5 : 0, 1000 + i * 0.7), 500 + i] as HK.HikePoint)];
+  const kms = HK.profileKms(pts, [0, 500, 1000, 1000 + 597 * 0.7]), whole = HK.hikeKm(pts), own = HK.ownKms(pts);
+  assert(Math.abs(kms[1] - 0.5) < 0.02 && Math.abs(kms[2] - 1) < 0.02 && Math.abs(kms[3] - whole) < 1e-9 && whole > 1.9, `${kms} of ${whole}`);
+  assert(own.length === HK.ownHeights(pts).length && Math.abs(own[0] - 1) < 0.01 && Math.abs(own.at(-1)! - whole) < 1e-9);
+});
+test('a hike: the heights ahead, either way', () => {
+  const hs = [500, 700, 600, 900], kms = [0, 1, 3, 4];
+  const say = (km: number, dir: 1 | -1) => HP.heightsAhead(hs, kms, { km, dir });
+  eq([say(0, 1), say(2, 1), say(2, -1), say(4, 1), say(4, -1), HK.climb(say(2, 1))],
+    [[500, 700, 600, 900], [650, 600, 900], [650, 700, 500], [900], [900, 600, 700, 500], { up: 300, down: 50 }]);
 });
 
 const python = process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');

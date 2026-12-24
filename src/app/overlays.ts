@@ -20,6 +20,7 @@ import { planChanged } from './journey-actions.ts';
 import { LAYERS } from '../layers.ts';
 import { contrast } from '../line-colors.ts';
 import { mk } from '../dom.ts';
+import { followPicture, keepPicture } from './map-picture.ts';
 
 export type MapView = 'map' | 'satellite';
 export const OVERLAY_MIN_ZOOM = 12.5, INK = '#14161A';
@@ -290,6 +291,7 @@ function retryNormal(wait = 2000) {
   addEventListener('online', again);
 }
 export function startMapView() {
+  followPicture(() => !!S.shown);
   onThemeChange(() => applyMapTheme(true));
   showView();
   const normal = loadNormal();
@@ -297,7 +299,7 @@ export function startMapView() {
   const done = (ok: boolean) => (ok ? restoreOverlays() : showToast('Map could not be loaded'), startPlatforms(), drawn());
   const first = mapView !== 'satellite' ? normal : loadSatellite().then(() => {}, () =>
     (mapView === 'satellite' && ((mapView = S.displayView = 'map'), showView(), showToast('The satellite view could not be loaded.')), loadNormal()));
-  const show = () => (S.shown ? map.triggerRepaint() : applyMapTheme(false), startPlatformsIfKept(), map.once('idle', () => done(true)));
+  const show = () => (S.shown ? map.triggerRepaint() : applyMapTheme(false), startPlatformsIfKept(), map.once('idle', () => (void keepPicture(currentTheme(), S.displayView).catch(() => {}), done(true))));
   first.then(show, () => (S.shown ? show() : ((S.late = true), done(false), retryNormal())));
   attr(themeMeta, 'content', getComputedStyle(root).getPropertyValue('--page-bg').trim());
   (window.matchMedia as typeof matchMedia | undefined)?.('(prefers-color-scheme: dark)')

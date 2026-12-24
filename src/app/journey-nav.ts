@@ -1,6 +1,6 @@
 // Journey Back-stack layers (plan / trip / step / follow), reload restoration, and shared-link opening.
 import { LAYERS, type Layer } from '../layers.ts';
-import { namedForAll, readSharedJourney, ridesKey, sameRides, sharedFromRecord, sharedJourneyUrl, shareId, type SharedJourney } from '../shared-journey.ts';
+import { namedForAll, readSharedJourney, ridesKey, sameRides, sharedFromRecord, sharedJourneyUrl, shareId, viasOf, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { KanteJourney, ridesOf } from '../engine-journey.ts';
 import { ll } from '../kante-api.ts';
@@ -70,16 +70,18 @@ function planPart() {
 }
 const journeyPart = () => ((s) => (s ? { d: dataOf(s), h: linkOf(s) } : null))(shownJourney());
 const syncJourneyLayers = (p: { d: JourneyData; h: string } | null) => p && [tripLayer, followLayer].forEach((l) => l.isOpen() && l.open(p));
-const entriesNoted = () => planLayer.isOpen() && journey.dest && (planLayer.open(planPart()), syncJourneyLayers(journeyPart()));
+export const entriesNoted = () => planLayer.isOpen() && journey.dest && (planLayer.open(planPart()), syncJourneyLayers(journeyPart()));
 const syncPlan = () => { if (planLayer.isOpen()) planLayer.open(planPart()); };
 export const planOpened = () => void (journey.dest && (!journey.shared && (link = ''), planLayer.open(planPart()),
   !wanted && !document.body.classList.contains('following') && closeAll(tripLayer, stepLayer)));
-export function viaDropped() {
-  if (journey.options) delete journey.options.request.body.via;
-  if (journey.shared?.via) [journey.shared, link] = [{ ...journey.shared, via: undefined }, ''];
-  if (wanted) wanted.d = { ...wanted.d, via: undefined };
+/** The first vias are gone; `rest`: those that stay. */
+export function viaDropped(rest?: JourneyVia | null) {
+  const via = rest ?? undefined, body = journey.options?.request.body;
+  if (body) via ? (body.via = body.via?.slice(-viasOf(via).length)) : delete body.via;
+  if (journey.shared?.via) [journey.shared, link] = [{ ...journey.shared, via }, ''];
+  if (wanted) wanted.d = { ...wanted.d, via };
   if (reading && !journey.dest && planLayer.isOpen()) {
-    Object.assign(reading, { via: null, link: '', ...(reading.shared && { shared: { ...reading.shared, via: undefined } }) });
+    Object.assign(reading, { via: rest ?? null, link: '', ...(reading.shared && { shared: { ...reading.shared, via } }) });
     link = '';
     planLayer.open({ d: reading });
     syncJourneyLayers(wanted && { d: wanted.d, h: linkOf(wanted.d) });
