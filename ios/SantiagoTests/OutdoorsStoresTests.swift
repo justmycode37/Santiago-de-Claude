@@ -384,6 +384,21 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertNotEqual(s.watching, .off)
     }
 
+    /// Within about 200 m of the saved Home, the time is short.
+    func testHomeIsNotFarAway() async {
+        for (north, minutes, goesOn) in [(150.0, 25.0, false), (400, 25, true), (400, 65, false)] {
+            let s = await store(here: Here(Self.hut))
+            s.home = { SportPoint(Self.hut.lon, Self.hut.lat + north * Out.degree) }
+            s.recorder.isOn = true
+            _ = await s.load("test")
+            s.wake()
+            s.position(Out.fix(Self.hut, seconds: 0), simulated: false)
+            XCTAssertNotEqual(s.watching, .off)
+            s.position(Out.fix(Self.hut, seconds: minutes * 60), simulated: false)
+            XCTAssertEqual(s.watching != .off, goesOn, "\(north) m, \(minutes) min")
+        }
+    }
+
     /// No reception in the car park: the area comes when the app is opened again.
     func testTheAreaIsAskedForAgain() async {
         nonisolated final class Net: @unchecked Sendable { var isUp = false, list = false }
