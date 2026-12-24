@@ -35,18 +35,21 @@ struct SmallCard<Lead: View, Buttons: View>: View {
     }
 }
 
-/// Where the line stands: in the middle of what the grabber leaves of the sheet at its lowest.
+/// Where the line stands: in the middle of the glass, with the grabber over it.
 struct SmallCardPlace: ViewModifier {
+    @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var size
 
     static func height(_ size: DynamicTypeSize) -> CGFloat { size.isAccessibilitySize ? 124 : 76 }
+    /// From the sheet's upper edge to as far under the middle of the glass, as measured in pictures. So low the system lets the glass float over the
+    /// foot of the screen; a little higher it reaches down over what is kept free there.
+    static func ground(_ size: DynamicTypeSize, foot: CGFloat) -> CGFloat { size.isAccessibilitySize ? height(size) - 1 + foot : height(size) + 1 }
 
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .padding(.top, 10)
             .frame(maxWidth: .infinity)
-            .frame(height: Self.height(size))
+            .frame(height: Self.ground(size, foot: app.footInset))
     }
 }
 
