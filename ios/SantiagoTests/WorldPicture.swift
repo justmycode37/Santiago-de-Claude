@@ -60,7 +60,11 @@ import UniformTypeIdentifiers
                 isWanted = false
                 await draw(camera)
                 if try isDone() { return true }
-            } else { try? await Task.sleep(for: .milliseconds(2)) }
+            } else {
+                // (what is asked for after the last frame asks for no other)
+                try? await Task.sleep(for: .milliseconds(2))
+                if try isDone() { return true }
+            }
         }
         return false
     }

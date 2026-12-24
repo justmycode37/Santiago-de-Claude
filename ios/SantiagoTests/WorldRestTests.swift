@@ -64,8 +64,8 @@ import Testing
             guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
             return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (hills, 200) : (Data(), 403)
         }
-        // (a level grid half-way up the hills shows how high the land is: without a map drawn on it the land has one colour)
-        let land = LandPart(pictures: 24 << 20), made = await WorldPicture(feed: feed) { $0.add(GridPart(CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091), height: 700)); $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
+        // (a level grid at the height of the land in the middle: half of the picture is land, which without a map drawn on it has one colour)
+        let land = LandPart(pictures: 24 << 20), made = await WorldPicture(feed: feed) { $0.add(GridPart(CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091), height: 545)); $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
         // Every 5th byte: all four of a pixel in turn.
         func seen() -> [UInt8] { let all = p.bytes; return stride(from: 0, to: all.count, by: 5).map { all[$0] } }
         var last: [UInt8] = [], same = 0
