@@ -104,8 +104,8 @@ enum LiveScenes {
     private static func follow(_ app: AppModel, _ trip: String, isLate: Bool = false, to place: (JourneyTimeline) -> (step: Int, share: Double)?) async {
         await start(app, trip)
         guard let t = tracking?.trip, let (step, share) = place(t), let t0 = t.steps[step].t0 ?? t.steps[..<step].compactMap(\.t1).last else { return }
-        let layout = TripLayout(t), t1 = t.steps[step].t1 ?? t0
-        var end = t0 + (t1 - t0) * share
+        let t1 = t.steps[step].t1 ?? t0
+        var layout = TripLayout(t), end = t0 + (t1 - t0) * share
         if isLate { end = tracking!.now }
         func at(_ time: Double) -> (p: CLLocationCoordinate2D, bearing: Double)? {
             if isLate || time >= end { return spot(layout, step, share) }
@@ -121,6 +121,8 @@ enum LiveScenes {
         }
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
+            // (its lines may be others by now: the way through a 3D station comes after the start, and can be far from the engine's)
+            if let now = tracking?.trip, now.steps.count == t.steps.count { layout = TripLayout(now) }
             fix(app, at(end))
         }
     }
