@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -205,6 +205,28 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 - While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
   parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
   On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one.
+
+### None inside another
+
+The engine knows vehicles from their times, not from GPS, and the ways it sends are OpenStreetMap's middle lines. So that no two lie
+in each other:
+
+- **On the right track** (`TrackSide`): the engine lays a train whose platform changed on its line's usual track. The day's boarding
+  points are right: where the way ends more than 3.5 m beside its own, it is led over to that platform's track within 180 m or more
+  before the station (over a platform the track lies 1.7 m behind the edge). Buses keep to the right half of the road.
+- **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
+  whether another's body or way is in it, round curves, over switches and crossings. The one behind, or the later one, waits and
+  catches up; of three that wait in a ring one goes.
+- **To the side**: two that come towards each other on one line, or lie closer than they are wide (ways are given to the metre), give way
+  by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right.
+- **Shorter**: what of a long train still lies in another is left out, whole carriages from an end. How many it has is not known anyway.
+- A train that turns round stands beyond the end of its way, in the curve it was in, not folded onto it.
+- From further away bodies are drawn wider than they are, but never wider than their track or lane.
+- **Badges** move along their vehicle to where there is room; one without any goes, the open one's never.
+- Tilted, the nearer body covers the one behind it (`VehicleLook.nearer`).
+
+In 15 minutes of real answers (24 Dec 2026, 08:50) the time two lay in each other went from 1621 to 47 s round Bern station, from 2378 to
+102 s round Zürich HB and from 501 to 62 s in Olten (all pairs added up); what is left is mostly trams at a stop for two lines.
 
 It is all Core Animation layers on one `MapGround`, pictures drawn once and then only moved. A display link runs whenever a
 vehicle is known, the map is near enough and somebody sees it; it draws as seldom as nobody sees a difference
