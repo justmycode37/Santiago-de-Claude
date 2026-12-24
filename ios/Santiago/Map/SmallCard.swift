@@ -3,13 +3,15 @@ import SwiftUI
 /// A card at the sheet's lowest height: what it is of on one line, and what one does with it most. (With very large text it has two lines.)
 struct SmallCard<Lead: View, Buttons: View>: View {
     let title: Text
+    /// Closing it ends more than the card.
+    var closes: LocalizedStringKey = "Close"
     var onClose: (() -> Void)?
     @ViewBuilder let lead: Lead
     @ViewBuilder let buttons: Buttons
     @Environment(\.dynamicTypeSize) private var size
 
-    init(_ title: Text, @ViewBuilder lead: () -> Lead = { EmptyView() }, onClose: (() -> Void)? = nil, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) {
-        (self.title, self.onClose, self.lead, self.buttons) = (title, onClose, lead(), buttons())
+    init(_ title: Text, @ViewBuilder lead: () -> Lead = { EmptyView() }, closes: LocalizedStringKey = "Close", onClose: (() -> Void)? = nil, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) {
+        (self.title, self.closes, self.onClose, self.lead, self.buttons) = (title, closes, onClose, lead(), buttons())
     }
 
     var body: some View {
@@ -25,7 +27,7 @@ struct SmallCard<Lead: View, Buttons: View>: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             buttons
-            if let onClose { CloseButton(action: onClose) }
+            if let onClose { CloseButton(label: closes, action: onClose) }
         }
         .padding(.leading, 24)
         .padding(.trailing, 20)
@@ -122,6 +124,7 @@ private struct SmallJourneyCard: View {
 
 private struct SmallVehicleCard: View {
     let key: String
+    @Environment(AppModel.self) private var app
     @Environment(LiveVehiclesStore.self) private var vehicles
 
     var body: some View {
@@ -129,11 +132,12 @@ private struct SmallVehicleCard: View {
         let headsign = vehicle?.headsign ?? trip?.headsign ?? "", isFollowed = vehicles.followedKey == key
         SmallCard(Text(verbatim: headsign), lead: {
             if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)) }
-        }, buttons: {
-            RoundButton("dot.viewfinder", label: isFollowed ? "Stop following" : "Follow", isMain: isFollowed) { // (filled while it is on, as the tall card's chip)
+        }, closes: isFollowed ? "Stop following" : "Close", onClose: { app.leave(vehicle: key, vehicles) }, buttons: {
+            RoundButton("dot.viewfinder", label: "Follow", isMain: isFollowed) { // (filled while it is on, as the tall card's chip)
                 Haptics.play(.toggle(!isFollowed))
                 if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
             }
+            .accessibilityAddTraits(isFollowed ? .isSelected : [])
         })
     }
 }

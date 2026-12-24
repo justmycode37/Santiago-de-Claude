@@ -260,6 +260,26 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(app.paths.everywhere.isEmpty)
     }
 
+    /// Out of a vehicle that is followed, in one tap: the map stays where it is, with the strip and the tabs over it again.
+    func testLeavingAVehicleEndsFollowingIt() {
+        let app = AppModel(), vehicles = LiveVehiclesStore(app: app)
+        app.page = .map
+        app.open(.vehicle("1|2"))
+        vehicles.open("1|2")
+        vehicles.follow("1|2")
+        XCTAssertTrue(app.map.hasCamera(vehicles))
+        app.leave(vehicle: "1|2", vehicles)
+        XCTAssertNil(vehicles.followedKey)
+        XCTAssertFalse(app.map.hasCamera(vehicles))
+        XCTAssertEqual(app.page, .map)
+        XCTAssertTrue(app.mapPath.isEmpty)
+
+        // (from a journey's page back to it)
+        (app.paths[.map]) = [.journeyDetail("a"), .vehicle("1|2")]
+        app.leave(vehicle: "1|2", vehicles)
+        XCTAssertEqual(app.mapPath, [.journeyDetail("a")])
+    }
+
     /// (what the app says for a moment stands over the strip, wherever that is there)
     func testTheStripIsOnAnOpenedPageOnlyUnderWay() {
         let app = AppModel()
@@ -327,15 +347,22 @@ final class ShellHostTests: XCTestCase {
         app.open(.place(AppPlace(name: "Zytglogge", coordinate: .init(latitude: 46.9480, longitude: 7.4478), kind: .pin)))
 
         // (the tall one has "Share" too)
-        for (detent, there) in [(PresentationDetent.half, ["Close", "Directions", "Share"]), (.peek, ["Close", "Directions"]), (.half, ["Close", "Directions", "Share"])] {
+        func expect(_ there: [String], of words: Set<String>, at detent: PresentationDetent) async throws {
             app.detent = detent
             var found: [String] = []
             for _ in 0..<40 where found != there {
                 try await Task.sleep(for: .milliseconds(100))
-                found = VoiceOverTree.labels(in: window).filter { ["Close", "Directions", "Share"].contains($0) }.sorted()
+                found = VoiceOverTree.labels(in: window).filter(words.contains).sorted()
             }
             XCTAssertEqual(found, there, "\(detent)")
         }
+        for (detent, there) in [(PresentationDetent.half, ["Close", "Directions", "Share"]), (.peek, ["Close", "Directions"]), (.half, ["Close", "Directions", "Share"])] {
+            try await expect(there, of: ["Close", "Directions", "Share"], at: detent)
+        }
+
+        // a vehicle that is followed: a way out at every height
+        app.paths[.map] = [.vehicle("1|2")]
+        for detent in [PresentationDetent.half, .peek, .large] { try await expect(["Follow", "Stop following"], of: ["Follow", "Stop following", "Close", "Back"], at: detent) }
     }
 }
 
