@@ -215,10 +215,12 @@ struct MapHostTests {
         let world = World("ahead")
         world.whole = false
         // (long enough awake for all that is looked at here)
-        let s = Start("ahead", dozes: .seconds(1)) { world }
+        var wasMarked = false
+        let s = Start("ahead", dozes: .seconds(1)) { wasMarked = WorldAhead.last(in: UserDefaults(suiteName: "map-host-tests-ahead")!).isMaking; return world }
         #expect(s.host.world == nil, "not in the way of the first picture")
         #expect(s.host.view.map.preferredFramesPerSecond == .lowPower)
         #expect(await until { s.host.world != nil })
+        #expect(wasMarked, "before anything of it is there: the app may go over just that")
         #expect(s.ahead.isMaking && s.ahead.starts == 1 && !s.model.wasLookedAt)
         s.host.leavesFront()
         #expect(!s.ahead.isMaking, "from here on it may be ended by hand")
