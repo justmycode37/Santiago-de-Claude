@@ -215,7 +215,7 @@ final class TrafficModels {
         guard let k = kinds.first(where: { $0.state == .copying }), let head = k.head, !k.waiting.isEmpty, let e = commands.makeBlitCommandEncoder() else { return }
         defer { e.endEncoding() }
         if grown > texture?.arrayLength ?? 0 {
-            guard let t = make(grown) else { return }
+            guard let t = make(grown) else { later(k, frame, world); return }
             if let old = texture { for l in 0..<old.mipmapLevelCount {
                 let side = max(1, VehicleModel.page >> l)
                 for i in 0..<old.arrayLength { e.copy(from: old, sourceSlice: i, sourceLevel: l, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1), to: t, destinationSlice: i, destinationLevel: l, destinationOrigin: MTLOrigin()) }
@@ -223,7 +223,7 @@ final class TrafficModels {
             (texture, moved) = (t, world.gpu.ring.frame)
         }
         let i = k.pages.count - k.waiting.count, bytes = k.waiting[0]
-        guard let texture, let b = room(bytes.count, world) else { return }
+        guard let texture, let b = room(bytes.count, world) else { later(k, frame, world); return }
         k.waiting.removeFirst()
         k.made.append(world.gpu.ring.frame)
         bytes.withUnsafeBytes { b.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
@@ -237,6 +237,12 @@ final class TrafficModels {
         let born = Float(frame.time.truncatingRemainder(dividingBy: 3600))
         for (i, c) in head.cars.enumerated() { if let q = k.names.firstIndex(of: c.name) { cars[k.cars[q]].page = Float(k.pages[head.cars[i].page]); cars[k.cars[q]].born = born } }
         (k.state, k.head, k.born, isStale) = (.there, nil, frame.time, true)
+    }
+
+    /// There is no memory for it now: it is tried again after a pause, and no frame is asked for until then.
+    private func later(_ k: Kind, _ frame: WorldFrame, _ world: WorldContext) {
+        leave(k, world)
+        k.tried = frame.time
     }
 
     /// A buffer no frame reads any more.
