@@ -1466,4 +1466,51 @@ import Testing
         #expect(delivered.contains(localKey), "bundled/disk tile on a paused host must load immediately via the local lane")
         feed.rest()
     }
+
+    /// Streaming land tiles on consecutive frames must not starve `GroundPicture`/`GroundMaker` from asking for `base` and `relief` vector tiles.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func streamingLandNeverStarvesGroundVectorAsks() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-ground-busy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let seenURLs = OSAllocatedUnfairLock(initialState: [String]())
+        let feed = TileFeed(folder: folder, fetch: { url in
+            seenURLs.withLock { $0.append(url.absoluteString) }
+            try await Task.sleep(for: .seconds(5))
+            return (Data(), 200)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = LandPart(pictures: 16 << 20)
+        try await part.build(gpu)
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        // Seed z6..z9 overview so `LandPart` has active wishes on z10..z14, then mutate `store.version` on every frame.
+        var k = LandGrid.key(9, bern)
+        var chain: [TileKey] = []
+        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
+        for tk in chain.reversed() {
+            let b = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), tk).blob()
+            part.store.put(tk, b, gpu, now: { 0 }) {}
+            for _ in 0..<200 where part.store.slots[tk]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+
+        // Stream a new land tile (bumping `store.version` so `due == true`) on every single frame while waiting for base+relief asks.
+        let z10 = LandGrid.key(10, bern)
+        var askedBase = false, askedRelief = false
+        for i in 0..<20 {
+            let dummy = TileKey(10, Int(z10.x) + i + 100, Int(z10.y))
+            part.store.nothing(at: dummy) // bumps `store.version` every frame -> `due == true` every frame
+            let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0 + Double(i) * 0.016)
+            _ = part.prepare(frame, ctx)
+            try await Task.sleep(for: .milliseconds(10))
+            let urls = seenURLs.withLock { $0 }
+            askedBase = urls.contains { $0.contains("base.vt") }
+            askedRelief = urls.contains { $0.contains("relief.vt") }
+            if askedBase && askedRelief { break }
+        }
+        #expect(askedBase && askedRelief, "GroundMaker must ask for base and relief promptly even while land tiles arrive on consecutive frames")
+        feed.rest()
+    }
 }

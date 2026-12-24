@@ -24,7 +24,7 @@ final class GroundPicture {
     private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
     private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
-    static let looks = 6
+    static let looks = 8
     /// The state of the land all of them were looked up in; nil: not yet.
     private var known: Int?
 
@@ -70,7 +70,7 @@ final class GroundPicture {
         // (the last frame was not drawn after all)
         if let c = coming { pages.leave(c.key); coming = nil }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
-        var left = isBusy ? 1 : Self.looks, late = false
+        var left = isBusy ? 2 : Self.looks, late = false
         let version = store.version, metre = frame.anchor.metre
         pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }) { [self] k in
             let old = heights[k]
