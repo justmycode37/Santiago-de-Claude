@@ -33,6 +33,34 @@ enum WorldScenes {
             while ring.frame < slept + 1 { try? await Task.sleep(for: .milliseconds(1)) }
             DispatchQueue.main.async { CATransaction.flush(); Thread.sleep(forTimeInterval: 120) }
         },
+        // The app begins on Now, and the map is opened after so many seconds: `world-open:46.948,7.447,15.5,50,0,6`. What there is in the first frame, and how long the
+        // rest takes, is written on the map and in the log.
+        "world-open": { app, at in
+            app.settings.settings.liveVehicles = false
+            app.page = .now
+            let c = camera(at), wait = at.split(separator: ",").dropFirst(5).first.flatMap { Double($0) } ?? 6
+            app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
+            try? await Task.sleep(for: .seconds(wait))
+            let host = app.map.hostView(), wasAsleep = app.map.isAsleep, began = CACurrentMediaTime()
+            app.page = .map
+            var came: [String] = [], isThere: Set<String> = []
+            func look(_ what: String, _ now: Bool) {
+                guard now, isThere.insert(what).inserted else { return }
+                came.append("\(what) \(Int((CACurrentMediaTime() - began) * 1000)) ms")
+            }
+            while CACurrentMediaTime() - began < 20, isThere.count < 4 {
+                if let r = renderer(app), !app.map.isAway {
+                    look("built", r.isBuilt)
+                    look("3D begins", r.blend > 0)
+                    look("3D alone", r.blend == 1)
+                    look("all is there", r.blend == 1 && !r.context.feed.isBusy && r.parts.allSatisfy(\.isReady))
+                }
+                try? await Task.sleep(for: .milliseconds(4))
+            }
+            label(host)
+            note.text = "opened after \(wait) s, \(wasAsleep ? "asleep" : "awake")\n" + came.joined(separator: "\n")
+            Logger(subsystem: "app.omniroute.santiago", category: "World").notice("OPENED after \(wait) s, \(wasAsleep ? "asleep" : "awake", privacy: .public): \(came.joined(separator: ", "), privacy: .public)")
+        },
         "world-meter": { app, at in await meter(app, at) },
         // (the same without the map's names, to see what they cost)
         "world-meter-bare": { app, at in
