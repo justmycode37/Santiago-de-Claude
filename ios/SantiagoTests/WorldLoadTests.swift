@@ -1193,8 +1193,10 @@ import Testing
         let busyMaker = GroundMaker()
         #expect(busyMaker.build(gpu))
         let wantsNext = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: true)
+        try await Task.sleep(for: .milliseconds(25))
         #expect(wantsNext && !busyFeed.isBusy, "GroundMaker.prepare must honour isBusy by deferring look/ask and requesting another frame")
         _ = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: false)
+        for _ in 0..<40 where !busyFeed.isBusy { try await Task.sleep(for: .milliseconds(5)) }
         #expect(busyFeed.isBusy, "GroundMaker.prepare must ask for missing tiles on the next non-busy frame")
         busyMaker.clear()
         busyFeed.rest()
