@@ -41,6 +41,32 @@ nonisolated enum PlaceNotes {
         }
     }
 
+    /// "-1;0" → "−1, 0": floors as OpenStreetMap has them, with the sign the app writes everywhere (`QuayText.level`).
+    static func floors(_ s: String, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
+        s.split(separator: ";").map { part in
+            let floor = part.trimmingCharacters(in: .whitespaces)
+            return SignedNumber.kept(floor.hasPrefix("-") ? "−\(floor.dropFirst())" : floor, isRightToLeft: isRightToLeft)
+        }.joined(separator: ", ")
+    }
+
+    /// `about` without what is nothing but opening hours ("Mo. - Fr. 08:00 - 17:00 Uhr"), for a place whose hours have their own row.
+    static func withoutHours(_ about: String) -> String {
+        about.components(separatedBy: " · ").filter { !isOnlyHours($0) }.joined(separator: " · ")
+    }
+
+    private static let hourWords: Set<String> = [
+        "öffnungszeiten", "geöffnet", "offen", "täglich", "uhr", "mo", "di", "mi", "do", "fr", "sa", "so",
+        "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+        "horaire", "horaires", "ouvert", "lu", "ma", "me", "je", "ve", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+        "orari", "orario", "aperto", "gi", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica",
+    ]
+    private static let between: Set<String> = ["von", "bis", "und", "de", "à", "au", "et", "dalle", "alle", "e", "h"]
+
+    private static func isOnlyHours(_ s: String) -> Bool {
+        let words = Set(s.lowercased().split { !$0.isLetter }.map(String.init))
+        return s.contains(#/\d{1,2}[.:]\d{2}/#) && !words.isDisjoint(with: hourWords) && words.isSubset(of: hourWords.union(between))
+    }
+
     /// The others, where they are surely in another language than the app: these can be translated. A few words ("Marktplatz") say too little
     /// to be sure. (Off the main actor: the first time iOS loads what it knows of the languages.)
     @concurrent
