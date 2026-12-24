@@ -225,6 +225,9 @@ final class VehicleLayer: MapLayer {
         guard let origin = ground.origin else { return }
         let state = Self.signposts.beginInterval("draw"), start = CACurrentMediaTime()
         defer { Self.signposts.endInterval("draw", state) }
+        #if DEBUG
+        MapCost.add("v draws", 0.001)
+        #endif
         MapCost.time("v all") { draw(surface, ground, project, origin, start) }
     }
 
@@ -253,7 +256,7 @@ final class VehicleLayer: MapLayer {
         if bodies.opacity != Float(1 - scene.drives) { bodies.opacity = Float(1 - scene.drives) }
         if scene.fills { traffic.begin(round: camera.center); scene.zero = traffic.zero }
         isComing = false
-        hideBehindLand(scene)
+        MapCost.time("v land") { hideBehindLand(scene) }
         if zoom < VehicleLook.bodyZoom {
             placed = []
             let near = screen.insetBy(dx: -60, dy: -60)
@@ -312,8 +315,8 @@ final class VehicleLayer: MapLayer {
             g.remove()
             glyphs[id] = nil
         }
-        if zoom >= VehicleLook.bodyZoom { makeRoom(start) }
-        if scene.tilted, scene.paints { nearestLast(start) }
+        if zoom >= VehicleLook.bodyZoom { MapCost.time("v room") { makeRoom(start) } }
+        if scene.tilted, scene.paints { MapCost.time("v order") { nearestLast(start) } }
         if scene.fills { isDriven = true; scene.world?.drive(traffic, now: !surface.isMoving) } else if isDriven { park() }
         drawSectors(scene)
     }
