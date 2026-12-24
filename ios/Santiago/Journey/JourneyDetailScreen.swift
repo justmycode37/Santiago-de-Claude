@@ -63,6 +63,8 @@ struct JourneyDetailScreen: View {
         .ownHeader()
         .onAppear {
             store.select(id: journeyID)
+            // (a screen made anew: its times may be of a while ago, and the store's next round half a minute away)
+            Task { await store.poll() }
             #if DEBUG
             if focus == nil { focus = JourneyScenes.step }
             #endif

@@ -1116,7 +1116,8 @@ final class JourneyStore {
         clear()
         let lines = await Self.timelines(r.list, to: to.shownName, via: nil, extraMin: 0)
         (plannedFrom, plannedTo, plannedOwn) = (from, to, (from, to, nil))
-        (answeredAt, planKey) = (now().addingTimeInterval(-ago), wantedKey)
+        // (as if pages had been added: a list this old is not asked for again as it opens)
+        (answeredAt, isPaged, planKey) = (now().addingTimeInterval(-ago), true, wantedKey)
         show(r, timelines: lines, selected: r.best.id)
         phase = .loaded
     }
