@@ -5397,6 +5397,29 @@
         }
       }
     },
+    "Anyone may use this toilet without buying anything while the business is open.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle dürfen diese Toilette während der Öffnungszeiten ohne Kauf benutzen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout le monde peut utiliser ces toilettes sans rien acheter pendant les heures d’ouverture."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti possono usare questo bagno senza comprare nulla durante gli orari di apertura."
+          }
+        }
+      }
+    },
     "Anyone needing a meal": {
       "localizations": {
         "de": {
@@ -13471,6 +13494,213 @@
         }
       }
     },
+    "Drinking water of this campsite.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Campingplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de ce camping."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo campeggio."
+          }
+        }
+      }
+    },
+    "Drinking water of this caravan site.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Wohnmobilstellplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cette aire de camping-cars."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di quest’area camper."
+          }
+        }
+      }
+    },
+    "Drinking water of this picnic site.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Picknickplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cette aire de pique-nique."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di quest’area picnic."
+          }
+        }
+      }
+    },
+    "Drinking water of this rest area.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Rastplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cette aire de repos."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di quest’area di sosta."
+          }
+        }
+      }
+    },
+    "Drinking water of this shelter.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Unterstands."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cet abri."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo riparo."
+          }
+        }
+      }
+    },
+    "Drinking water of this spring.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieser Quelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cette source."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questa sorgente."
+          }
+        }
+      }
+    },
+    "Drinking water of this water point.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieser Wasserstelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de ce point d’eau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo punto acqua."
+          }
+        }
+      }
+    },
+    "Drinking water of this watering trough.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieser Viehtränke."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cet abreuvoir."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo abbeveratoio."
+          }
+        }
+      }
+    },
+    "Drinking water of this well.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Brunnens."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de ce puits."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo pozzo."
+          }
+        }
+      }
+    },
     "Drinks shop": {
       "extractionState": "manual",
       "localizations": {
@@ -16711,6 +16941,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cibo gratuito"
+          }
+        }
+      }
+    },
+    "Free for customers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für Kundinnen und Kunden gratis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratuit pour la clientèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratuito per i clienti."
           }
         }
       }
@@ -38766,6 +39019,259 @@
         }
       }
     },
+    "Showers of this bathing place.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieser Badestelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ce lieu de baignade."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo luogo di balneazione."
+          }
+        }
+      }
+    },
+    "Showers of this campsite.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Campingplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ce camping."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo campeggio."
+          }
+        }
+      }
+    },
+    "Showers of this caravan site.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Wohnmobilstellplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de cette aire de camping-cars."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di quest’area camper."
+          }
+        }
+      }
+    },
+    "Showers of this lido.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Strandbads."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de cette plage."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo lido."
+          }
+        }
+      }
+    },
+    "Showers of this marina.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Jachthafens."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ce port de plaisance."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo porto turistico."
+          }
+        }
+      }
+    },
+    "Showers of this mountain hut.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieser Berghütte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de cette cabane."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questa capanna."
+          }
+        }
+      }
+    },
+    "Showers of this public bath.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses öffentlichen Bads."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ces bains publics."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo bagno pubblico."
+          }
+        }
+      }
+    },
+    "Showers of this sports centre.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Sportzentrums."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ce centre sportif."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo centro sportivo."
+          }
+        }
+      }
+    },
+    "Showers of this toilet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieser Toilette."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ces toilettes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo bagno."
+          }
+        }
+      }
+    },
+    "Showers of this unstaffed hut.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieser unbewarteten Hütte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de cette cabane non gardée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questa capanna non custodita."
+          }
+        }
+      }
+    },
+    "Shown at the middle of the station, the exact spot is not recorded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Mitte des Bahnhofs gezeigt, die genaue Stelle ist nicht erfasst."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiché au milieu de la gare, l’endroit exact n’est pas enregistré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrato al centro della stazione, il punto esatto non è registrato."
+          }
+        }
+      }
+    },
     "Shown here; the one you take uses the same stop.": {
       "localizations": {
         "de": {
@@ -40236,6 +40742,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stadio"
+          }
+        }
+      }
+    },
+    "Staffed mountain hut: a toilet for guests is assumed, it is not mapped.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bewartete Berghütte: Eine Toilette für Gäste wird angenommen, sie ist nicht erfasst."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cabane gardée : des toilettes pour les hôtes sont supposées, elles ne sont pas répertoriées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capanna custodita: si presume che ci sia un bagno per gli ospiti, ma non è registrato."
           }
         }
       }
@@ -44925,6 +45454,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’orario, i ritardi e i binari, le fermate, la composizione dei treni e la loro occupazione prevista."
+          }
+        }
+      }
+    },
+    "The toilet of this place, in or by the building.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Toilette dieses Ortes, im oder beim Gebäude."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les toilettes de ce lieu, dans le bâtiment ou à côté."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il bagno di questo luogo, nell’edificio o accanto."
           }
         }
       }

@@ -22,6 +22,11 @@ nonisolated extension Text {
     init(_ key: LocalizedStringKey, comment: StaticString? = nil) { self.init(key, tableName: nil, bundle: AppText.bundle, comment: comment) }
 }
 
+nonisolated extension Text {
+    /// A line of parts ("IC 1 · Platform 7"): in Arabic and Hebrew too in the order it was put together (Core/Model/LineOrder.swift).
+    init(line: String) { self.init(verbatim: LineOrder.line(line)) }
+}
+
 nonisolated extension Label where Title == Text, Icon == Image {
     init(_ key: LocalizedStringKey, systemImage: String) { self.init { Text(key) } icon: { Image(systemName: systemImage) } }
     init(_ key: LocalizedStringKey, image: String) { self.init { Text(key) } icon: { Image(image) } }

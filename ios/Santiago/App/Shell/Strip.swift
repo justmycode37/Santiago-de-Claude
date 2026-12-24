@@ -105,7 +105,7 @@ private struct TripStrip: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: trip.title).font(.body.weight(.semibold)).foregroundStyle(trip.isAlert ? Palette.alert : .primary)
                             .lineLimit(2).minimumScaleFactor(0.85).contentTransition(.numericText())
-                        if !trip.detail.isEmpty { Text(verbatim: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                        if !trip.detail.isEmpty { Text(line: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
