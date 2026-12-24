@@ -1016,16 +1016,23 @@ final class VehicleGlyph {
             let artL = max(1, (CGFloat(length * artMetre) * 2).rounded() / 2)
             var picture = VehicleArt.Car(fill: isUnder ? fill : own, length: artL, width: artW, front: i == seen.upperBound - 1, back: i == seen.lowerBound && make.cabs == 2,
                                      tunnel: isUnder, doors: doors ? make.doors.filter { $0 >= start && $0 <= start + length }.map { CGFloat(($0 - start) / length) * artL } : [],
-                                     top: look.flatMap { VehicleTops.shared.has($0.car) ? $0.car : nil }, isTurned: look?.isTurned == true, metre: look == nil ? 0 : artL / CGFloat(max(1, length)))
-            if picture.top == nil, let look, VehicleTops.shared.isComing(look.car) { isComing = true }
+                                     top: look?.car, isTurned: look?.isTurned == true, metre: look == nil ? 0 : artL / CGFloat(max(1, length)))
             if i >= cars.count { cars.append((part(), nil)) }
+            // (a picture that is drawn stays, also when what it was drawn from is gone)
+            let drawn = cars[i].art == picture ? nil : VehicleArt.drawn(picture)
+            if let look {
+                if cars[i].art == picture || drawn != nil { VehicleTops.shared.see(look.car) } else if !VehicleTops.shared.has(look.car) {
+                    picture.top = nil
+                    if VehicleTops.shared.isComing(look.car) { isComing = true }
+                }
+            }
             if cars[i].art != picture {
                 // (until it is this one's turn it stays what it was, or is a plain one)
-                let waits = picture.top != nil && !VehicleArt.has(picture) && !s.art.next()
+                let waits = picture.top != nil && drawn == nil && !s.art.next()
                 if waits { (isComing, picture.top, picture.metre) = (true, nil, 0) }
                 if !waits || cars[i].art == nil {
                     cars[i].art = picture
-                    set(cars[i].layer, picture)
+                    set(cars[i].layer, drawn ?? VehicleArt.image(picture))
                 }
             }
             let c = cars[i].layer, size = cars[i].art.map { CGSize(width: $0.length, height: $0.width) } ?? CGSize(width: artL, height: artW)
@@ -1070,8 +1077,7 @@ final class VehicleGlyph {
         return l
     }
 
-    private func set(_ l: CALayer, _ art: VehicleArt.Car) {
-        let image = VehicleArt.image(art)
+    private func set(_ l: CALayer, _ image: UIImage) {
         l.contents = image.cgImage
         l.contentsScale = image.scale
         l.bounds = CGRect(origin: .zero, size: image.size)

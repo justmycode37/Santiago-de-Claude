@@ -66,6 +66,19 @@ import UIKit
         #expect(await until { u.has(cars[0]) })
     }
 
+    /// What is in the picture, drawn from its own a while ago, is not the first to go.
+    @Test func whatIsSeenStays() async throws {
+        let t = tops()
+        #expect(await until { cars[..<2].map(t.has).allSatisfy(\.self) })
+        clock.now += 10
+        t.see(cars[1])
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        #expect(await until { t.picture(cars[0]) == nil } && t.picture(cars[1]) != nil)
+        // (and nothing is read for it)
+        t.see(cars[2])
+        #expect(files.read.count == 2 && !t.has(cars[0]))
+    }
+
     /// What cannot be read is not asked for in every frame.
     @Test func aBrokenFileIsLeftForAWhile() async throws {
         let t = tops()
