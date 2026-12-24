@@ -11,7 +11,7 @@ nonisolated struct MapSteer: Sendable {
 
     /// What the fingers did since the last frame, and what of the map they have been moving.
     private var waiting: (change: MapHand.Change, moved: Set<MapHand.Kind>, isNews: Bool) = (.init(), [], false)
-    private var moving: Set<MapHand.Kind> = []
+    private(set) var moving: Set<MapHand.Kind> = []
     /// What they did in the last frames, for how it runs on.
     private var trail: [(at: Double, change: MapHand.Change)] = []
 
@@ -24,12 +24,13 @@ nonisolated struct MapSteer: Sendable {
     // MARK: Fingers
 
     /// - Parameter fingers: all that are on the map now, in the order they came
-    mutating func touch(_ phase: MapHand.Phase, _ fingers: [MapHand.Finger], at t: Double) {
+    /// - Returns: two of them tapped: it goes a step out
+    @discardableResult mutating func touch(_ phase: MapHand.Phase, _ fingers: [MapHand.Finger], at t: Double) -> Bool {
         let held = MapHand.Kind.allCases.filter(hand.holds), change = hand.touch(phase, fingers, at: t)
         if let p = change.tapped {
             drop()
             go(.init(zoom: eye.zoom - 1, around: eye.place(at: p)), at: t, takes: 0.3)
-            return
+            return true
         }
         if change.isAny || held.contains(where: { !hand.holds($0) }) {
             waiting.change.add(change)
@@ -40,6 +41,7 @@ nonisolated struct MapSteer: Sendable {
             waiting.isNews = true
         }
         if hand.holds || change.isAny { glide = nil }
+        return false
     }
 
     /// They have nothing of it any more, whatever they do until they are lifted.
@@ -148,6 +150,9 @@ nonisolated struct MapSteer: Sendable {
         glide = g
         if g.takes <= 0 { eye = g.eye(eye, at: t); glide = nil }
     }
+
+    /// What it is on its way to is somewhere else now (the sheet moved meanwhile): there at the same moment.
+    mutating func aim(_ goal: MapGlide.Goal) { glide = glide?.aimed(goal) }
 
     /// It stands where it is.
     mutating func stop() { glide = nil }

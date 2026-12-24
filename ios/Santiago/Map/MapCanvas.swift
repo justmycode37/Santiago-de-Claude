@@ -56,9 +56,29 @@ final class MapCanvasView: UIView {
     /// What is seen now stays (at the start: the ground's colour) until `lift`: another style is loaded behind it.
     func cover(_ color: UIColor?) {
         curtain?.removeFromSuperview()
+        still = nil
         let c: UIView
         if let color { c = UIView(); c.backgroundColor = color } else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
         hang(c, over: map, atMost: 1.5)
+    }
+
+    /// The ground as it was where the map opens, at the last start: it moves with the map until that has drawn itself.
+    private(set) var still: (view: UIImageView, picture: StartPicture)?
+
+    func cover(_ image: UIImage, of p: StartPicture, movedBy by: CGVector) {
+        curtain?.removeFromSuperview()
+        let v = UIImageView(image: image)
+        still = (v, p)
+        hang(v, over: map, atMost: 12)
+        v.autoresizingMask = []
+        v.frame = CGRect(origin: CGPoint(x: by.dx, y: by.dy), size: p.size)
+    }
+
+    func moveStill(_ frame: MapCameraFrame, _ project: MapProjection) {
+        guard let (v, p) = still else { return }
+        guard frame.pitch == 0, frame.heading == 0, abs(frame.zoom - p.zoom) <= 1, let at = project.point(p.centre) else { lift(over: 0); return }
+        v.center = CGPoint(x: at.x.rounded(), y: at.y.rounded())
+        v.transform = CGAffineTransform(scaleX: pow(2, frame.zoom - p.zoom), y: pow(2, frame.zoom - p.zoom))
     }
 
     /// The map goes far away at once: what is seen now, its markers too, fades into what is there.
@@ -79,10 +99,10 @@ final class MapCanvasView: UIView {
         }
     }
 
-    func lift() {
+    func lift(over seconds: Double = 0.25) {
         guard let c = curtain else { return }
-        curtain = nil
-        UIView.animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in c.removeFromSuperview() }
+        (curtain, still) = (nil, nil)
+        UIView.animate(withDuration: seconds, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in c.removeFromSuperview() }
     }
 }
 
@@ -147,18 +167,16 @@ final class MarkerBoard: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 
-/// Who the map is from, small, above the sheet; a tap leads to them. Names keep out from under it while the map rests (`MapHost.layOutNames`);
-/// what is there while it moves, and lines and houses at any time, fade out into the ground's colour round the words. That is one still picture.
+/// Who the map is from, small, above the sheet (the web's `.map-attrib`); a tap leads to them. Names keep out from under it while the map rests
+/// (`MapHost.layOutNames`).
 final class MapCredit: UIButton {
-    private let backing = UIImageView()
     private var shown: MapTheme?
     /// The ground is swisstopo's, the places, slopes and ways on it are OpenStreetMap's.
-    private static let words = "© swisstopo, OpenStreetMap"
+    private static let words = "© swisstopo · © OpenStreetMap"
     private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"), ("MapLibre", "https://maplibre.org")]
 
     init() {
         super.init(frame: .zero)
-        addSubview(backing)
         accessibilityLabel = Self.words
         showsMenuAsPrimaryAction = true
         menu = UIMenu(children: Self.sources.map { name, address in
@@ -171,34 +189,14 @@ final class MapCredit: UIButton {
     /// (a finger covers more than the words)
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -8, dy: -14).contains(point) }
 
-    /// The words lie on top.
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if subviews.first !== backing { sendSubviewToBack(backing) }
-    }
-
     func show(_ theme: MapTheme) {
         guard theme != shown else { return }
         shown = theme
-        setImage(MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(Self.words, theme), for: .normal)
-        sizeToFit()
-        backing.image = Self.backing(bounds.size, theme)
-        backing.frame = bounds.insetBy(dx: -Self.fade, dy: -Self.fade)
-    }
-
-    /// Points round the words until nothing is left of the backing.
-    private static let fade: CGFloat = 12
-
-    /// The ground's colour, whole behind the words and without an edge: only the shadow of a shape that lies outside of the picture.
-    private static func backing(_ words: CGSize, _ theme: MapTheme) -> UIImage {
-        let size = CGSize(width: words.width + 2 * fade, height: words.height + 2 * fade)
-        let color = theme.satellite ? UIColor(hex: 0x212121).withAlphaComponent(0.85) : MapStyle(theme).ground
-        return UIGraphicsImageRenderer(size: size).image { r in
-            let g = r.cgContext, scale = abs(g.ctm.a), shape = CGRect(origin: .zero, size: size).insetBy(dx: fade / 2, dy: fade / 2)
-            // (a shadow is measured in pixels, whatever the scale)
-            g.setShadow(offset: CGSize(width: size.width * 2 * scale, height: 0), blur: fade / 2 * scale, color: color.cgColor)
-            UIColor.black.setFill()
-            UIBezierPath(roundedRect: shape.offsetBy(dx: -size.width * 2, dy: 0), cornerRadius: shape.height / 2).fill()
-        }
+        // (the web's --bar-bg and --bar-text)
+        let ground = UIColor(hex: theme.dark ? 0x2C2C2E : 0xFFFFFF), ink = UIColor(hex: theme.dark ? 0xFFFFFF : 0x1C1C1E)
+        setAttributedTitle(NSAttributedString(string: Self.words, attributes: [.font: UIFont.systemFont(ofSize: 10.5), .foregroundColor: ink.withAlphaComponent(0.72)]), for: .normal)
+        backgroundColor = ground.withAlphaComponent(0.72)
+        layer.cornerRadius = 8
+        bounds.size = CGSize(width: ceil(titleLabel?.intrinsicContentSize.width ?? 0) + 12, height: 17)
     }
 }

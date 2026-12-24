@@ -50,7 +50,6 @@ struct Settings: Codable, Equatable, Sendable {
     var mapHidden: [String] = MapGroup.defaultHidden
     var liveVehicles = false
     /// The map lies tilted where it is near enough, with mountains and buildings.
-    var map3d = true
     /// Two fingers turn the map (else they only zoom and tilt it).
     var twoFingerTurn = true
     var firstPerson = false
@@ -98,7 +97,7 @@ struct Settings: Codable, Equatable, Sendable {
             mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
         }
         liveVehicles = v(.liveVehicles, d.liveVehicles)
-        map3d = v(.map3d, d.map3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
+        twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
         alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         haptics = v(.haptics, d.haptics)
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)

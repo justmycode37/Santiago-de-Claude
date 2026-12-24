@@ -270,7 +270,7 @@ final class SportWayLayer: MapLayer {
             // (your own position has its blue dot)
             if way.trip != .end, case .place(let name, let p)? = way.from { start(name, p) }
             if way.trip != .start {
-                var m = MapMarker(id: "end", coordinate: way.to.point.coordinate, icon: .pin(symbol: sport.symbol))
+                var m = MapMarker(id: "end", coordinate: way.to.point.coordinate, icon: .end)
                 m.name = way.to.title
                 m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
                 m.importance = -1000

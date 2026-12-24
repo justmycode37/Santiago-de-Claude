@@ -104,7 +104,7 @@ private struct SideMenuList: View {
     private func followATrain() {
         app.settings.settings.liveVehicles = true
         app.show(.map)
-        app.map.setCamera(center: app.here, zoom: max(app.map.zoom, 15))
+        app.map.show(app.here, zoom: max(app.map.zoom, 15))
         search.flash(String(localized: "Tap a vehicle on the map to follow it"), .hint)
     }
 }

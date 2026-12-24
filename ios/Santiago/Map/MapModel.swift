@@ -68,7 +68,7 @@ final class MapModel {
     var zoom: Double { viewport?.zoom ?? start.zoom }
     var heading: Double { viewport?.heading ?? 0 }
     var pitch: Double { viewport?.pitch ?? 0 }
-    var is3D: Bool { Self.has3D ? in3D : pitch > 5 }
+    var is3D: Bool { pitch > 5 }
 
     // MARK: How it looks
 
@@ -140,51 +140,30 @@ final class MapModel {
             go?.resume()
         }
     }
-    /// Whether there is a world in 3D to look across: without it the map opens flat, and "3D" only tilts it.
+    /// Whether there is a world in 3D to look across: without it a tilted map is the flat one seen from the side.
     #if DEBUG
     // (`dev.sh shot … -- -santiago.world NO`; the tests ask for it where they need it)
     static let has3D = UserDefaults.standard.object(forKey: "santiago.world") == nil ? NSClassFromString("XCTestCase") == nil : UserDefaults.standard.bool(forKey: "santiago.world")
     #else
     static let has3D = true
     #endif
-    /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
-    var in3D = MapModel.has3D {
-        didSet {
-            guard in3D != oldValue else { return }
-            if in3D { fall = nil }
-            host?.tiltChanged()
-        }
-    }
-    /// Why the map is flat although nobody chose that; nil once 3D is on again. The setting says so.
-    private(set) var fall: WorldDiary.Fall? { didSet { defaults.set(fall?.rawValue, forKey: Self.fallKey) } }
-    private static let fallKey = "santiago.world.fall"
-
-    /// The iPhone does not keep up with the world, however little is drawn of it.
+    /// The iPhone does not keep up with the world, however little is drawn of it: until the next start a tilted map is the flat one.
+    private(set) var world3DFails = false
     func giveUp3D() {
-        guard in3D else { return }
-        in3D = false
-        fall = .slow
+        world3DFails = true
+        host?.leaveWorld()
     }
 
-    /// At the start, with the setting: was the app gone the last time while 3D was on the screen, the map begins flat.
-    /// - Returns: what the setting is from here on
-    func startAgain(_ wants3D: Bool) -> Bool {
-        var start = WorldDiary.Start.asChosen
-        #if DEBUG
-        let isScene = DebugScene.requested != nil // (the app is ended in the middle of every scene)
-        #else
-        let isScene = false
-        #endif
-        if Self.has3D, !isScene { start = WorldDiary.start(in: defaults) }
-        in3D = Self.has3D && wants3D && start == .asChosen
-        if start == .off { fall = .ended }
-        return wants3D && start != .off
-    }
+    /// Who goes along with the traveller hears that the map was tilted (false) or laid flat (true), by two taps or two fingers side by side; nil: they
+    /// hardly moved it. → whether it sees to it itself. While it is set, two fingers tilt the map, as with the web.
+    @ObservationIgnored var onTilt: ((Bool?) -> Bool)? { didSet { if (onTilt == nil) != (oldValue == nil) { host?.optionsChanged() } } }
+
     /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
-    /// Which way the phone points, degrees from north: the cone of the dot.
-    var facing: Double? { didSet { if facing != oldValue { host?.travellerChanged() } } }
+    /// Which way the phone points, degrees from north, and how far to each side that may be wrong: the beam of the dot.
+    struct Facing: Equatable { var degrees: Double, spread: Double }
+    var facing: Facing? { didSet { if facing != oldValue { host?.travellerChanged() } } }
     /// Where the traveller is, and to how many metres (nil: not known).
     private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
 
@@ -216,7 +195,8 @@ final class MapModel {
 
     // MARK: Moving it
 
-    enum Curve { case smooth, linear }
+    /// `flight`: out and in again over a long way, as the web's `flyTo`; one that would take longer than `most` is not made, the map is there at once.
+    enum Curve: Equatable { case smooth, linear, flight(most: Double = .infinity) }
 
     /// Counts what sends the camera somewhere: fingers, the buttons on the map, a search, a journey. (Not one that follows something, second by second.)
     @ObservationIgnored private(set) var moves = 0
@@ -264,9 +244,10 @@ final class MapModel {
         was.onLost()
     }
 
-    /// Brings a place to the middle.
-    func show(_ c: CLLocationCoordinate2D, zoom: Double = 16, animated: Bool = true) {
-        setCamera(center: c, zoom: zoom, heading: 0, pitch: 0, duration: animated ? 0.6 : 0)
+    /// Flies over to a place: it is in the middle then, the map flat and north up.
+    /// - Parameter takes: seconds; nil: by how far it is
+    func show(_ c: CLLocationCoordinate2D, zoom: Double = 16, animated: Bool = true, takes: Double? = nil, most: Double = .infinity) {
+        setCamera(center: c, zoom: zoom, heading: 0, pitch: 0, duration: animated ? takes : 0, curve: .flight(most: most))
     }
 
     /// Something was opened (a place): the map goes there, unless it is in sight already.
@@ -289,7 +270,7 @@ final class MapModel {
         viewChosen = true
         moves += 1
         endFollowing()
-        run { $0.fit(box, maxZoom: maxZoom, padding: padding, duration: animated ? 0.6 : 0) }
+        run { $0.fit(box, maxZoom: maxZoom, padding: padding, duration: animated ? 0.7 : 0) }
     }
 
     /// `fit` would change nothing worth a move: all the points are seen, about as large as they could be.
@@ -301,28 +282,23 @@ final class MapModel {
     /// `duration: 1, curve: .linear`, so that it glides from one place to the next. Ends `follow`.
     /// - Parameters:
     ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
-    ///   - pitch: 0 is how the map lies: flat, in 3D as `MapTilt` has it
+    ///   - duration: nil: what the web's map takes
     ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
     func setCamera(center: CLLocationCoordinate2D? = nil, zoom: Double? = nil, distance: Double? = nil, heading: Double? = nil,
-                   pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth, by follower: AnyObject? = nil) {
+                   pitch: Double? = nil, duration: TimeInterval? = 0.6, curve: Curve = .smooth, by follower: AnyObject? = nil) {
         if let follower { guard hasCamera(follower) else { return } } else { moves += 1; endFollowing() }
         viewChosen = true
         run { $0.move(center: center, zoom: zoom, distance: distance, heading: heading, pitch: pitch, duration: duration, curve: curve) }
     }
 
-    /// Between looking straight down and across the land.
-    func toggle3D() {
-        if Self.has3D { in3D.toggle(); return }
-        if is3D { setCamera(pitch: 0) } else { setCamera(zoom: zoom < Self.min3DZoom ? Self.min3DZoom : nil, pitch: 60) }
-    }
-    /// From further away there is nothing to see across.
-    static let min3DZoom = 13.0
+    /// Between looking straight down and across the land, as two taps do.
+    func toggle3D() { setCamera(pitch: is3D ? 0 : MapHost.tilted, duration: 0.25) }
 
     /// How far the camera is right now, metres (for a camera that follows and keeps what a pinch chose).
     var distance: Double { host?.distance ?? viewport?.distance ?? 5000 }
 
     /// Fingers are moving the map.
-    var isTouched: Bool { host?.isTouched ?? false }
+    var isTouched: Bool { host?.isHeld ?? false }
 
     // MARK: Listening
 
@@ -333,7 +309,7 @@ final class MapModel {
     /// Every frame in which the camera moves. Cheap work only.
     func onCameraMove(_ owner: AnyObject, _ then: @escaping (MapCameraFrame) -> Void) { moveListeners.add(owner, then) }
 
-    /// A long press anywhere (0.5 s).
+    /// A long press anywhere (0.55 s).
     func onLongPress(_ owner: AnyObject, _ then: @escaping (CLLocationCoordinate2D) -> Void) { pressListeners.add(owner, then) }
 
     /// A tap where nothing is.
@@ -360,6 +336,8 @@ final class MapModel {
 
     /// The last place the traveller was at zoom 15, else Bern at 13, as the web map does.
     private(set) var start: (center: CLLocationCoordinate2D, zoom: Double)
+    /// Where the next start will open, as far as is known.
+    var nextStart: CLLocationCoordinate2D { (defaults.array(forKey: Self.placeKey) as? [Double]).flatMap { $0.count == 2 ? CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) : nil } ?? Self.bern.center }
     /// The camera has been put somewhere on purpose: the first fix does not take it away.
     @ObservationIgnored private var viewChosen = false
 
@@ -386,6 +364,7 @@ final class MapModel {
 
     /// The app may not know where the traveller is any more: nor does the map, now and at the next start.
     func forgetPlace() {
+        picture.forget()
         if follow != .none { follow = .none }
         (here, facing) = (nil, nil)
         savedAt = .distantPast
@@ -398,6 +377,7 @@ final class MapModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var savedAt = Date.distantPast
     @ObservationIgnored private(set) var layers: [MapLayer] = []
+    @ObservationIgnored let picture: StartPictureStore
     /// Parts of the map that are kept for where there is no network.
     @ObservationIgnored let keeper = MapKeep()
     @ObservationIgnored private lazy var whereYouAre = WhereYouAre(map: self)
@@ -411,7 +391,7 @@ final class MapModel {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        fall = defaults.string(forKey: Self.fallKey).flatMap(WorldDiary.Fall.init)
+        picture = StartPictureStore(defaults: defaults)
         style = defaults.string(forKey: Self.styleKey).flatMap(MapStyleChoice.init) ?? .standard
         if let p = defaults.array(forKey: Self.placeKey) as? [Double], p.count == 2,
            case let c = CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), Self.switzerland.contains(c) {

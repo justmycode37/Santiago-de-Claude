@@ -155,14 +155,13 @@ struct VehicleLayerTests {
         #expect(await until { host.frame.zoom < 12.1 && off("a", Self.hb) == 0 })
     }
 
-    @Test func whereTheyAreCloseOnlySomeSayWhereTheyGo() async {
-        let to = "Zürich, Bahnhofplatz"
-        await start(["a": Self.hb, "b": Self.at(6, 4), "c": Self.at(0, -60)], zoom: 17, headsign: to)
-        #expect(await until { layer.signed.count == 2 })
-        #expect(layer.signed.contains("c"))
-        source.openVehicle = "b"
+    @Test func fromNearAllSayWhereTheyGo() async {
+        await start(["a": Self.hb, "b": Self.at(6, 4), "c": Self.at(0, -60)], zoom: 17, headsign: "Zürich, Bahnhofplatz")
+        #expect(await until { layer.signed == ["a", "b", "c"] })
+        // but for those beside the one that is followed
+        source.focusedVehicle = "b"
         layer.themeChanged(host.theme)
-        #expect(layer.signed == ["b", "c"])
+        #expect(layer.signed == ["b"])
     }
 
     // MARK: Taps and VoiceOver

@@ -35,7 +35,7 @@ The whole world has one look: every shape, height and place is true, and every e
   The world comes in with one fade of 150–200 ms at 2° of tilt. At that moment it is as flat as the map: **all heights, land and
   buildings, are multiplied by a factor that grows from 0 at 2° to 1 at 15°**, so the land rises as the map tilts and nothing is seen
   double. (Drawn at its full height at once, land 1,500 m above the middle would sit 65 pt off the flat map before any tilt.)
-- **Nobody looks at an empty town.** The app opens tilted, and until the world is ready one sees the flat map in that tilt, with its streets, plans of houses, stops and names. The world
+- **Nobody looks at an empty town.** The map opens flat, as the web's, and the world is made at the first tilt. Until it is ready one sees the flat map in that tilt, with its streets, plans of houses, stops and names. The world
   comes in once the land in the middle is right to 12 points, four fifths of the ground's pictures are there and no houses are missing up to a little beyond the middle (`WorldPart.isReady`), or 5 s
   after the land with what there is, as long as that is a picture of the ground everywhere, at most three levels too coarse (`WorldPart.isBare`): over the photos the bare ground
   is green. For those it waits up to 20 s in one and the same view, but not when nothing has been on its way for a second (`WorldEntry`). Meanwhile the flat map is used as ever, and what counts is the view as it is then.
@@ -399,9 +399,8 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 - **The diary** (`WorldDiary`, written by `WorldWatch`): frames and how many were late, the most memory, how long the world took to come in and to be all there, tiles from the network and the disk, detail given up, lost
   frames, memory warnings, heat. It is about the last time in 3D, stays on the iPhone, and is a line to copy in Settings › About. Nothing is sent.
 - **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it, or the app is not in front any more. Is the mark still set at the next start of the same
-  build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
-  why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
-- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.
+  build, the app was ended or crashed in 3D, or the battery was empty: the line in About says so. The map starts flat anyway.
+- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`) and stays so until the app is started anew.
 
 ## Rules
 

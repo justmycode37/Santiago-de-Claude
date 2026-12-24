@@ -116,23 +116,25 @@ nonisolated enum LineColors {
         let numbered = num.contains { $0.isLetter || $0.isNumber }
         let long = train && longDistance.contains(cat)
         let refs = long || !numbered ? [] : [cat + num, num]
-        return colorOf(operator: line.operator, refs: refs, to: line.to, table: table)
+        return colorOf(operator: line.operator, refs: refs, to: line.to, table: table, or: long || train && (fastRegional.contains(cat) || !numbered) ? sbb : plain)
     }
 
     private static let longDistance: Set<String> = ["IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT"]
 
+    private static let fastRegional: Set<String> = ["RE", "IRE", "RB", "TER"]
+
     /// The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first the table
     /// has counts: "S7" before "7").
-    static func colorOf(operator op: String?, refs: [String], to: String? = nil, table: Table = bundled) -> LineColor {
+    static func colorOf(operator op: String?, refs: [String], to: String? = nil, table: Table = bundled, or none: LineColor = plain) -> LineColor {
         let of = table[(op ?? "").trimmingCharacters(in: .whitespaces).lowercased()]
         let operatorName = (op ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         var entry = refs.first.flatMap { zurichTram(operator: operatorName, ref: $0, table: table) }
         entry = entry ?? of.flatMap { lines in refs.compactMap { lines[refOf($0)] }.first }
         if let e = entry, e.contains("@") { entry = lineTo(e, to) }
         if entry == nil || entry!.isEmpty { entry = of?["*"] }
-        guard let entry, !entry.isEmpty else { return plain }
+        guard let entry, !entry.isEmpty else { return none }
         let parts = entry.split(separator: " ").map(String.init)
-        guard let bg = hex(parts[0]) else { return plain }
+        guard let bg = hex(parts[0]) else { return none }
         return colorsOf(bg: bg, text: parts.count > 1 ? hex(parts[1]) : nil)
     }
 
@@ -169,8 +171,8 @@ nonisolated enum LineColors {
     // MARK: - Colour maths (src/line-colors.ts)
 
     static let white: UInt32 = 0xFFFFFF, ink: UInt32 = 0x14161A, night: UInt32 = 0x16191E
-    /// For lines without a colour of their own: the accent's blue, dark enough for white words.
-    static let plain = LineColor(bg: 0x176B87, fg: white, line: 0x176B87, darkLine: 0x65B5CE)
+    /// For lines without a colour of their own: trains that go far or fast have the railway's red.
+    static let sbb = colorsOf(bg: 0xEB0000, text: nil), plain = colorsOf(bg: 0x5B6370, text: nil)
 
     private static func hex(_ s: String) -> UInt32? { s.count == 6 ? UInt32(s, radix: 16) : nil }
     private static func channels(_ c: UInt32) -> [Double] { [Double((c >> 16) & 255), Double((c >> 8) & 255), Double(c & 255)] }

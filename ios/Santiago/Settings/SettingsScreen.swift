@@ -254,22 +254,12 @@ struct SettingsScreen: View {
             SettingToggle(title: "Live vehicles",
                           note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : nil,
                           symbol: "bus", isOn: s.liveVehicles)
-            if MapModel.has3D { SettingToggle(title: "Map in 3D", note: note3D, symbol: "view.3d", isOn: s.map3d) }
             SettingToggle(title: "Turn the map with two fingers", note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
                           symbol: "arrow.trianglehead.clockwise.rotate.90", isOn: s.twoFingerTurn)
             SettingToggle(title: "Haptic feedback", note: "A light tap when you choose or change something. The vibration before your stop has its own switch.",
                           symbol: "hand.tap", isOn: s.haptics)
         } header: {
             Text("Map and display").id(SettingsPlace.display)
-        }
-    }
-
-    /// (off by itself, it says why)
-    private var note3D: LocalizedStringKey {
-        switch app.map.fall {
-        case .ended: "Off because the app closed unexpectedly while the map was in 3D. You can switch it on again."
-        case .slow: "Off because the map did not run smoothly in 3D on this iPhone. You can switch it on again."
-        case nil: "Mountains and buildings stand up, and the map lies tilted."
         }
     }
 

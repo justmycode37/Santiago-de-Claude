@@ -55,11 +55,13 @@ struct MapMarker: Identifiable, Equatable {
     var rank: MapTapRank?
     /// What VoiceOver says; nil: the name of one that can be tapped, nothing for another.
     var spoken: String?
+    /// It grows and fades away, again and again (not with Reduce Motion).
+    var beats = false
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude && a.icon == b.icon
             && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a.order == b.order
-            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken
+            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.beats == b.beats
     }
 }
 
@@ -69,7 +71,7 @@ extension MapMarker {
 
     /// Where its name can go beside the icon, the best place first.
     func nameRects(icon: CGRect, size: CGSize) -> [CGRect] {
-        nameStyle.sides.map { PlacedMarker.nameRect($0, icon: icon, size: size) }
+        nameStyle.sides.indices.map { nameStyle.place($0, icon: icon, size: size) }
     }
 
     /// What stands on the ground and is no more than that goes behind a mountain with it; what the traveller looks for does not.
@@ -88,12 +90,32 @@ struct MapNameStyle: Hashable {
     var lines = 1
     /// Where it may go, the best place first.
     var sides: [Side] = [.below]
+    /// How far from the icon's middle it begins at each of these; none: right beside the icon.
+    var away: [CGFloat] = []
+    /// How far its halo reaches, and what colour that is on the dark map (on the light one it is white).
+    var rim: CGFloat = 2
+    var darkRim: UInt32?
+    /// On satellite pictures it looks as on the map.
+    var isSameOnPhotos = false
 
     static let place = MapNameStyle()
 
+    /// Where a picture of it this large goes at the `n`th of its sides.
+    func place(_ n: Int, icon: CGRect, size: CGSize) -> CGRect {
+        let away = n < away.count ? away[n] : nil, gap = 2 - Self.halo
+        var r = CGRect(origin: CGPoint(x: icon.midX - size.width / 2, y: icon.midY - size.height / 2), size: size)
+        switch sides[n] {
+        case .below: r.origin.y = away.map { icon.midY + $0 - Self.halo } ?? icon.maxY + gap
+        case .above: r.origin.y = (away.map { icon.midY - $0 + Self.halo } ?? icon.minY - gap) - size.height
+        case .right: r.origin.x = away.map { icon.midX + $0 - Self.halo } ?? icon.maxX + gap + 1
+        case .left: r.origin.x = (away.map { icon.midX - $0 + Self.halo } ?? icon.minX - gap - 1) - size.width
+        }
+        return r
+    }
+
     private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 800; return c }()
     /// How far the halo reaches beyond the letters.
-    static let halo: CGFloat = 2
+    static let halo: CGFloat = 2.5
 
     private struct SizeKey: Hashable { var text: String, style: MapNameStyle, scale: CGFloat }
     private static var sizes: [SizeKey: CGSize] = [:]
@@ -113,7 +135,7 @@ struct MapNameStyle: Hashable {
     private static let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
 
     func color(_ theme: MapTheme) -> UIColor {
-        if theme.satellite { return .white }
+        if theme.satellite, !isSameOnPhotos { return .white }
         return theme.dark ? darkInk.map { UIColor(hex: $0) } ?? .white : ink.map { UIColor(hex: $0) } ?? UIColor(hex: 0x151515)
     }
 
@@ -133,10 +155,11 @@ struct MapNameStyle: Hashable {
         if let hit = Self.cache.object(forKey: id) { return hit }
         let (base, area) = lay(text, theme)
         // (on satellite pictures the edge swisstopo's names of streets and places have there)
-        let halo = theme.satellite ? UIColor(hex: 0x303030).withAlphaComponent(0.9) : theme.dark ? UIColor(hex: 0x151515).withAlphaComponent(0.85) : UIColor(white: 1, alpha: 0.9)
+        let halo = isSameOnPhotos || !theme.satellite && theme.dark && darkRim != nil ? theme.dark ? UIColor(hex: darkRim ?? 0) : .white
+            : theme.satellite ? UIColor(hex: 0x303030).withAlphaComponent(0.9) : theme.dark ? UIColor(hex: 0x151515).withAlphaComponent(0.85) : UIColor(white: 1, alpha: 0.9)
         var edge = base
         edge[.foregroundColor] = nil
-        edge[.strokeWidth] = 2 * Self.halo / (size * theme.textScale) * 100
+        edge[.strokeWidth] = 2 * rim / (size * theme.textScale) * 100
         edge[.strokeColor] = halo
         let image = UIGraphicsImageRenderer(size: CGSize(width: area.width + 2 * Self.halo, height: area.height + 2 * Self.halo)).image { r in
             r.cgContext.setLineJoin(.round)
@@ -224,22 +247,11 @@ final class PlacedMarker {
         let icon = iconRect(at: .zero)
         all.append(WorldSign(at: seenAt, area: icon))
         guard let side = nameSide, side < marker.nameStyle.sides.count, let size = marker.nameSize(theme, orMeasure: false) else { return }
-        all.append(WorldSign(at: seenAt, area: Self.nameRect(marker.nameStyle.sides[side], icon: icon, size: size)))
+        all.append(WorldSign(at: seenAt, area: marker.nameStyle.place(side, icon: icon, size: size)))
     }
 
     /// What VoiceOver says of it: of one that can be tapped its name too, of another only what is meant to be said.
     var spoken: String? { isThere ? marker.spoken ?? (marker.rank == nil ? nil : marker.name) : nil }
-
-    /// Where a name of this size goes on that side of the icon.
-    static func nameRect(_ side: MapNameStyle.Side, icon: CGRect, size: CGSize) -> CGRect {
-        let gap = 2 - MapNameStyle.halo
-        switch side {
-        case .below: return CGRect(x: icon.midX - size.width / 2, y: icon.maxY + gap, width: size.width, height: size.height)
-        case .above: return CGRect(x: icon.midX - size.width / 2, y: icon.minY - gap - size.height, width: size.width, height: size.height)
-        case .right: return CGRect(x: icon.maxX + gap + 1, y: icon.midY - size.height / 2, width: size.width, height: size.height)
-        case .left: return CGRect(x: icon.minX - gap - 1 - size.width, y: icon.midY - size.height / 2, width: size.width, height: size.height)
-        }
-    }
 }
 
 /// A marker's view: two pictures, the icon and the name. Its anchor stands on the marker's place.
@@ -292,8 +304,22 @@ final class MarkerView: UIView {
         } else {
             applyTransform()
         }
+        beat(m.beats && !UIAccessibility.isReduceMotionEnabled)
         speak()
         placeName(theme: theme, animated: false)
+    }
+
+    /// (`pulse` in the web's index.html)
+    private func beat(_ on: Bool) {
+        let l = iconView.layer
+        guard on != (l.animation(forKey: "beat") != nil) else { return }
+        guard on else { l.removeAnimation(forKey: "beat"); return }
+        let grows = CABasicAnimation(keyPath: "transform.scale"), fades = CABasicAnimation(keyPath: "opacity"), both = CAAnimationGroup()
+        (grows.fromValue, grows.toValue, fades.fromValue, fades.toValue) = (0.4, 1.4, 1, 0)
+        both.animations = [grows, fades]
+        (both.duration, both.repeatCount, both.isRemovedOnCompletion) = (2.4, .infinity, false)
+        both.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        l.add(both, forKey: "beat")
     }
 
     private func applyTransform() {

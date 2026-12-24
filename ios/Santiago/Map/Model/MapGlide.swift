@@ -111,6 +111,13 @@ nonisolated struct MapGlide: Sendable {
 
     var end: Double { start + takes }
 
+    func aimed(_ goal: Goal) -> MapGlide {
+        switch way {
+        case .flight, .dive: MapGlide(flying: from, to: goal, at: start, takes: takes)
+        case .still, .straight: MapGlide(from, to: goal, at: start, takes: takes, pace: pace)
+        }
+    }
+
     /// The camera at a time; `eye`: where it is now.
     func eye(_ eye: MapEye, at t: Double) -> MapEye {
         let share = takes > 0 ? min(1, max(0, (t - start) / takes)) : 1, k = share == 1 ? 1 : pace.done(share, takes: takes)

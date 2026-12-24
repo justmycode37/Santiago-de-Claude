@@ -1,6 +1,7 @@
 # The map
 
-The ground is swisstopo's vector map in the app's own colours (or its satellite pictures), drawn by
+The map looks and moves as the web app's does: its style is made by the web's own code, its signs are drawn from the web's own shapes, and its gestures
+are MapLibre GL JS's, worked out again. The ground is swisstopo's vector map (or its satellite pictures), drawn by
 [MapLibre Native](https://github.com/maplibre/maplibre-native) (Metal, BSD-2, the official Swift package).
 `Map/` is the only place that touches `MLNMapView`. Everything else talks to `app.map` (`MapModel`) and draws through a
 `MapLayer`.
@@ -15,14 +16,16 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapGround.swift` | A sheet of the map that a layer draws on by itself, frame by frame |
 | `VehicleArt.swift` | A vehicle's parts and badge |
 | `MapDraw.swift` | The app's own pins, boards and signs as `MapIcon`s |
-| `MapHost.swift` | The view itself: gestures, camera, diffing, names |
+| `MapHost.swift` | The view itself: camera, diffing, names |
+| `MapTouches.swift` | Says where the fingers are; what they do to the map is `MapSteer`'s |
+| `MapSpeed.swift` | How long the ground takes to be there (`map-speed`) |
 | `MapCanvas.swift` | The views: MapLibre's, the board with the markers over it, who the map is from |
 | `MapStyle.swift` | The ground's styles, `Resources/Data/Map/ground-*.json` |
 | `MapWorld.swift` | What the world in 3D (`map-3d.md`) is to the map |
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapEye`, `MapHand`, `MapGlide`, `MapSteer`, `MapDolly`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -63,13 +66,17 @@ app.map.follow = .location                     // .none, .location, .heading
 - **The sheet does not move the map.** Where nobody has sent it anywhere the ground stays as the sheet goes up or down, tilted too. Three things move with
   it, as softly as it does: what the camera goes along with, what it was sent to in the last second, and a stop or place that is chosen and would
   be under the sheet (`MapHost.keepInSight`). MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
-- All moves but flights are `MapDolly`'s (pure, tested), a frame at a time: from the place and at the pace the camera has, whatever comes in between.
+- Moves are `MapSteer`'s (pure, tested), a frame at a time and with the web's curves: `.smooth` is `easeTo`, `.flight` is `flyTo` at 1.4 times its speed. What goes
+  on steadily (`.linear`), goes along with something or with the sheet is `MapDolly`'s: from the place and at the pace the camera has.
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
-- `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
-  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
-  2D again. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
-- `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
+- The map lies flat until two quick taps tilt it to 45°, and two more lay it down again, as on the web; so does "3D" of the buttons. Only the first tilt makes the world
+  in 3D (`map-3d.md`): who never tilts the map never loads it. In debug builds `-santiago.world NO` does without it altogether.
+- **The fingers** (`MapTouches` → `MapSteer` → `MapHost.lay`): drag, pinch, twist, their momentum and the tap with two fingers are MapLibre GL JS 6's handlers with the numbers the web
+  app gives them. `MapSteerTests` hold 33 tracks of the web's own map against ours, point by point (`Fixtures/map-tracks.json`). MapLibre Native's own gestures are off: there
+  is one owner of the camera. A finger on the map ends whatever move it is in. Two fingers tilt the map only while the camera follows a vehicle or a trip
+  (`MapModel.onTilt`): less than 16° goes back, more lies it down or tilts it.
+- `fit` flies for 0.7 s. More than three zooms away the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
   stops at. For a second after it the same is fitted again when the sheet comes up.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
   where it is not seen well from there (`MapModel.shows`), and not once the traveller has moved the map (`MapModel.moves`).
@@ -186,9 +193,8 @@ Shapes always lie under markers.
 ### Taps
 
 One recognizer for the whole map. What is under the finger goes first, by `MapTapRank` (vehicle, pin, place, stop, line);
-else the nearest within 22 points, so a small thing on its own has a reach of 44. An area is meant only where nothing else
-is that near. Of two alike the upper one, then the one whose middle is nearer. A layer that draws without markers answers
-`hits(at:)`.
+else the nearest within 16 points. An area is meant only where nothing else is that near. Of two alike the upper one, then the one whose middle is nearer. A layer
+that draws without markers answers `hits(at:)`: so do the stops, which are swisstopo's signs in the ground.
 
 ## Vehicles
 
@@ -198,19 +204,19 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 
 | Zoom | What is drawn |
 |---|---|
-| 14 | A dot in the line's colour, the followed one its badge; further out nothing, but for a journey's own rides |
-| 15 | Every carriage at its true length, bending with the way (`VehicleMake`: the fleets' own measures), above it the line's number on its colour |
-| 17 | Where it goes, for as many as have room (the open one always); the doors of the one followed, and the sectors of the platform it comes to |
+| 14 | A badge that says what it is, in the line's colours; further out nothing, but for a journey's own rides |
+| 15 | Every carriage at its true length, bending with the way (`VehicleMake`: the fleets' own measures), above it the badge |
+| 16 | The badge has the line's name |
+| 17 | Where it goes; the doors of the one followed, and the sectors of the platform it comes to |
 
-- Neither arrow nor pictogram on the badges: the body shows what it is and the way it goes. One that is not in the timetable has a
-  dashed line inside its badge, and its card says so.
+- One that is not in the timetable has a yellow rim round its badge, and its card says so.
 - Faded: known from the timetable only, or no answer for a while. While one is followed the others step back.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
 - Tilted, the bodies have sides and windows: pictures laid over each side, not paths.
 - VoiceOver goes through those on the free part of the map, the nearest its middle first. Sorted once when the map was moved and
   has come to rest: until then each keeps its place, a new one comes last (`SpokenOrder`).
-- While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
+- While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a badge. Its
   parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
   On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one; more often while one
   is followed, or it would tremble where it stands on the screen (`VehicleLayer.stands`).
@@ -231,8 +237,7 @@ in each other:
   by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right.
 - **Shorter**: what of a long train still lies in another is left out, whole carriages from an end. How many it has is not known anyway.
 - A train that turns round stands beyond the end of its way, in the curve it was in, not folded onto it.
-- From further away bodies are drawn wider than they are, but never wider than their track or lane.
-- **Badges** move along their vehicle to where there is room; one without any goes, the open one's never.
+- From further away bodies are drawn wider than they are, as on the web: there two on tracks beside each other may touch.
 - Tilted, the nearer body covers the one behind it (`VehicleLook.nearer`).
 
 In 15 minutes of real answers (24 Dec 2026, 08:50) the time two lay in each other went from 1621 to 47 s round Bern station, from 2378 to
@@ -259,31 +264,31 @@ engine's way is used as it is), the platforms' outlines under a train from near,
 Every stop of the timetable with its platforms, bays and piers comes with the app (`Resources/Data/Stops/platforms.bin`,
 made by `scripts/build-platforms.sh` from the web app's data) and is read once, off the main actor.
 
-- `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
-  14; names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
-  more important one stays. Edges are drawn wherever the middle of their stop is, also out of view; the name then goes to
-  an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names.
+- What one sees of the stops are swisstopo's own signs in the ground, as on the web; a tap finds them there (`MapHost.groundStop`), and the stop of the timetable by
+  its number. From zoom 17 `StopsMapLayer` has each platform and bay as a dot with its number. In 3D the ground is drawn without signs, and VoiceOver cannot read
+  a picture: then the stops are markers (`StopIndex` chooses). While a journey is shown only the platforms are (`setStops(.edges)`).
 - A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).
 - `await app.stops?.nearestStops(to: here, count: 5)`: within a kilometre, by their nearest edge.
 - More (an edge's level, bearing, sectors, stops in a box): `await PlatformStore.shared.pack()`, see `PlatformPack.swift`.
 
 ## Look
 
-The map is to look like Santiago's, not like Apple Maps: a pale ground with few names, and on it what matters to a traveller.
+The web app is the specification; nothing here is chosen by eye.
 
-- The ground is swisstopo's light base map as on the web, in the app's colours (`ground-colours.json`: name, light, dark), without its
-  stops, or its satellite pictures with names, where rails are white: red is trouble. Our names are white there too, with the dark edge of swisstopo's. The choice is kept, as the web app's `mapView`.
+- **The ground** is made by the web's own code (`scripts/build-map-style.mjs` runs `src/map-style.ts` and `src/app/terrain.ts`): light, dark, and the satellite pictures
+  with their names. The choice is kept, as the web app's `mapView`.
   Where nothing of what is on the screen has a picture and none has come for six seconds, from the network or the cache, a notice says so,
   once (`PictureWatch`), but not while a trip is followed. It goes by the single tiles: MapLibre asks the network for one from the cache
   too, but holds that back until it expires.
-- A station is a small square, a stop a dot, both in the accent with the name beside them in the same colour.
-- The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
-  something found.
-- A ride is one plain line; only a colour that would not stand out has an outline. Its stops are white rings, the platform is a
-  small dark plate. A walk is a row of dots, fainter below ground and where the way is only a guess. Under a roof a thin
-  line joins them, and from zoom 15.5 small chevrons between them say which way it goes.
-- Everything else (places, levels, platform numbers) is a glyph on a small white sheet (dark: charcoal) with a thin edge. `MapTheme`
-  has the tones (`sign`, `edge`, `ink`, `accent`, `onAccent`), `MapDraw.swift` the signs.
+- **Signs** are drawn in `MapDraw.swift` from the web's shapes: the pins (`PIN_ART`), boards, levels, portals and vehicles (`DRAW` in `src/app/overlays.ts`), places
+  (`WebGlyphs`, `MapGroup.tone`), events (`EventCard`), what a search found (`SearchKind.pin`). `SVGPath` reads the same paths.
+- **A journey** (`JourneyMapLayer`, `routeLayers` in `src/app/journey-map.ts`): rides in the line's colour with an outline that stands out on the ground, walks yellow
+  with a dark edge and arrows, dashed in tunnels with their portals. From further away (`JourneyMapParts.isPlan`) it is a plan: names, rails and houses of the ground go
+  (`MapStyle.hides`), a veil lies over the rest, and the stops have their names (`MapSurface.setPlan`).
+- **Tunnels** of roads have the web's round signs where they open (`TunnelSigns`), found in the ground's own tiles (`TunnelPortals`).
+- **At the start** a picture of the ground as it was there last time is on the screen until the map has drawn itself (`StartPicture`, as `src/app/map-picture.ts`): taken at the
+  first map drawn, at most once a week for one place and look, and forgotten with the place.
+- Names beside signs are in the system's font: swisstopo's Frutiger comes as pictures of letters for MapLibre alone.
 
 Tilted, the world in 3D takes over (`map-3d.md`).
 
@@ -291,16 +296,9 @@ Tilted, the world in 3D takes over (`map-3d.md`).
 ![Zoom 8, 12, 15 and 17 in dark](images/map-dark.jpg)
 ![A journey in light and dark, satellite pictures, zoom 18](images/map-journey.jpg)
 
-Not here:
-
-- **The journey through tunnels** on the flat map (dashed line, portals of ride tunnels): a ride is drawn in one style from end to end there; its vehicle shows where it is in a
-  tunnel (see Vehicles). Tilted, it has both ([Lines](map-3d.md#lines)). A *walk* below ground is fainter, with its portals: the engine knows its levels.
-- **The washed-out map behind a journey** is not needed: the ground is always pale. On satellite pictures there is none.
-
 ## The ground and its engine
 
-`node scripts/build-map-style.mjs` fetches swisstopo's styles and writes ours: what is drawn at which zoom, and how wide, stays theirs, the
-colours are ours. A new layer of theirs stops the script until it has been given its colours.
+`node ios/scripts/build-map-style.mjs` (after `npm ci`) fetches swisstopo's styles and writes ours: run it again when the web's style code changes.
 
 - Two layers of views over one map: MapLibre calls `GroundMap.updateUserLocationAnnotationView` right before it draws a frame, and
   `MapHost.moved` puts every marker to where the camera is in that frame. It hands its picture to iOS together with the views' (one
@@ -308,8 +306,7 @@ colours are ours. A new layer of theirs stops the script until it has been given
 - The camera is moved in one place, `MapHost.send`.
 - Shapes are sources and layers of the style, under its names (`slot-shapes`) or on top. Another style (dark, satellite) is
   loaded behind a picture of the last one, and all shapes go into it again.
-- Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
-  hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
+- Where a name of ours stands swisstopo's give way: an unseen layer on top (`name-room`)
   takes the room in MapLibre's own search for collisions. "© swisstopo, OpenStreetMap" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
   Then, and for lines and houses, a still picture under it fades into the ground's colour. In 3D the names of the ground are ours: they keep clear of it in a move, too
   (`reserved` in `MapLabelLayout.place`).
@@ -328,8 +325,8 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 
 ## Your location
 
-A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
-the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
+The web's blue dot with its pulse, a beam for the way the phone points (as wide as the compass is unsure), and round it how far off it may be. The locate button goes through off,
+in the middle, and turned the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
 that place is forgotten and the dot goes.
 
 ## Pictures and measuring
@@ -353,6 +350,29 @@ MapLibre's drawing, `commit` Core Animation's). `map-meter:bare` is the map alon
 scripts/dev.sh build SWIFT_OPTIMIZATION_LEVEL=-O     # else it measures the unoptimised code
 scripts/dev.sh shot map-meter meter.png --wait 25
 ```
+
+## How fast the ground is there
+
+`map-speed` (`:3` rounds, `:3,satellite`) starts the map without anything kept, pans to new ground, flings it, goes out by four zooms and in by five, then does all of it again
+with everything kept, and writes medians on the map: milliseconds until 60 % of what had to change on the screen is as it stays (useful) and 97 % (complete), and in brackets when the last tile was answered
+and read, how many came from the network and the cache, and how often tiles were read. Build it optimised, as for `map-meter`.
+
+On the simulator (iPhone 17 Pro, a busy M-series Mac, medians of three rounds; ms, useful / complete), 24 December 2026:
+
+| | before, light (in 3D from the start) | before, satellite |
+|---|---|---|
+| start, nothing kept | 4710 / 5008 | 6975 / 7334 |
+| pan | 543 / 943 | 2276 / 4744 |
+| fling | 727 / 1474 | 1858 / 3179 |
+| out 4 zooms | 356 / 1805 | 310 / 695 |
+| in 5 zooms | 1652 / 1960 | 1983 / 3291 |
+| kept: start | 2497 / 2697 | 4482 / 4681 * |
+| kept: pan | 3053 / 3305 | 1418 / 1849 |
+| kept: fling | 684 / 1254 | 1300 / 1452 |
+| kept: out 4 zooms | 60 / 543 | 248 / 451 * |
+| kept: in 5 zooms | 1543 / 1692 | 1860 / 2037 * |
+
+\* The middle of two rounds: the third was not there. Every leg is in the log as well (category `Meter`), as it ends.
 
 ### To be checked on a phone
 

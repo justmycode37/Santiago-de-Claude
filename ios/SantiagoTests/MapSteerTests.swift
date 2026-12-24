@@ -83,4 +83,40 @@ struct MapSteerTests {
         s.go(.init(zoom: 12), at: 1)
         #expect(s.eye.zoom == 12 && !s.isMoving)
     }
+
+    /// The sheet moves while the map is on its way: it goes on without a jump, and is there at the same moment, in the middle of what is free then.
+    @Test func aMoveGoesOnToAnotherEnd() {
+        for flies in [false, true] {
+            var s = MapSteer(Self.eye([7.4474, 46.948, 15, 0, 0], [60, 0, 100, 0], SIMD2(402, 874)))
+            let end = flies ? Self.at(7.5886, 47.5476) : Self.at(7.449, 46.949)
+            if flies { s.fly(.init(place: end, zoom: 14), at: 0, takes: 1) } else { s.go(.init(place: end, zoom: 14), at: 0, takes: 1) }
+            var before = s.eye
+            for n in 1...60 {
+                if n > 20, n < 50 { s.aim(.init(place: end, zoom: 14, edges: SIMD4(60, 0, 100 + 10 * Double(n - 20), 0))) }
+                s.step(to: Double(n) / 60)
+                if !flies { let d = s.eye.point(of: before.place) - before.middle; #expect(abs(d.x) + abs(d.y) < 60) }
+                before = s.eye
+            }
+            let d = s.eye.point(of: end) - s.eye.middle
+            #expect(!s.isMoving && s.eye.edges[2] == 390 && abs(d.x) + abs(d.y) < 0.01)
+        }
+    }
+
+    /// Two quick taps in one place, and no others.
+    @Test func twoQuickTapsAreADoubleTap() {
+        func taps(_ all: [(at: SIMD2<Double>, from: Double, to: Double, moves: Double)]) -> [Bool] {
+            var d = MapDoubleTap()
+            return all.map { t in
+                _ = d.touch(.start, [.init(id: 1, at: t.at)], at: t.from)
+                if t.moves > 0 { _ = d.touch(.move, [.init(id: 1, at: t.at + SIMD2(t.moves, 0))], at: t.from) }
+                return d.touch(.end, [], at: t.to)
+            }
+        }
+        let a = SIMD2(100.0, 100), b = SIMD2(120.0, 100), far = SIMD2(131.0, 100)
+        #expect(taps([(a, 0, 0.1, 0), (b, 0.2, 0.3, 5), (a, 0.4, 0.5, 0)]) == [false, true, false])
+        #expect(taps([(a, 0, 0.1, 0), (a, 0.4, 0.5, 0)]) == [false, false], "too late")
+        #expect(taps([(a, 0, 0.1, 0), (far, 0.2, 0.3, 0)]) == [false, false], "elsewhere")
+        #expect(taps([(a, 0, 0.1, 0), (a, 0.2, 0.3, 11)]) == [false, false], "it moved")
+        #expect(taps([(a, 0, 0.31, 0), (a, 0.4, 0.5, 0)]) == [false, false], "it was held")
+    }
 }

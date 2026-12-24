@@ -261,7 +261,26 @@ nonisolated struct MapHand: Sendable {
     }
 }
 
+/// Two quick taps lay the map down or tilt it (the web's src/app/follow-cam.ts), whatever else they do.
+nonisolated struct MapDoubleTap: Sendable {
+    private var down: (at: SIMD2<Double>, time: Double)?, before: (at: SIMD2<Double>, time: Double)?
+
+    /// → it is the second
+    mutating func touch(_ phase: MapHand.Phase, _ fingers: [MapHand.Finger], at t: Double) -> Bool {
+        switch phase {
+        case .start where fingers.count == 1: down = (fingers[0].at, t)
+        case .move:
+            if let down, let f = fingers.first, (f.at - down.at).length > 10 { self = MapDoubleTap() }
+        case .end where fingers.isEmpty && down.map { t - $0.time <= 0.3 } == true:
+            let at = down!.at
+            if let before, t - before.time <= 0.35, (at - before.at).length <= 30 { self = MapDoubleTap(); return true }
+            (down, before) = (nil, (at, t))
+        default: self = MapDoubleTap()
+        }
+        return false
+    }
+}
+
 private nonisolated extension SIMD2<Double> {
-    var length: Double { (x * x + y * y).squareRoot() }
     var isSteep: Bool { abs(y) > abs(x) }
 }

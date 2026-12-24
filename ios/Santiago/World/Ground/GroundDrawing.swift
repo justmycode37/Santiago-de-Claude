@@ -41,7 +41,7 @@ actor GroundDrawing {
     func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
-        guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
+        guard let style = styles[dark] else { memset(memory.to, dark ? 0x13 : 0xFC, GroundPages.full * GroundPages.full * 4); return 0 }
         count += 1
         let up = max(0, Int(page.level) - 14), key = GroundPages.parent(page, up: up)
         func open(_ blob: TileBlob?, _ isRelief: Bool) -> Read? {

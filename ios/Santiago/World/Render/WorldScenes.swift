@@ -49,15 +49,15 @@ enum WorldScenes {
             app.map.setCamera(center: c.center, zoom: c.zoom, heading: 0, pitch: 0, duration: 0)
             try? await Task.sleep(for: .seconds(8))
             func tried(_ hide: (Bool) -> Void) async -> String {
-                TileCount.now.withLock { $0 = [:] }
+                _ = TileLog.take()
                 hide(true)
                 try? await Task.sleep(for: .seconds(2))
-                let gone = TileCount.now.withLock { n in defer { n = [:] }; return n }
+                let gone = TileLog.take()
                 hide(false)
                 try? await Task.sleep(for: .seconds(3))
-                return "hiding \(TileCount.text(gone))\nshowing \(TileCount.text(TileCount.now.withLock { $0 }))"
+                return "hiding \(gone.text)\nshowing \(TileLog.take().text)"
             }
-            let first = TileCount.text(TileCount.now.withLock { $0 })
+            let first = TileLog.take().text
             let byZoom = await tried { host.showsFlat = !$0 }
             let layers = host.view.map.style?.layers ?? [], were = layers.map(\.isVisible)
             let bySight = await tried { hides in
@@ -149,15 +149,6 @@ enum WorldScenes {
             lines += r.troubles.map { String($0.prefix(200)) }
             note.text = lines.joined(separator: "\n")
         } }
-    }
-}
-
-/// What MapLibre does with its tiles.
-nonisolated enum TileCount {
-    static let now = OSAllocatedUnfairLock(initialState: [Int: Int]())
-    static func text(_ n: [Int: Int]) -> String {
-        func of(_ o: MLNTileOperation...) -> Int { o.reduce(0) { $0 + (n[$1.rawValue] ?? 0) } }
-        return "asked \(of(.requestedFromCache, .requestedFromNetwork)) loaded \(of(.loadFromCache, .loadFromNetwork)) parsed \(of(.endParse)) cancelled \(of(.cancelled))"
     }
 }
 #endif
