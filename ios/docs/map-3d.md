@@ -350,7 +350,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | No network | what is on the disk, else coarser land; all of Switzerland is in the app coarsely, and the landmarks. What failed is asked for again after 2, 4, 8, 16, 30 s, and at once when the network is back. When the last try is over the map gets a frame, so what waited for it goes on without |
 | 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
 | Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
-| The map is flat again | loading stops at once; after 20 s all goes that a memory warning would take |
+| The map is flat again | loading stops at once; after 20 s, or with a memory warning, all of it goes, but for the coarse land that is in the app |
 | Another page is in front of the map (`MapModel.isAsleep`) | no frames, no loading, and at once all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
 | A damaged tile or model | it is left out, a tile for a day; the decoders check every length and every index before they read |

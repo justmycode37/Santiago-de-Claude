@@ -6,6 +6,7 @@ import simd
 final class BuildingPart: WorldPart {
     let store: BuildingStore
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
+    private weak var world: WorldContext?
     private var source: Int?, gpu: WorldGPU?, replacings = 0, asked = -Double.infinity
 
     private let stations: @Sendable () -> StationBuildings?
@@ -45,6 +46,7 @@ final class BuildingPart: WorldPart {
     private var draws: [Draw] = []
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         let now = frame.time, feed = world.feed, gpu = world.gpu
         if let old = moved { feed.want(old, []); moved = nil }
         if source == nil {
@@ -206,7 +208,7 @@ final class BuildingPart: WorldPart {
 
     func shrink() {
         guard let gpu else { return }
-        store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime)
+        if world?.isSeen == false { draws = []; store.clear(gpu) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
         // (what was on its way may have been given up with it: `TileFeed.rest`)
         isStale = true
     }

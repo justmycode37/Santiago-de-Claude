@@ -7,6 +7,37 @@ import simd
 import Testing
 @testable import Santiago
 
+/// Land that is one height round a place, coarsely known at first, and another further away.
+@MainActor private final class Steps: WorldPart, WorldGround {
+    let there: LocalFrame, before: Double, coarse: Double, fine: Double
+    var isFine = false { didSet { version += 1 } }
+    private(set) var version = 0
+    init(_ there: CLLocationCoordinate2D, _ before: Double, _ coarse: Double, _ fine: Double) { (self.there, self.before, self.coarse, self.fine) = (LocalFrame(there), before, coarse, fine) }
+    private func isThere(_ p: CLLocationCoordinate2D) -> Bool { simd_length(there.metres(p)) < 2500 }
+    func height(at p: CLLocationCoordinate2D) -> Double? { isThere(p) ? (isFine ? fine : coarse) : before }
+    func off(at p: CLLocationCoordinate2D) -> Double? { isThere(p) && !isFine ? abs(fine - coarse) : 0 }
+    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { [before] _ in before } }
+    var isThere: Bool { true }
+    func bind(_ encoder: any MTLRenderCommandEncoder) {}
+    func build(_ gpu: WorldGPU) async throws {}
+    func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+    func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+}
+
+/// Takes all memory there is, and gives it back when it is told to.
+@MainActor private final class Hoard: WorldPart {
+    private var slices: [WorldArena.Slice] = [], gpu: WorldGPU?
+    var gives = false
+    func build(_ gpu: WorldGPU) async throws { self.gpu = gpu; while let s = gpu.arena.take(4 << 20) { slices.append(s) } }
+    func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+    func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+    func makeRoom(_ bytes: Int) {
+        guard gives, let gpu else { return }
+        for s in slices.suffix(8) { gpu.arena.give(s, after: gpu.ring.frame) }
+        slices.removeLast(min(8, slices.count))
+    }
+}
+
 /// The world drawn into a picture: the shaders compile, and things are where the camera has them.
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct WorldRenderTests {
     private func grid(_ picture: (WorldPicture) async throws -> Void) async throws {
@@ -45,21 +76,6 @@ import Testing
     /// known finely. In the lowland the plane does not move at all.
     @MainActor @Test(arguments: [("Jungfraujoch", 46.5475, 7.985, 1800.0, 3440.0, 3466.0), ("Landwasser", 46.6808, 9.6757, 900, 1010, 1030), ("Zürich", 47.37, 8.542, 408, 408, 408)])
     func aJumpEndsInTheMiddle(name: String, lat: Double, lon: Double, before: Double, coarse: Double, fine: Double) async throws {
-        final class Steps: WorldPart, WorldGround {
-            let there: LocalFrame, before: Double, coarse: Double, fine: Double
-            var isFine = false { didSet { version += 1 } }
-            private(set) var version = 0
-            init(_ there: CLLocationCoordinate2D, _ before: Double, _ coarse: Double, _ fine: Double) { (self.there, self.before, self.coarse, self.fine) = (LocalFrame(there), before, coarse, fine) }
-            private func isThere(_ p: CLLocationCoordinate2D) -> Bool { simd_length(there.metres(p)) < 2500 }
-            func height(at p: CLLocationCoordinate2D) -> Double? { isThere(p) ? (isFine ? fine : coarse) : before }
-            func off(at p: CLLocationCoordinate2D) -> Double? { isThere(p) && !isFine ? abs(fine - coarse) : 0 }
-            var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { [before] _ in before } }
-            var isThere: Bool { true }
-            func bind(_ encoder: any MTLRenderCommandEncoder) {}
-            func build(_ gpu: WorldGPU) async throws {}
-            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
-            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
-        }
         let place = CLLocationCoordinate2D(latitude: lat, longitude: lon), land = Steps(place, before, coarse, fine)
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(land) }, p = try #require(made)
         p.renderer.context.ground = land
@@ -192,6 +208,56 @@ import Testing
         #expect(frames <= 6 && wants.tries == 2 && keeps.asked == 2 && arena.pause == 4, "\(frames) frames, \(wants.tries) tries, \(arena.pause) s")
         await p.draw(p.camera(at.latitude + 0.001, at.longitude, 16, 60))
         #expect(arena.pause == WorldArena.soonest)
+    }
+
+    /// Town, flat map, and then the 3D button on a mountain: the world comes in at the mountain's height.
+    @MainActor @Test func tiltingElsewhereStartsAtThatLand() async throws {
+        let place = CLLocationCoordinate2D(latitude: 46.5475, longitude: 7.985), land = Steps(place, 500, 3440, 3466)
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(land) }, p = try #require(made)
+        for _ in 0..<5 { await p.draw(p.camera(46.5925, 7.985, 16, 60)) }
+        #expect(p.renderer.blend == 1 && p.renderer.frame?.shift == 500)
+        for _ in 0..<9 where p.renderer.blend > 0 { await p.draw(p.camera(46.5925, 7.985, 16, 0)) }
+        await p.draw(p.camera(46.5475, 7.985, 16, 0))
+        #expect(p.renderer.blend == 0)
+        p.renderer.fly(to: place, takes: 0.8)
+        await p.draw(p.camera(46.5475, 7.985, 16, 12))
+        #expect(p.renderer.frame?.shift == 3440)
+        land.isFine = true
+        let isThere = await p.rest(p.camera(46.5475, 7.985, 16, 60)) { abs((p.renderer.frame?.shift ?? 0) - 3466) < 0.1 }
+        #expect(isThere)
+    }
+
+    /// No room for a real tile of land and one of houses: on a map that stands still both come once there is some. Flat, after a while, nothing of them is kept.
+    @MainActor @Test func realPartsComeOnceThereIsRoom() async throws {
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let ground = LandTests.tile(4, low: 200, high: 340) { _, _ in 300 }, folder = FileManager.default.temporaryDirectory.appending(path: "room-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder) { url in
+            if url.path.hasSuffix(".terrain") { return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (ground, 200) : (Data(), 403) }
+            if url.path.hasSuffix("/1320/1630.b3dm") { return (houses, 200) }
+            return url.path.hasSuffix(".b3dm") ? (Data(), 404) : (Data(), 200)
+        }
+        let hoard = Hoard(), land = LandPart(pictures: 24 << 20), buildings = BuildingPart(sets: .built)
+        let made = await WorldPicture(feed: feed) { $0.add(hoard); $0.add(land); $0.add(buildings) }, p = try #require(made)
+        #expect(p.renderer.troubles == [])
+        let c = p.camera(cell.middle.latitude, cell.middle.longitude, 16, 60), arena = p.renderer.gpu.arena
+        var wanted = true
+        p.renderer.wantsFrame = { wanted = true }
+        func look(_ seconds: Double, until isDone: () -> Bool) async throws {
+            let began = ContinuousClock.now
+            while !isDone(), began.duration(to: .now) < .seconds(seconds) { if wanted { wanted = false; await p.draw(c) } else { try await Task.sleep(for: .milliseconds(5)) } }
+        }
+        try await look(20) { land.store.full > -.infinity }
+        #expect(land.store.full > -.infinity && !land.isThere)
+        hoard.gives = true
+        try await look(40) { land.isThere && buildings.numbers.bytes > 0 }
+        #expect(land.isThere && buildings.numbers.bytes > 0, "\(land.numbers) \(buildings.numbers) \(arena.pause)")
+        for _ in 0..<9 where p.renderer.blend > 0 { await p.draw(p.camera(cell.middle.latitude, cell.middle.longitude, 16, 0)) }
+        p.renderer.shrink()
+        #expect(p.renderer.blend == 0 && buildings.numbers.bytes == 0 && land.store.slots.keys.allSatisfy { $0.level <= LandSource.inside } && land.store.height(at: cell.middle) != nil)
+        wanted = true
+        try await look(20) { buildings.numbers.bytes > 0 }
+        #expect(buildings.numbers.bytes > 0, "and they are there again")
     }
 
     /// Too much for the chip's own memory: less is drawn, for a while with a copy outside; and it is said once, not for ever.

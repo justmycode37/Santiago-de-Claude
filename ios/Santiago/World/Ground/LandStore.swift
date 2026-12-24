@@ -47,6 +47,8 @@ final class LandStore {
             guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
             let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: sheet.points), triangles: slice.contents + vertices)
             let steps = await Self.copy(sheet, above, to)
+            // (the one above it is gone meanwhile: without it nothing leads to this one)
+            guard key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else { gpu.arena.give(slice, after: gpu.ring.frame); done(); return }
             bytes += slice.bytes + own
             // (one after the other: a tile waits until the one above it has come in, so there are never two steps at once)
             let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
@@ -75,11 +77,12 @@ final class LandStore {
     }
 
     /// Gives back the tiles that were of no use for longest, down to so many bytes: never one of the last frames, never one with a child that is there.
-    private func drop(to size: Int, _ gpu: WorldGPU) {
+    /// - Parameter all: also the last frames', but for the overview in the app
+    private func drop(to size: Int, _ gpu: WorldGPU, all: Bool = false) {
         guard bytes > size else { return }
-        let last = gpu.ring.frame - 8
+        let last = all ? Int.max : gpu.ring.frame - 8, first = all ? LandSource.inside : LandTree.first
         // (one is of use whenever its children are, so they come before it)
-        let old = slots.filter { $0.key.level > LandTree.first && uses[$0.value.place] < last }.sorted { (uses[$0.value.place], -$0.key.level) < (uses[$1.value.place], -$1.key.level) }
+        let old = slots.filter { $0.key.level > first && uses[$0.value.place] < last }.sorted { (uses[$0.value.place], -$0.key.level) < (uses[$1.value.place], -$1.key.level) }
         for (key, slot) in old where bytes > size && !(0..<4).contains(where: { slots[LandGrid.child(key, $0)] != nil }) {
             slots[key] = nil
             guard let place = places[slot.place] else { continue }
@@ -87,6 +90,12 @@ final class LandStore {
             bytes -= place.bytes
             places[slot.place] = nil
         }
+    }
+
+    /// Nobody sees the land.
+    func clear(_ gpu: WorldGPU) {
+        early = [:]
+        drop(to: 0, gpu, all: true)
     }
 
     /// Down to so many bytes, what is on the screen stays.
@@ -145,6 +154,8 @@ nonisolated struct LandSource: TileSource {
         let at = dated.now
         return LandGrid.exists(k) ? URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/\(at.day)/\(k.level)/\(k.x)/\(k.y).terrain?v=\(at.version)") : nil
     }
-    func inside(_ k: TileKey) -> Data? { k.level > 9 ? nil : LandOverview.app?.tile(k) }
+    /// The finest level that is in the app.
+    static let inside = 9
+    func inside(_ k: TileKey) -> Data? { k.level > Self.inside ? nil : LandOverview.app?.tile(k) }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try LandMesh(QuantizedMesh(data), key).blob() }
 }

@@ -5,6 +5,7 @@ import simd
 /// The land: swisstopo's terrain, from the horizon to the pavement.
 final class LandPart: WorldPart, WorldGround {
     let store = LandStore(), picture: GroundPicture
+    private weak var world: WorldContext?
     private var tree = LandTree()
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
@@ -34,6 +35,7 @@ final class LandPart: WorldPart, WorldGround {
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         let feed = world.feed, gpu = world.gpu
         if source == nil {
             source = feed.add(LandSource()) { [weak self] key, blob in
@@ -83,9 +85,9 @@ final class LandPart: WorldPart, WorldGround {
         }
     }
 
-    /// What is on the screen stays, and half of the rest.
+    /// What is on the screen stays, and half of the rest; when nobody sees the world only what the app has itself: with that it begins again.
     func shrink() {
-        if let gpu { store.shrink(to: store.limit / 2, gpu) }
+        if let gpu { if world?.isSeen == false { store.clear(gpu) } else { store.shrink(to: store.limit / 2, gpu) } }
         picture.shrink()
     }
 

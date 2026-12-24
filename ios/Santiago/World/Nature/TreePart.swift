@@ -52,6 +52,7 @@ final class TreePart: WorldPart {
     private var seen: [Seen] = [], draws: [Draw] = []
     private var placing = 0
     private weak var gpu: WorldGPU?
+    private weak var world: WorldContext?
     private(set) var triangles = 0
     /// Less while there are too many trees: first they are coarser from nearer on, then they are seen from less far.
     private(set) var fine = 1.0, thin = 1.0
@@ -89,6 +90,7 @@ final class TreePart: WorldPart {
     private static func form(_ away: Double, _ fine: Double) -> Int { forms.firstIndex { away < $0 * fine } ?? forms.count }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         let feed = world.feed, gpu = world.gpu
         if source == nil {
             source = feed.add(TreeSource()) { [weak self] key, blob in
@@ -292,6 +294,12 @@ final class TreePart: WorldPart {
 
     func shrink() {
         guard let gpu else { return }
+        // (nobody sees any of them)
+        if world?.isSeen == false {
+            for k in Array(groves.keys) { drop(k, gpu) }
+            (houses, seen, draws) = ([:], [], [])
+            return
+        }
         for (k, g) in groves where g.used < gpu.ring.frame - 8 && !g.isPlacing { drop(k, gpu) }
     }
 }
