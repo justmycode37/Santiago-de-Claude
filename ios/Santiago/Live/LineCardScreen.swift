@@ -13,6 +13,7 @@ struct LineCardScreen: View {
                 if let line = live.line { content(line) }
             }
             .padding(.horizontal, 24)
+            .padding(.top, app.mapPath.first == .line ? 26 : 0) // (as a vehicle's)
             .padding(.bottom, 24)
         }
         .softEdges()

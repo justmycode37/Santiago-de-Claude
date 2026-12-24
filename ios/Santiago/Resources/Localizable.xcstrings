@@ -29977,28 +29977,6 @@
         }
       }
     },
-    "Only the alarm before your stop is left.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Es bleibt nur noch der Alarm vor Ihrer Haltestelle."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il ne reste que l’alarme avant votre arrêt."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resta solo l’allarme prima della tua fermata."
-          }
-        }
-      }
-    },
     "Only the town is known: the pin is a point in %@, not the venue.": {
       "localizations": {
         "de": {
@@ -52423,6 +52401,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vedi gli eventi che corrispondono a ogni opzione attiva e, con «Nuovo in Svizzera», i corsi di lingua. Con tutto disattivato vedi tutti gli eventi."
+          }
+        }
+      }
+    },
+    "You will still be told before your stop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie werden trotzdem vor Ihrer Haltestelle benachrichtigt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous recevrez tout de même un avis avant votre arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riceverai comunque un avviso prima della tua fermata."
           }
         }
       }
