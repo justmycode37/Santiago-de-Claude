@@ -58,13 +58,13 @@ final class JourneyLineColorTests: XCTestCase {
     func testLongDistanceTrainsAreNeverLookedUp() {
         let t: LineColors.Table = ["sbb": ["IC8": "00FF00", "8": "00FF00"]]
         let c = LineColors.color(for: ShownLine(category: "IC", number: "8", operator: "SBB"), table: t)
-        XCTAssertEqual(c, LineColors.plain)
+        XCTAssertEqual(c, LineColors.sbb)
     }
 
-    func testLinesWithoutAColourAreBlueWhateverTheirKind() {
+    func testLinesWithoutAColourAreRedOrGrey() {
         let empty: LineColors.Table = [:]
-        for (category, number) in [("RE", "5"), ("S", "3"), ("B", "10"), ("R", "")] {
-            XCTAssertEqual(LineColors.color(for: ShownLine(category: category, number: number), table: empty), LineColors.plain)
+        for (category, number, color) in [("RE", "5", LineColors.sbb), ("R", "", LineColors.sbb), ("S", "3", LineColors.plain), ("B", "10", LineColors.plain)] {
+            XCTAssertEqual(LineColors.color(for: ShownLine(category: category, number: number), table: empty), color)
         }
         XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.plain.bg, LineColors.plain.fg), 4.5)
     }

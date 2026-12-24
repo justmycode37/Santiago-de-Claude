@@ -8,11 +8,10 @@ nonisolated enum NameSign {
     /// From the largest to the smallest: how wide each disc is, points, and whether it has the colour of the letters or of the ground.
     /// - Parameter spot: swisstopo's name for it ("circle_dark_grey_8"); nil: it is a sign of another kind.
     static func discs(_ spot: String) -> [(size: Double, isLine: Bool)]? {
-        let plain = spot.hasPrefix("dark|") ? spot.dropFirst(5) : spot[...]
-        guard plain.hasPrefix("dot_") || plain.hasPrefix("circle_"), let n = plain.split(separator: "_").last.flatMap({ Double($0) }) else { return nil }
-        guard plain.contains("circle") else { return [(n, true)] }
-        if plain.hasPrefix("circle_circle") { return [(n, true), (n - 2.5, false), (n - 5, true), (n - 7.5, false)] }
-        return [(n, true), (n - 2.5, false)] + (plain.hasPrefix("dot_circle") ? [(n - 5.5, true)] : [])
+        guard spot.hasPrefix("dot_") || spot.hasPrefix("circle_"), let n = spot.split(separator: "_").last.flatMap({ Double($0) }) else { return nil }
+        guard spot.contains("circle") else { return [(n, true)] }
+        if spot.hasPrefix("circle_circle") { return [(n, true), (n - 2.5, false), (n - 5, true), (n - 7.5, false)] }
+        return [(n, true), (n - 2.5, false)] + (spot.hasPrefix("dot_circle") ? [(n - 5.5, true)] : [])
     }
 
     /// How far a summit's name stands above it.

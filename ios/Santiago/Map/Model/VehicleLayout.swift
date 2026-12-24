@@ -11,7 +11,7 @@ nonisolated struct MapVehicle: Identifiable, Sendable {
     var headsign: String
     /// Followed by live data; one known from the timetable only, or not heard of for long, is drawn faded.
     var live = true
-    /// Not in the timetable: its badge has a dashed line inside.
+    /// Not in the timetable: its badge has a yellow rim.
     var extra = false
     /// How many answers have come without it.
     var missed = 0
@@ -288,18 +288,19 @@ nonisolated enum VehicleLook {
     static func strength(_ zoom: Double) -> Double { min(1, max(0, (zoom - (minZoom - 0.25)) * 4)) }
     /// From here on they are drawn true to size; before, as a badge.
     static let bodyZoom = 15.0
+    /// From here on the badge has the line's name.
+    static let nameZoom = 16.0
     /// From here on they say where they go.
     static let signZoom = 17.0
     /// Faded when the live data has not come for `dimAfter` seconds, gone after `dropAfter`.
     static let dimAfter = 45.0, dropAfter = 120.0
 
-    /// The size of a dot before `bodyZoom`, of its full one.
-    static func dotScale(_ zoom: Double) -> Double { min(1, max(0.6, 1 - 0.3 * (bodyZoom - zoom))) }
+    /// How large the badges are before `bodyZoom`, of their full size.
+    static func badgeScale(_ zoom: Double) -> Double { max(0.5, 0.62 + 0.18 * (pow(1.5, zoom - minZoom) - 1) / 1.25) }
 
-    /// Points across: true to size, from further away wider, but never so wide that two on tracks beside each other touch.
+    /// Points across: true to size, from further away wider.
     static func width(_ make: VehicleMake, zoom: Double, pointsPerMetre: Double) -> Double {
-        let most = make.road ? 3.3 : make.width >= 2.8 ? 4.0 : make.width + 0.4 // m from one lane or track to the next
-        return max(make.width * pointsPerMetre, min(5 + min(max((zoom - bodyZoom) * 1.5, 0), 3), most * pointsPerMetre), 2.5)
+        max(make.width * pointsPerMetre, 5 + min(max((zoom - bodyZoom) * 1.5, 0), 3))
     }
 
     /// Which of two lines on a tilted map is nearer where one is before the other: above 0 the first, below 0 the second;

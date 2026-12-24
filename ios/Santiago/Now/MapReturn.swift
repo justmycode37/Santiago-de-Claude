@@ -23,6 +23,6 @@ final class MapReturn {
         kept = nil
         guard old.last == .vehicle(k.vehicle), path == Array(old.dropLast()) else { return }
         willReturn()
-        if k.follow == .none { map.setCamera(center: k.view.center, zoom: k.view.zoom, heading: k.view.heading, pitch: k.view.pitch) } else { map.follow = k.follow }
+        if k.follow == .none { map.setCamera(center: k.view.center, zoom: k.view.zoom, heading: k.view.heading, pitch: k.view.pitch, duration: 0.55, curve: .flight()) } else { map.follow = k.follow }
     }
 }

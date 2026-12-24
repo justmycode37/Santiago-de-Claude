@@ -1,15 +1,14 @@
 import CoreLocation
 import SwiftUI
 
-/// Every stop of Switzerland (src/app/platforms.ts, docs/stop-positions.md): large stations from far, all stops from zoom
-/// 14, each platform and bay with its number from zoom 17. A tap on a stop opens its departures, on an edge that edge's.
+/// The stops (src/app/platforms.ts, docs/stop-positions.md): swisstopo's own signs for them on the ground are what one sees and taps, and from zoom 17 each
+/// platform and bay is a dot with its number. In 3D, where the ground is drawn without signs, and for VoiceOver they are ours. A tap on a stop opens its
+/// departures, on an edge that edge's.
 final class StopsMapLayer: MapLayer {
     private let app: AppModel, store: StopStore
     private var surface: MapSurface?
     /// What the other layers leave of them (`MapSurface.setStops`).
     private var left = MapStops.all
-    private var openID: String?
-
     init(app: AppModel, store: StopStore) {
         self.app = app
         self.store = store
@@ -21,7 +20,6 @@ final class StopsMapLayer: MapLayer {
             guard let self else { return }
             _ = store.index?.pack.count
             left = app.map.shownStops
-            openID = switch app.path.last { case .departures(let p), .place(let p): p.id; default: nil }
             draw()
         }
         Task { await store.load() }
@@ -29,60 +27,53 @@ final class StopsMapLayer: MapLayer {
 
     func detach() { surface = nil }
     func cameraSettled(_ viewport: MapViewport) { draw() }
+    func groundChanged() { draw() }
 
     private func draw() {
         guard let surface, let view = surface.viewport, let index = store.index else { return }
         let z = view.zoom, box = view.bounds.padded(0.15), near = z >= StopIndex.edgeZoom - 0.01 // (where `fit` stops)
-        guard left == .all || (left == .edges && near) else { surface.setMarkers([]); return }
-        let shown = index.select(in: box, zoom: z), perMetre = 1 / MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
+        let signs = left == .all && (!surface.host.showsFlat || UIAccessibility.isVoiceOverRunning), edges = left != .none && near
+        guard signs || edges else { surface.setMarkers([]); return }
         var out: [MapMarker] = []
-        for (n, e) in shown.enumerated() {
-            let stop = index.pack.stop(at: Int(e.stop)), id = "stop:\(stop.uic)", rail = e.mode == .train
-            let named = rail || z >= StopIndex.signZoom, middle = e.coordinate
-            var name = left == .all && named ? stop.name : nil
-            var style = MapNameStyle(size: rail ? 13 : 11, weight: rail ? .semibold : .medium, ink: 0x176B87, darkInk: 0x65B5CE, maxWidth: 130, lines: 2,
-                                     sides: [.right, .below, .left, .above])
-            var signShown = true
-            if near {
-                // each edge with its number; the stop's own sign only where it stands clear of them
-                let radius = { (ref: String) -> CGFloat in
-                    let r = ZoomCurve([(17, ref.isEmpty ? 4 : 7), (19, ref.isEmpty ? 6 : 11)]).value(at: z)
-                    return CGFloat((r * 2).rounded() / 2)
-                }
-                let away = stop.edges.map { LiveGeo.distM($0.coordinate, middle) * perMetre }
-                signShown = left == .all && !e.isCrowded && (away.min() ?? .infinity) > 26 && view.bounds.contains(middle)
-                // (the name goes to an edge in view: a large station's middle may be far outside)
-                let closest = away.indices.filter { view.bounds.contains(stop.edges[$0].coordinate) }.min { away[$0] < away[$1] }
+        for (n, e) in index.select(in: box, zoom: z).enumerated() {
+            let stop = index.pack.stop(at: Int(e.stop)), id = "stop:\(stop.uic)"
+            if edges {
                 for (k, edge) in stop.edges.enumerated() where box.contains(edge.coordinate) {
-                    var m = MapMarker(id: "\(id)#\(k)", coordinate: edge.coordinate, icon: .edge(edge.ref, radius: radius(edge.ref)))
+                    var m = MapMarker(id: "\(id)#\(k)", coordinate: edge.coordinate, icon: .edge(edge.ref))
+                    (m.scale, m.fade) = (edge.ref.isEmpty ? Self.plain : Self.numbered, Self.comes)
                     m.band = .stops
                     m.order = 0.3
                     m.rank = .stop
                     m.spoken = edge.ref.isEmpty ? stop.name : "\(stop.name), \(e.mode.noun) \(edge.ref)"
-                    if !signShown, k == closest, let name {
-                        style.sides = [.below, .right, .left, .above]
-                        m.name = name
-                        m.nameStyle = style
-                        m.importance = Double(n)
-                    }
                     out.append(m)
                 }
-                if !signShown { name = nil }
             }
-            guard signShown else { continue }
-            var m = MapMarker(id: id, coordinate: middle, icon: rail ? .station(z >= 14 ? 12 : 10) : .stopDot(named ? 9 : 7))
-            m.name = name
-            m.nameStyle = style
+            guard signs, !(edges && e.isCrowded) else { continue }
+            let rail = e.mode == .train
+            var m = MapMarker(id: id, coordinate: e.coordinate, icon: rail ? .station(8) : .stopDot(8))
+            m.name = rail || z >= StopIndex.signZoom ? stop.name : nil
+            m.nameStyle = Self.name
             m.importance = Double(n)
             m.band = .stops
-            m.order = rail ? 0.25 : named ? 0.2 : 0.1
-            m.selected = openID == id
+            m.order = rail ? 0.25 : 0.2
             m.rank = .stop
             m.spoken = stop.name
             out.append(m)
         }
         surface.setMarkers(out)
     }
+    /// The dots grow from zoom 17 to 19, and fade in as they come.
+    private static let numbered = ZoomCurve([(17, 7 / 11), (19, 1)]), plain = ZoomCurve([(17, 4 / 6), (19, 1)]), comes = ZoomCurve([(17, 0), (17.4, 1)])
+    private static let name = MapNameStyle(size: 11, ink: 0xC80000, darkInk: 0xE27C7C, maxWidth: 130, lines: 2, sides: [.right, .below, .left, .above])
+
+    /// Swisstopo's sign for a stop near the finger.
+    func hits(at point: CGPoint) -> [MapHit<String>] {
+        guard left == .all, let index = store.index, let s = surface?.host.groundStop(at: point, within: Self.reach) else { return [] }
+        guard let stop = index.pack.stop(uic: s.uic) ?? index.pack.stops(near: s.at, within: Self.near).first?.stop else { return [] }
+        return [MapHit(rank: .stop, distance: s.distance, target: "stop:\(stop.uic)", centre: s.distance)]
+    }
+    /// Points from the finger; metres to a stop of the timetable where swisstopo's number is none of its.
+    private static let reach = 16.0, near = 150.0
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         let parts = id.split(separator: "#")

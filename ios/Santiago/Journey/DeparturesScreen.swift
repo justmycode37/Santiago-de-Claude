@@ -149,7 +149,7 @@ struct DeparturesScreen: View {
     /// The stop is brought into view where the map shows something else.
     private func showOnMap() {
         let at = stop.coordinate
-        if app.map.zoom < 15 || !app.map.isInSight(at) { app.map.show(at, zoom: 17) }
+        if app.map.zoom < 15 || !app.map.isInSight(at) { app.map.show(at, zoom: 17, most: 2.5) }
     }
 
     // MARK: Head
@@ -227,7 +227,7 @@ struct DeparturesScreen: View {
         if model.edge?.key != p { Haptics.play(.select) }
         model.choose(p)
         limit = DepartureBoard.few
-        if let at = point?.coordinate { app.map.show(at, zoom: max(17, app.map.zoom)) }
+        if let at = point?.coordinate { app.map.show(at, zoom: max(17, app.map.zoom), most: 2.5) }
         round += 1
     }
 
