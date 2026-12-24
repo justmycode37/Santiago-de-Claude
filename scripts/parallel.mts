@@ -25,9 +25,9 @@ const jobs: Job[] = what === 'check'
       .flatMap((f) => {
         const job = { name: `tools/${f}`, args: ['--experimental-test-module-mocks', `tools/${f}`] };
         const ny = { ...job, name: `TZ=America/New_York ${job.name}`, env: { ...process.env, TZ: 'America/New_York' } };
-        if (SLOW[f] > 1) return Array.from({ length: SLOW[f] }, (_, i) => `${i + 1}/${SLOW[f]}`)
-          .map((part) => ({ ...job, name: `${job.name} (part ${part})`, env: { ...process.env, TEST_PART: part } }));
-        return ['test_clock.mts', 'test_shared_journey.mts'].includes(f) ? [job, ny] : [job];
+        const zones: Job[] = ['test_clock.mts', 'test_shared_journey.mts'].includes(f) ? [job, ny] : [job], parts = SLOW[f] ?? 1;
+        return parts === 1 ? zones : zones.flatMap((z) => Array.from({ length: parts }, (_, i) => `${i + 1}/${parts}`)
+          .map((part) => ({ ...z, name: `${z.name} (part ${part})`, env: { ...process.env, ...z.env, TEST_PART: part } })));
       })
     : die('Usage: node scripts/parallel.mts test [word…] | check', 2);
 if (!jobs.length) die(`No test has ${words.join(' or ')} in its name`, 1);
