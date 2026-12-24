@@ -310,11 +310,87 @@ final class LiveTripRemindersTests: XCTestCase {
         m.now = t0 + 10.2 * min
         XCTAssertEqual(sync(), ["Thun 102"], "caught up, under two minutes away: now")
         m.now += 5
-        live(&m, 0, arrives: 40)
+        live(&m, 0, arrives: 15)
         XCTAssertEqual(sync(), [], "come already: not again")
         XCTAssertEqual(minutes(r.syncStops(m.f, wanted: false, now: m.now)), ["-Seen"])
         XCTAssertEqual(sync(), ["Seen 780"])
         XCTAssertTrue(minutes(r.stop()).contains("-Seen"))
+    }
+
+    /// Two minutes before Thun the train stands on open track, and the forecast goes on by a quarter of an hour.
+    func testTheAlarmComesAgainWhereTheTrainIsMuchLater() throws {
+        var m = trip(), r = TripReminders()
+        func sync(at minute: Double) -> [String] {
+            m.now = t0 + minute * min
+            return minutes(r.syncStops(m.f, wanted: true, now: m.now))
+        }
+        XCTAssertEqual(sync(at: 0), ["Thun 380", "Seen 780"])
+        XCTAssertEqual(sync(at: 38.5), [])
+        live(&m, 0, arrives: 44.9)
+        XCTAssertEqual(sync(at: 39), [], "not five minutes later than it said")
+        live(&m, 0, arrives: 55)
+        XCTAssertEqual(sync(at: 39.5), ["Thun 530"])
+        XCTAssertEqual(sync(at: 40), [], "booked")
+        live(&m, 0, arrives: 50)
+        XCTAssertEqual(sync(at: 41), ["Thun 480"], "it moves like any other")
+        // … and once more
+        XCTAssertEqual(sync(at: 48.5), [])
+        live(&m, 0, arrives: 56)
+        XCTAssertEqual(sync(at: 49), ["Thun 540"])
+        // less than two minutes left when it is heard of: too late for another one
+        XCTAssertEqual(sync(at: 54.5), [])
+        live(&m, 0, arrives: 61)
+        XCTAssertEqual(sync(at: 59.5), [])
+    }
+
+    /// Said by the app itself, on screen, near the stop: the alarm for the much later arrival is heard again.
+    func testAnAlarmSaidOnScreenComesAgainToo() throws {
+        var m = trip(), r = TripReminders()
+        _ = r.syncStops(m.f, wanted: true, now: m.now)
+        let thun = try XCTUnwrap(r.stopIDs.first { $0.hasSuffix(">Thun") })
+        m.now = t0 + 10 * min
+        m.fix(0, 0, m.now)
+        while m.now < t0 + 37 * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (30 * min), 0, m.now + 15) }
+        XCTAssertEqual(minutes(r.alight(m.f, try XCTUnwrap(m.says), isFelt: true, now: m.now)), ["Thun now"])
+        XCTAssertFalse(r.isHeardOnScreen(thun))
+        live(&m, 0, arrives: 55)
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), ["Thun 530"])
+        XCTAssertTrue(r.isHeardOnScreen(thun))
+    }
+
+    /// The time to leave comes once: they have left.
+    func testTheTimeToLeaveDoesNotComeAgain() throws {
+        var m = trip(), r = TripReminders()
+        XCTAssertEqual(r.toggleLeave(m.f.trip, now: t0).count, 1)
+        live(&m, 0) { $0.calls[0].dep = UInt32(self.t0 + 25 * 60) }
+        XCTAssertEqual(r.syncLeave(m.f.trip, now: t0 + 4.5 * min), [])
+    }
+
+    /// With location off nothing moves the alarm once the phone is locked: it says what its time goes by.
+    func testWithoutAPositionTheAlarmSaysWhatItsTimeGoesBy() throws {
+        var m = trip(), r = TripReminders()
+        func bodies(blind: Bool = true) -> [String] {
+            r.syncStops(m.f, wanted: true, isBlind: blind, now: m.now).compactMap { o -> String? in
+                guard case .book(let n) = o else { return nil }
+                return n.body
+            }
+        }
+        XCTAssertEqual(bodies(), ["Get off the S1 at Thun (planned \(clock(40)))", "Get off the 8 at Seen (planned \(clock(80)))"])
+        XCTAssertEqual(bodies(), [])
+        // the app is open and hears of a delay
+        m.live(0) { t in
+            for k in t.calls.indices { t.calls[k].live = true }
+            t.calls[t.calls.count - 1].aimedArr = UInt32(self.t0 + 40 * 60)
+            t.calls[t.calls.count - 1].arr = UInt32(self.t0 + 45 * 60)
+        }
+        XCTAssertEqual(bodies(), ["Get off the S1 at Thun (last known: \(clock(45)))"])
+        // location is switched on, and off again
+        XCTAssertEqual(bodies(blind: false).first, "Get off the S1 at Thun (\(clock(45)))")
+        XCTAssertEqual(bodies(blind: false), [])
+        XCTAssertEqual(bodies().count, 2)
+        // what has come is not said again for its wording
+        m.now = t0 + 43.5 * min
+        XCTAssertEqual(bodies(blind: false), ["Get off the 8 at Seen (\(clock(80)))"])
     }
 
     /// A train without a stop between: theirs is the next from the first minute on.
@@ -400,6 +476,7 @@ final class LiveTripRemindersTests: XCTestCase {
     func testStopsKeptByAnEarlierVersionAreRead() throws {
         let old = try JSONDecoder().decode([String: TripReminders.Stop].self, from: Data(#"{"a":{"at":200,"fire":80,"isOff":false}}"#.utf8))
         XCTAssertTrue(TripReminders(stops: old).isHeardOnScreen(TripReminders.stopPrefix + "a"))
+        XCTAssertNil(old["a"]?.basis)
         let leave = try JSONDecoder().decode(TripReminders.Leave.self, from: Data(#"{"trip":"a","at":200,"body":"b"}"#.utf8))
         XCTAssertNil(leave.isSnoozed)
     }

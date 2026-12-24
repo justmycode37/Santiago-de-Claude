@@ -74,16 +74,23 @@ struct TrackingScreen: View {
     /// What keeps the app from saying where to go and when to get off, and the way to change it; the first one that is so.
     @ViewBuilder private var hint: some View {
         if tracking.gpsOff {
-            hint("Location is off: the journey is followed by its timetable.", "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
+            hint("Location is off: the journey is followed by its timetable.", detail: blind, "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
         } else if tracking.gpsRough {
             hint("Precise location is off: the journey is followed by its timetable.", "Allow it for now") { app.location.askForPrecise() }
-        } else if reminders.isDenied, app.settings.settings.alightBuzz || app.settings.settings.tripNotice {
+        } else if reminders.isDenied, tracking.wantsNotices {
             hint("Notifications are off: with the app closed nothing tells you when to get off.", "Turn them on in Settings") { open(UIApplication.openNotificationSettingsURLString) }
         }
     }
-    private func hint(_ text: LocalizedStringKey, _ button: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+    /// Without a position iOS lets the app do nothing out of sight.
+    private var blind: LocalizedStringKey {
+        tracking.wantsNotices && !reminders.isDenied
+            ? "While your iPhone is locked, delays and platform changes are not noticed, and the alarm for your stop goes by the last known times."
+            : "While your iPhone is locked, delays and platform changes are not noticed."
+    }
+    private func hint(_ text: LocalizedStringKey, detail: LocalizedStringKey? = nil, _ button: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text).fixedSize(horizontal: false, vertical: true)
+            if let detail { Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             Button(button, action: action).buttonStyle(.chip())
         }
     }

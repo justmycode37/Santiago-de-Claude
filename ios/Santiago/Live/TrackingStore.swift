@@ -161,7 +161,7 @@ final class TrackingStore {
         }
     }
     /// What is said on the way is wanted, in one way or the other.
-    private var wantsNotices: Bool { settings.tripNotice || settings.alightBuzz }
+    var wantsNotices: Bool { settings.tripNotice || settings.alightBuzz }
 
     /// Follows `f`, a journey just started or planned on from where they are.
     private func begin(_ f: TripFollower, id: String) {
@@ -305,7 +305,7 @@ final class TrackingStore {
                 kept?.keep(defaults)
             }
         }
-        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, now: now))
+        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isBlind: gpsOff, now: now))
         reminders.run(reminders.rules.following(f.trip, journey: kept?.journey, isLive: f.isLive(now: now), wanted: wantsNotices, now: now))
         tell(g, f)
         // (a ride is missed by the clock and their place too, without an answer of the engine)
@@ -358,7 +358,7 @@ final class TrackingStore {
     func relabel() {
         reminders.relabel()
         guard let f = follower else { return }
-        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, now: now))
+        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, isBlind: gpsOff, now: now))
         // (the directions through a station are written once, in the language of then; a walk from where they stood is the engine's)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].reroute == nil }
         dropLateWays() // (in the language of then, as those under way)
