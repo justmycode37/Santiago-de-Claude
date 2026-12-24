@@ -37,7 +37,7 @@ final class HikeStore {
     /// The signed route that could not be loaded.
     private(set) var failed: String?
     enum Heights: Equatable { case loading, none, known(HikeProfile) }
-    private(set) var heights = Heights.loading
+    private(set) var heights = Heights.loading { didSet { refresh() } }
     var profile: HikeProfile? { if case .known(let p) = heights { return p } else { return nil } }
     var climb: (up: Int, down: Int)? { profile?.climb }
     /// The walking time; nil while the heights are on their way.
@@ -50,6 +50,13 @@ final class HikeStore {
     /// The point of the profile under the finger, shown on the map.
     var touched: HikeProfile.Sample? { didSet { if (touched != nil) != isTouched { isTouched.toggle() } } }
     private(set) var isTouched = false
+
+    /// What its card says while you walk it; nil: you have not been on the trail.
+    private(set) var now: HikeNow?
+    /// You are near enough to it for your position to say something: it is wanted closely then.
+    private(set) var isNear = false
+    /// Your walking speed (km/h), as set.
+    @ObservationIgnored var walkKmh: () -> Double = { HikeNow.usualKmh }
 
     /// What went wrong, to say once; the screen clears it.
     var message: String?
@@ -64,22 +71,28 @@ final class HikeStore {
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var measuring: Task<Void, Never>?
     @ObservationIgnored private var unsaved: Set<String> = []
+    /// Where you are on the trail shown last. (Closed and opened again it goes on; walked the other way it is another one.)
+    @ObservationIgnored private var trek: (id: String, points: [HikePoint], line: LiveLine?, walk: HikeWalk?)?
+    @ObservationIgnored private var gps = GpsFilter()
+    @ObservationIgnored private var lastFix: LiveFix?
     /// Yours could not be read: nothing is written over them.
     @ObservationIgnored private var isUnread = false
     private let file: URL
     private let defaults: UserDefaults
     /// Where the system puts copies of files other apps hand over.
     private let inbox: URL
+    private let clock: () -> Date
     private let fetch: ServiceCall<URLRequest>
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
-         fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+         clock: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
         self.defaults = defaults
         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
         file = folder.appendingPathComponent("hikes.json")
         self.inbox = inbox
+        self.clock = clock
         self.fetch = ServiceCall(ask: fetch)
         readMine()
     }
@@ -184,6 +197,7 @@ final class HikeStore {
         shown = hike
         fit += 1
         measure(hike)
+        follow()
     }
 
     /// Back to the list, and off the map.
@@ -191,6 +205,7 @@ final class HikeStore {
         opening?.cancel()
         measuring?.cancel()
         (shown, isLoading, heights, touched) = (nil, false, .loading, nil)
+        follow()
         look()
     }
 
@@ -219,6 +234,38 @@ final class HikeStore {
         guard !hike.isYours || change({ $0.map { $0.id == hike.id ? flipped : $0 } }, of: hike.id, failing: String(localized: "Could not save that on this device.")) else { return }
         (shown, touched) = (flipped, nil)
         if let profile { heights = .known(profile.reversed) } else if heights == .loading { measure(flipped) }
+        follow()
+    }
+
+    // MARK: Walking it
+
+    /// Every fix the phone has, also while no hike is open: the next one opened knows at once where you are.
+    func position(_ fix: LiveFix) {
+        guard gps.update(fix).taken else { return }
+        lastFix = fix
+        follow()
+    }
+
+    /// The last fix, on the trail shown.
+    private func follow() {
+        if let shown, trek?.id != shown.id || trek?.points != shown.points { trek = (shown.id, shown.points, HikeNow.line(of: shown), nil) }
+        var near = false
+        if shown != nil, let line = trek?.line, let fix = lastFix, clock().timeIntervalSince1970 * 1000 - fix.time < HikeNow.staleMs {
+            let walk = HikeWalk.after(trek?.walk, fix, on: line)
+            trek?.walk = walk
+            near = line.project(fix.coordinate).map { $0.d <= HikeNow.farM + fix.accuracy } == true
+        }
+        if isNear != near { isNear = near }
+        refresh()
+    }
+
+    /// What the card says goes by the clock too: it asks for this every half a minute.
+    func refresh() {
+        var next: HikeNow?
+        if let shown, let trek, trek.id == shown.id, trek.points == shown.points, let line = trek.line, let walk = trek.walk, let lastFix {
+            next = HikeNow(shown, on: line, walk, profile: profile, lastFix: lastFix.time, walkKmh: walkKmh(), now: clock())
+        }
+        if now != next { now = next }
     }
 
     /// "Delete “X” from this device?"
