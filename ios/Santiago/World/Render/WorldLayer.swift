@@ -73,7 +73,7 @@ final class WorldMap: MapWorld {
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
     private var isOffline = false
-    private let names = NamePart(), lines = LinePart()
+    private let names = NamePart(), lines = LinePart(), traffic = TrafficPart()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
@@ -125,6 +125,9 @@ final class WorldMap: MapWorld {
         WorldParts.add(to: r)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
         r.add(lines)
+        r.add(traffic)
+        traffic.blend = { [weak r] in r?.blend ?? 0 }
+        traffic.gives = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
         r.add(names)
         cover()
         Task { [weak self] in let t = await RailTunnels.loadHeights(); self?.tunnels = t }
@@ -177,14 +180,23 @@ final class WorldMap: MapWorld {
     private var tunnels: TunnelHeights?
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double {
         guard renderer.blend > 0, let f = renderer.frame else { return 0 }
+        return stand(at: c, toward: toward, mode, under: under).map { f.up($0.sea) } ?? 0
+    }
+    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? {
         let world = renderer.context, way: WorldWay? = switch mode {
         case .rail, .tram, .metro, .funicular, .rack: .rail
         case .boat, .cableway, .lift: nil
         default: .road
         }
-        guard let way else { return world.height(at: c).map(f.up) ?? 0 }
-        if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return f.up(h) }
-        return world.way(at: c, toward: toward, on: way).map { f.up($0.height) } ?? 0
+        guard let way else { return world.height(at: c).map { ($0, world.before(at: c)) } }
+        if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return (h, 0) }
+        return world.way(at: c, toward: toward, on: way).map { ($0.height, $0.before) }
+    }
+
+    var drives: Double { traffic.share }
+    func drive(_ t: Traffic, now: Bool) {
+        traffic.drive(t)
+        if now, renderer.blend > 0 { layerNow?.setNeedsDisplay() }
     }
 
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {

@@ -1,4 +1,5 @@
 import CoreLocation
+import simd
 import Testing
 import UIKit
 @testable import Santiago
@@ -104,6 +105,55 @@ struct VehicleLayerTests {
         // The flat map has it where it was.
         (source.focusedVehicle, host.world) = (nil, nil)
         #expect(await until { reach(0) == 0 })
+    }
+
+    /// The world takes their bodies over: it gets all parts where they stand, there is not one layer of them left on the map, and taps, badges and the way back stay.
+    @Test func theWorldDrawsTheirBodies() async throws {
+        let c = Self.at(0, 60)
+        await start(["a": c], mode: .rail, zoom: 17, pitch: 45)
+        let (content, _) = try #require(layer.debugContent)
+        #expect(await until { !parts(content).isEmpty })
+        /// The bodies' share of what is drawn.
+        func shown() -> Float { layer.debugBodies }
+        let world = MapHostTests.World("world"), coaches = source.vehicles[0].make.parts
+        (world.sea, world.landVersion) = (40, 1)
+        host.world = world
+        host.heightsChanged()
+        #expect(shown() == 1 && world.driven == nil)
+        // half-way both draw, and what both draw is one whole
+        world.drives = 0.25
+        host.heightsChanged()
+        #expect(shown() == 0.75)
+        var driven = try #require(world.driven)
+        #expect(driven.vehicles == 1 && driven.coaches.count == coaches.count)
+        world.drives = 1
+        host.heightsChanged()
+        #expect(shown() == 0)
+        driven = try #require(world.driven)
+        // from west to east, 25 m each, on the land, joined to the next, cabs at both ends
+        for (i, k) in driven.coaches.enumerated() {
+            #expect(k.rear.z == 40 && k.front.z == 40 && abs(simd_distance(k.rear, k.front) - Float(coaches[i])) < 0.1)
+            #expect(i == driven.coaches.count - 1 ? k.link == 0 : abs(k.link - 0.9) < 0.05)
+        }
+        #expect(driven.coaches.first?.flags == Traffic.Coach.cabRear && driven.coaches.last?.flags == Traffic.Coach.cabFront)
+        let middle = driven.zero.place(SIMD2(Double((driven.coaches[0].rear.x + driven.coaches[driven.coaches.count - 1].front.x) / 2), Double(driven.coaches[0].rear.y)))
+        #expect(LiveGeo.distM(middle, c) < 0.5)
+        // a tap on it
+        let p = try #require(host.projection()?.point(c, height: 40))
+        #expect(layer.hits(at: p).first { $0.target == "a" }?.distance ?? .infinity < 3)
+        // (it comes in a quarter of a second, then all of it is there)
+        #expect(await until { host.heightsChanged(); return world.driven?.coaches.first.map { $0.colour >> 24 } == 255 })
+        // the others step back from the one that is followed; from further away there are only badges; without the world the map has them again
+        source.focusedVehicle = "b"
+        layer.themeChanged(host.theme)
+        #expect(world.driven?.coaches.first.map { $0.colour >> 24 } == 64)
+        source.focusedVehicle = nil
+        model.setCamera(zoom: 14.7, duration: 0)
+        #expect(await until { world.driven?.vehicles == 0 })
+        model.setCamera(zoom: 17, duration: 0)
+        #expect(await until { world.driven?.vehicles == 1 })
+        host.world = nil
+        #expect(await until { shown() == 1 && !parts(content).isEmpty })
     }
 
     // MARK: Behind the camera

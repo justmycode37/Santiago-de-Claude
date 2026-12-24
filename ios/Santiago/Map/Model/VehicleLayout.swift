@@ -323,9 +323,10 @@ nonisolated enum VehicleLook {
 
     /// Whether they are drawn again `since` seconds after the last time: when the fastest moves less than a point, a few
     /// times a second are enough.
-    static func due(since: Double, pointsPerSecond: Double, tilted: Bool, free: Bool) -> Bool {
+    /// - Parameter least: seconds between two times at least: where the world draws them, each time is a frame of all of it
+    static func due(since: Double, pointsPerSecond: Double, tilted: Bool, free: Bool, least: Double = 0) -> Bool {
         let p = tilted ? pointsPerSecond * 2 : pointsPerSecond
-        return free || since >= (p <= 4 ? 0.25 : p <= 20 && !tilted ? 0.05 : 0) - 0.004
+        return free || since >= (p <= 4 ? 0.25 : p <= 20 && !tilted ? 0.05 : least) - 0.004
     }
 
     /// `f` ≤ 1 darkens, above 1 lightens.

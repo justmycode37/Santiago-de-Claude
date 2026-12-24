@@ -182,6 +182,8 @@ struct MapHostTests {
         var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
         func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return sea }
         func up(_ sea: Double) -> Double { sea * blend }
+        var drives = 0.0, driven: (coaches: [Traffic.Coach], vehicles: Int, zero: LocalFrame)?
+        func drive(_ t: Traffic, now: Bool) { driven = (t.coaches, t.vehicles.count, t.zero) }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         var labels: [CGRect] = [], signs: [WorldSign] = [], reserved: [CGRect] = []
