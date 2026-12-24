@@ -25,16 +25,29 @@ enum SheetRoute: Hashable {
     case outdoor(OutdoorRoute)
     /// The stations that can be looked at in 3D.
     case stations3D
+    /// One of the places the add-on "Places on the map" shows.
+    case mapPlace(AppPlace)
+    /// What a long press on the map offers for that spot.
+    case pinMenu(AppPlace)
 
-    /// The sheet it opens in, with the heights the web has for it; nil: a page over the whole screen.
+    /// The sheet it opens in, with the heights the web has for it; nil: a card on the map, or a page over the whole screen.
     var sheet: SheetKind? {
         switch self {
         case .journeys, .tracking: .journey(isOne: false)
         case .journeyDetail: .journey(isOne: true)
-        case .place, .departures, .vehicle, .line, .outdoor: .place
-        case .events, .languageCourses, .event, .stations3D, .station3D, .station3DWalk: nil
+        case .place, .vehicle, .line, .outdoor: .place
+        case .departures, .mapPlace, .pinMenu, .events, .languageCourses, .event, .stations3D, .station3D, .station3DWalk: nil
         }
     }
+    /// Where the card stands that it is on the map (App/Shell/MapCards.swift).
+    var mapCard: AppPlace? {
+        switch self {
+        case .departures(let place), .mapPlace(let place), .pinMenu(let place): place
+        default: nil
+        }
+    }
+    var isPage: Bool { sheet == nil && mapCard == nil }
+    var isPinMenu: Bool { if case .pinMenu = self { true } else { false } }
 
     /// The trip's: its journeys, or one of them.
     nonisolated var isTrip: Bool {
@@ -92,6 +105,10 @@ final class AppModel {
     let stops: StopDirectory? = StopStore()
     /// Full-screen pages over the map.
     var showSettings = false { didSet { if showSettings, !oldValue { Haptics.answer(.open) } } }
+    /// How much of Settings a finger on the bottom bar has drawn in, 0 … 1; nil: none has.
+    var settingsPeek: CGFloat?
+    /// The bar at the foot of the map is there in place of the round menu.
+    var hasBar: Bool { settings.settings.alternativeSettings }
     /// Where Settings opens; nil at its top.
     var settingsPlace: SettingsPlace?
     var showOnboarding = false
@@ -146,7 +163,8 @@ final class AppModel {
         return needs
     }
 
-    func open(_ route: SheetRoute) {
+    /// - Parameter overCard: the card on the map waits under it, and is there again after it; else it makes way
+    func open(_ route: SheetRoute, overCard: Bool = false) {
         Haptics.answer(.open) // (also where it takes the place of what was open)
         // (a station in 3D is a page of its own over the map, not one of the sheet's)
         switch route {
@@ -154,12 +172,12 @@ final class AppModel {
         case .station3DWalk(let request): return station3D = request
         default: break
         }
-        // (a page lies over everything: what opens in the sheet is seen only without it)
-        if route.sheet != nil {
-            path.removeAll { $0.sheet == nil }
+        // (a page lies over everything: what opens in the sheet or on the map is seen only without it)
+        if !route.isPage {
+            if inSheet == nil || detent == .low, route.sheet != nil { detent = .mid }
+            path.removeAll { $0.isPage || ($0.mapCard != nil && !overCard) }
             showSettings = false
             freeMap(ofList: false)
-            if path.isEmpty || detent == .low { detent = .mid }
         }
         if path.last != route { path.append(route) }
         searching = false
@@ -168,12 +186,15 @@ final class AppModel {
 
     /// The pages open over the map, one on the other: the end of the path.
     var pages: [SheetRoute] {
-        get { Array(path.reversed().prefix { $0.sheet == nil }.reversed()) }
+        get { Array(path.reversed().prefix(while: \.isPage).reversed()) }
         set { path = path.dropLast(pages.count) + newValue }
     }
     var hasPage: Bool { !pages.isEmpty }
     /// What is open in the sheet, seen or under a page.
     var inSheet: SheetRoute? { path.last { $0.sheet != nil } }
+    /// The card that stands on the map. (One that waits under what was opened from it is not there.)
+    var mapCard: SheetRoute? { path.last { !$0.isPage }.flatMap { $0.mapCard == nil || searching ? nil : $0 } }
+    func closeMapCard() { if let card = mapCard { path.removeAll { $0 == card } } }
 
     /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
     func freeMap(ofList: Bool) { whenMapIsTaken?(ofList) }
@@ -181,7 +202,7 @@ final class AppModel {
     @ObservationIgnored var whenMapIsTaken: ((_ ofList: Bool) -> Void)?
 
     /// Journeys, or one of them, are open: the trip's fields are at the top.
-    var showsTrip: Bool { path.last?.isTrip == true }
+    var showsTrip: Bool { path.last { $0.mapCard == nil }?.isTrip == true }
 
     /// The trip is over, with all that is open.
     func closeTrip() {
@@ -200,7 +221,7 @@ final class AppModel {
     func back() -> Bool {
         if showSettings { showSettings = false } else if menu != .closed { menu = menu == .views ? .open : .closed }
         else if searching { leaveSearch() }
-        else if !path.isEmpty, !hasPage, detent == .full { detent = .mid }
+        else if path.last?.sheet != nil, detent == .full { detent = .mid }
         else if path.last == .journeys { closeTrip() }
         else if !path.isEmpty { path.removeLast() }
         else if homeDetent != .low { homeDetent = .low } else { return false }
@@ -211,6 +232,9 @@ final class AppModel {
 
     /// The trip over the map has made way for a tap on it that sets one of its places: it comes back (`SearchStore.pickOnMap`).
     @ObservationIgnored var tripWaits = false
+    /// The stop on the way of the trip under way is being changed: the trip's card is at the top until then (`via-edit`).
+    var editsVia = false
+    @ObservationIgnored weak var tracking: TrackingStore?
 
     /// Takes away all that lies over the map and its sheet, for whatever opens the app from outside: a link, a notification, the Live
     /// Activity, a file. A new page over everything is closed here too. Says whether there was anything.
@@ -279,6 +303,28 @@ extension AppModel {
 }
 
 extension AppModel {
+    /// The trip on show is the one under way: it goes on by other stops as soon as they are changed.
+    private var underWay: TrackingStore? {
+        guard let tracking, tracking.isTracking, case .tracking? = path.last(where: \.isTrip) else { return nil }
+        return tracking
+    }
+    var isTripUnderWay: Bool { underWay != nil }
+    /// The stops on the way of the trip on show.
+    var vias: [JourneyVia] { underWay?.vias ?? journeys.vias }
+    func change(vias: [JourneyVia]) {
+        editsVia = false
+        if let underWay { return underWay.changeVias(vias) }
+        journeys.vias = vias
+        planTripAgain()
+    }
+    /// One more, or another in the place of the one there is.
+    func put(via place: JourneyEnd, isMore: Bool) {
+        if let underWay, isMore { return underWay.addVia(place) }
+        var all = vias
+        all.put(place, isMore: isMore)
+        change(vias: all)
+    }
+
     /// The trip's card changed what is asked for: the journeys again, from their list.
     func planTripAgain() {
         showJourneyList()

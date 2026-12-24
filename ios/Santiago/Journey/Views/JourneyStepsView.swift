@@ -17,10 +17,10 @@ struct JourneyStepsView: View {
     let timeline: JourneyTimeline
     let context: SheetContext
     /// What an add-on covers of the trip, before the journey and after it.
-    let before: TripPart?
-    let after: TripPart?
+    var before: TripPart?
+    var after: TripPart?
     @Binding var focus: StepFocus?
-    /// The step the traveller is on, while the journey is followed: those before it are behind them.
+    /// The step the traveller is on, while the journey is followed.
     var current: Int?
 
     /// What is unfolded: "stops-2-0", "board-2", "ways-2", "walk-1", "change-1".
@@ -37,67 +37,33 @@ struct JourneyStepsView: View {
     var body: some View {
         let ladders = Set(timeline.steps.indices.filter { open.contains("change-\($0)") }), items = timeline.items(context, open: ladders)
         VStack(alignment: .leading, spacing: 0) {
-            let passed = items.firstIndex { step($0).map { $0 >= current ?? 0 } ?? false } ?? items.count, shown = open.contains("passed") ? 0 : current == nil ? 0 : min(passed, items.count - 1)
-            if let current, current > 0, passed > 0 {
-                Expander(key: "passed", text: Text(open.contains("passed") ? "Hide what is behind you" : "Show what is behind you"), open: $open).padding(.bottom, 6)
-            }
-            if let before, shown == 0 { TripPartRows(part: before, side: .start) }
-            ForEach(Array(items.enumerated().dropFirst(shown)), id: \.offset) { n, item in
-                // (what is behind them is not shown: the line begins at the first row's mark)
-                let above = n > shown ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
-                Group {
+            if let before { TripPartRows(part: before, side: .start) }
+            ForEach(Array(items.enumerated()), id: \.offset) { n, item in
+                let step = step(item), isActive = step != nil && step == (focus?.step ?? current)
+                VStack(alignment: .leading, spacing: 0) {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
-                    case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
-                    case .ladder(let l): LadderStep(item: l, begins: n == shown, focus: $focus, open: $open)
-                    case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
+                    case .place(let p): PlaceStep(place: p, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : nil, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : nil)
+                    case .walk(let w): WalkStep(item: w, isActive: isActive, focus: $focus, open: $open)
+                    case .ladder(let l): LadderStep(item: l, isActive: isActive, focus: $focus, open: $open)
+                    case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), focus: $focus, open: $open)
                     }
                 }
-                .opacity(isAside(item) ? 0.5 : 1)
-                .background(alignment: .top) { if let a = anchor(n, in: items) { Color.clear.frame(height: 1).id(a) } } // (behind it: an id of its own would make the row anew)
-                .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
+                .background(alignment: .top) { if let step, !items[..<n].contains(where: { self.step($0) == step }) { Color.clear.frame(height: 1).id(StepAnchor(step: step)) } } // (behind it: an id of its own would make the row anew)
+                .accessibilityAddTraits(isActive ? .isSelected : [])
             }
             if let after { TripPartRows(part: after, side: .end) }
         }
         .animation(.snappy(duration: 0.25), value: open)
     }
 
-    /// The first row of a step is where the list goes for it.
-    private func anchor(_ n: Int, in items: [SheetItem]) -> StepAnchor? {
-        guard let s = step(items[n]), items.firstIndex(where: { step($0) == s }) == n else { return nil }
-        return StepAnchor(step: s)
-    }
-
-    private func isAside(_ item: SheetItem) -> Bool {
-        let i = step(item)
-        if let focus { return i != focus.step }
-        guard let current else { return false }
-        return i.map { $0 < current } ?? (item.isStart && current > 0)
-    }
     private func step(_ item: SheetItem) -> Int? {
         switch item {
-        case .place: return nil
-        case .walk(let w): return w.step
-        case .ladder(let l): return l.step
-        case .ride(let r): return r.step
+        case .place: nil
+        case .walk(let w): w.step
+        case .ladder(let l): l.step
+        case .ride(let r): r.step
         }
     }
-
-    /// What runs into the row after an item, or out of the one before.
-    private func rail(_ item: SheetItem, leaving: Bool) -> Rail? {
-        switch item {
-        case .place: return nil
-        case .walk: return .walk
-        case .ladder: return nil
-        case .ride(let r):
-            let line = leaving ? r.parts.last?.line ?? r.line : r.line
-            return .line(Rail.ink(line, isCancelled: r.isCancelled))
-        }
-    }
-}
-
-private extension SheetItem {
-    var isStart: Bool { if case .place(let p) = self { return p.kind == .from }; return false }
 }
 
 // MARK: - Pieces
@@ -109,49 +75,40 @@ private struct TripPartRows: View {
 
     /// The way of it, which runs into the journey's first place or out of its last.
     static let rail: Rail = .line(Palette.accent)
-    private var rail: Rail { Self.rail }
 
     var body: some View {
-        if side == .start { place(.from, above: nil, below: rail) }
-        RailRow(above: part.place != nil || side == .end ? rail : nil, below: part.place != nil || side == .start ? rail : nil) {
-            if let duration = part.duration { RailTime(clock: duration) }
+        if side == .start { place(.from, above: nil, below: Self.rail) }
+        RailRow(above: part.place != nil || side == .end ? Self.rail : nil, below: part.place != nil || side == .start ? Self.rail : nil) {
+            if let duration = part.duration { WalkDuration(text: duration) }
         } mark: {
             Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.onAccent).frame(width: 24, height: 24)
                 .background(Palette.accent, in: Circle()).accessibilityHidden(true)
         } content: {
-            Button { part.open() } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: part.title).font(.headline).multilineTextAlignment(.leading)
-                    if !part.detail.isEmpty { Text(verbatim: part.detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressFade())
-            .accessibilityHint(Text("Shows the way on the map"))
-            if let note = part.note { Text(verbatim: note).font(.subheadline).foregroundStyle(.secondary) }
+            Button { part.open() } label: { StepTitle(Text(verbatim: part.title), detail: part.detail.isEmpty ? nil : part.detail) }
+                .buttonStyle(PressFade())
+                .accessibilityHint(Text("Shows the way on the map"))
+            if let note = part.note { Text(verbatim: note).sheetType(14).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true) }
             ForEach(part.steps) { s in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: s.title).font(.subheadline)
-                    Text(line: [s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: s.title).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(line: [s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).type(12, line: 16).foregroundStyle(Palette.ink2)
                 }
-                .padding(.top, 3)
+                .sheetType(14)
+                .padding(.top, 4)
                 .accessibilityElement(children: .combine)
             }
         }
-        if side == .end { place(.to, above: rail, below: nil) }
+        if side == .end { place(.to, above: Self.rail, below: nil) }
     }
 
     @ViewBuilder private func place(_ kind: SheetPlace.Kind, above: Rail?, below: Rail?) -> some View {
-        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), isEnd: true, above: above, below: below) }
+        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), above: above, below: below) }
     }
 }
 
+/// `placeRow`: the start, the destination or a via.
 private struct PlaceStep: View {
     let place: SheetPlace
-    /// The trip's own start or destination; else a place on the way.
-    let isEnd: Bool
     let above: Rail?
     let below: Rail?
 
@@ -159,105 +116,181 @@ private struct PlaceStep: View {
         RailRow(above: above, below: below) {
             RailTime(clock: place.clock, strong: true)
         } mark: {
-            switch isEnd ? place.kind : .via {
-            case .from: Circle().strokeBorder(.primary, lineWidth: 4).frame(width: 16, height: 16)
-            case .via: Circle().strokeBorder(.secondary, lineWidth: 3).frame(width: 14, height: 14)
-            case .to: Icon(.pin(.to), width: 17, height: 23)
-            }
+            if place.kind == .to { DestinationPin() }
+            else { Circle().fill(place.kind == .via ? Palette.sun : Palette.surface).overlay { Circle().strokeBorder(Palette.ink, lineWidth: 4) }.frame(width: 14, height: 14).offset(y: -1) }
         } content: {
-            Text(verbatim: place.name).font(.headline).fixedSize(horizontal: false, vertical: true)
-            if let note = place.note { Text(verbatim: note).font(.subheadline).foregroundStyle(.secondary) }
+            Text(verbatim: place.name).sheetType(16, 700).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            if let note = place.note { Text(verbatim: note).type(14, line: 20).foregroundStyle(Palette.ink2) }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Unfolds what follows it.
-private struct Expander: View {
+/// `.od-pin`: a drop with a yellow eye, its point below.
+private struct DestinationPin: View {
+    var body: some View {
+        UnevenRoundedRectangle(topLeadingRadius: 7, bottomLeadingRadius: 0, bottomTrailingRadius: 7, topTrailingRadius: 7, style: .circular).fill(Palette.ink)
+            .overlay { Circle().fill(Palette.brand).frame(width: 6, height: 6) }
+            .frame(width: 14, height: 14)
+            .rotationEffect(.degrees(-45))
+            .offset(y: -3.4)
+            .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+/// A walk's time in the time column.
+private struct WalkDuration: View {
+    let text: String
+    var body: some View { Text(verbatim: text).type(12, line: 16).monospacedDigit().foregroundStyle(Palette.ink2).fixedSize() }
+}
+
+/// What a step is, and what is worth knowing about it (`.walk-sum`): the button that puts it on the map.
+private struct StepTitle: View {
+    let title: Text
+    var detail: String?
+    var isStepFree = false
+    var isActive = false
+
+    init(_ title: Text, detail: String? = nil, isStepFree: Bool = false, isActive: Bool = false) { (self.title, self.detail, self.isStepFree, self.isActive) = (title, detail, isStepFree, isActive) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title.sheetType(16, 700).foregroundStyle(Palette.ink).activeStep(isActive).fixedSize(horizontal: false, vertical: true)
+            if detail != nil || isStepFree { StepDetails(text: detail, isStepFree: isStepFree) }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct StepDetails: View {
+    let text: String?
+    let isStepFree: Bool
+
+    var body: some View {
+        WrapLayout(spacing: 6, lineSpacing: 2) {
+            if let text { Text(line: text).sheetType(14).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true) }
+            if isStepFree { Tag(Text("Step-free"), look: .ok) }
+        }
+    }
+}
+
+private extension View {
+    /// The step that is walked, or that the map looks at: a yellow line under its name.
+    func activeStep(_ isActive: Bool) -> some View { textRenderer(StepUnderline(isOn: isActive)) }
+}
+
+private struct StepUnderline: TextRenderer {
+    let isOn: Bool
+    var displayPadding: EdgeInsets { EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            let b = line.typographicBounds
+            if isOn { context.fill(Path(CGRect(x: b.origin.x, y: b.origin.y + 3, width: b.width, height: 3)), with: .color(Palette.brand)) }
+            context.draw(line)
+        }
+    }
+}
+
+/// Unfolds what follows it (`.expander`).
+private struct Expander<Words: View>: View {
     let key: String
-    let text: Text
+    var color = Palette.ink
+    /// How much leeway there is (`.leeway`): not strong.
+    var isQuiet = false
     @Binding var open: Set<String>
+    @ViewBuilder let words: Words
 
     var body: some View {
         let isOpen = open.contains(key)
         Button { if isOpen { open.remove(key) } else { open.insert(key) } } label: {
-            HStack(spacing: 5) {
-                text.multilineTextAlignment(.leading)
-                Image(systemName: "chevron.down").imageScale(.small).fontWeight(.semibold).rotationEffect(.degrees(isOpen ? 180 : 0))
+            HStack(spacing: 6) {
+                Icon(isOpen ? WebIcon.K.up : WebIcon.K.down, size: 16)
+                words
             }
-            .font(.subheadline)
-            .foregroundStyle(Palette.accentInk)
-            .frame(minHeight: 36)
-            .contentShape(Rectangle().inset(by: -4))
+            .sheetType(14, isQuiet ? 400 : 700)
+            .foregroundStyle(isQuiet ? Palette.ink2 : color)
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.words)
+        .padding(.top, isQuiet ? 0 : 2)
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
     }
 }
 
-/// "Step-free", "Level −1", "Sectors A–D": plain words, beside others.
+private extension Expander where Words == Text {
+    init(key: String, _ text: Text, color: Color = Palette.ink, isQuiet: Bool = false, open: Binding<Set<String>>) {
+        self.init(key: key, color: color, isQuiet: isQuiet, open: open) { text }
+    }
+}
+
+/// "Step-free", "Level −1", "Sectors A–D" on a small ground (`.tag`).
 private struct Tag: View {
-    let text: String
-    var symbol: String?
-    var color: Color?
+    enum Look { case plain, strong, ok, warn }
+    let text: Text
+    var look = Look.plain
+
+    init(_ text: Text, look: Look = .plain) { (self.text, self.look) = (text, look) }
 
     var body: some View {
-        HStack(spacing: 4) {
-            if let symbol { Image(systemName: symbol).imageScale(.small) }
-            Text(line: text)
+        let (ink, ground): (Color, Color) = switch look {
+        case .plain: (Palette.ink2, Palette.tonal)
+        case .strong: (Palette.surface, Palette.ink)
+        case .ok: (Palette.ok, Palette.okBg)
+        case .warn: (Palette.warn, Palette.warnBg)
         }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+        text.type(12, look == .strong ? 700 : 500, line: 16.2).foregroundStyle(ink).lineLimit(1)
+            .padding(.vertical, 1).padding(.horizontal, 6).frame(minHeight: 20)
+            .background(ground, in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
 /// Puts a step on the map, or the whole journey again.
 private func toggle(_ step: Int, _ focus: Binding<StepFocus?>) {
-    Haptics.play(.select)
-    focus.wrappedValue = focus.wrappedValue?.step == step && focus.wrappedValue?.direction == nil && focus.wrappedValue?.platform != true ? nil : StepFocus(step: step)
+    focus.wrappedValue = focus.wrappedValue == StepFocus(step: step) ? nil : StepFocus(step: step)
 }
 
 // MARK: - Walks
 
 private struct WalkStep: View {
     let item: WalkItem
+    let isActive: Bool
     @Binding var focus: StepFocus?
     @Binding var open: Set<String>
 
     var body: some View {
-        RailRow(above: .walk, below: .walk) {
-            Text(verbatim: item.duration).font(.footnote).foregroundStyle(.secondary).monospacedDigit().fixedSize()
-        } mark: {
-            Image(systemName: item.samePlatform ? "arrow.triangle.swap" : "figure.walk")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.primary)
-        } content: {
-            Button { toggle(item.step, $focus) } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: item.target.isEmpty ? item.lead : "\(item.lead) \(item.target)").font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    if !item.meta.isEmpty || item.stepFree {
-                        WrapLayout(spacing: 12, lineSpacing: 3) {
-                            if !item.meta.isEmpty { Text(line: item.meta.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                            if item.stepFree { Tag(text: String(localized: "Step-free"), symbol: "figure.roll", color: Palette.live) }
-                        }
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        if item.samePlatform {
+            RailRow(above: .walk, below: .walk, minHeight: 0) {} mark: {} content: {
+                Text(verbatim: title).sheetType(14).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
+                if let s = item.spare { SpareLineView(spare: s) }
             }
-            .buttonStyle(PressFade())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: item.spoken))
-            .accessibilityHint("Shows it on the map")
-            .accessibilityAddTraits(.isButton)
-            if let s = item.spare { SpareLineView(spare: s) }
-            if let s = item.onward { SpareLineView(spare: s) }
-            ForEach(Array(item.notes.enumerated()), id: \.offset) { StepNoteView(note: $1) }
-            if let s = item.overMaximum { SpareLineView(spare: s) }
-            WalkExtras(step: item.step, directions: item.directions, focus: $focus, open: $open)
+            .accessibilityElement(children: .combine)
+        } else {
+            RailRow(above: .walk, below: .walk) { WalkDuration(text: item.duration) } mark: {
+                Icon(WebIcon.K.walk, size: 18).foregroundStyle(Palette.ink).frame(width: 22, height: 22).background(Palette.surface, in: Circle())
+            } content: {
+                Button { toggle(item.step, $focus) } label: {
+                    StepTitle(Text(verbatim: title), detail: item.meta.isEmpty ? nil : item.meta.joined(separator: " · "), isStepFree: item.stepFree, isActive: isActive)
+                }
+                .buttonStyle(PressFade())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: item.spoken))
+                .accessibilityHint("Shows it on the map")
+                .accessibilityAddTraits(.isButton)
+                if let s = item.spare { SpareLineView(spare: s) }
+                if let s = item.onward { SpareLineView(spare: s) }
+                ForEach(Array(item.notes.enumerated()), id: \.offset) { StepNoteView(note: $1) }
+                if let s = item.overMaximum { SpareLineView(spare: s) }
+                WalkExtras(step: item.step, directions: item.directions, focus: $focus, open: $open)
+            }
         }
     }
+
+    private var title: String { item.target.isEmpty ? item.lead : "\(item.lead) \(item.target)" }
 }
 
 /// Under a walk or a change: the station in 3D, and the way turn by turn.
@@ -267,104 +300,119 @@ private struct WalkExtras: View {
     @Binding var focus: StepFocus?
     @Binding var open: Set<String>
 
-    @Environment(JourneyStore.self) private var store
-
     private var isOpen: Bool { open.contains("walk-\(step)") || (focus?.step == step && focus?.direction != nil) }
 
     var body: some View {
         StationStepButton(step: step)
         if directions.count > 1 {
-            Expander(key: "walk-\(step)", text: Text(isOpen ? "Hide directions" : "Walking directions (\(directions.count))"),
+            Expander(key: "walk-\(step)", Text(isOpen ? "Hide directions" : "Walking directions (\(directions.count))"),
                      open: Binding(get: { isOpen ? open.union(["walk-\(step)"]) : open }, set: { open = $0; if !$0.contains("walk-\(step)"), focus?.step == step { focus = nil } }))
             if isOpen {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(directions.enumerated()), id: \.offset) { n, d in
                         let isOn = focus?.step == step && focus?.direction == n
-                        Button { Haptics.play(.select); focus = StepFocus(step: step, direction: n) } label: { DirectionLabel(direction: d, isOn: isOn) }
+                        Button { focus = StepFocus(step: step, direction: n) } label: { DirectionRow(direction: d, isOn: isOn) }
                             .buttonStyle(PressFade())
                             .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
                 }
-                if let n = focus?.direction, focus?.step == step { stepper(n) }
+                .padding(.leading, -8).padding(.top, 2).padding(.bottom, 6)
             }
         }
-    }
-
-    private func stepper(_ n: Int) -> some View {
-        HStack(spacing: 4) {
-            Button { Haptics.play(.select); focus?.direction = n - 1 } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                .disabled(n <= 0)
-                .accessibilityLabel("Previous direction")
-            Text("\(n + 1) of \(directions.count)").monospacedDigit().contentTransition(.numericText())
-            Button { Haptics.play(.select); focus?.direction = n + 1 } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                .disabled(n + 1 >= directions.count)
-                .accessibilityLabel("Next direction")
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(Palette.accentInk)
-        .background(.fill.tertiary, in: Capsule())
-        .padding(.vertical, 4)
     }
 }
 
-private struct DirectionLabel: View {
+/// `.step`
+private struct DirectionRow: View {
     let direction: WalkDirection
     let isOn: Bool
-    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        // (the levels under the words with very large text)
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol).font(.subheadline).foregroundStyle(isOn ? Palette.accentInk : .secondary).frame(minWidth: 22).accessibilityHidden(true)
-            layout {
-                Text(verbatim: WalkWords.local(direction.text)).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let a = direction.from, let b = direction.to { Tag(text: "\(QuayText.level(Float(a))) → \(QuayText.level(Float(b)))").fixedSize().accessibilityLabel(Text("Level \(QuayText.level(Float(a), isRightToLeft: false)) to \(QuayText.level(Float(b), isRightToLeft: false))")) }
+        HStack(alignment: .top, spacing: 10) {
+            Icon(direction.icon, size: 18).foregroundStyle(isOn ? Palette.ink : Palette.ink2)
+            Text(verbatim: WalkWords.local(direction.text)).sheetType(14, isOn || direction.kind == .arrive ? 700 : 400).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let a = direction.from, let b = direction.to {
+                HStack(spacing: 2) { Text(verbatim: QuayText.level(Float(a))); Icon(WebIcon.K.go, size: 11); Text(verbatim: QuayText.level(Float(b))) }
+                    .type(12, 700, line: 16.2).monospacedDigit().padding(.horizontal, 6).padding(.vertical, 1).background(Palette.tonal, in: RoundedRectangle(cornerRadius: 4)).fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("Level \(QuayText.level(Float(a), isRightToLeft: false)) to \(QuayText.level(Float(b), isRightToLeft: false))"))
             }
         }
-        .padding(.vertical, 7)
-        .padding(.horizontal, 8)
-        .background { if isOn { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.accent.opacity(0.12)) } }
-        .padding(.horizontal, -8)
+        .foregroundStyle(Palette.ink)
+        .padding(.vertical, 12).padding(.horizontal, 8)
+        .frame(minHeight: 44)
+        .background(isOn ? Palette.brandTint : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var symbol: String {
-        switch direction.connector {
-        case "lift": return "arrow.up.arrow.down.square"
-        case "escalator", "ramp": return direction.kind == .stairsUp ? "arrow.up.right" : "arrow.down.right"
-        default: break
+private extension WalkDirection {
+    var icon: WebIcon {
+        switch kind {
+        case .depart: WebIcon.K.nav
+        case .walk: WebIcon.K.walk
+        case .stairsUp: WebIcon.K.stairsUp
+        case .stairsDown: WebIcon.K.stairsDown
+        case .arrive: WebIcon.K.flag
         }
-        switch direction.kind {
-        case .depart: return "figure.walk.departure"
-        case .walk: return "figure.walk"
-        case .stairsUp, .stairsDown: return "figure.stairs"
-        case .arrive: return "mappin.circle.fill"
+    }
+}
+
+/// In the place of the head while the map looks at one direction of a walk (`.stepnav`): what it says, and those before and after it.
+struct StepNav: View {
+    let directions: [WalkDirection]
+    @Binding var focus: StepFocus?
+
+    var body: some View {
+        let n = focus?.direction ?? 0
+        HStack(spacing: 12) {
+            button(WebIcon.K.back, "Previous direction", to: n - 1).disabled(n <= 0)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(n + 1) of \(directions.count)").type(12, line: 16).foregroundStyle(Palette.ink2)
+                if directions.indices.contains(n) { Text(verbatim: WalkWords.local(directions[n].text)).sheetType(16, 700).foregroundStyle(Palette.ink).lineLimit(3) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            button(WebIcon.K.go, "Next direction", to: n + 1).disabled(n + 1 >= directions.count)
+            RoundButton(WebIcon.K.close, size: 32, line: 2, label: "Show full journey") { focus = nil }.padding(.leading, 8)
         }
+        .frame(minHeight: 56)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    }
+
+    private func button(_ icon: WebIcon, _ label: LocalizedStringKey, to n: Int) -> some View {
+        RoundButton(icon, size: 32, line: 2, label: label) { focus?.direction = n }
     }
 }
 
 // MARK: - A change that works at several stops
 
+/// The two lines side by side over the stops they share, and what lies across both where the change works (`.tl-ladder`).
 private struct LadderStep: View {
     let item: LadderItem
-    /// The ride before it is not shown.
-    let begins: Bool
+    let isActive: Bool
     @Binding var focus: StepFocus?
     @Binding var open: Set<String>
+    @Environment(AppModel.self) private var app
+    @ScaledMetric(relativeTo: .body) private var unit = 1.0
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let a = Rail.ink(item.from, isCancelled: item.fromCancelled), b = Rail.ink(item.to, isCancelled: item.toCancelled)
-        RailRow(above: .line(a), below: .line(a), begins: begins) {} mark: {} content: {
+        let a = Rail.ink(item.from), b = Rail.ink(item.to), isGone = item.endsHere
+        LadderRow(left: .init(a), right: .init(b, .enters)) {
             Button { toggle(item.step, $focus) } label: {
                 WrapLayout(spacing: 6, lineSpacing: 4) {
-                    Text("Change to").fontWeight(.semibold)
-                    LineBadge(item.to)
-                    Text(line: "→ \(item.headsign)").fixedSize(horizontal: false, vertical: true)
+                    Text("Change to").sheetType(16, 700).activeStep(isActive)
+                    LineBadge(item.to, size: .small)
+                    Text(line: "→ \(item.headsign)").sheetType(16).fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(Palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressFade())
@@ -372,59 +420,143 @@ private struct LadderStep: View {
             .accessibilityLabel(Text("Change to \("\(item.to.mode.word) \(item.to.label)") to \(item.headsign)"))
             .accessibilityHint("Shows it on the map")
             .accessibilityAddTraits(.isButton)
-            if !item.features.isEmpty || item.stepFree {
-                WrapLayout(spacing: 12, lineSpacing: 3) {
-                    if !item.features.isEmpty { Text(verbatim: item.features.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary) }
-                    if item.stepFree { Tag(text: String(localized: "Step-free"), symbol: "figure.roll", color: Palette.live) }
-                }
-            }
-            if let w = item.warning, !item.warnsAtStop { SpareLineView(spare: w) }
-            ForEach(Array(item.notes.enumerated()), id: \.offset) { StepNoteView(note: $1) }
-            WalkExtras(step: item.step, directions: item.directions, focus: $focus, open: $open)
         }
         ForEach(Array(item.rows.enumerated()), id: \.offset) { n, row in
-            let isLast = n == item.rows.count - 1
-            let lanes = Rail.lanes(from: isLast && item.endsHere ? nil : a, to: b)
             switch row {
-            case .stop(let s): stop(s, above: .lanes(from: a, to: n == 0 ? nil : b), below: lanes, a, b)
-            case .passed(let name, let note):
-                RailRow(above: .lanes(from: a, to: b), below: .lanes(from: a, to: b), padding: 4) {} mark: {} content: {
-                    WrapLayout(spacing: 6, lineSpacing: 2) { Text(verbatim: name); Text(verbatim: note).foregroundStyle(.secondary) }.font(.footnote).foregroundStyle(.secondary)
-                }
+            case .stop(let s): stop(s, a, b)
+            case .passed(let name, let note): LadderRow(left: .init(a), right: .init(b, hasDot: true)) { passed(name, note) }
             case .fold(_, let text):
-                RailRow(above: .lanes(from: a, to: b), below: lanes, padding: 0) {} mark: {} content: {
-                    Expander(key: "change-\(item.step)", text: Text(verbatim: text), open: $open)
-                }
+                LadderRow(left: n > 0 && isGone ? nil : .init(a), right: .init(b), top: 0, bottom: 0) { Expander(key: "change-\(item.step)", Text(verbatim: text), isQuiet: true, open: $open) }
             }
         }
-        RailRow(above: .swing(from: item.endsHere ? nil : a, to: b), below: .swing(from: item.endsHere ? nil : a, to: b), padding: 4) {} mark: {} content: {
-            Text("\(item.tail) \(Text(verbatim: item.tailName).fontWeight(.medium))").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if hasExtras {
+            LadderRow(left: isGone ? nil : .init(a), right: .init(b)) {
+                if let w = item.warning, !item.warnsAtStop { SpareLineView(spare: w) }
+                if !item.features.isEmpty || item.stepFree { StepDetails(text: item.features.isEmpty ? nil : item.features.joined(separator: ", "), isStepFree: item.stepFree).padding(.top, 6) }
+                ForEach(Array(item.notes.enumerated()), id: \.offset) { StepNoteView(note: $1) }
+                WalkExtras(step: item.step, directions: item.directions, focus: $focus, open: $open)
+            }
+        }
+        LadderRow(left: isGone ? nil : .init(a, .leaves), right: .init(b), top: 2, minHeight: 30) {
+            Text(line: "\(item.tail) \(item.tailName)").type(12, line: 16).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
+        }
+        // (the line boarded swings back to the rail)
+        Path { p in
+            p.move(to: CGPoint(x: 34, y: -0.5))
+            p.addCurve(to: CGPoint(x: 8, y: 24.5), control1: CGPoint(x: 34, y: 12), control2: CGPoint(x: 8, y: 12))
+        }
+        .stroke(b, lineWidth: Rail.width)
+        .frame(width: LadderRail.width, height: 24)
+        .padding(.leading, size.isAccessibilitySize ? 0 : TimeColumn.width * unit)
+        .accessibilityHidden(true)
+    }
+
+    private var hasExtras: Bool {
+        (item.warning != nil && !item.warnsAtStop) || !item.features.isEmpty || item.stepFree || !item.notes.isEmpty || item.directions.count > 1 || app.plannedStationViews.offers(step: item.step)
+    }
+
+    @ViewBuilder private func stop(_ s: LadderItem.Stop, _ a: Color, _ b: Color) -> some View {
+        let left = LadderRail.Lane(a, s.isEnd && item.endsHere ? .ends : .full, hasDot: true)
+        if s.works {
+            LadderRow(clock: s.clock, left: left, right: .init(b, hasDot: true), swap: .init(isPlanned: s.planned, isWalk: s.walk != nil)) {
+                Text(verbatim: s.name).sheetType(15, s.planned ? 700 : 400).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                WrapLayout(spacing: 4, lineSpacing: 2) {
+                    if let walk = s.walk { WalkMinutes(text: walk).padding(.trailing, 2) }
+                    Text(line: [s.next, s.board.map { String(localized: "from \($0)") }].compactMap(\.self).joined(separator: " ") + (s.planned || s.spare != nil ? " ·" : "")).fixedSize(horizontal: false, vertical: true)
+                    if s.planned { Tag(Text("Planned"), look: .strong) }
+                    if let spare = s.spare { Text(verbatim: spare) }
+                }
+                .sheetType(13).foregroundStyle(Palette.ink2)
+                if s.planned, let w = item.warning { SpareLineView(spare: w) }
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            LadderRow(clock: s.clock, isQuiet: true, left: left, right: .init(b, hasDot: true)) { passed(s.name, [s.next, s.spare].compactMap(\.self).joined(separator: " · ")).opacity(0.9) }
+                .accessibilityElement(children: .combine)
         }
     }
 
-    private func stop(_ s: LadderItem.Stop, above: Rail, below: Rail, _ a: Color, _ b: Color) -> some View {
-        RailRow(above: above, below: below, padding: 6) {
-            RailTime(clock: s.clock, strong: s.planned)
-        } mark: {
-            // the way across, from the one line to the other
-            Capsule()
-                .strokeBorder(s.works && s.planned ? Palette.accentInk : .secondary, style: StrokeStyle(lineWidth: s.planned ? 3 : 2, dash: s.walk == nil ? [] : [3, 2]))
-                .background(Color(light: 0xFFFFFF, dark: 0x212121), in: Capsule())
-                .frame(width: s.works ? 32 : 14, height: 16)
-                .offset(x: s.works ? 7 : 0)
-                .accessibilityHidden(true)
-        } content: {
-            WrapLayout(spacing: 6, lineSpacing: 2) {
-                Text(verbatim: s.name).fontWeight(s.planned ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
-                if s.planned { Tag(text: String(localized: "Planned"), color: Palette.accentInk) }
-            }
-            .font(s.planned ? .body : .subheadline)
-            Text(line: [s.walk.map { String(localized: "\($0) on foot") }, s.next, s.board.map { String(localized: "from \($0)") }, s.spare].compactMap { $0 }.joined(separator: " · "))
-                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if s.planned, let w = item.warning { SpareLineView(spare: w) }
+    private func passed(_ name: String, _ note: String) -> some View {
+        WrapLayout(spacing: 6, lineSpacing: 0) {
+            Text(verbatim: name).sheetType(14).fixedSize(horizontal: false, vertical: true)
+            Text(line: note).sheetType(13)
         }
-        .opacity(s.works ? 1 : 0.65)
-        .accessibilityElement(children: .combine)
+        .foregroundStyle(Palette.ink2)
+    }
+}
+
+/// `.lad-rails`: the ride left and the ride boarded beside each other; one of them may not be there yet, or any more.
+private struct LadderRail: View {
+    struct Lane {
+        enum Shape { case full, enters, leaves, ends }
+        let color: Color
+        var shape = Shape.full
+        var hasDot = false
+        init(_ color: Color, _ shape: Shape = .full, hasDot: Bool = false) { (self.color, self.shape, self.hasDot) = (color, shape, hasDot) }
+    }
+    struct Swap { var isPlanned: Bool, isWalk: Bool }
+    let left: Lane?, right: Lane?, swap: Swap?
+    static let width = 42.0
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            if let left { bar(left) }
+            if let right { bar(right).padding(.leading, 26) }
+            if let swap {
+                let shape = Capsule(), width = swap.isPlanned ? 3.0 : 2.0
+                shape.fill(Palette.surface)
+                    .overlay { shape.strokeBorder(swap.isPlanned ? Palette.brand : Palette.dot, style: StrokeStyle(lineWidth: width, lineCap: .round, dash: swap.isWalk ? [0, width * 2] : [])) }
+                    .frame(width: 48, height: 20).padding(.top, 6).padding(.leading, -3)
+            }
+        }
+        .frame(width: Self.width)
+        .accessibilityHidden(true)
+    }
+
+    private func bar(_ lane: Lane) -> some View {
+        Group {
+            switch lane.shape {
+            case .full: Rectangle().fill(lane.color).padding(.vertical, -0.5)
+            case .enters: UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8, style: .circular)
+                .fill(LinearGradient(stops: [.init(color: lane.color.opacity(0), location: 0), .init(color: lane.color, location: 0.6)], startPoint: .top, endPoint: .bottom)).padding(.top, 12)
+            case .leaves: Rectangle().fill(LinearGradient(colors: [lane.color, lane.color.opacity(0)], startPoint: .top, endPoint: .bottom)).frame(height: 30)
+            case .ends: UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8, style: .circular).fill(lane.color).frame(height: 22)
+            }
+        }
+        .frame(width: Rail.width)
+        .overlay(alignment: .top) { if lane.hasDot { RailDot(color: Palette.surface).padding(.top, 13) } }
+    }
+}
+
+private struct LadderRow<Main: View>: View {
+    var clock = ""
+    var isQuiet = false
+    let left: LadderRail.Lane?, right: LadderRail.Lane?
+    var swap: LadderRail.Swap?
+    var top = 6.0, bottom = 6.0, minHeight = 32.0
+    @ViewBuilder let main: Main
+    @ScaledMetric(relativeTo: .body) private var unit = 1.0
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let big = size.isAccessibilitySize
+        HStack(alignment: .top, spacing: 0) {
+            if !big { time.padding(.top, 6).frame(width: TimeColumn.width * unit, alignment: .leading) }
+            VStack(alignment: .leading, spacing: 0) {
+                if big { time }
+                main
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, top).padding(.bottom, bottom)
+            .padding(.leading, LadderRail.width + 10)
+            .frame(minHeight: minHeight, alignment: .top)
+            .background(alignment: .leading) { LadderRail(left: left, right: right, swap: swap) }
+        }
+    }
+
+    @ViewBuilder private var time: some View {
+        if !clock.isEmpty { Text(verbatim: clock).sheetType(isQuiet ? 14 : 16, 700).monospacedDigit().foregroundStyle(isQuiet ? Palette.ink2 : Palette.ink).fixedSize() }
     }
 }
 
@@ -434,20 +566,17 @@ private struct RideStep: View {
     let item: RideItem
     let vehicle: String?
     let coaches: CoachQuery?
-    let above: Rail?
-    let below: Rail?
     @Binding var focus: StepFocus?
     @Binding var open: Set<String>
 
     @Environment(AppModel.self) private var app
 
-    private func ink(_ line: ShownLine) -> Color { Rail.ink(line, isCancelled: item.isCancelled) }
-    private func rail(_ line: ShownLine) -> Rail { .line(ink(line)) }
+    private func rail(_ line: ShownLine) -> Rail { .line(Rail.ink(line)) }
 
     var body: some View {
         let own = rail(item.line)
         board(own)
-        RailRow(above: own, below: own, padding: 4) {} mark: {} content: { main }
+        RailRow(above: own, below: own) {} mark: {} content: { main }
         if let first = item.parts.first { stops(first, 0, own) }
         ForEach(Array(item.parts.enumerated().dropFirst()), id: \.offset) { n, part in turn(part, n) }
         if let a = item.alight { alight(a, rail(item.parts.last?.line ?? item.line)) }
@@ -459,244 +588,267 @@ private struct RideStep: View {
         switch item.board {
         case .ladder: EmptyView()
         case .aboard(let since):
-            RailRow(above: nil, below: own) { Text("Now").font(.subheadline.weight(.semibold)) } mark: { vehicleMark } content: {
-                WrapLayout(spacing: 6) { Text("Already on").fontWeight(.semibold); LineBadge(item.line) }
-                Text("since \(since)").font(.subheadline).foregroundStyle(.secondary)
+            RailRow(above: nil, below: own) { Text("Now").sheetType(16, 700).foregroundStyle(Palette.ink) } mark: { node } content: {
+                WrapLayout(spacing: 6) { Text("Already on").sheetType(16, 700); LineBadge(item.line, size: .small) }.foregroundStyle(Palette.ink)
+                RideCue(Text("since \(since)"))
             }
             .accessibilityElement(children: .combine)
         case .stop(let time, let name, let platform):
-            RailRow(above: above, below: own) { RailTime(time) } mark: { vehicleMark } content: {
-                Button { toggle(item.step, $focus) } label: { StopLine(name: name, platform: platform) }
-                    .buttonStyle(PressFade())
-                    .accessibilityHint("Shows it on the map")
-            }
+            RailRow(above: nil, below: own) { RailTime(time) } mark: { node } content: { StopLine(name: name, platform: platform, isStrong: true).foregroundStyle(Palette.ink) }
+                .accessibilityElement(children: .combine)
         }
     }
 
-    private var vehicleMark: some View {
-        RailRing(color: ink(item.line), symbol: item.line.mode.symbol)
-            .accessibilityHidden(true)
-    }
+    private var node: some View { RailNode(color: Rail.ink(item.line), icon: item.line.mode.icon) }
 
     // MARK: The ride
 
     @ViewBuilder private var main: some View {
-        if let trouble = item.trouble {
-            Label { Text(verbatim: trouble) } icon: { Image(systemName: "xmark.octagon.fill") }.labelStyle(TightLabel()).font(.body.weight(.semibold)).foregroundStyle(Palette.alert)
-        }
+        if let trouble = item.trouble { SpareBox(level: .missed) { Text(verbatim: trouble).fontWeight(.bold) }.padding(.bottom, 4) }
         if let vehicle, item.trouble == nil {
-            Button { app.open(.vehicle(vehicle)) } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    lineTo(item.line, item.headsign)
-                    Text("Track live").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accentInk)
-                }
-                .rideCard()
-            }
-            .buttonStyle(PressFade())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("Follow \(item.line.label) to \(item.headsign) on the map"))
-            .accessibilityAddTraits(.isButton)
-        } else { lineTo(item.line, item.headsign).rideCard() }
+            Button { app.open(.vehicle(vehicle)) } label: { RideLine(line: item.line, headsign: item.headsign, isTracked: true) }
+                .buttonStyle(PressFade())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Follow \(item.line.label) to \(item.headsign) on the map"))
+                .accessibilityAddTraits(.isButton)
+        } else { RideLine(line: item.line, headsign: item.headsign) }
         if let split = item.split { StepNoteView(note: split) }
         if let stand = item.stand, stand.urgent { standCard(stand) }
         ForEach(Array(item.notes.enumerated()), id: \.offset) { StepNoteView(note: $1) }
-        if let first = item.parts.first {
-            WrapLayout(spacing: 10, lineSpacing: 2) {
-                summary(first, 0)
-                if item.timetableOnly { Tag(text: String(localized: "Timetable"), symbol: "clock") }
-            }
-        }
+        if let first = item.parts.first { summary(first, 0, isTimetable: item.timetableOnly) }
         if let title = item.boardingTitle {
-            Expander(key: "board-\(item.step)", text: Text(verbatim: title), open: $open)
+            Expander(key: "board-\(item.step)", Text(verbatim: title), color: Palette.accentInk, open: $open)
             if open.contains("board-\(item.step)") {
                 if let stand = item.stand, !stand.urgent { standCard(stand) }
-                if item.hasCoaches, let coaches { CoachOrderView(query: coaches) }
+                if item.hasCoaches, let coaches { CoachOrderView(query: coaches).padding(.top, 4).padding(.bottom, 9) }
             }
         }
         if let ways = item.otherWays { OtherWays(ways: ways, key: "ways-\(item.step)", open: $open) }
     }
 
-    private func lineTo(_ line: ShownLine, _ headsign: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            LineBadge(line, icon: true)
-            Image(systemName: "arrow.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityLabel("to")
-            Text(verbatim: headsign).font(.body.weight(.medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
+    /// `.stand`
     private func standCard(_ s: RideItem.Stand) -> some View {
-        Button { Haptics.play(.select); focus = focus == StepFocus(step: item.step, platform: true) ? nil : StepFocus(step: item.step, platform: true) } label: {
+        Button { focus = focus == StepFocus(step: item.step, platform: true) ? nil : StepFocus(step: item.step, platform: true) } label: {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    if let side = s.side { Text(verbatim: side).font(.subheadline.weight(.semibold)) }
+                VStack(alignment: .leading, spacing: 4) {
+                    if let side = s.side { Text(verbatim: side).type(15, 700, line: 20) }
                     if s.sectors != nil || s.level != nil || s.access != nil {
-                        WrapLayout(spacing: 12, lineSpacing: 4) {
-                            if let t = s.sectors { Tag(text: t) }
-                            if let t = s.level { Tag(text: t) }
-                            if let t = s.access { Tag(text: t, symbol: s.accessOK ? "figure.roll" : "exclamationmark.triangle.fill", color: s.accessOK ? Palette.live : Palette.warn) }
+                        WrapLayout(spacing: 6, lineSpacing: 6) {
+                            if let t = s.sectors { Tag(Text(verbatim: t), look: .strong) }
+                            if let t = s.level { Tag(Text(verbatim: t)) }
+                            if let t = s.access { Tag(Text(verbatim: t), look: s.accessOK ? .ok : .warn) }
                         }
                     }
                     if let next = s.next {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        HStack(spacing: 6) {
                             if let c = s.compass {
-                                Image(systemName: "arrow.up").fontWeight(.semibold).rotationEffect(.degrees(c)).foregroundStyle(Palette.accentInk).accessibilityLabel(Text(verbatim: s.compassWord ?? ""))
+                                Icon(WebIcon.K.arrow, size: 14).foregroundStyle(Palette.surface).rotationEffect(.degrees(c)).frame(width: 20, height: 20).background(Palette.ink, in: Circle())
+                                    .accessibilityElement().accessibilityLabel(Text(verbatim: s.compassWord ?? ""))
                             }
-                            Text("Then stops at \(Text(verbatim: next).fontWeight(.semibold))")
+                            Text("Then stops at \(Text(verbatim: next).bold().foregroundStyle(Palette.ink))").fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if let t = s.changed { Label { Text(verbatim: t) } icon: { Image(systemName: "exclamationmark.triangle.fill") }.labelStyle(TightLabel()).foregroundStyle(Palette.alert) }
-                    if let t = s.unknown { Label { Text(verbatim: t) } icon: { Image(systemName: "info.circle") }.labelStyle(TightLabel()).foregroundStyle(.secondary) }
+                    if let t = s.changed {
+                        note(WebIcon.K.alert, t).fontWeight(.bold).foregroundStyle(Palette.warn).padding(.vertical, 6).padding(.horizontal, 10).background(Palette.warnBg, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    if let t = s.unknown { note(WebIcon.K.info, t) }
                 }
-                .font(.subheadline)
+                .sheetType(14)
+                .foregroundStyle(Palette.ink2)
                 .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Image(systemName: "map").foregroundStyle(Palette.accentInk).accessibilityHidden(true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Icon(WebIcon.K.map, size: 18).foregroundStyle(Palette.ink2)
             }
-            .padding(12)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .foregroundStyle(Palette.ink)
+            .padding(.vertical, 10).padding(.horizontal, 12)
+            .frame(minHeight: 44)
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(CardPress(corner: 14))
         .accessibilityHint("Shows it on the map")
+        .padding(.top, 2).padding(.bottom, 8)
+    }
+
+    private func note(_ icon: WebIcon, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) { Icon(icon, size: 16).padding(.top, 2); Text(verbatim: text).fixedSize(horizontal: false, vertical: true) }
     }
 
     // MARK: The stops
 
-    @ViewBuilder private func summary(_ part: RideItem.Part, _ n: Int) -> some View {
-        if part.stops.isEmpty { Text(verbatim: part.summary).font(.subheadline).foregroundStyle(.secondary) }
-        else { Expander(key: "stops-\(item.step)-\(n)", text: Text(verbatim: part.summary), open: $open) }
+    /// `.ride-sum`
+    private func summary(_ part: RideItem.Part, _ n: Int, isTimetable: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            if part.stops.isEmpty { Text(verbatim: part.summary).sheetType(14).foregroundStyle(Palette.ink2) }
+            else { Expander(key: "stops-\(item.step)-\(n)", Text(verbatim: part.summary), open: $open) }
+            if isTimetable {
+                Spacer(minLength: 0)
+                HStack(spacing: 4) { Icon(WebIcon.K.clock, size: 12); Text("Timetable").type(12, 500, line: 16) }.foregroundStyle(Palette.ink2).accessibilityElement(children: .combine)
+            }
+        }
+        .frame(minHeight: 36)
     }
 
     @ViewBuilder private func stops(_ part: RideItem.Part, _ n: Int, _ rail: Rail) -> some View {
         if open.contains("stops-\(item.step)-\(n)") {
             ForEach(Array(part.stops.enumerated()), id: \.offset) { _, s in
-                RailRow(above: rail, below: rail, padding: 3) {
-                    RailTime(clock: s.clock)
-                } mark: {
-                    Circle().fill(.white).frame(width: s.isVia ? 9 : 6, height: s.isVia ? 9 : 6).shadow(color: .black.opacity(0.35), radius: 0.5)
-                } content: {
-                    WrapLayout(spacing: 6, lineSpacing: 2) {
-                        Text(verbatim: s.name).strikethrough(s.skipped).fontWeight(s.isVia ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
-                        if s.onRequest { Text("On request").foregroundStyle(.secondary) }
+                RailRow(above: rail, below: rail, padding: 5, minHeight: 30) {
+                    Text(verbatim: s.clock).sheetType(14, s.isVia ? 600 : 400).monospacedDigit()
+                } mark: { RailDot() } content: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(verbatim: s.name).sheetType(14, s.isVia ? 600 : 400).strikethrough(s.skipped).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                        if s.onRequest { Text("On request").sheetType(12).foregroundStyle(Palette.ink2) }
                     }
-                    .font(.subheadline)
                 }
+                .foregroundStyle(s.isVia ? Palette.ink : Palette.ink2)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(s.skipped ? Text("Not served") : Text(verbatim: ""))
             }
         }
     }
 
-    /// The vehicle goes on as another line, or the train divides.
+    /// The vehicle goes on as another line, or the train divides: said as loudly as boarding.
     @ViewBuilder private func turn(_ part: RideItem.Part, _ n: Int) -> some View {
-        let before = rail(item.parts[n - 1].line), own = rail(part.line)
+        let before = Rail.ink(item.parts[n - 1].line), after = Rail.ink(part.line), own = rail(part.line)
         if let t = part.turn {
-            RailRow(above: before, below: own) { RailTime(t.time) } mark: {
-                RailRing(color: ink(part.line), symbol: "arrow.down")
-            } content: {
-                Text("Stay on board").font(.body.weight(.semibold))
-                Text("\(t.text) \(Text(verbatim: t.stop).fontWeight(.semibold))").font(.subheadline).foregroundStyle(.secondary)
+            RailRow(cue: 8) { RailTime(t.time) } mark: { RailNode(color: after, icon: WebIcon.K.stay, ring: 3) } content: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Stay on board").type(19, 800, line: 24).foregroundStyle(Palette.ink)
+                    Text("\(t.text) \(Text(verbatim: t.stop).fontWeight(.semibold).foregroundStyle(Palette.ink))").type(15, line: 20).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 6)
             }
+            .background(alignment: .leading) {
+                // (the one colour runs into the other over the rows before and after too; not over the dots of stops that are shown)
+                Fade(from: before, to: after).padding(.top, open.contains("stops-\(item.step)-\(n - 1)") ? -11 : -40).padding(.bottom, -80)
+            }
+            .zIndex(1)
             .accessibilityElement(children: .combine)
         }
-        RailRow(above: own, below: own, padding: 4) {} mark: {} content: {
-            lineTo(part.line, part.headsign).rideCard()
+        RailRow(above: own, below: own) {} mark: {} content: {
+            RideLine(line: part.line, headsign: part.headsign)
             summary(part, n)
         }
         stops(part, n, own)
     }
 
+    private struct Fade: View {
+        let from: Color, to: Color
+        @ScaledMetric(relativeTo: .body) private var unit = 1.0
+        @Environment(\.dynamicTypeSize) private var size
+        var body: some View {
+            Rectangle().fill(.linearGradient(Gradient(colors: [from, to]).colorSpace(.perceptual), startPoint: .top, endPoint: .bottom))
+                .frame(width: Rail.width).padding(.leading, size.isAccessibilitySize ? 0 : TimeColumn.width * unit)
+        }
+    }
+
     // MARK: Getting off
 
-    @ViewBuilder private func alight(_ a: (time: SheetTime?, name: String, platform: QuayInfo), _ own: Rail) -> some View {
-        RailRow(above: own, below: own, padding: 0) {} mark: {} content: {
-            Text("Get off at").font(.subheadline).foregroundStyle(.secondary).padding(.top, 8)
-        }
-        .accessibilityHidden(true)
-        RailRow(above: own, below: below, padding: 0) { RailTime(a.time) } mark: {
-            RailRing(color: ink(item.line)).accessibilityHidden(true)
-        } content: {
-            StopLine(name: a.name, platform: a.platform).padding(.bottom, 7)
+    private func alight(_ a: (time: SheetTime?, name: String, platform: QuayInfo), _ own: Rail) -> some View {
+        RailRow(above: own, below: nil, cue: 16) { RailTime(a.time, isQuiet: true) } mark: { RailDot(size: 10) } content: {
+            RideCue(Text("Get off at"))
+            StopLine(name: a.name, platform: a.platform)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [String(localized: "Get off at \(a.name)"), a.time?.clock, a.time?.spokenDelay, a.platform.spoken].compactMap { $0 }.joined(separator: ", ")))
     }
 }
 
-private extension View {
-    /// The neutral card a ride stands on.
-    func rideCard() -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
+/// `.tl-cue`: a small word over or under a stop's name.
+private struct RideCue: View {
+    let text: Text
+    init(_ text: Text) { self.text = text }
+    var body: some View { text.type(12, line: 16).foregroundStyle(Palette.ink2) }
 }
 
-/// A stop's name with its platform at the end; under it where the two do not fit.
-private struct StopLine: View {
-    let name: String
-    let platform: QuayInfo
+/// The ride's line and where it goes, on a card (`.ride-line.follow`); a button where its vehicle can be followed.
+private struct RideLine: View {
+    let line: ShownLine
+    let headsign: String
+    var isTracked = false
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                title.lineLimit(1)
-                Spacer(minLength: 4)
-                PlatformSign(platform: platform)
+        HStack(spacing: 5) {
+            LineBadge(line, size: .large)
+            Icon(WebIcon.K.go, size: 14).foregroundStyle(Palette.ink2).padding(.trailing, -2)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { name.lineLimit(1); Spacer(minLength: 0); cue }
+                VStack(alignment: .leading, spacing: 3) { name.fixedSize(horizontal: false, vertical: true); cue }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                title.fixedSize(horizontal: false, vertical: true)
-                PlatformSign(platform: platform)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .contentShape(Rectangle())
+        .padding(.vertical, 6).padding(.leading, 6).padding(.trailing, 8)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.top, 2).padding(.bottom, 4)
         .accessibilityElement(children: .combine)
     }
 
-    private var title: some View { Text(verbatim: name).font(.headline).multilineTextAlignment(.leading) }
+    private var name: some View { Text(verbatim: headsign).sheetType(16).foregroundStyle(Palette.ink).multilineTextAlignment(.leading) }
+    @ViewBuilder private var cue: some View { if isTracked { Text("Track live").sheetType(12, 700).foregroundStyle(Palette.accentInk).fixedSize() } }
 }
 
-/// "Or 7 · 12 · walk": other rides that do as well.
+/// A card that is a button: darker while pressed.
+private struct CardPress: PrimitiveButtonStyle {
+    let corner: CGFloat
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look(corner: corner)) }
+
+    private struct Look: ButtonStyle {
+        let corner: CGFloat
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.background(configuration.isPressed ? Palette.tonal2 : Palette.card, in: RoundedRectangle(cornerRadius: corner)).contentShape(RoundedRectangle(cornerRadius: corner))
+        }
+    }
+}
+
+/// A stop's name with its platform at the end; under it with very large text.
+private struct StopLine: View {
+    let name: String
+    let platform: QuayInfo
+    var isStrong = false
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
+            Text(verbatim: name).sheetType(16, 700).foregroundStyle(Palette.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            PlatformSign(platform: platform).sheetType(16, isStrong ? 700 : 400).foregroundStyle(isStrong ? Palette.ink : Palette.ink2)
+        }
+    }
+}
+
+/// "Or 7 · 12 · walk": other rides that do as well (`rideWays`).
 private struct OtherWays: View {
     let ways: RideItem.Ways
     let key: String
     @Binding var open: Set<String>
 
     var body: some View {
-        let isOpen = open.contains(key)
-        Button { if isOpen { open.remove(key) } else { open.insert(key) } } label: {
-            HStack(spacing: 5) {
+        Expander(key: key, isQuiet: true, open: $open) {
+            WrapLayout(spacing: 6) {
                 Text("Or")
-                ForEach(Array(ways.badges.enumerated()), id: \.offset) { LineBadge($1, compact: true).underline(false) }
+                ForEach(Array(ways.badges.enumerated()), id: \.offset) { LineBadge($1, size: .small) }
                 if ways.onFoot { Text(ways.badges.isEmpty ? "walk" : "· walk") }
-                Image(systemName: "chevron.down").imageScale(.small).fontWeight(.semibold).rotationEffect(.degrees(isOpen ? 180 : 0))
             }
-            .font(.subheadline)
-            .foregroundStyle(Palette.accentInk)
-            .frame(minHeight: 36)
-            .contentShape(Rectangle().inset(by: -4))
         }
-        .buttonStyle(.words)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Other ways to do this ride")
-        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-        if isOpen {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(verbatim: ways.note).foregroundStyle(.secondary)
+        if open.contains(key) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: ways.note).sheetType(13).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(ways.ways.enumerated()), id: \.offset) { _, w in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if let line = w.line { LineBadge(line, compact: true) } else { Image(systemName: "figure.walk").foregroundStyle(.secondary) }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: w.title).fontWeight(.semibold).monospacedDigit()
-                            Text(line: w.details.joined(separator: " · ")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            if let line = w.line { LineBadge(line, size: .small) } else { Icon(WebIcon.K.walk, size: 16) }
+                            Text(verbatim: w.title).sheetType(14, 700).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                         }
+                        .foregroundStyle(Palette.ink)
+                        Text(line: w.details.joined(separator: " · ")).sheetType(13).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.vertical, 8).padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityElement(children: .combine)
                 }
             }
-            .font(.subheadline)
+            .padding(.bottom, 6)
         }
     }
 }

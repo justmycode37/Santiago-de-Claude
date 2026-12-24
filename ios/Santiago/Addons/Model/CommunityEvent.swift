@@ -67,7 +67,7 @@ nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
     /// The place as the app's shared type, to travel there.
     @MainActor var place: AppPlace {
         AppPlace(id: "event:\(id)", name: areaOnly == true ? "\(title) (\(city) area)" : title, subtitle: venue,
-                 coordinate: .init(latitude: lat, longitude: lon), kind: .event, symbol: cat.symbol, category: cat.label)
+                 coordinate: .init(latitude: lat, longitude: lon), kind: .event, category: cat.label)
     }
 
     var pinKey: String { "\(lon),\(lat)" }

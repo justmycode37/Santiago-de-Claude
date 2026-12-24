@@ -193,17 +193,15 @@ final class SearchStoreTests: XCTestCase {
         store.history.record(.category(HistoryCategory(key: "restaurants", label: "Restaurants")))
         store.history.record(.trip(from: bern, to: thun))
         store.history.record(place: bern)
-        store.page = .history
+        store.page = .saved
         store.startAssigning(.home)
-        XCTAssertNil(store.page, "the whole history is not offered")
+        XCTAssertNil(store.page)
         for e in store.history.log.list { if case .place = e.item { continue }; store.pick(history: e) }
         XCTAssertEqual(store.assigning, .home)
         XCTAssertNil(store.list)
         XCTAssertNil(app.to)
-        store.page = .history
         for e in store.history.log.list { if case .place = e.item { store.pick(history: e) } }
         XCTAssertEqual(store.saved.get(.home)?.p.title, "Bern")
-        XCTAssertNil(store.page)
         XCTAssertNil(store.assigning)
     }
 
@@ -276,6 +274,23 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertFalse(app.searching)
     }
 
+    /// The search bar over an open list says which; its cross closes the list.
+    func testTheFieldNamesTheOpenList() {
+        XCTAssertNil(store.openName)
+        let list = showList()
+        XCTAssertEqual(store.openName, store.list?.title)
+        store.select(list[0])
+        XCTAssertEqual(store.openName, store.list?.title, "a place of it is part of it")
+        store.begin()
+        XCTAssertEqual([store.query, store.typed], [store.openName, ""])
+        store.clear(.to)
+        XCTAssertNil(store.list)
+        XCTAssertNil(store.openName)
+        XCTAssertEqual(app.path, [])
+        XCTAssertTrue(app.searching)
+        XCTAssertEqual(store.query, "")
+    }
+
     // MARK: The pins
 
     func testTheListsPinsLeaveTheMapToATrip() {
@@ -306,21 +321,23 @@ final class SearchStoreTests: XCTestCase {
 
     // MARK: A dropped pin
 
-    func testAPinStarredBeforeItsNameCameStaysSaved() async {
+    func testAPressedSpotIsTheDestinationAtOnceAndNamedLater() async {
         let gate = Gate()
         engine.features = []
         let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
                             places: PlaceSearch(engine: engine, web: SearchWeb { _, _ in await gate.wait(); return Data(answer.utf8) }, memory: AnswerMemory(), pictures: WikidataMemory()))
         s.attach(app)
-        s.dropPin(at: spot)
-        guard case .place(let pin) = app.path.last else { return XCTFail("no card") }
-        s.toggleStar(pin)
-        XCTAssertEqual(s.saved.favs.map(\.label), [SearchStore.pinName])
+        s.pressed(at: spot)
+        guard case .pinMenu(let pin) = app.mapCard else { return XCTFail("no menu") }
+        s.drop(pin, as: .to)
+        XCTAssertNil(app.mapCard)
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertEqual(app.to?.name, SearchStore.pinName)
         await gate.open()
-        await eventually { s.latest(pin).name != SearchStore.pinName }
-        XCTAssertEqual(s.saved.favs.map(\.label), [s.latest(pin).name])
-        XCTAssertEqual(s.role(of: s.latest(pin)), .fav)
+        await eventually { self.app.to?.name != SearchStore.pinName }
+        XCTAssertEqual(app.to?.id, pin.id)
+        XCTAssertEqual(app.to?.name.contains("Grosse Schanze"), true)
     }
 
     // MARK: Words

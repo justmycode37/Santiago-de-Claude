@@ -31,7 +31,7 @@ final class DepartureBoardTests: XCTestCase {
     }
     private nonisolated final class Clock: @unchecked Sendable { var t: Date; init(_ t: Date) { self.t = t } }
 
-    /// Bern, Zytglogge: a tram 9 added on the day came as a bus of nobody's and was petrol next to the yellow ones.
+    /// Bern, Zytglogge: a tram 9 added on the day came as a bus of nobody's and was grey next to the yellow ones.
     func testAnAddedRideIsOfTheOperatorOfItsLine() {
         func line(_ name: String, _ op: String, _ mode: Kante_V1_Mode, _ category: String = "") -> Kante_V1_Line {
             .with { $0.name = name; $0.operator = op; $0.mode = mode; $0.category = category }

@@ -45,7 +45,7 @@ extension PlatformStop {
     func place(edge: PlatformEdge? = nil) -> AppPlace {
         let c = edge?.coordinate ?? middle
         let platform = edge.flatMap { $0.ref.isEmpty ? nil : ["platform": $0.ref] }
-        return AppPlace(id: "stop:\(uic)", name: name, coordinate: c, kind: .stop, kanteID: Station.id(uic: String(uic)), symbol: mode.symbol, info: platform)
+        return AppPlace(id: "stop:\(uic)", name: name, coordinate: c, kind: .stop, kanteID: Station.id(uic: String(uic)), info: platform)
     }
 }
 

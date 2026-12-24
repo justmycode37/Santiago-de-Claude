@@ -1,87 +1,73 @@
 # The look
 
-Santiago's own layout, as the web app has it on a phone, made of what iOS 26 offers: Liquid Glass, system type, SF Symbols, native
-sheets and lists. Quiet: content first, few colours, plain symbols. It must not look like Apple Maps: where the two differ, Santiago's
-way of doing it wins; where the web app draws something iOS has a control for, the control wins.
+The web app on a phone, made with SwiftUI: the same colours, sizes, words, order and movements. **The web is the specification.** Its CSS pixels are
+points here, and where the two differ without a reason written down, this app is wrong. How a screen is laid out over the map: [layout.md](layout.md).
 
-The feel is that of the ChatGPT app: little on the screen at once, floating round buttons in place of bars, edges that blur out, thin
-outline symbols, one filled button at most.
+What iOS has and a web page has not stays, and stays quiet: Dynamic Type, VoiceOver, Increase Contrast, Reduce Motion, haptics, widgets, Siri, the Live
+Activity, swipe back, context menus. No Liquid Glass where the web has a plain surface.
 
-- **Edges get soft, they do not end.** What scrolls under a header, a field or a button at the bottom gets a little blurred and sinks into the page's colour, so gently that
-  nobody notices an effect: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)` (the head of a card in a `cardHead`); never a bar with a background, a divider or
-  a hard edge. Over the aerial photos, where the page's colour would be a fog, the photo itself goes on, softer and darker, under white signs. More: [layout.md](layout.md).
-- **Space in place of lines.** Rows are held apart by room (at least 52 pt high, 20 pt at the sides); separators only in long lists of the same kind
-  (departures, stops), thin and in `line`.
-- **Type does the work**: large bold headings, 17 pt text, grey for the second line; no small print under everything, no boxes in boxes.
-- **One filled button** on a screen (Start, Directions), a capsule; everything else is plain text or a round button.
-- **Movement** is soft and short (`.smooth`, `.snappy`), with a light tap where something is chosen.
+## Where it comes from
 
-## Layout
+`node ios/scripts/build-web-look.mjs` reads the web's CSS and icons and writes them into `Design/`; run it after they changed there (`--check` only says so).
 
-Portrait only: on its side an iPhone has room for one card over the strip and the tabs, and a sheet covers the map. Landscape would need a layout of its own.
-
-Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
-
-- **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
-- **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
-  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, live vehicles, events and places with the groups of places to tick, the piste map), and the compass while the map is turned.
-  With the trip's card open they stand in a column at the end under it and move with its height. Where the sheet leaves too little room the layers give way first, then the compass (`MapButtons`).
-- **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
-  small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
-- **Over the map** (`Map/MapTopBar.swift`): while journeys or a journey are open the trip's card on glass, as wide and with the same rows as on the timetable page (start, destination, swap, when, via,
-  options; `TripEditor` is both); under way the bar with departure, line segments and arrival.
-- **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height (on a small iPhone no half where another height is as good as that); with the trip's card up to just below it
-  (`PresentationDetent.below(card:screen:)`, from the card's measured edge), so that the trip and its route stay in sight. It is the system's glass until it is full.
-  At its lowest every card has the same small layout, one line in the middle: sign, name, its main button, ✕ (`Map/SmallCard.swift`; a new kind of card gets one there). With the height it fades over
-  to the tall one, never both at once (`CardFade`). Pulled down it closes what is in it. What floats at its foot ends above the iPhone's home indicator: the system leaves that room out at some heights, `MapSheet` adds it.
-- Headings are large, bold and at the leading edge; a card closes with a round ✕ and goes back with a round arrow.
+| File | What is in it | Written by |
+|---|---|---|
+| `Palette.swift` | the colours by their CSS names (`--bar-secondary` is `barSecondary`), day and night | the script, between its marks; what is no variable in the CSS stands below them |
+| `WebLook.swift` | shadows and curves (`WebCurve.spring`) | the script |
+| `WebIcons.swift` | the icons, grouped by the file they are from (`WebIcon.Bar.pin`, `WebIcon.K.walk`) | the script |
+| `WebStyle.swift` | `.type(18, 700, line: 24)` for `700 18px/24px`, `.surface(…)` for background, radius and shadow, `.glass(in:)` | by hand |
+| `Controls.swift`, `Sheet.swift`, `SettingsControls.swift` | the web's controls; the class of each stands beside it | by hand |
+| `BottomSheet.swift`, `Model/SheetPositions.swift` | the sheet: its heights and how it follows a finger, as `src/app/sheet.ts` has them | by hand |
 
 ## Colours
 
-All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.secondary`, `.tertiary` and the system's fills.
-`.tertiary` is for what says nothing of its own (the chevron of a row, a mark between two signs): it has 1.7 : 1.
+Views take their colours from `Palette` and nothing else. Which one depends on where they stand, as in the CSS:
 
-With Increase Contrast on some are stronger (light · dark): the grounds stand out from each other, and what is written on them is darker (at night
-lighter) in turn. `PaletteTests` computes that accent, red, orange and small print have 4.5 : 1 on every ground, in all four looks.
+| Where | Ground | Words | Lines, quiet grounds |
+|---|---|---|---|
+| in a sheet (`.kj`) | `surface` | `ink`, `ink2`, `ink3` | `line`, `card`, `tonal`, `tonal2` |
+| over the map | `barBg` | `barText`, `barSecondary` | `hair`, `pressed` |
+| in Settings and on a page (`.set-page`) | `spBg`, `spCard` | `barText`, `barSecondary` | `hair`, `spFill` |
 
-| | Light | Dark | Increase Contrast | For |
-|---|---|---|---|---|
-| `accent`, `accentInk` | Petrol `#176B87` | Petrol `#65B5CE` | `#0F4C61` · `#9AD8EB` | what can be tapped or is chosen, switches, the way and its end on the map, live and open (`live`, `pin`), when to leave on a journey's tile |
-| `onAccent` | White | Midnight `#151515` | | text and symbols on the accent |
-| `page` | Milk `#F6F6F6` | Midnight `#151515` | `#DEDEDE` · black | behind the cards of a grouped list |
-| `card` | White | Charcoal `#212121` | White · `#333333` | a card, a place's disc on the map |
-| `tile` | Milk `#F6F6F6` | Charcoal `#212121` | `#DEDEDE` · `#3A3A3A` | a card on `sheet` (Now, a journey in the list) |
-| `quiet` | Cloud `#E5E5E5`, 60 % | Iron `#444444`, 55 % | `#D6D6D6` · `#4A4A4A` | behind a field, a chip or a grey button |
-| `sheet` | White | Midnight `#151515` | | the pages Now and Explore, the sheet at its full height (lower it is glass) |
-| `chosen` | `#EBEBEB` | `#383838` | `#949494` · `#6B6B6B` | the pill of the chosen tab |
-| `line` | Cloud `#E5E5E5` | Iron `#444444` | `#767676` · `#8E8E8E` | between rows |
-| `ink` | Midnight `#151515` | Milk `#F6F6F6` | | a shape drawn on glass |
-| `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | | walks; a place's glyph on the map |
-| `small` | `#666666` | `#A0A0A0` | `#444444` · `#C8C8C8` | small print: sources |
-| `alert` | red `#D70015` | red `#FF6961` | `#9E0010` · `#FFABA6` | late, cancelled, not possible; nothing else |
-| `accentGround`, `alertGround` | `#176B87`, `#D70015` | the same | `#0F4C61`, `#9E0010` · as without | under words the system writes in white: a swipe's button |
-| `warn` | orange `#C93400` | orange `#FFB340` | `#8A2400` · `#FFC670` | a tight change, a notice; nothing else |
+- `userBlue` is behind what is chosen, `accentInk` what can be tapped among words, `brand` (yellow) the one button a sheet is mostly opened for.
+- `warn` is a tight change or a platform that changed, `alarm` late, cancelled or closed, each with a ground of its own (`warnBg`, `alarmBg`).
+- **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle.
+  Without one, long-distance and fast trains are SBB's red, all others grey.
+- A colour is never the only sign: a word, an icon or a shape says the same.
+- With Increase Contrast quiet words and lines are stronger (`strong`); the web has nothing like it. `PaletteTests` checks that they can be read.
+- The names below "The names of before" are on their way out.
 
-- **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle. A
-  line without one is petrol.
-- A colour is never the only sign: a word, a symbol or a shape says the same.
-- Words alone that are a button get `.buttonStyle(.words)`: they are underlined with iOS's Button Shapes on.
-- Grouped lists and forms are a `GroupedList`, which has the page, the cards and switches in the accent.
-- The web app keeps its own four colours; they are not used here.
+## Icons
 
-## Symbols
+`Icon(WebIcon.Bar.pin, size: 22)`. SF Symbols only for what the web has no icon for, and in what is the system's own (a menu, a widget, the share sheet).
+What a search result or a saved place stands for is a `SearchIcon`, which is one of the web's or the symbol somebody chose for a place.
 
-- SF Symbols only, in one colour, regular or medium weight, outlined; filled only where a symbol is chosen or stands on the map.
-- No tile, disc, gradient or border behind a symbol in a list. The round grey buttons of the saved places are the exception: they
-  are buttons.
-- What cannot be tapped stands on no disc and in no ring, also at the head of a card: a place's kind is a small symbol in the grey line. The star
-  is for saving only, never the sign of a kind of place (sights have binoculars).
-- None where the words are enough, and never two beside each other. A line's badge has its number only.
+## Controls
 
-## Glass
+| Control | On the web | For |
+|---|---|---|
+| `Fab` | `.fab` | a round button over the map |
+| `.floatChip`, `Toast` | `.float-chip`, `.toast` | "Search this area"; what is said for a moment |
+| `.chip(on:)` | `.chip` | a choice in a row of them (`FadingRow`) |
+| `.pill`, `.pill(.start)`, `mainButton()` | `.pill-btn`, `.start` | a button in a sheet; the yellow one |
+| `PlaceActionStyle` | `.ps-action` | what can be done with a place |
+| `.mapCard` | `.pf-go` | a button of a card on the map |
+| `RoundButton`, `CloseButton` | `.ps-btn`, `.round-btn` | in the head of a sheet |
+| `.row`, `.row(bleed:pressed:)` | `:active` of a row | a row that is a button |
+| `.words`, `PressFade` | | words alone, a picture |
+| `SheetHeader`, `SheetHeading`, `SheetNote` | `.ps-head`, `.home-head` | the head of a card, of a part of it; nothing found |
+| `SetGroup`, `SetRow`, `SetSwitch` … | `.set-…` | Settings |
 
-Glass is for controls that float over content (the map's buttons, the sheet, bars), never for the content itself, and never tinted but
-for the one main button of a screen.
+What is small to look at is 44 pt to touch (`contentShape` with a negative inset). For a `Menu` or a link there is the look alone (`ChipLook`, `PillLook`, `PlaceActionLook`).
+
+## How to build a screen
+
+1. Open it on the web at 402 px and list its states: empty, loading, full, nothing found, no network, day and night, sheet low, half and full.
+2. Take sizes, weights, colours and gaps from the CSS, not from a picture. `.kj` and the media queries come after the plain rules.
+3. Take the words from `index.html` and `src/`: most are translated already ([settings.md](settings.md)).
+4. Keep the logic: `Model/` does not change for a look.
+5. Give each state a scene ([architecture.md](architecture.md#scenes-for-pictures)), and lay its picture beside the web's, by day and at night.
+6. Look at it with the largest text and with VoiceOver, which the web cannot tell you about.
 
 ## Haptics
 
@@ -108,7 +94,7 @@ Which call:
 
 | Call | For |
 |---|---|
-| nothing | a button in one of our styles (`.row`, `.chip`, `.words`, `PressFade`, `mainButton`, `RoundGlassButton`, `.feltPlain` …): the style answers with `select`, and `AppModel.open` and the sheets with `open` |
+| nothing | a button in one of our styles (`.row`, `.chip`, `.words`, `PressFade`, `.pill`, `Fab`, `RoundButton`, `.feltPlain` …): the style answers with `select`, and `AppModel.open` and the sheets with `open` |
 | `Haptics.answer(_:)`, `.haptic(_:trigger:)` | whatever can also happen without a finger: felt only while one is on the screen or has just left it (0.7 s), and only as the first answer to that touch |
 | `Haptics.play(_:)` | in a button's action, where it means more than `select`; how something ended (`flash`, `say`); the live events of a trip |
 | `.haptic(…, always: true)` | a trigger that is news in itself (the camera has found something), or is passed several times under one finger |

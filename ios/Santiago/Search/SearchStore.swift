@@ -53,8 +53,6 @@ final class SearchStore {
     var wantsField = 0
     /// The screens opened over the search: the saved places, the search history.
     var page: SearchPage? { didSet { if page != nil, oldValue == nil { Haptics.answer(.open) } } }
-    /// A dropped pin's name once it is known: the card shows this in place of the pin it was opened with.
-    var renamed: [String: AppPlace] = [:]
 
     /// Finds the platforms of a station for "Bern Gleis 7", once the stops that come with the app are read.
     @ObservationIgnored private var platforms: KanteSearch.PlatformFinder?
@@ -203,8 +201,11 @@ final class SearchStore {
         turn(to: new)
         setQuery("")
         if assigning == nil, app.isTripOpen || app.tripWaits {
-            query = switch new { case .from: app.from?.name ?? ""; case .via: isMore ? "" : app.journeys.vias.first?.place.title ?? ""; case .to: app.to?.name ?? "" }
+            query = switch new { case .from: app.from?.name ?? ""; case .via: isMore ? "" : app.vias.first?.place.title ?? ""; case .to: app.to?.name ?? "" }
             isUntouched = !query.isEmpty
+        } else if assigning == nil, new == .to, let openName {
+            query = openName
+            isUntouched = true
         }
         app.menu = .closed
         app.searching = true
@@ -226,11 +227,16 @@ final class SearchStore {
         Haptics.play(.select)
         switch end {
         case .from: _ = set(.from, to: nil); app.planTripAgain()
-        case .via: _ = set(.via, to: nil); app.planTripAgain()
+        case .via: _ = set(.via, to: nil)
         case .to:
-            app.to = nil
-            app.showJourneyList()
-            app.journeys.clear()
+            if app.isTripOpen || app.tripWaits {
+                app.to = nil
+                app.showJourneyList()
+                app.journeys.clear()
+            } else {
+                closeList()
+                app.popToRoot()
+            }
             begin(.to)
         }
     }
@@ -370,7 +376,7 @@ final class SearchStore {
     func pickEnd(_ place: AppPlace?) {
         let end = field
         leaveSearch()
-        if set(end, to: place) { app?.planTripAgain() }
+        if set(end, to: place), end != .via { app?.planTripAgain() }
     }
 
     func pick(history e: HistoryEntry) {
@@ -554,7 +560,7 @@ struct SearchNotice: Identifiable {
 
 /// The screens over the search.
 enum SearchPage: String, Identifiable {
-    case saved, history
+    case saved
     var id: String { rawValue }
 }
 

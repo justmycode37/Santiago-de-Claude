@@ -11,6 +11,12 @@ enum ShellScenes {
         "home-first": { app, _ in SearchScenes.empty(); app.homeDetent = .mid },
         "menu": { app, _ in home(app, .mid); app.menu = .open },
         "views": { app, _ in home(app, .mid); app.menu = .views },
+        // "Experimental alternative settings": bar, bar:layers
+        "bar": { app, at in
+            app.settings.settings.alternativeSettings = true
+            home(app, .mid)
+            if at == "layers" { app.menu = .open }
+        },
         "search-empty": { app, _ in SearchScenes.fill(); SearchScenes.store?.begin() },
         // the trip's card with nothing in it, and with one field typed in: trip-card:from
         "trip-card": { app, field in
@@ -33,10 +39,9 @@ enum ShellScenes {
             try? await Task.sleep(for: .seconds(2))
             field(in: UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)?.becomeFirstResponder()
         },
-        // what the journeys and the search say at once: over the home sheet, or notices:place over a place's
-        "notices": { app, at in
+        // what the journeys and the search say at once, over the home sheet
+        "notices": { app, _ in
             home(app, .mid)
-            if at == "place" { SearchScenes.store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) }
             guard let store = SearchScenes.store, let place = store.saved.favs.first else { return }
             for _ in 0..<8 { // (each goes by itself: both are said again, for a picture at any moment)
                 app.journeys.say(SavedJourneyLog.Message.over, nil)

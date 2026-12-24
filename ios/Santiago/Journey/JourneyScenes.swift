@@ -23,18 +23,17 @@ enum JourneyScenes {
     /// What the timeline has unfolded from the start, and the step the map looks at.
     static var unfolded: Set<String> = []
     static var step: StepFocus?
+    /// What else can be done with the journey is open.
+    static var showsMore = false
     /// An add-on that offers a way and covers the start, for the scenes "journeys-offer" and "journey-offer".
     static var addons: [any TripAddon] { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.contains("-offer") == true ? [SceneAddon()] : [] }
 
     static let all: [String: DebugScene.Run] = [
         // the list
         "journeys-full": { app, trip in await list(app, trip); app.detent = .full },
-        "journeys-via": { app, trip in
-            let olten = await DebugScene.place("Olten", app)
-            app.journeys.vias = olten.map { [JourneyVia(place: JourneyEnd($0), stayS: 900)] } ?? []
-            await list(app, trip)
-            app.detent = .full
-        },
+        "journeys-via": { app, trip in await vias(app, ["Olten"]); await list(app, trip); app.detent = .full },
+        "journeys-vias": { app, trip in await vias(app, ["Burgdorf", "Olten", "Aarau"]); await list(app, trip); app.detent = .full },
+        "journey-via": { app, trip in await vias(app, ["Olten"]); await one(app, trip); app.detent = .mid },
         "journeys-arrive": { app, trip in
             app.journeys.query = .picked(arriveBy: true, SwissTime.calendar.date(bySettingHour: 9, minute: 0, second: 0, of: AppClock.now.addingTimeInterval(86400))!)
             await list(app, trip)
@@ -47,18 +46,11 @@ enum JourneyScenes {
         "journeys-loading": { app, trip in await pretend(app, trip, .loading) },
         "journeys-none": { app, trip in await pretend(app, trip, .noRoute) },
         "journeys-busy": { app, trip in await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
+        "journeys-offline": { app, trip in await pretend(app, trip, .failed(JourneyTrip.Message.offline)) },
         "journeys-time": { app, trip in await list(app, trip); app.tripSheet = .time },
         "journeys-pick": { app, text in await list(app, ""); pick(.to, text) },
         "journeys-pick-from": { app, text in await list(app, ""); pick(.from, text) },
         "journeys-pick-on-map": { app, trip in await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },
-        "journeys-saved": { app, trip in
-            await list(app, trip)
-            if !app.journeys.isSaved { app.journeys.toggleSaved() }
-            try? await Task.sleep(for: .seconds(1))
-            app.journeys.end()
-            (app.from, app.to) = (nil, nil)
-            app.detent = .full
-        },
         "journeys-back": { app, stop in // the list, asked for on a stop's board
             await all["board"]!(app, stop)
             app.from = await DebugScene.place("Bern", app)
@@ -98,6 +90,8 @@ enum JourneyScenes {
             await one(app, trip)
         },
         "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .mid },
+        "journey-more": { app, trip in showsMore = true; await one(app, trip) },
+        "journey-direction": { app, trip in step = StepFocus(step: 0, direction: 1); await one(app, trip); app.detent = .mid },
         "journey-half": { app, trip in await one(app, trip); app.detent = .mid },
         "journey-shared": { app, trip in
             await shared(app, trip)
@@ -115,6 +109,12 @@ enum JourneyScenes {
                 app.detent = .mid
             }
         },
+        "journey-track-via": { app, trip in // its stop on the way is being changed
+            await vias(app, ["Olten"])
+            await all["journey-track"]!(app, trip)
+            try? await Task.sleep(for: .seconds(1)) // (what comes up in the sheet puts the trip's card away)
+            app.editsVia = true
+        },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash
         "board": { app, stop in
@@ -122,12 +122,15 @@ enum JourneyScenes {
             guard let s = await (app.stops as? StopStore)?.load()?.pack.stop(uic: uic) else { return }
             app.open(.departures(s.place(edge: parts.count > 1 ? s.edges.first { $0.key == parts[1] } : nil)))
         },
-        "board-full": { app, stop in await all["board"]!(app, stop); app.detent = .full },
     ]
 
     private static func pick(_ end: SearchField, _ text: String) {
         SearchScenes.store?.begin(end)
         if !text.isEmpty { SearchScenes.store?.setQuery(text) }
+    }
+    private static func vias(_ app: AppModel, _ names: [String]) async {
+        app.journeys.vias = []
+        for name in names { if let p = await DebugScene.place(name, app) { app.journeys.vias.append(JourneyVia(place: JourneyEnd(p), stayS: 900)) } }
     }
     private static func ready(_ app: AppModel) async {
         for _ in 0..<80 where app.journeys.selected == nil || app.journeys.phase != .loaded { try? await Task.sleep(for: .milliseconds(250)) }

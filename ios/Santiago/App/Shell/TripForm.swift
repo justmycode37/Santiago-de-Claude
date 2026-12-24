@@ -15,7 +15,7 @@ struct TripForm: View {
     private var lines: [Line] {
         guard isPlan else { return [.end(.to)] }
         // (several step aside while something is typed)
-        let vias: [Line] = isTyped(.via) || store.vias.count == 1 ? [.end(.via)] : app.searching ? [] : store.vias.indices.map { .stop($0) }
+        let vias: [Line] = isTyped(.via) || app.vias.count == 1 ? [.end(.via)] : app.searching ? [] : app.vias.indices.map { .stop($0) }
         return [.end(.from)] + vias + [.end(.to)]
     }
 
@@ -43,9 +43,9 @@ struct TripForm: View {
         HStack(spacing: 0) {
             pin(end).padding(.trailing, 3)
             if isTyped(end) {
-                SearchInput(prompt: prompt(end), label: label(end)).frame(minHeight: height).id(end)
+                SearchInput(prompt: prompt(end), label: label(end), weight: weight(end)).fieldInset(17).frame(minHeight: height).id(end)
             } else {
-                Button { search.begin(end) } label: { said(end).frame(maxWidth: .infinity, minHeight: height, alignment: .leading).contentShape(Rectangle()) }
+                Button { search.begin(end) } label: { said(end).fieldInset(isHome ? 21 : 17).frame(maxWidth: .infinity, minHeight: height, alignment: .leading).contentShape(Rectangle()) }
                     .buttonStyle(.feltPlain)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(label(end))
@@ -61,16 +61,16 @@ struct TripForm: View {
     private var height: CGFloat { isHome ? 54 : 46 }
 
     private func name(_ end: SearchField) -> String? {
-        guard isPlan else { return nil }
+        guard isPlan else { return isHome || end != .to || search.assigning != nil ? nil : search.openName }
         switch end {
         case .from: return app.from?.shownName
-        case .via: return store.vias.first?.place.title
+        case .via: return app.vias.first?.place.title
         case .to: return app.to?.shownName
         }
     }
 
     private func prompt(_ end: SearchField) -> Text {
-        if let role = search.assigning, !isHome { return Text(role.searchPrompt) }
+        if app.searching, let role = search.assigning, !isHome { return Text(role.searchPrompt) }
         switch end {
         case .from: return Text("Your location")
         case .via: return store.features.contains("via_place") ? Text("Via stop") : Text("Via station")
@@ -79,7 +79,7 @@ struct TripForm: View {
     }
 
     private func label(_ end: SearchField) -> Text {
-        if let role = search.assigning, !isHome { return Text(role.searchPrompt) }
+        if app.searching, let role = search.assigning, !isHome { return Text(role.searchPrompt) }
         switch end {
         case .from: return Text("Starting point")
         case .via: return Text("Via stop")
@@ -92,12 +92,13 @@ struct TripForm: View {
         Group {
             if isHome { text.type(21, 720).foregroundStyle(Palette.barText) } else {
                 // ("Your location" stands for a place)
-                text.type(17, end == .to && name != nil ? 650 : 400)
+                text.type(17, weight(end))
                     .foregroundStyle(end == .from && name != nil || end != .from && name == nil ? Palette.barSecondary : Palette.barText)
             }
         }
         .lineLimit(1)
     }
+    private func weight(_ end: SearchField) -> Int { isPlan && end == .to ? 650 : 400 }
 
     /// The field's pin: a tap on it, and the next one on the map is that place.
     private func pin(_ end: SearchField) -> some View {
@@ -140,7 +141,7 @@ struct TripForm: View {
         .accessibilityLabel(isPlan ? "Swap start and destination" : place == nil ? "Choose where the trip starts" : "Directions")
     }
 
-    private var place: AppPlace? { if case .place(let p) = app.inSheet { search.latest(p) } else { nil } }
+    private var place: AppPlace? { if case .place(let p) = app.inSheet { p } else { nil } }
 
     private func go() {
         if !isPlan { return if let place { search.directions(to: place) } else { app.open(.journeys) } }
@@ -151,6 +152,11 @@ struct TripForm: View {
         case .sameSpot, nil: break
         }
     }
+}
+
+private extension View {
+    /// Safari on the iPhone sets the text of a search field in by half its size, and a little higher.
+    func fieldInset(_ size: CGFloat) -> some View { padding(.leading, size * 0.51).offset(y: -1) }
 }
 
 private struct ClearDisc: View {
@@ -164,15 +170,14 @@ private struct ClearDisc: View {
 private struct ViaStopRow: View {
     let n: Int
     @Environment(AppModel.self) private var app
-    @Environment(JourneyStore.self) private var store
 
     var body: some View {
         // (the row goes with its stop)
-        if store.vias.indices.contains(n) {
-            let via = store.vias[n]
+        if app.vias.indices.contains(n) {
+            let via = app.vias[n]
             HStack(spacing: 0) {
                 Button { change(.swap) { $0.swapAt(n, n == 0 ? 1 : n - 1) } } label: {
-                    Icon(WebIcon.K.up, size: 17, line: 2.2).rotationEffect(.degrees(n == 0 ? 180 : 0)).foregroundStyle(Palette.icon)
+                    Icon(n == 0 ? WebIcon.Station.down : WebIcon.Station.up, size: 17, line: 2.2).foregroundStyle(Palette.icon)
                         .frame(width: 32, height: 32).background(Palette.pressed, in: Circle())
                         .frame(width: 40, height: 40).contentShape(Rectangle().inset(by: -2))
                 }
@@ -200,8 +205,9 @@ private struct ViaStopRow: View {
 
     private func change(_ felt: Haptic, _ how: (inout [JourneyVia]) -> Void) {
         Haptics.play(felt)
-        how(&store.vias)
-        app.planTripAgain()
+        var vias = app.vias
+        how(&vias)
+        app.change(vias: vias)
     }
 }
 
@@ -210,12 +216,16 @@ private struct StayMenu<Label: View>: View {
     let n: Int
     @ViewBuilder let label: () -> Label
     @Environment(AppModel.self) private var app
-    @Environment(JourneyStore.self) private var store
 
     var body: some View {
-        let now = store.vias.indices.contains(n) ? store.vias[n].stayS : 0
+        let now = app.vias.indices.contains(n) ? app.vias[n].stayS : 0
         Menu {
-            Picker("Minimum stay at the via stop", selection: Binding { now } set: { Haptics.play(.select); store.vias[n].stayS = $0; app.planTripAgain() }) {
+            Picker("Minimum stay at the via stop", selection: Binding { now } set: { stay in
+                Haptics.play(.select)
+                var vias = app.vias
+                vias[n].stayS = stay
+                app.change(vias: vias)
+            }) {
                 ForEach(JourneyVia.stays(with: now), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
             }
         } label: { label() }
@@ -226,7 +236,7 @@ private struct StayMenu<Label: View>: View {
 
 /// The field that is typed in. What it said is chosen, so that the first letter takes its place.
 private struct SearchInput: View {
-    let prompt: Text, label: Text
+    let prompt: Text, label: Text, weight: Int
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @State private var selection: TextSelection?
@@ -235,7 +245,7 @@ private struct SearchInput: View {
     var body: some View {
         TextField(text: Binding { search.query } set: { if $0 != search.query { search.setQuery($0) } }, selection: $selection, prompt: prompt.foregroundStyle(Palette.barSecondary)) { label }
             .accessibilityLabel(label) // (said here: the field does not pass its own on)
-            .type(17).foregroundStyle(Palette.barText).tint(Palette.accentInk)
+            .type(17, weight).foregroundStyle(Palette.barText).tint(Palette.accentInk)
             .focused($isTyping)
             .submitLabel(.search)
             .textInputAutocapitalization(.never)
@@ -262,18 +272,18 @@ private struct TripChips: View {
                 WrapLayout(spacing: 6, lineSpacing: 14) {
                     chip(Text(verbatim: store.query.title), opens: true) { app.tripSheet = .time }
                         .accessibilityLabel(Text("Change the time: \(store.query.title)"))
-                    if store.vias.count == 1 {
-                        StayMenu(n: 0) { words(Text(verbatim: JourneyVia.stayText(store.vias[0].stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
+                    if app.vias.count < JourneyVia.most, !app.editsVia, store.features.contains("via"), store.join == nil {
+                        chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via, isMore: !app.vias.isEmpty) }.accessibilityLabel("Add a via stop")
                     }
-                    if store.vias.count < JourneyVia.most, store.features.contains("via"), store.join == nil {
-                        chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via, isMore: !store.vias.isEmpty) }.accessibilityLabel("Add a via stop")
+                    if app.vias.count == 1 {
+                        StayMenu(n: 0) { words(Text(verbatim: JourneyVia.stayText(app.vias[0].stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
                     }
                     chip(Text("Options"), WebIcon.Bar.options, size: 12) { app.openSettings(at: .access) }.accessibilityHint("Walking and accessibility")
                 }
             }
             Spacer(minLength: 0)
             if app.to == nil {
-                Button { app.closeTrip() } label: { Text("Close").type(14, 600).foregroundStyle(Palette.barSecondary).padding(.horizontal, 7).frame(minHeight: 30).contentShape(Rectangle().inset(by: -7)) }
+                Button { app.closeTrip() } label: { Text("Close").type(14, 600).foregroundStyle(Palette.accentInk).padding(.horizontal, 7).frame(minHeight: 30).contentShape(Rectangle().inset(by: -7)) }
                     .buttonStyle(PressFade())
             }
         }

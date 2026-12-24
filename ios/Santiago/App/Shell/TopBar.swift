@@ -11,7 +11,7 @@ struct TopBar: View {
     enum Shown { case nothing, form, trip }
     private var shown: Shown {
         if app.askingLocation || app.isHomeOpen(search), !tracking.isTracking { return .nothing }
-        if app.searching { return .form }
+        if app.searching || app.editsVia { return .form }
         if app.isGuiding(tracking) { return app.detent == .full ? .trip : .nothing }
         // (the trip under way is a tap away from everywhere)
         return tracking.isTracking ? .trip : .form
@@ -27,7 +27,7 @@ struct TopBar: View {
             case .form:
                 TripForm()
                     .modifier(EndsAt())
-                    .padding(.trailing, app.searching ? 0 : Fab.size + 12)
+                    .padding(.trailing, app.searching || app.hasBar && !app.isTripOpen ? 0 : Fab.size + 12)
                     .opacity(isUnderSheet ? 0 : 1)
                     .animation(.easeOut(duration: 0.15), value: isUnderSheet)
                     .allowsHitTesting(!isUnderSheet)
@@ -35,8 +35,7 @@ struct TopBar: View {
             case .trip: TripPill().modifier(EndsAt()).padding(.top, -2).transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
             if app.searching {
-                SearchContent().surface(in: RoundedRectangle(cornerRadius: 18)).clipShape(RoundedRectangle(cornerRadius: 18))
-                    .padding(.bottom, 12).transition(.opacity)
+                SearchContent().padding(.bottom, 12).transition(.opacity)
             } else {
                 Group {
                     if let pick = search.pickingOnMap { MapPickHint(pick: pick) }
@@ -50,6 +49,9 @@ struct TopBar: View {
         .padding(.horizontal, 12)
         .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // (a tap elsewhere: the stop stays as it is)
+        .background { if app.editsVia { Color.clear.contentShape(Rectangle()).onTapGesture { app.editsVia = false }.accessibilityHidden(true) } }
+        .onChange(of: app.inSheet) { _, _ in app.editsVia = false }
         .animation(WebCurve.spring.animation(0.2), value: app.searching)
         .animation(WebCurve.spring.animation(0.32), value: shown)
         .onChange(of: shown, initial: true) { _, now in if now == .nothing { app.topBar = 0 } }

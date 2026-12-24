@@ -1,21 +1,22 @@
 import SwiftUI
 
-/// "Depart at" or "Arrive by" a date and a time (src/app/time-picker.ts). Both are Swiss, as the timetable is, whatever zone the
-/// phone is in, and within the days the timetable has.
+/// "Depart at" or "Arrive by" a date and a time (`#tSheet`, src/app/time-picker.ts): a card that comes up over the darkened app. Both are Swiss, as
+/// the timetable is, whatever zone the phone is in, and within the days the timetable has.
 struct JourneyTimeSheet: View {
     let query: JourneyTimeQuery
     var meta: Kante_V1_Meta?
     /// The journey on show: its times are where the picker starts.
     var journey: JourneyTimeline?
     let onSearch: (JourneyTimeQuery) -> Void
+    let onClose: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     static let arriveByKey = "santiago.journey-time.arriveBy"
     /// The way last asked for, for the next time ("Reset all settings" forgets it).
     @AppStorage(Self.arriveByKey) private var lastArriveBy = false
     @State private var arriveBy = false
     @State private var date = AppClock.now
     @State private var isTouched = false
+    @Environment(\.dynamicTypeSize) private var size
 
     /// The app's language with a day of 24 hours, as every other time in the app is written.
     private static var locale: Locale {
@@ -29,46 +30,63 @@ struct JourneyTimeSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            GroupedList {
-                Section {
-                    Picker("Time", selection: Binding(get: { arriveBy }, set: { Haptics.play(.select); arriveBy = $0 })) {
-                        Text("Depart at").tag(false)
-                        Text("Arrive by").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
-                Section {
-                    DatePicker("Date", selection: picked, in: covered, displayedComponents: .date)
-                    DatePicker("Time", selection: picked, displayedComponents: .hourAndMinute)
-                }
-                .environment(\.timeZone, SwissTime.zone)
-                .environment(\.locale, Self.locale)
-                Section {
-                    Button("Leave now") { onSearch(.init()); dismiss() }.disabled(query.isNow && !isTouched)
-                }
-            }
-            .navigationTitle(Text("When"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Search") {
-                        lastArriveBy = arriveBy
-                        onSearch(.picked(arriveBy: arriveBy, min(max(date, covered.lowerBound), covered.upperBound)))
-                        dismiss()
-                    }
-                }
-            }
+        VStack(spacing: 0) {
+            HStack(spacing: 0) { mode("Depart at", false); mode("Arrive by", true) }
+                .padding(3)
+                .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.bottom, 14)
+            field("Date") { DatePicker("Date", selection: picked, in: covered, displayedComponents: .date) }
+            field("Time") { DatePicker("Time", selection: picked, displayedComponents: .hourAndMinute) }
+            actions.padding(.top, 6)
         }
+        .environment(\.timeZone, SwissTime.zone)
+        .environment(\.locale, Self.locale)
+        .padding(.top, 10).padding(.horizontal, 18).padding(.bottom, 18)
+        .frame(maxWidth: 460)
+        .surface(Palette.sheetBg, in: RoundedRectangle(cornerRadius: 28))
+        .foregroundStyle(Palette.barText)
+        .padding(8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Choose travel time")
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, onClose)
         .onAppear {
             arriveBy = query.isNow ? lastArriveBy : query.arriveBy
             propose()
         }
         .onChange(of: arriveBy) { _, _ in if !isTouched { propose() } }
-        .presentationDetents([.medium, .large])
+    }
+
+    private func mode(_ title: LocalizedStringKey, _ value: Bool) -> some View {
+        Button { arriveBy = value } label: {
+            Text(title).type(15, 600).frame(maxWidth: .infinity, minHeight: 44)
+                .background { if arriveBy == value { RoundedRectangle(cornerRadius: 10).fill(Color(light: 0xFFFFFF, dark: 0x636366)).shadow(color: .black.opacity(0.15), radius: 2, y: 1) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressFade())
+        .accessibilityAddTraits(arriveBy == value ? .isSelected : [])
+    }
+
+    private func field(_ title: LocalizedStringKey, @ViewBuilder _ picker: () -> some View) -> some View {
+        WrapLayout(spacing: 10, lineSpacing: 6, isSpread: true, endsLast: true) {
+            Text(title).type(16)
+            picker().labelsHidden().datePickerStyle(.compact).tint(Palette.userBlue).fixedSize()
+        }
+        .padding(.vertical, 7).padding(.leading, 14).padding(.trailing, 8)
+        .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.bottom, 8)
+    }
+
+    private var actions: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(ThirdsLayout(spacing: 10))
+        return layout {
+            Button("Leave now") { onSearch(.init()) }.buttonStyle(ActionStyle(ground: Palette.rowBg, ink: Palette.barText))
+            Button("Search") {
+                lastArriveBy = arriveBy
+                onSearch(.picked(arriveBy: arriveBy, min(max(date, covered.lowerBound), covered.upperBound)))
+            }
+            .buttonStyle(ActionStyle(ground: Palette.userBlue, ink: .white))
+        }
     }
 
     private var picked: Binding<Date> { Binding(get: { date }, set: { date = $0; isTouched = true }) }
@@ -78,4 +96,63 @@ struct JourneyTimeSheet: View {
     }
 }
 
-#Preview { Color.clear.sheet(isPresented: .constant(true)) { JourneyTimeSheet(query: .init()) { _ in } } }
+/// `.t-btn`
+private struct ActionStyle: ButtonStyle {
+    let ground: Color, ink: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.type(17, 700).lineLimit(1).minimumScaleFactor(0.7).padding(.vertical, 8).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(ink).background(ground, in: RoundedRectangle(cornerRadius: 14)).opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// One third and two thirds beside each other (`1fr 2fr`).
+private struct ThirdsLayout: Layout {
+    let spacing: CGFloat
+
+    private func widths(_ width: CGFloat) -> [CGFloat] { [(width - spacing) / 3, (width - spacing) * 2 / 3] }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 300
+        return CGSize(width: width, height: zip(subviews, widths(width)).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, widths(bounds.width)) {
+            view.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+}
+
+extension View {
+    /// The trip's time over the whole app, while it is asked for (`AppModel.tripSheet`).
+    func asksTripTime() -> some View { modifier(TripTimeCover()) }
+}
+
+private struct TripTimeCover: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(JourneyStore.self) private var journeys
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        let isOpen = app.tripSheet == .time
+        content.overlay {
+            ZStack(alignment: .bottom) {
+                if isOpen {
+                    Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { app.tripSheet = nil }.accessibilityHidden(true).transition(.opacity.animation(.easeInOut(duration: 0.3)))
+                    JourneyTimeSheet(query: journeys.query, meta: app.kante.knownMeta, journey: journeys.timeline) {
+                        Haptics.play(.select)
+                        journeys.query = $0
+                        app.tripSheet = nil
+                        app.planTripAgain()
+                    } onClose: { app.tripSheet = nil }
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .transition(still ? .opacity : .move(edge: .bottom))
+                }
+            }
+            .animation(WebCurve.sheetSlide.animation(), value: isOpen)
+        }
+    }
+}

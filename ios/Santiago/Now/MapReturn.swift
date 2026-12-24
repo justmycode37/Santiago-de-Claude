@@ -1,10 +1,13 @@
 import CoreLocation
+import SwiftUI
 
 /// The map as it was before a departure's vehicle was opened: back from it the camera returns there, unless the traveller has moved
-/// the map themselves meanwhile (the web's `keepUnder()` in src/app/platforms.ts and `S.previous` in src/app/home.ts).
+/// the map themselves meanwhile (the web's `keepUnder()` in src/app/platforms.ts). And as the home sheet had it: there it goes after a
+/// trip (`S.previous` in src/app/home.ts).
 final class MapReturn {
     private let map: MapModel
     private var kept: (vehicle: String, view: MapViewport, follow: MapFollow)?
+    private var home: (view: MapViewport, isNearMe: Bool)?
 
     init(map: MapModel) {
         self.map = map
@@ -24,5 +27,43 @@ final class MapReturn {
         guard old.last == .vehicle(k.vehicle), path == Array(old.dropLast()) else { return }
         willReturn()
         if k.follow == .none { map.setCamera(center: k.view.center, zoom: k.view.zoom, heading: k.view.heading, pitch: k.view.pitch, duration: 0.55, curve: .flight()) } else { map.follow = k.follow }
+    }
+
+    // MARK: Home
+
+    /// Something else has the map from now on.
+    func leftHome(me: CLLocationCoordinate2D?) {
+        home = map.viewport.map { v in (v, me.map { LatLon($0).metres(to: LatLon(v.center)) < 100 } ?? false) }
+    }
+
+    /// Where the map goes after a trip: to you where it was at your place, else to where it was.
+    func middleOfHome(me: CLLocationCoordinate2D?) -> CLLocationCoordinate2D? { (home?.isNearMe ?? true ? me : nil) ?? home?.view.center }
+
+    /// Back from a trip that is over.
+    func cameHome(me: CLLocationCoordinate2D?) {
+        guard let center = middleOfHome(me: me) else { return }
+        map.setCamera(center: center, zoom: home?.view.zoom ?? 15, heading: home?.view.heading ?? 0, pitch: home?.view.pitch ?? 0, duration: 0.55, curve: .flight())
+    }
+}
+
+/// Tells `MapReturn` what is open.
+struct MapReturns: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(LiveVehiclesStore.self) private var vehicles
+
+    private struct Open: Equatable {
+        var path: [SheetRoute], isHome: Bool
+        var isTrip: Bool { path.contains { if case .tracking = $0 { true } else { $0.isTrip } } }
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: Open(path: app.path, isHome: app.isHomeOpen(search))) { was, now in
+            guard let back = search.mapReturn else { return }
+            let me = app.location.location?.coordinate
+            back.moved(from: was.path, to: now.path, willReturn: vehicles.stopFollowing)
+            if was.isHome, !now.isHome { back.leftHome(me: me) }
+            if now.isHome, was.isTrip, app.to == nil { back.cameHome(me: me) }
+        }
     }
 }

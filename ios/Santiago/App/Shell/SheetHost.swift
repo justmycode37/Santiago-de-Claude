@@ -46,14 +46,16 @@ struct SheetHost: View {
         }
         .ignoresSafeArea()
         .onChange(of: wanted, initial: true) { _, now in
-            if let now { shown = now } else if !isHome { app.sheetHeight = 0 }
+            if let now { shown = now }
         }
+        // (a card on the map, or nothing at all: all of the map is free)
+        .onChange(of: wanted == nil && !isHome && !app.searching, initial: true) { _, isFree in if isFree { app.sheetHeight = 0 } }
         .onChange(of: search.list, initial: true) { _, now in if let now { list = now } }
     }
 
     private var space: SheetSpace {
         SheetSpace(screen: app.screen.size, safeTop: app.screen.top, safeBottom: app.screen.foot, topBar: app.topBar, topBarStart: app.screen.top + 12,
-                   menu: app.screen.top + 12 + Fab.size)
+                   menu: app.hasBar ? 0 : app.screen.top + 12 + Fab.size, bar: app.hasBar ? MapBar.space : 0)
     }
 
     /// The list of places stays as it was under what is opened from it.
@@ -95,15 +97,23 @@ struct PageHost: View {
                 .accessibilityAction(.escape) { app.back() }
                 .transition(still ? .opacity : .move(edge: .bottom))
             }
-            if app.showSettings {
+            if app.showSettings || app.settingsPeek != nil {
+                // (with the bottom bar it comes in from the side, over that much of the screen as the finger has gone)
+                let peek = app.settingsPeek
                 SettingsScreen()
+                    .safeAreaPadding(.bottom, app.hasBar ? MapBar.space : 0)
                     .background(Palette.spBg.ignoresSafeArea())
+                    .shadow(color: .black.opacity(app.hasBar ? 0.08 : 0), radius: 12, x: -6)
+                    .offset(x: peek.map { (1 - $0) * app.screen.size.width } ?? 0)
+                    .opacity(peek.map { min(1, $0 * 8) } ?? 1)
+                    .allowsHitTesting(peek == nil)
+                    .accessibilityHidden(peek != nil)
                     .accessibilityAction(.escape) { app.showSettings = false }
-                    .transition(still ? .opacity : .move(edge: .bottom))
+                    .transition(still ? .opacity : .move(edge: app.hasBar ? .trailing : .bottom))
                     .zIndex(1)
             }
         }
         .animation(WebCurve.spring.animation(0.32), value: first == nil)
-        .animation(WebCurve.spring.animation(0.32), value: app.showSettings)
+        .animation(WebCurve.spring.animation(app.hasBar ? 0.25 : 0.32), value: app.showSettings)
     }
 }

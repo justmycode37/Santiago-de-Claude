@@ -4,7 +4,7 @@ import XCTest
 @testable import Santiago
 
 /// What the journey screens work out for themselves: rows in words, the scale of the meetings, the time asked for, a step's
-/// place on the map, the calendar entry, crowding, and which departures a board lists.
+/// place on the map, the calendar entry, and which departures a board lists.
 final class JourneyScreensTests: XCTestCase {
     private let bern = "st:Parentch:1:sloid:7000", olten = "st:Parentch:1:sloid:218", zurich = "st:Parentch:1:sloid:3000"
     private func north(_ metres: Double) -> CLLocationCoordinate2D { .init(latitude: 46.95 + metres / 111_195, longitude: 7.44) }
@@ -38,18 +38,6 @@ final class JourneyScreensTests: XCTestCase {
         XCTAssertTrue(row.spoken.hasSuffix(". Construction work"), row.spoken)
         row.isAlertTranslated = true
         XCTAssertTrue(row.spoken.hasSuffix(". Construction work (Translated)"), row.spoken)
-    }
-
-    func testOnlyAFullTrainIsWorthAWordOnTheRow() {
-        func crowd(_ a: Kante_V1_OccupancyLevel, _ b: Kante_V1_OccupancyLevel) -> Int? {
-            timeline { $0.legs[1].ride.from.occupancy.second = a; $0.legs[3].ride.from.occupancy.second = b }.row(context(0)).crowd
-        }
-        XCTAssertNil(timeline().row(context(0)).crowd)
-        XCTAssertNil(crowd(.low, .low))
-        XCTAssertNil(crowd(.low, .medium))
-        XCTAssertEqual(crowd(.high, .medium), 3)
-        XCTAssertEqual(Crowding.word(3), "high")
-        XCTAssertTrue(timeline { $0.legs[1].ride.from.occupancy.second = .high }.row(context(0)).spoken.contains("Crowding high"))
     }
 
     func testMeetingsShareOneScale() throws {
@@ -131,7 +119,6 @@ final class JourneyScreensTests: XCTestCase {
         XCTAssertNil(all.note)
         XCTAssertTrue(all.hasMore)
         XCTAssertFalse(list(board()).hasMore)
-        XCTAssertEqual(DepartureBoard.choices(board()), ["7", "8"])
     }
 
     func testAPlatformListsItsOwnAndThoseMovedAway() {

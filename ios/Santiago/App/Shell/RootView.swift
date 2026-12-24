@@ -16,28 +16,35 @@ struct RootView: View {
         ZStack {
             ZStack {
                 MapPage()
+                PlacePinCard()
+                MapCardHost()
                 MapControls()
                 if app.searching || app.menu != .closed { OutsideTap() }
                 SheetHost()
                 TopBar()
-                FanMenuButton()
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .opacity(hasMenu ? 1 : 0)
-                    .animation(.easeOut(duration: 0.15), value: hasMenu)
-                    .allowsHitTesting(hasMenu)
-                    .accessibilityHidden(!hasMenu)
+                if !app.hasBar {
+                    FanMenuButton()
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .opacity(hasMenu ? 1 : 0)
+                        .animation(.easeOut(duration: 0.15), value: hasMenu)
+                        .allowsHitTesting(hasMenu)
+                        .accessibilityHidden(!hasMenu)
+                }
             }
             .ignoresSafeArea(app.searching ? [] : .keyboard)
             .accessibilityElement(children: .contain)
             .accessibilityHidden(isUnderPage)
             PageHost()
+            if app.hasBar, !app.searching, !app.askingLocation, !app.hasPage || app.showSettings { MapBar().ignoresSafeArea(.keyboard) }
             Toasts()
             StatusEdge()
         }
         .background { WhiteClock(isOn: scheme == .light && !app.hasCover(search)) }
         .background { ScreenSize() }
+        .asksTripTime()
         .modifier(Covers())
+        .modifier(MapReturns())
         .stationsAhead(app)
         .outdoorNotices()
         .onAppear {

@@ -62,8 +62,4 @@ nonisolated enum Crowding {
         level <= 1 ? String(localized: "low", comment: "crowding") : level == 2 ? String(localized: "moderate", comment: "crowding") : String(localized: "high", comment: "crowding")
     }
     static func text(_ level: Int) -> String { String(localized: "Crowding \(word(level))") }
-    /// The fullest second class of the rides still to board, where it is high: that helps to choose. (The ride itself says the rest.)
-    static func row(_ rides: [JourneyRide]) -> Int? {
-        rides.compactMap { r in r.from.hasOccupancy ? level(r.from.occupancy.second) : nil }.max().flatMap { $0 >= 3 ? $0 : nil }
-    }
 }
