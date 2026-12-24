@@ -128,7 +128,7 @@ private struct TripNowHead: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let g = tracking.guidance { NowHead(guidance: g) }
-            if let s = tracking.stale { QuietLine(text: Text(verbatim: s.text), symbol: s.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
+            if let s = tracking.stale { QuietLine(text: Text(line: s.text), symbol: s.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
         }
     }
 }
