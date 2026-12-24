@@ -1,0 +1,73 @@
+import CoreLocation
+import Foundation
+import simd
+
+/// The vehicles' bodies as the map hands them to the world: each part of each vehicle where it is this moment. One list for all frames, filled anew for each: nothing is allocated.
+nonisolated final class Traffic {
+    /// One part of a vehicle, as the graphics chip reads it (`Coach` in the shader). Metres round `Traffic.zero`, heights above the sea.
+    struct Coach: BitwiseCopyable, Sendable {
+        // (in fours: three numbers would take the room of four here, and of three there)
+        private var rearWidth: SIMD4<Float>, frontHeight: SIMD4<Float>
+        /// The line's colour, 0xRRGGBB, and in the top byte how much of it is there (255: all).
+        var colour: UInt32
+        /// Bits: `cabFront` …
+        var flags: UInt32
+        /// How much nearer to the eye than it is it counts as being, metres (`WorldContext.before`).
+        var before: Float
+        /// Metres it goes on past its front, to the next part: what joins the two.
+        var link: Float
+        /// Metres from its rear to its doors on the right side; below 0: none.
+        var doors: SIMD4<Float>
+
+        /// The middle of its floor at its rear and at its front.
+        var rear: SIMD3<Float> { SIMD3(rearWidth.x, rearWidth.y, rearWidth.z) }
+        var front: SIMD3<Float> { SIMD3(frontHeight.x, frontHeight.y, frontHeight.z) }
+        var width: Float { rearWidth.w }
+        var height: Float { frontHeight.w }
+
+        init(rear: SIMD3<Float> = .zero, width: Float = 0, front: SIMD3<Float> = .zero, height: Float = 0, colour: UInt32 = 0, flags: UInt32 = 0, before: Float = 0, link: Float = 0, doors: SIMD4<Float> = SIMD4(repeating: -1)) {
+            (rearWidth, frontHeight) = (SIMD4(rear, width), SIMD4(front, height))
+            (self.colour, self.flags, self.before, self.link, self.doors) = (colour, flags, before, link, doors)
+        }
+
+        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4
+    }
+    /// What the places are measured from: somewhere near the camera.
+    private(set) var zero = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
+    private(set) var coaches: [Coach] = []
+    /// The parts of each vehicle, from its rear to its front.
+    private(set) var vehicles: [Range<Int>] = []
+
+    func begin(round place: CLLocationCoordinate2D) {
+        zero = LocalFrame(place)
+        coaches.removeAll(keepingCapacity: true)
+        vehicles.removeAll(keepingCapacity: true)
+    }
+
+    func add(_ parts: [Coach]) {
+        guard !parts.isEmpty else { return }
+        vehicles.append(coaches.count..<coaches.count + parts.count)
+        coaches += parts
+    }
+
+    static func colour(_ hex: UInt32, _ there: Double) -> UInt32 { hex & 0xffffff | UInt32(min(1, max(0, there)) * 255 + 0.5) << 24 }
+
+    /// All parts, those further from the eye first: what is seen through a house lies over itself in that order, and has no depth to go by.
+    /// - Parameter eye: metres round `zero`
+    func order(from eye: SIMD2<Double>, _ put: (_ n: Int, _ coach: Int) -> Void) {
+        func away(_ i: Int) -> Double { let c = coaches[i], m = (c.rear + c.front) / 2; return simd_length_squared(SIMD2(Double(m.x), Double(m.y)) - eye) }
+        let far = vehicles.map { v in (v, away((v.lowerBound + v.upperBound) / 2)) }.sorted { $0.1 > $1.1 }
+        var n = 0
+        for (parts, _) in far {
+            // (along a train the distance grows, or falls, or falls and grows again round the part that is nearest)
+            var (i, j) = (parts.lowerBound, parts.upperBound - 1)
+            var (a, b) = (away(i), away(j))
+            while i < j {
+                if a >= b { put(n, i); i += 1; a = away(i) } else { put(n, j); j -= 1; b = away(j) }
+                n += 1
+            }
+            put(n, i)
+            n += 1
+        }
+    }
+}
