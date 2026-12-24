@@ -755,6 +755,16 @@ final class JourneyStore {
         return bestID.flatMap { id in journeys.dropFirst().contains { $0.id == id } ? id : nil }
     }
 
+    // MARK: The last connection of an evening
+
+    /// The last sensible connection between two places on the evening of the Swiss day `date` ("2027-01-15"), which goes on to 04:00, with the traveller's
+    /// settings; apart from the trip on the page. Throws where the engine is off or down, or has no timetable for that day.
+    func lastConnection(from: CLLocationCoordinate2D, to: JourneyEnd, on date: String) async throws -> LastConnection {
+        let settings = app.settings.settings
+        let request = JourneyPlanning.request(from: from, to: to.coordinate, toKanteID: to.kanteID, at: nil, arriveBy: false, options: settings.planOptions)
+        return try await LastConnection.find(request, on: date, lessOutside: settings.lessOutside, planner: JourneyPlanner(plan: engine.plan, shelter: shelter()))
+    }
+
     // MARK: Earlier and later
 
     /// None of the list can be made: later ones are asked for, after the list itself where it is old. (Who has to be there by a time is there too

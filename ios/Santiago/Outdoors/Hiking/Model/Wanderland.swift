@@ -31,14 +31,14 @@ nonisolated enum Wanderland {
         api.appending(path: "api/MapServer/\(layer)").appending(component: featureID).appending(queryItems: items([("geometryFormat", "geojson"), ("sr", "4326"), ("lang", "en")]))
     }
 
-    /// The heights at 300 points along a hike.
+    /// The heights along a hike's outline.
     static func heights(_ hike: Hike) -> URLRequest {
         var r = URLRequest(url: api.appending(path: "profile.json"))
         r.httpMethod = "POST"
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        let line = Hike.thinInParts(hike.points, starts: hike.starts, 300, at: \.at.coordinate).all.map { lv95($0.at) }.map { "[\($0.e),\($0.n)]" }.joined(separator: ",")
+        let line = hike.outline.map { lv95(hike.points[$0].at) }.map { "[\($0.e),\($0.n)]" }.joined(separator: ",")
         let geometry = "{\"type\":\"LineString\",\"coordinates\":[\(line)]}"
-        r.httpBody = Data("geom=\(geometry.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&sr=2056&nb_points=300".utf8)
+        r.httpBody = Data("geom=\(geometry.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&sr=2056&nb_points=\(HikeProfile.maxSamples)".utf8)
         return r
     }
 

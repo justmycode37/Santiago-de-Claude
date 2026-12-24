@@ -856,6 +856,48 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertTrue(hikes().mine.isEmpty)
     }
 
+    /// The card knows where you are from the fixes, also after it was closed; walked the other way it begins anew.
+    func testWhileYouWalkIt() async throws {
+        final class Clock { var now = OutdoorsStoresTests.noon }
+        let clock = Clock(), points = (0...30).map { "<trkpt lat=\"\(46.9 + Double($0) / 1000)\" lon=\"7.4\"><ele>\(500 + $0 * 10)</ele></trkpt>" }.joined()
+        let s = HikeStore(folder: folder, clock: { clock.now }) { _ in throw URLError(.notConnectedToInternet) }
+        func fix(_ km: Double, east: Double = 0) {
+            clock.now += 10
+            let at = LiveGeo.offset(.init(latitude: 46.9, longitude: 7.4), east: east, north: km * 1000)
+            s.position(LiveFix(coordinate: at, accuracy: 10, time: clock.now.timeIntervalSince1970 * 1000))
+        }
+        fix(0)
+        XCTAssertNil(s.now)
+        XCTAssertFalse(s.isNear)
+        await s.importFile(try gpx("Walk.gpx", "<gpx><trk><trkseg>\(points)</trkseg></trk></gpx>"))
+        XCTAssertTrue(s.isNear, "from the last fix")
+        for i in 1...50 { fix(Double(i) / 50) }
+        XCTAssertEqual(s.now?.notes.first, "1.0 km from the start")
+        XCTAssertEqual(s.now?.ahead?.km ?? 0, 2.34, accuracy: 0.03)
+        // half as fast, twice as long
+        let usual = s.now?.notes.last
+        s.walkKmh = { HikeNow.usualKmh / 2 }
+        s.refresh()
+        XCTAssertNotEqual(s.now?.notes.last, usual)
+        let hike = try XCTUnwrap(s.shown)
+        s.close()
+        XCTAssertNil(s.now)
+        XCTAssertFalse(s.isNear)
+        s.open(hike.id)
+        XCTAssertEqual(s.now?.notes.first, "1.0 km from the start")
+        clock.now += 100
+        s.refresh()
+        XCTAssertEqual(s.now?.notes, ["Waiting for GPS…"])
+        fix(1)
+        s.reverse()
+        XCTAssertEqual(s.now?.notes, ["Walk on a little to see how far is left."])
+        for i in 1...20 { fix(1 + Double(i) / 50) }
+        XCTAssertEqual(s.now?.notes.first, "1.4 km from the end")
+        for i in 1...5 { fix(1.4, east: Double(i) * 300) }
+        XCTAssertNil(s.now, "far off")
+        XCTAssertFalse(s.isNear)
+    }
+
     private static let track = "<gpx><trk><trkseg><trkpt lat=\"46.9\" lon=\"7.4\"/><trkpt lat=\"46.91\" lon=\"7.4\"/></trkseg></trk></gpx>"
 
     func testOnlyCopiesInOurInboxAreDeleted() async throws {

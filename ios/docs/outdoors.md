@@ -90,9 +90,25 @@ symbols on a card's ground, as places are; the open one is in the accent.
   It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings ›
   Privacy, and stops it for the day (`SportRecorder.stoppedOn`). These numbers are in the privacy text and in app-store.md too.
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
-  an hour each. Requests carry nothing of the traveller.
+  an hour each; while it is off, only about an area whose lifts were asked for in Ski day (`want`). Requests carry nothing of the traveller.
+- `PisteMap.pick`: which picture shows you. An area without a map has none, not its neighbour's; else your own area's comes first, and of its
+  pictures the one with the nearest mark.
 - `SiteFiles`: the areas come from the web app's site, one file at a time. A copy under a day old is used as it is, an older one when
   the site does not answer.
+
+## Ski day
+
+Port of `ski/day.ts` and `day-sheet.ts` (docs/ski.md): the search's category "Ski day". `SkiDay` is what is worked out, `SkiDayStore` what is
+asked and answered.
+
+- Which stations (`SkiDay.valleys`): the feet of lifts with a stop within 800 m from which at least a quarter of the most runs is reached
+  (`SkiRouter.reach`) and no run leads on down; five at most, a journey is asked for to each at once.
+- Which one (`ranked`): where you can leave latest; of those within ten minutes, the one that reaches clearly more, then the one with fewer changes. A
+  station whose lift is closed today comes last. "Plan from now" takes the one you reach first.
+- `lifts`: nothing is asked before "Check which lifts are open" is tapped, unless "Lift busyness" is on. Only a state from today's lift hours counts:
+  before them all are closed.
+- `home`: the last connection of that evening (`JourneyStore.lastConnection`), looked up for the station on the card (which asks with `lookUpHome` whenever its station changes).
+- Without a position it says so and plans with the first one that comes (`located`), but not while a start is typed.
 
 ## With a journey
 
@@ -119,9 +135,22 @@ its distance, height and place, for a chart that moves a point on the map), `rev
 Add-ons screen opens. A file opened where it is stays; only the copies the system puts into the app's own `Documents/Inbox` are
 deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged-….json` before anything is written.
 
+### Walking it
+
+`HikeWalk` is where you are along the trail (`hiking/progress.ts`): each fix is matched to every place where the trail passes near, either way, and each
+of those costs what it does not fit of the fixes before. How far is left is said only when no other place with another rest is as likely: so not at once
+on a loop, halfway, or out of the pocket on a way there and back. `HikeNow` is what the card says of it.
+
+`HikeStore.position` takes every fix (coarse ones through `GpsFilter`), `now` is the answer. A hike closed and opened again goes on; reversed it
+begins anew. Its card asks for `refresh()` every half a minute, as the time of arrival goes by the clock. Exact fixes are asked for only within
+1 km of the trail on show (`isNear`); nothing is measured in the background, and nothing of it is kept.
+
+The heights of swisstopo are measured along the hike's `outline`, whose 300 points cut the bends: each is put back to where it is on the whole way.
+
 ## Differs from the web app
 
 - Bikes: the web app moves speeds kept by its first version to the new form. No native version kept any.
+- A hike whose parts are known keeps its progress whatever the gaps between them; the web app shows none where they make up over 5 % of it.
 - Several tabs that write the same history or hikes at once: there is one app.
 - A limit of two million characters for the hikes kept: the browser's storage has one, a file does not. The limits of a file
   (50 MB) and of a hike (1500 points) are the same.
@@ -141,7 +170,7 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
 ## Tests and scenes
 
 On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRouterTests`, `OutdoorsTripTests`, `OutdoorsTrackingTests`,
-`OutdoorsPisteMapTests`, `OutdoorsHikingTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the simulator: `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests` (they need the app).
+`OutdoorsPisteMapTests`, `OutdoorsSkiDayTests`, `OutdoorsHikingTests`, `OutdoorsHikeWalkTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the simulator: `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests` (they need the app).
 
 Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
 
