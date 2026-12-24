@@ -171,6 +171,7 @@ final class LandStore {
                                 self.slots[key] = slot
                                 self.bytes += own
                                 if var p = self.places[slot.place] { p.bytes += own; self.places[slot.place] = p }
+                                self.drop(to: self.limit, gpu)
                                 self.version += 1
                                 self.cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                                 done()

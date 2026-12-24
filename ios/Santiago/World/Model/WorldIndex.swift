@@ -65,7 +65,8 @@ nonisolated final class WorldIndex: Sendable {
         var bitmaps: [Kind: [UInt8]?] = [:]
         var land: LandTable?
         var landLoaded = false
-        var warming = false
+        var warmTask: Task<Void, Never>?
+        var warmRuns = 0
     }
 
     /// Exact terrain `layer.json` version stamped into `world-index.bin`; any newer terrain version bypasses the index.
@@ -74,6 +75,8 @@ nonisolated final class WorldIndex: Sendable {
     private let data: Data
     private let sections: [Kind: Section]
     private let cache = OSAllocatedUnfairLock(initialState: Cache())
+    /// Number of times the shared warm pass has executed (exposed for tests; always <= 1).
+    var warmRunCount: Int { cache.withLock { $0.warmRuns } }
 
     init?(_ data: Data) {
         guard data.count >= 16, data.starts(with: Array("SNWI".utf8)) else { return nil }
@@ -94,8 +97,24 @@ nonisolated final class WorldIndex: Sendable {
         (self.data, self.sections) = (data, map)
     }
 
-    /// Inflates all bundled availability sections off the main thread so the first frame never decompresses on the main thread.
-    @concurrent func warm() async {
+    /// Inflates all bundled availability sections off the main thread once via a single shared Task so cold start never decompresses sections twice in parallel.
+    func warm() async {
+        await sharedWarmTask().value
+    }
+
+    private func sharedWarmTask() -> Task<Void, Never> {
+        cache.withLock { c in
+            if let existing = c.warmTask { return existing }
+            let t = Task.detached(priority: .userInitiated) { [self] in self.warmSync() }
+            c.warmTask = t
+            return t
+        }
+    }
+
+    private func warmInBackground() { _ = sharedWarmTask() }
+
+    private func warmSync() {
+        cache.withLock { $0.warmRuns += 1 }
         for (kind, section) in sections {
             if kind == .land {
                 let already = cache.withLock { $0.landLoaded }
@@ -116,16 +135,6 @@ nonisolated final class WorldIndex: Sendable {
                 }
             }
         }
-    }
-
-    private func warmInBackground() {
-        let shouldStart = cache.withLock { c -> Bool in
-            guard !c.warming else { return false }
-            c.warming = true
-            return true
-        }
-        guard shouldStart else { return }
-        Task.detached(priority: .userInitiated) { [self] in await self.warm() }
     }
 
     private func inflate(_ s: Section) -> [UInt8]? {

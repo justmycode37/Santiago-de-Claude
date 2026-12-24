@@ -106,7 +106,7 @@ final class WorldContext {
     var isCalm = false
 
     /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
-    var lean = false
+    var lean = false { didSet { feed.isConstrained = lean } }
 
     /// The buildings of swisstopo's that something of ours stands in the place of (`BuildingMesh.key` of their ids): they are left
     /// out at every level from the next frame on. A landmark puts its own in once its model is there to be drawn, not

@@ -283,12 +283,16 @@ import Testing
         q.finish(first, .unavailable, now: 16)
         #expect(!q.start(now: 16, upTo: 1, maxSlow: 0, matching: { $0.source == 0 }).isEmpty, "streak must reset after a tile succeeds")
 
-        // 3. LandPart.prepare sets feed.isConstrained from world.lean before asking for the first terrain tiles.
+        // 3. WorldContext.lean updates feed.isConstrained immediately (even before the first LandPart.prepare frame).
         guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
         let leanFolder = FileManager.default.temporaryDirectory.appending(path: "load-firstlean-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: leanFolder) }
         let leanFeed = TileFeed(folder: leanFolder, fetch: { _ in (Data(), 404) })
         let ctx = WorldContext(gpu: gpu, feed: leanFeed)
+        ctx.lean = true
+        #expect(leanFeed.isConstrained == true, "setting WorldContext.lean must update feed.isConstrained immediately")
+        ctx.lean = false
+        #expect(leanFeed.isConstrained == false)
         ctx.lean = true
         let landPart = LandPart(pictures: 8 << 20)
         try await landPart.build(gpu)
@@ -296,7 +300,7 @@ import Testing
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
         _ = landPart.prepare(frame, ctx)
-        #expect(leanFeed.isConstrained == true, "LandPart.prepare must propagate world.lean before its first feed.want")
+        #expect(leanFeed.isConstrained == true)
         leanFeed.rest()
     }
 
@@ -561,6 +565,13 @@ import Testing
         let damaged = try #require(WorldIndex(bad))
         #expect(damaged.hasLand(missingLand, day: 20250101) == nil)
         #expect(damaged.hasLand(missingLand, day: 20250101) == nil)
+
+        // 5. Concurrent `warm()` calls share a single Task so bundled tables are never unpacked twice in parallel.
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<6 { group.addTask { await damaged.warm() } }
+        }
+        #expect(damaged.warmRunCount == 1, "concurrent warm() calls must share one Task")
+        #expect(idx.warmRunCount == 1, "WorldIndex.app background warm and LandPart.build warm() must share one Task")
     }
 
     // MARK: Piece 3 — Parallel multi-level terrain descent + GPU-layout disk cache
