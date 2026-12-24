@@ -76,7 +76,7 @@ struct ListedPlaceRow: View {
                 SearchIconView(icon: place.icon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: place.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                    if !about.isEmpty { Text(verbatim: about).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 6 : 1) }
+                    if !about.isEmpty { PartsText(about).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 6 : 1) }
                     if let open = place.openText, !open.isEmpty { OpenText.text(open, isOpen: place.openNow, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 .multilineTextAlignment(.leading)

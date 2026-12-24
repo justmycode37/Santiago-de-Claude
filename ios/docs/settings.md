@@ -44,6 +44,8 @@ are fetched when chosen. A change shows at once, without a restart.
 - Where a modifier takes a bare string (`.navigationTitle`, `.alert`, `.searchable(prompt:)`, `NavigationLink("…", value:)`, `Marker` …)
   write `Text("…")`; `SourcesTests` finds the ones forgotten. A word from a table: `AppText.string(key)`. Names, line numbers and
   diagnostics: `Text(verbatim:)`.
+- A line of parts ("IC 1 · Platform 7", "Platform 7 → 5"): `Text(line:)`. In Arabic and Hebrew it keeps the order of its parts, whatever letters it
+  begins with (`Core/Model/LineOrder`); the text itself stays without marks. Where it may need two lines, `PartsText`: no dot is left at the end of one.
 - `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.
 - **What Google gets**: `Resources/Data/Strings/app-strings.json`, the app's own texts with their gaps as `{1}`, all at once. Never a place, a
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.
