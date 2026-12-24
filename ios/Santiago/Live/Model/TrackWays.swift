@@ -17,7 +17,6 @@ nonisolated extension TrackNet {
         }
         // (the stop after the next one is looked at when the train is on its way there: what comes after it is not known before)
         let from = track(v.from, behind, v.standing ? next : now), to = v.standing ? from : track(v.to, now, next)
-        guard from != nil || to != nil else { return v }
         func laid(_ r: Read?, _ a: Track?, _ b: Track?) -> HopWayData? {
             guard let r, let line = lay(r.line, from: a, to: b) else { return nil }
             var w = r.way
@@ -29,6 +28,16 @@ nonisolated extension TrackNet {
         if let w = laid(now, from, to) { out.way = w }
         if let w = laid(next, to, nil) { out.onward?.way = w }
         if v.standing, let from { out.point = place(from.place) }
+        func reaching(_ w: HopWayData?) -> HopWayData? {
+            guard var w, let own = w.path, case let line = own.line.points, line.count > 1 else { return w }
+            // (a way's name and which of its ends say which track it is)
+            func path(_ end: String, _ line: [CLLocationCoordinate2D]) -> EncodedPath { EncodedPath(end + own.text, side: own.side, laid: LiveLine(line)) }
+            w.beyond = HopWayData.Beyond(start: path("<", beyond(line.reversed()).reversed()), end: path(">", beyond(line)))
+            return w
+        }
+        out.behind = reaching(out.behind)
+        out.way = reaching(out.way)
+        if let w = reaching(out.onward?.way) { out.onward?.way = w }
         return out
     }
 
@@ -67,7 +76,7 @@ actor TrackWays {
             guard texts.contains(where: { !$0.isEmpty }) else { return nil }
         }
     }
-    private struct Laid { var behind: EncodedPath?, now: EncodedPath?, next: EncodedPath?, point: CLLocationCoordinate2D?, used: Int }
+    private struct Laid { var behind: EncodedPath?, now: EncodedPath?, next: EncodedPath?, point: CLLocationCoordinate2D?, beyond: [HopWayData.Beyond?], used: Int }
     private var laid: [Name: Laid] = [:], turn = 0
     private var net: Task<TrackNet?, Never>?, idle: Task<Void, Never>?
     private let read: @Sendable () async -> RailTracks?
@@ -90,7 +99,8 @@ actor TrackWays {
                 guard let name, laid[name] == nil else { continue }
                 if Task.isCancelled { return hops }
                 let l = net.lay(v)
-                laid[name] = Laid(behind: l.behind?.path, now: l.way?.path, next: l.onward?.way.path, point: l.point.flatMap { p in v.point.map { $0.latitude == p.latitude && $0.longitude == p.longitude } ?? false ? nil : p }, used: turn)
+                laid[name] = Laid(behind: l.behind?.path, now: l.way?.path, next: l.onward?.way.path, point: l.point.flatMap { p in v.point.map { $0.latitude == p.latitude && $0.longitude == p.longitude } ?? false ? nil : p },
+                                    beyond: [l.behind?.beyond, l.way?.beyond, l.onward?.way.beyond], used: turn)
             }
         }
         let out = zip(hops, names).map { v, name in
@@ -100,6 +110,9 @@ actor TrackWays {
             v.behind?.path = l.behind
             v.way?.path = l.now
             v.onward?.way.path = l.next
+            v.behind?.beyond = l.beyond[0]
+            v.way?.beyond = l.beyond[1]
+            v.onward?.way.beyond = l.beyond[2]
             if let p = l.point { v.point = p }
             return v
         }

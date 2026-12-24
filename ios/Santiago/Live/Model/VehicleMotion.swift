@@ -54,6 +54,15 @@ nonisolated struct HopWayData: Sendable, Equatable {
     var start = 0.0
     var end = 1.0
     var motion: HopMotion?
+    /// A train's tracks before it, up to where it starts, and beyond its end (`TrackNet`): one that turns round at a stop, begins or ends there stands on them with half its length. nil: not known.
+    var beyond: Beyond?
+
+    /// (one object for all that tell of the way: a hop is copied many times in a frame)
+    final class Beyond: Sendable, Equatable {
+        let start: EncodedPath, end: EncodedPath
+        init(start: EncodedPath, end: EncodedPath) { (self.start, self.end) = (start, end) }
+        static func == (a: Beyond, b: Beyond) -> Bool { a === b || a.start == b.start && a.end == b.end }
+    }
 
     init(path: String? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {
         self.path = path.map { EncodedPath($0) }
@@ -286,7 +295,8 @@ nonisolated enum VehicleMotion {
     /// One hop, and driven on the same lines: a share of it is one place.
     static func isSameWay(_ a: VehicleHop, _ b: VehicleHop) -> Bool {
         a.nextSeq == b.nextSeq && a.standing == b.standing && a.goesOn == b.goesOn && same(a.from, b.from) && same(a.to, b.to) && a.way?.path == b.way?.path && span(a.way) == span(b.way)
-            && a.behind?.path == b.behind?.path && a.onward?.way.path == b.onward?.way.path && a.point.map { p in b.point.map { same(p, $0) } ?? false } ?? (b.point == nil)
+            && a.behind?.path == b.behind?.path && a.onward?.way.path == b.onward?.way.path
+            && a.way?.beyond == b.way?.beyond && a.behind?.beyond == b.behind?.beyond && a.onward?.way.beyond == b.onward?.way.beyond && a.point.map { p in b.point.map { same(p, $0) } ?? false } ?? (b.point == nil)
     }
 
     /// Metres of a hop's whole way (its motion's `lenM`, else as sent and drawn, else as the crow flies).

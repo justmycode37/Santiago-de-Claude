@@ -136,6 +136,43 @@ nonisolated struct TrackNet: Sendable {
         return nil
     }
 
+    // MARK: Beyond a way's end
+
+    /// Metres of track found beyond a way's end: half of the longest train and a little.
+    private static let half = 210.0
+
+    /// The track a way ends on, further on from its end (`line`'s last point): what stands there with half its length beyond the stop lies on it. Straight on at points. As far as it goes: a line
+    /// goes straight on from its end, at a buffer as well as where the way ends on no track.
+    func beyond(_ line: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+        // (its last metres tell which way it goes)
+        var tail: [CLLocationCoordinate2D] = [], metres = 0.0
+        for c in line.reversed() { if let last = tail.last { metres += LiveGeo.distM(last, c) }; tail.append(c); if metres > 30 { break } }
+        guard let zero = tail.first, metres > 1 else { return line }
+        let plane = Plane(zero), into = -Way(tail.map { plane($0) }).toward(0), straight = [zero, plane.back(into * 10)]
+        guard let p = tracks.places(near: zero, room: 3).first(where: { !tracks.kind(of: $0.line).contains(.funicular) && abs(simd_dot($0.toward, into)) > 0.97 }) else { return straight }
+        var step = Step(line: p.line, isBack: simd_dot(p.toward, into) < 0), own = shape(step, plane)
+        let k = step.isBack ? own.count - 1 - p.point : p.point + 1, beside = -plane(place(p))
+        var out = [plane(place(p))] + own[k...], seen: Set<Int32> = [p.line]
+        func length() -> Double { zip(out, out.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
+        while length() < Self.half {
+            // (both ways from points begin alike: which is the straight one shows further on)
+            let end = own[own.count - 1], toward = simd_normalize(end - Way(own).at(max(0, Way(own).length - 20)))
+            func turn(_ s: [SIMD2<Double>]) -> Double { simd_dot(toward, simd_normalize(Way(s).at(40) - s[0])) }
+            guard let next = after(step, plane).filter({ !seen.contains($0.step.line) }).max(by: { turn($0.shape) < turn($1.shape) }) else { break }
+            (step, own) = (next.step, next.shape)
+            seen.insert(step.line)
+            out += own.dropFirst()
+        }
+        let way = Way(out)
+        guard way.length > 1 else { return straight }
+        // (from the way's own end, which may lie a little beside the track, softly over to it)
+        let n = Int((min(way.length, Self.half) / 10).rounded(.up)), to = min(way.length, Self.half)
+        return (0...n).map { i in
+            let d = to * Double(i) / Double(n), x = max(0, 1 - d / 40)
+            return plane.back(way.at(d) + beside * (x * x * (3 - 2 * x)))
+        }
+    }
+
     // MARK: A platform's track
 
     /// Part of a way between two stops, from the end at the stop in question on.
