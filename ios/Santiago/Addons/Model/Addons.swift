@@ -13,6 +13,8 @@ final class Addons {
 
     /// - Parameter existingDevice: the first start on a device that had been used before the add-ons (the introduction
     ///   was done) gets all of them, so nobody loses a feature; a new device gets none until it picks them.
+    ///
+    /// Nothing is written here: that nothing was found is no reason to write over it. (`keepNone` does it for a new device.)
     init(defaults: UserDefaults = .standard, existingDevice: Bool? = nil) {
         self.defaults = defaults
         if let data = defaults.data(forKey: Self.key), let saved = Self.parse(data) {
@@ -20,8 +22,13 @@ final class Addons {
         } else {
             let existing = existingDevice ?? defaults.bool(forKey: "santiago.onboarded")
             on = existing ? Dictionary(uniqueKeysWithValues: Addon.allCases.map { ($0.rawValue, true) }) : [:]
-            save() // even when empty: the first start's choice sticks, as host.ts keeps it
         }
+    }
+
+    /// The introduction is done: from the next start on, a device without a saved choice would count as one that was used before the
+    /// add-ons. One that has none so far keeps that (as host.ts keeps the first start's choice).
+    static func keepNone(_ defaults: UserDefaults = .standard) {
+        if defaults.object(forKey: key) == nil { defaults.set(data([:]), forKey: key) }
     }
 
     /// The saved state, or nil when it cannot be read. Unknown ids (a newer build's add-on) are dropped.
@@ -53,7 +60,12 @@ final class Addons {
     func remove(_ addon: Addon) { on[addon.rawValue] = nil; save() }
 
     private func save() {
+        // (one that could not be read)
+        if let old = defaults.data(forKey: Self.key), Self.parse(old) == nil { defaults.set(old, forKey: Stored.damaged(Self.key)) }
+        if let data = Self.data(on) { defaults.set(data, forKey: Self.key) }
+    }
+    private static func data(_ on: [String: Bool]) -> Data? {
         struct Saved: Encodable { var v = 1; var on: [String: Bool] }
-        if let data = try? JSONEncoder().encode(Saved(on: on)) { defaults.set(data, forKey: Self.key) }
+        return try? JSONEncoder().encode(Saved(on: on))
     }
 }

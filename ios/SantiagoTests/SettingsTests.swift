@@ -124,6 +124,8 @@ final class AddonsTests: XCTestCase {
     func testANewDeviceKeepsNoAddOnsAfterTheIntroduction() {
         let d = defaults()
         _ = Addons(defaults: d, existingDevice: false)
+        XCTAssertNil(d.object(forKey: Addons.key), "that nothing was found is not written")
+        Addons.keepNone(d) // (the introduction is done)
         // the next start, once the introduction is done, must not take it for a device used before the add-ons
         XCTAssertEqual(Addons(defaults: d, existingDevice: true).installed, [])
     }
@@ -133,7 +135,22 @@ final class AddonsTests: XCTestCase {
         let a = Addons(defaults: d, existingDevice: true)
         XCTAssertTrue(Addon.allCases.allSatisfy(a.isEnabled))
         XCTAssertEqual(a.enabledCount, Addon.allCases.count { $0.problem == nil })
-        XCTAssertTrue(Addons(defaults: d, existingDevice: false).isEnabled(.fares)) // saved: the flag is not asked again
+        XCTAssertNil(d.object(forKey: Addons.key))
+        a.remove(.events)
+        Addons.keepNone(d) // (a choice stays)
+        let again = Addons(defaults: d, existingDevice: false) // saved: the flag is not asked again
+        XCTAssertTrue(again.isEnabled(.fares))
+        XCTAssertFalse(again.isInstalled(.events))
+    }
+
+    func testAChoiceThatCannotBeReadIsPutAside() {
+        let d = defaults(), bad = Data("nonsense".utf8)
+        d.set(bad, forKey: Addons.key)
+        let a = Addons(defaults: d, existingDevice: true)
+        XCTAssertEqual(d.data(forKey: Addons.key), bad)
+        a.remove(.events)
+        XCTAssertEqual(d.data(forKey: Stored.damaged(Addons.key)), bad)
+        XCTAssertFalse(Addons(defaults: d).isInstalled(.events))
     }
 
     func testGetSwitchRemove() {
