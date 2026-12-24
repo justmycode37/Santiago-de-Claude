@@ -156,7 +156,7 @@ extension SearchStore {
 
     // MARK: The map
 
-    /// Moves the map to a place, only when it is not in the part you see (src/app/place-sheet.ts `reveal`).
+    /// Moves the map to a place, only when it is not in the part you see with the card over its pin (src/app/place-sheet.ts `reveal`).
     func reveal(_ at: LatLon) {
         app?.map.reveal(at.coordinate, zoom: 15.5)
     }

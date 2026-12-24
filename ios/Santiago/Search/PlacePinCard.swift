@@ -21,8 +21,6 @@ struct PlacePinCard: View {
         @Environment(\.accessibilityReduceMotion) private var still
         @State private var at = MapCardPlace()
         @State private var isIn = false
-        /// The map has gone as far as it takes to see it: from then on it is the traveller's.
-        @State private var wasSeen = false
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
@@ -63,17 +61,9 @@ struct PlacePinCard: View {
             .onAppear {
                 at.at = place.coordinate
                 app.map.add(at)
-                app.map.onUserGesture(at) { [weak at] _ in at?.isMovedByHand = true }
                 withAnimation(still ? .linear(duration: 0.3) : WebCurve.bounce.animation(0.3)) { isIn = true }
             }
             .onDisappear { app.map.remove(at) }
-            .onChange(of: at.rests) { _, _ in
-                guard !wasSeen else { return }
-                let screen = app.screen, top = max(screen.top, app.topBar) + 8, free = CGRect(x: 8, y: top, width: screen.size.width - 16, height: screen.size.height - app.sheetHeight - 24 - top)
-                guard free.height > at.size.height else { return }
-                wasSeen = true
-                at.comeInSight(free, map: app.map, corner: Self.corner)
-            }
         }
 
         private var sign: some View { SearchIconView(icon: place.icon, size: 34, glyph: 18).padding(EdgeInsets(top: 9, leading: 9, bottom: 0, trailing: 0)) }
