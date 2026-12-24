@@ -317,6 +317,47 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
+    /// On tilted land a pixel is some times as long as it is wide in the picture: its softness begins beside the edge and grows without a leap, or there would be a seam along it.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theSoftnessBesideThePictureGrowsWithoutASeam() async throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), side = 256, count = 4 * 200
+        // (each level of the picture has its number for a colour: what is read is how soft it is)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: side, height: side, mipmapped: true)
+        (d.usage, d.storageMode, d.pixelFormat) = (.shaderRead, .shared, .rgba16Float)
+        let picture = try #require(gpu.device.makeTexture(descriptor: d))
+        for level in 0..<picture.mipmapLevelCount {
+            let n = side >> level
+            picture.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: level, withBytes: [SIMD4<Float16>](repeating: SIMD4(repeating: Float16(level)), count: n * n), bytesPerRow: n * 8)
+        }
+        let library = try await gpu.library(GroundShader.source + """
+
+        kernel void softness(texture2d<float> sight [[texture(0)]], device float* out [[buffer(0)]], constant float4& d [[buffer(1)]], uint i [[thread_position_in_grid]]) {
+            float2 size = float2(sight.get_width(), sight.get_height());
+            out[i] = groundFlat(sight, float2(1, 0.4) + float2(float(i) / 4 / size.x, 0), d.xy / size, d.zw / size).r;
+        }
+        """)
+        let state = try await gpu.device.makeComputePipelineState(function: #require(library.makeFunction(name: "softness"))), queue = try #require(gpu.device.makeCommandQueue())
+        for steps in [SIMD4<Float>(8, 0, 0, 2), SIMD4(0, 2, 8, 0), SIMD4(5, 5, -1.5, 1.5), SIMD4(4, 0, 0, 4), SIMD4(0, 0, 0, 2), SIMD4(repeating: 0)] {
+            let out = try #require(gpu.device.makeBuffer(length: count * 4, options: .storageModeShared)), c = try #require(queue.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder())
+            var steps = steps
+            e.setComputePipelineState(state)
+            e.setTexture(picture, index: 0)
+            e.setBuffer(out, offset: 0, index: 0)
+            e.setBytes(&steps, length: 16, index: 1)
+            e.dispatchThreads(MTLSize(width: count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+            e.endEncoding()
+            await withCheckedContinuation { done in
+                c.addCompletedHandler { _ in done.resume() }
+                c.commit()
+            }
+            #expect(c.error == nil)
+            let soft = UnsafeBufferPointer(start: out.contents().assumingMemoryBound(to: Float.self), count: count).map { Double($0) }
+            let leap = zip(soft, soft.dropFirst()).map { abs($1 - $0) }.max() ?? 9
+            #expect(soft.allSatisfy(\.isFinite) && leap < 0.4, "\(steps): \(leap) levels at once")
+            // (200 texels beside it: 70 of them in one)
+            #expect(abs(soft[count - 1] - log2(70)) < 0.6, "\(steps): \(soft[count - 1])")
+        }
+    }
+
     /// Another look: the old one's picture is not laid on the new one's land, nor is what the map still shows of the old one.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func anotherLookHasAnotherPicture() async throws {
         guard let p = try await world() else { return }

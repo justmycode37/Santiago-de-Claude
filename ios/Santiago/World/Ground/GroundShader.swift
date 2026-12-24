@@ -98,7 +98,10 @@ nonisolated enum GroundShader {
         constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(4), address::mirrored_repeat);
         float2 size = float2(sight.get_width(), sight.get_height());
         float wide = groundPast(sight, at);
-        if (wide > max(length(dx * size), length(dy * size))) { dx = float2(wide / size.x, 0); dy = float2(0, wide / size.y); }
+        // (each on its own: on tilted land one is some times as long as the other, and both widened at once would be a seam where the softness begins)
+        float a = length(dx * size), b = length(dy * size);
+        if (a < wide) dx = a > 0 ? dx * (wide / a) : float2(wide / size.x, 0);
+        if (b < wide) dy = b > 0 ? dy * (wide / b) : float2(0, wide / size.y);
         return sight.sample(s, at, gradient2d(dx, dy)).rgb;
     }
     inline float3 groundFlat(texture2d<float> sight, float2 at, float soft) {
