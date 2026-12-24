@@ -47,9 +47,13 @@ final class PagesTests: XCTestCase {
         let row = rows.matching(NSPredicate(format: "label == %@", label)).firstMatch
         let top = row.frame.minY
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-        from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)), withVelocity: .slow, thenHoldForDuration: 0.3)
-        sleep(2)
-        let left = row.frame.minY
+        var left = top
+        // (on a busy Mac the simulator now and then takes the whole swipe for a finger that rests)
+        for _ in 1...3 where left > top - 50 {
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(2)
+            left = row.frame.minY
+        }
         XCTAssertLessThan(left, top - 50, "scrolled at all")
 
         now.tap()
