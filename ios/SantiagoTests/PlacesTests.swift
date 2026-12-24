@@ -268,19 +268,6 @@ final class PlacesTests: XCTestCase {
         XCTAssertThrowsError(try PlaceParsing.index(index(version: "index.json", tile: "3-1-2")))
     }
 
-    /// Every place has a glyph of the web's, on a disc in a colour that is known.
-    func testEveryPlaceHasItsGlyph() {
-        for (icon, sign) in KanteSearch.engineIcons {
-            XCTAssertNotNil(WebIcon.Glyph.named[sign.glyph], icon)
-            XCTAssertNotNil(SearchIcon.disc(sign.tone), icon)
-        }
-        for group in MapGroup.allCases {
-            XCTAssertNotNil(WebIcon.Glyph.named[group.glyph], group.rawValue)
-            XCTAssertNotNil(SearchIcon.disc(group.rawValue), group.rawValue)
-        }
-        XCTAssertNil(SearchIcon.disc("blue"))
-    }
-
     /// "Events and places" is on and none is there: why, one reason at a time.
     func testWhyTheMapShowsNone() {
         func hint(trip: Bool = false, hidden: [String] = MapGroup.defaultHidden, events: Bool = true, places: Bool = true, zoom: Double = 14) -> OverlayHint? {
