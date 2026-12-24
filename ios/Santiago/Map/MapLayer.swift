@@ -30,6 +30,8 @@ protocol MapLayer: AnyObject {
     func cameraMoved(_ camera: MapCameraFrame)
     /// The land is drawn higher or lower than before, or has come, on a map that stands still. Markers and shapes go along by themselves.
     func heightsChanged()
+    /// The world draws more or less of the vehicles than a frame ago: only what is quick, it is in the middle of a frame.
+    func drivesChanged()
     /// Light or dark, map or satellite, text size. Markers and shapes are drawn again by themselves.
     func themeChanged(_ theme: MapTheme)
     /// A tap on a marker (`MapMarker.rank`) or shape (`MapShape.rank`) of this layer.
@@ -44,6 +46,7 @@ extension MapLayer {
     func cameraSettled(_ viewport: MapViewport) {}
     func cameraMoved(_ camera: MapCameraFrame) {}
     func heightsChanged() {}
+    func drivesChanged() {}
     func themeChanged(_ theme: MapTheme) {}
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {}
 }
