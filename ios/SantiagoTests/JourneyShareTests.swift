@@ -8,8 +8,8 @@ import XCTest
 final class JourneyShareTests: XCTestCase {
     private let me = JourneyEnd(title: "Your location", latitude: 46.94, longitude: 7.43), home = JourneyEnd(title: "Home", latitude: 47.38, longitude: 8.55)
 
-    private func timeline(_ j: Kante_V1_Journey? = nil, via: JourneyVia? = nil) -> JourneyTimeline {
-        JourneyTimeline(Journey(j ?? Fx.direct("a", dep: 10, late: 3)), destination: "Home", via: via)
+    private func timeline(_ j: Kante_V1_Journey? = nil, vias: [JourneyVia] = []) -> JourneyTimeline {
+        JourneyTimeline(Journey(j ?? Fx.direct("a", dep: 10, late: 3)), destination: "Home", vias: vias)
     }
 
     // MARK: Words
@@ -50,7 +50,7 @@ final class JourneyShareTests: XCTestCase {
 
     func testAViaAtTheFirstStopKeepsTheStart() {
         let via = JourneyVia(place: JourneyEnd(title: "Bern", latitude: 46.96, longitude: 7.44, kanteID: "st:Parentch:1:sloid:7000"), stayS: 0)
-        let t = timeline(via: via), s = t.shown(from: me, to: home, arriveBy: false, options: nil)
+        let t = timeline(vias: [via]), s = t.shown(from: me, to: home, arriveBy: false, options: nil)
         XCTAssertEqual(t.forAll(s).from.title, "Shared start")
         XCTAssertEqual(t.toKeep(s, bySender: false).journey.from.title, "Your location")
     }

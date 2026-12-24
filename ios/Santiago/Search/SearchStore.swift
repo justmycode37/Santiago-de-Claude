@@ -358,6 +358,7 @@ final class SearchStore {
     func swapEnds() -> TripEnds.Swapped? {
         guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) }) else { return nil }
         if swapped == .sameSpot { flash(Self.sameEnds); return nil }
+        app?.journeys.vias.reverse()
         return swapped
     }
 
@@ -542,7 +543,7 @@ extension SavedTrips {
 
 extension AppModel: TripHost {
     var isTripOpen: Bool { path.contains(where: \.isTrip) }
-    func resetTime() { (journeys.query, journeys.via) = (.init(), nil) }
+    func resetTime() { (journeys.query, journeys.vias) = (.init(), []) }
 }
 
 extension SearchArea {

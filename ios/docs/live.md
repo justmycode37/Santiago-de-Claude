@@ -103,9 +103,15 @@ Without a network (a tunnel), or when no live times have come for 75 s, the page
 "Live times unavailable" (`JourneyTimeline.stale`, as on a journey's page). Once the network is back they are asked for at once.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
-(`FollowedTrip`: its ends, the via with what is left of the stay), never from the fields of the timetable page, which may be closed or on another
+(`FollowedTrip`: its ends, the vias still ahead with what is left of the stay at the first), never from the fields of the timetable page, which may be closed or on another
 trip by then. The options are the settings as they are at that moment: step-free chosen on the way counts for the next new way or walk. It is kept on the device with the journey. With the new way the page is on this trip again; without an
 answer it stays as it was.
+
+**Vias under way.** Before "Replan" and "Update route" leave a via out they ask "Have you been to …?", one after the other (`question`, `answerVia`; no answer in 10 s is no). "Replan" asks at a via too
+whose stay is not over, where there are several: the engine plans nothing from so near. `addVia(_:)` and `changeVias(_:)` change those of the trip that is followed (`vias`; `comingVias` until the
+new way is there): on from the vehicle they are on (`TripFollower.aboard`: by GPS, or by the live times without a good position), else from where they are, else from the stop where they got off last,
+leaving now; before they set out, from the trip's own start and at its time. A via already behind them comes off with the next one added, and it is said. A later change wins. Without a way the
+journey stays, with the vias it had.
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm

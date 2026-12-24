@@ -71,7 +71,7 @@ final class LastWayStore {
         var place = home.p.searchResult.appPlace
         place.name = home.label
         app.uncover()
-        (app.from, app.to, app.journeys.via) = (nil, place, nil)
+        (app.from, app.to, app.journeys.vias) = (nil, place, [])
         app.journeys.query = JourneyTimeQuery(date: at.map { Date(timeIntervalSince1970: $0) })
         app.open(.journeys)
         app.journeys.plan()

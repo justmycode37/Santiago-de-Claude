@@ -57,15 +57,16 @@ struct TripEditor: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 10)
-        .animation(.snappy(duration: 0.25), value: store.via == nil)
+        .animation(.snappy(duration: 0.25), value: store.vias.count)
     }
 
     private var rows: some View {
         VStack(spacing: 0) {
             row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.originID == nil)
             line
-            if let via = store.via {
-                row(.via, name: via.place.title, isPlaceholder: false, clear: { Haptics.play(.select); store.via = nil; app.planTripAgain() })
+            // (a place picked for the only one takes its place; of several none is picked anew)
+            ForEach(Array(store.vias.enumerated()), id: \.offset) { n, via in
+                row(.via, name: via.place.title, isPlaceholder: false, isFixed: store.vias.count > 1, clear: { Haptics.play(.select); store.vias.remove(at: n); app.planTripAgain() })
                 line
             }
             row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil, clear: app.to == nil ? nil : { clear() })
@@ -88,8 +89,8 @@ struct TripEditor: View {
 
     private var line: some View { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 34) }
 
-    /// One end: it opens the search; the small ✕ at its end empties it.
-    private func row(_ end: TripEnd, name: String, isPlaceholder: Bool, clear: (() -> Void)? = nil) -> some View {
+    /// One end: it opens the search, unless it is `isFixed`; the small ✕ at its end empties it.
+    private func row(_ end: TripEnd, name: String, isPlaceholder: Bool, isFixed: Bool = false, clear: (() -> Void)? = nil) -> some View {
         let weight: Font.Weight = end == .to && !isPlaceholder ? .semibold : .regular
         return HStack(spacing: 0) {
             Button { app.tripSheet = .end(end) } label: {
@@ -108,6 +109,7 @@ struct TripEditor: View {
             .accessibilityValue(Text(verbatim: name))
             .accessibilityHint("Opens the search")
             .accessibilityAddTraits(.isButton)
+            .disabled(isFixed)
             if let clear {
                 Button(action: clear) {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
@@ -150,11 +152,12 @@ struct TripEditor: View {
         WrapLayout(spacing: 8, lineSpacing: 8) {
             word(Text(verbatim: store.query.title), isOpening: true) { app.tripSheet = .time }
                 .accessibilityLabel(Text("Change the time: \(store.query.title)"))
-            if let via = store.via {
+            ForEach(Array(store.vias.enumerated()), id: \.offset) { _, via in
                 word(Text(verbatim: JourneyVia.stayText(via.stayS, chip: true)), isOpening: true) { app.tripSheet = .options }
                     .accessibilityLabel("Minimum stay at the via stop")
                     .accessibilityValue(Text(verbatim: JourneyVia.stayText(via.stayS)))
-            } else if app.to != nil, store.features.contains("via"), store.join == nil {
+            }
+            if store.vias.isEmpty, app.to != nil, store.features.contains("via"), store.join == nil {
                 word(Text("Via"), symbol: "plus") { app.tripSheet = .end(.via) }
                     .accessibilityLabel("Add a via stop")
             }
@@ -256,9 +259,9 @@ private struct TripOptionsSheet: View {
     var body: some View {
         NavigationStack {
             GroupedList {
-                if let via = store.via {
+                ForEach(Array(store.vias.enumerated()), id: \.offset) { n, via in
                     Section {
-                        Picker("Minimum stay at the via stop", selection: Binding(get: { store.via?.stayS ?? 0 }, set: { Haptics.play(.select); store.via?.stayS = $0; app.planTripAgain() })) {
+                        Picker("Minimum stay at the via stop", selection: Binding(get: { via.stayS }, set: { Haptics.play(.select); store.vias[n].stayS = $0; app.planTripAgain() })) {
                             ForEach(JourneyVia.stays(with: via.stayS), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
                         }
                     } header: { Text(verbatim: via.place.title).textCase(nil) }

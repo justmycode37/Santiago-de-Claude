@@ -36,8 +36,9 @@ nonisolated struct TrackState: Sendable, Equatable {
 nonisolated enum TrackTuning {
     /// A position older than this (ms) says nothing any more; nor does one coarser than this (m).
     static let freshMs = 90_000.0, usableAcc = 400.0
-    /// GPS coarser than this (m) needs more fixes, over at least this long (ms), before "Off the route".
-    static let poorAcc = 50.0, offPoorMs = 8000.0
+    /// GPS coarser than this (m) needs more fixes, over at least this long (ms), before "Off the route"; one coarser than `offAcc` says nothing of
+    /// being on a vehicle.
+    static let poorAcc = 50.0, offPoorMs = 8000.0, offAcc = 150.0
     /// When a ride has gone without you: measured leaving; else, not at its stop, after so long with and without a forecast (s).
     static let missedMeasured = 90.0, missedForecast = 180.0, missedTimetable = 480.0
     static let atStopKm = 0.05
@@ -380,21 +381,47 @@ nonisolated struct TripFollower: Sendable {
         return (trip.steps[t.i].kind == .ride && t.missed == nil && t.kmIn > 0, bearing)
     }
 
-    // MARK: The via
+    // MARK: The vias
 
     /// Where GPS last had them surely on the way.
     func surePlace(now: Double) -> (place: StepPlace?, here: CLLocationCoordinate2D?) {
         guard hasPosition(now: now), let t = track else { return (nil, nil) }
         return (t.off || t.offCount > 0 ? t.lastOn ?? StepPlace(i: 0, kmIn: 0) : t.snap.place, position)
     }
-    /// The via may be behind them: they are asked before a new plan leaves it out. `onBoard`: planning on from a vehicle, a place
+    /// Via `n` may be behind them: they are asked before a new plan leaves it out. `onBoard`: planning on from a vehicle, a place
     /// that is no stop counts as soon as they got there.
-    func isViaDone(onBoard: Bool = false, now: Double) -> Bool {
-        guard let via = trip.via else { return false }
-        let g = surePlace(now: now)
-        guard hasPosition(now: now), track != nil else { return false }
-        let s = trip.viaNow(place: g.place, here: g.here, now: now)
-        return s.behind || (onBoard && via.place.station == nil && s.since != nil)
+    func isViaDone(_ n: Int, onBoard: Bool = false, now: Double) -> Bool {
+        guard trip.vias.indices.contains(n), hasPosition(now: now), track != nil else { return false }
+        let g = surePlace(now: now), s = trip.viaNow(n, place: g.place, here: g.here, now: now)
+        return s.behind || (onBoard && trip.vias[n].place.station == nil && s.since != nil)
+    }
+    /// At one of several vias, a place: the engine plans nothing from so near through it.
+    func isAtVia(_ n: Int, now: Double) -> Bool {
+        guard trip.vias.count > 1, trip.vias.indices.contains(n), case let via = trip.vias[n].place, via.station == nil, hasPosition(now: now), let here = position else { return false }
+        return LiveGeo.distM(here, via.coordinate) < 30
+    }
+
+    // MARK: The vehicle to plan on from
+
+    /// The trip of a vehicle, and its calls passed last and coming next.
+    struct Aboard: Sendable, Equatable { var trip: String; var date: String; var lastSeq: Int; var nextSeq: Int }
+
+    /// The vehicle they are on: by GPS, or without any good enough (a tunnel) by the live times. nil where the stop they get off at is next to none:
+    /// that is as good as being there.
+    func aboard(now: Double) -> Aboard? {
+        let t = activeTrack(now: now), isNotOnIt = startsElsewhere && track?.onRoute != true
+        let isBlind = !hasPosition(now: now) || ((taken?.accuracy ?? 0) > T.offAcc && !isNotOnIt)
+        guard t != nil || isBlind, let p = progress(now: now), case let st = trip.steps[p.i], let n = st.ride, trip.gotAt(st) == nil, t?.missed == nil, t?.arrived != true else { return nil }
+        let r = trip.rides[n]
+        guard t.map({ r.legs[0].onboard || movedOff(p.i, kmIn: $0.kmIn) }) ?? (st.t1.map { now < $0 } ?? false) else { return nil }
+        let kms = layout.steps[p.i].stops, k = kms.lastIndex { $0 <= p.kmIn + 0.03 } ?? 0
+        let leg = r.seqIndex.lastIndex { ($0.values.min() ?? .max) <= k } ?? 0, calls = r.seqIndex[leg].sorted { $0.value < $1.value }
+        guard let last = calls.last(where: { $0.value <= k }), let next = calls.first(where: { $0.value > k && !r.stops[$0.value].skipped }) else { return nil }
+        return Aboard(trip: r.legs[leg].tripID, date: r.legs[leg].serviceDate, lastSeq: Int(last.key), nextSeq: Int(next.key))
+    }
+    /// Without a position, on no vehicle: the stop where they got off last by the live times, or are about to.
+    func gotOffAt(now: Double) -> Kante_V1_StopCall? {
+        hasPosition(now: now) ? nil : trip.steps.last { $0.kind == .ride && $0.t0.map { $0 <= now } == true }.map { trip.rides[$0.ride!].to }
     }
 
     // MARK: Live times

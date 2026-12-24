@@ -18,8 +18,8 @@ final class JourneyMapLayer: MapLayer {
     private var is3D: Bool { surface?.host.world != nil }
     private var focus: Int?
     private var endName = ""
-    /// The stop on the way that was asked for, and the trip of the friend who is joined.
-    private var via: (name: String, coordinate: CLLocationCoordinate2D)?
+    /// The stops on the way that were asked for, and the trip of the friend who is joined.
+    private var vias: [JourneyEnd] = []
     private var friend: [[CLLocationCoordinate2D]] = []
     /// What the map's model has been told (read there, this layer would draw again for its own news).
     private var isShowing = false
@@ -79,7 +79,7 @@ final class JourneyMapLayer: MapLayer {
         let isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
         focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
         endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
-        via = !isPlanned ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
+        vias = !isPlanned ? [] : app.journeys.vias.map(\.place)
         friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
@@ -271,9 +271,9 @@ final class JourneyMapLayer: MapLayer {
             m.spoken = String(localized: "Starting point")
             out.append(m)
         }
-        if let via {
-            var m = MapMarker(id: "via", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle"))
-            m.name = via.name
+        for (n, via) in vias.enumerated() {
+            var m = MapMarker(id: "via\(n)", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle"))
+            m.name = via.title
             m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
             m.importance = -1500
             out.append(m)

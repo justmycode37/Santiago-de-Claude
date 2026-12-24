@@ -124,7 +124,7 @@ nonisolated extension SwissTime {
 }
 
 /// When the trip should be: leave at, or arrive by, a moment; no moment = now.
-nonisolated struct JourneyTimeQuery: Equatable, Sendable {
+nonisolated struct JourneyTimeQuery: Equatable, Codable, Sendable {
     var arriveBy = false
     var date: Date?
 

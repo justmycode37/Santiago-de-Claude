@@ -21,7 +21,7 @@ final class JourneyScreensTests: XCTestCase {
             Fx.walk(.egress, dep: Fx.at(70), arr: Fx.at(73), from: north(9000), to: north(9300)),
         ])
         change(&j)
-        return JourneyTimeline(Journey(j), destination: "Home", via: nil, extraMin: 0)
+        return JourneyTimeline(Journey(j), destination: "Home")
     }
     private func context(_ minute: Int) -> SheetContext { SheetContext(now: Double(Fx.at(minute))) }
 

@@ -235,7 +235,7 @@ struct OutdoorStores: ViewModifier {
         let j = app.journeys
         var planned: SportTripPlanner.Trip?
         if j.phase == .loaded, j.isOwnTrip, let from = j.plannedFrom, let to = j.plannedTo, let best = j.bestID.flatMap(j.journey(id:)) {
-            planned = .init(from: from, to: to, query: j.query, plans: SportPlans(journeys: j.journeys, walk: j.walkOnly, best: best), via: j.via.map { SportVia($0) })
+            planned = .init(from: from, to: to, query: j.query, plans: SportPlans(journeys: j.journeys, walk: j.walkOnly, best: best), vias: j.vias.map { SportVia($0) })
         }
         for s in outdoors.sports { s.trip.update(planned, detour: j.detour, otherIsOn: addons.isEnabled(s.addon == .ski ? .mtb : .ski)) }
     }
@@ -260,10 +260,10 @@ extension SportTripPlanner {
     /// Plans with the engine and the traveller's settings, as the journeys on screen are (`JourneyTrip`).
     static func engine(_ app: AppModel) -> Plan {
         let engine = JourneyEngine(app.kante)
-        return { from, to, query, via in
+        return { from, to, query, vias in
             let settings = app.settings.settings
             let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: JourneyTimeQuery(date: query.date),
-                                   via: via.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) },
+                                   vias: vias.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) },
                                    options: settings.planOptions, lessOutside: settings.lessOutside)
             guard let r = try? await trip.plan(engine, shelter: .bundled).result else { return nil }
             return SportPlans(journeys: r.list, walk: r.walk, best: r.best)

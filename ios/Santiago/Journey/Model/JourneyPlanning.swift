@@ -25,7 +25,7 @@ nonisolated enum JourneyPlanning {
         var list = res.journeys.filter { isWhole($0) && runsForward($0) }
         if list.contains(where: sound) { list = list.filter { isCancelled($0) || !isMissed($0) } }
         var walk: Kante_V1_Journey?
-        // (on foot all the way does not go by the via)
+        // (on foot all the way does not go by the vias)
         if !via, res.hasWalkOnly, res.walkOnly.legs.count == 1, var only = res.walkOnly.legs[0].walkLeg {
             var j = res.walkOnly
             if arriveBy, let time, time > 0 {
@@ -195,7 +195,7 @@ nonisolated struct PlanResult: Sendable {
     /// The journey a link or a saved one asked for, once it is found.
     var shared: Journey?
     var wanted: Wanted?
-    /// What was asked for, the via included even where it was left out: the pages before and after ask for it again.
+    /// What was asked for, the vias included even where they were left out: the pages before and after ask for them again.
     var request = Kante_V1_PlanRequest()
 
     var viaLeftOut: Bool { list.contains(where: \.viaLeftOut) || walk?.viaLeftOut == true }
@@ -207,9 +207,9 @@ nonisolated extension JourneyPlanning {
     /// The request for a trip: from a position to a position (a station found by the engine's search goes as its id,
     /// so the trip ends at the station, not at a door near its middle), at a time ("leave at" or "arrive by"; nil:
     /// now), with the traveller's routing options.
-    /// `viaByPlace`: the engine takes any place as a via (or has not said yet); an older one only stations.
+    /// `vias`: in order; `viaByPlace`: the engine takes any place as one (or has not said yet); an older one only stations.
     static func request(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?, arriveBy: Bool,
-                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil, viaByPlace: Bool = true) -> Kante_V1_PlanRequest {
+                        options: Kante_V1_PlanOptions, vias: [JourneyVia] = [], viaByPlace: Bool = true) -> Kante_V1_PlanRequest {
         var r = Kante_V1_PlanRequest()
         var origin = Kante_V1_PlaceRef()
         origin.pos = Kante_V1_Coord(from)
@@ -223,11 +223,11 @@ nonisolated extension JourneyPlanning {
             r.time = time.kanteSeconds
             r.arriveBy = arriveBy
         }
-        if let via {
+        r.via = vias.map { via in
             var v = Kante_V1_Via()
             v.stayS = UInt32(clamping: via.stayS)
             if viaByPlace { v.place = via.place.ref } else { v.station = via.place.kanteID ?? "" }
-            r.via = [v]
+            return v
         }
         return r
     }
@@ -314,19 +314,23 @@ nonisolated struct JourneyPlanner: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var shelter: Shelter = .empty
 
-    /// What the engine says where the via is too close to an end to route through it.
-    static func isViaAtEnd(_ e: Error) -> Bool { (e as? KanteError)?.message?.contains("a via station or place is an end of the journey") == true }
+    /// Why the engine plans nothing through the vias: one is too close to an end to route through it, or two in a row are to each other.
+    enum ViaTrouble: Sendable { case atEnd, together }
+    static func viaTrouble(_ e: Error) -> ViaTrouble? {
+        guard let said = (e as? KanteError)?.message else { return nil }
+        return said.contains("a via station or place is an end of the journey") ? .atEnd : said.contains("two via places in a row") ? .together : nil
+    }
 
-    /// The engine's answer, and whether the via was left out for it; nil when it has no way (it refuses). Throws when it
-    /// is off or down, or has no timetable for that day.
+    /// The engine's answer, and whether the only via was left out for it (too close to an end); nil when it has no way (it refuses). Throws when
+    /// it is off or down, has no timetable for that day, or does not take the vias (`viaTrouble`).
     func ask(_ request: Kante_V1_PlanRequest) async throws -> (answer: Kante_V1_PlanResponse, leftOut: Bool)? {
         do { return (try await plan(request), false) } catch let e as KanteError {
-            if !request.via.isEmpty, Self.isViaAtEnd(e) {
+            if request.via.count == 1, Self.viaTrouble(e) == .atEnd {
                 var bare = request
                 bare.via = []
                 return try await ask(bare).map { ($0.answer, true) }
             }
-            if e.reason == .refused, !e.isOutsideTimetable { return nil }
+            if e.reason == .refused, !e.isOutsideTimetable, Self.viaTrouble(e) == nil { return nil }
             throw e
         }
     }

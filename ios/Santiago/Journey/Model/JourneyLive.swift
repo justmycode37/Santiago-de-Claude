@@ -3,7 +3,7 @@ import Foundation
 
 // What the live data changes on a journey (src/app/live-engine.ts, ride-trouble.ts, routing.ts and the places of
 // journey-steps.ts): which trips to ask for, a ride cancelled or your stop left out, the news to say, walks to route
-// again, and where the traveller is on the via's stay.
+// again, and where the traveller is on a via's stay.
 
 /// What live data takes from a ride since it was planned: the ride itself, or your stop on it.
 nonisolated enum RideTrouble: String, Codable, Sendable { case cancelled, from, to }
@@ -131,17 +131,17 @@ nonisolated extension JourneyTimeline {
         return kmIn > (rolling ? (kms.first ?? 0) + Self.atStopKm : platformKm(i, kms: kms))
     }
 
-    // MARK: The via's stay
+    // MARK: The vias' stays
 
     private func rodePast(_ i: Int, _ p: StepPlace?) -> Bool {
         guard let p, p.i > i, steps.indices.contains(p.i) else { return false }
         return steps[(i + 1)..<p.i].contains { $0.kind == .ride } || (steps[p.i].kind == .ride && movedOff(p.i, kmIn: p.kmIn))
     }
 
-    /// Whether the via and its stay are behind the traveller, and since when they are there.
-    func viaNow(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> (behind: Bool, since: Double?) {
-        guard let v = viaSpot, let via else { return (false, nil) }
-        let a = viaArrival(place: p, now: now)
+    /// Whether via `n` and its stay are behind the traveller, and since when they are there.
+    func viaNow(_ n: Int, place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> (behind: Bool, since: Double?) {
+        guard let v = viaSpot(n) else { return (false, nil) }
+        let via = vias[n], a = viaArrival(n, place: p, now: now)
         let by = a.flatMap { a in a.ends ? steps[a.i] : a.i > 0 ? steps[a.i - 1] : nil }, at = a.flatMap { $0.t < now ? $0.t : nil }
         if let at, now >= at + Double(via.stayS) { return (true, at) }
         let st = steps[v.i]
@@ -161,7 +161,7 @@ nonisolated extension JourneyTimeline {
         guard journey.parts.indices.contains(part) else { return nil }
         let n = journey.parts[..<part].count { if case .ride = $0 { true } else { false } }
         guard case .walk(let w) = journey.parts[part] else { return steps.firstIndex { $0.kind == .ride && $0.ride == n }.map { StepPlace(i: $0, kmIn: kmIn) } }
-        // the walks between two rides: one step, or with a via between them one to it and one on from it
+        // the walks between two rides: one step, or with a via reached on foot between them one to it and one on from it
         let after = steps.firstIndex { $0.kind == .ride && $0.ride == n - 1 }.map { $0 + 1 } ?? 0
         let next = steps.firstIndex { $0.kind == .ride && $0.ride == n } ?? steps.count
         let feet = steps.indices[after..<max(after, next)].filter { steps[$0].isFoot }
@@ -169,13 +169,19 @@ nonisolated extension JourneyTimeline {
         return StepPlace(i: i, kmIn: kmIn)
     }
 
-    /// The via as a new plan from here should ask for it: nil once it is behind, with what is left of a stay begun.
-    func viaAhead(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> JourneyVia? {
-        guard var out = via else { return nil }
-        let s = viaNow(place: p, here: here, now: now)
+    /// Via `n` as a new plan from here should ask for it: nil once it is behind, with what is left of a stay begun.
+    func viaLeft(_ n: Int, place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> JourneyVia? {
+        guard vias.indices.contains(n) else { return nil }
+        let s = viaNow(n, place: p, here: here, now: now)
         if s.behind { return nil }
+        var out = vias[n]
         if let at = s.since { out.stayS = Int(max(0, Double(out.stayS) - (now - at))) }
         return out
+    }
+    /// The first via that is not behind.
+    func viaAhead(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> (n: Int, via: JourneyVia)? {
+        for n in vias.indices { if let via = viaLeft(n, place: p, here: here, now: now) { return (n, via) } }
+        return nil
     }
 }
 
