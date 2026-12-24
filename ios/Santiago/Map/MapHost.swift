@@ -1165,9 +1165,18 @@ final class MapHost: NSObject {
     /// names are (`NamePart`). (Once it rests they are laid out at once.)
     private static let namesOften = 0.25
 
-    /// For the vehicles once they are the world's: where the names and signs are that go before their labels: of what is chosen, the traveller's own, and who the map is from. Points of the map's view, as of the last layout.
-    var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } + placed.reserved }
-    private var placed: (items: [MapLabelLayout.Item], sides: [Int?], reserved: [CGRect]) = ([], [], [])
+    /// For the vehicles' badges: where the names and signs are that go before them: of what is chosen, the traveller's own, the stations', and who the map is from. Points of the map's view, this moment.
+    var firstLabels: [CGRect] {
+        guard let project else { return [] }
+        return firsts.flatMap { a -> [CGRect] in
+            guard a.isThere, let p = project.point(a.seenAt, height: height(a)) else { return [] }
+            let icon = a.iconRect(at: p)
+            guard let side = a.nameSide, side < a.marker.nameStyle.sides.count, let size = a.marker.nameSize(theme, orMeasure: false) else { return [icon] }
+            return [icon, PlacedMarker.nameRect(a.marker.nameStyle.sides[side], icon: icon, size: size)]
+        } + (view.credit.isHidden ? [] : [view.credit.frame])
+    }
+    /// Whose they are, as of the last layout.
+    private var firsts: [PlacedMarker] = []
 
     /// The world shows other labels of vehicles than before, or they have moved on (`MapWorld.labels`).
     func labelsMoved() { namesSoon() }
@@ -1237,13 +1246,13 @@ final class MapHost: NSObject {
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
                 items.append(.init(priority: priority, icon: icon, places: places, always: m.selected,
-                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil))
+                                   isFirst: m.goesFirst, isShown: a.nameSide != nil))
                 owners.append(a)
             }
         }
         let credit = view.credit.isHidden ? nil : view.credit.frame, reserved = credit.map { [$0] } ?? []
         let sides = MapLabelLayout.place(items, taken: world?.labels ?? [], reserved: reserved)
-        placed = (items, sides, reserved)
+        firsts = owners.filter(\.marker.goesFirst)
         for (a, side) in zip(owners, sides) where a.nameSide != side {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }

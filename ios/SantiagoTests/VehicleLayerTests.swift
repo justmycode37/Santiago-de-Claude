@@ -305,6 +305,68 @@ struct VehicleLayerTests {
         #expect(reach(70).map { $0 < 3 } == true && reach(40) == nil)
     }
 
+    // MARK: At rest
+
+    /// On the resting map nothing is made again for those that stand; what changes round them is seen at once.
+    @Test func atRestWhoStandsIsLeftAlone() async throws {
+        await start(["a": Self.at(0, 60), "b": Self.at(30, -20)], mode: .rail, zoom: 17, pitch: 45)
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (40, 1, 1)
+        host.world = world
+        host.heightsChanged()
+        #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 2 && !layer.isComing && !host.isMoving })
+        var frames = 0
+        func looks() async -> Int {
+            frames = 0
+            let was = world.looks
+            world.drove = { frames += 1 }
+            _ = await until { frames >= 4 }
+            return world.looks - was
+        }
+        // (the first frame at rest still lays them all out)
+        _ = await looks()
+        #expect(await looks() == 0)
+        #expect(world.driven?.vehicles == 2)
+        // other land is there: they stand on it with the next frame
+        (world.sea, world.landVersion) = (50, 2)
+        #expect(await until { world.driven?.coaches.allSatisfy { $0.rear.z == 50 } == true })
+        // and one that has gone is gone
+        source.vehicles.removeLast()
+        #expect(await until { world.driven?.vehicles == 1 })
+    }
+
+    /// Who is out of the picture is not the world's: it would be drawn again for each metre that one goes.
+    @Test func theWorldHearsOnlyOfThoseInThePicture() async throws {
+        await start(["a": Self.at(0, 20), "beside": Self.at(330, 0)], zoom: 17, pitch: 45)
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (0, 1, 1)
+        host.world = world
+        host.heightsChanged()
+        #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 1 })
+        model.setCamera(center: Self.at(200, 0), duration: 0)
+        #expect(await until { world.driven?.vehicles == 2 })
+    }
+
+    /// A station's name is read first: a badge that would lie on it goes along its train, or is not there.
+    @Test func noBadgeLiesOnAStationsName() async throws {
+        await start(["a": Self.at(0, 0)], mode: .rail, zoom: 17)
+        let badge = try #require(layer.debugBox("a")), at = host.view.coordinate(at: CGPoint(x: badge.midX - 20, y: badge.midY))
+        final class Signs: MapLayer { var surface: MapSurface?; func attach(to s: MapSurface) { surface = s }; func detach() {} }
+        let signs = Signs()
+        model.add(signs)
+        func put(_ isStation: Bool) {
+            var m = MapMarker(id: "hb", coordinate: at, icon: MapIcon(key: "test", size: CGSize(width: 10, height: 10)) { _, _, _ in })
+            (m.name, m.nameStyle, m.band, m.isStation) = ("Zürich HB", MapNameStyle(sides: [.right]), .stops, isStation)
+            signs.surface?.setMarkers([m])
+        }
+        put(false)
+        #expect(await until { signs.surface?.markers["hb"]?.nameSide != nil })
+        #expect(host.firstLabels.count == (host.view.credit.isHidden ? 0 : 1) && layer.debugBox("a") == badge)
+        put(true)
+        #expect(await until { host.firstLabels.count >= 2 && (layer.debugBox("a").map { b in !host.firstLabels.contains { $0.intersects(b) } } ?? true) })
+        #expect(layer.debugBox("a") != badge)
+    }
+
     // MARK: Behind the camera
 
     @Test func noPartComesFromBehindTheCamera() async throws {
