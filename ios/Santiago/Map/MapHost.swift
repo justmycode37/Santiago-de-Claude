@@ -1120,6 +1120,8 @@ final class MapHost: NSObject {
     private(set) var isMoving = false
 
     private var project: MapProjection?
+    /// The edges set aside when it was worked out.
+    private var projectEdges = UIEdgeInsets.zero
 
     /// Where places are on the screen this moment.
     func projection() -> MapProjection? { project }
@@ -1133,6 +1135,7 @@ final class MapHost: NSObject {
         frame = MapCameraFrame(center: c, zoom: (zoom * 1000).rounded() / 1000, heading: heading, pitch: pitch, metresPerPoint: mpp)
         let looks = view.bounds.inset(by: map.contentInset), lens = MapProjection.Lens(focal: view.bounds.height * Self.focal, middle: CGPoint(x: looks.midX, y: looks.midY))
         project = MapProjection(round: c, reach: 60 * mpp, lens: lens) { map.convert($0, toPointTo: map) }
+        projectEdges = map.contentInset
     }
 
     /// MapLibre's lens sees 0.6435 rad of the map's height.
@@ -1143,7 +1146,9 @@ final class MapHost: NSObject {
         guard isReady else { return }
         let c = map.centerCoordinate, was = frame
         guard c.latitude != was.center.latitude || c.longitude != was.center.longitude || abs(map.zoomLevel - was.zoom) > 0.0006
-                || map.direction != was.heading || project == nil || abs(map.camera.pitch - was.pitch) > 0.05 else { return }
+                || map.direction != was.heading || project == nil || abs(map.camera.pitch - was.pitch) > 0.05
+                // (the sheet alone moves it, too: the place looked at stays the same then, and comes to lie elsewhere on the screen)
+                || map.contentInset != projectEdges else { return }
         moved()
         settleSoon()
     }
