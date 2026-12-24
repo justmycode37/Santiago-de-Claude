@@ -42,9 +42,17 @@ jobs:
           { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
           exit $ok
+      - name: Decode safety under AddressSanitizer
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
+          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
+          exit $ok
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: logic-log, path: logic-full.txt, retention-days: 5 }
+        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
 
   app:
     name: App tests in the simulator
