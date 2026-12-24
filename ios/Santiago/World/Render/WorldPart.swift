@@ -99,6 +99,9 @@ final class WorldContext {
     /// The world is in the picture, all of it or half faded (`WorldRenderer.blend`). In `shrink` it says whether what was drawn last has to stay.
     var isSeen = false
 
+    /// Reduce Motion is on: what comes fades in, and nothing grows out of the ground.
+    var isCalm = false
+
     /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
     var lean = false
 

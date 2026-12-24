@@ -139,7 +139,7 @@ final class TreePart: WorldPart {
             for s in seen {
                 let n = Self.count(s, reach), g = s.grove, form = Self.form(s.away, fine)
                 guard n > 0, g.slice != nil else { continue }
-                let shown = min(1, max(0, (frame.time - g.born) / 0.5)), t = min(1, max(0, (frame.time - g.placed) / LandTree.fade))
+                let shown = world.isCalm ? 1 : min(1, max(0, (frame.time - g.born) / 0.5)), t = min(1, max(0, (frame.time - g.placed) / LandTree.fade))
                 if shown < 1 || t < 1 { moving = true }
                 var u = TreeShader.Grove(place: s.place, heights: SIMD4(Float(frame.up(g.span.low) - frame.eye.z), Float((g.span.high - g.span.low) * frame.rise), Float(frame.rise), Float(reach)))
                 (u.shown, u.settled, u.slack) = (Float(shown * shown * (3 - 2 * shown)), Float(t * t * (3 - 2 * t)), Float(slack))

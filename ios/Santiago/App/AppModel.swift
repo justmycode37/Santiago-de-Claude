@@ -145,8 +145,8 @@ final class AppModel {
         self.settings = settings
         self.location = location
         self.kante = kante
-        if map.startAgain() { settings.settings.map3d = false }
-        map.in3D = MapModel.has3D && settings.settings.map3d // (before the map is made)
+        let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
+        if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
         if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 

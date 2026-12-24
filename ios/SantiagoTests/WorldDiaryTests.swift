@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import Foundation
 import Metal
+import QuartzCore
 import Testing
 @testable import Santiago
 
@@ -12,12 +13,30 @@ struct WorldDiaryTests {
     /// The app goes while 3D is on the screen: the next start knows it, once.
     @MainActor @Test func aFallIsKnownAtTheNextStartOnce() {
         let d = defaults(), watch = WorldWatch(d)
-        #expect(!WorldDiary.fell(in: d), "there was no 3D yet")
+        #expect(WorldDiary.start(in: d) == .asChosen, "there was no 3D yet")
         watch.frame(10, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: false)
         #expect(WorldDiary.last(in: d)?.isOpen == true, "from the first frame on")
-        #expect(WorldDiary.fell(in: d))
-        #expect(!WorldDiary.fell(in: d))
+        #expect(WorldDiary.start(in: d) == .flatOnce)
+        #expect(WorldDiary.start(in: d) == .asChosen)
         #expect(WorldDiary.last(in: d)?.line.contains("ended unexpectedly") == true)
+    }
+
+    /// One fall may be an empty battery: only the second in a row switches the setting off, and a good time in 3D between them counts.
+    @MainActor @Test func onlyTheSecondFallInARowSwitches3DOff() {
+        let d = defaults()
+        func use(_ seconds: Double, falls: Bool) -> WorldDiary.Start {
+            let watch = WorldWatch(d), now = CACurrentMediaTime()
+            watch.frame(now - seconds, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
+            if !falls { watch.close() }
+            return WorldDiary.start(in: d)
+        }
+        #expect(use(60, falls: true) == .flatOnce)
+        #expect(use(60, falls: true) == .off)
+        #expect(use(60, falls: true) == .flatOnce, "switched on again it begins anew")
+        #expect(use(60, falls: false) == .asChosen)
+        #expect(use(60, falls: true) == .flatOnce, "there was a good time between")
+        #expect(use(3, falls: false) == .asChosen)
+        #expect(use(60, falls: true) == .off, "a moment is none")
     }
 
     /// Flat again, on another page or in the background: nothing has happened when the app goes then.
@@ -25,23 +44,23 @@ struct WorldDiaryTests {
         let d = defaults(), watch = WorldWatch(d)
         watch.frame(10, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
         watch.close()
-        #expect(!WorldDiary.fell(in: d))
+        #expect(WorldDiary.start(in: d) == .asChosen)
         #expect(WorldDiary.last(in: d)?.line.contains("ended") == false)
         watch.isAway = true
         watch.frame(15, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
-        #expect(!WorldDiary.fell(in: d), "swiped away in the app switcher, where the map goes on moving")
+        #expect(WorldDiary.start(in: d) == .asChosen, "swiped away in the app switcher, where the map goes on moving")
         watch.isAway = false
         // …and back in it, it may fall again
         watch.frame(20, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
-        #expect(WorldDiary.fell(in: d))
+        #expect(WorldDiary.start(in: d) == .flatOnce)
     }
 
     /// An update ends the app, too.
     @MainActor @Test func anUpdateIsNoFall() {
         let d = defaults(), watch = WorldWatch(d)
         watch.frame(10, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
-        #expect(!WorldDiary.fell(in: d, build: "9.9 (999)"))
-        #expect(!WorldDiary.fell(in: d), "nor later")
+        #expect(WorldDiary.start(in: d, build: "9.9 (999)") == .asChosen)
+        #expect(WorldDiary.start(in: d) == .asChosen, "nor later")
     }
 
     /// The first picture is there once nothing is on its way; what was left before is not counted.
@@ -123,6 +142,39 @@ struct WorldDiaryTests {
         (o.renderer.fades, o.renderer.waits) = (true, 0.2)
         let came = await o.rest(camera) { o.renderer.blend == 1 }
         #expect(came)
+    }
+
+    /// What takes the most memory is made before anything is seen: the app may go then, too, and must not begin in 3D again and again.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theNetIsThereWhileTheWorldLoads() async throws {
+        let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(Slow()) }
+        let p = try #require(made), r = p.renderer
+        (r.fades, r.watch) = (true, WorldWatch(d))
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        #expect(r.blend == 0 && WorldDiary.last(in: d)?.isOpen == true)
+        await p.draw(p.camera(46.6, 7.9, 15, 0))
+        #expect(WorldDiary.last(in: d)?.isOpen == false, "the map was laid flat before the world came")
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        r.watch?.isAway = true
+        #expect(WorldDiary.last(in: d)?.isOpen == false, "the app went to the background meanwhile")
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        #expect(WorldDiary.last(in: d)?.isOpen == false)
+        r.watch?.isAway = false
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        #expect(WorldDiary.start(in: d) == .flatOnce)
+    }
+
+    /// With Reduce Motion the world fades in as high as it is.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func nothingGrowsWithReduceMotion() async throws {
+        let made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
+        let p = try #require(made), r = p.renderer
+        (r.fades, r.context.isCalm) = (true, true)
+        var rises: Set<Double> = []
+        for _ in 0..<200 where r.blend < 1 {
+            await p.draw(p.camera(46.6, 7.9, 15, 50))
+            if r.blend > 0, let f = r.frame { rises.insert(f.rise) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(r.blend == 1 && rises == [WorldFrame.rise(pitch: 50)])
     }
 
     /// The renderer itself opens and closes it.

@@ -13,10 +13,17 @@ final class WorldWatch {
     private(set) var settling: Task<Void, Never>?
     private var before = (network: 0, disk: 0)
 
-    init(_ defaults: UserDefaults = .standard) { (self.defaults, diary) = (defaults, WorldDiary(build: WorldDiary.app)) }
+    init(_ defaults: UserDefaults = .standard) {
+        (self.defaults, diary) = (defaults, WorldDiary(build: WorldDiary.app))
+        if let last = WorldDiary.last(in: defaults), last.build == diary.build { diary.falls = last.falls }
+    }
 
-    /// The world is asked for: from here on the first picture is waited for.
-    func wanted(_ now: Double) { if askedAt == nil, diary.loaded == nil { askedAt = now } }
+    /// The world is asked for: from here on the first picture is waited for, and the diary is open. What takes the most memory comes before anything is seen of it.
+    func wanted(_ now: Double) {
+        guard !isAway else { return }
+        if askedAt == nil, diary.loaded == nil { askedAt = now }
+        if !isOpen { open(now) }
+    }
 
     /// The app is not in front: from here on it may be ended at any time, by the system or by hand, and that says nothing.
     var isAway = false { didSet { if isAway { close() } } }
@@ -66,8 +73,10 @@ final class WorldWatch {
         // (what was not there by then is not waited for: the time would say nothing)
         (askedAt, idle, settling) = (nil, nil, nil)
         guard isOpen else { return }
-        (isOpen, diary.isOpen) = (false, false)
+        isOpen = false
         save(CACurrentMediaTime())
+        diary.leave()
+        diary.keep(in: defaults)
     }
 
     /// The system is short of memory.
@@ -107,13 +116,12 @@ extension WorldDiary {
     static func last(in defaults: UserDefaults = .standard) -> WorldDiary? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(WorldDiary.self, from: $0) } }
     func keep(in defaults: UserDefaults = .standard) { if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: Self.key) } }
 
-    /// Asked once at each start: whether the app went the last time while 3D was on the screen. It is noted, and not asked again.
-    static func fell(in defaults: UserDefaults = .standard, build: String = app) -> Bool {
-        guard var d = last(in: defaults), d.isOpen else { return false }
-        let fell = d.fell(build: build)
-        (d.isOpen, d.hasFallen) = (false, fell)
+    /// Asked once at each start: how the map begins, by whether the app went the last time while 3D was on the screen.
+    static func start(in defaults: UserDefaults = .standard, build: String = app) -> Start {
+        guard var d = last(in: defaults) else { return .asChosen }
+        let start = d.start(build: build)
         d.keep(in: defaults)
-        return fell
+        return start
     }
 
     /// The line to copy, with what phone this is.

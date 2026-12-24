@@ -11,6 +11,17 @@ nonisolated struct WorldDiary: Codable, Equatable, Sendable {
         case slow
     }
 
+    /// How the map begins after the last time.
+    enum Start: Sendable {
+        case asChosen
+        /// Flat this one time, and the setting stays: an empty battery or a crash elsewhere ends the app as well.
+        case flatOnce
+        /// It happened again: the setting goes off and says why.
+        case off
+    }
+    /// So many falls in a row switch the setting off; and seconds in 3D, left as one should, after which the ones before do not count any more.
+    static let tooMany = 2, good = 10.0
+
     /// The app's version and build that wrote it.
     var build = ""
     var began = Date.distantPast
@@ -36,6 +47,8 @@ nonisolated struct WorldDiary: Codable, Equatable, Sendable {
     var isOpen = false
     /// It was still set at the next start.
     var hasFallen = false
+    /// How many times in a row it was, with no good time in 3D between.
+    var falls = 0
 
     var lateShare: Double { frames == 0 ? 0 : Double(late) / Double(frames) }
 
@@ -50,6 +63,23 @@ nonisolated struct WorldDiary: Codable, Equatable, Sendable {
 
     /// Whether the app went while 3D was on the screen. A mark of another build says nothing: an update ends the app, too.
     func fell(build now: String) -> Bool { isOpen && build == now }
+
+    /// Asked once at each start: takes the mark away, and notes whether the app fell.
+    mutating func start(build now: String) -> Start {
+        guard isOpen else { return .asChosen }
+        hasFallen = fell(build: now)
+        isOpen = false
+        falls = hasFallen ? falls + 1 : 0
+        guard falls >= Self.tooMany else { return hasFallen ? .flatOnce : .asChosen }
+        falls = 0 // (who switches it on again begins anew)
+        return .off
+    }
+
+    /// 3D is not on the screen any more, as it should be.
+    mutating func leave() {
+        isOpen = false
+        if seen >= Self.good { falls = 0 }
+    }
 
     /// One line to copy.
     func line(phone: String, system: String) -> String {

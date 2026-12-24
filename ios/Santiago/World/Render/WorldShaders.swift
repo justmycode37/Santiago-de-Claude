@@ -97,7 +97,8 @@ enum WorldShaders {
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
-        float3 c = (w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
+        // (over the aerial pictures as grey as such roofs are there)
+        float3 c = (w.satellite > 0 ? float3(0.60, 0.60, 0.59) : w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
         return { softly(hazed(w, c, p), 0.6), n.z > 0.25 ? 0b0111u : 0b1111u };
     }
 

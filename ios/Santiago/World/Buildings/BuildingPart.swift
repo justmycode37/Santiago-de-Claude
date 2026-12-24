@@ -83,9 +83,12 @@ final class BuildingPart: WorldPart {
             guard frame.sees(low: box.low, high: box.high) else { continue }
             let t = Float(c.fade.share(now))
             let each = c.canopies.reduce(c.parts.count) { $0 + ($1 ? 2 : 0) }
-            // (houses that were not there grow out of their plans on the ground)
-            let grows = changes && c.fade.before == nil
-            if let l = c.fade.level { calls += each; draws.append(Draw(cell: c, level: l, shown: changes && !grows ? t : 1, low: grows ? (1 - t) * (1 - t) : 0)); triangles += Int(c.triangles[l.rawValue]) }
+            if let l = c.fade.level {
+                let new = c.fade.coming(now, isCalm: world.isCalm)
+                calls += each
+                draws.append(Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low)))
+                triangles += Int(c.triangles[l.rawValue])
+            }
             if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
         }
         world.triangles += triangles
