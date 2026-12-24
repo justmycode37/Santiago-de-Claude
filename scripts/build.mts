@@ -132,6 +132,7 @@ export function bundle(
           throw new Error('src/main.ts does not set data-started on <html>: src/inline/start-guard.ts would say the page could not start');
         checkInputs(out.entryPoint, inputs, /^(src\/gen\/kante\/v1\/engine_pb\.js|node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/,
           'imports the engine\'s client as it starts (src/engine-rpc.ts loads it later)');
+        checkInputs(out.entryPoint, inputs, /^src\/station-route\.ts$/, 'imports the station router as it starts (src/station3d.ts loads it later)');
       }
     }
   }

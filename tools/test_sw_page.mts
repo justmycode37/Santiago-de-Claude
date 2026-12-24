@@ -340,5 +340,41 @@ console.log('no connection');
   (g.self as { navigator: { onLine: boolean } }).navigator.onLine = true;
 }
 
+console.log('files kept two days ago, used again');
+{
+  const NAME = 'santiago-map-big-data-v1', old = String(Date.now() - 2 * 864e5), file = (n: number) => `${ORIGIN}/platforms-${String(n).padStart(10, '0')}.bin`;
+  const fill = async (count: number) => {
+    stores.delete(NAME);
+    const cache = await (g.caches as { open(n: string): Promise<MemoryCache> }).open(NAME);
+    for (let n = 0; n < count; n++) await cache.put(file(n), new Response(`${n}`, { headers: { 'content-type': 'application/octet-stream', 'x-stored-at': old } }));
+    return cache;
+  };
+  const use = async (from: typeof listeners, n: number) => {
+    const pending: Promise<unknown>[] = [];
+    let answered: Promise<Response> | undefined;
+    from.get('fetch')!({ request: { method: 'GET', url: file(n), mode: 'cors', headers: new Headers(), cache: 'default' }, clientId: '',
+      respondWith: (p: Promise<Response>) => { answered = p; }, waitUntil: (p: Promise<unknown>) => { pending.push(p); } });
+    const body = await (await answered!).text();
+    for (let i = 0; i < pending.length; i++) await pending[i];
+    return body;
+  };
+  /** A worker started anew: it knows nothing of the files used before. */
+  const restarted = async (n: number) => { listeners.clear(); await import(`${sw}?again=${n}`); return new Map(listeners); };
+  const urls = async (c: MemoryCache) => (await c.keys()).map((k) => k.url).join();
+  answer = () => Promise.reject(new Error('fetched'));
+
+  const few = await fill(5), before = await urls(few), worker = await restarted(1); // (the store holds 10)
+  let removed = 0;
+  few.delete = async () => { removed++; return true; };
+  for (let n = 0; n < 5; n++) check(await use(worker, n) === `${n}`, `file ${n} of 5: answered from the store`);
+  check(!removed && await urls(few) === before, 'none is taken out and stored again: the store is at most half full');
+
+  const many = await fill(8), next = await restarted(2);
+  await use(next, 0);
+  await use(next, 6);
+  check(await urls(many) === [1, 2, 3, 4, 5, 6, 7, 0].map(file).join(), 'of 8, the oldest moves to the end, away from being trimmed; a new one stays');
+  check(!!(await many.match(file(0)))?.headers.get('x-used-at') && await (await many.match(file(0)))!.text() === '0', 'whole, with the time it was used');
+}
+
 check(!unhandled, 'no rejection left unhandled');
 finish();

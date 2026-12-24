@@ -4,6 +4,7 @@ import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
 import { clamp, stationFrame, type Frame } from './geo.ts';
 import { cumLength, inRing, lineDist, segAt, segT } from './geom2d.ts';
+import { isRailLayout } from './station-layout.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
 export interface StationRouteStopRef { uic?: string | number | null; ref?: string | number | null; sector?: string | null; at?: XY | null }
@@ -895,7 +896,6 @@ type LayoutPack = {
     evidence: string[]; officialSlabs?: number[]; outlineSources?: string[];
   }>;
 };
-export const isRailLayout = (key: string) => /^rail-85\d{5}$/.test(key);
 declare const __STATION_LAYOUTS__: string | undefined;
 const LAYOUTS = typeof __STATION_LAYOUTS__ === 'string' ? __STATION_LAYOUTS__ : 'stations3d/layouts', layoutPacks = new Map<string, Promise<LayoutPack>>();
 const EVIDENCE_NOTES: [string, string][] = [

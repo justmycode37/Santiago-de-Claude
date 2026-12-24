@@ -311,7 +311,10 @@ but the client that reads it (`src/engine-rpc.ts`: Connect, protobuf's runtime a
 then, or at the first call before it. So nothing the page starts with imports `@connectrpc/connect`,
 `@bufbuild/protobuf` or `src/gen/kante/v1/engine_pb.js` (the bundler would load all of it with the page): the enums
 come from `engine_api.js` through `src/kante-api.ts`, the status codes from `src/kante-api.ts`. The build fails if
-any of it is among `main.ts`'s first files (`checkEngineClient()`, `scripts/build.mts`).
+any of it is among `main.ts`'s first files (`checkInputs()`, `scripts/build.mts`).
+
+The indoor router (`src/station-route.ts`) waits for it too (`Station3D.fetchRouter()`): the first route then finds it there. What
+the start needs to know of a station's key is in `src/station-layout.ts`; the build fails if the router is among the first files.
 
 The page's own parts, `src/app/`, import from each other both ways (the sheet draws the journey, the journey redraws
 the sheet), so the order they load in follows their imports and is not fixed. That is why none of them does anything
@@ -416,7 +419,10 @@ keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`
 `maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin`, `shelter-<hash>.js` and `station-buildings-<hash>.bin` in a small
 one, the stations' layouts and the app's languages in their `…-<hash>/` folders in a larger one), and
 answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
-up: a name is only ever that content, and a page names the files of its own build, so builds never mix. Each is kept
+up: a name is only ever that content, and a page names the files of its own build, so builds never mix. A file
+still in use is moved to its cache's end (deleted and stored again: `touch()`) at most once a day, and only once it is no
+longer among the newest half of what the cache may hold, long before the limit reaches it. Moving all of them at the first
+start of a day wrote 3 MB and often cost the kept page. With the device's storage full, the files stored first go first. Each is kept
 only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. The page itself
 always comes from the server when it can be reached; the worker keeps its last copy for a start without a connection
 ("Files and deploys" above). It leaves every other request to the browser as without it (but the site's files a tab
