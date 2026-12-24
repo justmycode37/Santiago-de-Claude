@@ -199,7 +199,7 @@ final class ShellHostTests: XCTestCase {
 }
 
 /// The elements VoiceOver goes through.
-private enum VoiceOverTree {
+enum VoiceOverTree {
     enum Part: CaseIterable { case now, map, explore, opened, menu, search }
 
     static func parts(in window: UIWindow) -> Set<Part> {
