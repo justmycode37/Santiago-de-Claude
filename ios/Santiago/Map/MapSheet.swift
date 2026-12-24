@@ -134,6 +134,8 @@ private struct CardFading: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.opacity(share).allowsHitTesting(share > 0.5)
+        // (the small one is there only while something of it is seen: its buttons have the names of the tall one's. That keeps its place in the
+        // lists and on the way back, so it stays.)
+        if isTall || share > 0 { content.opacity(share).allowsHitTesting(share > 0.5).transition(.identity) }
     }
 }
