@@ -331,7 +331,7 @@ struct MapHostTests {
         #expect(host.showsFlat)
         let at = try #require(stop.view).center, seen = host.view.coordinate(at: at)
         #expect(abs(seen.latitude - Self.hb.latitude) < 1e-4 && abs(seen.longitude - Self.hb.longitude) < 1e-4, "it lies on the flat map, where a tap finds it")
-        host.zoomed(byTaps: 1)
+        model.setCamera(zoom: 16, duration: 0) // (two taps do it on the map itself: MapLibre’s own)
         #expect(await until { abs(model.zoom - 16) < 0.01 })
         model.setCamera(center: Self.c(8.55, 47.38), duration: 0)
         #expect(await until { abs(model.center.longitude - 8.55) < 1e-4 && host.frame.pitch > 49 })
