@@ -61,7 +61,8 @@ The model, by what it answers:
   that change when live times move still resolve, see `aliases` in the store).
 - `app.journeys.timeline` / `timelines[id]`: the journey as steps with the times, platforms and walks as they are now. The store asks
   `GetTrip` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
-  and the app is active (`isOpen`; a trip that is followed goes on asking, [live.md](live.md)), and routes a walk again
+  and the app is active (`isOpen`; a trip that is followed goes on asking, and so does one with a reminder to leave, `keepAwaited`, [live.md](live.md)),
+  at once where a journey's screen or the list is made anew, and routes a walk again
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
   `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.

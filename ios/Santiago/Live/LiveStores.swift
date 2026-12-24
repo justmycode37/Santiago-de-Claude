@@ -43,11 +43,15 @@ struct LiveStores: ViewModifier {
             .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
             // the time to leave moves with the live times; that of a followed trip is the tracking's. (Closing its page, or planning another trip,
             // leaves it: Now shows it, `LeaveReminders`.)
-            .onChange(of: leaveTimes) { _, _ in if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) } }
+            .onChange(of: leaveNotice) { _, _ in syncLeave() }
+            // (they come wherever in the app the traveller is, with the app in front)
+            .task(id: scenePhase == .active ? awaited : nil) {
+                if let id = awaited { await app.journeys.keepAwaited(id) { reminders.rules.isLeaveMoving(now: AppClock.now.timeIntervalSince1970) } }
+            }
             .onChange(of: tracking.isTracking) { _, on in if !on { live.hasEnded() } }
             .onChange(of: ReminderCenter.words) { _, _ in
                 tracking.relabel()
-                if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) }
+                syncLeave()
             }
             // (the phone's clock is off, or right again: the widgets go by it too)
             .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in
@@ -69,12 +73,12 @@ struct LiveStores: ViewModifier {
             }
     }
 
-    private struct LeaveTimes: Equatable { var leave: Double?; var ride: Double? }
     private var leaveTrip: JourneyTimeline? { app.journeys.allOpen.lazy.compactMap { app.journeys.timelines[$0.id] }.first { reminders.rules.isLeave(of: $0) } }
-    private var leaveTimes: LeaveTimes? {
-        guard reminders.rules.leave != nil else { return nil }
-        return leaveTrip.map { LeaveTimes(leave: TripReminders.leaveTime($0), ride: $0.steps.first { $0.kind == .ride }?.t0) }
-    }
+    /// What the reminder would say by the live times, and when.
+    private var leaveNotice: TripNotice? { reminders.rules.leave == nil ? nil : leaveTrip.flatMap { TripReminders.leaveNotice($0, now: 0) } }
+    /// The journey whose times it needs: a followed one has them from the tracking.
+    private var awaited: String? { reminders.rules.leave == nil ? nil : leaveTrip.map(\.journey.id).flatMap { tracking.follows($0) ? nil : $0 } }
+    private func syncLeave() { if let t = leaveTrip, !tracking.follows(t.journey.id) { reminders.syncLeave(t) } }
 }
 
 extension View {

@@ -68,12 +68,15 @@ nonisolated struct TripReminders: Sendable, Equatable {
     func isLeaveSet(_ t: JourneyTimeline) -> Bool { isLeave(of: t) || isBeside(t) }
     /// The reminder that moves with the live times is this trip's.
     func isLeave(of t: JourneyTimeline) -> Bool { leave?.trip == Self.tripID(t) }
+    /// It has not come yet, and moves with the live times.
+    func isLeaveMoving(now: Double) -> Bool { leave.map { $0.isSnoozed != true && now < $0.comes } ?? false }
     private func isBeside(_ t: JourneyTimeline) -> Bool { snoozed?.trip == Self.tripID(t) }
     /// What the traveller has asked for and has not come yet, to be seen and taken back also once the trip's page is closed.
     func waiting(now: Double) -> [Leave] { [leave, snoozed].compactMap(\.self).filter { $0.isAuto != true && now < $0.comes }.sorted { $0.comes < $1.comes } }
-    /// Whether the bell is worth showing.
+    /// Whether the bell is worth showing: for a trip that can be made, or to take back one that is set.
     func offersLeave(_ t: JourneyTimeline, now: Double) -> Bool {
-        Self.leaveTime(t).map { $0 - now > Self.offerS || (isLeaveSet(t) && $0 > now) } ?? false
+        let isSet = isLeaveSet(t)
+        return Self.leaveTime(t).map { isSet ? $0 > now : $0 - now > Self.offerS && !t.rides.contains { $0.trouble() != nil } } ?? false
     }
     static func leaveNotice(_ t: JourneyTimeline, now: Double) -> TripNotice? {
         guard let at = leaveTime(t) else { return nil }
@@ -81,6 +84,11 @@ nonisolated struct TripReminders: Sendable, Equatable {
         guard let r = t.rides.first else {
             return .init(id: leaveID, kind: .leave, title: String(localized: "Time to leave"),
                          body: t.destination.isEmpty ? String(localized: "Walk to your destination") : String(localized: "Walk to \(t.destination)"), at: fire)
+        }
+        // (it comes all the same: nobody is to leave for a train that does not run)
+        for st in t.steps {
+            guard let r = st.ride.map({ t.rides[$0] }), let what = r.trouble() else { continue }
+            return .init(id: leaveID, kind: .leave, title: title(what), body: troubled(r, what, at: Guidance.clock(st.t0 ?? at)), at: fire)
         }
         let line = r.line.label, time = Guidance.clock(t.steps.first { $0.kind == .ride }?.t0 ?? at), stop = r.from.stopName
         return t.steps[0].kind == .walk
@@ -239,8 +247,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
             guard isHidden, let was else { continue }
             let line = r.line.label, time = Guidance.clock(t0), stop = r.from.stopName
             if let what = new.trouble, what != was.trouble {
-                told[key] = Told(i: i, text: what == .cancelled ? String(localized: "The \(line) at \(time) from \(stop) is cancelled. Open the app for another way.")
-                    : String(localized: "The \(line) at \(time) from \(stop) no longer stops at \((what == .from ? r.from : r.to).stopName). Open the app for another way."), trouble: what)
+                told[key] = Told(i: i, text: Self.troubled(r, what, at: time), trouble: what)
             } else if new.trouble == nil, !new.platform.isEmpty, !was.platform.isEmpty, new.platform != was.platform {
                 told[key] = Told(i: i, text: Self.moved(QuayText.Kind(r.line), line, time, stop, new.platform, was.platform), trouble: nil)
             } else { continue }
@@ -256,11 +263,16 @@ nonisolated struct TripReminders: Sendable, Equatable {
         guard wanted, news || undone else { return out }
         let all = told.values.sorted { $0.i < $1.i }
         guard !all.isEmpty else { return out + [.cancel(Self.changeID)] }
-        let title = all.contains { $0.trouble == .cancelled } ? String(localized: "Ride cancelled")
-            : all.contains { $0.trouble != nil } ? String(localized: "Stop skipped") : String(localized: "Platform changed")
+        let title = all.contains { $0.trouble == .cancelled } ? Self.title(.cancelled) : all.contains { $0.trouble != nil } ? Self.title(.from) : String(localized: "Platform changed")
         return out + [.book(.init(id: Self.changeID, kind: .change, title: title, body: all.map(\.text).joined(separator: " ")))]
     }
 
+    private static func title(_ what: RideTrouble) -> String { what == .cancelled ? String(localized: "Ride cancelled") : String(localized: "Stop skipped") }
+    private static func troubled(_ r: JourneyRide, _ what: RideTrouble, at time: String) -> String {
+        let line = r.line.label, stop = r.from.stopName
+        return what == .cancelled ? String(localized: "The \(line) at \(time) from \(stop) is cancelled. Open the app for another way.")
+            : String(localized: "The \(line) at \(time) from \(stop) no longer stops at \((what == .from ? r.from : r.to).stopName). Open the app for another way.")
+    }
     private static func moved(_ kind: QuayText.Kind, _ line: String, _ time: String, _ stop: String, _ new: String, _ old: String) -> String {
         switch kind {
         case .platform: String(localized: "The \(line) at \(time) from \(stop) leaves from Platform \(new), not \(old).")

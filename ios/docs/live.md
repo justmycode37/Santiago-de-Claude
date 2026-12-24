@@ -47,7 +47,9 @@ place is asked for, the timetable does the rest, and the page says so with a but
 
 In the background the app gets time only through location updates, so whatever has a known time is **booked ahead** with iOS:
 
-- **Time to leave** (the bell on a journey): one minute before. It moves with the live times while the app runs, and is kept over a restart
+- **Time to leave** (the bell on a journey): one minute before. It moves with the live times while the app is in front, wherever in it they are: as long as one is set
+  that has not come yet, `LiveStores` has that one journey asked for every 30 s, every 60 s in Low Power Mode (`JourneyStore.keepAwaited`; a followed one has its times
+  from the tracking). Where a ride is cancelled or a stop left out it comes at the same time and says that instead. It is kept over a restart
   with its journey, so that "Start" works after one. For a journey started long before it leaves, it stays (or is set) until the trip is live, half an hour before.
   There is one at a time, as on the web: following a journey leaves one set for another trip alone (home in the evening, on the way to work), and then sets
   none of its own. "5 more minutes" is known until it comes again, and the live times leave it.

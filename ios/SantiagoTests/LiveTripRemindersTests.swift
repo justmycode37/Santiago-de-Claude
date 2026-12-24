@@ -52,6 +52,42 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertFalse(r.isLeaveSet(m.f.trip))
     }
 
+    /// The train does not run: the reminder comes at its time and says so, instead of sending them out for it.
+    func testTheTimeToLeaveForACancelledTrainSaysSo() throws {
+        var m = trip(), r = TripReminders()
+        func said() -> [String] {
+            r.syncLeave(m.f.trip, now: t0).flatMap { o -> [String] in
+                switch o { case .book(let n): [n.title, n.body, "\(((n.at ?? 0) - t0) / 60)"]; case .cancel(let id): ["-\(id)"] }
+            }
+        }
+        _ = r.toggleLeave(m.f.trip, now: t0)
+        live(&m, 0) { $0.cancelled = true }
+        XCTAssertEqual(said(), ["Ride cancelled", "The S1 at \(clock(10)) from Bern is cancelled. Open the app for another way.", "4.0"])
+        XCTAssertEqual(said(), [], "once")
+        live(&m, 0)
+        XCTAssertEqual(said(), ["Time to leave", "Leave now for the S1 at \(clock(10)) from Bern", "4.0"], "it runs after all")
+        live(&m, 1) { $0.calls[0].skipped = true }
+        XCTAssertEqual(said(), ["Stop skipped", "The 8 at \(clock(50)) from Thun no longer stops at Thun. Open the app for another way.", "4.0"])
+        // the bell stays to take it back, and is not offered anew
+        XCTAssertTrue(r.offersLeave(m.f.trip, now: t0))
+        _ = r.toggleLeave(m.f.trip, now: t0)
+        XCTAssertFalse(r.offersLeave(m.f.trip, now: t0))
+        live(&m, 1)
+        XCTAssertTrue(r.offersLeave(m.f.trip, now: t0))
+    }
+
+    /// The live times are asked for as long as the reminder goes by them.
+    func testTheTimeToLeaveMovesUntilItHasCome() throws {
+        let t = trip().f.trip, n = try XCTUnwrap(TripReminders.leaveNotice(t, now: t0))
+        var r = TripReminders()
+        XCTAssertFalse(r.isLeaveMoving(now: t0))
+        _ = r.toggleLeave(t, now: t0)
+        XCTAssertTrue(r.isLeaveMoving(now: t0))
+        XCTAssertFalse(r.isLeaveMoving(now: t0 + 4 * min), "it has come")
+        _ = r.snooze(n, trip: TripReminders.tripID(t), journey: nil, now: t0 + 4 * min)
+        XCTAssertFalse(r.isLeaveMoving(now: t0 + 5 * min), "put off: it comes when they said")
+    }
+
     /// What Now shows of them, whatever trip is open or none.
     func testWhatIsSetCanBeSeenAndTakenBack() throws {
         let t = trip().f.trip, id = TripReminders.tripID(t), n = try XCTUnwrap(TripReminders.leaveNotice(t, now: t0))
