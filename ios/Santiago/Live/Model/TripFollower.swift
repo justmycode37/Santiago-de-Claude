@@ -392,9 +392,10 @@ nonisolated struct TripFollower: Sendable {
             if clock == nil { here.bearing = wayFrom(p)?.bearing }
             return here
         }
-        guard let h = heading(now: now), let t = track else {
+        // (who has not come to the trip yet may have its last walk nearest: that is not where they go)
+        guard let t = track, t.onRoute, let h = heading(now: now) else {
             // (long before the trip too: Start goes to where they are)
-            if clock == nil, track == nil, let way = wayFrom(p) { (here.bearing, here.bend) = way }
+            if clock == nil, track?.onRoute != true, let way = wayFrom(p) { (here.bearing, here.bend) = way }
             return here
         }
         (here.onRide, here.bearing) = (h.onRide, h.bearing)

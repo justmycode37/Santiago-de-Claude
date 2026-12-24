@@ -710,7 +710,7 @@ final class LiveSessionTests: XCTestCase {
     func testHowCloseTheMapIsWaitsForTheSheet() async throws {
         let map = mapOnScreen(CGSize(width: 375, height: 667))
         defer { map.host.view.removeFromSuperview() }
-        let t = now + 2400, way = [Town.at(-150, 160), Town.at(-150, 0), Town.at(0, 0)], a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
+        let t = now + 2400, way = [Town.at(-150, 100), Town.at(-150, 0), Town.at(0, 0)], a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
         app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [Town.walk(.access, way, dep: t - 300, seconds: 300, to: a), Town.ride("a", a, b)])), via: nil))
         app.location.pretend(fix(way[0]), heading: 180)
         app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 440, right: 0)
