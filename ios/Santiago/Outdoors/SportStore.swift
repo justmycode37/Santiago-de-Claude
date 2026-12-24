@@ -50,6 +50,7 @@ final class SportStore {
     private let patience: SportWatch.Patience
     /// When it ends by itself, and what waits for that.
     @ObservationIgnored private var ends: ContinuousClock.Instant?
+    @ObservationIgnored private var waitsUntil: ContinuousClock.Instant?
     @ObservationIgnored private var ending: Task<Void, Never>?
     @ObservationIgnored private var view: (box: SportBox, zoom: Double)?
     @ObservationIgnored private var viewNumber = 0
@@ -235,16 +236,20 @@ final class SportStore {
     /// What the watch says now holds, and its time runs, also while no fix comes.
     private func settle() {
         ends = watch.leftS.map { .now + .seconds($0) }
-        if ends == nil {
+        // (put off, it is noticed as the wait is over; sooner than that, it waits anew)
+        if ends.map({ $0 + .seconds(1) < waitsUntil ?? $0 }) ?? true {
             ending?.cancel()
             ending = nil
-        } else if ending == nil {
+        }
+        if ends != nil, ending == nil {
+            waitsUntil = ends
             ending = Task { [weak self] in
                 while let at = self?.ends, at > .now {
+                    self?.waitsUntil = at
                     try? await Task.sleep(until: at, clock: .continuous)
                     if Task.isCancelled { return }
                 }
-                guard let self, ends != nil else { return }
+                guard let self, !Task.isCancelled, ends != nil else { return }
                 watch.end()
                 settle()
             }

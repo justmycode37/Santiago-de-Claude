@@ -259,7 +259,7 @@ final class OutdoorsWatchTests: XCTestCase {
 
     func testLunch() {
         var w = SportWatch()
-        w.step(isNear: true, fix: after(0))
+        w.step(isNear: true, fix: after(0), measured: true)
         XCTAssertEqual(w.level, .measure)
         w.step(isNear: true, fix: after(9))
         XCTAssertEqual(w.level, .measure)
