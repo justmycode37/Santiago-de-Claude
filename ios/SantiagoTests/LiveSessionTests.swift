@@ -626,6 +626,19 @@ final class LiveSessionTests: XCTestCase {
         vehicles.close("trip|2026-12-08")
     }
 
+    func testAVehiclesTripIsNotAskedForWhileTheMapSleeps() {
+        let vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil))
+        vehicles.open("trip|2026-12-08")
+        XCTAssertTrue(vehicles.isBusy)
+        app.map.isAsleep = true
+        vehicles.update()
+        XCTAssertFalse(vehicles.isBusy)
+        app.map.isAsleep = false
+        vehicles.update()
+        XCTAssertTrue(vehicles.isBusy)
+        vehicles.close("trip|2026-12-08")
+    }
+
     func testWhatComesOfBeingOnAVehicleIsSaid() async {
         let onboard = OnboardStore(app: app), key = "trip|2026-12-08"
         async let choice: Void = onboard.choose(vehicle: key)

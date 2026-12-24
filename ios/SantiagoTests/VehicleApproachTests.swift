@@ -9,15 +9,19 @@ struct VehicleApproachTests {
         #expect(!a.isOnItsWay(at: 10) && a.next(at: 10) == .first)
         for t in [10.25, 10.5, 11, 11.19] { #expect(a.isOnItsWay(at: t) && a.next(at: t) == nil && a.zoom == 16) }
         #expect(!a.isOnItsWay(at: 11.25) && a.next(at: 11.25) == .even && a.next(at: 11.5) == .even)
-        a.moved(3)
+        a.moved(3, at: 12)
         #expect(a.zoom == 16)
     }
 
     @Test func aFingerHasTheLastWordOnTheZoom() {
         var a = VehicleApproach(zoom: 16, moves: 3)
         _ = a.next(at: 0)
-        a.moved(4)
-        #expect(a.zoom == nil && a.next(at: 2) == .even)
+        a.moved(4, at: 2)
+        #expect(a.zoom == nil)
+        // the step of a tap comes to its end before it is taken on
+        #expect(a.isOnItsWay(at: 2.25) && a.next(at: 2.25) == nil && a.next(at: 2.5) == .even)
+        a.moved(4, at: 2.75)
+        #expect(a.next(at: 2.75) == .even)
     }
 
     @Test func whatNobodySawIsThereAtOnce() {

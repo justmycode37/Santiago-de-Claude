@@ -593,7 +593,7 @@ struct MapHostTests {
     }
     private func standsStill() async {
         let follower = NSObject()
-        var at = Self.hb, asked = 0
+        var at: CLLocationCoordinate2D? = Self.hb, asked = 0
         model.takeCamera(follower) {}
         model.goAlong(by: follower) { asked += 1; return at }
         #expect(await until { host.leads && asked > 2 })
@@ -607,13 +607,31 @@ struct MapHostTests {
         model.isCovered = false
         await seen
         #expect(host.debugDrives)
-        #expect(await until { LiveGeo.distM(model.debugMiddle, at) < 2 })
+        #expect(await until { LiveGeo.distM(model.debugMiddle, at!) < 2 })
         model.isBehind = true
         #expect(!host.debugDrives)
+        // nobody knows where it is at first, then it is 5 km on: the map is there in that frame
+        let far = LiveGeo.offset(at!, east: 5000, north: 0)
+        (at, asked) = (nil, 0)
         model.isBehind = false
         #expect(host.debugDrives)
+        #expect(await until { asked > 2 })
+        (at, asked) = (far, 0)
+        #expect(await until { asked > 0 })
+        #expect(LiveGeo.distM(model.debugMiddle, far) < 5)
         model.releaseCamera(follower)
         #expect(await until { !host.debugDrives })
+    }
+
+    /// Whoever waits for the map to be seen does not wait on once they are called off.
+    @Test func waitingForTheMapEndsWhenItIsCalledOff() async {
+        model.isCovered = true
+        let waits = Task { await model.comesInSight() }, late = Task { await model.comesInSight() }
+        late.cancel() // (before it has begun)
+        await late.value
+        waits.cancel()
+        await waits.value
+        #expect(!model.isSeen)
     }
 
     /// What was fitted before the sheet came up is fitted again to what is left; not once a finger has moved the map.
