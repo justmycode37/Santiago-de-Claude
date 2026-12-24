@@ -52,6 +52,8 @@ import UniformTypeIdentifiers
             return (Data(), 404)
         })
     }
+    /// Seconds that are only used up when something does not come at all: on a busy Mac all takes many times longer.
+    private static let long = 300.0
     private static let bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.449), side = 120.0
     /// A flat map of red and blue fields.
     private static func isRed(_ p: SIMD2<Double>) -> Bool { (Int((p.x / side).rounded(.down)) + Int((p.y / side).rounded(.down))) & 1 == 0 }
@@ -59,7 +61,7 @@ import UniformTypeIdentifiers
     /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
     private func world(photos: Double? = nil) async throws -> WorldPicture? {
         let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)) }), gpu = p.renderer.gpu
-        for _ in 0..<400 where !p.renderer.context.sight.isPossible { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<2000 where !p.renderer.context.sight.isPossible { try await Task.sleep(for: .milliseconds(5)) }
         guard p.renderer.context.sight.isPossible else { print("NOT TESTED: this chip cannot read in a pass what is drawn there"); return nil }
         (p.renderer.fades, p.renderer.entry.waits, p.renderer.entry.most, p.renderer.context.look.satellite) = (true, 1000, 1000, true)
         let source = """
@@ -104,8 +106,9 @@ import UniformTypeIdentifiers
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
         var covered: [Bool] = []
         (r.covering, p.flatIsWhole) = ({ covered.append($0) }, false)
-        #expect(await !p.rest(camera, within: 1.5) { r.blend > 0 }, "the flat map is not whole itself")
-        #expect(r.context.ground?.isThere == true)
+        #expect(await p.rest(camera, within: Self.long) { r.context.ground?.isThere == true })
+        for _ in 0..<20 { await p.draw(camera) }
+        #expect(r.blend == 0, "the flat map is not whole itself")
         p.flatIsWhole = true
         await p.draw(camera)
         var rises: [Double] = [], frames = 0
@@ -118,12 +121,12 @@ import UniformTypeIdentifiers
         }
         #expect(rises.first ?? 1 < 0.1 && rises == rises.sorted() && r.blend == 1)
         // (what is compared are the heights as they are known: land that has just come in is still on its way there)
-        #expect(try await p.rest(camera, within: 20) { try right(p) > 0.97 })
+        #expect(try await p.rest(camera, within: Self.long) { try right(p) > 0.97 })
         #expect(covered.isEmpty, "the flat map goes on under it")
         // Half a screen further, and nearer: the picture has gone along.
         let there = p.camera(46.9495, 7.4515, 16.4, 55, 100)
         for _ in 0..<4 { await p.draw(there) }
-        #expect(try await p.rest(there, within: 20) { try right(p) > 0.97 })
+        #expect(try await p.rest(there, within: Self.long) { try right(p) > 0.97 })
         r.context.feed.rest()
     }
 
@@ -144,9 +147,9 @@ import UniformTypeIdentifiers
         var shows = true, told: [Bool] = []
         r.covering = { shows = !$0; told.append($0) }
         p.flat = { e, c in if shows { draws?(e, c) } }
-        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: 40) { !shows && r.context.ground?.pictures == .all })
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) { !shows && r.context.ground?.pictures == .all })
         var bare: [Int] = [], frames = 0
-        let isDone = await p.rest(p.camera(46.99, 7.46, 16, 55, 80), within: 40) {
+        let isDone = await p.rest(p.camera(46.99, 7.46, 16, 55, 80), within: Self.long) {
             frames += 1
             if barest(p).share < 0.42 { bare.append(frames) }
             return !shows && told.count > 1 && r.context.ground?.pictures == .all
@@ -162,7 +165,7 @@ import UniformTypeIdentifiers
         guard let p = try await world(photos: 1.5) else { return }
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80), bare = GroundPicture.plain(r.context.look)
         var least: [(share: Double, at: CGPoint)] = [], few = 0
-        let isDone = await p.rest(camera, within: 40) {
+        let isDone = await p.rest(camera, within: Self.long) {
             guard r.blend > 0, let g = r.context.ground else { return false }
             least.append(barest(p))
             if g.pictures == .few { few += 1 }
