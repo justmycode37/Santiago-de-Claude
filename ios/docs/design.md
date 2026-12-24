@@ -27,7 +27,7 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
   small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
 - **Over the map** (`Map/MapTopBar.swift`): while journeys or a journey are open the trip's card on glass (start, destination, swap, when, via,
   options); under way the bar with departure, line segments and arrival.
-- **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height; with the trip's card up to just below it
+- **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height (on a small iPhone no half where another height is as good as that); with the trip's card up to just below it
   (`PresentationDetent.below(card:screen:)`, from the card's measured edge), so that the trip and its route stay in sight. It is the system's glass until it is full.
   Pulled down it closes what is in it.
 - Headings are large, bold and at the leading edge; a card closes with a round ✕ and goes back with a round arrow.
