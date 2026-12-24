@@ -165,6 +165,9 @@ nonisolated struct WalkWatch: Sendable {
         routed[i] = asked[i]?.ends
     }
 
+    /// The answer for walk `i` was for before: it is due again.
+    mutating func askAgain(_ i: Int) { asked[i] = nil }
+
     /// The answer for walk `i`: put on the timeline, unless it failed and the way on show still fits. Asked again next time where it failed.
     mutating func answered(_ i: Int, _ walk: Kante_V1_Walk?, in t: inout JourneyTimeline, speed: Double) {
         if walk == nil {
