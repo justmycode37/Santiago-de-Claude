@@ -190,8 +190,7 @@ private struct NearbyStopSection: View {
                 HStack(spacing: 6) {
                     Text(verbatim: entry.stop.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
-                    Text(Measurement(value: entry.stop.shownDistance, unit: UnitLength.meters),
-                         format: .measurement(width: .abbreviated, usage: .road))
+                    Text(verbatim: Distance.shown(entry.stop.shownDistance))
                         .font(.subheadline)
                     Image(systemName: "chevron.forward").font(.footnote.weight(.medium))
                 }

@@ -10,6 +10,7 @@ struct PlaceNotesTests {
     @Test func nothingIsSaidOfAPlaceWithoutWords() {
         #expect(PlaceNotes.shown("-") == "" && PlaceNotes.shown("") == "")
         #expect(PlaceNotes.shown("Auf Sockel · \(own)") == "Auf Sockel · \(own)")
+        #expect(PlaceNotes.shown("\(own) · À côté des ascenseurs · 1er étage (nord) · Eurokey") == "\(own)\nÀ côté des ascenseurs · 1er étage (nord) · Eurokey", "a sentence that has ended has its own line")
     }
 
     @Test func onlyWhatIsSurelyInAnotherLanguageIsOfferedForTranslation() async {
