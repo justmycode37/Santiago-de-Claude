@@ -43,11 +43,10 @@ struct LiveStores: ViewModifier {
             .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
             // the time to leave moves with the live times; that of a followed trip is the tracking's. (Closing its page, or planning another trip,
             // leaves it: Now shows it, `LeaveReminders`.)
-            .onChange(of: leaveNotice) { _, _ in syncLeave() }
+            .onChange(of: leaveTrip.map(TripReminders.LeaveNews.init)) { _, _ in syncLeave() }
+            .task(id: awaitedKey) { if let l = awaited, isMoving { await app.journeys.startAwaiting(l) } }
             // (they come wherever in the app the traveller is and whatever they have open, with the app in front)
-            .task(id: scenePhase == .active ? awaited.map { [$0.trip, $0.kept?.rides ?? ""] } : nil) {
-                if let l = awaited { await app.journeys.keepAwaited(l) { reminders.rules.isLeaveMoving(now: AppClock.now.timeIntervalSince1970) } }
-            }
+            .task(id: scenePhase == .active ? awaitedKey : nil) { if let l = awaited { await app.journeys.keepAwaited(l) { isMoving } } }
             .onChange(of: reminders.rules.leave == nil) { _, isGone in if isGone { app.journeys.forgetAwaited() } }
             .onChange(of: tracking.isTracking) { _, on in if !on { live.hasEnded() } }
             .onChange(of: ReminderCenter.words) { _, _ in
@@ -76,11 +75,9 @@ struct LiveStores: ViewModifier {
 
     /// The reminder whose journey is asked for: a followed one has its times from the tracking.
     private var awaited: TripReminders.Leave? { reminders.rules.leave.flatMap { l in tracking.trip.map(l.isOf) == true ? nil : l } }
+    private var awaitedKey: [String]? { awaited.map { [$0.trip, $0.kept?.rides ?? ""] } }
+    private var isMoving: Bool { reminders.rules.isLeaveMoving(now: AppClock.now.timeIntervalSince1970) }
     private var leaveTrip: JourneyTimeline? { awaited.flatMap { l in app.journeys.awaited.flatMap { $0.trip == l.trip && $0.isKnown ? $0.timeline : nil } } }
-    /// What the reminder says by the live times, and when: that its trip cannot be made, or the time to leave.
-    private var leaveNotice: TripNotice? {
-        leaveTrip.flatMap { TripReminders.offNotice($0)?.notice ?? TripReminders.leaveNotice($0, now: 0) }
-    }
     private func syncLeave() { if let t = leaveTrip { reminders.syncLeave(t) } }
 }
 

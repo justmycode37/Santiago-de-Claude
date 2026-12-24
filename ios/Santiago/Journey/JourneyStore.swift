@@ -162,6 +162,7 @@ final class JourneyStore {
         guard let offer else { return }
         let j = offer.journey
         timelines[j.id] = JourneyTimeline(j, destination: app.to?.shownName ?? "", via: offer.via, extraMin: app.settings.settings.extraChangeMin)
+        tellAwaited(timelines[j.id].map { [$0] } ?? [])
         if j.viaLeftOut, let via = offer.via { say(JourneyTrip.Message.viaLeftOut(via.place.title)) }
         walkThroughStations()
         select(j)
@@ -623,6 +624,7 @@ final class JourneyStore {
         result = r
         fareless = []
         self.timelines = timelines
+        tellAwaited(timelines.values)
         beside = [:]
         followedShown = nil
         if let onboard, r != nil { self.timelines[onboard.0] = onboard.1 }
@@ -715,6 +717,7 @@ final class JourneyStore {
             guard mine == page else { return }
             (result, isPaged) = (r, true)
             timelines.merge(lines) { a, _ in a }
+            tellAwaited(lines.values)
             selectedID = selectedID.map { moved[$0] ?? $0 }
             for (old, new) in moved { aliases[old] = new }
             for (k, v) in aliases { if let new = moved[v] { aliases[k] = new } }
@@ -796,8 +799,9 @@ final class JourneyStore {
             try? await Task.sleep(for: .seconds(wait * awaitedPace))
         }
     }
-    /// The journey of a reminder: the one on the page as it was set, or after a start of the app the one that was kept with it.
-    private func startAwaiting(_ l: TripReminders.Leave) async {
+    /// The journey of a reminder: the one on the page as it was set, or after a start of the app the one that was kept with it. (Also with the app not
+    /// in front, where it is not asked for: a new plan moves it too.)
+    func startAwaiting(_ l: TripReminders.Leave) async {
         func isIts(_ t: JourneyTimeline) -> Bool { l.isOf(t) && l.kept.map { $0.rides == t.journey.ridesKey } != false }
         if let a = awaited, a.trip == l.trip, isIts(a.timeline) { return }
         awaited = allOpen.lazy.compactMap { self.timelines[$0.id] }.first(where: isIts).map { AwaitedJourney(trip: l.trip, $0) }
@@ -806,6 +810,8 @@ final class JourneyStore {
         if !Task.isCancelled, awaited == nil { awaited = t.map { AwaitedJourney(trip: l.trip, $0, isRebuilt: true) } }
     }
     @concurrent private nonisolated static func timeline(of kept: KeptJourney, to destination: String) async -> JourneyTimeline? { kept.timeline(to: destination) }
+    /// The page has new plans: the reminder goes by the one that makes its rides.
+    private func tellAwaited(_ new: some Sequence<JourneyTimeline>) { for t in new { awaited?.take(from: t) } }
     /// The reminder has gone.
     func forgetAwaited() { awaited = nil }
 

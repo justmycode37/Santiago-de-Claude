@@ -78,7 +78,7 @@ The model, by what it answers:
 - **A cancelled journey** has "Next at 04:08" in Start's place: of the list what leaves after now and whose rides and changes all work, the first after the cancelled one, else the last before it
   ("Next at 05:12 tomorrow" on another day; what is too late for "arrive by" comes last; `JourneyListModel.next`, nothing is asked for to draw it). Where the list has none it is "Other
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
-  without a signal too (`JourneyRide.trouble`). The line of a ride that does not run
+  without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stay at the via, Less outside and the way to the walking settings.

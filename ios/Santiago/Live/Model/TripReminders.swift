@@ -173,6 +173,18 @@ nonisolated struct TripReminders: Sendable, Equatable {
         n.id = Self.leaveID
         return n
     }
+    /// What of a trip matters to its reminder: another one is a reason for `syncLeave`.
+    struct LeaveNews: Equatable {
+        /// That it cannot be made, or the time to leave.
+        private var notice: TripNotice?
+        /// Which rides have been heard of. After a start they may come one by one: the notice reads the same once a ride that was off is known to run.
+        private var heard: [Bool]
+
+        init(_ t: JourneyTimeline) {
+            notice = TripReminders.offNotice(t)?.notice ?? TripReminders.leaveNotice(t, now: 0)
+            heard = t.rides.indices.map { t.hasHeard(ride: $0) }
+        }
+    }
     /// The live times of its trip have moved. A ride that is cancelled is said at once and once, in place of the time to leave; that is
     /// booked again should the ride run after all.
     /// - Parameter isFollowed: what is wrong is said by the trip's own page and notices (`changed`)
