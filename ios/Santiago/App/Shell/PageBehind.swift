@@ -9,14 +9,26 @@ extension AppModel {
 /// VoiceOver then, and nothing is drawn. It stays as it was, with its path and how far it was scrolled. (Around a `NavigationStack`,
 /// `accessibilityHidden` does not reach what is in it, and SwiftUI takes back `accessibilityElementsHidden` on its view.)
 final class PageBehind {
-    var isBehind = false { didSet { if isBehind != oldValue { tell() } } }
+    var isBehind = false {
+        didSet {
+            if !isBehind { wasInFront = true }
+            if isBehind != oldValue { tell() }
+        }
+    }
     weak var view: UIView? { didSet { if view !== oldValue { tell() } } }
     private var leaving: Task<Void, Never>?
+    /// VoiceOver can be on something of it. (At the start the other pages go without ever having been seen.)
+    private var wasInFront = false
 
     private let wait: Duration
+    private let sayGone: () -> Void
 
-    /// - Parameter wait: as long as the search needs to come in over it
-    init(wait: Duration = .milliseconds(400)) { self.wait = wait }
+    /// - Parameters:
+    ///   - wait: as long as the search needs to come in over it
+    ///   - sayGone: tells VoiceOver, which may have stayed on something of it
+    init(wait: Duration = .milliseconds(400), sayGone: @escaping () -> Void = { UIAccessibility.post(notification: .layoutChanged, argument: nil) }) {
+        (self.wait, self.sayGone) = (wait, sayGone)
+    }
 
     private func tell() {
         leaving?.cancel()
@@ -26,7 +38,7 @@ final class PageBehind {
             // (asked again: the page may have come back between the end of the wait and this turn of the main actor)
             guard let self, isBehind, !Task.isCancelled, let view else { return }
             view.isHidden = true
-            UIAccessibility.post(notification: .layoutChanged, argument: nil) // (VoiceOver may have stayed on something of it)
+            if wasInFront { sayGone() }
         }
     }
 }
