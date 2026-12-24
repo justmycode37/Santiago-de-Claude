@@ -33,7 +33,7 @@ struct CardRow<Sign: View>: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .buttonStyle(.row(bleed: 0, Palette.tonal))
+            .buttonStyle(.row(bleed: 0, pressed: Palette.tonal))
         }
     }
 }
@@ -138,7 +138,7 @@ struct CardFact<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let action { Button(action: action) { line }.buttonStyle(.row(bleed: 0, Palette.tonal)) } else { line }
+            if let action { Button(action: action) { line }.buttonStyle(.row(bleed: 0, pressed: Palette.tonal)) } else { line }
             Palette.line.frame(height: 1)
         }
     }
