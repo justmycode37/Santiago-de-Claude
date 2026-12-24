@@ -13,12 +13,14 @@ nonisolated enum SheetKind: Hashable, Sendable {
     case place
     /// src/extensions/ski/day-sheet.ts
     case skiDay
+    /// src/extensions/hiking/index.ts: as high as what it shows, up to 60 % of the screen.
+    case hikes
 
     var corner: CGFloat {
         switch self {
         case .home: 26
         case .journey: 28
-        case .place, .skiDay: 22
+        case .place, .skiDay, .hikes: 22
         }
     }
     /// The strip with the grip at its upper edge.
@@ -39,6 +41,8 @@ nonisolated struct SheetSpace: Hashable, Sendable {
     var bar: CGFloat = 0
     /// How tall the sheet's head is, without the grip, and what is pinned to its foot.
     var head: CGFloat = 60, foot: CGFloat = 0
+    /// How tall what scrolls in it is, where the sheet goes by that (`sheetFits()`).
+    var content: CGFloat = 0
 }
 
 /// Where the upper edge of a sheet rests, from the top of the screen, and how it follows a finger (`bindSheet`, `snapTo`).
@@ -75,6 +79,9 @@ nonisolated struct SheetPositions: Hashable, Sendable {
         case .skiDay:
             let full = max(260, height - s.topBar - 10), peek = min(full, 168 + s.bar)
             self.init(full: height - full, mid: max(height - full, min(height - peek, (height * 0.4).rounded())), low: height - peek, hides: max(176, s.topBar + 56))
+        case .hikes:
+            let full = max(260, height - s.topBar - 10), all = min(full, height * 0.6, kind.grip + s.head + s.content + s.bar + s.safeBottom)
+            self.init(full: height - full, mid: height - all, low: height - min(all, 168 + s.bar), hides: max(176, s.topBar + 56))
         }
     }
 
@@ -84,6 +91,7 @@ nonisolated struct SheetPositions: Hashable, Sendable {
     /// Where a tap on the grip takes it.
     func tapped(_ kind: SheetKind, at d: SheetDetent) -> SheetDetent {
         switch (kind, d) {
+        case (.hikes, _): d == .full ? there(.mid) : .full
         case (_, .full): .low
         case (.journey, .low): mid < low ? .mid : .full
         case (_, .low): there(.mid)

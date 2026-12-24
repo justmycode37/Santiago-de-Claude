@@ -340,24 +340,25 @@ extension PrimitiveButtonStyle where Self == WordsButtonStyle {
 struct RowButtonStyle: PrimitiveButtonStyle {
     /// How far the grey goes beyond the row on either side.
     var bleed: CGFloat = 20
+    var ground = Palette.pressed
 
-    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(RowLook(bleed: bleed)) }
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(RowLook(bleed: bleed, ground: ground)) }
 }
 
 private struct RowLook: ButtonStyle {
-    let bleed: CGFloat
+    let bleed: CGFloat, ground: Color
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .background { if configuration.isPressed { Palette.pressed.padding(.horizontal, -bleed) } }
+            .background { if configuration.isPressed { ground.padding(.horizontal, -bleed) } }
     }
 }
 
 extension PrimitiveButtonStyle where Self == RowButtonStyle {
     static var row: RowButtonStyle { RowButtonStyle() }
-    static func row(bleed: CGFloat) -> RowButtonStyle { RowButtonStyle(bleed: bleed) }
+    static func row(bleed: CGFloat, _ ground: Color = Palette.pressed) -> RowButtonStyle { RowButtonStyle(bleed: bleed, ground: ground) }
 }
 
 // MARK: Small signs
