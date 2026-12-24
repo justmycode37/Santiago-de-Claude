@@ -38,7 +38,7 @@ export interface DayDeps {
 }
 type Choice = { v: Valley; trip: Trip; j: Journey | null; far: boolean; home?: LastConnection | 'failed' | null };
 type Kept = { id: string; from: JourneyDest | null; day: string; by: string };
-type Plan = { data: SkiArea; start: LngLat; day: string; soonest: boolean; list: Choice[]; picked: Choice | null; missed: boolean };
+type Plan = { data: SkiArea; start: LngLat; day: string; by: number; soonest: boolean; list: Choice[]; picked: Choice | null; missed: boolean };
 const ICON = '<path d="M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4"/>', SIZE_KM = 4;
 const PIN = '<svg class="pin-art from" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg>';
 const BACK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
@@ -47,7 +47,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   let area: AreaInfo | null = null, from: JourneyDest | null = null, plan: Plan | null = null, req = 0, typing = 0, hitsFor = '', told: Choice | null = null, lost = false;
   const asked = new Set<string>(), statuses = new Map<string, LiftStatus | null>(), mayAsk = (a: AreaInfo) => deps.busy() || asked.has(a.id);
   const statusOf = (a: AreaInfo | null) => (a && mayAsk(a) ? statuses.get(a.id) : undefined);
-  const title = Object.assign(mk('b', null, 'Ski day'), { tabIndex: -1 }), sub = mk('small', null, 'Where to go up, when to leave, the last way home'), view = mk('div'), body = h('div', 'ps-body', view);
+  const title = Object.assign(mk('b', null, 'Ski day'), { tabIndex: -1 }), sub = mk('small', null, 'Where to go up, when to leave, the last way home'), body = mk('div', 'ps-body');
   const back = Object.assign(kBtn('ps-btn', 'All ski areas', () => areaLayer.close()), { innerHTML: BACK_ICON });
   const close = Object.assign(kBtn('ps-btn', 'Close', () => layer.close()), { innerHTML: CLOSE_ICON });
   const handle = kBtn('sheet-handle', null, () => settle(shown() === 'full' ? 'low' : detent === 'low' ? 'mid' : 'full'), mk('span'));
@@ -58,12 +58,11 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   document.getElementById('searchWrap')!.before(sheet);
   const isOpen = () => sheet.classList.contains('open'), startAt = () => from?.lngLat ?? hereLately();
 
-  // Its height on a phone: as the place sheet's, but never taller than what it shows
+  // Its height on a phone: as the place sheet's
   let detent: Detent = 'mid';
   const wide = () => innerWidth >= 700, fullTop = () => Math.min(innerHeight - 260, topUiBottom() + 10);
   function heights() {
-    const bar = mapBarSpace(), all = top.offsetHeight + view.offsetHeight + 12 + bar, full = Math.max(fullTop(), innerHeight - all);
-    const low = Math.max(full, innerHeight - 168 - bar);
+    const full = fullTop(), low = Math.max(full, innerHeight - 168 - mapBarSpace());
     return { low, mid: Math.min(low, Math.max(full, Math.round(innerHeight * .4))), full };
   }
   const shown = (): Detent => (detent === 'mid' && ((p) => p.mid === p.full)(heights()) ? 'full' : detent);
@@ -84,10 +83,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     el: sheet, grip: handle, scroll: () => body, enabled: () => isOpen() && !wide(), current: shown, positions: heights,
     drag: (y) => moveSheet(sheet, y - fullTop(), false), settle, hideAt: () => Math.max(176, topUiBottom() + 56),
   });
-  const refit = () => (motion.dragging() ? motion.remeasure() : settle()), grown = new ResizeObserver(refit);
-  grown.observe(view);
-  ctx.onDispose(() => grown.disconnect());
-  ctx.listen(window, 'resize', refit);
+  ctx.listen(window, 'resize', () => (motion.dragging() ? motion.remeasure() : settle()));
   ctx.listen(body, 'focusin', (e) => { if (isOpen() && !wide() && shown() !== 'full' && (e.target as HTMLElement).matches(':focus-visible')) settle('full'); });
 
   // The list of areas
@@ -183,9 +179,9 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
           void compare(true);
         }, 'Plan from now'))] : []));
     }
-    const p: Plan = plan = { data, start, day, soonest, list, picked: null, missed: errors.length > 0 };
+    const p: Plan = plan = { data, start, day, by, soonest, list, picked: null, missed: errors.length > 0 };
     draw();
-    void known?.then(() => { if (plan === p) draw(); });
+    void known?.then(() => redraw(p));
   }
 
   // The answer
@@ -230,13 +226,13 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     clearInterval(walks);
     walks = window.setInterval(() => {
       if (plan !== p || !left--) return clearInterval(walks);
-      if (saidTimes(p) !== was) draw();
+      if (saidTimes(p) !== was) redraw(p);
     }, 500);
   }
   function homeRow(p: Plan, c: Choice) {
     if (c.home === undefined) {
       c.home = null;
-      lastConnection(c.v.ll, { lngLat: p.start, kanteId: from?.kanteId }, p.day).then((x) => { c.home = x; }, () => { c.home = 'failed'; }).then(() => { if (plan === p) draw(); });
+      lastConnection(c.v.ll, { lngLat: p.start, kanteId: from?.kanteId }, p.day).then((x) => { c.home = x; }, () => { c.home = 'failed'; }).then(() => redraw(p));
     }
     const last = c.home && c.home !== 'failed' ? c.home.last : null;
     if (last && last.dep * 1000 > c.trip.arr) return ((t) => tap('home', kIcon('nav'), `Last way home: leave ${fmtTime(t.dep)}`,
@@ -251,7 +247,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     const a = area!, s = statusOf(a), none = () => info(kIcon('cable'), mk('b', null, 'Which lifts are open is not known here'), mk('small', null, 'Check with the resort before you go.'));
     if (s === undefined) {
       if (mayAsk(a)) {
-        void readStatus(a, p.data).then(() => { if (plan === p) draw(); });
+        void readStatus(a, p.data).then(() => redraw(p));
         return info(kIcon('cable'), mk('b', null, 'Which lifts are open'), mk('small', null, 'Looking it up…'));
       }
       return tap('lifts', kIcon('cable'), 'Check which lifts are open', 'Asks liftradar.eu.', () => {
@@ -269,8 +265,20 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   }
   /** Best first, those whose lift is closed last. */
   const ranked = (p: Plan) => [false, true].flatMap((is) => rankTrips(p.list.filter((c) => shut(p, c) === is), p.soonest));
+  let pressed = false, owed = false, letGo = 0;
+  /** Draws anew by itself, but not under a finger: its drag or tap would be lost with what it is on. */
+  const redraw = (p: Plan) => { if (plan === p) pressed ? (owed = true) : draw(); };
+  ctx.listen(out, 'touchstart', () => (clearTimeout(letGo), (pressed = true)), { passive: true });
+  for (const t of ['touchend', 'touchcancel'] as const) ctx.listen(out, t, () => {
+    clearTimeout(letGo);
+    letGo = window.setTimeout(() => { // (the click comes after)
+      pressed = false;
+      if (owed && plan) draw();
+    }, 300);
+  });
   function draw() {
     const p = plan;
+    owed = false;
     if (!p) return;
     const list = ranked(p), c = p.picked ?? list[0], at = out.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.k ?? '' : null, { v, trip, j } = c, stop = j && lastStop(j), walkS = j?.parts.at(-1), t = tripOf(p, c), minutes = (t.arr - t.dep) / 1000;
     const open = !!out.querySelector('details[open]');
@@ -282,7 +290,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
         j && h('p', 'sd-ride', ...badges(j).flatMap((b, i) => (i ? [kIcon('right', 14), b] : [b]))),
         stop && h('p', 'ps-summary', nameSpan(stopName(stop)), ...(walkS?.type === 'walk' && walkS.durationS >= 60 ? [' · ', mk('span', null, `then ${fmtMin(walkS.durationS)} on foot`)] : [])),
         shut(p, c) ? mk('p', 'sd-shut', `Closed as of ${fmtTime(statuses.get(area!.id)!.at[v.lift])}.`) : null),
-      h('div', 'ps-actions', keyed('go', kBtn('ps-action primary', null, () => goTo(startOf(p), stationOf(p, c), j, p.soonest ? 'dep' : 'arr', p.soonest ? nowMs() : fromSwiss(p.day, byIn.value)), 'Show the journey'))),
+      h('div', 'ps-actions', keyed('go', kBtn('ps-action primary', null, () => goTo(startOf(p), stationOf(p, c), j, p.soonest ? 'dep' : 'arr', p.soonest ? nowMs() : p.by * 1000), 'Show the journey'))),
       h('ul', 'ps-info', liftRow(p), homeRow(p, c)),
       p.missed ? mk('p', 'sd-say', 'Not every station could be compared.') : '',
       ...(list.length > 1 ? [mk('h2', 'sd-h', 'Other stations'), h('ul', null, ...list.flatMap((x) => (x === c ? [] : [
@@ -303,7 +311,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   // Opening and closing
   const refill = (...kids: Node[]) => {
     const held = body.contains(document.activeElement);
-    view.replaceChildren(...kids);
+    body.replaceChildren(...kids);
     if (held) title.focus({ preventScroll: true });
   };
   function showList() {
@@ -376,10 +384,13 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     if (document.visibilityState !== 'visible' || !plan) return;
     const p = plan, a = area!;
     draw();
-    if (mayAsk(a)) void readStatus(a, p.data).then(() => { if (plan === p) draw(); });
+    if (mayAsk(a)) void readStatus(a, p.data).then(() => redraw(p));
   });
   // (it and Hikes: only the one opened last shows)
-  ctx.onDispose(LAYERS.onChange(() => ((top) => { if (/^(skiday|hike)/.test(top)) document.body.classList.toggle('skiday-over', top.startsWith('skiday')); })(LAYERS.top() ?? '')));
+  ctx.onDispose(LAYERS.onChange(() => ((top) => {
+    if (/^(skiday|hike)/.test(top)) document.body.classList.toggle('skiday-over', top.startsWith('skiday'));
+    if (top === 'skiday-area' && plan) redraw(plan); // (back from a journey: the walks not known before it are looked up again)
+  })(LAYERS.top() ?? '')));
   // (after the listeners the position is kept; not while a start is being typed)
   ctx.onDispose(onFix(() => setTimeout(() => { if (lost && !from && !fromIn.value.trim() && isOpen() && hereLately()) (showFrom(), void compare()); })));
   ctx.onDispose(() => {
