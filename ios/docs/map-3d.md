@@ -114,7 +114,7 @@ World/
 
 ### How a part hangs in
 A part is a class of `WorldPart` and one line in `WorldParts.add`. It makes its pipelines in `build` (in the background; the flat map stays until then, and a part
-that fails is left out), adds its `TileSource` to the feed, and draws in the passes `solid` (no `discard`), `fading` (dithered), `decal` and `glass`.
+that fails is left out), adds its `TileSource` to the feed, and draws in the passes `solid` (no `discard`), `fading` (dithered), `decal`, `moving` (vehicles) and `glass`.
 `WorldMap` is what `MapHost` sees of it all (`MapWorld`); its layer is made anew for each style, the renderer stays.
 
 Shaders are text in Swift, made into programs as the app starts: the Mac needs no Metal toolchain to build the app. `WorldRenderTests` makes all of them on the Mac, so a
@@ -250,14 +250,14 @@ What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it s
 **In 3D the world draws their bodies** (`World/Traffic/`), with its depth: houses, roofs, bridges, land and trees hide them pixel by pixel. Badges, signs, rings and taps stay the map's (`VehicleLayer`), which also says in each
 frame where each part of each vehicle is (`Traffic`, handed over with `MapWorld.drive`).
 
-- **Shape**: a box for each part, its upright edges and the edge of its roof round, more so at a cab; the line's colour, a dark band of windows, 78 triangles, worked out in the shader. A part goes on a little into the next one: no
+- **Shape**: a box for each part, its upright edges and the edge of its roof round, more so at a cab; the line's colour, a dark band of windows, 78 triangles, 38 from further away, worked out in the shader. All of them, drawn twice, have 120,000 triangles (`Budget.triangles.vehicles`): with more, all are drawn with 38. The trees leave them their room. A part goes on a little into the next one: no
   gap between two of them, in a bend neither.
 - **What is hidden is seen through what hides it**: the same parts drawn once more before the others, only where something is in front, near the map's greys with a fifth of the line's colour. There is one look for all of it: behind a house, under a
-  roof or a bridge, in a tunnel. It covers two of the four samples of a pixel, always the same two, so nothing adds up where trains lie over each other, and nothing has to be sorted exactly. That is one strength for all (three samples with Increase Contrast). In the open, vehicles that step back or have not been heard of are drawn with one and two samples; those that step back stay at one when hidden.
-- **A mountain** between is another matter: a few in each frame are asked whether one is before them, and are gone then, but for the chosen one and those in a tunnel.
-- **Heights**: each part stands at both its ends on the one line of its ride (below); until that is made, where `MapWorld.stand(at:toward:_:under:)` says: on a station's rails, a bridge, in a tunnel, else on the land. It counts as being nearer to the eye by what the land may be off there (`WorldContext.before`).
+  roof or a bridge, in a tunnel. It covers two of the four samples of a pixel, always the same two, so nothing adds up where trains lie over each other, and nothing has to be sorted exactly. Thin roofs leave one sample of four open: just before the vehicles they fill the depth of that one too, so that a train under a platform's roof is as pale as one behind a house. That is one strength for all (three samples with Increase Contrast). In the open, vehicles that step back or have not been heard of are drawn with one and two samples; those that step back stay at one when hidden.
+- **A mountain** between is another matter: a few in each frame are asked whether one is before them, and are gone then, but for the chosen one and those under the ground.
+- **Heights**: each part stands at both its ends on the one line of its ride (below); until that is made, where `MapWorld.stand(at:toward:_:under:)` says: on a station's rails, a bridge, in a tunnel, else on the land. It counts as being nearer to the eye by what the land may be off there (`WorldContext.before`), and by twice what the drawn land lies over its line.
 - **When 3D comes and goes** both draw, each by its share (`MapWorld.drives`, the world's `blend`). Below 8° of tilt the map's own layers are kept up to date unseen, so that they are there when the world goes.
-- **How often**: with the map while it moves; at rest 30 times a second, for each time is a frame of the whole world; 60 with one that is followed; four times a second where all are slow.
+- **How often**: with the map while it moves; at rest 30 times a second, for each time is a frame of the whole world, and none where nothing has changed; 60 with one that is followed; four times a second where all are slow.
 
 *What is to come:* the world draws them flat, too, and moves them on the graphics chip between two places with their times.
 

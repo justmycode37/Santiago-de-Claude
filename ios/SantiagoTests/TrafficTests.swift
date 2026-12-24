@@ -37,6 +37,29 @@ import Testing
         #expect(t.coaches.isEmpty && t.vehicles.isEmpty)
     }
 
+    /// The world is drawn for them only when there is something new to see.
+    @Test func whatStandsStillAsksForNoFrame() {
+        let t = Traffic(), part = TrafficPart()
+        func hand(_ trains: [[Traffic.Coach]], _ place: CLLocationCoordinate2D = Self.bern) -> Bool { t.begin(round: place); trains.forEach(t.add); part.drive(t); return t.hasChanged }
+        #expect(!hand([]) && !hand([]) && !part.isNew)
+        let one = Self.train(4, east: 0, north: 0, sea: 540)
+        #expect(hand([one]) && part.isNew)
+        #expect(!hand([one]) && part.isNew, "no frame has shown it yet")
+        #expect(hand([Self.train(4, east: 0.01, north: 0, sea: 540)]))
+        #expect(hand([one], CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)))
+        #expect(hand([]) && !hand([]))
+    }
+
+    @Test func fromFurtherAwayTheyAreRougher() {
+        let t = Traffic()
+        t.begin(round: Self.bern)
+        t.add(Self.train(4, east: 0, north: 900, sea: 0))
+        t.add(Self.train(3, east: 0, north: 100, sea: 0))
+        #expect(t.order(from: .zero, beyond: 500) { _, _ in } == 4 && t.order(from: .zero, beyond: 50) { _, _ in } == 7 && t.order(from: .zero, beyond: 2000) { _, _ in } == 0)
+        // (all of a big station twice, at its roughest)
+        #expect(TrafficShader.triangles(TrafficShader.round) == 78 && 2 * 1500 * TrafficShader.triangles(TrafficShader.rough) <= Budget.triangles.vehicles)
+    }
+
     /// The shader reads what Swift writes.
     @Test func bothSidesAgreeOnAPart() async throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap { WorldGPU($0) })
@@ -84,7 +107,7 @@ import Testing
         let hidden = try colour(0, 12, 1), open = try colour(-20, 10.4, 1)
         #expect(Self.saturation(open) > 0.5 && simd_distance(open, ground) > 0.2)
         let pale = abs(Self.saturation(hidden) - Self.saturation(post))
-        #expect(simd_distance(hidden, post) > 0.03 && pale < 0.45 * Self.saturation(open), "\(post) \(hidden) \(open)")
+        #expect(simd_distance(hidden, post) > 0.03 && pale < 0.2 * Self.saturation(open), "\(post) \(hidden) \(open)")
         // where two coaches meet there is a joint, and no ground
         #expect(Self.saturation(try colour(-26.3, 10.4, 1)) > 0.25)
         await look([Self.train(4, east: -51.8, north: 12, sea: 540), Self.train(4, east: -51.8, north: 12.5, sea: 540), Self.train(4, east: -51.8, north: 13, sea: 540)])
@@ -99,5 +122,47 @@ import Testing
         #expect(simd_distance(strong, post) > 1.2 * simd_distance(hidden, post))
         p.renderer.context.look.strong = false
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-\(isDark).png") }
+    }
+
+    /// A platform's roof is a sheet through which a quarter of what is under it is seen: a train there is as pale as behind a wall.
+    @MainActor @Test func underARoofItIsPale() async throws {
+        let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")))
+        let i = try #require(file.rows.indices.first { try file.plan($0).name == "Bern" }), row = file.rows[i], mesh = WorldStationMesh(try file.plan(i), reach: Float(row.reach))
+        let station = StationPart(file: { file }), part = TrafficPart(), traffic = Traffic()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+            $0.add(GridPart(row.place, height: row.level - 3))
+            $0.add(station)
+            $0.add(part)
+        }
+        let p = try #require(made)
+        #expect(p.renderer.troubles == [])
+        part.blend = { 1 }
+        func corner(_ k: Int) -> SIMD3<Double> { let v = mesh.vertices[Int(mesh.indices[k])]; return SIMD3(Double(v.x), Double(v.y), Double(v.z)) * Double(mesh.step) }
+        // The largest flat pieces of such roofs.
+        let roofs = stride(from: mesh.panes.lowerBound, to: mesh.panes.upperBound, by: 3).compactMap { k -> (at: SIMD3<Double>, size: Double)? in
+            let (a, b, c) = (corner(k), corner(k + 1), corner(k + 2)), n = simd_cross(b - a, c - a), size = simd_length(n)
+            return size > 0 && abs(n.z) / size > 0.95 ? ((a + b + c) / 3, size) : nil
+        }.sorted { $0.size > $1.size }.prefix(5)
+        #expect(roofs.count == 5)
+        var gains: [Double] = []
+        for (at, _) in roofs {
+            let place = row.frame.place(SIMD2(at.x, at.y)), camera = p.camera(place.latitude, place.longitude, 18.5, 45)
+            func colour(_ train: Bool) async throws -> SIMD3<Double> {
+                traffic.begin(round: place)
+                // (looking north, what is seen through that point is a metre and a half further on)
+                if train { traffic.add([Traffic.Coach(rear: SIMD3(-12, 1.5, Float(row.level + at.z - 5.5)), width: 3, front: SIMD3(12, 1.5, Float(row.level + at.z - 5.5)), height: 4, colour: Traffic.colour(0xE3000F, 1), before: 0.7)]) }
+                part.drive(traffic)
+                #expect(await p.rest(camera) { p.renderer.frame != nil && station.numbers.standing > 0 && station.numbers.coming == 0 })
+                for _ in 0..<3 { await p.draw(camera) }
+                let f = try #require(p.renderer.frame)
+                return p.colour(try #require(f.point(f.metres(place, height: row.level + at.z))))
+            }
+            let roof = try await colour(false), with = try await colour(true)
+            gains.append(Self.saturation(with) - Self.saturation(roof))
+            if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-roof-\(gains.count).png") }
+        }
+        // (red in the open has more than 0.6)
+        gains.sort()
+        #expect(gains[2] > 0.01 && gains[4] < 0.13, "\(gains)")
     }
 }

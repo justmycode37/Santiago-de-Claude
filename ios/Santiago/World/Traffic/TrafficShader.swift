@@ -1,12 +1,13 @@
 enum TrafficShader {
-    /// Corners of the outline seen from above; triangles and corners of one part.
-    static let round = 16, triangles = 4 * round + round - 2, corners = 3 * triangles
+    /// Corners of the outline seen from above, and from further away; the triangles of one part.
+    static let round = 16, rough = 8
+    static func triangles(_ round: Int) -> Int { 4 * round + round - 2 }
     /// How much is seen of what is hidden, 0…1; with Increase Contrast.
     static let hidden: Float = 0.5, strong: Float = 0.75
 
     static let source = """
     struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
-    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kRound = \(round);
+    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4;
 
     struct Out {
         float4 at [[position]];
@@ -22,7 +23,7 @@ enum TrafficShader {
     };
 
     /// A box whose upright edges are round, more so where a cab is, and whose roof goes over into its sides: all of it worked out from the number of the corner.
-    vertex Out coachVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]]) {
+    vertex Out coachVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]], constant uint& round [[buffer(4)]]) {
         Coach c = coaches[i];
         float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
         float len = max(length(way), 0.01);
@@ -32,21 +33,21 @@ enum TrafficShader {
 
         // Which corner: of the sides, of the round edge above them, or of the roof.
         uint tri = v / 3, k = v % 3, point, ring;
-        if (tri < 4 * kRound) {
-            uint band = tri / (2 * kRound), q = tri % (2 * kRound), side = q / 2;
+        if (tri < 4 * round) {
+            uint band = tri / (2 * round), q = tri % (2 * round), side = q / 2;
             // (0, 1, 2 and 0, 2, 3 of the four corners, against the clock seen from outside)
             uint n = q & 1 ? (k == 0 ? 0 : k + 1) : k;
-            point = (side + (n == 1 || n == 2 ? 1 : 0)) % kRound;
+            point = (side + (n == 1 || n == 2 ? 1 : 0)) % round;
             ring = band * 2 + (n >= 2 ? 1 : 0);
         } else {
-            uint f = tri - 4 * kRound;
+            uint f = tri - 4 * round;
             point = k == 0 ? 0 : f + k;
             ring = 4;
         }
-        uint corner = point / 4;
+        uint each = round / 4, corner = point / each;
         bool isFront = corner < 2, isCab = c.flags & (isFront ? kCabFront : kCabRear);
         float round_ = c.flags & kDisc ? half_ : min(isCab ? 0.4 * c.width : 0.07 * c.width, min(half_, whole / 2));
-        float turn = (corner + (point % 4) / 3.0) * M_PI_2_F;
+        float turn = (corner + float(point % each) / (each - 1)) * M_PI_2_F;
         float2 out = float2(cos(turn), sin(turn));
         // rings: 0 foot, 1 top of the sides, 2 the same with the roof's edge, 3 and 4 the roof
         bool isRoof = ring >= 3;

@@ -196,7 +196,7 @@ final class WorldMap: MapWorld {
     var drives: Double { traffic.share }
     func drive(_ t: Traffic, now: Bool) {
         traffic.drive(t)
-        if now, renderer.blend > 0 { layerNow?.setNeedsDisplay() }
+        if now, traffic.isNew, renderer.blend > 0 { layerNow?.setNeedsDisplay() }
     }
 
     /// (made only while somebody sees the world)
