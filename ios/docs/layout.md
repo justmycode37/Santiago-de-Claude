@@ -92,5 +92,5 @@ Right to left everything is mirrored, the swipe too.
 - The search (`Strip`, `SearchPageView`) has its field at the foot, on the keyboard: it is where the strip was and where the thumb is.
 - The strip asks `StripContent` (search or trip) and knows nothing of tracking itself.
 - Scenes for pictures: `now`, `now-first`, `timetable` (and `-start`, `-journey`, `-none`), `map`, `explore`, `side-menu`, `side-menu:0.5` (half way),
-  `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-layers`, `stations`; `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
+  `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-layers`, `stations`, `notices` and `notices:map` (both kinds at once); `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
   Reduce Motion and Reduce Transparency on, `-- -santiago.width 375` is as narrow as the smallest iPhone.
