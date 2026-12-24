@@ -464,7 +464,10 @@ final class VehicleLayer: MapLayer {
         func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
         var tilted: Bool { camera.pitch > 3 }
         func isAside(_ id: String) -> Bool { focus != nil && focus != id }
+        /// How strongly the flat map draws its body: there one without live data is faded, too.
         func alpha(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale || !v.live ? faded : 1 }
+        /// …and its badge or dot, which says that itself.
+        func strength(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale ? faded : 1 }
     }
 
     #if DEBUG
@@ -518,6 +521,7 @@ final class VehicleLayer: MapLayer {
             let e = was[v.id] ?? SpokenVehicle(v.id, of: self, in: container)
             e.accessibilityContainer = container
             e.accessibilityLabel = v.headsign.isEmpty ? v.line.label : String(localized: "\(v.line.label) to \(v.headsign)")
+            e.accessibilityValue = v.live ? nil : String(localized: "No live data for this trip")
             spokenOnes[v.id] = e
             return e
         }
@@ -674,16 +678,16 @@ final class VehicleGlyph {
     /// What its badge says, in the colours of the map, made when one of them changes: to measure and look up the words costs
     /// more than to move them.
     private struct Words {
-        var line: ShownLine, extra: Bool, headsign: String?, theme: MapTheme
+        var line: ShownLine, extra: Bool, live: Bool, headsign: String?, theme: MapTheme
         var fill: UInt32, size: CGSize, badge: UIImage, sign: UIImage?
     }
 
     private func words(_ v: MapVehicle, signed: Bool, _ s: VehicleLayer.Scene) -> Words {
         let headsign = signed && !v.headsign.isEmpty ? v.headsign : nil
-        if let w = words, w.line == v.line, w.extra == v.extra, w.headsign == headsign, w.theme == s.theme { return w }
+        if let w = words, w.line == v.line, w.extra == v.extra, w.live == v.live, w.headsign == headsign, w.theme == s.theme { return w }
         if let w = words, w.line == v.line, w.theme == s.theme, !s.hasTime { return w } // (its turn comes)
-        let c = LineColors.color(for: v.line), icon = MapIcon.vehicle(v.line, extra: v.extra)
-        let w = Words(line: v.line, extra: v.extra, headsign: headsign, theme: s.theme, fill: s.theme.dark ? c.darkLine : c.bg, size: icon.size,
+        let c = LineColors.color(for: v.line), icon = MapIcon.vehicle(v.line, extra: v.extra, isLive: v.live)
+        let w = Words(line: v.line, extra: v.extra, live: v.live, headsign: headsign, theme: s.theme, fill: s.theme.dark ? c.darkLine : c.bg, size: icon.size,
                       badge: icon.image(s.theme), sign: headsign.map { MapNameStyle(size: 11, ink: 0x444444, darkInk: 0xE5E5E5, maxWidth: 160).image("→ \($0)", s.theme) })
         words = w
         return w
@@ -711,18 +715,18 @@ final class VehicleGlyph {
         setSigned(false)
         (along, wanted) = (0, 0)
         settle(0, 0)
-        top.opacity = Float(s.alpha(v, faded: 0.45))
+        top.opacity = Float(s.strength(v, faded: 0.45))
         top.zPosition = marked ? 1 : 0
         (spans, laid) = ([], nil)
         box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
         setRing(marked ? size.width / 2 + 8 : nil, at: c, fill)
     }
 
-    private var far: (line: ShownLine, theme: MapTheme, size: CGSize, image: UIImage)?
+    private var far: (line: ShownLine, live: Bool, theme: MapTheme, size: CGSize, image: UIImage)?
     private func dotIcon(_ v: MapVehicle, _ theme: MapTheme) -> (size: CGSize, image: UIImage) {
-        if let f = far, f.line == v.line, f.theme == theme { return (f.size, f.image) }
-        let c = LineColors.color(for: v.line), icon = MapIcon.vehicleDot(theme.dark ? c.darkLine : c.bg), image = icon.image(theme)
-        far = (v.line, theme, icon.size, image)
+        if let f = far, f.line == v.line, f.live == v.live, f.theme == theme { return (f.size, f.image) }
+        let icon = MapIcon.vehicleDot(LineColors.color(for: v.line), isLive: v.live), image = icon.image(theme)
+        far = (v.line, v.live, theme, icon.size, image)
         return (icon.size, image)
     }
 
@@ -787,7 +791,7 @@ final class VehicleGlyph {
         }
         setRing(marked ? max(16, W * 1.6) : nil, at: centre, fill)
         top.isHidden = s.isAside(v.id)
-        top.opacity = s.stale || !v.live ? 0.7 : 1
+        top.opacity = s.stale ? 0.7 : 1
         top.zPosition = marked ? 1 : 0
         label(words, above: CGPoint(x: centre.x, y: centre.y - lift), s)
     }
@@ -861,7 +865,7 @@ final class VehicleGlyph {
     /// Metres: as high as it is, and more from further away, as it is wider there.
     private static func high(_ v: MapVehicle, _ widthM: Double) -> Double { (v.make.road ? 3.1 : v.hop.mode == .tram ? 3.4 : 4.1) * min(2, widthM / v.make.width) }
 
-    /// How much of it is there in the world: in quarters, which are the smoothest to draw, but for the moment in which it comes.
+    /// How much of it is there in the world, less in the moment in which it comes.
     private func there(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> Double {
         guard s.fills else { return 1 }
         let come = min(1, (CACurrentMediaTime() - born) / Self.comes)
