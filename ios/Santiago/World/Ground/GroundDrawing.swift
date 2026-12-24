@@ -12,8 +12,9 @@ actor GroundDrawing {
         /// For the pages with and without bridges.
         struct Kind: Hashable { var dark: Bool, bare: Bool }
         var takes: [Kind: [Int: [Int32]]] = [:], used = 0
-        /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the underpasses below them.
-        private(set) var left: [Int32: (points: [SIMD2<Int32>], lines: [Range<Int>])] = [:], open: Set<Int32> = []
+        struct Parts { var points: [SIMD2<Int32>] = [], lines: [Range<Int>] = [] }
+        /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open.
+        private(set) var left: [Int32: Parts] = [:], open: [Int32: Parts] = [:]
         private var isLookedAt = false
         init(_ t: VectorTile) { tile = t }
 
@@ -25,29 +26,40 @@ actor GroundDrawing {
                 let kind = layer.value(f, "brunnel")
                 if kind == .text("bridge") { continue }
                 func at(_ r: Range<Int>) -> (Int) -> CLLocationCoordinate2D { { GroundDrawing.place(layer.points[r.lowerBound + $0], key, layer.extent) } }
+                func add(_ p: ClosedRange<Double>, of r: Range<Int>, to out: inout Parts) {
+                    guard r.count > 1 else { return }
+                    let from = out.points.count
+                    func add(_ v: Double) {
+                        let i = min(r.count - 2, Int(v)), a = SIMD2<Double>(layer.points[r.lowerBound + i]), b = SIMD2<Double>(layer.points[r.lowerBound + i + 1]), q = a + (b - a) * (v - Double(i))
+                        out.points.append(SIMD2<Int32>(q.rounded(.toNearestOrEven)))
+                    }
+                    add(p.lowerBound)
+                    for i in stride(from: Int(p.lowerBound) + 1, to: Int(p.upperBound.rounded(.up)), by: 1) { out.points.append(layer.points[r.lowerBound + i]) }
+                    add(p.upperBound)
+                    out.lines.append(from..<out.points.count)
+                }
+                var rest = Parts(), isCut = false
                 if kind == .text("tunnel") {
-                    if layer.lines[f.lines].contains(where: { decks.isUnder(cuts, $0.count, at($0)) }) { open.insert(Int32(k)) }
+                    var free = Parts()
+                    for r in layer.lines[f.lines] {
+                        var from = 0.0
+                        for p in decks.open(below: cuts, r.count, at(r)) {
+                            if p.lowerBound > from { add(from...p.lowerBound, of: r, to: &rest) }
+                            add(p, of: r, to: &free)
+                            (from, isCut) = (p.upperBound, true)
+                        }
+                        if Double(r.count - 1) > from { add(from...Double(r.count - 1), of: r, to: &rest) }
+                    }
+                    if isCut { (left[Int32(k)], open[Int32(k)]) = (rest, free) }
                     continue
                 }
                 let ways = GroundDrawing.ways(f, layer)
-                var points: [SIMD2<Int32>] = [], lines: [Range<Int>] = [], isCut = false
                 for r in layer.lines[f.lines] {
                     let parts = decks.left(ways, by: cuts, r.count, at(r))
                     isCut = isCut || parts != nil
-                    for p in parts ?? [0...Double(r.count - 1)] {
-                        let from = points.count
-                        func add(_ v: Double) {
-                            let i = min(r.count - 2, Int(v)), a = SIMD2<Double>(layer.points[r.lowerBound + i]), b = SIMD2<Double>(layer.points[r.lowerBound + i + 1]), q = a + (b - a) * (v - Double(i))
-                            points.append(SIMD2<Int32>(q.rounded(.toNearestOrEven)))
-                        }
-                        guard r.count > 1 else { continue }
-                        add(p.lowerBound)
-                        for i in stride(from: Int(p.lowerBound) + 1, to: Int(p.upperBound.rounded(.up)), by: 1) { points.append(layer.points[r.lowerBound + i]) }
-                        add(p.upperBound)
-                        lines.append(from..<points.count)
-                    }
+                    for p in parts ?? [0...Double(r.count - 1)] { add(p, of: r, to: &rest) }
                 }
-                if isCut { left[Int32(k)] = (points, lines) }
+                if isCut { left[Int32(k)] = rest }
             }
         }
     }
@@ -140,10 +152,11 @@ actor GroundDrawing {
             guard let read = tile(l.source), let layer = read.tile.layers[l.from] else { continue }
             let isWay = decks != nil && l.from == "transportation", kind = Read.Kind(dark: dark, bare: decks != nil)
             let takes = read.takes[kind]?[i] ?? {
-                let list = layer.features.indices.compactMap { k -> Int32? in
+                // (the open part of an underpass is a thing of its own beside the rest of it: `~k`)
+                let list = layer.features.indices.flatMap { k -> [Int32] in
                     let f = layer.features[k]
-                    if l.isArea, f.kind != .area { return nil }
-                    return l.filter.map { $0.value(GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: isWay && read.open.contains(Int32(k)))).isTrue } ?? true ? Int32(k) : nil
+                    if l.isArea, f.kind != .area { return [] }
+                    return (isWay && read.open[Int32(k)] != nil ? [Int32(k), ~Int32(k)] : [Int32(k)]).filter { n in l.filter.map { $0.value(GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: n < 0)).isTrue } ?? true }
                 }
                 read.takes[kind, default: [:]][i] = list
                 return list
@@ -157,19 +170,19 @@ actor GroundDrawing {
                 c.setMiterLimit(2)
             }
             let bend = l.bend / metres
-            for k in takes {
-                let f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
-                guard high.x > -room, high.y > -room, low.x < Double(n) + room, low.y < Double(n) + room else { continue }
+            for n in takes {
+                let isOpen = n < 0, k = isOpen ? ~n : n, f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
+                guard high.x > -room, high.y > -room, low.x < Double(GroundPages.full) + room, low.y < Double(GroundPages.full) + room else { continue }
                 // (what a deck carries is painted on that; a bridge that is not drawn for itself stays in the picture, or the road would stop at the river)
                 var lines = layer.lines[f.lines], from = layer.points
                 if let decks, isWay, layer.value(f, "brunnel") == .text("bridge") {
                     lines = bare(f, layer, decks, page, up)[...]
                     if lines.isEmpty { continue }
-                } else if isWay, let left = read.left[k] {
+                } else if isWay, let left = isOpen ? read.open[k] : read.left[k] {
                     (from, lines) = (left.points, left.lines[...])
                     if lines.isEmpty { continue }
                 }
-                let scene = GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: isWay && read.open.contains(k))
+                let scene = GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: isOpen)
                 guard case var .colour(v) = l.colour.value(scene) else { continue }
                 v.w *= Float(l.opacity.value(scene).number ?? 1)
                 var width = 0.0

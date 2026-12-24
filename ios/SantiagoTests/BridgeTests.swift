@@ -9,7 +9,7 @@ import Testing
 struct BridgeTests {
     struct Piece {
         var way: UInt8
-        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, isCut = false
+        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, isCut = false, isOpenBelow = false
         var line: [SIMD3<Double>]
     }
     struct Body {
@@ -29,7 +29,7 @@ struct BridgeTests {
             let p = l.map { frame.place(SIMD2($0.x, $0.y)) }
             return [steps(p.map { Int(($0.longitude * 4e6).rounded()) }), steps(p.map { Int(($0.latitude * 4e6).rounded()) }), steps(l.map { Int(($0.z * 100).rounded()) })]
         }
-        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) }, pieces.map(\.structure), pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
+        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map(\.structure), pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
         all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 }] + columns(bodies.flatMap(\.line))
         all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
         let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 })
@@ -264,10 +264,23 @@ struct BridgeTests {
         #expect(left(.rails, [SIMD2(-8, 0), SIMD2(8, 0)]) == [], "all of it is on the deck")
         #expect(left(.rails, [SIMD2(-100, 6), SIMD2(100, 6)]) == nil, "the track beside it is not")
         #expect(left(.roads, [SIMD2(-100, 0), SIMD2(100, 0)]) == nil && left(.rails, [SIMD2(0, -50), SIMD2(0, 50)]) == nil)
-        func isUnder(_ line: [SIMD2<Double>]) -> Bool { i.isUnder(cuts, line.count) { Self.frame.place(line[$0]) } }
-        #expect(isUnder([SIMD2(0, -50), SIMD2(0, 50)]) && !isUnder([SIMD2(30, -50), SIMD2(30, 50)]))
         // A bridge the maps know of is left out by its own name (`bare`).
         #expect(try Self.index([Piece(way: 0, line: deck.line)]).cuts(in: square) == [])
+    }
+
+    /// Below such a deck an underpass is a road on the land; but only there, and only one that is no real tunnel: the motorway's at Seelisberg, 249 m below a road over a brook, was drawn across the land for 2 km.
+    @Test func onlyWhatPassesBelowIsOpen() throws {
+        func index(_ isOpenBelow: Bool) throws -> BridgeIndex {
+            try Self.index([0, 8].map { Piece(way: 0, width: 3, isCut: true, isOpenBelow: isOpenBelow, line: [SIMD3(-10, $0, 424.5), SIMD3(10, $0, 424.5)]) })
+        }
+        func open(_ i: BridgeIndex, _ line: [SIMD2<Double>]) -> [ClosedRange<Double>] { i.open(below: i.cuts(in: BridgeIndex.key(Self.middle, 14)), line.count) { Self.frame.place(line[$0]) } }
+        let i = try index(true)
+        #expect(open(i, [SIMD2(0, -10), SIMD2(0, 18)]) == [0...1], "from one portal to the other")
+        #expect(open(i, [SIMD2(30, -50), SIMD2(30, 50)]) == [], "it is beside them")
+        // 2 km of it: from 4 m before the one to 4 m behind the other, and what is between the two.
+        let long = open(i, [SIMD2(0, -1000), SIMD2(0, 1000)])
+        #expect(long.count == 1 && abs(long[0].lowerBound * 2000 - 996) < 1.5 && abs(long[0].upperBound * 2000 - 1012) < 1.5, "\(long)")
+        #expect(open(try index(false), [SIMD2(0, -1000), SIMD2(0, 1000)]) == [], "one far below the land stays a tunnel")
     }
 
     /// Feldstrasse in Zug: a train goes straight over the road, 6.9 m above it, on each of the tracks, and one on the road stays below.
@@ -284,6 +297,21 @@ struct BridgeTests {
             #expect(abs(i.height(s, at: p) { _ in 417.6 } - 424.5) < 0.4)
             #expect(i.carries(.roads, at: p, toward: SIMD2(along.y, -along.x)) == nil)
         }
+    }
+
+    /// In the app's file the road below Feldstrasse's tracks is open, and nothing that lies far below the land: the motorway at Seelisberg, a railway near Bellinzona, the tram at Schwamendingen, the railway at Zürich's airport.
+    @Test func realTunnelsStayClosed() throws {
+        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        func open(_ lat: Double, _ lon: Double) -> Int {
+            // (eight lines of 100 m through the place, whichever way the tunnel runs)
+            let f = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon)), cuts = i.cuts(in: BridgeIndex.key(CLLocationCoordinate2D(latitude: lat, longitude: lon), 14))
+            return (0..<8).count { k in
+                let d = SIMD2(cos(Double(k) * .pi / 8), sin(Double(k) * .pi / 8)) * 50
+                return !i.open(below: cuts, 2) { f.place($0 == 0 ? -d : d) }.isEmpty
+            }
+        }
+        #expect(open(47.17995, 8.51651) > 0)
+        for (lat, lon) in [(46.9606, 8.5266), (46.1449, 8.9894), (47.4060, 8.5636), (47.4511, 8.5647)] { #expect(open(lat, lon) == 0, "\(lat), \(lon)") }
     }
 
     /// Two tracks side by side lie on one body, which carries them: it is under both, and theirs has no underside of its own.
@@ -308,6 +336,11 @@ struct BridgeTests {
             let piece = try #require(f.pieces.first { $0.id == id }), end = f.points[piece.points.upperBound - 1], at = BridgeFile.place(end), metre = 111_320.0
             #expect(!piece.goesOn.last && hypot((at.longitude - lon) * metre * cos(lat * .pi / 180), (at.latitude - lat) * metre) < 0.3, "\(id)")
             #expect(Double(end.z) / 100 > height - 0.3 && Double(end.z) / 100 < height + 0.7, "\(end.z)")
+        }
+        // A funicular is too steep for that: its decks go on along its own track, as at Andermatt's and Les Marécottes' (2.1 m over the land before, to which the app brought the deck down while the car stayed up).
+        for id in [0x55A7E568, 0x574BE3B4] as [UInt32] {
+            let piece = try #require(f.pieces.first { $0.id == id })
+            #expect(piece.goesOn == BridgeFile.Ends(first: true, last: true), "\(id)")
         }
     }
 

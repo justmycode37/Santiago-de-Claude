@@ -32,6 +32,8 @@ nonisolated struct BridgeFile: Sendable {
         var points: Range<Int>
         /// No map calls it a bridge: a part of a way that hangs over the land, since the survey has the road below as an underpass (Feldstrasse in Zug).
         var isCut = false
+        /// What the maps call a tunnel or an underpass goes through below it at the height of the land; a real tunnel is far deeper.
+        var isOpenBelow = false
     }
     /// What several pieces side by side lie on.
     struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int> }
@@ -130,7 +132,7 @@ nonisolated struct BridgeFile: Sendable {
         guard !c.isBroken, on.allSatisfy({ $0 <= m }), widths.allSatisfy({ $0 <= Self.widest }) else { return false }
         for i in 0..<n {
             guard let way = Way(rawValue: ways[i] & 15), let structure = Structure(rawValue: structures[i]) else { return false }
-            pieces.append(Piece(way: way, structure: structure, goesOn: ends(ways[i]), width: Float(widths[i]) / 100, id: ids[i], body: on[i] == 0 ? nil : on[i] - 1, points: ofPieces[i], isCut: ways[i] & 64 != 0))
+            pieces.append(Piece(way: way, structure: structure, goesOn: ends(ways[i]), width: Float(widths[i]) / 100, id: ids[i], body: on[i] == 0 ? nil : on[i] - 1, points: ofPieces[i], isCut: ways[i] & 64 != 0, isOpenBelow: ways[i] & 128 != 0))
         }
         points = lines(ofPieces.last!.upperBound, &c)
         c.next()
@@ -339,27 +341,46 @@ nonisolated struct BridgeIndex: Sendable {
         }
         if let f = from, Double(count - 1) > f { out.append(f...Double(count - 1)) }
         guard any else { return nil }
-        // (in metres along it and back)
-        var along = [0.0]
-        for i in 1..<count { let a = at(i - 1), b = at(i); along.append(along[i - 1] + simd_length(SIMD2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude)) * 111_320) }
-        func metres(_ v: Double) -> Double { let i = min(count - 2, Int(v)); return along[i] + (along[i + 1] - along[i]) * (v - Double(i)) }
-        func number(_ m: Double) -> Double { let i = min(count - 2, max(0, (along.firstIndex { $0 > m } ?? count) - 1)), l = along[i + 1] - along[i]; return Double(i) + (l > 0 ? min(1, max(0, (m - along[i]) / l)) : 0) }
+        let m = Metres(count, at)
         return out.indices.map { k in
-            let r = out[k], a = metres(r.lowerBound), b = metres(r.upperBound)
+            let r = out[k], a = m.along(r.lowerBound), b = m.along(r.upperBound)
             // (over a short one a third of it, so that nothing is left to lie on what goes below)
-            let before = k == 0 ? a : a - metres(out[k - 1].upperBound), after = (k == out.count - 1 ? along[count - 1] : metres(out[k + 1].lowerBound)) - b
-            return (r.lowerBound > 0 ? number(a - min(Self.under, before / 3)) : r.lowerBound)...(r.upperBound < Double(count - 1) ? number(b + min(Self.under, after / 3)) : r.upperBound)
+            let before = k == 0 ? a : a - m.along(out[k - 1].upperBound), after = (k == out.count - 1 ? m.long : m.along(out[k + 1].lowerBound)) - b
+            return (r.lowerBound > 0 ? m.number(a - min(Self.under, before / 3)) : r.lowerBound)...(r.upperBound < Double(count - 1) ? m.number(b + min(Self.under, after / 3)) : r.upperBound)
         }
     }
 
-    /// Whether a line of the flat map's goes under one of these decks.
-    func isUnder(_ cuts: [Int], _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> Bool {
-        guard count > 1, touches(cuts, count, at) else { return false }
-        for i in 0..<count - 1 {
-            let a = at(i), b = at(i + 1), d = SIMD2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude) * 111_320, n = min(500, max(1, Int(simd_length(d))))
-            for j in 0...n { let t = Double(j) / Double(n); if isAt(cuts, CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t), toward: .zero, on: nil) { return true } }
+    /// The points of a line as metres along it, and back.
+    private struct Metres {
+        private var at = [0.0]
+        var long: Double { at[at.count - 1] }
+        init(_ count: Int, _ place: (Int) -> CLLocationCoordinate2D) {
+            var a = place(0)
+            for i in 1..<count { let b = place(i); at.append(at[i - 1] + simd_length(SIMD2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude)) * 111_320); a = b }
         }
-        return false
+        func along(_ v: Double) -> Double { let i = min(at.count - 2, Int(v)); return at[i] + (at[i + 1] - at[i]) * (v - Double(i)) }
+        func number(_ m: Double) -> Double { let i = min(at.count - 2, max(0, (at.firstIndex { $0 > m } ?? at.count) - 1)), l = at[i + 1] - at[i]; return Double(i) + (l > 0 ? min(1, max(0, (m - at[i]) / l)) : 0) }
+    }
+
+    /// Metres of an underpass between two decks, or between one and its portal, that are open, too: the land is as low there.
+    static let between = 12.0
+
+    /// The parts of a tunnel or an underpass of the flat map's that are none, as such a deck is over them and the land below it is where they are (`Piece.isOpenBelow`): as numbers of its points, as `left` has them.
+    /// The rest of it stays a tunnel: the one of the motorway at Seelisberg is 2 km long in one tile.
+    func open(below cuts: [Int], _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> [ClosedRange<Double>] {
+        let cuts = cuts.filter { file.pieces[$0].isOpenBelow }
+        guard count > 1, touches(cuts, count, at) else { return [] }
+        let m = Metres(count, at), n = min(5000, max(1, Int(m.long.rounded(.up))))
+        guard m.long > 0.01 else { return [] }
+        var out: [ClosedRange<Double>] = []
+        for j in 0...n {
+            let s = m.long * Double(j) / Double(n), v = m.number(s), i = min(count - 2, Int(v)), a = at(i), b = at(i + 1), t = v - Double(i)
+            var isBelow = false
+            each(at: CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t), toward: .zero, room: 0) { isBelow = isBelow || file.pieces[$0.piece].isOpenBelow }
+            guard isBelow else { continue }
+            if let l = out.last, s - l.upperBound <= Self.between { out[out.count - 1] = l.lowerBound...s } else { out.append(s...s) }
+        }
+        return out.map { r in m.number(r.lowerBound <= Self.between ? 0 : r.lowerBound - Self.under)...(r.upperBound >= m.long - Self.between ? Double(count - 1) : m.number(r.upperBound + Self.under)) }
     }
 
     private func touches(_ cuts: [Int], _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> Bool {
