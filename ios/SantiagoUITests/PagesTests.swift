@@ -25,6 +25,19 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [said], timeout: 10), .completed, "the timetable was still open, and took the tap")
     }
 
+    /// docs/design.md, "Layout"
+    @MainActor func testStaysUprightWhenTheIPhoneIsTurned() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SANTIAGO_SCENE"] = "timetable-stand-in"
+        app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(app.buttons["Explore"].waitForExistence(timeout: 20))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
+    }
+
     /// How far it was scrolled, what was opened in it and where a trip goes.
     @MainActor func testAPageComesBackWhereItWasLeft() {
         continueAfterFailure = false

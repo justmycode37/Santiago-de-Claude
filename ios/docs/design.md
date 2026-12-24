@@ -18,6 +18,8 @@ outline symbols, one filled button at most.
 
 ## Layout
 
+Portrait only: on its side an iPhone has room for one card over the strip and the tabs, and a sheet covers the map. Landscape would need a layout of its own.
+
 Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
 - **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
