@@ -32,6 +32,8 @@ final class NamePart: WorldPart {
     private var labels: [CGRect] = []
     /// The map's own signs and their names: they go first.
     private var signs: [WorldSign] = []
+    /// Points of the screen that no name gets: who the map is from stands there.
+    private var reserved: [CGRect] = []
 
     private var program: (any MTLRenderPipelineState)?
     private var maker: NameMaker?
@@ -71,9 +73,9 @@ final class NamePart: WorldPart {
     var count: Int { drawn?.batch.names.count { $0.left == NameShader.Name.stays } ?? 0 }
 
     /// The map has laid out its own signs, or vehicles have moved. - Returns: whether that is another picture
-    func stand(beside signs: [WorldSign], labels: [CGRect]) -> Bool {
-        guard signs != self.signs || labels != self.labels else { return false }
-        (self.signs, self.labels) = (signs, labels)
+    func stand(beside signs: [WorldSign], labels: [CGRect], reserved: [CGRect] = []) -> Bool {
+        guard signs != self.signs || labels != self.labels || reserved != self.reserved else { return false }
+        (self.signs, self.labels, self.reserved) = (signs, labels, reserved)
         version += 1
         return true
     }
@@ -136,7 +138,7 @@ final class NamePart: WorldPart {
         load(world.feed)
         // (what it holds is let go where it is answered, not on the main thread)
         let work = Task.detached(priority: .medium) { [maker, ask = NameMaker.Ask(frame: frame, style: style, tiles: blobs, nothing: nothing, letters: glyphs, noLetters: noGlyphs,
-                                                                                signs: signs, labels: labels, land: world.ground?.heights ?? { @Sendable _ in nil }, shownAt: drawn?.at ?? frame.time,
+                                                                                signs: signs, labels: labels, reserved: reserved, land: world.ground?.heights ?? { @Sendable _ in nil }, shownAt: drawn?.at ?? frame.time,
                                                                                 generation: generation)] in await maker.make(ask) }
         Task { [weak self, weak world] in
             let a = await work.value
@@ -278,7 +280,7 @@ actor NameMaker {
         /// Tiles that are there, and those it is known of that there are none.
         var tiles: [TileKey: TileBlob], nothing: Set<TileKey>
         var letters: [TileKey: TileBlob], noLetters: Set<TileKey>
-        var signs: [WorldSign], labels: [CGRect], land: @Sendable (CLLocationCoordinate2D) -> Double?
+        var signs: [WorldSign], labels: [CGRect], reserved: [CGRect] = [], land: @Sendable (CLLocationCoordinate2D) -> Double?
         /// When the last ones came.
         var shownAt: Double
         /// Whoever asks has thrown away what was before this one.
@@ -376,7 +378,7 @@ actor NameMaker {
         settle(f.time, shownAt: a.shownAt)
         let places = NameBoard.place(names.map { n in
             NameBoard.Name(at: n.name.at, sign: n.picture.sign, places: n.picture.places, stays: standing[n.name.id].flatMap { $0.left == nil ? $0.side : nil })
-        }, beside: a.signs, labels: a.labels, f, land: a.land)
+        }, beside: a.signs, labels: a.labels, reserved: a.reserved, f, land: a.land)
 
         // Who comes, stays and goes.
         var there = Set<String>()

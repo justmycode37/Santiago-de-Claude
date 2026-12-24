@@ -45,6 +45,24 @@ final class SharedJourneyTests: XCTestCase {
         XCTAssertNil(SharedJourney(record: r))
     }
 
+    /// The record is kept on the server for over a year: no wheelchair, steps, escalators or hills in its bytes. A record that has them opens.
+    func testALinkDoesNotSayHowItsSenderWalks() throws {
+        let all = Kante_V1_PlanOptions.with {
+            $0.walkSpeed = 0.9; $0.maxWalkMin = 25; $0.transferMarginS = 120; $0.modes = [.rail, .bus]
+            $0.stairs = .never; $0.escalators = false; $0.wheelchair = true; $0.hills = .avoid; $0.flatterChanges = true; $0.maxTransfers = 3
+        }
+        let s = with(full) { $0.options = all }, sent = try Kante_V1_SharedJourney(serializedBytes: s.record.serializedData()).options
+        XCTAssertEqual(sent, .with { $0.walkSpeed = 0.9; $0.maxWalkMin = 25; $0.transferMarginS = 120; $0.modes = [.rail, .bus] })
+        XCTAssertFalse(sent.hasWheelchair || sent.hasEscalators || sent.hasFlatterChanges || sent.stairs != .unspecified || sent.hills != .unspecified)
+        XCTAssertFalse(with(full) { $0.options = .with { $0.wheelchair = true } }.record.hasOptions)
+        XCTAssertEqual(JourneyPlanner.pace(of: sent, over: .init()), JourneyPlanner.pace(of: all, over: .init()), "found as with all of them")
+        XCTAssertEqual(s.link(), full.link(), "the long link has none of it")
+        // (the web app's have them)
+        var web = full.record
+        web.options = all
+        XCTAssertEqual(SharedJourney(record: web)?.options, all)
+    }
+
     func testWhatIsNoJourney() {
         XCTAssertNotNil(with(full) { $0.via = olten }.validated())
         for stay in [-60, 43_260] { XCTAssertNil(with(full) { $0.via = olten; $0.via!.stayS = stay }.validated()) }

@@ -4,9 +4,9 @@
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]
-#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [-- -key value …]
+#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
-#       --calm: Reduce Motion and Reduce Transparency are on for this picture
+#       --calm: Reduce Motion and Reduce Transparency are on for this picture; --contrast: Increase Contrast is
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
 #   scripts/dev.sh reboot                      restarts the simulators (a system prompt left open lies over every picture)
@@ -56,8 +56,9 @@ up() { # boots simulator $1
   echo "SIMULATOR DOES NOT BOOT ($1). Is a macOS password prompt open (Developer Tools Access)? It holds every simulator up." >&2; exit 3
 }
 
-defaults_again() { # the settings the last scene left in simulator $1 (another language, for one) go: the tests expect the default ones
+defaults_again() { # the settings the last scene left in simulator $1 (another language, large text) go: the tests expect the default ones
   local data key
+  xcrun simctl ui "$1" content_size large; xcrun simctl ui "$1" increase_contrast disabled; xcrun simctl ui "$1" appearance light
   data=$(xcrun simctl get_app_container "$1" $bundle data 2>/dev/null) && [ -d "$data" ] || return 0
   xcrun simctl terminate "$1" $bundle 2>/dev/null
   for key in santiago.settings.v1 santiago.language.system AppleLanguages; do
@@ -103,10 +104,10 @@ sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
   ok=$?; [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok ;;
 shot)
   scene="$1"; out="$2"; shift 2
-  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= args=()
+  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled args=()
   while [ $# -gt 0 ]; do case "$1" in
     --dark) look=dark; shift ;; --wait) wait=$2; shift 2 ;; --loc) loc=$2; shift 2 ;;
-    --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --calm) calm=1; shift ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
+    --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --calm) calm=1; shift ;; --contrast) contrast=enabled; shift ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
   esac; done
   [ ! -e "$dd/failed" ] || { echo "the last build failed: there is only an older app" >&2; exit 1; }
   [ -d "$app" ] || { echo "no build yet: scripts/dev.sh build" >&2; exit 1; }
@@ -115,6 +116,7 @@ shot)
   xcrun simctl ui "$id" appearance $look
   case "$text" in large) t=large ;; XL) t=extra-large ;; XXL) t=extra-extra-large ;; XXXL) t=extra-extra-extra-large ;; AX3) t=accessibility-large ;; AX5) t=accessibility-extra-extra-extra-large ;; *) t=$text ;; esac
   xcrun simctl ui "$id" content_size "$t"
+  xcrun simctl ui "$id" increase_contrast $contrast
   xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
   xcrun simctl terminate "$id" $bundle 2>/dev/null
   xcrun simctl install "$id" "$app" || exit 1

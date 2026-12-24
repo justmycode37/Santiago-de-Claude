@@ -5,6 +5,7 @@ import SwiftUI
 struct LocationCard: View {
     @Environment(AppModel.self) private var app
     @Environment(LocationService.self) private var location
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         if app.askingLocation {
@@ -25,7 +26,7 @@ struct LocationCard: View {
             .padding(18)
             .glassEffect(.regular, in: .rect(cornerRadius: 30))
             .padding(.horizontal, 12)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             .accessibilityElement(children: .contain)
             .onChange(of: location.authorization) { _, now in
                 if now != .notDetermined { withAnimation(.snappy) { app.answeredLocation() } }

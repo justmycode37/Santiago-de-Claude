@@ -55,8 +55,10 @@ struct NextDeparturesIntent: AppIntent {
     @Parameter(title: "Stop", requestValueDialog: "Which stop?") var stop: StopEntity
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        let state = OutsideStore.shared.state, now = Date.now
-        let board = KeptBoard(tried: now).after(await OutsideBoard.load(stop.stop, engine: state.engine), now: now)
+        let state = OutsideStore.shared.state, answer = await OutsideBoard.load(stop.stop, engine: state.engine)
+        // (which are still to come is told by the timetable's time, also where the phone's clock is wrong; the times said are the timetable's own)
+        let now = Date.now.addingTimeInterval(OutsideStore.shared.clockError)
+        let board = KeptBoard(tried: now).after(answer, now: now)
         let shown = BoardShown(stop: stop.stop, board: board, words: state.words, now: now)
         return .result(dialog: dialog(board, now: now), view: BoardSnippet(shown: shown, isRightToLeft: state.isRightToLeft))
     }

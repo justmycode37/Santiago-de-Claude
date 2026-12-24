@@ -179,8 +179,8 @@ struct MapHostTests {
         func up(_ sea: Double) -> Double { sea * blend }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
-        var labels: [CGRect] = [], signs: [WorldSign] = []
-        func laidOut(_ s: [WorldSign]) { signs = s }
+        var labels: [CGRect] = [], signs: [WorldSign] = [], reserved: [CGRect] = []
+        func laidOut(_ s: [WorldSign], reserved r: [CGRect]) { (signs, reserved) = (s, r) }
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
         func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
         var flights: [(to: CLLocationCoordinate2D, takes: Double)] = [], sleeps: [Bool] = []
@@ -288,6 +288,7 @@ struct MapHostTests {
         #expect(world.signs.isEmpty, "the flat map has its own names")
         model.setCamera(pitch: 50, duration: 0)
         #expect(await until { stop.nameSide != nil && world.signs.count == 2 })
+        #expect(await until { !host.view.credit.isHidden && world.reserved == [host.view.credit.frame] }, "nor over who the map is from")
         #expect(world.signs[0].area == stop.iconRect(at: .zero) && world.signs[1].area.minY >= world.signs[0].area.maxY - MapNameStyle.halo)
         #expect(world.signs.allSatisfy { $0.at.latitude == stop.seenAt.latitude && $0.at.longitude == stop.seenAt.longitude })
         layer.surface.setMarkers([])

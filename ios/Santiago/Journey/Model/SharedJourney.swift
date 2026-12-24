@@ -189,13 +189,24 @@ nonisolated extension SharedJourney {
         r.at = UInt32(clamping: at)
         r.rides = rides
         r.description_p = description ?? ""
-        if let options { r.options = options }
+        if let sent = options.flatMap(Self.sent) { r.options = sent }
         if let core, !core.isEmpty { r.core = core }
         if let via {
             r.via = Self.end(via.place)
             r.viaStayS = UInt32(clamping: via.stayS)
         }
         return r
+    }
+
+    /// What a link says of its sender's settings: the pace and the modes, which are all that opening it asks for
+    /// (`JourneyPlanner.pace`). Wheelchair, steps, escalators and hills are nobody else's business and stay here.
+    static func sent(_ o: Kante_V1_PlanOptions) -> Kante_V1_PlanOptions? {
+        var out = Kante_V1_PlanOptions()
+        if o.hasWalkSpeed { out.walkSpeed = o.walkSpeed }
+        if o.hasMaxWalkMin { out.maxWalkMin = o.maxWalkMin }
+        if o.hasTransferMarginS { out.transferMarginS = o.transferMarginS }
+        out.modes = o.modes
+        return out == Kante_V1_PlanOptions() ? nil : out
     }
 
     init?(record r: Kante_V1_SharedJourney) {

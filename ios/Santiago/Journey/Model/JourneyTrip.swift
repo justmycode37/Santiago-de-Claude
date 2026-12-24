@@ -145,7 +145,7 @@ nonisolated struct WalkWatch: Sendable {
         let platforms = [st.prevRide.map { QuayText.label(t.rides[$0].to) ?? "" }, st.nextRide.map { QuayText.label(t.rides[$0].from) ?? "" }].map { $0 ?? "" }
         // (its ends, not its line: the way is another one once it is routed)
         let ends = st.lines.first?.first.flatMap { a in st.lines.last?.last.map { Ends(a: e6(st.kind == .change ? st.off ?? a : a), b: e6(st.kind == .change ? st.on ?? $0 : $0), platforms: platforms) } }
-        return Asked(ends: ends, room: st.kind == .change && st.reroute == nil ? t.changeRoomS(i).map { Int($0.rounded()) } : nil)
+        return Asked(ends: ends, room: st.kind == .change && st.reroute == nil && !st.isStations ? t.changeRoomS(i).map { Int($0.rounded()) } : nil)
     }
 
     /// The walks to ask for now; each is asked for once until something about it changes.
@@ -159,11 +159,14 @@ nonisolated struct WalkWatch: Sendable {
         }
     }
 
-    /// Walk `i` got another way from where the traveller is: nothing to ask again as it stands.
+    /// Walk `i` got another way, a station's own or one from where the traveller is: nothing to ask again as it stands.
     mutating func took(_ i: Int, in t: JourneyTimeline) {
         asked[i] = Self.state(t, i)
         routed[i] = asked[i]?.ends
     }
+
+    /// The answer for walk `i` was for before: it is due again.
+    mutating func askAgain(_ i: Int) { asked[i] = nil }
 
     /// The answer for walk `i`: put on the timeline, unless it failed and the way on show still fits. Asked again next time where it failed.
     mutating func answered(_ i: Int, _ walk: Kante_V1_Walk?, in t: inout JourneyTimeline, speed: Double) {
@@ -173,6 +176,7 @@ nonisolated struct WalkWatch: Sendable {
             return t.rewalked(i, nil, speed: speed)
         }
         t.rewalked(i, walk, speed: speed)
+        if let walk { t.takeEngineWalk(walk, for: i) }
         // (the way's own ends may lie a little beside the platforms')
         asked[i] = Self.state(t, i)
         routed[i] = asked[i]?.ends

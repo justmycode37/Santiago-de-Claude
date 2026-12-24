@@ -182,6 +182,17 @@ final class ScanSessionTests: XCTestCase {
         XCTAssertEqual(s.sheet(now: 10, route: route).lines.last?.text, "Your 32 leaves from Zürich, Zehntenhausplatz, not from this stop.")
     }
 
+    func testAnAnswerForTheLastPictureIsDropped() {
+        let s = ScanSession(), asked = s.generation
+        s.update(7, askedIn: asked) { $0.departuresBusy = true }
+        XCTAssertTrue(s.evidence(7).departuresBusy)
+        s.reset() // (a photo in place of the camera)
+        s.update(7) { $0.departuresBusy = true }
+        s.update(7, askedIn: asked) { ($0.departuresBusy, $0.departuresFailed) = (false, true) }
+        XCTAssertTrue(s.evidence(7).departuresBusy, "its own request is still out")
+        XCTAssertFalse(s.evidence(7).departuresFailed)
+    }
+
     func testPhotosRecogniseAfterThreeClearPictures() throws {
         let s = try Self.session(at: .init(latitude: 46.9488, longitude: 7.4391), accuracy: 60)
         s.findCandidates()

@@ -141,7 +141,7 @@ private struct TripFoot: View {
                 }
                 .font(.subheadline)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: [words.arrival, now.arrival, now.late, words.destination].compactMap { $0 }.joined(separator: " ")))
+                .accessibilityLabel(Text(verbatim: [words.arrival, now.arrival, now.late.map(SignedNumber.spoken), words.destination].compactMap { $0 }.joined(separator: " ")))
                 Spacer(minLength: 4)
                 Group {
                     if now.tone != .arrived { Button(intent: NextStepIntent()) { Text(verbatim: words.next) } }

@@ -50,7 +50,7 @@ final class TileFeed {
     /// No tile is nearly as large, bytes: what is comes from somebody else.
     private nonisolated static let largest = 40_000_000
 
-    let fetch: Fetch
+    nonisolated let fetch: Fetch
     private let folder: URL, clock: () -> Double
     private var sources: [(shelf: TileShelf, source: any TileSource, take: Take)] = []
     private var queue = TileQueue()
@@ -154,7 +154,7 @@ final class TileFeed {
 
     private func pump() {
         for job in queue.start(now: clock()) {
-            let (shelf, source, _) = sources[job.source], what = Load(shelf: shelf.name, key: job.key), fetch: Fetch = fetch
+            let (shelf, source, _) = sources[job.source], what = Load(shelf: shelf.name, key: job.key), fetch = self.fetch
             if loads[what] != nil { loads[what]?.jobs.append(job); continue }
             let task = Task { [network, decoders, proofs] in await Self.load(job.key, shelf, source, fetch, network, decoders, proofs) }
             loads[what] = (task, [job])

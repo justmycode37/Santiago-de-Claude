@@ -190,8 +190,7 @@ private struct NearbyStopSection: View {
                 HStack(spacing: 6) {
                     Text(verbatim: entry.stop.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
-                    Text(Measurement(value: entry.stop.shownDistance, unit: UnitLength.meters),
-                         format: .measurement(width: .abbreviated, usage: .road))
+                    Text(verbatim: Distance.shown(entry.stop.shownDistance))
                         .font(.subheadline)
                     Image(systemName: "chevron.forward").font(.footnote.weight(.medium))
                 }
@@ -287,7 +286,7 @@ struct NearbyDepartureRow: View {
             Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
             if let p = departure.platform {
                 if let planned = departure.plannedPlatform {
-                    Text(verbatim: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
+                    Text(line: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
                         .accessibilityLabel(Text(verbatim: "\(departure.noun) \(p), \(String(localized: "not \(planned)"))"))
                 } else {
                     Text(verbatim: "\(departure.noun) \(p)").font(.subheadline).foregroundStyle(.secondary)
@@ -302,7 +301,7 @@ struct NearbyDepartureRow: View {
             if departure.cancelled {
                 Text("Cancelled").font(.body.weight(.semibold)).foregroundStyle(Palette.alert)
             } else if let minutes {
-                if minutes == 0 { Text("Now") } else { Text("\(minutes) min").contentTransition(.numericText(countsDown: true)) }
+                if minutes == 0 { Text("Now") } else { Text(verbatim: SwissTime.minutes(minutes)).contentTransition(.numericText(countsDown: true)) }
             } else {
                 Text(verbatim: SwissTime.clock(departure.date))
             }

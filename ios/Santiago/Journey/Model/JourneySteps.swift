@@ -37,6 +37,9 @@ nonisolated struct JourneyStep: Sendable {
     /// The routed way, where there is one; `routed`: it is the engine's, not a line drawn for want of one.
     var parts: WalkParts?
     var routed = false
+    /// Its way is the 3D station's own (StationWay.swift), and what is to be said about that: closed stairs, none without steps.
+    var isStations = false
+    var notice: String?
     /// The engine's walks it is made of, and the wait before the first.
     var walks: [Kante_V1_Walk] = []
     var waitS = 0.0
@@ -249,6 +252,8 @@ nonisolated struct JourneyTimeline: Sendable {
         rides[ride].live[n].fails += 1
         sync(ride)
     }
+    /// A walk of the plan is another one (a station's own way, `takeStationWay`).
+    mutating func setWalk(_ w: Kante_V1_Walk, part p: Int) { journey.setWalk(w, part: p) }
     private mutating func sync(_ n: Int) { let r = rides[n]; journey.updateRide(n) { $0 = r } }
 
     /// The steps' times by the rides' live ones.
@@ -454,7 +459,7 @@ nonisolated struct JourneyTimeline: Sendable {
             let none = a.isSame(as: b) && before == after
             steps[i].lines = none ? [] : [[a, b]]
             steps[i].parts = nil
-            steps[i].routed = false
+            (steps[i].routed, steps[i].isStations, steps[i].notice) = (false, false, nil)
             if none { (steps[i].walkS, steps[i].estimated, steps[i].minutes) = (0, false, 0) }
         }
         return moved ? rewalk.keys.filter { !steps[$0].lines.isEmpty }.sorted() : nil
@@ -466,6 +471,7 @@ nonisolated struct JourneyTimeline: Sendable {
     /// A walk routed again (`leg`), or where there is no way its straight line, timed at `speed` m/s.
     mutating func rewalked(_ i: Int, _ leg: Kante_V1_Walk?, speed: Double) {
         guard steps.indices.contains(i), steps[i].isFoot, let line = steps[i].lines.first, let a = line.first, let b = steps[i].lines.last?.last else { return }
+        (steps[i].isStations, steps[i].notice) = (false, nil)
         if let leg, let parts = WalkParts(leg) {
             (steps[i].lines, steps[i].parts, steps[i].routed, steps[i].estimated) = ([parts.coordinates], parts, !leg.approximate, leg.approximate)
             steps[i].walkS = Double(leg.durationS)

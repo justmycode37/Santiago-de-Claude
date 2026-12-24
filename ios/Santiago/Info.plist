@@ -69,7 +69,7 @@
 		<string>With your exact position the journey starts where you are, not somewhere in the area.</string>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Santiago uses your location to plan journeys from where you are, follow your route and show nearby stops.</string>
+	<string>Santiago uses your location to plan journeys from where you are, follow your route, show nearby stops and, if you switch it on, measure your speed on ski runs and bike trails.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSMotionUsageDescription</key>

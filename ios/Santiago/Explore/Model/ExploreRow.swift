@@ -30,7 +30,8 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
             data.hikes.filter { $0.isBarrierFree == isBarrierFree && fits($0.name, $0.from, $0.to) }
                 .map { ExploreRow(id: $0.pageID, title: $0.title, line: ExploreText.hike($0), km: km($0.start)) }
         case .trips:
-            data.trips.filter { (!isBarrierFree || $0.wheelchair == "yes") && fits($0.name, $0.town, ExploreText.place($0.kind)) }
+            // (a park, a bridge or a fountain is no day trip, but can be looked for)
+            data.trips.filter { (!isBarrierFree || $0.wheelchair == "yes") && (!words.isEmpty || ExploreQuestion.Sort($0) != .stroll) && fits($0.name, $0.town, ExploreText.place($0.kind)) }
                 .map { ExploreRow(id: $0.id, title: $0.name, line: [ExploreText.place($0.kind), $0.town].filter { !$0.isEmpty }.joined(separator: " · "), km: km($0.at), place: $0) }
         }
         return rows.sorted { ($0.km ?? .infinity, $0.title) < ($1.km ?? .infinity, $1.title) }

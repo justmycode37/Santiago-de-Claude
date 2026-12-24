@@ -161,7 +161,7 @@ final class WorldMap: MapWorld {
 
     /// (the vehicles are the map's own still)
     var labels: [CGRect] { [] }
-    func laidOut(_ signs: [WorldSign]) { if names.stand(beside: signs, labels: labels), renderer.blend > 0 { layerNow?.setNeedsDisplay() } }
+    func laidOut(_ signs: [WorldSign], reserved: [CGRect]) { if names.stand(beside: signs, labels: labels, reserved: reserved), renderer.blend > 0 { layerNow?.setNeedsDisplay() } }
 
     func place(under p: CGPoint) -> CLLocationCoordinate2D? {
         guard renderer.blend > 0, let f = renderer.frame else { return nil }

@@ -27,7 +27,7 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
   small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
 - **Over the map** (`Map/MapTopBar.swift`): while journeys or a journey are open the trip's card on glass (start, destination, swap, when, via,
   options); under way the bar with departure, line segments and arrival.
-- **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height; with the trip's card up to just below it
+- **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height (on a small iPhone no half where another height is as good as that); with the trip's card up to just below it
   (`PresentationDetent.below(card:screen:)`, from the card's measured edge), so that the trip and its route stay in sight. It is the system's glass until it is full.
   Pulled down it closes what is in it.
 - Headings are large, bold and at the leading edge; a card closes with a round ✕ and goes back with a round arrow.
@@ -36,18 +36,24 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
 All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.secondary`, `.tertiary` and the system's fills.
 
-| | Light | Dark | For |
-|---|---|---|---|
-| `accent`, `accentInk` | Petrol `#176B87` | Petrol `#65B5CE` | what can be tapped or is chosen, switches, the way and its end on the map, live and open (`live`, `pin`) |
-| `onAccent` | White | Midnight `#151515` | text and symbols on the accent |
-| `page` | Milk `#F6F6F6` | Midnight `#151515` | behind the cards of a grouped list |
-| `card` | White | Charcoal `#212121` | a card, a place's disc on the map |
-| `sheet` | White | Midnight `#151515` | the pages Now and Explore, the sheet at its full height (lower it is glass) |
-| `chosen` | `#EBEBEB` | `#383838` | the pill of the chosen tab |
-| `line` | Cloud `#E5E5E5` | Iron `#444444` | between rows |
-| `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | walks; a place's glyph on the map |
-| `alert` | red | red | late, cancelled, not possible; nothing else |
-| `warn` | orange | orange | a tight change, a notice; nothing else |
+With Increase Contrast on some are stronger (light · dark): the grounds stand out from each other, and what is written on them is darker (at night
+lighter) in turn. `PaletteTests` computes that accent, red and orange have 4.5 : 1 on every ground, in all four looks.
+
+| | Light | Dark | Increase Contrast | For |
+|---|---|---|---|---|
+| `accent`, `accentInk` | Petrol `#176B87` | Petrol `#65B5CE` | `#0F4C61` · `#9AD8EB` | what can be tapped or is chosen, switches, the way and its end on the map, live and open (`live`, `pin`) |
+| `onAccent` | White | Midnight `#151515` | | text and symbols on the accent |
+| `page` | Milk `#F6F6F6` | Midnight `#151515` | `#DEDEDE` · black | behind the cards of a grouped list |
+| `card` | White | Charcoal `#212121` | White · `#333333` | a card, a place's disc on the map |
+| `tile` | Milk `#F6F6F6` | Charcoal `#212121` | `#DEDEDE` · `#3A3A3A` | a card on `sheet` (Now) |
+| `quiet` | Cloud `#E5E5E5`, 60 % | Iron `#444444`, 55 % | `#D6D6D6` · `#4A4A4A` | behind a field, a chip or a grey button |
+| `sheet` | White | Midnight `#151515` | | the pages Now and Explore, the sheet at its full height (lower it is glass) |
+| `chosen` | `#EBEBEB` | `#383838` | `#949494` · `#6B6B6B` | the pill of the chosen tab |
+| `line` | Cloud `#E5E5E5` | Iron `#444444` | `#767676` · `#8E8E8E` | between rows |
+| `ink` | Midnight `#151515` | Milk `#F6F6F6` | | a shape drawn on glass |
+| `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | | walks; a place's glyph on the map |
+| `alert` | red `#D70015` | red `#FF6961` | `#9E0010` · `#FFABA6` | late, cancelled, not possible; nothing else |
+| `warn` | orange `#C93400` | orange `#FFB340` | `#8A2400` · `#FFC670` | a tight change, a notice; nothing else |
 
 - **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle. A
   line without one is petrol.
@@ -96,6 +102,7 @@ What a touch changes answers in the hand, softly and always in the same way. Sai
 - A message that says how something ended (`SearchStore.flash`, `JourneyStore.say`) is what is felt, not the button before it as well. One that only says what to do next is a `.hint`, and silent.
 - Never two at once (`HapticGate`): of all that is asked for in one turn of the main actor only the one that says most is felt. While one is still felt,
   one that says more waits for its end and any other is left out. So a message is felt where it is said (`flash`, `say`), not by a trigger, which comes a turn later.
+- Only while the app is in front (`Haptic.plays(isInFront:)`), but for `getOff`, which is felt under a call or the control centre too.
 - Before a finger's movement that may need one, `Haptics.prepare(_:)`.
 - Settings › Haptic feedback (`Settings.haptics`) silences all but `getOff`, which has a switch of its own (`Settings.alightBuzz`): who plays it asks that one.
 - In the background and on a locked iPhone nothing of this plays, `getOff` neither: the notification is what is felt there, as iOS and the ringer have it.

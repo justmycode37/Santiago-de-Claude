@@ -123,7 +123,7 @@ private struct TripArrival: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText())
             WrapLayout(spacing: 6, lineSpacing: 2) {
-                Text(verbatim: "\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
+                Text(line: "\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
                 DelayText(minutes: trip.arrivesLate)
             }
             .foregroundStyle(.secondary)

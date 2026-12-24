@@ -18,6 +18,14 @@ enum OutdoorRoute: Hashable {
         case .way, .hikes, .hike: return false
         }
     }
+
+    /// Whose area, lift or place it is the card of.
+    var card: Sport? {
+        switch self {
+        case .area(let s, _), .lift(let s, _, _), .place(let s, _, _): return s
+        case .way, .hikes, .hike: return nil
+        }
+    }
 }
 
 extension SheetRoute {

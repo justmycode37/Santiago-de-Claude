@@ -91,6 +91,17 @@ enum JourneyScenes {
         "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
         "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },
         "timetable-via": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip) },
+        "timetable-pick-on-map": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },
+        // a cancelled train, one with an operator's notice that is translated, and a list of four minutes ago: always the same (`SceneTrip`).
+        // timetable-disrupted:off and :notice open the cancelled one and the one with the notice
+        "timetable-disrupted": { app, which in
+            app.page = .now
+            (app.from, app.to) = (SceneTrip.bern, SceneTrip.zurich)
+            if AppText.language.tag.hasPrefix("en") { OperatorTexts.shared.pretend(SceneTrip.notice, says: SceneTrip.translated) }
+            await app.journeys.pretend(SceneTrip.answer(now: AppClock.now), ago: 240)
+            app.open(.journeys)
+            if !which.isEmpty { app.open(.journeyDetail(which)) }
+        },
         "timetable-map": { app, trip in // "Show on map" on the page: the sheet comes up with the journeys in it
             app.page = .now
             await list(app, trip)
@@ -160,6 +171,50 @@ enum JourneyScenes {
         var s = t.forAll(t.shown(from: JourneyEnd(from), to: JourneyEnd(to), arriveBy: false, options: app.settings.settings.planOptions))
         change(&s)
         if let link = await s.shareLink(save: { _ in throw KanteError(reason: .off) }, engine: KanteClient.defaultURL) { await app.journeys.open(link: link.url) }
+    }
+}
+
+/// Bern to Zürich on a bad day. (The trains leave in half an hour and more: until then nobody asks the engine for their live times, which
+/// it does not know.)
+private enum SceneTrip {
+    static let bern = AppPlace(id: "scene-bern", name: "Bern", coordinate: .init(latitude: 46.9488, longitude: 7.4391), kind: .stop)
+    static let zurich = AppPlace(id: "scene-zurich", name: "Zürich HB", coordinate: .init(latitude: 47.3782, longitude: 8.5403), kind: .stop)
+    static let notice = "Zwischen Bern und Olten ist die Strecke nach einer Stellwerkstörung nur beschränkt befahrbar. Es ist mit Verspätungen zu rechnen."
+    static let translated = "Between Bern and Olten the line is only partly open after a signal box fault. Expect delays."
+
+    static func answer(now: Date) -> Kante_V1_PlanResponse {
+        let minute = now.kanteSeconds / 60 * 60
+        func at(_ m: Int) -> UInt32 { minute + UInt32(m * 60) }
+        return .with {
+            $0.journeys = [
+                journey("off", "IC1", at(35), at(91), platform: "6", off: true),
+                journey("notice", "IC8", at(42), at(98), platform: "7", notice: notice),
+                journey("plain", "IR16", at(65), at(137), platform: "4"),
+            ]
+        }
+    }
+
+    private static func journey(_ id: String, _ line: String, _ dep: UInt32, _ arr: UInt32, platform: String, off: Bool = false, notice: String? = nil) -> Kante_V1_Journey {
+        func call(_ seq: UInt32, _ p: AppPlace, _ label: String) -> Kante_V1_StopCall {
+            .with {
+                $0.seq = seq
+                ($0.quay.id, $0.quay.stationID, $0.quay.stationName) = ("scene:\(p.id):\(label)", p.id, p.name)
+                ($0.quay.label, $0.quay.precision, $0.quay.pos) = (label, .edge, Kante_V1_Coord(p.coordinate))
+            }
+        }
+        var from = call(1, bern, platform), to = call(2, zurich, "31")
+        (from.dep, from.aimedDep, to.arr, to.aimedArr) = (dep, dep, arr, arr)
+        let ride = Kante_V1_RideLeg.with {
+            ($0.line.name, $0.line.category, $0.line.mode, $0.line.operator) = (line, String(line.prefix(2)), .rail, "SBB")
+            ($0.headsign, $0.tripID, $0.serviceDate, $0.cancelled) = (zurich.name, "scene-\(id)", SwissTime.date(Date(kante: dep)), off)
+            ($0.from, $0.to) = (from, to)
+        }
+        return .with {
+            ($0.id, $0.dep, $0.arr, $0.durationS) = (id, dep, arr, Int32(arr - dep))
+            $0.legs = [.with { $0.ride = ride }]
+            if off { $0.alerts = [.with { ($0.kind, $0.severity, $0.leg, $0.text) = (.cancelled, .severe, 0, "\(line) is cancelled") }] }
+            if let notice { $0.alerts = [.with { ($0.kind, $0.severity, $0.text) = (.other, .warning, notice) }] }
+        }
     }
 }
 

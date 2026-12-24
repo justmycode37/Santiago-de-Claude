@@ -118,9 +118,11 @@ nonisolated struct MapLabelLayout {
 
     /// For each item the index of the place its name goes to, nil where it has no room.
     /// - Parameter taken: what the vehicles' labels cover: names give way to it, except the first
-    static func place(_ items: [Item], taken: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
+    /// - Parameter reserved: room that no name gets
+    static func place(_ items: [Item], taken: [CGRect] = [], reserved: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
         var out = [Int?](repeating: nil, count: items.count)
         var l = MapLabelLayout(from: CGPoint(x: items.reduce(.infinity) { min($0, $1.icon.minX) }, y: items.reduce(.infinity) { min($0, $1.icon.minY) }), taken: taken, padding: padding)
+        for r in reserved { l.stands(r, -1) }
         for (i, item) in items.enumerated() where !item.isOne { l.stands(item.icon, i) }
         for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) where !(items[i].isOne && l.isFull) { out[i] = l.fit(items[i], i) }
         return out

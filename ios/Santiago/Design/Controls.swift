@@ -28,6 +28,7 @@ struct RoundGlassLabel: View {
     let symbol: String
     var isOn = false
     @ScaledMetric(relativeTo: .body) private var size = 18.0
+    @Environment(\.accessibilityReduceMotion) private var still
 
     init(_ symbol: String, isOn: Bool = false) { (self.symbol, self.isOn) = (symbol, isOn) }
 
@@ -35,7 +36,7 @@ struct RoundGlassLabel: View {
         Image(symbol: symbol)
             .font(.system(size: min(max(size, 18), 24), weight: .medium)) // (grows with the text as far as the circle has room)
             .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
-            .contentTransition(.symbolEffect(.replace))
+            .contentTransition(still ? .opacity : .symbolEffect(.replace))
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
@@ -130,6 +131,7 @@ struct CardActionLabel: View {
     let title: LocalizedStringKey
     let symbol: String
     var prominent = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     init(_ title: LocalizedStringKey, symbol: String, prominent: Bool = false) {
         self.title = title
@@ -140,7 +142,7 @@ struct CardActionLabel: View {
     var body: some View {
         VStack(spacing: 3) {
             Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(still ? .opacity : .symbolEffect(.replace))
             Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(.vertical, 6)

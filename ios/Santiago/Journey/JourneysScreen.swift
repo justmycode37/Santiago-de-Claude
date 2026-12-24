@@ -10,6 +10,9 @@ struct JourneysScreen: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
+    @Environment(SearchStore.self) private var search
+    @Environment(\.page) private var page
+    @Environment(\.route) private var route
 
     /// On foot rather than by public transport, where both are offered.
     @State private var onFoot = false
@@ -68,8 +71,9 @@ struct JourneysScreen: View {
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
-        .onChange(of: app.path.last) { _, last in if last == .journeys { store.listIsBack(); fitSelected() } }
-        .onChange(of: app.page) { _, _ in if app.path.last == .journeys { store.listIsBack() } }
+        .onChange(of: app.path.last) { _, last in if last == .journeys { fitSelected() } }
+        // (its times stand still while one of its journeys, another page, the search or a cover lies over it)
+        .onChange(of: app.isLookedAt(page, route, search)) { _, isBack in if isBack { store.listIsBack() } }
     }
 
     @ViewBuilder private var header: some View {
@@ -195,10 +199,10 @@ struct JourneysScreen: View {
         } else {
             TripOffers()
             above(earlier: store.canEarlier)
-            TimelineView(.periodic(from: .now, by: 10)) { _ in
+            Ticking(every: 10) { now in
                 VStack(alignment: .leading, spacing: 0) {
                     if let clock = store.asOf { QuietLine(text: Text("As of \(clock)"), symbol: "clock.arrow.circlepath").padding(.vertical, 6) }
-                    list(now: AppClock.now)
+                    list(now: now)
                 }
             }
             if store.canLater { more(earlier: false) }
@@ -207,14 +211,16 @@ struct JourneysScreen: View {
     }
 
     private func tabs(_ walk: Journey) -> some View {
-        let fastest = store.journeys.map(\.durationS).min() ?? 0
+        // as the rows and the walk's card say it
+        func minutes(_ j: Journey) -> Int { store.timelines[j.id].map { SwissTime.shownMinutes(from: $0.start, to: $0.end) } ?? j.durationS / 60 }
+        let fastest = store.journeys.map(minutes).min() ?? 0
         return Picker("Way to go", selection: Binding(get: { onFoot }, set: { foot in
             Haptics.play(.select)
             onFoot = foot
             if let j = foot ? walk : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys.first { store.select(j) }
         })) {
-            Text("Public transport · \(SwissTime.shortDuration(fastest))").tag(false)
-            Text("On foot · \(SwissTime.shortDuration(walk.durationS))").tag(true)
+            Text(line: String(localized: "Public transport · \(SwissTime.shortDuration(fastest * 60))")).tag(false)
+            Text(line: String(localized: "On foot · \(store.timelines[walk.id].map { SwissTime.shortDuration(from: $0.start, to: $0.end) } ?? SwissTime.shortDuration(walk.durationS))")).tag(true)
         }
         .pickerStyle(.segmented)
         .padding(.vertical, 8)
@@ -223,9 +229,14 @@ struct JourneysScreen: View {
     private func list(now: Date) -> some View {
         let meetings = store.join?.meetings ?? [:], ctx = SheetContext(app: app, store: store, now: now)
         let spans = Dictionary(store.journeys.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } }, uniquingKeysWith: { a, _ in a })
-        let made = JourneyListModel.rows(store.journeys.compactMap { store.timelines[$0.id] }, meetings: meetings, all: store.join?.all == true,
+        var made = JourneyListModel.rows(store.journeys.compactMap { store.timelines[$0.id] }, meetings: meetings, all: store.join?.all == true,
                                          open: store.selectedID, onboard: store.onboardJourney.map { [$0.id] } ?? [], spans: spans, ctx)
-        let shown = made.rows.compactMap(\.meeting)
+        let shown = made.rows.compactMap(\.meeting), alerts = made.rows.compactMap(\.alert?.text), texts = OperatorTexts.shared
+        for i in made.rows.indices {
+            guard let text = made.rows[i].alert?.text else { continue }
+            made.rows[i].alert?.text = texts.shown(text)
+            made.rows[i].isAlertTranslated = texts.isTranslated(text)
+        }
         return VStack(alignment: .leading, spacing: isPage ? 0 : 4) {
             ForEach(made.rows) { row in
                 if let day = row.day {
@@ -248,6 +259,7 @@ struct JourneysScreen: View {
                     .buttonStyle(PressFade())
             }
         }
+        .task(id: [AppText.language.tag] + alerts) { for text in Set(alerts) { await texts.translate(text) } }
     }
 
     /// What can be done with a journey without opening it.
@@ -266,8 +278,8 @@ struct JourneysScreen: View {
         return Button { open(walk.id) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 if let day = head.day { Text(verbatim: day).font(.headline) }
-                Text(verbatim: SwissTime.shortDuration(walk.durationS)).font(.title.bold())
-                Text(verbatim: "\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
+                Text(verbatim: SwissTime.shortDuration(from: t.start, to: t.end)).font(.title.bold())
+                Text(line: "\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
                 Label("Walking directions", systemImage: "figure.walk").labelStyle(TightLabel()).foregroundStyle(Palette.accentInk).padding(.top, 6)
             }
             .padding(.vertical, 12)

@@ -20,7 +20,7 @@ nonisolated final class StationPlan: @unchecked Sendable {
     let centre: XY
 
     /// The floors and the part of them round the way.
-    struct Focus: Sendable { var levels: Set<Int>; var box: Plane.Box; var around: Plane.Box }
+    struct Focus: Sendable { var levels: Set<Double>; var box: Plane.Box; var around: Plane.Box }
     let focus: Focus?
 
     static let stretched = 2.2
@@ -50,10 +50,11 @@ nonisolated final class StationPlan: @unchecked Sendable {
         bedLevels = Dictionary(solid.levels.map { (Int((($0.z - (solid.trackBedDepths[Int($0.id.rounded())] ?? 1.1)) * 100).rounded()), $0.id) }, uniquingKeysWith: { _, b in b })
         centre = XY((model.bbox.x + model.bbox.z) / 2, (model.bbox.y + model.bbox.w) / 2)
         if let route, !route.same, !showAll {
-            var lv = Set<Int>()
+            var lv = Set<Double>()
             for (i, p) in route.points.enumerated() {
                 let next = i + 1 < route.points.count ? route.points[i + 1].level : p.level
-                for k in Int(min(p.level, next).rounded())...Int(max(p.level, next).rounded()) { lv.insert(k) }
+                let a = levels.floor(of: min(p.level, next)), b = levels.floor(of: max(p.level, next))
+                for l in levels where l.id >= a && l.id <= b { lv.insert(l.id) }
             }
             let box = Plane.Box(route.points.map(\.xy))
             focus = Focus(levels: lv, box: box.grown(Self.focusM), around: box.grown(Self.aroundM))
@@ -79,7 +80,7 @@ nonisolated final class StationPlan: @unchecked Sendable {
     // MARK: - What is shown
 
     func isShown(_ p: XY) -> Bool { focus?.box.contains(p) ?? true }
-    func onLevel(_ level: Double) -> Bool { focus?.levels.contains(Int(level.rounded())) ?? true }
+    func onLevel(_ level: Double) -> Bool { focus.map { $0.levels.contains(levels.floor(of: level)) } ?? true }
     func lineIn(_ line: [XY]) -> Bool { focus.map { f in f.box.overlaps(Plane.Box(line)) } ?? true }
     func keeps(_ level: Double, _ p: XY) -> Bool { onLevel(level) && isShown(p) }
     func isAround(_ ring: [XY]) -> Bool { focus.map { f in ring.contains(where: f.around.contains) } ?? true }

@@ -6,6 +6,7 @@ struct SportWayScreen: View {
     let sport: Sport
     @Environment(AppModel.self) private var app
     @Environment(Outdoors.self) private var outdoors
+    @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .body) private var dot = 22.0
 
     var body: some View {
@@ -49,7 +50,7 @@ struct SportWayScreen: View {
             }
         }
         .opacity(way.isLoading ? 0.6 : 1)
-        .animation(.default, value: way.isLoading)
+        .animation(still ? nil : .default, value: way.isLoading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Routes")
     }
@@ -142,7 +143,7 @@ struct SportStepRow: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: step.title)
-                Text(verbatim: step.title == step.what ? step.detail : "\(step.what) · \(step.detail)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                Text(line: step.title == step.what ? step.detail : "\(step.what) · \(step.detail)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
         }

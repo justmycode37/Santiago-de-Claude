@@ -161,11 +161,13 @@ nonisolated enum NameBoard {
     /// - Parameters:
     ///   - names: the most important first
     ///   - labels: the vehicles', points of the screen: names give way to them
+    ///   - reserved: points of the screen that no name gets
     /// - Returns: for each the place it goes to, nil: it has no room, land is in front of it, or there are enough
-    static func place(_ names: [Name], beside signs: [WorldSign], labels: [CGRect], _ f: WorldFrame, land: (CLLocationCoordinate2D) -> Double?) -> [Int?] {
+    static func place(_ names: [Name], beside signs: [WorldSign], labels: [CGRect], reserved: [CGRect] = [], _ f: WorldFrame, land: (CLLocationCoordinate2D) -> Double?) -> [Int?] {
         let seen = CGRect(origin: .zero, size: f.size).insetBy(dx: -beyond, dy: -beyond)
         func point(_ c: CLLocationCoordinate2D) -> CGPoint? { f.point(f.metres(c, height: land(c) ?? f.shift)).flatMap { seen.contains($0) ? $0 : nil } }
         var layout = MapLabelLayout(from: seen.origin, taken: labels), out = [Int?](repeating: nil, count: names.count)
+        for r in reserved { layout.stands(r, -1) }
         for s in signs { if let p = point(s.at) { layout.stands(s.area.offsetBy(dx: p.x, dy: p.y), -1) } }
         for (i, n) in names.enumerated() {
             if layout.isFull { break }

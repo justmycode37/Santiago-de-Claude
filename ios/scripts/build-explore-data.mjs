@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// What the Explore page can suggest without asking anybody: Santiago/Resources/Data/Explore/explore-{ski,mtb,hikes,trips}.json,
+// What the Explore page can suggest without asking anybody: Santiago/Resources/Data/Explore/explore-{ski,mtb,hikes,trips,sights}.json,
 // worked out from data the app and the web app use already. By rules only, nothing is picked by hand (ios/docs/explore.md):
 //   ski, mtb   the areas of ski/ and mtb/: how many lifts, how many kilometres of runs or trails, and the lift (or trail) to go to
 //   hikes      SchweizMobil's signed routes by stage, as swisstopo publishes them: length, climb, walking time, highest point
 //   trips      museums, castles, zoos … of data/ch/osm-places.json.gz with opening hours, a website and a Wikidata item
-// Usage (Node 24): node ios/scripts/build-explore-data.mjs [wanderland_2056.gpkg]
-// Without the file (130 MB) it is fetched into data/raw/ (git-ignored) from data.geo.admin.ch.
+//   sights     what lies in the open and has no door: the historic towns of the federal inventory of townscapes (ISOS), and the viewpoints,
+//              parks, bridges and fountains of data/ch/osm-places.json.gz that Wikipedia writes about in several languages (Wikidata knows)
+// Usage (Node 24): node ios/scripts/build-explore-data.mjs [ski mtb hikes trips sights: only these] [wanderland_2056.gpkg]
+// Without the file (130 MB) it is fetched into data/raw/ (git-ignored) from data.geo.admin.ch, as is the inventory (4 MB).
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
@@ -93,14 +96,20 @@ function wgs84([e, n]) {
   return [l * 100 / 36, p * 100 / 36];
 }
 
-async function hikes() {
-  let file = process.argv[2] ?? join(root, 'data/raw/wanderland_2056.gpkg');
+/** A file of data.geo.admin.ch, fetched into data/raw/ once. */
+async function raw(path) {
+  const file = join(root, 'data/raw', basename(path));
   if (!existsSync(file)) {
-    const a = await fetch('https://data.geo.admin.ch/ch.astra.wanderland/wanderland/wanderland_2056.gpkg');
-    if (!a.ok) throw new Error(`swisstopo: HTTP ${a.status}`);
+    const a = await fetch(`https://data.geo.admin.ch/${path}`);
+    if (!a.ok) throw new Error(`${path}: HTTP ${a.status}`);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, Buffer.from(await a.arrayBuffer()));
   }
+  return file;
+}
+
+async function hikes() {
+  const file = process.argv.find((a) => a.endsWith('.gpkg')) ?? await raw('ch.astra.wanderland/wanderland/wanderland_2056.gpkg');
   const db = new DatabaseSync(file, { readOnly: true }), LEVEL = { easy: 0, medium: 1, difficult: 2 };
   // (a stage whose way back is another one is there twice; a route in one piece is its stage 0)
   const rows = db.prepare(`SELECT e.*, r.NameR, r.Typ_TR FROM Etappe e JOIN Route r ON r.NrR = e.NrR AND r.Abwicklung <> 'Rückweg'
@@ -121,10 +130,13 @@ async function hikes() {
 // MARK: Day trips
 
 const KINDS = ['museum', 'castle', 'zoo', 'aquarium', 'theme_park', 'attraction', 'viewpoint', 'tower'];
+const places = () => JSON.parse(gunzipSync(read('data/ch/osm-places.json.gz'))).groups;
 function trips() {
-  const items = JSON.parse(gunzipSync(read('data/ch/osm-places.json.gz'))).groups.attractions_culture.items;
+  const items = places().attractions_culture.items;
   const seen = new Set();
   return items.filter((i) => KINDS.includes(i.category) && i.opening_hours && i.website && i.wikidata && toStop([i.lon, i.lat]) <= NEAR)
+    // (Bern's Mattelift, a public lift, is mapped as a viewpoint)
+    .filter((i) => !(i.category === 'viewpoint' && /lift$/i.test(i.name)))
     // (one place mapped twice has one Wikidata item)
     .filter((i) => !seen.has(i.wikidata) && seen.add(i.wikidata))
     // [id, kind, name, town, opening hours, website, wheelchair, latitude, longitude]
@@ -132,9 +144,73 @@ function trips() {
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
-const files = { ski: areas('ski'), mtb: areas('mtb'), hikes: await hikes(), trips: trips() };
-for (const [name, least] of Object.entries({ ski: 200, mtb: 100, hikes: 900, trips: 250 })) {
-  if (files[name].length < least) throw new Error(`only ${files[name].length} ${name}`);
+// MARK: Sights in the open
+
+/** The historic towns: "Stadt" and "Kleinstadt/Flecken" in the inventory. */
+async function towns() {
+  const zip = await raw('ch.bak.bundesinventar-schuetzenswerte-ortsbilder/bundesinventar-schuetzenswerte-ortsbilder/bundesinventar-schuetzenswerte-ortsbilder_2056.xtf.zip');
+  const text = execFileSync('unzip', ['-p', zip, '*.xtf'], { maxBuffer: 2 ** 29 }).toString();
+  return [...text.matchAll(/<ISOS_V2\.ISOS(?:Base)?\.Ortsbild TID[\s\S]*?<\/ISOS_V2\.ISOS(?:Base)?\.Ortsbild>/g)].flatMap(([o]) => {
+    const field = (n) => o.match(new RegExp(`<${n}>([^<]*)`))?.[1] ?? '';
+    if (!['stadt', 'kleinstadt_flecken'].includes(field('siedlungskategorie'))) return [];
+    // "Rapperswil (Rapperswil-Jona)", "Landeron, Le", "Baden/Ennetbaden"
+    const name = o.match(/<Text>([^<]*)/)[1].trim().replace(/ \(.*/, '').replace(/^(.*), (Le|La|Les|L')$/, '$2 $1').replace('/Ennetbaden', '');
+    const [lon, lat] = wgs84([+field('C1'), +field('C2')]);
+    return [{ id: `isos/${field('id')}`, kind: 'town', name, town: '', lat, lon }];
+  });
+}
+
+/** What each kind is mapped as, its class in Wikidata, and in how many Wikipedias it has to be. */
+const OPEN = {
+  viewpoint: { mapped: ['viewpoint'], links: 2 },
+  park: { mapped: ['park'], is: 'Q22698', links: 2 },
+  bridge: { mapped: ['attraction', 'bridge', 'memorial'], is: 'Q12280', links: 3 },
+  fountain: { mapped: ['artwork', 'attraction', 'fountain', 'drinking_fountain'], is: 'Q483453', links: 3 },
+};
+/** Not in the open: towers are often locked or cost something. */
+const INDOOR = ['Q12518'], TOWER = /turm\b|turm |\btour\b|\btorre\b|ruine|château/i;
+
+async function wikidata(query) {
+  const a = await fetch('https://query.wikidata.org/sparql', { method: 'POST', body: new URLSearchParams({ query }),
+    headers: { accept: 'application/sparql-results+json', 'user-agent': 'build-explore-data/1.0 (Node.js)' } });
+  if (!a.ok) throw new Error(`Wikidata: HTTP ${a.status}`);
+  return (await a.json()).results.bindings.map((b) => b.i.value.split('/').pop());
+}
+
+/** The height of a place (m), by swisstopo. */
+async function height([lon, lat]) {
+  const p = (lat * 3600 - 169028.66) / 1e4, l = (lon * 3600 - 26782.5) / 1e4;
+  const e = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3;
+  const n = 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3;
+  const a = await fetch(`https://api3.geo.admin.ch/rest/services/height?easting=${e.toFixed(1)}&northing=${n.toFixed(1)}&sr=2056`);
+  if (!a.ok) throw new Error(`height: HTTP ${a.status}`);
+  return Math.round(+(await a.json()).height);
+}
+
+async function sights() {
+  const { attractions_culture: a, leisure_sport: b } = places(), found = [];
+  for (const [kind, { mapped, is, links }] of Object.entries(OPEN)) {
+    // (what has opening hours has a door or a gate)
+    const items = [...a.items, ...b.items].filter((i) => mapped.includes(i.category) && !i.opening_hours && !TOWER.test(i.name) && /^Q\d+$/.test(i.wikidata ?? '') && toStop([i.lon, i.lat]) <= NEAR);
+    const known = new Set(await wikidata(`SELECT DISTINCT ?i WHERE { VALUES ?i { ${[...new Set(items.map((i) => `wd:${i.wikidata}`))].join(' ')} } ?i wikibase:sitelinks ?n. FILTER(?n >= ${links})
+      ${is ? `?i wdt:P31/wdt:P279* wd:${is}.` : INDOOR.map((q) => `FILTER NOT EXISTS { ?i wdt:P31/wdt:P279* wd:${q} }`).join(' ')} }`));
+    // (one place mapped twice has one Wikidata item)
+    for (const i of items) if (known.delete(i.wikidata)) found.push({ id: i.id, kind, name: i.name.split(' / ')[0], town: i.city ?? '', lat: i.lat, lon: i.lon });
+  }
+  const rows = [];
+  for (const s of [...(await towns()).filter((t) => toStop([t.lon, t.lat]) <= NEAR), ...found]) {
+    const at = [s.lon, s.lat];
+    // [id, kind, name, town, latitude, longitude, its height where one walks up to it (0: it is at a stop, or no viewpoint)]
+    rows.push([s.id, s.kind, s.name, s.town, r5(s.lat), r5(s.lon), s.kind === 'viewpoint' && toStop(at) > 300 ? await height(at) : 0]);
+  }
+  return rows.sort((x, y) => (x[0] < y[0] ? -1 : 1));
+}
+
+const make = { ski: () => areas('ski'), mtb: () => areas('mtb'), hikes, trips, sights }, least = { ski: 200, mtb: 100, hikes: 900, trips: 250, sights: 150 };
+const only = process.argv.slice(2).filter((a) => a in make), files = {};
+for (const name of only.length ? only : Object.keys(make)) {
+  files[name] = await make[name]();
+  if (files[name].length < least[name]) throw new Error(`only ${files[name].length} ${name}`);
 }
 mkdirSync(out, { recursive: true });
 for (const [name, rows] of Object.entries(files)) {

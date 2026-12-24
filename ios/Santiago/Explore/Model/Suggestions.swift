@@ -61,6 +61,10 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
         case hike(minutes: Int, light: Date)
         /// Open from (nil: when you get there) and until (nil: all day), "10:00".
         case visit(kind: String, from: String?, until: String?)
+        /// Whether it is open cannot be said: its page has the hours as they are written.
+        case check(kind: String)
+        /// In the open, by day.
+        case sight(kind: String)
     }
 
     /// "ski:adelboden-lenk"
@@ -73,7 +77,10 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
     var at: SportPoint
     /// As the crow flies.
     var km: Double
+    /// nil: nobody has said yet.
     var travel: ExploreTravel?
+    /// Not where its hours have to be looked up first.
+    var isSure: Bool { if case .check = why { false } else { true } }
     /// The day it is for, where that is not today.
     var day: Date?
 
@@ -85,10 +92,21 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
         case .visit(_, let opens?, _):
             let c = opens.split(separator: ":").compactMap { Int($0) }
             if c.count == 2, let at = SwissTime.calendar.date(bySettingHour: c[0], minute: c[1], second: 0, of: from), at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
+        case .check: if let at = Self.clock(10, on: from), at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
+        case .sight:
+            if km < Self.nearKm, let at = Self.clock(Self.firstHour, on: from), at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
+            // (nobody waits there: further away one gets there later rather than leaving at seven)
+            if km >= Self.nearKm, let at = Self.clock(Self.firstHour - 1, on: from), at > from { return JourneyTimeQuery(date: at) }
         default: break
         }
         return JourneyTimeQuery(date: start)
     }
+
+    /// The day begins for what lies in the open; what has a door has mostly opened an hour later.
+    static let firstHour = 9
+    /// So near one is there within the hour before.
+    private static let nearKm = 10.0
+    private static func clock(_ hour: Int, on day: Date) -> Date? { SwissTime.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) }
 }
 
 /// What "Good for today" is chosen by. `choose` is the whole choice: the same question has the same answer.
@@ -135,7 +153,7 @@ nonisolated struct ExploreQuestion: Sendable {
         for turn in 0..<(byKind.count > 1 ? Self.mostOfAKind : Self.mostOfOneKind) {
             for list in byKind where chosen.count < count && list.indices.contains(turn) { chosen.append(list[turn]) }
         }
-        return chosen
+        return chosen.filter(\.isSure) + chosen.filter { !$0.isSure }
     }
 
     /// Those of a kind to suggest, the best first.
@@ -183,14 +201,14 @@ nonisolated struct ExploreQuestion: Sendable {
     }
 
     /// The nearest few that hold, in an order that is the day's: every day another one of them comes first, all day the same one.
-    private func ofTheDay<T>(_ all: [T], at place: (T) -> SportPoint, _ make: (T) -> Found?) -> [Suggestion] {
+    private func ofTheDay<T>(_ all: [T], of size: Int = pool, at place: (T) -> SportPoint, _ make: (T) -> Found?) -> [Suggestion] {
         let near = all.map { (item: $0, km: km(place($0))) }.sorted { $0.km < $1.km }
         var pool: [Found] = [], rest: [Found] = []
-        for x in near where pool.count < Self.pool || !kept.isEmpty {
+        for x in near where pool.count < size || !kept.isEmpty {
             // (further than any limit)
             if x.km > Self.farKm { break }
             guard var f = make(x.item) else { continue }
-            if pool.count < Self.pool {
+            if pool.count < size {
                 f.score = Double(Self.lot(f.s.id, day: day))
                 pool.append(f)
             } else if kept.contains(f.s.id) {
@@ -315,26 +333,68 @@ nonisolated struct ExploreQuestion: Sendable {
 
     private func clock(_ hour: Int, _ minute: Int) -> Date { SwissTime.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: now) ?? now }
 
-    // MARK: Museums, castles, zoos
+    // MARK: Museums, castles, towns
 
-    /// A trip is one from here on (km).
-    static let tripKm = 8.0
+    /// A trip is one from here on (km); a town, a park or a bridge may be nearer.
+    static let tripKm = 8.0, sightKm = 0.3
+    private static let besideM = 300.0
 
-    /// Open for an hour once one is there, by its own hours; one that does not say so for today is left out.
-    private var visits: [Suggestion] {
-        let far = data.trips.filter { km($0.at) >= Self.tripKm && (!isBarrierFree || $0.wheelchair == "yes") }
-        var seen = Set<String>(), more: [Suggestion] = []
-        let list = ofTheDay(far, at: \.at) { t in
-            found(.trip, t.id, t.name, t.at, limit: 90) { arrival in
-                Visit(t.hours, from: arrival).map { .visit(kind: t.kind, from: $0.from, until: $0.until) }
+    /// What is much the same for a day out: one of each before a second one of any.
+    enum Sort: CaseIterable, Sendable {
+        case museum, castle, animals, other
+        case town, viewpoint, stroll
+
+        init(_ t: ExploreData.Trip) {
+            self = switch t.kind {
+            case "museum": .museum
+            case "castle": .castle
+            case "zoo", "aquarium": .animals
+            case "town": .town
+            case "viewpoint", "tower": .viewpoint
+            case "park", "bridge", "fountain": .stroll
+            default: .other
             }
         }
-        // a museum, a castle and a zoo before three museums
-        return list.filter { s in
-            guard case .visit(let kind, _, _) = s.why, !seen.insert(kind).inserted, !kept.contains(s.id) else { return true }
-            more.append(s)
-            return false
-        } + more
+
+        var isOutside: Bool { [.town, .viewpoint, .stroll].contains(self) }
+    }
+
+    /// The nearest few of each sort, of which the day picks: one with a door, one in the open, and so on, those of the same sort again only after all others.
+    private var visits: [Suggestion] {
+        let all = Dictionary(grouping: data.trips.filter { !isBarrierFree || $0.wheelchair == "yes" }, by: Sort.init)
+        let near = all.mapValues { these in
+            ofTheDay(these, of: max(3, Self.pool / all.count), at: \.at) { t in
+                km(t.at) < (t.isOutside ? Self.sightKm : Self.tripKm) ? nil
+                    : found(.trip, t.id, t.name, t.at, limit: Sort(t) == .stroll ? 30 : 90) { t.isOutside ? outside(t, from: $0) : inside(t, from: $0) }
+            }
+        }
+        let day = day, sorts = Sort.allCases.filter { near[$0]?.isEmpty == false }.sorted { Self.lot("\($0)", day: day) < Self.lot("\($1)", day: day) }
+        let doors = sorts.filter { !$0.isOutside }, open = sorts.filter(\.isOutside)
+        let mixed = (0..<max(doors.count, open.count)).flatMap { i in [doors, open].compactMap { $0.indices.contains(i) ? $0[i] : nil } }
+        // (within a turn those that are surely open first)
+        let list = (0..<Self.pool).flatMap { turn in
+            let these = mixed.compactMap { s in near[s].flatMap { $0.indices.contains(turn) ? $0[turn] : nil } }
+            return these.filter(\.isSure) + these.filter { !$0.isSure }
+        }
+        // (the bear pit and the bear park are one way: of two beside each other the first)
+        return (list.filter { kept.contains($0.id) } + list.filter { !kept.contains($0.id) }).reduce(into: []) { all, s in
+            if !all.contains(where: { SportGeo.distM($0.at, s.at) < Self.besideM }) { all.append(s) }
+        }
+    }
+
+    /// Open for an hour once one is there, by its own hours; where these cannot be read, in the middle of the day.
+    private func inside(_ t: ExploreData.Trip, from arrival: Date) -> Suggestion.Why? {
+        switch Visit.ask(t.hours, from: arrival) {
+        case .open(let v): .visit(kind: t.kind, from: v.from, until: v.until)
+        case .closed: nil
+        case .unknown: arrival <= clock(15, 0) ? .check(kind: t.kind) : nil
+        }
+    }
+
+    /// With an hour of daylight, and not up in the snow. That nobody shuts it is all that is known: nothing says "open".
+    private func outside(_ t: ExploreData.Trip, from arrival: Date) -> Suggestion.Why? {
+        guard t.top <= Self.snowFree(now), isLight(from: max(arrival, clock(Suggestion.firstHour, 0)), for: 60, at: t.at) != nil else { return nil }
+        return .sight(kind: t.kind)
     }
 }
 
@@ -345,31 +405,52 @@ nonisolated struct Visit: Hashable, Sendable {
     /// "17:00"; nil: all day.
     var until: String?
 
-    /// nil: closed, shut within the hour, or its hours do not say.
-    init?(_ hours: String, from arrival: Date) {
-        var at = OpeningHours.WallClock(arrival)
-        guard var state = OpeningHours.openState(hours, now: at), Self.isSaid(hours, on: at) else { return nil }
-        if state.open == false {
-            guard let opens = Self.time(state.text, after: "Opens ") else { return nil }
-            from = opens.text
-            (at.hour, at.minute) = (opens.minutes / 60, opens.minutes % 60)
-            // (not hours of standing at the door)
-            guard opens.minutes - OpeningHours.WallClock(arrival).minutes <= 180, let then = OpeningHours.openState(hours, now: at) else { return nil }
-            state = then
-        }
-        guard state.open == true else { return nil }
-        guard state.text != "Open 24 hours" else { return }
-        guard let closes = Self.time(state.text, after: "Closes ") else { return nil }
-        // (after midnight)
-        guard (closes.minutes < at.minutes ? closes.minutes + 1440 : closes.minutes) - at.minutes >= 60 else { return nil }
-        until = closes.text
+    enum Answer: Hashable, Sendable {
+        case open(Visit)
+        /// Shut that day, or within the hour.
+        case closed
+        /// The hours cannot be read, or say nothing of the holiday it is.
+        case unknown
     }
 
-    /// Not on a day that is a holiday in some cantons (26 December), where the hours say nothing of holidays: many places are shut then.
-    private static func isSaid(_ hours: String, on day: OpeningHours.WallClock) -> Bool {
-        guard OpeningHours.publicHoliday(day) == .some, let h = OpeningHours.hours(hours) else { return true }
-        return h.holiday != nil || h.week.allSatisfy { $0 == [OpeningHours.Span(a: 0, b: 1440)] }
+    static func ask(_ value: String, from arrival: Date) -> Answer {
+        var at = OpeningHours.WallClock(arrival)
+        let hours: String
+        switch SeasonalHours(value, on: at) {
+        case .closed: return .closed
+        case .unknown: return .unknown
+        case .hours(let h): hours = h
+        }
+        guard isSaid(hours, on: at) else { return isShut(hours, on: at) ? .closed : .unknown }
+        guard var state = OpeningHours.openState(hours, now: at), let isOpen = state.open else { return .unknown }
+        var visit = Visit()
+        if !isOpen {
+            guard let opens = time(state.text, after: "Opens ") else { return .closed }
+            visit.from = opens.text
+            // (not hours of standing at the door)
+            guard opens.minutes - at.minutes <= 180 else { return .closed }
+            (at.hour, at.minute) = (opens.minutes / 60, opens.minutes % 60)
+            guard let then = OpeningHours.openState(hours, now: at), then.open == true else { return .unknown }
+            state = then
+        }
+        guard state.text != "Open 24 hours" else { return .open(visit) }
+        guard let closes = time(state.text, after: "Closes ") else { return .unknown }
+        // (after midnight)
+        guard (closes.minutes < at.minutes ? closes.minutes + 1440 : closes.minutes) - at.minutes >= 60 else { return .closed }
+        visit.until = closes.text
+        return .open(visit)
     }
+
+    /// Not on a day that is a holiday, if only in some cantons (26 December), where the hours say nothing of holidays: many places are shut then. Nor on
+    /// 24 December, a holiday nowhere, unless holidays change nothing at the place or it names the day before one.
+    private static func isSaid(_ hours: String, on day: OpeningHours.WallClock) -> Bool {
+        guard let h = OpeningHours.hours(hours), !h.week.allSatisfy({ $0 == [OpeningHours.Span(a: 0, b: 1440)] }) else { return true }
+        if day.month == 12, day.day == 24 { return h.eve != nil || h.holiday == h.week[day.weekday] }
+        return OpeningHours.publicHoliday(day) == .none || h.holiday != nil
+    }
+
+    /// Shut on that weekday anyway.
+    private static func isShut(_ hours: String, on day: OpeningHours.WallClock) -> Bool { OpeningHours.week(hours)?[day.weekday].isEmpty == true }
 
     /// The time in "Open · Closes 17:00"; nil where another day is named before it.
     private static func time(_ text: String, after word: String) -> (text: String, minutes: Int)? {

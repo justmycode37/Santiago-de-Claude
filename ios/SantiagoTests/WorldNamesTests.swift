@@ -317,6 +317,7 @@ struct WorldNamesTests {
         let stop = WorldSign(at: o.place(.zero), area: CGRect(x: -20, y: 4, width: 40, height: 12))
         #expect(place([name(0, 0)], [stop]) == [1] && place([name(0, 0, stays: 2)]) == [2])
         #expect(place([name(0, 0)], [], [CGRect(origin: .zero, size: f.size)]) == [nil])
+        #expect(NameBoard.place([name(0, 0, stays: 0)], beside: [], labels: [], reserved: [CGRect(x: 215, y: 433, width: 30, height: 8)], f, land: land) == [1], "who the map is from")
         #expect(place([name(0, 2200)]) == [0] && place([name(0, 2200)], land: { let m = o.metres($0); return 800 + max(0, 900 - abs(m.y - 1500) * 3) }) == [nil])
         var many: [NameBoard.Name] = []
         for x in -10..<10 { for y in -4..<16 { many.append(name(Double(x) * 300, Double(y) * 600)) } }

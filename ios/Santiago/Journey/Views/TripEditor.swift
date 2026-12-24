@@ -8,6 +8,7 @@ struct TripEditor: View {
     var isPage = false
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
+    @Environment(SearchStore.self) private var search
     @Environment(\.page) private var page
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dynamicTypeSize) private var size
@@ -72,7 +73,7 @@ struct TripEditor: View {
     }
 
     private var swapButton: some View {
-        let isOff = app.to == nil || app.origin == nil
+        let isOff = app.to == nil && app.from == nil
         return Button(action: swap) {
             Image(systemName: "arrow.up.arrow.down").font(.system(size: 16, weight: .medium)).foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
@@ -135,11 +136,11 @@ struct TripEditor: View {
 
     private func swap() {
         Haptics.play(.swap)
-        let start = app.origin
-        // (where the traveller was when it became the destination is not where they start from now)
-        app.from = app.to?.kind == .currentLocation && app.location.location != nil ? nil : app.to
-        app.to = start
-        app.planTripAgain()
+        switch search.swapEnds() {
+        case .trip: app.planTripAgain()
+        case .asksDestination: clear()
+        case .sameSpot, nil: break
+        }
     }
 
     // MARK: Under them
@@ -249,14 +250,7 @@ struct TripSheets: ViewModifier {
 
     private func pick(_ end: TripEnd, _ place: AppPlace?) {
         Haptics.play(.select)
-        switch end {
-        case .from:
-            if let place { guard search.fill(start: true, with: place) else { return } } else { app.from = nil }
-            store.startPicked()
-        case .to: guard let place, search.fill(start: false, with: place) else { return }
-        case .via: store.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: store.via?.stayS ?? 0) }
-        }
-        app.planTripAgain()
+        if search.set(end, to: place) { app.planTripAgain() }
     }
 }
 

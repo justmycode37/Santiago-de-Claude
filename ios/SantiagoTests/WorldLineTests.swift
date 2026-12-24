@@ -7,6 +7,11 @@ import simd
 import Testing
 @testable import Santiago
 
+/// 60 m over the land of these tests.
+@MainActor private final class BridgeEverywhere: WorldDecks {
+    func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { (600, 1) }
+}
+
 /// The map's lines in the world: which corners they get, how they go through a mountain, and that they are seen through what hides them.
 struct WorldLineTests {
     private static let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
@@ -188,14 +193,12 @@ struct WorldLineTests {
     /// Other lines while the last ones are chosen, and a bridge a moment after them: a map that stands still shows both.
     @Test func whatComesMeanwhileIsDrawnAtRest() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
-        final class Bridge: WorldDecks {
-            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { (600, 1) }
-        }
-        let part = LinePart(), bridge = Bridge()
+        let part = LinePart(), bridge = BridgeEverywhere()
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
         let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
         func isBlue(_ north: Double, up: Double = 0) throws -> Bool {
-            let f = try #require(p.renderer.frame), spot = f.point(f.metres(Self.at(-60, north), height: 540 + up))
+            let f = try #require(p.renderer.frame)
+            let spot = f.point(f.metres(Self.at(-60, north), height: 540 + up))
             let c = p.colour(try #require(spot))
             return c.z > 0.9 && c.x < 0.1
         }

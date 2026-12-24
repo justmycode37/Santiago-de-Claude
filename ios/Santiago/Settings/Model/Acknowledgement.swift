@@ -81,6 +81,11 @@ extension Acknowledgement {
               notice: "SBB · Velospot · Kanton Bern · Kanton Basel-Stadt · Kanton Basel-Landschaft · Stadt Zürich · Ville de Genève · Stadt Luzern · Stadt St.Gallen · Stadt Zug · Stadt Biel",
               licence: "Creative Commons Attribution 4.0 (Kanton Basel-Stadt, Stadt St.Gallen)",
               pages: [page("opendata.swiss", "https://opendata.swiss/en/terms-of-use"), page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")]),
+        .init(name: "ISOS",
+              use: "The historic towns in Explore, from the federal inventory of townscapes worth protecting.",
+              // author, title and link to the data, as its terms ask (docs/explore.md)
+              notice: "© Bundesamt für Kultur BAK, Bern: ISOS - Bundesinventar der schützenswerten Ortsbilder der Schweiz von nationaler Bedeutung ab 2021 - Ortsbildaufnahmen",
+              pages: [page("geocat.ch", "https://www.geocat.ch/datahub/dataset/954451d0-f68a-4785-92e1-60aff077dd91"), page("bak.admin.ch", "https://www.bak.admin.ch/isos")]),
         .init(name: "Opendata.ch",
               use: "Ticket prices, and train details that our server does not have.",
               notice: "transport.opendata.ch",

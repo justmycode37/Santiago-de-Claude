@@ -279,7 +279,7 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
   Pictures of new names are copied into it by the graphics chip between two frames (`NameLoad`), so nothing is written where one on its way reads.
   They are drawn into the map's own pass after the world (`WorldPart.over`): at full sharpness whatever the world is drawn at, and under the map's own signs.
 - **Which are shown** is worked out by an actor (`NameMaker`, `NameBoard`) with a copy of the camera and of the land's heights, at most four times a second and once more at the end of a move; other colours at once. The map tells it where
-  its own signs and their names are (`MapWorld.laidOut`): those go first, then names by the order of the style's layers. The answer is shown in the next frame in which no tile arrives, after 0.1 s in any, with a fade of 0.2 s.
+  its own signs and their names are (`MapWorld.laidOut`): those go first, then names by the order of the style's layers; where "© swisstopo" stands there is none. The answer is shown in the next frame in which no tile arrives, after 0.1 s in any, with a fade of 0.2 s.
 - **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
   and keep that place while it is free.
 - **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places.

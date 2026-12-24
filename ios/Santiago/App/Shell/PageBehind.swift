@@ -9,19 +9,36 @@ extension AppModel {
 /// VoiceOver then, and nothing is drawn. It stays as it was, with its path and how far it was scrolled. (Around a `NavigationStack`,
 /// `accessibilityHidden` does not reach what is in it, and SwiftUI takes back `accessibilityElementsHidden` on its view.)
 final class PageBehind {
-    var isBehind = false { didSet { if isBehind != oldValue { tell() } } }
-    fileprivate weak var view: UIView? { didSet { if view !== oldValue { tell() } } }
+    var isBehind = false {
+        didSet {
+            if !isBehind { wasInFront = true }
+            if isBehind != oldValue { tell() }
+        }
+    }
+    weak var view: UIView? { didSet { if view !== oldValue { tell() } } }
     private var leaving: Task<Void, Never>?
+    /// VoiceOver can be on something of it. (At the start the other pages go without ever having been seen.)
+    private var wasInFront = false
 
-    /// (as long as the search needs to come in over it)
-    static let wait = Duration.milliseconds(400)
+    private let wait: Duration
+    private let sayGone: () -> Void
+
+    /// - Parameters:
+    ///   - wait: as long as the search needs to come in over it
+    ///   - sayGone: tells VoiceOver, which may have stayed on something of it
+    init(wait: Duration = .milliseconds(400), sayGone: @escaping () -> Void = { UIAccessibility.post(notification: .layoutChanged, argument: nil) }) {
+        (self.wait, self.sayGone) = (wait, sayGone)
+    }
 
     private func tell() {
         leaving?.cancel()
         guard isBehind else { view?.isHidden = false; return }
-        leaving = Task { [weak self] in
-            guard (try? await Task.sleep(for: Self.wait)) != nil else { return }
-            self?.view?.isHidden = true
+        leaving = Task { [weak self, wait] in
+            try? await Task.sleep(for: wait)
+            // (asked again: the page may have come back between the end of the wait and this turn of the main actor)
+            guard let self, isBehind, !Task.isCancelled, let view else { return }
+            view.isHidden = true
+            if wasInFront { sayGone() }
         }
     }
 }

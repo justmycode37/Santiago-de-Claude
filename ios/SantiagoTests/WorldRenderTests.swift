@@ -7,6 +7,13 @@ import simd
 import Testing
 @testable import Santiago
 
+/// Rails in the west, a road's bridge everywhere.
+@MainActor private final class Over: WorldRails, WorldDecks {
+    let railsVersion = 0
+    func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? { p.longitude < 7 ? (600, 2) : nil }
+    func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { way == .road ? (580, 1) : nil }
+}
+
 /// Land that is one height round a place, coarsely known at first, and another further away.
 @MainActor private final class Steps: WorldPart, WorldGround {
     let there: LocalFrame, before: Double, coarse: Double, fine: Double
@@ -56,11 +63,6 @@ import Testing
 
     /// Rails before decks, decks before the land; and a train does not climb onto a road's bridge.
     @MainActor @Test func aWayStandsOnRailsOnDecksOrOnTheLand() async throws {
-        final class Over: WorldRails, WorldDecks {
-            let railsVersion = 0
-            func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? { p.longitude < 7 ? (600, 2) : nil }
-            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { way == .road ? (580, 1) : nil }
-        }
         let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world")), over = Over()
         let station = CLLocationCoordinate2D(latitude: 46.9, longitude: 6.9), valley = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.1), ground = GridPart(valley, height: 540)
         let p = try #require(await WorldPicture(feed: feed) { $0.add(ground) }), world = p.renderer.context
@@ -232,11 +234,11 @@ import Testing
         let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
         let ground = LandTests.tile(4, low: 200, high: 340) { _, _ in 300 }, folder = FileManager.default.temporaryDirectory.appending(path: "room-\(UUID())")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let feed = TileFeed(folder: folder) { url in
+        let feed = TileFeed(folder: folder, fetch: { url in
             if url.path.hasSuffix(".terrain") { return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (ground, 200) : (Data(), 403) }
             if url.path.hasSuffix("/1320/1630.b3dm") { return (houses, 200) }
             return url.path.hasSuffix(".b3dm") ? (Data(), 404) : (Data(), 200)
-        }
+        })
         let hoard = Hoard(), land = LandPart(pictures: 24 << 20), buildings = BuildingPart(sets: .built)
         let made = await WorldPicture(feed: feed) { $0.add(hoard); $0.add(land); $0.add(buildings) }, p = try #require(made)
         #expect(p.renderer.troubles == [])

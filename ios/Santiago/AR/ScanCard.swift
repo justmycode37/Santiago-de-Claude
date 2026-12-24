@@ -7,6 +7,7 @@ struct ScanCard: View {
     let open: (_ uic: Int, _ edge: Int?) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var height = 0.0
 
     var body: some View {
@@ -20,7 +21,7 @@ struct ScanCard: View {
         .containerRelativeFrame(.vertical, alignment: .bottom) { h, _ in min(height, h * (typeSize.isAccessibilitySize ? 0.62 : 0.5)) }
         .clipShape(.rect(cornerRadius: 30, style: .continuous))
         .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
-        .animation(.snappy, value: height)
+        .animation(still ? nil : .snappy, value: height)
     }
 
     @ViewBuilder private var content: some View {
@@ -81,7 +82,7 @@ struct ScanCard: View {
                     Text(SwissTime.clock(d.time)).fontWeight(.semibold).monospacedDigit()
                     LineBadge(d.line, compact: true)
                     Text(d.to).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).frame(maxWidth: .infinity, alignment: .leading)
-                    if d.late > 0 { Text(verbatim: "+\(d.late)′").fontWeight(.semibold).foregroundStyle(Palette.alert).accessibilityLabel("\(d.late) minutes late") }
+                    if d.late > 0 { Text(verbatim: SwissTime.shortDelay(d.late, mark: "′")).fontWeight(.semibold).foregroundStyle(Palette.alert).accessibilityLabel("\(d.late) minutes late") }
                 }
                 .font(.subheadline)
                 .padding(.vertical, 8)
