@@ -186,6 +186,8 @@ final class TileFeed {
     /// - Parameter jobs: all that waited for it
     private func finished(_ jobs: [TileQueue.Job], _ out: Loaded) {
         let outcome: TileQueue.Outcome, blob: TileBlob?
+        // (something else can come in its place: that is asked for in a frame, and others may be on their way for long. Not after each further try.)
+        var isNews = false
         switch out {
         case let .tile(b, decoded):
             if decoded { counts.network += 1; counts.decoded += 1 } else { counts.disk += 1 }
@@ -196,6 +198,7 @@ final class TileFeed {
             (outcome, blob) = (.empty, nil)
         case .failed:
             counts.failed += 1
+            isNews = jobs.contains { !queue.hasFailed($0) }
             (outcome, blob) = (.failed, nil)
         case let .busy(seconds):
             counts.failed += 1
@@ -204,7 +207,7 @@ final class TileFeed {
         for job in jobs where queue.finish(job, outcome, now: clock()) { ready.append((job, blob)); arrived() }
         pump()
         // (what waited for this one goes on without it, also on a map that stands still)
-        if !isBusy { arrived() }
+        if isNews || !isBusy { arrived() }
     }
 
     private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool), empty, failed, busy(Double) }

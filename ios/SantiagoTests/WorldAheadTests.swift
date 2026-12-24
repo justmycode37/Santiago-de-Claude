@@ -98,6 +98,28 @@ struct WorldDoorTests {
         func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { nil }
     }
 
+    /// One tile cannot be had while another request hangs: the map gets a frame at once, in which something else is asked for in its place. Not at each further try.
+    @MainActor @Test func aTileThatFailsWakesTheMapOnce() async throws {
+        let now = OSAllocatedUnfairLock(initialState: 0.0), asked = OSAllocatedUnfairLock(initialState: 0)
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "fails-\(UUID())"), clock: { now.withLock { $0 } }) { url in
+            if url.lastPathComponent == "1" { try await Task.sleep(for: .seconds(600)) }
+            asked.withLock { $0 += 1 }
+            throw URLError(.notConnectedToInternet)
+        }
+        var frames = 0
+        feed.arrived = { frames += 1 }
+        let source = feed.add(Tiles()) { _, _ in }
+        let list = [TileQueue.Wish(key: TileKey(10, 1, 1), rank: 0), TileQueue.Wish(key: TileKey(10, 2, 1), rank: 1)]
+        feed.want(source, list)
+        for _ in 0..<5000 where feed.counts.failed == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(feed.isBusy && feed.counts.failed == 1 && frames == 1)
+        now.withLock { $0 = 100 }
+        feed.want(source, list)
+        for _ in 0..<5000 where feed.counts.failed == 1 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(feed.isBusy && feed.counts.failed == 2 && asked.withLock { $0 } == 2 && frames == 1)
+        feed.rest()
+    }
+
     /// Closed nothing goes out, and what was wished for comes as soon as it opens.
     @MainActor @Test func whatWasWishedForComesOnceItOpens() async throws {
         let asked = OSAllocatedUnfairLock(initialState: 0), door = WorldDoor { _ in asked.withLock { $0 += 1 }; return (Data([1]), 200) }
