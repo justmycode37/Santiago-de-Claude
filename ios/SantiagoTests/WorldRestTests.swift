@@ -56,26 +56,33 @@ import Testing
 
     /// Another page was in front of the map, and the world gave back what it could: the first frame after that is the last one before, all of it.
     @Test func theWorldWakesAsItWas() async throws {
-        guard Self.hasLand else { return }
-        let folder = Self.folder(), feed = TileFeed(folder: folder) { _ in throw URLError(.notConnectedToInternet) }, land = LandPart(pictures: 24 << 20)
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        // Hills, with a tile on every level down to the 12th. (The app's overview alone is too coarse here for the world to be shown.)
+        let hills = LandTests.tile(8, low: 500, high: 900) { x, y in 500 + 400 * sin(.pi * x) * sin(.pi * y) }, folder = Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let made = await WorldPicture(feed: feed) { $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
-        var last: [UInt8] = [], same = 0
-        let isAtRest = await p.rest(c) {
-            let now = p.bytes
-            same = now == last ? same + 1 : 0
-            last = now
-            return land.isThere && p.renderer.blend == 1 && same >= 3
+        let feed = TileFeed(folder: folder) { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
+            return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (hills, 200) : (Data(), 403)
         }
-        // (a map at rest asks for no more frames)
-        if !isAtRest { #expect(land.isThere && p.renderer.blend == 1) }
-        await p.draw(c)
-        let before = p.bytes
+        let land = LandPart(pictures: 24 << 20), made = await WorldPicture(feed: feed) { $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
+        // Every 5th byte: all four of a pixel in turn.
+        func seen() -> [UInt8] { let all = p.bytes; return stride(from: 0, to: all.count, by: 5).map { all[$0] } }
+        var last: [UInt8] = [], same = 0
+        for n in 0..<3000 where same < 3 {
+            await p.draw(c)
+            if n % 10 == 0, land.isThere, p.renderer.blend == 1 {
+                let now = seen()
+                same = now == last ? same + 1 : 0
+                last = now
+            }
+            try await Task.sleep(for: .milliseconds(4))
+        }
+        #expect(same == 3 && Set(last).count > 8, "\(p.renderer.blend)")
         p.renderer.sleep()
         try await Task.sleep(for: .milliseconds(1200))
         await p.draw(c)
-        let after = p.bytes, other = zip(before, after).count { abs(Int($0) - Int($1)) > 3 }
-        #expect(p.renderer.blend == 1 && Double(other) < Double(before.count) * 0.001, "\(other) of \(before.count)")
+        let other = zip(last, seen()).count { abs(Int($0) - Int($1)) > 3 }
+        #expect(p.renderer.blend == 1 && Double(other) < Double(last.count) * 0.001, "\(other) of \(last.count)")
     }
 
     /// Bridges that are not in the picture give their memory back, those in it stay; all of them when nobody sees the world. Each comes again when it is looked at.
