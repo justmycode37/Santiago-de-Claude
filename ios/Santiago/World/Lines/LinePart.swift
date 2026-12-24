@@ -30,8 +30,10 @@ final class LinePart: WorldPart {
 
     /// Seconds between two choices, and of the main thread for heights in a frame: more as long as there is no line at all.
     private static let often = 0.25, budget = 0.0001, first = 0.0015
-    /// There was no room for the coming corners: when they are tried again.
-    private var again = 0.0
+    /// When there was no room for the coming corners.
+    private var full = -Double.infinity
+    /// Seconds until they are tried again: soon, but not on a map at rest that has no room to give.
+    private func waits(_ now: Double, _ arena: WorldArena) -> Double { full + (arena.pause > WorldArena.soonest ? arena.pause : Self.often) - now }
 
     /// The drawn corners are those of the lines there are now.
     var isSettled: Bool { !isChoosing && coming == nil && (lines.isEmpty ? drawn == nil : made?.version == version) }
@@ -52,6 +54,8 @@ final class LinePart: WorldPart {
             return false
         }
         // (in this order: what has changed while these corners were on their way is chosen for in the same frame)
+        // (what waits for room gives way to other lines)
+        if let c = coming, c.version != version, full > -.infinity { (coming, full) = (nil, -.infinity) }
         look(up: world, frame.time)
         choose(frame, world)
         // (another list of lines has other looks: the corners drawn still point at the old ones for a frame or two)
@@ -67,7 +71,8 @@ final class LinePart: WorldPart {
             world.triangles += 4 * (d.count - 1)
             world.calls += 2
         }
-        if coming != nil, again > frame.time { world.soon(again - frame.time); return isChoosing }
+        let left = waits(frame.time, world.gpu.arena)
+        if coming != nil, left > 0 { world.soon(left); return isChoosing }
         return isChoosing || coming != nil
     }
 
@@ -99,7 +104,7 @@ final class LinePart: WorldPart {
 
     /// The heights of the coming corners; with the last of them they are drawn.
     private func look(up world: WorldContext, _ now: Double) {
-        guard var c = coming, now >= again else { return }
+        guard var c = coming, waits(now, world.gpu.arena) <= 0 else { return }
         coming = nil
         let all = c.lines.corners, until = CACurrentMediaTime() + (drawn == nil ? Self.first : Self.budget)
         while c.found.count < all.count {
@@ -113,7 +118,8 @@ final class LinePart: WorldPart {
         let gpu = world.gpu, before = drawn
         if all.isEmpty { drawn = nil } else {
             // (the line there is stays until there is room for the next)
-            guard let slice = gpu.arena.take(all.count * MemoryLayout<LineShader.Corner>.stride) else { (coming, again) = (c, now + Self.often); return }
+            guard let slice = gpu.arena.take(all.count * MemoryLayout<LineShader.Corner>.stride) else { (coming, full) = (c, now); return }
+            full = -.infinity
             let to = slice.contents.bindMemory(to: LineShader.Corner.self, capacity: all.count), z = c.lines.heights(c.found.map { $0?.height }) { world.way(at: $0, toward: $1, on: c.on[$2])?.height }, m = c.middle
             var isGap = true
             for (i, k) in all.enumerated() {

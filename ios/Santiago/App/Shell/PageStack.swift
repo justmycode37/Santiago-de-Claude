@@ -11,24 +11,26 @@ struct PageStack<Root: View>: View {
     @ViewBuilder let root: () -> Root
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @State private var behind = PageBehind()
 
     var body: some View {
         NavigationStack(path: Binding { app.paths[page] } set: { app.paths[page] = $0 }) {
             root()
                 .id(app.clockEra)
-                .background { OutOfReach(isHidden: app.isBehind(page)) }
+                .background { NavigationFinder(behind: behind) }
                 .containerBackground(Palette.sheet, for: .navigation)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: SheetRoute.self) { route in
                     SheetDestination(route: route)
                         .safeAreaInset(edge: .top, spacing: 0) { if tracking.isAsking { TripQuestions().padding(.horizontal, ShellSize.side).padding(.vertical, 6) } }
-                        .background { OutOfReach(isHidden: app.isBehind(page)) }
+                        .background { NavigationFinder(behind: behind) }
                         .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: app.hasKeyboard ? 1 : ShellSize.tabs + 10 - app.footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
                         .containerBackground(Palette.sheet, for: .navigation)
                 }
         }
         .background(Palette.sheet.ignoresSafeArea())
         .environment(\.page, page)
+        .onChange(of: app.isBehind(page), initial: true) { _, now in behind.isBehind = now }
     }
 }
 

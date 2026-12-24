@@ -187,6 +187,40 @@ struct WorldFrameTests {
         for i in 1...3 { #expect(abs(a.frame(for: c, scale: 3, time: 4 + Double(i) / 4, step: 0.25) { _ in 1000 }.0.shift - 900 - Double(i) * 25) < 1e-6) }
     }
 
+    /// Somebody looked at a town, the map was flat since, and now it tilts over a mountain, in one move with a flight there: the land comes up where it
+    /// is, not kilometres off, and goes along with the finer land that comes meanwhile.
+    @Test func aFlightNobodySawBeginStartsAtItsEnd() {
+        var a = WorldAnchor(), c = camera(pitch: 45, bearing: 0)
+        let there = c.middle
+        for i in 0..<3 { _ = a.frame(for: c, scale: 3, time: Double(i), step: 0.1) { _ in 500 } }
+        #expect(!a.isLoose)
+        func land(_ fine: Bool) -> (CLLocationCoordinate2D) -> Double? { { simd_length(LocalFrame(there).metres($0)) < 100 ? (fine ? 3466 : 3440) : 2000 } }
+        a.fly(to: 3440, at: 10, takes: 1, isShown: false, over: there)
+        c.middle = LocalFrame(there).place(SIMD2(0, -3000))
+        c.pitch = 5
+        #expect(a.frame(for: c, scale: 3, time: 10, step: 0, isShown: false, land: land(false)).0.shift == 3440)
+        c.middle = LocalFrame(there).place(SIMD2(0, -1000))
+        c.pitch = 30
+        #expect(a.frame(for: c, scale: 3, time: 10.5, step: 0.1, land: land(false)).0.shift == 3440)
+        c.middle = there
+        var last = 3440.0
+        for i in 1...20 { let s = a.frame(for: c, scale: 3, time: 10.5 + Double(i) / 10, step: 0.1, land: land(true)).0.shift; #expect(s >= last && s <= 3466); last = s }
+        #expect(last > 3465.9)
+    }
+
+    /// The same without a flight: by two fingers.
+    @Test func whatNobodySeesDoesNotKeepItsHeight() {
+        var a = WorldAnchor()
+        let c = camera(pitch: 45, bearing: 0)
+        for i in 0..<3 { _ = a.frame(for: c, scale: 3, time: Double(i), step: 0.1) { _ in 500 } }
+        #expect(a.frame(for: c, scale: 3, time: 9, step: 0, isShown: false) { _ in 1800 }.0.shift == 1800)
+        // How high it is where the camera goes is not known: no flight goes on, and what comes counts.
+        a.fly(to: 900, at: 9, takes: 1)
+        a.lose()
+        for i in 1...20 { _ = a.frame(for: c, scale: 3, time: 9 + Double(i) / 10, step: 0.1) { _ in 1700 } }
+        #expect(abs(a.shift - 1700) < 0.1)
+    }
+
     /// A finger comes down in the middle of a flight: the land stays where it is, and once the finger is off the picture is put right without a jump.
     @Test func aFlightThatIsBrokenOffLeavesTheLand() throws {
         var a = WorldAnchor()

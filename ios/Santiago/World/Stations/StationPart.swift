@@ -55,6 +55,7 @@ final class StationPart: WorldPart, WorldRails {
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
     private var sheet: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private var gpu: WorldGPU?
+    private weak var world: WorldContext?
 
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
     /// How large each is that has been made once, and when there last was no room for one.
@@ -116,7 +117,11 @@ final class StationPart: WorldPart, WorldRails {
         if !onLand, world.rails == nil { world.rails = self }
         // (what lies on the land waits for it, and moves with it)
         if onLand, let v = (world.ground as? LandPart)?.store.version, v != landSeen { (landSeen, isStale) = (v, true) }
-        let now = frame.time, has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
+        self.world = world
+        let now = frame.time
+        // (no room a while ago: now there may be some)
+        if full > -.infinity, now - full > world.gpu.arena.pause { (full, isStale) = (-.infinity, true) }
+        let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
         var waits = has || isStale
         if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
 
@@ -196,7 +201,7 @@ final class StationPart: WorldPart, WorldRails {
             if stands != s.isUp { s.isUp = stands; laid(s); world.replace(station: s.row, read.keys[s.row] ?? [], stands, by: s.place) }
             if s.away < most * 1.1 { s.wanted = now }
         }
-        guard coming.count < 3, now - full > 2 else { return }
+        guard coming.count < 3, full == -.infinity else { return }
         let room = limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
         let land = onLand ? (world.ground as? LandPart)?.store : nil
         if onLand {
@@ -258,7 +263,7 @@ final class StationPart: WorldPart, WorldRails {
         guard let mesh = made.mesh else { early[row] = version; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
         sizes[row] = head.bytes
-        while bytes + head.bytes > limit { guard drop(gpu, now: now) else { full = now; return } }
+        while bytes + head.bytes > limit { guard drop(gpu, now: now) else { (full, gpu.arena.isRefused) = (now, true); return } }
         var slice = gpu.arena.take(head.bytes)
         while slice == nil, drop(gpu, now: now) { slice = gpu.arena.take(head.bytes) }
         guard let slice else { full = now; return }
@@ -326,7 +331,16 @@ final class StationPart: WorldPart, WorldRails {
         return true
     }
 
-    func shrink() { if let gpu { while drop(gpu, now: ProcessInfo.processInfo.systemUptime) {} } }
+    func shrink() {
+        guard let gpu, let world else { return }
+        if world.isSeen { while drop(gpu, now: ProcessInfo.processInfo.systemUptime) {}; return }
+        for s in standing.values {
+            if s.isUp { world.replace(station: s.row, read?.keys[s.row] ?? [], false) }
+            gpu.arena.give(s.slice, after: gpu.ring.frame)
+        }
+        (standing, tracks, draws, near, bytes, isStale) = ([:], [], [], [], 0, true)
+        railsVersion += 1
+    }
 
     /// What is up now, and the height each is counted from.
     var up: [(row: Int, level: Double)] { standing.values.filter(\.isUp).map { ($0.row, $0.level) } }

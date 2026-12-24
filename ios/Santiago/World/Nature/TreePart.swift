@@ -52,6 +52,7 @@ final class TreePart: WorldPart {
     private var seen: [Seen] = [], draws: [Draw] = []
     private var placing = 0
     private weak var gpu: WorldGPU?
+    private weak var world: WorldContext?
     private(set) var triangles = 0
     /// Less while there are too many trees: first they are coarser from nearer on, then they are seen from less far.
     private(set) var fine = 1.0, thin = 1.0
@@ -89,6 +90,7 @@ final class TreePart: WorldPart {
     private static func form(_ away: Double, _ fine: Double) -> Int { forms.firstIndex { away < $0 * fine } ?? forms.count }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         let feed = world.feed, gpu = world.gpu
         if source == nil {
             source = feed.add(TreeSource()) { [weak self] key, blob in
@@ -207,7 +209,7 @@ final class TreePart: WorldPart {
                 if g.slice != nil, g.version == store.version { return nil }
             }
         }
-        if now - g.full < 2 { return 2.01 - (now - g.full) }
+        if now - g.full < gpu.arena.pause { return gpu.arena.pause + 0.01 - (now - g.full) }
         guard !g.isPlacing, placing < 2 else { return nil }
         let sheets = store.sheets(in: g.rect), keys = sheets.map(\.key), version = store.version
         guard !sheets.isEmpty else { return nil }
@@ -239,7 +241,7 @@ final class TreePart: WorldPart {
     /// The new places, in memory of their own: the last frames still read the old ones.
     private func write(_ stands: [TreeStand], _ g: Grove, _ gpu: WorldGPU) {
         let now = ProcessInfo.processInfo.systemUptime, old = g.slice, size = max(1, stands.count) * MemoryLayout<TreeStand>.stride
-        // (no room: once more in two seconds)
+        // (no room: once more after `WorldArena.pause`)
         guard let slice = gpu.arena.take(size) else { (g.version, g.land, g.full) = (-1, [], now); return }
         let to = slice.contents.bindMemory(to: TreeStand.self, capacity: max(1, stands.count))
         // (they glide from where they stood, as the land does)
@@ -292,6 +294,12 @@ final class TreePart: WorldPart {
 
     func shrink() {
         guard let gpu else { return }
+        // (nobody sees any of them)
+        if world?.isSeen == false {
+            for k in Array(groves.keys) { drop(k, gpu) }
+            (houses, seen, draws) = ([:], [], [])
+            return
+        }
         for (k, g) in groves where g.used < gpu.ring.frame - 8 && !g.isPlacing { drop(k, gpu) }
     }
 }
