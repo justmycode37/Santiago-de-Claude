@@ -2732,5 +2732,20 @@
 "Last way home: leave by {1}": "Letzter Heimweg: bis {1} losgehen",
 "The last way home has already left, at {1}": "Die letzte Verbindung nach Hause ist schon weg (Abfahrt {1})",
 "You arrive after the last way home from there ({1}).": "Bei Ihrer Ankunft ist die letzte Verbindung nach Hause schon weg ({1}).",
-"Show": "Anzeigen"
+"Show": "Anzeigen",
+"Still to go": "Noch zu gehen",
+"Still up": "Noch hinauf",
+"Still down": "Noch hinunter",
+"Arrival": "Ankunft",
+"At the start": "Am Start",
+"{1} km from the start": "{1} km ab Start",
+"{1} km from the end": "{1} km ab Ziel",
+"{1} h {2} min to go": "noch {1} h {2} min",
+"{1} h to go": "noch {1} h",
+"{1} min to go": "noch {1} min",
+"Off the trail": "Abseits des Wegs",
+"Waiting for GPS…": "Warten auf GPS…",
+"Walk on a little to see how far is left.": "Etwas weitergehen, um den Rest des Wegs zu sehen.",
+"You have reached the end.": "Ziel erreicht.",
+"You have reached the start.": "Start erreicht."
 }

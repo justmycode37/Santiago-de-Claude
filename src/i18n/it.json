@@ -2904,5 +2904,20 @@
 "Left at {1}": "Partito alle {1}",
 "Last way home: leave by {1}": "Ultimo rientro: partire entro le {1}",
 "The last way home has already left, at {1}": "L’ultimo rientro è già partito (partenza {1})",
-"You arrive after the last way home from there ({1}).": "L’arrivo è dopo l’ultimo rientro da lì ({1})."
+"You arrive after the last way home from there ({1}).": "L’arrivo è dopo l’ultimo rientro da lì ({1}).",
+"Still to go": "Ancora da fare",
+"Still up": "Ancora in salita",
+"Still down": "Ancora in discesa",
+"Arrival": "Arrivo",
+"At the start": "Alla partenza",
+"{1} km from the start": "{1} km dalla partenza",
+"{1} km from the end": "{1} km dall’arrivo",
+"{1} h {2} min to go": "ancora {1} h {2} min",
+"{1} h to go": "ancora {1} h",
+"{1} min to go": "ancora {1} min",
+"Off the trail": "Fuori dal sentiero",
+"Waiting for GPS…": "In attesa del GPS…",
+"Walk on a little to see how far is left.": "Prosegui un po’ per vedere quanto manca.",
+"You have reached the end.": "Hai raggiunto la fine.",
+"You have reached the start.": "Hai raggiunto la partenza."
 }
