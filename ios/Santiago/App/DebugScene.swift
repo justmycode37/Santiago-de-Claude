@@ -53,7 +53,7 @@ enum DebugScene {
         // (at another time than now: `-- -santiago.at 2026-12-24T19:57`)
         if let time = UserDefaults.standard.string(forKey: "santiago.at").flatMap(AppClock.parse) { AppClock.shared.start(at: time) }
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
-        if ShellScenes.all[requested.name] == nil, !["world-open", "world-behind"].contains(requested.name) { app.page = .map } // (those of the shell choose their page)
+        if ShellScenes.all[requested.name] == nil, !["world-open", "world-behind", "world-quiet"].contains(requested.name) { app.page = .map } // (those of the shell choose their page)
         await scene(app, requested.argument)
         // (the sheet at its lowest, whatever is in it: `-- -santiago.low YES`)
         guard UserDefaults.standard.bool(forKey: "santiago.low") else { return }
