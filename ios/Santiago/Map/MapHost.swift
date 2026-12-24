@@ -866,8 +866,9 @@ final class MapHost: NSObject {
         if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.00006) } }
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
-        // (as the map begins to tilt the world hears where the signs are)
-        if world != nil, before.pitch == 0, frame.pitch > 0 { namesSoon() }
+        // (as the map begins to tilt the world hears where the signs are. In the world names stand upright: as it turns they come to lie on each other, and
+        // the world's own would take the room of what comes into view)
+        if world != nil, frame.pitch > 0, before.pitch == 0 || !showsFlat { namesSoon() }
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
 

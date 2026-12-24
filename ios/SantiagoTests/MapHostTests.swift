@@ -309,6 +309,30 @@ struct MapHostTests {
         #expect(await until { world.signs.isEmpty })
     }
 
+    /// In the world names are laid out on the way, too: a stop that comes into view has its name before the map stands still.
+    @Test func namesComeWhileTheWorldTurns() async throws {
+        #expect(await until { layer.settled > 0 })
+        let world = World("one")
+        host.world = world
+        host.showsFlat = false
+        model.setCamera(center: Self.hb, zoom: 15, heading: 0, pitch: 50, duration: 0)
+        layer.surface.setMarkers([marker("here") { $0.name = "Here" }, marker("east", Self.c(8.5468, 47.3779)) { $0.name = "East" }])
+        let here = try #require(layer.surface.markers["here"]), east = try #require(layer.surface.markers["east"])
+        #expect(await until { here.nameSide != nil && host.frame.pitch > 49 })
+        #expect(east.nameSide == nil, "it is not on the screen")
+        var headings: [Double] = [], named: Double?
+        world.heard = { [weak host] in
+            guard let h = host?.frame.heading else { return }
+            headings.append(h)
+            if east.nameSide != nil { named = named ?? h }
+        }
+        model.setCamera(heading: 90, duration: 3, curve: .linear)
+        #expect(await until { named != nil && abs(host.frame.heading - 90) < 1 })
+        #expect(try #require(named) < 88)
+        #expect(headings.contains { $0 > 5 && $0 < 45 }, "from the start on")
+        host.world = nil
+    }
+
     /// A mountain is in the way of the eye while the map is on its way somewhere: it arrives, and only then the tilt gives way.
     @Test func theLandDoesNotEndAMove() async {
         #expect(await until { layer.settled > 0 })
