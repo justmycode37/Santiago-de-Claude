@@ -232,6 +232,7 @@ in each other:
   engine's (2.4 % off at most). All of it is worked out away from the main thread before the train is shown; the survey goes after 90 s without a new way. The line of a journey takes the same way.
   Beyond both ends of a way the net gives 210 m more of the same track (`HopWayData.beyond`): a train that turns round at a stop, begins or ends there has half its length on them, and takes its height
   from them too. Straight on at points, and straight on where the track ends.
+  Open: where tracks lie under others the nearest is taken, whatever its level (it should be the one level with the track 30 m back); and a way cut by the view counts as its beginning in `VehicleBodies.place`.
 - **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. Trams and metros have each of their tracks in the engine's data.
 - **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
   whether another's body or way is in it, round curves, over switches and crossings. The one behind, or the later one, waits and
@@ -240,7 +241,7 @@ in each other:
 - **To the side**: two that come towards each other on one line, or lie closer than they are wide (ways are given to the metre), give way
   by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right.
 - **Shorter**: what of a long train still lies in another is left out, whole carriages from an end. How many it has is not known anyway.
-- A train that turns round stands beyond the end of its way, in the curve it was in, not folded onto it.
+- A train that turns round stands beyond the end of its way, on the track there, not folded onto it.
 - From further away bodies are drawn wider than they are, but never wider than their track or lane.
 - **Badges** move along their vehicle to where there is room; one without any goes, the open one's never.
 - Tilted, the nearer body covers the one behind it (`VehicleLook.nearer`).
