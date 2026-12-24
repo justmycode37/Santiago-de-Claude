@@ -162,12 +162,15 @@ nonisolated struct GroundPages: Sendable {
         let isLocked = isBlocked && wishes.allSatisfy { lost[$0.key] != nil } && !moving
         let load = Double(wanted) / Double(layers.count)
         let view = SIMD8(eye.x, eye.y, eye.z, anchor.x, anchor.y, frame.bearing, frame.pitch, frame.zoom)
-        if view != tight.view { tight = (0, 0, view) }
+        let isStill = view == tight.view
+        if !isStill { tight = (0, 0, view) }
         if load > 1 || isLocked {
             (tight.strain, tight.wanted) = (strain, 0)
             strain = min(4, strain * 1.03)
             moving = moving || strain < 4
-        } else if load < 0.75, strain > 1 {
+        } else if load < 0.75 || isStill, strain > 1 {
+            // (while the map moves only with room to spare, or it would go to and fro all the time. One that stands still tries each step: how many are wanted says nothing
+            // about the next one, the same place at Berne wants 27 of 33 at 1.04 and 32 at 1)
             // (not back to where it was too much, or a map at rest would go to and fro between the two; but if less is wanted by now, the land being better known, it is tried again)
             if strain * 0.99 > tight.strain { (strain, moving) = (max(1, strain * 0.99), true) } else if tight.wanted == 0 { tight.wanted = wanted } else if tight.wanted != wanted { (tight.strain, moving) = (0, true) }
         }

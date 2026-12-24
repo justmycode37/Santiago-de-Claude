@@ -278,7 +278,9 @@ import Testing
         let tries = p.landIsKnown()
         #expect(coarse > 1.1 && tries)
         rest((500, 550))
-        #expect(p.strain == 1 || p.wanted * 4 >= p.layers.count * 3, "strain \(p.strain), \(p.wanted) wanted")
+        var all = GroundPages(count: 200)
+        all.choose(f, sharp: 2, count: 1, bounds: Self.swiss) { _ in (500, 550) }
+        #expect(all.wanted <= 33 && p.strain == 1, "strain \(p.strain), \(p.wanted) wanted, of all \(all.wanted)")
     }
 
     /// The pool never grows. When more is wanted than fits, all of it gets a little less sharp until it does, and no page on the screen is thrown out.
