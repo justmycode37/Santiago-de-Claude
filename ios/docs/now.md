@@ -29,7 +29,12 @@ cancelled is asked for at once when it is back.
 ## Where you are
 
 "Leave in 4 min" is only right from where you are now. `LocationService.goodFix` (`Core/GoodFix.swift`, for every screen that plans from "here") is a fix less than
-two minutes old and less than 500 m off, and `keepFixGood` renews it once a minute while the page is on show, also on a phone that lies still; without one nothing is asked, and the page says "Finding where you are…". With "Precise Location" off a row asks for it.
+two minutes old and less than 500 m off, and `keepFixGood` renews it once a minute while the page is on show, also on a phone that lies still; without one no card is asked for, and the page says "Finding where you are…". With "Precise Location" off a row asks for it.
+
+`HereLook` says how it is looked for: every second for half a minute, then every 15 seconds, and a good fix is noticed at once (`LocationService.rest`). After the half minute the
+departures say "No location found" and lead to the search. A rough place, kilometres off perhaps, shows the stops in its circle, without how far they are and with "Your location is
+only approximate"; the cards then say no time to leave, not even an earlier answer's. Without "Precise Location" it is taken at once, else only after the half minute, and not where the
+stops of an exact place are still there (a tunnel).
 
 ## What a card says
 
@@ -61,10 +66,10 @@ that they all step together, countdowns count to the minute something leaves in,
 
 ## Scenes
 
-`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder` (`NowScenes`): cards with times counted from now, so that nothing
+`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-rough`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
 is asked for them. The departures below are real.
 
 ## Tests
 
-`NowModelTests` (which cards, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `MinuteTicksTests` (when it is drawn) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, cancelled, a rough or old fix)
+`NowModelTests` (which cards, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, cancelled, a rough or old fix)
 and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator.

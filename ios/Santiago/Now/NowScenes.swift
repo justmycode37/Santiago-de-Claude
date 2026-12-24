@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 /// The Now page's scenes for `scripts/dev.sh shot`: cards with times counted from now, so that a picture is the same at any hour.
@@ -34,9 +35,17 @@ enum NowScenes {
         "now-old": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-walk": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-late": { app, _ in SearchScenes.fill(); app.page = .now },
+        // "Precise Location" is off; and no place at all, which is said after half a minute
+        "now-rough": { app, _ in SearchScenes.fill(); app.page = .now; place(app, accuracy: 3000, isPrecise: false) },
+        "now-missing": { app, _ in SearchScenes.fill(); app.page = .now; place(app, accuracy: -1) },
         // a reminder set for a trip whose page is closed
         "now-reminder": { app, _ in SearchScenes.fill(); app.page = .now; await LiveScenes.remind() },
     ]
+
+    private static func place(_ app: AppModel, accuracy: Double, isPrecise: Bool = true) {
+        app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9490, longitude: 7.4390), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: .now))
+        app.location.changed(.authorizedWhenInUse, isPrecise: isPrecise)
+    }
 
     private static func cards(_ scene: String) -> [NowStore.Card] {
         let now = AppClock.now.timeIntervalSince1970, asked = ["now-offline", "now-old"].contains(scene) ? now - 18 * 60 : now, isWalk = scene == "now-walk", isLate = scene == "now-late"
