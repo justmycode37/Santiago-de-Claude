@@ -91,6 +91,7 @@ final class LandPart: WorldPart, WorldGround {
         picture.shrink()
     }
 
+    var isReady: Bool { picture.isReady }
     func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu) } }
 
     var numbers: (tiles: Int, triangles: Int, draws: Int, bytes: Int, strain: Double) { (tree.tiles, tree.triangles, tree.runs.count, store.bytes, tree.strain) }

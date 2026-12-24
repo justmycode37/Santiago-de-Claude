@@ -101,13 +101,16 @@ final class GroundPicture {
         pages.made(key, at: frame.time, count: world.gpu.ring.frame)
     }
 
+    /// The colour of the ground, and of roofs, where there is no picture: the flat map's (`MapStyle.ground`).
+    static func plain(_ l: WorldLook) -> SIMD3<Float> { WorldLook.rgb(l.satellite ? 0x5A6A54 : l.isDark ? 0x151515 : 0xF8F8F8) }
+
     private func write(_ frame: WorldFrame, _ world: WorldContext) {
         let head = MemoryLayout<GroundShader.Head>.stride, levels = GroundPages.levels * MemoryLayout<GroundShader.Level>.stride, table = pages.table.count * 4
         guard let room = world.gpu.ring.room(head + levels + table, of: UInt8.self) else { return }
         offset = room.offset
         let to = UnsafeMutableRawPointer(room.values)
         var h = GroundShader.Head()
-        h.plain = world.look.isDark ? SIMD4(WorldLook.rgb(0x151515), 1) : SIMD4(WorldLook.rgb(0xF8F8F8), 1)
+        h.plain = SIMD4(Self.plain(world.look), 1)
         h.near = Float(pages.near / Double(1 << GroundPages.first))
         h.finest = Int32(pages.finest)
         h.high = Float(frame.eye.z + frame.shift * frame.rise)
@@ -136,5 +139,7 @@ final class GroundPicture {
 
     /// Seconds the pages took to make, in the background.
     var took: [Double] { maker.took }
+    /// Nearly all pages of this frame are there.
+    var isReady: Bool { pages.wanted > 0 && pages.wishes.count * 5 <= pages.wanted }
     var numbers: (wanted: Int, missing: Int, strain: Double) { (pages.wanted, pages.wishes.count, pages.strain) }
 }

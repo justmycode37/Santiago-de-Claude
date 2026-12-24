@@ -9,7 +9,7 @@ nonisolated enum KanteSearch {
         .cableway: "Cable car", .rack: "Rack railway", .lift: "Lift",
     ]
 
-    /// The engine's icon for a place → a glyph, and the kind of result it is.
+    /// The engine's icon for a place → a glyph, and the kind of result it is. (None is a star: that one saves a place.)
     static let engineIcons: [String: (symbol: String, kind: SearchKind)] = [
         "restaurant": ("fork.knife", .food), "fast_food": ("fork.knife", .food), "cafe": ("cup.and.saucer", .cafe),
         "bar": ("wineglass", .bar), "ice_cream": ("snowflake", .cafe), "bakery": ("birthday.cake", .cafe),
@@ -18,7 +18,7 @@ nonisolated enum KanteSearch {
         "doctor": ("cross", .health), "dentist": ("mouth", .health), "hotel": ("bed.double", .bed),
         "hut": ("house.lodge", .bed), "camping": ("tent", .bed), "museum": ("building.columns", .building),
         "theatre": ("theatermasks", .building), "zoo": ("tree", .other), "castle": ("building.columns", .building),
-        "sight": ("star", .building), "viewpoint": ("eye", .other), "worship": ("building.columns", .building),
+        "sight": ("binoculars", .building), "viewpoint": ("eye", .other), "worship": ("building.columns", .building),
         "school": ("graduationcap", .building), "library": ("book", .building), "civic": ("building.columns", .building),
         "police": ("shield", .building), "post": ("envelope", .building), "bank": ("banknote", .money),
         "parking": ("parkingsign", .other), "car": ("car", .other), "bike": ("bicycle", .other),

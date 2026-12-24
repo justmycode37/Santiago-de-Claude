@@ -143,7 +143,7 @@ struct EventDetailScreen: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(PressFadeLook())
     }
 
     // MARK: The journey there

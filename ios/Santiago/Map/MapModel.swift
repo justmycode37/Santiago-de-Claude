@@ -1,6 +1,7 @@
 import CoreLocation
 import MapKit
 import Observation
+import os
 import UIKit
 
 /// How the map looks: swisstopo's map in our colours or its satellite pictures with names (the web's "map" and "satellite").
@@ -93,22 +94,92 @@ final class MapModel {
 
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
-    var isCovered = false
+    var isCovered = false { didSet { if isCovered != oldValue { host?.sightChanged() } } }
     /// Connections, or the trip that is followed, are drawn: other lines keep quiet. `JourneyMapLayer` sets it.
     var showsJourney = false
     /// Nothing of the map can be seen: another page is on show, or the camera, a station or a piste map lies over the whole screen. The
     /// shell sets it.
     var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
-    var isAsleep = false
-    /// Whether there is a world in 3D to look across: until then the map opens flat, and "3D" only tilts it.
+    var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
+    /// The app is in the background (a followed trip goes on there). `MapHost` says so.
+    var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
+    var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
+
+    /// Goes on once the map is seen (at once when it is), or the task is cancelled.
+    func comesInSight() async {
+        while !isSeen, !Task.isCancelled {
+            let news = News()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { go in
+                    news.wait(go)
+                    withObservationTracking { _ = isSeen } onChange: { news.came() }
+                }
+            } onCancel: { news.came() }
+        }
+    }
+    /// Wakes whom waits for it once, whoever brings it first, also when it came before.
+    private nonisolated final class News: Sendable {
+        private enum State { case none, waits(CheckedContinuation<Void, Never>), came }
+        private let state = OSAllocatedUnfairLock(initialState: State.none)
+
+        func wait(_ go: CheckedContinuation<Void, Never>) {
+            let came = state.withLock { s in
+                if case .came = s { return true }
+                s = .waits(go)
+                return false
+            }
+            if came { go.resume() }
+        }
+        func came() {
+            let go: CheckedContinuation<Void, Never>? = state.withLock { s in
+                defer { s = .came }
+                if case .waits(let go) = s { return go }
+                return nil
+            }
+            go?.resume()
+        }
+    }
+    /// Whether there is a world in 3D to look across: without it the map opens flat, and "3D" only tilts it.
     #if DEBUG
-    static let has3D = UserDefaults.standard.bool(forKey: "santiago.world") // `dev.sh shot … -- -santiago.world YES`
+    // (`dev.sh shot … -- -santiago.world NO`; the tests ask for it where they need it)
+    static let has3D = UserDefaults.standard.object(forKey: "santiago.world") == nil ? NSClassFromString("XCTestCase") == nil : UserDefaults.standard.bool(forKey: "santiago.world")
     #else
-    static let has3D = false
+    static let has3D = true
     #endif
     /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
-    var in3D = MapModel.has3D { didSet { if in3D != oldValue { host?.tiltChanged() } } }
+    var in3D = MapModel.has3D {
+        didSet {
+            guard in3D != oldValue else { return }
+            if in3D { fall = nil }
+            host?.tiltChanged()
+        }
+    }
+    /// Why the map is flat although nobody chose that; nil once 3D is on again. The setting says so.
+    private(set) var fall: WorldDiary.Fall? { didSet { defaults.set(fall?.rawValue, forKey: Self.fallKey) } }
+    private static let fallKey = "santiago.world.fall"
+
+    /// The iPhone does not keep up with the world, however little is drawn of it.
+    func giveUp3D() {
+        guard in3D else { return }
+        in3D = false
+        fall = .slow
+    }
+
+    /// At the start, with the setting: was the app gone the last time while 3D was on the screen, the map begins flat.
+    /// - Returns: what the setting is from here on
+    func startAgain(_ wants3D: Bool) -> Bool {
+        var start = WorldDiary.Start.asChosen
+        #if DEBUG
+        let isScene = DebugScene.requested != nil // (the app is ended in the middle of every scene)
+        #else
+        let isScene = false
+        #endif
+        if Self.has3D, !isScene { start = WorldDiary.start(in: defaults) }
+        in3D = Self.has3D && wants3D && start == .asChosen
+        if start == .off { fall = .ended }
+        return wants3D && start != .off
+    }
     /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
@@ -130,6 +201,9 @@ final class MapModel {
             host?.followChanged()
         }
     }
+
+    /// The locate button was tapped: its arrival at the traveller's dot is felt, once.
+    @ObservationIgnored var arrivalIsFelt = false
 
     /// The locate button: off → in the middle → turned the way you face → in the middle.
     func cycleFollow() {
@@ -160,7 +234,23 @@ final class MapModel {
     }
 
     /// It follows nothing any more, by its own will: `onLost` is not called.
-    func releaseCamera(_ owner: AnyObject) { if self.owner?.object.object === owner { self.owner = nil } }
+    func releaseCamera(_ owner: AnyObject) {
+        guard self.owner?.object.object === owner else { return }
+        self.owner = nil
+        host?.stay()
+    }
+
+    /// The camera goes along with something that moves by itself (a vehicle), frame by frame: it stays in the middle of the free part, also while the
+    /// sheet goes up or down. A pinch keeps it, nearer or further.
+    /// - Parameters:
+    ///   - zoom: nil: as near as the map is
+    ///   - by: who has the camera (`takeCamera`); `setCamera(…, by:)` or losing it ends this
+    ///   - place: where it is, asked in every frame; nil: nobody knows, the camera waits
+    func goAlong(zoom: Double? = nil, by follower: AnyObject, with place: @escaping () -> CLLocationCoordinate2D?) {
+        guard hasCamera(follower) else { return }
+        viewChosen = true
+        run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(zoom: zoom, place) } }
+    }
 
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
 
@@ -170,6 +260,7 @@ final class MapModel {
     private func endFollowing() {
         guard let was = owner else { return }
         owner = nil
+        host?.stay()
         was.onLost()
     }
 
@@ -177,6 +268,16 @@ final class MapModel {
     func show(_ c: CLLocationCoordinate2D, zoom: Double = 16, animated: Bool = true) {
         setCamera(center: c, zoom: zoom, heading: 0, pitch: 0, duration: animated ? 0.6 : 0)
     }
+
+    /// Something was opened (a place): the map goes there, unless it is in sight already.
+    /// - Parameter zoom: at least as near as this
+    func reveal(_ c: CLLocationCoordinate2D, zoom least: Double) {
+        if !isInSight(c) { setCamera(center: c, zoom: max(host?.frame.zoom ?? zoom, least)) }
+    }
+
+    /// In the free part of the map, and it stays there: not on a map that goes along with something, nor while nobody has chosen what it shows, as
+    /// the first position would take it away again.
+    func isInSight(_ c: CLLocationCoordinate2D) -> Bool { viewChosen && !isFollowing && host?.sees(c) == true }
 
     /// Shows all the points, north up, in the free part of the map.
     func fit(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {
@@ -310,6 +411,7 @@ final class MapModel {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        fall = defaults.string(forKey: Self.fallKey).flatMap(WorldDiary.Fall.init)
         style = defaults.string(forKey: Self.styleKey).flatMap(MapStyleChoice.init) ?? .standard
         if let p = defaults.array(forKey: Self.placeKey) as? [Double], p.count == 2,
            case let c = CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), Self.switzerland.contains(c) {
@@ -345,6 +447,12 @@ final class MapModel {
         pending = []
         for m in moves { m(host) }
     }
+
+    #if DEBUG
+    /// The place in the middle of the free part and where a place is on the screen, in the frame drawn last (`VehicleTrace`).
+    var debugMiddle: CLLocationCoordinate2D { host.map { $0.view.coordinate(at: CGPoint(x: $0.freeRect.midX, y: $0.freeRect.midY)) } ?? center }
+    func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? { host?.projection()?.point(c) }
+    #endif
 
     func settled(_ v: MapViewport) { viewport = v }
     func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }

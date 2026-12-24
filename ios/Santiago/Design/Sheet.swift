@@ -118,15 +118,17 @@ struct CloseButton: View {
     var body: some View { RoundButton("xmark", label: label, action: action) }
 }
 
-/// A small round button on a card: close, share, star.
+/// A small round button on a card: close, share, star. Filled where it is what the card is mostly opened for (`SmallCard`).
 struct RoundButton: View {
     let symbol: String
     let label: LocalizedStringKey
+    let isMain: Bool
     let action: () -> Void
 
-    init(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) {
+    init(_ symbol: String, label: LocalizedStringKey, isMain: Bool = false, action: @escaping () -> Void) {
         self.symbol = symbol
         self.label = label
+        self.isMain = isMain
         self.action = action
     }
 
@@ -134,13 +136,13 @@ struct RoundButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isMain ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.secondary))
                 .frame(width: 34, height: 34)
-                .background(Palette.quiet, in: Circle())
+                .background(isMain ? Palette.accent : Palette.quiet, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.feltPlain)
         .padding(-5)
         .accessibilityLabel(label)
     }

@@ -15,6 +15,16 @@ nonisolated struct MapTilt: Equatable, Sendable {
         return chosen * t * t * (3 - 2 * t)
     }
 
+    /// The tilt a map at rest goes back to, nil when it lies well. `most`: over steep land it cannot be tilted as far as it should lie, and rests there.
+    func right(from pitch: Double, at zoom: Double, most: Double) -> Double? {
+        let to = min(self.pitch(at: zoom), most)
+        return abs(pitch - to) > 1 ? to : nil
+    }
+
+    /// The tilt to go along with something in, from the one the map has `now`; `well`: as it should lie in 3D. With 3D off it goes flat, also when it is only
+    /// just lying down; where there is no 3D at all it stays as fingers left it.
+    static func along(in3D: Bool, has3D: Bool, well: Double, now: Double) -> Double { in3D ? well : has3D ? 0 : now }
+
     /// The tilt fingers left the map with at a zoom: what they would have chosen from near. nil: they put it flat.
     static func left(with pitch: Double, at zoom: Double) -> MapTilt? {
         let share = MapTilt(chosen: 1).pitch(at: zoom)

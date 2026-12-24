@@ -177,7 +177,7 @@ struct EventsScreen: View {
                         ForEach(EventDateFilter.allCases) { Text(LocalizedStringKey($0.label)).tag($0) }
                     }
                 } label: { Text(LocalizedStringKey(date.label)) }
-                    .buttonStyle(.chip(on: date != .any))
+                    .buttonStyle(ChipLook(on: date != .any))
                 if topic == nil {
                     chip("New to Switzerland", $store.settings.newcomer)
                     chip("Blind or low vision", $store.settings.lowVision)

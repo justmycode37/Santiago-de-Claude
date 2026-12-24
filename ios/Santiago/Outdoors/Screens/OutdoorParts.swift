@@ -1,13 +1,12 @@
 import SwiftUI
 
 /// A card of the outdoor add-ons in the sheet, as a place's: its head and its one main button stay, the rest scrolls between them and
-/// blurs out under them, and is gone while only the head shows.
+/// blurs out under them.
 struct OutdoorCard<Head: View, Content: View>: View {
     var main: OutdoorMain?
     let onClose: () -> Void
     @ViewBuilder var head: () -> Head
     @ViewBuilder var content: () -> Content
-    @Environment(AppModel.self) private var app
 
     var body: some View {
         ScrollView {
@@ -17,9 +16,8 @@ struct OutdoorCard<Head: View, Content: View>: View {
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .opacity(app.isPeeking ? 0 : 1)
         .softEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) { if let main, !app.isPeeking { OutdoorMainButton(main: main) } }
+        .safeAreaBar(edge: .bottom, spacing: 0) { if let main { OutdoorMainButton(main: main) } }
         .cardHead(head)
         .ownHeader()
         .accessibilityAction(.escape, onClose)
@@ -167,7 +165,7 @@ struct SportAreaLoader<Content: View>: View {
             VStack {
                 if hasFailed {
                     SheetNote("Could not load this area", detail: Text(verbatim: store.sport.areaNotLoaded), symbol: "wifi.exclamationmark") {
-                        Button("Try again") { hasFailed = false }.buttonStyle(.bordered)
+                        Button("Try again") { hasFailed = false }.buttonStyle(.feltBordered)
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)

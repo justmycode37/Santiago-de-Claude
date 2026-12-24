@@ -92,7 +92,7 @@ final class StationPart: WorldPart, WorldRails {
     func build(_ gpu: WorldGPU) async throws {
         read = await Self.open(source, landmarks)
         guard read != nil else { return }
-        let l = try await gpu.library(StationShader.source)
+        let l = try await gpu.library(GroundShader.source + StationShader.source)
         solid = try await gpu.pipeline(l, "stationVertex", "stationFragment")
         fading = try await gpu.pipeline(l, "stationVertex", "stationFading")
         tail = try await gpu.pipeline(l, "stationVertex", "stationTail", blend: .over)

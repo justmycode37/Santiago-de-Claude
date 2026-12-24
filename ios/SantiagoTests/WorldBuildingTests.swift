@@ -242,4 +242,14 @@ import Testing
         f.go(to: nil, at: 2)
         #expect(!f.isGone(2.1) && f.isGone(2.3))
     }
+
+    /// New houses grow out of the ground; with Reduce Motion they fade in, as one level does into another.
+    @Test func newHousesGrowOrFade() {
+        var f = BuildingFade()
+        f.go(to: .far, at: 1)
+        #expect(f.coming(1.125, isCalm: false) == (1, 0.25) && f.coming(1.125, isCalm: true) == (0.5, 0))
+        #expect(f.coming(1.3, isCalm: false) == (1, 0) && f.coming(1.3, isCalm: true) == (1, 0))
+        f.go(to: .near, at: 2)
+        #expect(f.coming(2.125, isCalm: false) == (0.5, 0))
+    }
 }

@@ -60,7 +60,7 @@ extension SearchStore {
             if answer.places.isEmpty {
                 let why = PlaceList.nothing(of: c, answered: answer.answered, isOnline: isOnline)
                 list?.loading = false
-                if inView { flash(why) } else { list?.message = why }
+                if inView { flash(why) } else { list?.message = why; Haptics.play(.warning) }
                 return
             }
             show(PlaceList(title: c.label, text: c.query ?? "", category: c, places: answer.places, openNow: answer.openNow), fit: !inView)
@@ -151,11 +151,9 @@ extension SearchStore {
 
     // MARK: The map
 
-    /// Moves the map to a place only when it is not in the part you see (src/app/place-sheet.ts `reveal`).
+    /// Moves the map to a place, only when it is not in the part you see (src/app/place-sheet.ts `reveal`).
     func reveal(_ at: LatLon) {
-        guard let app else { return }
-        if app.detent != .peek, let r = app.map.region, SearchArea(r).contains(at) { return }
-        app.map.setCamera(center: at.coordinate, zoom: max(app.map.zoom, 15.5))
+        app?.map.reveal(at.coordinate, zoom: 15.5)
     }
 
     /// "Departures": the board of the stop nearest to you, or to the middle of the map while the app does not know where you are.

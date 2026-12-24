@@ -11,6 +11,7 @@ struct MapPage: View {
     @Environment(PlacesStore.self) private var places
     @Environment(EventsStore.self) private var events
     @Environment(Outdoors.self) private var outdoors
+    @Environment(\.layoutDirection) private var direction
     @State private var screen = Screen()
 
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
@@ -37,7 +38,8 @@ struct MapPage: View {
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
-            .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
+            // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)
+            .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
             // (not on the way: a trip goes through one tunnel after the other)
@@ -50,7 +52,10 @@ struct MapPage: View {
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
         let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
-        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: foot + 16, right: screen.trailing)
+        // (under the trip's card the round buttons stand beside the way, not over its end)
+        let buttons = app.showsTrip ? MapButtons.size + 16 : 0, isMirrored = direction == .rightToLeft
+        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading + (isMirrored ? buttons : 0),
+                            bottom: foot + 16, right: screen.trailing + (isMirrored ? 0 : buttons))
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)

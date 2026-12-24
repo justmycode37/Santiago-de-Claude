@@ -12,6 +12,8 @@ nonisolated struct Budget: Sendable {
         var radius = 1.0
         /// Points the land may be off.
         var error = 4.0
+        /// How often the graphics chip may be told to draw something in one frame.
+        var calls = Budget.calls
     }
 
     /// From everything to the least, each step one thing less.
@@ -42,12 +44,34 @@ nonisolated struct Budget: Sendable {
 
     private(set) var step = 0
     private var frames = 0, late = 0
+    /// Draws in a frame this phone may have: few to begin with, and more only once frames with nearly as many had time to spare.
+    private(set) var room: Int
+    static let more = 150
+    /// Seconds such frames came in time, and how many there have to be.
+    private var spare = 0.0, trust = 3.0
+
+    init(room: Int = Budget.calls) { self.room = min(Self.calls, max(Self.light.calls, room)) }
+
+    /// Whether there may be more in a frame than so far. - Returns: whether it changed
+    private mutating func widen(_ interval: Double, draws: Int, isLate: Bool, hasTime: Bool) -> Bool {
+        if isLate { spare = 0; return false }
+        // (a frame with little in it says nothing about one with more)
+        guard room < Self.calls, step == floor, hasTime, draws * 4 > room * 3 else { return false }
+        spare += interval
+        guard spare >= trust else { return false }
+        (room, spare) = (min(Self.calls, room + Self.more), 0)
+        return true
+    }
     /// Seconds without a late frame, and how many there have to be before a step back up.
     private var calm = 0.0, patience = 4.0, sinceUp = Double.infinity
 
     var strain = Strain.none { didSet { if strain != oldValue { step = max(step, floor); (frames, late, calm) = (0, 0, 0) } } }
     private var floor: Int { [0, 2, 3][strain.rawValue] }
-    var quality: Quality { Self.steps[step] }
+    var quality: Quality {
+        var q = Self.steps[step]
+        q.calls = min(q.isLight ? Self.light.calls : Self.calls, room)
+        return q
+    }
     /// Frames a second.
     var rate: Double { strain == .none ? 120 : 60 }
 
@@ -56,9 +80,10 @@ nonisolated struct Budget: Sendable {
     ///   - interval: seconds since the frame before
     ///   - due: seconds there should have been (1/120, or 1/60 on a slower screen)
     ///   - gpu: seconds the world took of the graphics chip, when known
+    ///   - draws: of the frame before
     ///   - loads: tiles were handed over in it: that it is late says nothing about what is drawn, neither that it is too much nor that it is not
     /// - Returns: whether the quality is another one now
-    @discardableResult mutating func frame(interval: Double, due: Double, gpu: Double? = nil, loads: Bool = false) -> Bool {
+    @discardableResult mutating func frame(interval: Double, due: Double, gpu: Double? = nil, draws: Int = 0, loads: Bool = false) -> Bool {
         // (a pause is not a late frame)
         guard interval < 0.25 else { return false }
         sinceUp += interval
@@ -66,6 +91,11 @@ nonisolated struct Budget: Sendable {
         if isSlow, loads, !isMuch { return false }
         frames += 1
         if isSlow || isMuch { late += 1; calm = 0 } else { calm += interval }
+        if late >= 4, room > Self.light.calls, draws > room - Self.more {
+            // (it was too much: back, and not soon again)
+            (room, trust, frames, late, calm) = (max(Self.light.calls, room - Self.more), min(60, trust * 4), 0, 0, 0)
+            return true
+        }
         if late >= 4, step < Self.steps.count - 1 {
             // (it did not last: longer until the next try)
             patience = sinceUp < 6 ? min(60, patience * 2) : 4
@@ -74,6 +104,7 @@ nonisolated struct Budget: Sendable {
             return true
         }
         if frames >= 40 { (frames, late) = (0, 0) }
+        if widen(interval, draws: draws, isLate: isSlow || isMuch, hasTime: (gpu ?? 0) < due * 0.5) { return true }
         if calm >= patience, step > floor, (gpu ?? 0) < due * 0.6 {
             step -= 1
             (calm, sinceUp) = (0, 0)
@@ -100,4 +131,6 @@ nonisolated struct Budget: Sendable {
     }
     /// Less than there could be is drawn: worth another frame at rest.
     var isLow: Bool { step > floor }
+    /// Nothing is left to give way.
+    var isLeast: Bool { step == Self.steps.count - 1 }
 }

@@ -20,7 +20,7 @@ struct PisteMapScreen: View {
             } else if hasFailed {
                 SheetNote("The piste map did not load.", symbol: "map") {
                     HStack {
-                        Button("Try again") { hasFailed = false }.buttonStyle(.bordered)
+                        Button("Try again") { hasFailed = false }.buttonStyle(.feltBordered)
                         Link("Open it in the browser", destination: map.url).buttonStyle(.bordered)
                     }
                 }
@@ -30,7 +30,7 @@ struct PisteMapScreen: View {
         }
         .overlay(alignment: .topTrailing) {
             Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).frame(width: 30, height: 30) }
-                .buttonStyle(.glass)
+                .buttonStyle(.feltGlass)
                 .buttonBorderShape(.circle)
                 .accessibilityLabel("Close")
                 .padding(.trailing, 16)

@@ -62,6 +62,16 @@ nonisolated enum VehicleStatus {
         }
     }
 
+    /// Where the camera waits for one that is nowhere on its way: where it starts, or ended. nil: a moment ago it was opened, and it may be under way,
+    /// or what is known of it is as old as `age` (s): it may have gone on since.
+    static func stand(_ trip: Kante_V1_Trip, age: Double, isNew: Bool) -> CLLocationCoordinate2D? {
+        guard age < pausedS else { return nil }
+        let state = trip.position.state
+        if state == .ended { return trip.calls.last?.quay.pos.coordinate }
+        guard !isNew || trip.cancelled || state == .beforeStart else { return nil }
+        return trip.calls.first { !$0.skipped }?.quay.pos.coordinate
+    }
+
     /// Where a position is on its trip's way.
     static func point(_ p: AdvancedPosition, of trip: Kante_V1_Trip) -> CLLocationCoordinate2D? {
         guard let i = trip.calls.firstIndex(where: { Int($0.seq) == p.seq }) else { return nil }
@@ -77,37 +87,6 @@ nonisolated enum VehicleStatus {
     static func occupancy(_ trip: Kante_V1_Trip, from seq: UInt32) -> Kante_V1_Occupancy? {
         trip.calls(from: seq).first { $0.hasOccupancy && ($0.occupancy.first != .unspecified || $0.occupancy.second != .unspecified) }?.occupancy
     }
-}
-
-/// The camera on a vehicle: aimed a little ahead of it, by how fast it goes on the map, so that it stays in the middle while the
-/// camera is on its way.
-nonisolated struct VehicleCam: Sendable {
-    static let zoom = 16.0, firstS = 0.9, everyS = 0.3, glideS = 0.52, jumpKm = 0.3
-
-    private var last: (p: CLLocationCoordinate2D, t: Double)?
-    private var velocity = (lat: 0.0, lon: 0.0)
-    private var isFirst = true, next = 0.0
-    init() {}
-
-    struct Move: Sendable { var center: CLLocationCoordinate2D; var isFirst: Bool }
-
-    /// `t`: seconds of a clock that only goes on. Where to move to, when it is time to.
-    mutating func follow(_ p: CLLocationCoordinate2D, at t: Double) -> Move? {
-        if let l = last, t > l.t {
-            let dt = t - l.t, a = min(1, dt / 0.25)
-            if LiveGeo.distKm(l.p, p) > Self.jumpKm { velocity = (0, 0) } else {
-                velocity.lat += ((p.latitude - l.p.latitude) / dt - velocity.lat) * a
-                velocity.lon += ((p.longitude - l.p.longitude) / dt - velocity.lon) * a
-            }
-        }
-        last = (p, t)
-        guard isFirst || t >= next else { return nil }
-        defer { isFirst = false }
-        next = t + (isFirst ? Self.firstS + 0.05 : Self.everyS)
-        return isFirst ? Move(center: p, isFirst: true) : Move(center: .init(latitude: p.latitude + velocity.lat * Self.glideS, longitude: p.longitude + velocity.lon * Self.glideS), isFirst: false)
-    }
-    /// The app was away: from here on anew.
-    mutating func resume() { (last, next, velocity) = (nil, 0, (0, 0)) }
 }
 
 nonisolated extension QuayInfo {

@@ -210,7 +210,7 @@ private struct SpendingChart: View {
         .chartXSelection(value: $picked)
         .environment(\.timeZone, SwissDate.calendar.timeZone)
         .frame(height: 150)
-        .haptic(.select, trigger: chosen) { $1 != nil }
+        .haptic(.select, trigger: chosen, always: true) { $1 != nil }
     }
 
     /// Every seventh day, as long as there is room for its date.
@@ -384,7 +384,7 @@ struct TripHistoryScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.feltPlain)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Edits the prices")
         .swipeActions {

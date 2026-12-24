@@ -30,7 +30,7 @@ Not another maps app and not another timetable form: the app **answers first**. 
   Under way it is the trip instead: line badge, next step in a few words ("Get off at Olten in 4 min"), grey second line, a cross that ends it after a question; a tap
   opens the guide on the map. "Where to?" is in the side menu then ("New trip" and the search): beside the step there is no room for it.
   It stays the same view while pages change (as the song in Apple Music does).
-- **Top left** two lines: the side menu. **Top right** one round button at most (Now and Map: where I am; the compass under it while the map is turned).
+- **Top left** two lines: the side menu. **Top right** one round button at most on Now (where I am), on the map its buttons in a column (design.md).
 - No sheet while there is nothing in it. A card, a search, journeys and the guide come up as the sheet over the map, over the strip and the tabs too; its ✕
   or pulling it down brings those back.
 
@@ -64,9 +64,12 @@ tile with one word more ("Get"). What needs a map opens it on the Map page.
 ## The side menu
 
 As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywhere brings it in with the finger; on the map only the two lines do (a swipe moves the map). The page
-**stays where it is and blurs** the further the menu is in: first softly all over, then more and more towards the menu's words, where it also sinks into its own colour, while at the
-far side its shapes and colours are still there (`MenuVeil` has the numbers). The menu's texts slide in over it. Not a panel, no edge, no shadow. The page
-itself is not touched: three of the system's blurs lie over it (`MenuBackdrop`, `HeldBlur`), and the finger only moves their radius.
+**stays where it is and blurs** the further the menu is in: softly all over, and strongly along the whole side the menu comes from, from the top of the screen to its foot. Where words stand
+it reaches as far as they do, elsewhere much less far; the contour is so calm that no single line is to be seen in it, and it ends in one long fade (250 pt). The page keeps its colours, and gets no
+grey or white layer; over a photo the words have a soft shade close to them instead, so that they are readable over snow (`MenuVeil` has the numbers). The menu's texts slide in over it. Not a
+panel, no edge, no shadow. The page itself is not touched: three of the system's blurs lie over it (`MenuBackdrop`, `HeldBlur`), two of them with a mask made from the rows' frames, anew only
+when the rows change, never while the finger moves; and nothing goes on once the menu stands still. Over the aerial photos the menu is white on dark, by day too. With Reduce Transparency the
+page's solid colour is there instead.
 
 - Now, Map, Explore (large)
 - **More**: Stations in 3D, AR camera, Follow a train, Saved places, Events, the piste map (while you are on the slopes), Add-ons. An add-on that is off

@@ -12,14 +12,18 @@ final class MenuState {
     /// Whether it would be in if the finger let go here without a flick: flips as the finger passes that point, either way. (What is
     /// felt there is `turn`, which does not tremble with the finger. Written only when it flips: who reads it is not drawn again at every frame.)
     private(set) var wouldOpen = false
+    /// Where each of its lines stands in the list, up to its last letter, and where the list begins on the screen: the blur follows them.
+    var words: [String: CGRect] = [:]
+    var wordsTop: CGFloat = 0
     @ObservationIgnored private var start: CGFloat = 0
     /// Where it would open or close: felt once each time the finger passes.
     @ObservationIgnored private var turn = HapticPoint(0.5, slack: 0.04, isPast: false)
 
     static let motion = Animation.smooth(duration: 0.34)
 
-    func open() { settle(true) }
-    func close() { if isOpen || progress > 0 { settle(false) } }
+    /// A button, or a tap beside it.
+    func open() { Haptics.answer(.snap); settle(true) }
+    func close() { if isOpen || progress > 0 { Haptics.answer(.snap); settle(false) } }
 
     func fingerDown() {
         (start, turn) = (progress, HapticPoint(turn.at, slack: turn.slack, isPast: progress > turn.at))

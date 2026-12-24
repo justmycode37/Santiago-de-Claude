@@ -372,7 +372,7 @@ extension ExploreData.Trip {
         case "park": "tree"
         case "bridge": "water.waves"
         case "fountain": "drop"
-        default: "star"
+        default: "binoculars" // (a star saves a place)
         }
     }
 }

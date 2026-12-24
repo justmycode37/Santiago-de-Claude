@@ -35,6 +35,7 @@ struct WindowLook: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             window?.overrideUserInterfaceStyle = style
+            if let window { TouchWatch.watch(window) }
         }
 
         private func fade() {

@@ -33,6 +33,8 @@ protocol WorldPart: AnyObject {
     func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver)
     /// The system is short of memory, or the map is flat for a while: give back what can be had again.
     func shrink()
+    /// What it shows of the picture's nearer part is there: the flat map may give way. Asked after `prepare`.
+    var isReady: Bool { get }
     /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
     func makeRoom(_ bytes: Int)
 }
@@ -42,6 +44,7 @@ extension WorldPart {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
     func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver) {}
     func shrink() {}
+    var isReady: Bool { true }
     func makeRoom(_ bytes: Int) {}
 }
 
@@ -95,6 +98,9 @@ final class WorldContext {
 
     /// The world is in the picture, all of it or half faded (`WorldRenderer.blend`). In `shrink` it says whether what was drawn last has to stay.
     var isSeen = false
+
+    /// Reduce Motion is on: what comes fades in, and nothing grows out of the ground.
+    var isCalm = false
 
     /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
     var lean = false

@@ -93,7 +93,7 @@ extension Settings {
     }
 }
 
-/// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols.
+/// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols. (Its star, for sights, is none here: a star saves a place.)
 nonisolated enum PlaceGlyph {
     static func symbol(_ glyph: String) -> String {
         table[glyph] ?? "mappin"
@@ -111,7 +111,7 @@ nonisolated enum PlaceGlyph {
         "train": "tram.fill", "sign": "signpost.right.fill", "bike": "bicycle", "wrench": "wrench.fill", "car": "car.fill",
         "parking": "parkingsign", "bolt": "bolt.fill", "swing": "figure.and.child.holdinghands", "child": "figure.child",
         "school": "graduationcap.fill", "ball": "sportscourt.fill", "tree": "tree.fill", "swim": "figure.pool.swim",
-        "star": "star.fill", "brush": "paintbrush.fill", "bed": "bed.double.fill", "worship": "building.fill",
+        "star": "binoculars.fill", "brush": "paintbrush.fill", "bed": "bed.double.fill", "worship": "building.fill",
         "bin": "trash.fill", "briefcase": "briefcase.fill",
     ]
 }

@@ -268,6 +268,13 @@ final class PlacesTests: XCTestCase {
         XCTAssertThrowsError(try PlaceParsing.index(index(version: "index.json", tile: "3-1-2")))
     }
 
+    /// A star saves a place: as the sign of a sight it was taken for that button.
+    func testNoKindOfPlaceIsAStar() {
+        let signs = MapGroup.allCases.map { PlaceGlyph.symbol($0.glyph) } + [PlaceGlyph.symbol("star")] + KanteSearch.engineIcons.values.map(\.symbol) + SearchKind.allCases.map(\.icon.symbol)
+        XCTAssertEqual(signs.filter { $0.hasPrefix("star") }, [])
+        XCTAssertEqual(KanteSearch.engineIcon("sight").icon?.symbol, "binoculars")
+    }
+
     /// "Events and places" is on and none is there: why, one reason at a time.
     func testWhyTheMapShowsNone() {
         func hint(trip: Bool = false, hidden: [String] = MapGroup.defaultHidden, events: Bool = true, places: Bool = true, zoom: Double = 14) -> OverlayHint? {

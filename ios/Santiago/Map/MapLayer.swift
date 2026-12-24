@@ -28,6 +28,8 @@ protocol MapLayer: AnyObject {
     func cameraSettled(_ viewport: MapViewport)
     /// Every frame in which the camera moves. Markers and shapes keep their place by themselves.
     func cameraMoved(_ camera: MapCameraFrame)
+    /// The land is drawn higher or lower than before, or has come, on a map that stands still. Markers and shapes go along by themselves.
+    func heightsChanged()
     /// Light or dark, map or satellite, text size. Markers and shapes are drawn again by themselves.
     func themeChanged(_ theme: MapTheme)
     /// A tap on a marker (`MapMarker.rank`) or shape (`MapShape.rank`) of this layer.
@@ -41,6 +43,7 @@ extension MapLayer {
     func detach() {}
     func cameraSettled(_ viewport: MapViewport) {}
     func cameraMoved(_ camera: MapCameraFrame) {}
+    func heightsChanged() {}
     func themeChanged(_ theme: MapTheme) {}
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {}
 }
@@ -51,6 +54,8 @@ final class MapSurface {
     weak var layer: MapLayer?
     var markers: [String: PlacedMarker] = [:]
     var shapes: [String: PlacedShape] = [:]
+    /// The marker chosen last (`MapHost.keepInSight`).
+    var chosen: String?
     private var watches: [ObservationLoop] = []
 
     init(host: MapHost, layer: MapLayer) {

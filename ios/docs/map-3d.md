@@ -35,6 +35,10 @@ The whole world has one look: every shape, height and place is true, and every e
   The world comes in with one fade of 150–200 ms at 2° of tilt. At that moment it is as flat as the map: **all heights, land and
   buildings, are multiplied by a factor that grows from 0 at 2° to 1 at 15°**, so the land rises as the map tilts and nothing is seen
   double. (Drawn at its full height at once, land 1,500 m above the middle would sit 65 pt off the flat map before any tilt.)
+- **Nobody looks at an empty town.** The app opens tilted, and until the world is ready one sees the flat map in that tilt, with its streets, plans of houses, stops and names. The world
+  comes in once the land in the middle is right to 12 points, four fifths of the ground's pictures are there and no houses are missing up to a little beyond the middle (`WorldPart.isReady`), or 5 s
+  after the land with what there is, and never under a finger (`WorldRenderer.comes`). It comes as flat as the map and then grows out of it in 0.7 s (`WorldAnchor.grown`). Without land, offline somewhere new, the flat map stays.
+  Over a place nobody has been to, reached in 3D, the ground's picture with streets and plans comes first, and houses grow out of their plans (`Place.b`).
 - After the fade MapLibre's layers are taken out through `minimumZoomLevel`, not `visibility`: a visibility change makes it throw its tiles away
   and parse them again on the way back (`fill_layer_impl.cpp`, `TilePyramid::update`). Measured (scene `world-hide`, 27 tiles, hidden for 2 s): by zoom nothing is loaded
   again and 6 are parsed, by visibility 9 are loaded and 10 parsed. For those 6 the flat map comes back under the world at 6° already, and goes above 8°.
@@ -197,7 +201,7 @@ Names are ours too in the world ([below](#names)).
 - Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station's walls
   have a breath of petrol, its roofs are like everybody's: a tinted flat roof looks like water. Roofs without walls (`Offenes Gebaeude`, `Flugdach`: the Baldachin in Bern) are a
   sheet of light grey one sees a quarter through (one of the four samples of a pixel stays open, so nothing has to be sorted), with a soft shadow on the ground. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
-  its foot) and get their mean colour.
+  its foot) and get the colour around, softer with the height. Walls, which no photo from above shows, are plaster with a third of their roof's colour.
 - A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 96 MB are kept.
 - Baked contact shade everywhere. A soft shadow from one sun only once a phone has shown there is room for it, and none in satellite, whose photos have their own.
 
@@ -238,6 +242,9 @@ What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it s
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
 
 ### Vehicles
+*As it is now:* the flat map's own drawings with their sides (`VehicleLayer`), over the world's picture, so houses do not hide them. Each part stands at both its ends where `MapWorld.height(at:toward:_:under:)` says: on a station's rails,
+a bridge, in a tunnel, else on the land. A few in each frame are asked whether a mountain is before them, and are gone then, but for the chosen one and those in a tunnel. *What it is to become:*
+
 Drawn by the world **in both views**. As Core Animation layers of the flat map 200 of them take the main thread from 2.1–4.8 to 4.1–9.8 ms a frame, the largest share of all.
 - Instanced, and moved on the graphics chip between two places with their times: the main thread only hands over what changed.
 - Flat they are the map's marks (colour of the line, its number); tilted, 3D vehicles in the neutrals with the line's colour on them, on rails and roads
@@ -325,6 +332,10 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 14.9: stations 5.6, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
 | At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
 
+**Few draws first.** The limit of draws is the phone's own (`Budget.room`): it begins with 450, and gets 150 more, up to 900, for every 3 s of moving frames that were nearly full of them, on time, and took the graphics
+chip less than half of the frame. Late frames with more than 450 take 150 back, and the next try waits four times as long. What was reached is kept with the diary (below) for the next start. With 450 a town seen from zoom 14 ends
+nearer; beyond, its plans are on the ground.
+
 When frames get late, in this order and with slow returns: world resolution 100 → 85 %, **lighter land** (below), resolution 70 %, radius of buildings, screen error of the
 land in two steps. Late is measured against the rate the screen really runs at (`WorldBeat`), which is 60 Hz on a warm Pro. A frame that is late as it took in new tiles counts neither as late nor as calm, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
 second or two, as time without frames counts as calm (`Budget.rest`), more slowly on a phone that did not keep up with it before. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
@@ -378,6 +389,15 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets for half a minute, and one step less detail; then memoryless ones again; pages it was to copy are made again |
 | A shader that does not build | the world goes on without that part; without the first one the flat map stays, tilted |
 | Heat, Low Power Mode | detail starts further down (`Budget.strain`) |
+
+## The safety net
+
+- **The diary** (`WorldDiary`, written by `WorldWatch`): frames and how many were late, the most memory, how long the world took to come in and to be all there, tiles from the network and the disk, detail given up, lost
+  frames, memory warnings, heat. It is about the last time in 3D, stays on the iPhone, and is a line to copy in Settings › About. Nothing is sent.
+- **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it, or the app is not in front any more. Is the mark still set at the next start of the same
+  build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
+  why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
+- **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.
 
 ## Rules
 

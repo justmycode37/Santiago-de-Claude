@@ -39,7 +39,7 @@ struct HikesScreen: View {
                 } else if let note = store.emptyNote {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(verbatim: note).foregroundStyle(.secondary)
-                        if store.isUnreachable { Button("Try again") { store.look() }.buttonStyle(.bordered) }
+                        if store.isUnreachable { Button("Try again") { store.look() }.buttonStyle(.feltBordered) }
                     }
                     .font(.subheadline)
                     .padding(.vertical, 6)
@@ -64,14 +64,13 @@ struct HikesScreen: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 0)
-        .opacity(app.isPeeking ? 0 : 1)
         .softEdges() // (and no bar at the foot: with an `EmptyView` in one the list gets no taps)
         .cardHead {
             VStack(spacing: 0) {
                 SheetHeader(Text("Hikes"), subtitle: Text("Signed routes in Switzerland and your own"), onClose: { app.close(.hikes) }) {
                     RoundButton("square.and.arrow.down", label: "Import a GPX file") { picksFile = true }
                 }
-                if !app.isPeeking { HikeSearchField(text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8) }
+                HikeSearchField(text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8)
             }
         }
         .ownHeader()
@@ -121,7 +120,7 @@ private struct HikeSearchField: View {
                 .autocorrectionDisabled()
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.feltPlain)
                     .padding(.trailing, -13)
                     .accessibilityLabel("Clear")
             }

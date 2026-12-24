@@ -40,7 +40,7 @@ enum BridgeShader {
         if (abs(n.z) < 0.25 && dot(n, in.p) > 0) n = -n;
         int dark = w.dark > 0.5;
         float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz), full = 0.5 + 0.5 * w.sun.z;
-        float3 c = mix(w.wall.rgb, w.roof.rgb, isRoof) * (1 - w.sun.w * (1 - light));
+        float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : mix(w.wall.rgb, w.roof.rgb, isRoof)) * (1 - w.sun.w * (1 - light));
         // (what looks down has its light from the ground, and little of it)
         c *= 1 - 0.3 * saturate(-n.z);
         c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.high) / 3.5);

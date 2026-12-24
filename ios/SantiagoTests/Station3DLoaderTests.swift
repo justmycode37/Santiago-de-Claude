@@ -90,12 +90,10 @@ final class Station3DLoaderTests: XCTestCase {
     func testAFileInUseIsStillFetchedAfterAWeek() async throws {
         try old("bern.js", days: 8, bern)
         Stub.body = bern
-        _ = try await loader.model("bern")
-        // (in the background)
-        for _ in 0..<400 {
-            if try age("bern.js") < 1 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        nonisolated(unsafe) var fetch: (@Sendable () async -> Void)?
+        _ = try await Station3DLoader(session: session, directory: dir, later: { fetch = $0 }).model("bern")
+        XCTAssertEqual(Stub.requests, 0, "the old one is used at once")
+        await (try XCTUnwrap(fetch))()
         XCTAssertEqual(try age("bern.js"), 0, accuracy: 0.1)
         XCTAssertEqual(Stub.requests, 1)
     }

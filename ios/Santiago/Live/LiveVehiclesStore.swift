@@ -17,7 +17,7 @@ final class LiveVehiclesStore {
     let layout = VehicleLayout()
     /// The vehicle whose card is open (`tripID|serviceDate`).
     var selectedKey: String?
-    /// The one tapped on the map, whose card does not follow it until asked to.
+    /// The one tapped on the map: followed as near as the map is.
     private(set) var tappedKey: String?
     /// The vehicle the camera follows.
     private(set) var followedKey: String? { didSet { if followedKey != oldValue { update() } } }
@@ -69,10 +69,11 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var cam = VehicleCam()
     @ObservationIgnored private var camTask: Task<Void, Never>?
-    /// The place the map has been taken to for a vehicle that is nowhere.
-    @ObservationIgnored private var stillAt: CLLocationCoordinate2D?
+    /// What the camera does for the one followed: goes along with it, glides after where its times have it, stands where it starts or ended.
+    private enum Cam { case none, along, glides, stands(CLLocationCoordinate2D) }
+    @ObservationIgnored private var cam = Cam.none
+    @ObservationIgnored private var approach = VehicleApproach()
     @ObservationIgnored private var tripTask: Task<Void, Never>?
     @ObservationIgnored private var active = true
     @ObservationIgnored private let makes = VehicleMakes()
@@ -88,14 +89,15 @@ final class LiveVehiclesStore {
 
     /// Whether the map shows them now: Settings has them on and the map is seen and close enough, or a journey's rides are watched.
     private var wanted: Bool {
-        guard active else { return false }
-        if watched != nil || line != nil || followedKey != nil { return true }
-        return !app.map.isAsleep && app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
+        guard active, !app.map.isAsleep else { return false } // (those of a followed trip, too, are for the map alone)
+        return watched != nil || line != nil || followedKey != nil || app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
     }
 
     /// Called whenever the map has moved, Settings changed or the app came back: the stream or poll is kept, moved to the
     /// new box, or stopped.
     func update() {
+        // (the card is on the map's page: nobody reads it while the map sleeps)
+        if app.map.isAsleep { tripTask?.cancel(); tripTask = nil } else if tripTask == nil, let trip { ask(trip.key) }
         guard wanted else {
             if box != nil || !vehicles.isEmpty { stop() }
             return
@@ -122,10 +124,11 @@ final class LiveVehiclesStore {
         guard on != active else { return on ? update() : () }
         active = on
         if on {
-            cam.resume()
             update()
-            if let trip { ask(trip.key) }
-            if followedKey != nil { moveCamera() }
+            if followedKey != nil {
+                approach.isUnseen = true
+                moveCamera()
+            }
         } else {
             stop()
             // (a followed journey keeps the app running: nothing here is of use to it)
@@ -151,11 +154,13 @@ final class LiveVehiclesStore {
     func show(line group: LineSearch.Group?) {
         guard line?.id != group?.id else { return }
         line = group
+        lineAnswered = false
         stop()
         update()
     }
-    /// Those of the line shown: as last heard, else as they were found.
-    var lineVehicles: [Kante_V1_Vehicle] { lastAnswer == nil || line == nil ? line?.vehicles ?? [] : vehicles.compactMap { answers[$0.id] } }
+    /// Those of the line shown: as they were found until its first answer, then as last heard (none after a while without the map: those found may be long gone).
+    var lineVehicles: [Kante_V1_Vehicle] { lineAnswered ? vehicles.compactMap { answers[$0.id] } : line?.vehicles ?? [] }
+    private var lineAnswered = false
 
     private func cancelFetching() {
         streamTask?.cancel()
@@ -240,6 +245,7 @@ final class LiveVehiclesStore {
     private func apply(_ answer: Kante_V1_VehiclesResponse) {
         let now = AppClock.now
         lastAnswer = now
+        if line != nil, !lineAnswered { lineAnswered = true }
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { v in
@@ -305,6 +311,14 @@ final class LiveVehiclesStore {
     /// The vehicle as the engine last said it, for its card.
     func vehicle(_ key: String) -> Kante_V1_Vehicle? { answers[key] }
 
+    /// Where the one followed is drawn in the frame to come: the camera is there.
+    private func followed() -> CLLocationCoordinate2D? {
+        guard let key = followedKey, let v = vehicles.first(where: { $0.id == key }) else { return nil }
+        let clock = CACurrentMediaTime()
+        layout.step(one: v, at: engineNow(), clock: clock)
+        return layout.middle(of: key, clock: clock)
+    }
+
     /// Where it is shown now.
     func coordinate(of key: String) -> CLLocationCoordinate2D? { layout.shown[key]?.coordinate }
 
@@ -346,18 +360,21 @@ final class LiveVehiclesStore {
     }
 
     /// What its card says of it now, and where it is by its times where the live map does not have it. `board`: the stop it is looked at from.
-    func status(of key: String, board: UInt32?) -> VehicleStatus.Said {
+    func status(of key: String, board: UInt32?) -> VehicleStatus.Said { status(of: key, board: board, isNew: isNew(key)) }
+    private func status(of key: String, board: UInt32?, isNew: Bool) -> VehicleStatus.Said {
         let t = trip?.key == key ? trip : nil, v = coordinate(of: key) == nil ? nil : answers[key]
-        let known = VehicleStatus.Known(vehicle: v, age: isStale ? 1 : 0, trip: t?.trip, tripAt: t?.at ?? 0, failure: t?.failure, board: board,
-                                        isNew: t.map { ContinuousClock.now - $0.opened < .seconds(1.5) } ?? true)
+        let known = VehicleStatus.Known(vehicle: v, age: isStale ? 1 : 0, trip: t?.trip, tripAt: t?.at ?? 0, failure: t?.failure, board: board, isNew: isNew)
         return VehicleStatus.said(known, now: engineNow())
     }
+    private func isNew(_ key: String) -> Bool { trip.map { $0.key != key || ContinuousClock.now - $0.opened < .seconds(1.5) } ?? true }
 
-    /// Follows a vehicle with the camera until `stopFollowing()` or the traveller moves or turns the map; a pinch or a tilt keeps it.
+    /// Follows a vehicle with the camera, in the middle of what the sheet leaves free, until `stopFollowing()` or the traveller moves or turns the
+    /// map; a pinch or a tilt keeps it.
     func follow(_ key: String) {
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.endFollowing() }
         followedKey = key
-        (cam, stillAt) = (VehicleCam(), nil)
+        cam = .none
+        approach = VehicleApproach(zoom: tappedKey == key ? nil : max(app.map.zoom, Self.nearZoom), moves: app.map.moves)
         moveCamera()
     }
     private func moveCamera() {
@@ -366,8 +383,14 @@ final class LiveVehiclesStore {
         guard active else { return }
         camTask = Task { [weak self] in
             while !Task.isCancelled {
+                guard let map = self?.app.map else { return }
+                if !map.isSeen {
+                    self?.approach.isUnseen = true
+                    await map.comesInSight()
+                    continue
+                }
                 self?.followCamera()
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(250))
             }
         }
     }
@@ -378,25 +401,44 @@ final class LiveVehiclesStore {
     }
     private func endFollowing() {
         camTask?.cancel()
-        (camTask, followedKey) = (nil, nil)
+        (camTask, followedKey, cam) = (nil, nil, .none)
     }
 
+    /// Looks now and then at what is known of where it is; the camera itself goes with it in every frame (`MapModel.goAlong`).
     private func followCamera() {
-        guard active, let key = followedKey, !app.map.isTouched else { return }
-        let time = CACurrentMediaTime()
-        if let p = coordinate(of: key) ?? status(of: key, board: nil).place {
-            stillAt = nil
-            guard let to = cam.follow(p, at: time) else { return }
-            app.map.setCamera(center: to.center, zoom: to.isFirst ? max(app.map.zoom, VehicleCam.zoom) : nil, duration: to.isFirst ? VehicleCam.firstS : VehicleCam.glideS,
-                              curve: to.isFirst ? .smooth : .linear, by: self)
-        } else if let t = trip?.trip, let end = t.position.state == .ended ? t.calls.last : t.calls.first(where: { !$0.skipped }) {
-            // (not on its way, or over: where it starts or ended)
-            let at = end.quay.pos.coordinate
-            guard stillAt?.isSame(as: at) != true else { return }
-            stillAt = at
-            app.map.setCamera(center: at, zoom: VehicleCam.zoom, duration: VehicleCam.firstS, by: self)
+        guard active, let key = followedKey else { return }
+        let now = CACurrentMediaTime()
+        approach.moved(app.map.moves, at: now)
+        if vehicles.contains(where: { $0.id == key }) {
+            // (the host puts what it goes along with where it belongs by itself)
+            if case .along = cam { approach.isUnseen = false; return }
+            if approach.isUnseen {
+                if let p = followed() { app.map.setCamera(center: p, zoom: approach.zoom, duration: 0, by: self) }
+                approach.isUnseen = false
+            } else if approach.isOnItsWay(at: now) { return }
+            cam = .along
+            app.map.goAlong(zoom: approach.zoom, by: self) { [weak self] in
+                guard let self, case .along = cam else { return nil }
+                return followed()
+            }
+        } else if let p = status(of: key, board: nil, isNew: false).place {
+            cam = .glides
+            guard let move = approach.next(at: now) else { return }
+            app.map.setCamera(center: p, zoom: approach.zoom, duration: move == .atOnce ? 0 : 1, curve: move == .even ? .linear : .smooth, by: self)
+        } else if let trip, let t = trip.trip, let at = VehicleStatus.stand(t, age: engineNow() - trip.at, isNew: isNew(key)) {
+            if case .stands(let was) = cam, was.isSame(as: at) { return }
+            cam = .stands(at)
+            app.map.setCamera(center: at, zoom: Self.nearZoom, duration: approach.isUnseen ? 0 : 0.9, by: self)
+            approach.isUnseen = false
+        } else {
+            // Nobody knows where it is now (no network, or the last answers are from before the phone was put away): the map stays where it is.
+            if case .stands = cam { return }
+            cam = .none
+            approach.lose()
         }
     }
+    /// How near the map goes to one that was chosen in a list.
+    private static let nearZoom = 16.0
 }
 
 extension LiveVehiclesStore: VehicleSource {

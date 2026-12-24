@@ -9,21 +9,19 @@ struct MapSheetHost: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @State private var turn = CoverTurn()
-    /// The height of the screen.
-    @State private var screen: CGFloat = 0
 
     private var isShown: Bool { isWanted && turn.host != .page }
     private var wantsCover: Bool { app.hasCover(search) }
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { screen = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { app.screenHeight = $0 }
             .sheet(isPresented: Binding { isShown } set: { if !$0, isShown { app.sheetPulledDown(search) } }, onDismiss: {
                 app.detent = .half
                 turn.sheetGone()
                 settleSoon()
             }) {
-                MapSheet(screen: screen)
+                MapSheet(screen: app.screenHeight)
                     .notices()
                     .modifier(Covers(isOn: turn.host == .sheet, gone: gone))
             }

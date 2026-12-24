@@ -76,6 +76,7 @@ final class AppModel {
             var one = paths
             one.keepOne(since: oldValue, \.isTrip)
             if one != paths { paths = one }
+            if paths[page].count > oldValue[page].count { Haptics.answer(.open) }
             if !mapPath.contains(where: \.isTrip) { tripCameFrom = nil }
         }
     }
@@ -90,10 +91,10 @@ final class AppModel {
     var mapPath: [SheetRoute] { paths[.map] }
     /// How far the sheet over the map is pulled up.
     var detent: PresentationDetent = .half
-    /// Only the head of what is in the sheet shows.
-    var isPeeking: Bool { page == .map && detent == .peek }
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
+    /// How high the screen is.
+    var screenHeight: CGFloat = 0
     /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
     var footInset: CGFloat = 34
     /// The keyboard is up over a page.
@@ -105,28 +106,28 @@ final class AppModel {
     /// How high what to do now is while a journey is followed: the sheet's lowest height there leaves room for it.
     var nowHeight: CGFloat = 0
     /// What the trip's card opens, over the sheet: a place for one of its ends, the time or the options.
-    var tripSheet: TripSheet?
+    var tripSheet: TripSheet? { didSet { if tripSheet != nil, oldValue == nil { Haptics.answer(.open) } } }
     /// The side menu.
     let menu = MenuState()
     /// How the map looks and what is on it: the small sheet behind the layers button.
-    var showMapLayers = false
+    var showMapLayers = false { didSet { if showMapLayers, !oldValue { Haptics.answer(.open) } } }
     /// Events and places on the map, switched in that sheet; off at first, as on the web: a quiet map.
     var overlaysOn = UserDefaults.standard.bool(forKey: "santiago.overlaysOn") {
         didSet { UserDefaults.standard.set(overlaysOn, forKey: "santiago.overlaysOn") }
     }
     /// The search lies over the page.
-    var searching = false
+    var searching = false { didSet { if searching, !oldValue { Haptics.answer(.open) } } }
     /// The stops of the timetable by place (Map/StopStore.swift).
     let stops: StopDirectory? = StopStore()
     /// Full-screen pages over the map.
-    var showSettings = false
+    var showSettings = false { didSet { if showSettings, !oldValue { Haptics.answer(.open) } } }
     /// Where Settings opens; nil at its top.
     var settingsPlace: SettingsPlace?
     var showOnboarding = false
     /// Asks for the tour (from Settings): Settings go down first and the tour opens once they have gone, so that the two never overlap
     /// (App/Shell/Covers.swift).
     var wantsOnboarding = false
-    var showAR = false
+    var showAR = false { didSet { if showAR, !oldValue { Haptics.answer(.open) } } }
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
     var arContext: ARGuidanceContext?
     /// The station shown in 3D over everything (`open(.station3D…)` sets it).
@@ -144,6 +145,8 @@ final class AppModel {
         self.settings = settings
         self.location = location
         self.kante = kante
+        let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
+        if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
         if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
@@ -177,6 +180,7 @@ final class AppModel {
     }
 
     func open(_ route: SheetRoute) {
+        Haptics.answer(.open) // (also where it takes the place of what was open)
         // (a station in 3D is a page of its own over the map, not one of the sheet's)
         switch route {
         case .station3D(let id): return station3D = Station3DRequest(stationID: id, explore: true)
@@ -312,7 +316,7 @@ extension AppModel {
 
     /// The guide of the trip that is under way.
     func showGuide(_ id: String) {
-        if let i = mapPath.lastIndex(of: .tracking(id)) { paths[.map].removeSubrange((i + 1)...); page = .map } else { open(.tracking(id)) }
+        if let i = mapPath.lastIndex(of: .tracking(id)) { Haptics.answer(.open); paths[.map].removeSubrange((i + 1)...); page = .map } else { open(.tracking(id)) }
     }
 
     /// A trip from the start: both ends to choose.

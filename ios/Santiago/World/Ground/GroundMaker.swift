@@ -11,7 +11,7 @@ final class GroundMaker {
         case map(dark: Bool, decks: Bool)
         /// Where there is something, and the finest level of pages of it.
         var bounds: MercatorRect {
-            self == .photo ? MercatorRect(west: LocalFrame.x(5.96), north: LocalFrame.y(47.81), east: LocalFrame.x(10.49), south: LocalFrame.y(45.82))
+            self == .photo ? MercatorRect(west: LocalFrame.x(4.75), north: LocalFrame.y(48.74), east: LocalFrame.x(11.60), south: LocalFrame.y(45.22)) // (PHOTOS in scripts/build-map-style.mjs)
                 : MercatorRect(west: LocalFrame.x(4.6), north: LocalFrame.y(48.5), east: LocalFrame.x(12.2), south: LocalFrame.y(45.0))
         }
         var last: Int { GroundPages.last }

@@ -49,9 +49,14 @@ nonisolated final class Station3DLoader: Sendable {
     private let maxAge: TimeInterval = 7 * 24 * 3600
     /// Bytes on disk.
     private let limit: Int
+    /// Does what nobody waits for, in the background (a test does it when it likes).
+    typealias Later = @Sendable (@escaping @Sendable () async -> Void) -> Void
+    private let later: Later
 
-    init(session: URLSession = .shared, directory: URL? = nil, limit: Int = 100 << 20) {
+    init(session: URLSession = .shared, directory: URL? = nil, limit: Int = 100 << 20,
+         later: @escaping Later = { work in Task.detached(priority: .background) { await work() } }) {
         self.session = session
+        self.later = later
         self.limit = limit
         self.directory = directory ?? Self.defaultDirectory
     }
@@ -111,7 +116,7 @@ nonisolated final class Station3DLoader: Sendable {
         if let data = try? Data(contentsOf: file) {
             if let value = try? decode(data) {
                 let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow } ?? 0
-                if age > maxAge { Task.detached(priority: .background) { [self] in _ = try? await download(path, key, to: file, decode) } }
+                if age > maxAge { later { [self] in _ = try? await download(path, key, to: file, decode) } }
                 Self.markUsed(file)
                 return value
             }

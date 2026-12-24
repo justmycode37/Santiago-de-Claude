@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -52,19 +52,23 @@ Listeners are kept weakly by their owner (`self`): no need to remove them. One o
 
 ```swift
 app.map.show(coordinate, zoom: 16)
+app.map.reveal(coordinate, zoom: 15.5)         // something was opened: only when it is not in sight (`isInSight`)
 app.map.fit(coordinates, maxZoom: 17)          // north up, in the free part
 app.map.setCamera(center: c, zoom: 17, heading: 90, pitch: 45, duration: 0.8)   // nil keeps what it is
 app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear)        // following, once a second
 app.map.follow = .location                     // .none, .location, .heading
 ```
 
-- Nothing has to allow for the sheet: `insets` (set by `MapPage` from `app.sheetHeight`) are MapLibre's content inset, so
-  the middle, `fit` and the map's source keep clear of it and move up with it.
+- Nothing has to allow for the sheet: the middle, `fit` and the map's source keep clear of `insets` (set by `MapPage` from `app.sheetHeight`).
+- **The sheet does not move the map.** Where nobody has sent it anywhere the ground stays as the sheet goes up or down, tilted too. Three things move with
+  it, as softly as it does: what the camera goes along with, what it was sent to in the last second, and a stop or place that is chosen and would
+  be under the sheet (`MapHost.keepInSight`). MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
+- All moves but flights are `MapDolly`'s (pure, tested), a frame at a time: from the place and at the pace the camera has, whatever comes in between.
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
   (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
-  2D again. `MapModel.has3D` is false until the world in 3D is in: the map opens flat, and "3D" only tilts it.
+  2D again. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
 - `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
   stops at. For a second after it the same is fitted again when the sheet comes up.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
@@ -78,8 +82,12 @@ A camera that follows something has the map for itself, until anything else move
 ```swift
 app.map.takeCamera(self, losesTo: [.pan]) { [weak self] in self?.following = false }   // a pinch keeps following, nearer
 app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear, by: self)     // once a second; nothing without the camera
+app.map.goAlong(by: self) { [weak self] in self?.placeNow }                            // or: asked in every frame, it stays in the middle
 app.map.releaseCamera(self)                                                            // when it stops by itself
 ```
+
+`goAlong` is for what moves by itself and is drawn frame by frame (a vehicle). It stands still on the screen while the ground goes by; where it turns
+out to be somewhere else than thought, the camera eases over; let go, it comes softly to a stand. While nobody sees the map (`isSeen`) nothing is asked or moved; after that it is in its place at once.
 
 `app.map.isCovered` says that nobody sees the map (the sheet pulled all the way up, Settings, the AR camera): what moves on
 it stands still meanwhile. `MapPage` sets it.
@@ -204,7 +212,31 @@ vehicle is, how its parts lie along the way, who waits behind whom.
   has come to rest: until then each keeps its place, a new one comes last (`SpokenOrder`).
 - While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
   parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
-  On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one.
+  On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one; more often while one
+  is followed, or it would tremble where it stands on the screen (`VehicleLayer.stands`).
+
+### None inside another
+
+The engine knows vehicles from their times, not from GPS, and the ways it sends are OpenStreetMap's middle lines. So that no two lie
+in each other:
+
+- **On the right track** (`TrackSide`): the engine lays a train whose platform changed on its line's usual track. The day's boarding
+  points are right: where the way ends more than 3.5 m beside its own, it is led over to that platform's track within 180 m or more
+  before the station (over a platform the track lies 1.7 m behind the edge). Buses keep to the right half of the road.
+- **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
+  whether another's body or way is in it, round curves, over switches and crossings. The one behind, or the later one, waits and
+  catches up; of three that wait in a ring one goes. Only pairs whose surrounding boxes touch are compared, and along a way boxes round
+  each eight stretches leave out what is further off than the nearest: the result is the same as when all of it is measured.
+- **To the side**: two that come towards each other on one line, or lie closer than they are wide (ways are given to the metre), give way
+  by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right.
+- **Shorter**: what of a long train still lies in another is left out, whole carriages from an end. How many it has is not known anyway.
+- A train that turns round stands beyond the end of its way, in the curve it was in, not folded onto it.
+- From further away bodies are drawn wider than they are, but never wider than their track or lane.
+- **Badges** move along their vehicle to where there is room; one without any goes, the open one's never.
+- Tilted, the nearer body covers the one behind it (`VehicleLook.nearer`).
+
+In 15 minutes of real answers (24 Dec 2026, 08:50) the time two lay in each other went from 1621 to 47 s round Bern station, from 2378 to
+105 s round Zürich HB and from 501 to 62 s in Olten (all pairs added up); what is left is mostly trams at a stop for two lines.
 
 It is all Core Animation layers on one `MapGround`, pictures drawn once and then only moved. A display link runs whenever a
 vehicle is known, the map is near enough and somebody sees it; it draws as seldom as nobody sees a difference

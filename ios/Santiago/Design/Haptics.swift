@@ -3,15 +3,52 @@ import os
 import SwiftUI
 
 extension View {
-    /// Is felt when `trigger` changes. Only for what a touch changes: where it can change by itself too, `Haptics.play` in the button's action.
-    func haptic<T: Equatable>(_ h: Haptic, trigger: T, when condition: ((_ old: T, _ new: T) -> Bool)? = nil) -> some View {
-        haptic(trigger: trigger) { old, new in condition?(old, new) ?? true ? h : nil }
+    /// Is felt when a finger changes `trigger` (`Haptics.answer`).
+    /// - Parameter always: also when it changes by itself, or more than once under the same finger
+    func haptic<T: Equatable>(_ h: Haptic, trigger: T, always: Bool = false, when condition: ((_ old: T, _ new: T) -> Bool)? = nil) -> some View {
+        haptic(trigger: trigger, always: always) { old, new in condition?(old, new) ?? true ? h : nil }
     }
 
     /// Which one depends on the change: `.haptic(trigger: isOn) { _, on in .toggle(on) }`.
-    func haptic<T: Equatable>(trigger: T, _ which: @escaping (_ old: T, _ new: T) -> Haptic?) -> some View {
-        onChange(of: trigger) { old, new in if let h = which(old, new) { Haptics.play(h) } }
+    func haptic<T: Equatable>(trigger: T, always: Bool = false, _ which: @escaping (_ old: T, _ new: T) -> Haptic?) -> some View {
+        onChange(of: trigger) { old, new in
+            guard let h = which(old, new) else { return }
+            if always { Haptics.play(h) } else { Haptics.answer(h) }
+        }
     }
+}
+
+extension PrimitiveButtonStyleConfiguration {
+    /// The button of a style of ours: it answers the finger, with what its action plays if that says more. nil: what comes of the tap is
+    /// felt, a moment later.
+    func felt(_ h: Haptic? = .select) -> some View {
+        Button(role: role) {
+            trigger()
+            if let h { Haptics.answer(h) }
+        } label: { label }
+    }
+}
+
+/// The system's styles, for a button that answers the finger (`.feltPlain` for `.plain`).
+struct FeltStyle<Look: PrimitiveButtonStyle>: PrimitiveButtonStyle {
+    let look: Look
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(look) }
+}
+
+extension PrimitiveButtonStyle where Self == FeltStyle<PlainButtonStyle> {
+    static var feltPlain: Self { FeltStyle(look: .plain) }
+}
+extension PrimitiveButtonStyle where Self == FeltStyle<GlassButtonStyle> {
+    static var feltGlass: Self { FeltStyle(look: .glass) }
+}
+extension PrimitiveButtonStyle where Self == FeltStyle<BorderedButtonStyle> {
+    static var feltBordered: Self { FeltStyle(look: .bordered) }
+}
+extension PrimitiveButtonStyle where Self == FeltStyle<BorderedProminentButtonStyle> {
+    static var feltBorderedProminent: Self { FeltStyle(look: .borderedProminent) }
+}
+extension PrimitiveButtonStyle where Self == FeltStyle<GlassProminentButtonStyle> {
+    static var feltProminent: Self { FeltStyle(look: .glassProminent) }
 }
 
 /// What the hand feels, by its meaning (`Haptic`; docs/design.md). The only file that knows the system's generators and Core Haptics.
@@ -24,6 +61,19 @@ enum Haptics {
     private static let selection = UISelectionFeedbackGenerator()
     private static let notice = UINotificationFeedbackGenerator()
     private static var impacts: [HapticFeel.Touch: UIImpactFeedbackGenerator] = [:]
+
+    /// The answer to a touch: only when a finger is on the screen or has just left it, and nothing was felt for that touch yet
+    /// (`HapticTouch`). For all that can also happen without one.
+    @discardableResult
+    static func answer(_ h: Haptic) -> Bool { isTouched && play(h) }
+
+    /// A finger waits for an answer.
+    static var isTouched: Bool { gate.touch.waits(at: ProcessInfo.processInfo.systemUptime) }
+    static func touchBegins() { gate.touch.begins() }
+    static func touchEnds() { gate.touch.ends(at: ProcessInfo.processInfo.systemUptime) }
+
+    /// A list pulled down has its answer.
+    static func refreshed(_ isFine: Bool = true) { if !Task.isCancelled { play(isFine ? .snap : .warning) } }
 
     /// Not at once but at the end of this turn of the main actor: of several only the one that says most is felt (`HapticGate`).
     /// - Returns: whether it is felt, but for what says more in the same turn
@@ -44,6 +94,7 @@ enum Haptics {
     private static func give(_ h: Haptic) {
         #if DEBUG
         log.debug("\(String(describing: h), privacy: .public)")
+        write(h)
         #endif
         switch h.feel {
         case .selection: selection.selectionChanged()
@@ -77,6 +128,13 @@ enum Haptics {
     }
 
     #if DEBUG
+    /// A line each in the file SANTIAGO_HAPTICS names, for the UI tests.
+    private static func write(_ h: Haptic) {
+        guard let path = ProcessInfo.processInfo.environment["SANTIAGO_HAPTICS"], let file = FileHandle(forWritingAtPath: path) else { return }
+        file.seekToEndOfFile()
+        file.write(Data("\(h)\n".utf8))
+        try? file.close()
+    }
     /// The simulator has no haptics: `xcrun simctl spawn booted log stream --level debug --predicate 'category == "haptics"'` says what would be felt.
     private static let log = Logger(subsystem: "app.omniroute.santiago", category: "haptics")
     #endif

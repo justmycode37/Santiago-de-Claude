@@ -15,6 +15,11 @@ protocol MapWorld: AnyObject {
     func land(at c: CLLocationCoordinate2D) -> Double?
     var landVersion: Int { get }
     func up(_ sea: Double) -> Double
+    /// How high something that goes along here is drawn this moment, metres above the plane as `height`: on a station's rails, on a bridge, in a tunnel, else on the land.
+    /// - Parameters:
+    ///   - toward: where it goes, metres east and north, of any length; zero: not known
+    ///   - under: it is known to be in a tunnel
+    func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double
     /// Whether land hides what stands so many metres above the ground at a place.
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
     /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
@@ -44,4 +49,5 @@ protocol MapWorld: AnyObject {
 extension MapWorld {
     func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
     func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
+    func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double { height(at: c) }
 }

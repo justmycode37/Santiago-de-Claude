@@ -132,7 +132,10 @@ struct DeparturesScreen: View {
         .navigationTitle(Text("Departures"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
-        .refreshable { await model.load(stop) }
+        .refreshable {
+            await model.load(stop)
+            Haptics.refreshed(model.staleNote == nil && model.phase == .loaded)
+        }
         .boardTurns(turn) {
             await model.open(stop, stops: app.stops as? StopStore)
             showOnMap()
@@ -148,7 +151,7 @@ struct DeparturesScreen: View {
     private func showOnMap() {
         let at = stop.coordinate
         guard app.page == .map else { return }
-        if app.map.zoom < 15 || app.map.visibleBounds?.contains(at) != true { app.map.show(at, zoom: 17) }
+        if app.map.zoom < 15 || !app.map.isInSight(at) { app.map.show(at, zoom: 17) }
     }
 
     // MARK: Head

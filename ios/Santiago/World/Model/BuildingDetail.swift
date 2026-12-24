@@ -64,6 +64,13 @@ nonisolated struct BuildingFade: Sendable, Equatable {
     func isMoving(_ now: Double) -> Bool { now - began < Self.takes }
     /// The share of the pixels that shows the new level, 0…1.
     func share(_ now: Double) -> Double { min(1, max(0, (now - began) / Self.takes)) }
+    /// How the new level is drawn: the share of its pixels, and how much of its height it lacks. Houses that were not there grow out of their plans on the
+    /// ground, unless the traveller wants less motion.
+    func coming(_ now: Double, isCalm: Bool) -> (shown: Double, low: Double) {
+        guard isMoving(now) else { return (1, 0) }
+        let t = share(now)
+        return before == nil && !isCalm ? (1, (1 - t) * (1 - t)) : (t, 0)
+    }
     /// Neither there nor going.
     func isGone(_ now: Double) -> Bool { level == nil && !isMoving(now) }
 }

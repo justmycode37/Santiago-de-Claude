@@ -24,7 +24,7 @@ final class BuildingPart: WorldPart {
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        let l = try await gpu.library(BuildingShader.source)
+        let l = try await gpu.library(GroundShader.source + BuildingShader.source)
         solid = try await gpu.pipeline(l, "buildingVertex", "buildingFragment")
         fading = try await gpu.pipeline(l, "buildingVertex", "buildingFading")
         canopy = try await gpu.pipeline(l, "canopyVertex", "canopyFragment")
@@ -42,7 +42,11 @@ final class BuildingPart: WorldPart {
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
-    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float }
+    /// Houses in the picture are still on their way.
+    private var misses = true
+    var isReady: Bool { !misses && !isWishing }
+    /// `low`: how much of their height the houses still lack.
+    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0 }
     private var draws: [Draw] = []
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -79,7 +83,12 @@ final class BuildingPart: WorldPart {
             guard frame.sees(low: box.low, high: box.high) else { continue }
             let t = Float(c.fade.share(now))
             let each = c.canopies.reduce(c.parts.count) { $0 + ($1 ? 2 : 0) }
-            if let l = c.fade.level { calls += each; draws.append(Draw(cell: c, level: l, shown: changes ? t : 1)); triangles += Int(c.triangles[l.rawValue]) }
+            if let l = c.fade.level {
+                let new = c.fade.coming(now, isCalm: world.isCalm)
+                calls += each
+                draws.append(Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low)))
+                triangles += Int(c.triangles[l.rawValue])
+            }
             if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
         }
         world.triangles += triangles
@@ -120,7 +129,7 @@ final class BuildingPart: WorldPart {
             if c.away <= reach { near.append(c.away) }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, (world.quality.isLight ? Budget.light.calls : Budget.calls) - world.calls - Self.after), now: crowd)
+        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - Self.after), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
@@ -142,9 +151,14 @@ final class BuildingPart: WorldPart {
         isWishing = false
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
+        misses = false
         guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
-        world.feed.want(source, BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown))
+        let list = BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown)
+        // (from where one stands to a little beyond the middle of the picture)
+        let near = TileQueue.rank(away: min(2500, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4))
+        misses = list.contains { $0.rank < near }
+        world.feed.want(source, list)
     }
 
     // MARK: Drawn
@@ -164,7 +178,7 @@ final class BuildingPart: WorldPart {
         var isSet = false
         for d in draws where (d.shown != 1) == fading {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
-            bind(e, frame, d.cell, shown: d.shown)
+            bind(e, frame, d)
             if fading { var shown = d.shown; e.setFragmentBytes(&shown, length: 4, index: 2) }
             for p in d.cell.parts {
                 let s = d.cell.span(p, d.level)
@@ -180,7 +194,7 @@ final class BuildingPart: WorldPart {
         var isSet = false
         for d in draws where d.cell.canopies.contains(true) {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
-            bind(e, frame, d.cell, shown: d.shown)
+            bind(e, frame, d)
             var shown = d.shown
             e.setFragmentBytes(&shown, length: 4, index: 2)
             for (p, has) in zip(d.cell.parts, d.cell.canopies) where has {
@@ -192,9 +206,10 @@ final class BuildingPart: WorldPart {
         }
     }
 
-    private func bind(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ c: StandingCell, shown: Float) {
+    private func bind(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ d: Draw) {
+        let c = d.cell
         var place = frame.place(c.frame, height: c.head.level)
-        place.a = shown
+        (place.a, place.b) = (d.shown, d.low)
         e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
         e.setVertexBuffer(c.slice.buffer, offset: c.vertices, index: 3)
         e.setVertexBuffer(c.slice.buffer, offset: c.infos, index: 4)

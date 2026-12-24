@@ -1,8 +1,8 @@
 import AVFoundation
 import SwiftUI
 
-/// The side menu (docs/layout.md): its words slide in over the page, which blurs behind them, more at their side
-/// (`MenuBackdrop`). No panel and no edge.
+/// The side menu (docs/layout.md): its words slide in over the page, which blurs, most where they are (`MenuBackdrop`). No panel and no
+/// edge. Over the aerial photos it wears the dark look, as all that stands on them (`OnPhoto`).
 struct SideMenu: View {
     let menu: MenuState
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
@@ -12,12 +12,15 @@ struct SideMenu: View {
     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
         ZStack {
-            Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { menu.close() }
-                .accessibilityHidden(true)
-            if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
+            Group {
+                Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { menu.close() }
+                    .accessibilityHidden(true)
+                if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
+            }
+            .modifier(OnPhoto())
             if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 } }.modifier(MenuFade(menu: menu, from: 0.5)) }
         }
         .allowsHitTesting(menu.isOpen)
@@ -36,7 +39,11 @@ private struct SideMenuList: View {
     @Environment(Addons.self) private var addons
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var scheme
     @AccessibilityFocusState private var isFocused: Bool
+
+    /// White on an aerial photo: over snow the words need a little shade close to them, in place of a darker page.
+    private var isOnPhoto: Bool { app.isOnPhoto && scheme == .dark }
 
     var body: some View {
         ScrollView {
@@ -46,25 +53,29 @@ private struct SideMenuList: View {
                     .accessibilityFocused($isFocused)
                     .onChange(of: menu.isOpen) { _, isOpen in if isOpen { Task { isFocused = true } } } // (once the menu is there for VoiceOver)
                 ForEach(AppPage.allCases) { p in
-                    MenuRow(p.title, symbol: p.symbol, isLarge: true) { menu.close(); app.show(p) }
+                    MenuRow(p.title, symbol: p.symbol, isLarge: true, menu: menu) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])
                 }
-                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
-                MenuRow("Stations in 3D", symbol: "cube.transparent") { menu.close(); with(.station3D) { app.open(.stations3D) } }
-                if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder") { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
-                MenuRow("Follow a train", symbol: "tram") { menu.close(); followATrain() }
-                MenuRow("Saved places", symbol: "star") { menu.close(); search.page = .saved }
-                MenuRow("Events", symbol: "calendar") { menu.close(); with(.events) { app.open(.events) } }
+                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(isOnPhoto ? .primary : .secondary) // (grey is too weak over snow)
+                    .modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+                MenuRow("Stations in 3D", symbol: "cube.transparent", menu: menu) { menu.close(); with(.station3D) { app.open(.stations3D) } }
+                if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder", menu: menu) { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
+                MenuRow("Follow a train", symbol: "tram", menu: menu) { menu.close(); followATrain() }
+                MenuRow("Saved places", symbol: "star", menu: menu) { menu.close(); search.page = .saved }
+                MenuRow("Events", symbol: "calendar", menu: menu) { menu.close(); with(.events) { app.open(.events) } }
                 if let here = outdoors.mapHere { // (of the slopes you are on)
-                    MenuRow("Piste map", symbol: "map") { menu.close(); outdoors.open(here.map, of: here.area, openURL) }
+                    MenuRow("Piste map", symbol: "map", menu: menu) { menu.close(); outdoors.open(here.map, of: here.area, openURL) }
                         .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
                 }
-                MenuRow("Add-ons", symbol: "puzzlepiece.extension") { menu.close(); app.openSettings(at: .addons) }
+                MenuRow("Add-ons", symbol: "puzzlepiece.extension", menu: menu) { menu.close(); app.openSettings(at: .addons) }
             }
             .padding(.horizontal, 26)
             .padding(.top, 38)
             .padding(.bottom, Self.clear + 30)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .shadow(color: isOnPhoto ? .black.opacity(0.6) : .clear, radius: 7)
+            .coordinateSpace(.named(MenuWords.space))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { menu.wordsTop = $0 }
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
@@ -103,11 +114,12 @@ struct MenuRow: View {
     let title: LocalizedStringKey
     let symbol: String
     var isLarge = false
+    let menu: MenuState
     let action: () -> Void
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
-    init(_ title: LocalizedStringKey, symbol: String, isLarge: Bool = false, action: @escaping () -> Void) {
-        (self.title, self.symbol, self.isLarge, self.action) = (title, symbol, isLarge, action)
+    init(_ title: LocalizedStringKey, symbol: String, isLarge: Bool = false, menu: MenuState, action: @escaping () -> Void) {
+        (self.title, self.symbol, self.isLarge, self.menu, self.action) = (title, symbol, isLarge, menu, action)
     }
 
     var body: some View {
@@ -118,10 +130,24 @@ struct MenuRow: View {
                     .frame(width: min(28 * scale, 42)).accessibilityHidden(true)
                 Text(title).font(isLarge ? .title3.weight(.semibold) : .body)
             }
+            .modifier(MenuWords(name: isLarge ? "page " + symbol : symbol, menu: menu)) // (the piste map has the symbol of the page Map)
             .frame(maxWidth: .infinity, minHeight: (isLarge ? 50 : 44) * max(1, scale * 0.8), alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFade())
+    }
+}
+
+/// Tells where a line of the menu stands and how far it reaches.
+private struct MenuWords: ViewModifier {
+    static let space = "menu"
+    let name: String
+    let menu: MenuState
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { menu.words[name] = $0 }
+            .onDisappear { menu.words[name] = nil }
     }
 }
 

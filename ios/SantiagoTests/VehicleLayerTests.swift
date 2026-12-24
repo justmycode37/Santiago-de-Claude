@@ -44,7 +44,8 @@ struct VehicleLayerTests {
     }
 
     private func until(_ what: () -> Bool) async -> Bool {
-        for _ in 0..<150 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+        // (many times longer than it takes: the tests run side by side on one main thread)
+        for _ in 0..<1000 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
         return what()
     }
 
@@ -75,6 +76,34 @@ struct VehicleLayerTests {
         }
         #expect(worst < 0.5)
         #expect(await until { host.frame.pitch == 0 && off("a", Self.at(20, 60)) == 0 })
+    }
+
+    /// In the world in 3D they stand on the land, not on the plane through the middle of the screen; with a mountain before them they are gone, but for the chosen one.
+    @Test func theyStandOnTheLandAndGoBehindIt() async throws {
+        let c = Self.at(0, 60)
+        await start(["a": c], zoom: 17, pitch: 45)
+        let world = MapHostTests.World("world")
+        func reach(_ height: Double) -> Double? {
+            guard let p = host.projection()?.point(c, height: height) else { return nil }
+            return layer.hits(at: p).first { $0.target == "a" }?.distance
+        }
+        // (what is drawn of a tilted one is its roof, 3.4 m over the ground: seven points further up here, and five and a half of them are its half width)
+        func stands(at height: Double) -> Bool { reach(height).map { $0 < 3 } ?? false }
+        #expect(await until { stands(at: 0) })
+        (world.sea, world.landVersion) = (40, 1)
+        host.world = world
+        host.heightsChanged()
+        #expect(stands(at: 40) && reach(0) == nil)
+        // From further away, too, where it is a badge.
+        model.setCamera(zoom: 14.7, duration: 0)
+        #expect(await until { host.frame.zoom < 14.8 && reach(40) == 0 })
+        world.land = { _ in true }
+        #expect(await until { reach(40) == nil })
+        source.focusedVehicle = "a"
+        #expect(await until { reach(40) == 0 })
+        // The flat map has it where it was.
+        (source.focusedVehicle, host.world) = (nil, nil)
+        #expect(await until { reach(0) == 0 })
     }
 
     // MARK: Behind the camera

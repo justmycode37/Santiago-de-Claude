@@ -105,6 +105,14 @@ struct BridgeTests {
     }
 
     /// Without a direction there is a deck only where there is no doubt which. A street's bridge with a tram answers to the tram, the cars and those on foot.
+    /// A train's way is drawn some metres beside its viaduct: it is on it all the same, and does not fall into the valley. One that crosses is not.
+    @Test func aWayBesideItsBridgeIsOnIt() throws {
+        let i = try Self.index([Piece(way: 0, width: 4, line: [SIMD3(-100, 0, 540), SIMD3(100, 0, 540)])]), east = SIMD2(1.0, 0), north = SIMD2(0, 1.0)
+        for y in [0.0, 3, 7, -9.5] { #expect(abs(try #require(i.carries(.rails, at: Self.frame.place(SIMD2(5, y)), toward: east)).height - 540) < 0.01, "\(y)") }
+        #expect(i.carries(.rails, at: Self.frame.place(SIMD2(5, 11)), toward: east) == nil)
+        #expect(i.carries(.rails, at: Self.frame.place(SIMD2(5, 7)), toward: north) == nil && i.carries(.rails, at: Self.frame.place(SIMD2(5, 7)), toward: .zero) == nil)
+    }
+
     @Test func withoutADirectionOnlyOneWillDo() throws {
         let p = Self.frame.place(SIMD2(1, 1)), high = Piece(way: 3, id: 3, line: [SIMD3(0, -80, 555), SIMD3(0, 80, 555)]), tram = Piece(way: 7, width: 2.6, id: 4, line: Self.across.line)
         #expect(abs(try #require(try Self.index([Self.across]).on(.roads, at: p, toward: .zero)).height - 541) < 0.03)
