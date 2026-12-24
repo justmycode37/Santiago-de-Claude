@@ -118,6 +118,21 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertEqual(said { $0.trip = t; $0.tripAt = t0 + 140 }.text, "Cancelled today")
     }
 
+    /// Opened from a list, a train under way is not looked for at the station it started from.
+    func testTheCameraWaitsAtAStationOnlyForWhatIsNotUnderWay() {
+        var t = trip(ride())
+        t.position.state = .between
+        XCTAssertNil(VehicleStatus.stand(t, isNew: true))
+        XCTAssertEqual(VehicleStatus.stand(t, isNew: false)?.latitude, t.calls[0].quay.pos.coordinate.latitude)
+        t.cancelled = true
+        XCTAssertNotNil(VehicleStatus.stand(t, isNew: true))
+        t.cancelled = false
+        t.position.state = .beforeStart
+        XCTAssertEqual(VehicleStatus.stand(t, isNew: true)?.longitude, t.calls[0].quay.pos.coordinate.longitude)
+        t.position.state = .ended
+        XCTAssertEqual(VehicleStatus.stand(t, isNew: true)?.longitude, t.calls.last?.quay.pos.coordinate.longitude)
+    }
+
     func testHowFullItIsWhereItCallsNext() {
         var t = trip(ride())
         XCTAssertNil(VehicleStatus.occupancy(t, from: 1))
