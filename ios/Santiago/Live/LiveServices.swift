@@ -8,14 +8,17 @@ final class LiveServices {
     let tracking: TrackingStore
     let onboard: OnboardStore
     let reminders: ReminderCenter
+    let lastWay: LastWayStore
 
-    init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil) {
+    /// - Parameter home: the place saved as Home
+    init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil, home: @escaping () -> SavedPlace? = { nil }) {
         self.app = app
         let clock = EngineClock(), defaults = defaults ?? Self.ownDefaults
         vehicles = LiveVehiclesStore(app: app, clock: clock)
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
         onboard = OnboardStore(app: app)
+        lastWay = LastWayStore(app: app, tracking: tracking, reminders: reminders, home: home, defaults: defaults)
         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }
         TripActivityActions.end = { [tracking] in
@@ -59,16 +62,17 @@ final class LiveServices {
         app.searching = false
     }
 
-    /// Nothing is followed any more. It may have ended while another page is on show: its guide does not wait on the map then. A trip whose
-    /// page was left meanwhile was only kept for this: it is over too, with its way on the map and the precise position.
+    /// Nothing is followed any more: its guide goes, wherever it is in what is open. A trip whose
+    /// journeys were left meanwhile was only kept for this: it is over too, with its way on the map and the precise position.
     func hasEnded() {
-        app.paths[.map].removeAll { if case .tracking = $0 { true } else { false } }
-        if !app.paths.everywhere.contains(where: \.isTrip) { app.journeys.close() }
+        app.path.removeAll { if case .tracking = $0 { true } else { false } }
+        if !app.path.contains(where: \.isTrip) { app.journeys.close() }
     }
 
     /// A notification was tapped, or one of its buttons: to the journey it is about.
     private func acted(_ a: ReminderCenter.Answer) {
         makeRoom()
+        if a.kind == .home { return lastWay.open() }
         guard a.kind == .leave || a.kind == .off else {
             // (the app was ended meanwhile: they want it back)
             guard tracking.isTracking else { return tracking.resume(findsAnotherWay: a.action == .replan) }
@@ -87,6 +91,6 @@ final class LiveServices {
         } else if app.journeys.plannedTo != nil || app.journeys.copy != nil { app.path = [.journeys] }
     }
     private func show(_ j: Journey, isStarted: Bool) {
-        if isStarted { app.open(.tracking(j.id)) } else if app.detent == .peek { app.detent = .half }
+        if isStarted { app.open(.tracking(j.id)) } else if app.detent == .low { app.detent = .mid }
     }
 }

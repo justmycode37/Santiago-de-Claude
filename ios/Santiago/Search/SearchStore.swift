@@ -11,8 +11,14 @@ final class SearchStore {
     let history: SearchHistory
     let saved: SavedPlaces
 
-    /// What is typed in the search field, and the category it names, offered as the first row.
+    /// Which field at the top is typed in: where the trip goes, starts, or comes by.
+    private(set) var field = SearchField.to
+    /// The stop on the way that is typed in, or tapped on the map, comes after those there are.
+    @ObservationIgnored var isMoreVia = false
+    /// What is typed in it, and the category it names, offered as the first row.
     private(set) var query = ""
+    /// The field still says what it said before it was tapped: nothing is searched for.
+    private(set) var isUntouched = false
     private(set) var typedCategory: SearchCategory?
     /// Enter was pressed before there were rows: the best one is taken once it is certain.
     private(set) var isSubmitting = false
@@ -34,10 +40,8 @@ final class SearchStore {
     var assigning: SavedRole?
     /// What the next tap on the map sets.
     var pickingOnMap: MapPick?
-    /// The page to go back to once it has one, what was open over the map, and the page its trip came from.
-    @ObservationIgnored var pageBefore: AppPage?
-    @ObservationIgnored var mapBefore: [SheetRoute] = []
-    @ObservationIgnored var tripBefore: AppPage?
+    /// What was open over the map until then.
+    @ObservationIgnored var pathBefore: [SheetRoute] = []
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
     /// The spot was tapped, and what stands there is being looked up.
@@ -105,6 +109,7 @@ final class SearchStore {
         #endif
         mapReturn = MapReturn(map: app.map)
         app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
+        app.leaveSearch = { [weak self] in self?.leaveSearch() }
         app.closeSearchPage = { [weak self] in
             defer { self?.page = nil }
             return self?.page != nil
@@ -113,7 +118,6 @@ final class SearchStore {
         history.whenCleared = { [weak self] in
             self?.closeNotice() // (its "Undo" may be of what is erased now)
             PlaceImages.forget()
-            NowKept.forget()
             OutsideMemory.clear()
         }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
@@ -190,11 +194,51 @@ final class SearchStore {
     // MARK: Typing
 
     /// The query without the spaces around it.
-    var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var typed: String { isUntouched ? "" : query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// A field at the top is tapped: it is typed in, and what it says is there to be replaced or corrected.
+    func begin(_ new: SearchField = .to, isMore: Bool = false) {
+        guard let app else { return }
+        isMoreVia = isMore
+        turn(to: new)
+        setQuery("")
+        if assigning == nil, app.isTripOpen || app.tripWaits {
+            query = switch new { case .from: app.from?.name ?? ""; case .via: isMore ? "" : app.journeys.vias.first?.place.title ?? ""; case .to: app.to?.name ?? "" }
+            isUntouched = !query.isEmpty
+        }
+        app.menu = .closed
+        app.searching = true
+    }
+
+    /// The next search is for a destination again.
+    func turnBack() { turn(to: .to) }
+
+    private func turn(to new: SearchField) {
+        guard new != field else { return }
+        session.stop()
+        field = new
+        session = makeSession(new)
+    }
+
+    /// The cross of a field that is not typed in. Without its destination the trip asks for another.
+    func clear(_ end: SearchField) {
+        guard let app else { return }
+        Haptics.play(.select)
+        switch end {
+        case .from: _ = set(.from, to: nil); app.planTripAgain()
+        case .via: _ = set(.via, to: nil); app.planTripAgain()
+        case .to:
+            app.to = nil
+            app.showJourneyList()
+            app.journeys.clear()
+            begin(.to)
+        }
+    }
 
     func setQuery(_ text: String) {
+        isUntouched = false
         query = text
-        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes)
+        typedCategory = typed.isEmpty || field != .to ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes)
         session.type(text)
         lookForLines()
     }
@@ -212,10 +256,10 @@ final class SearchStore {
     var savedMatches: [SavedPlace] {
         if assigning != nil || typed.isEmpty { return [] }
         let found = Set(session.results.compactMap { saved.find($0.historyPlace)?.id })
-        return Array(saved.matching(typed, .max).filter { !found.contains($0.id) }.prefix(2))
+        return Array(saved.matching(typed, .max).filter { !found.contains($0.id) && fits($0.p.searchResult) }.prefix(2))
     }
 
-    /// The history rows the typed text names, shown above the results (places only while Home or Work is being set).
+    /// The history rows the typed text names, shown above the results.
     var historyMatches: [HistoryEntry] {
         if typed.isEmpty { return [] }
         let filter = historyFilter
@@ -229,14 +273,18 @@ final class SearchStore {
         }.prefix(2))
     }
 
-    /// What of the history is offered: nothing that is saved, and only places while Home or Work is being set.
+    /// What of the history is offered: nothing that is saved, and only places for Home, Work or another end of the trip than its destination.
     var historyFilter: HistoryLog.Filter {
-        let unsaved = saved.notSaved(), placesOnly = assigning != nil
+        let unsaved = saved.notSaved(), placesOnly = assigning != nil || field != .to
         return { e in
-            if case .place = e.item { return unsaved(e) }
+            if case .place(let p) = e.item { return unsaved(e) && self.fits(p.searchResult) }
             return !placesOnly
         }
     }
+
+    /// Some timetables go by way of stations only.
+    var onlyStations: Bool { field == .via && app?.journeys.features.contains("via_place") == false }
+    func fits(_ r: SearchResult) -> Bool { !onlyStations || r.kind == .station }
 
     /// Enter: the line the text names; else the category; else the row on top that is saved or recent; else, when the best
     /// result is a place and there are more, those on the map; else the first result. The rows of the text as typed are waited
@@ -253,7 +301,7 @@ final class SearchStore {
             await session.searchNow { self.savedMatches.isEmpty && self.historyMatches.isEmpty }
             isSubmitting = false
             guard typed == q else { return }
-            switch SearchEnter.row(saved: savedMatches, history: historyMatches, results: session.results, assigning: assigning != nil) {
+            switch SearchEnter.row(saved: savedMatches, history: historyMatches, results: session.results.filter(fits), assigning: assigning != nil || field != .to) {
             case .saved(let s): pick(saved: s)
             case .history(let e): pick(history: e)
             case .places: showPlaces()
@@ -265,7 +313,7 @@ final class SearchStore {
 
     // MARK: Lines
 
-    var lines: [LineSearch.Group] { openLine == nil || assigning != nil || linesFor?.text != typed ? [] : foundLines }
+    var lines: [LineSearch.Group] { openLine == nil || assigning != nil || field != .to || linesFor?.text != typed ? [] : foundLines }
 
     func choose(_ line: LineSearch.Group) {
         setQuery("")
@@ -275,7 +323,7 @@ final class SearchStore {
     private func lookForLines() {
         let q = typed, now = ProcessInfo.processInfo.systemUptime
         lineTask?.cancel()
-        guard openLine != nil, assigning == nil, let line = LineSearch.query(q), engine.isAvailable, let kante = app?.kante else {
+        guard openLine != nil, assigning == nil, field == .to, let line = LineSearch.query(q), engine.isAvailable, let kante = app?.kante else {
             linesFor = nil
             foundLines = []
             return
@@ -308,17 +356,25 @@ final class SearchStore {
 
     // MARK: Picking
 
-    /// A result picked: Home or Work if one is being set; a place opens its card; a stop, address or town is the trip's
-    /// destination.
+    /// A result picked: Home or Work if one is being set, or the trip's start or stop on the way; else a place opens its card, and a stop,
+    /// address or town is the trip's destination.
     func pick(_ r: SearchResult) {
-        app?.detent = .half
-        if let role = assigning { assign(role, r.appPlace); return }
+        if let role = assigning { return assign(role, r.appPlace) }
+        if field != .to { return pickEnd(r.appPlace) }
+        app?.detent = .mid
         setQuery("")
         if r.isPlace { select(r) } else { plan(to: r.appPlace) }
     }
 
+    /// The trip's start or stop on the way, picked in its field; nil: where you are.
+    func pickEnd(_ place: AppPlace?) {
+        let end = field
+        leaveSearch()
+        if set(end, to: place) { app?.planTripAgain() }
+    }
+
     func pick(history e: HistoryEntry) {
-        if assigning != nil {
+        if assigning != nil || field != .to {
             guard case .place = e.item else { return } // (a category or a trip is nobody's home)
         }
         switch e.item {
@@ -331,10 +387,10 @@ final class SearchStore {
 
     func pick(saved s: SavedPlace) {
         let r = s.p.searchResult
-        if let role = assigning { assign(role, r.appPlace); return }
-        setQuery("")
         // Home and Work are planned at once, a starred place as picking it in the list would
-        if s.role == .fav { pick(r) } else { plan(to: r.appPlace) }
+        if s.role == .fav || assigning != nil || field != .to { return pick(r) }
+        setQuery("")
+        plan(to: r.appPlace)
     }
 
     private var ends: TripEnds? { app.map { TripEnds(trip: $0, history: history) } }
@@ -358,6 +414,7 @@ final class SearchStore {
     func swapEnds() -> TripEnds.Swapped? {
         guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) }) else { return nil }
         if swapped == .sameSpot { flash(Self.sameEnds); return nil }
+        app?.journeys.vias.reverse()
         return swapped
     }
 
@@ -372,19 +429,12 @@ final class SearchStore {
         app?.open(.journeys)
     }
 
-    /// A place is where the trip starts: planned at once when it has a destination, else that is asked for.
+    /// A place is where the trip starts: planned at once when it has a destination, else its card waits for that.
     func startHere(_ place: AppPlace) {
-        guard let app else { return }
-        guard ends?.start(at: place) == true else { flash(Self.sameEnds); return }
+        guard ends?.start(at: place) == true else { return flash(Self.sameEnds) }
         setQuery("")
-        if app.to != nil {
-            clearPins()
-            app.open(.journeys)
-        } else {
-            app.popToRoot()
-            app.searching = true
-            flash(String(localized: "Your trip starts at \(place.name). Where to?"), .hint)
-        }
+        clearPins()
+        app?.open(.journeys)
     }
 
     static var sameEnds: String { String(localized: "Start and destination can't be the same") }
@@ -416,7 +466,7 @@ final class SearchStore {
         guard let at = place.at else {
             ends?.startAfresh()
             app?.popToRoot()
-            app?.searching = true
+            begin()
             setQuery(place.q ?? "")
             return true
         }
@@ -542,7 +592,7 @@ extension SavedTrips {
 
 extension AppModel: TripHost {
     var isTripOpen: Bool { path.contains(where: \.isTrip) }
-    func resetTime() { (journeys.query, journeys.via) = (.init(), nil) }
+    func resetTime() { (journeys.query, journeys.vias) = (.init(), []) }
 }
 
 extension SearchArea {

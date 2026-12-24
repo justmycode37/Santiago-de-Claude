@@ -25,7 +25,7 @@ extension SearchStore {
 
     /// The pins as the map shows them: none while a trip has it, so that they do not lie on its route; they are back with the list.
     var mapPins: [SearchResult] {
-        for route in app?.mapPath.reversed() ?? [] {
+        for route in app?.path.reversed() ?? [] {
             switch route {
             case .place: return pins
             case .journeys, .journeyDetail, .tracking, .station3DWalk: return []
@@ -43,7 +43,7 @@ extension SearchStore {
         setQuery("")
         page = nil
         if c.opensEvents { app?.open(.languageCourses); return }
-        if c.opensHikes { app?.open(offersHikes ? .outdoor(.hikes) : .addons); return }
+        if c.opensHikes { if offersHikes { app?.open(.outdoor(.hikes)) } else { app?.openSettings(at: .addons) }; return }
         load(c)
     }
 
@@ -70,7 +70,7 @@ extension SearchStore {
 
     /// What the row over the results says that shows their places on the map; nil without one.
     var showPlacesText: String? {
-        assigning != nil || typedCategory != nil ? nil : PlaceList.rowText(results: session.results, category: session.placeCategory, field: .to)
+        assigning != nil || field != .to || typedCategory != nil ? nil : PlaceList.rowText(results: session.results, category: session.placeCategory, field: .to)
     }
 
     /// The typed search's places on the map, as a list.
@@ -120,11 +120,9 @@ extension SearchStore {
         list = l
         areaOffered = false
         clearPins()
-        // (a list of places is one with the map, wherever it was asked for)
-        app?.page = .map
         app?.popToRoot()
         app?.searching = false
-        app?.detent = .half
+        app?.detent = .mid
         if shouldFit { fit(PlaceList.toFit(l.places, view: context.view)) }
         guard let id, places.wantsDetails(found) else { return }
         Task { [weak self, places] in
@@ -170,7 +168,6 @@ extension SearchStore {
     }
 
     func openDepartures(_ stop: AppPlace) {
-        app?.detent = .half
         app?.open(.departures(stop))
     }
 

@@ -13,7 +13,6 @@ struct JourneyDetailScreen: View {
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
-    @Environment(\.page) private var page
     @Environment(\.route) private var route
 
     @State private var focus: StepFocus?
@@ -40,8 +39,7 @@ struct JourneyDetailScreen: View {
                     }
                 }
                 .sceneScroll()
-                .softEdges()
-                .safeAreaBar(edge: .bottom, spacing: 0) { bar(j, t) }
+                .sheetFoot { bar(j, t) }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
                 .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
@@ -50,14 +48,7 @@ struct JourneyDetailScreen: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
         }
-        .cardHead {
-            if isPage {
-                PageBar(onBack: back, onMap: store.journey(id: journeyID) == nil ? nil : { app.showOnMap() })
-            } else {
-                JourneyHeader(title: title, onBack: back) { app.closeTrip() }
-            }
-        }
-        .ownHeader()
+        .sheetHead { JourneyHeader(title: title, onBack: back) { app.closeTrip() } }
         .onAppear {
             store.select(id: journeyID)
             // (a screen made anew: its times may be of a while ago, and the store's next round half a minute away)
@@ -71,18 +62,15 @@ struct JourneyDetailScreen: View {
         }
         .onChange(of: store.stepWanted) { _, _ in takeStep() }
         // (its live times stand still meanwhile)
-        .onChange(of: app.isLookedAt(page, route, search)) { _, isBack in if isBack { Task { await store.poll() } } }
-        .onDisappear { if !isPage { store.focusedPart = nil } }
+        .onChange(of: app.isLookedAt(route, search)) { _, isBack in if isBack { Task { await store.poll() } } }
+        .onDisappear { store.focusedPart = nil }
     }
-
-    /// On a page of its own rather than over the map.
-    private var isPage: Bool { page != .map }
 
     private func back() { if case .journeyDetail = app.path.last { app.path.removeLast() } }
 
-    /// A step that was tapped on the page is the one the map looks at.
+    /// The step it was opened at is the one the map looks at.
     private func takeStep() {
-        guard !isPage, let step = store.stepWanted else { return }
+        guard let step = store.stepWanted else { return }
         store.stepWanted = nil
         (focus, sought) = (step, step.step)
     }
@@ -97,7 +85,6 @@ struct JourneyDetailScreen: View {
 
     private func content(_ j: Journey, _ t: JourneyTimeline, _ c: SheetContext) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            if isPage { PageTitle(title).padding(.bottom, -18) }
             JourneyHead(timeline: t, context: c, shared: store.shared)
             let notices = t.notices()
             if !notices.isEmpty {
@@ -139,19 +126,13 @@ struct JourneyDetailScreen: View {
     // MARK: The map
 
     private func show(_ f: StepFocus?, _ j: Journey, _ t: JourneyTimeline) {
-        if isPage { // (there is no map here: the journey goes on over it, at that step)
-            guard let f else { return }
-            focus = nil
-            store.stepWanted = f
-            return app.showOnMap()
-        }
         guard let f else {
             store.focusedPart = nil
             JourneyMapLayer.fit(j, app: app)
             return
         }
         store.focusedPart = t.part(ofStep: f.step)
-        if app.detent == .large { (app.detent, sought) = (.half, f.step) }
+        if app.detent == .full { (app.detent, sought) = (.mid, f.step) }
         if let n = f.direction, case let all = t.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
             app.map.fit(all[n].coordinates, maxZoom: 18.5)
         } else if f.platform, let at = t.steps[f.step].depAt?.coordinate {
@@ -188,7 +169,7 @@ private struct JourneyHead: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) { times(head.times).fixedSize(); summary(head.summary).fixedSize() }
                 VStack(alignment: .leading, spacing: 2) { times(head.times).lineLimit(1).minimumScaleFactor(0.6); summary(head.summary).fixedSize(horizontal: false, vertical: true) }
             }
-            if timeline.rides.count > 1 || timeline.via != nil { JourneyChainView(chain: timeline.chain()).padding(.vertical, 2) }
+            if timeline.rides.count > 1 || !timeline.vias.isEmpty { JourneyChainView(chain: timeline.chain()).padding(.vertical, 2) }
             if timeline.hasEnded(now: context.now, context.span) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
             else {
                 HStack(alignment: .center, spacing: 8) {
@@ -284,15 +265,15 @@ private struct JourneyActions: View {
 
     @ViewBuilder private var others: some View {
         if let ticket = TicketLink.url(for: journey) {
-            RoundGlassButton("ticket", label: "Get a ticket for this journey on sbb.ch") { openURL(ticket) }
+            Fab("ticket", label: "Get a ticket for this journey on sbb.ch") { openURL(ticket) }
         }
         if !keepsInMenu {
-            RoundGlassButton("square.and.arrow.up", label: "Share journey", action: shareIt).disabled(share != nil)
+            Fab("square.and.arrow.up", label: "Share journey", action: shareIt).disabled(share != nil)
             if store.draft != nil {
-                RoundGlassButton(store.isSaved ? "bookmark.fill" : "bookmark", label: store.isSaved ? "Remove from saved journeys" : "Save journey", isOn: store.isSaved) { store.toggleSaved() }
+                Fab(store.isSaved ? "bookmark.fill" : "bookmark", label: store.isSaved ? "Remove from saved journeys" : "Save journey", isOn: store.isSaved) { store.toggleSaved() }
             }
         }
-        Menu { more } label: { RoundGlassLabel("ellipsis") }
+        Menu { more } label: { FabLabel("ellipsis") }
             .menuStyle(.button).buttonStyle(.plain)
             .accessibilityLabel("More")
     }

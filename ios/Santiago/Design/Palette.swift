@@ -1,56 +1,77 @@
 import SwiftUI
 import UIKit
 
-/// The app's colours, few and calm: petrol blue as the one accent, whites and greys for the rest, and red and orange only where
-/// something is wrong or tight. A transport line has the colour it is known by (`LineColors`). Symbols are plain SF Symbols in one
-/// colour, without a coloured tile or disc behind them. docs/design.md.
+/// The web app's colours, by the names its CSS has for them (`--bar-secondary` is `barSecondary`). Inside a sheet (the web's `.kj`) words
+/// are `ink`, `ink2` and `ink3` on `surface`; over the map `barText` on `barBg`; in the settings `barText` on `spCard` and `spBg`.
+/// `strong` is what Increase Contrast makes of them, which the web does not have. docs/design.md.
 enum Palette {
-    /// Petrol: what can be tapped or is chosen (buttons, links, switches), the way on the map, what is live.
-    static let accent = Color(light: 0x176B87, dark: 0x65B5CE, strong: (0x0F4C61, 0x9AD8EB))
-    /// The accent as text or outline.
-    static let accentInk = accent
-    /// Text and symbols on the accent: the light petrol of the dark mode needs dark ones.
-    static let onAccent = Color(light: 0xFFFFFF, dark: 0x151515)
+    // web:begin (scripts/build-web-look.mjs writes this part)
+    static let barBg = Color(light: 0xFFFFFF, dark: 0x2C2C2E)
+    static let barText = Color(light: 0x141B26, dark: 0xF4F6FA)
+    static let barSecondary = Color(light: 0x6C6C70, dark: 0xAEAEB2, strong: (0x3A3A3E, 0xD8D8DC))
+    static let icon = Color(light: 0x000000, dark: 0xFFFFFF)
+    static let pressed = Color(light: 0xEFF2F5, dark: 0x2A303A)
+    static let clearBg = Color(light: 0xC7C7CC, dark: 0x636366)
+    static let pageBg = Color(light: 0xFCFCFC, dark: 0x1C1F24)
+    static let sheetBg = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
+    static let rowBg = Color(light: 0xF2F2F7, dark: 0x3A3A3C)
+    static let done = Color(light: 0x344D77, dark: 0x4A6AA3)
+    static let glass = Color(light: 0xF6F6F8, dark: 0x1C1C1E, opacity: (0.82, 0.78))
+    static let hair = Color(light: 0x3C3C43, dark: 0xFFFFFF, opacity: (0.12, 0.1), strong: (0x767676, 0x8E8E8E))
+    static let navy = Color(light: 0x344D77, dark: 0x4A6AA3)
+    static let rose = Color(light: 0xC55A82, dark: 0xC55A82)
+    static let sun = Color(light: 0xFFD34B, dark: 0xFFD34B)
+    static let tang = Color(light: 0xFF7241, dark: 0xFF7241)
+    static let userBlue = Color(light: 0x344D77, dark: 0x4A6AA3)
+    static let you = Color(light: 0x0A84FF, dark: 0x0A84FF)
+    static let accentInk = Color(light: 0x344D77, dark: 0x9DB4DD, strong: (0x22334F, 0xC6D4F0))
+    static let alert = Color(light: 0xA8456B, dark: 0xE28CAD, strong: (0x7D2549, 0xF3B9CE))
+    static let warn = Color(light: 0xA64826, dark: 0xFF7241, strong: (0x7A2F13, 0xFFB08C))
+    static let pinRed = Color(light: 0xFF7241, dark: 0xFF7241)
+    static let surface = Color(light: 0xFFFFFF, dark: 0x16191E)
+    static let card = Color(light: 0xF3F4F6, dark: 0x1F2329)
+    static let tonal = Color(light: 0xECEEF1, dark: 0x262A31)
+    static let tonal2 = Color(light: 0xDFE2E7, dark: 0x333842)
+    static let ink = Color(light: 0x14161A, dark: 0xF2F3F5)
+    static let ink2 = Color(light: 0x4A515C, dark: 0xBCC2CC, strong: (0x2C313A, 0xE2E5EA))
+    static let ink3 = Color(light: 0x68707D, dark: 0x9299A5, strong: (0x3C434D, 0xC9CED6))
+    static let line = Color(light: 0xE3E5E9, dark: 0x2C3139, strong: (0x767676, 0x8E8E8E))
+    static let handle = Color(light: 0xADB5C0, dark: 0x666D78, strong: (0x5F6672, 0xA3A9B4))
+    static let dot = Color(light: 0xA3A9B4, dark: 0x5F6672)
+    static let brand = Color(light: 0xFFD34B, dark: 0xFFD34B)
+    static let onBrand = Color(light: 0x344D77, dark: 0x344D77)
+    static let brandTint = Color(light: 0xFFF2C9, dark: 0x4E4629)
+    static let alarm = Color(light: 0xA8456B, dark: 0xE28CAD, strong: (0x7D2549, 0xF3B9CE))
+    static let alarmBg = Color(light: 0xF7EAEF, dark: 0x402936)
+    static let warnBg = Color(light: 0xFFEAE3, dark: 0x452B25)
+    static let ok = Color(light: 0x344D77, dark: 0x9DB4DD, strong: (0x22334F, 0xC6D4F0))
+    static let okBg = Color(light: 0xE9EBF0, dark: 0x2A3851)
+    static let out = Color(light: 0x86A9D6, dark: 0x6F8FC0)
+    static let outInk = Color(light: 0x344D77, dark: 0x9DB4DD, strong: (0x22334F, 0xC6D4F0))
+    static let spBg = Color(light: 0xF2F2F7, dark: 0x000000)
+    static let spCard = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
+    static let spFill = Color(light: 0x787880, dark: 0x787880, opacity: (0.16, 0.24))
+    static let spOff = Color(light: 0x787880, dark: 0x787880, opacity: (0.16, 0.32))
+    static let spRail = Color(light: 0xD1D1D6, dark: 0x3A3A3C)
+    // web:end
 
-    /// Behind grouped lists: Milk, Midnight.
-    static let page = Color(light: 0xF6F6F6, dark: 0x151515, strong: (0xDEDEDE, 0x000000))
-    /// A card on the page, a sheet at its full height: White, and Charcoal or Midnight.
-    static let card = Color(light: 0xFFFFFF, dark: 0x212121, strong: (0xFFFFFF, 0x333333))
-    static let sheet = Color(light: 0xFFFFFF, dark: 0x151515)
-    /// A card on a page that is `sheet` itself (Now): Milk, Charcoal.
-    static let tile = Color(light: 0xF6F6F6, dark: 0x212121, strong: (0xDEDEDE, 0x3A3A3A))
-    /// Lines between rows: Cloud, Iron.
-    static let line = Color(light: 0xE5E5E5, dark: 0x444444, strong: (0x767676, 0x8E8E8E))
-    /// Behind a field or a chip in the sheet: a breath of Cloud or Iron. (The system's fills look dirty where glass is under them.)
-    static let quiet = Color(uiColor: UIColor { traits in
-        let isDark = traits.userInterfaceStyle == .dark
-        if traits.accessibilityContrast == .high { return UIColor(hex: isDark ? 0x4A4A4A : 0xD6D6D6) }
-        return isDark ? UIColor(hex: 0x444444).withAlphaComponent(0.55) : UIColor(hex: 0xE5E5E5).withAlphaComponent(0.6)
-    })
-    /// What is drawn as a shape on glass (which would show one in the primary colour as a pale fill).
-    static let ink = Color(light: 0x151515, dark: 0xF6F6F6)
-    /// The pill of what is chosen, on `sheet`.
-    static let chosen = Color(light: 0xEBEBEB, dark: 0x383838, strong: (0x949494, 0x6B6B6B))
-    /// Walks, and a place's sign on the map, whatever its kind (the glyph says which): Iron, Cloud.
-    static let walk = Color(light: 0x444444, dark: 0xE5E5E5)
-    static let marker = walk
+    /// The blue behind a chosen button, and what is written on it.
+    static let accent = userBlue
+    static let onAccent = Color.white
 
-    /// Small print (sources): quieter than what it stands under, and still to be read. (`.secondary` has 3.4 : 1 by day, `.tertiary` 1.7 : 1.)
-    static let small = Color(light: 0x666666, dark: 0xA0A0A0, strong: (0x444444, 0xC8C8C8))
-
-    /// Late, cancelled, not possible.
-    static let alert = Color(light: 0xD70015, dark: 0xFF6961, strong: (0x9E0010, 0xFFABA6))
-    /// A tight change, a notice.
-    static let warn = Color(light: 0xC93400, dark: 0xFFB340, strong: (0x8A2400, 0xFFC670))
-
-    /// Under words the system writes in white whatever the colour: a swipe's button. (`accent` and `alert` are light at night, for dark words
-    /// or as words themselves.)
-    static let accentGround = Color(light: 0x176B87, dark: 0x176B87, strong: (0x0F4C61, 0x176B87))
-    static let alertGround = Color(light: 0xD70015, dark: 0xD70015, strong: (0x9E0010, 0xD70015))
-
-    /// Live, open now, works; where the way ends on the map: no colours of their own.
-    static let live = accent
-    static let pin = accent
+    // The names of before, on their way out: a screen that is made anew takes the web's.
+    static let page = spBg
+    static let sheet = surface
+    static let tile = card
+    static let quiet = tonal
+    static let chosen = tonal2
+    static let walk = ink2
+    static let marker = ink2
+    static let small = ink3
+    static let accentGround = userBlue
+    static let alertGround = Color(light: 0xA8456B, dark: 0xA8456B)
+    static let live = accentInk
+    static let pin = pinRed
 }
 
 extension Color {
@@ -63,10 +84,11 @@ extension Color {
     }
 
     /// - Parameter strong: light and dark while Increase Contrast is on; nil: the same
-    init(light: UInt32, dark: UInt32, strong: (light: UInt32, dark: UInt32)? = nil) {
+    init(light: UInt32, dark: UInt32, opacity: (light: Double, dark: Double) = (1, 1), strong: (light: UInt32, dark: UInt32)? = nil) {
         self.init(uiColor: UIColor { traits in
-            let (light, dark) = traits.accessibilityContrast == .high ? strong ?? (light, dark) : (light, dark)
-            return UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+            let isDark = traits.userInterfaceStyle == .dark
+            if traits.accessibilityContrast == .high, let strong { return UIColor(hex: isDark ? strong.dark : strong.light) }
+            return UIColor(hex: isDark ? dark : light).withAlphaComponent(isDark ? opacity.dark : opacity.light)
         })
     }
 

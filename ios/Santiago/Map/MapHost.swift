@@ -594,7 +594,6 @@ final class MapHost: NSObject {
 
     private func refreshTheme(comingBack: Bool = false) {
         let now = readTheme()
-        view.credit.show(now)
         placeCredit()
         // (in the background iOS looks at the app in light and in dark for its pictures: not worth another map each time. On the way
         // to the front the app is still said to be there)

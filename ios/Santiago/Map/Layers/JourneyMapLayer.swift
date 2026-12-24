@@ -22,8 +22,8 @@ final class JourneyMapLayer: MapLayer {
     private var drawnPlan = false, drawn3D = false
     private var focus: Int?
     private var endName = ""
-    /// The stop on the way that was asked for, and the trip of the friend who is joined.
-    private var via: (name: String, coordinate: CLLocationCoordinate2D)?
+    /// The stops on the way that were asked for, and the trip of the friend who is joined.
+    private var vias: [JourneyEnd] = []
     private var friend: [[CLLocationCoordinate2D]] = []
     /// What the map's model has been told (read there, this layer would draw again for its own news).
     private var isShowing = false
@@ -70,7 +70,7 @@ final class JourneyMapLayer: MapLayer {
 
     /// The chosen journey while the sheet shows journeys; the followed one over its own screen, and whatever else the sheet shows.
     private var shown: Journey? {
-        let selected = app.journeys.selected, path = app.mapPath
+        let selected = app.journeys.selected, path = app.path
         if let followed = tracking.trip?.journey, Self.showsFollowed(path, hasSelected: selected != nil) { return followed }
         return path.contains { route in if case .tracking = route { true } else { route.isTrip } } ? selected : nil
     }
@@ -95,7 +95,7 @@ final class JourneyMapLayer: MapLayer {
         let isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
         focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
         endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
-        via = !isPlanned ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
+        vias = !isPlanned ? [] : app.journeys.vias.map(\.place)
         friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
@@ -288,7 +288,7 @@ final class JourneyMapLayer: MapLayer {
             out.append(m)
         }
         if let start = parts.start, !isAtStart { pin("start", start, .start, nil) }
-        if let via { pin("via", via.coordinate, .via, via.name) }
+        for (n, via) in vias.enumerated() { pin("via\(n)", via.coordinate, .via, via.title) }
         if let end = parts.end { pin("end", end, .end, endName) }
         surface.setMarkers(out)
     }

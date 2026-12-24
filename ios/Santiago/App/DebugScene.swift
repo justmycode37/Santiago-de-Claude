@@ -15,7 +15,6 @@ enum DebugScene {
 
     /// The scenes by name. A feature's own are added in `all` below, one line each.
     static let scenes: [String: Run] = [
-        "search-empty": { app, _ in app.searching = true },
         "first-start": { app, _ in app.askingLocation = true },
         "departures": { app, uic in
             app.open(.departures(AppPlace(id: "stop:\(uic)", name: "Bern", coordinate: .init(latitude: 46.9488, longitude: 7.4391), kind: .stop,
@@ -27,15 +26,13 @@ enum DebugScene {
             await plan(app, trip)
             app.open(.journeys)
             for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
-            if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
+            if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .full }
         },
-    ].merging(ExploreScenes.all) { a, _ in a }
-        .merging(ShellScenes.all) { a, _ in a }
+    ].merging(ShellScenes.all) { a, _ in a }
         .merging(MapScenes.all) { a, _ in a }
         .merging(JourneyScenes.all) { a, _ in a }
         .merging(LiveScenes.all) { a, _ in a }
         .merging(SearchScenes.all) { a, _ in a }
-        .merging(NowScenes.all) { a, _ in a }
         .merging(ARScenes.all) { a, _ in a }
         .merging(WorldScenes.all) { a, _ in a }
         .merging(OutdoorScenes.all) { a, _ in a }
@@ -49,14 +46,13 @@ enum DebugScene {
         noteWhetherCovered()
         // as --lang says, whatever an earlier picture chose; one that is not the app's own has to be chosen
         app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
-        try? await Task.sleep(for: .milliseconds(700)) // the pages are up
+        try? await Task.sleep(for: .milliseconds(700)) // the shell is up
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
-        if ShellScenes.all[requested.name] == nil { app.page = .map } // (those of the shell choose their page)
         await scene(app, requested.argument)
         // (the sheet at its lowest, whatever is in it: `-- -santiago.low YES`)
         guard UserDefaults.standard.bool(forKey: "santiago.low") else { return }
         try? await Task.sleep(for: .seconds(1.5))
-        app.detent = .peek
+        app.detent = .low
     }
 
     /// Keeps the file "covered" in the app's tmp while a question of the system lies over it (the app is not active then), for

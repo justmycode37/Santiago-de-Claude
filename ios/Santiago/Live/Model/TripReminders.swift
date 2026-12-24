@@ -7,8 +7,8 @@ import Foundation
 
 /// A local notification.
 nonisolated struct TripNotice: Sendable, Equatable {
-    /// `off`: the trip a time to leave is set for cannot be made.
-    enum Kind: String, Sendable { case leave, off, stop, change, missed }
+    /// `off`: the trip a time to leave is set for cannot be made. `home`: the last way home (`LastWay`).
+    enum Kind: String, Sendable { case leave, off, stop, change, missed, home }
     var id: String
     var kind: Kind
     var title: String

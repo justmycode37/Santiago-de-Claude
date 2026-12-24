@@ -1,4 +1,5 @@
 import CoreLocation
+import OSLog
 import MapLibre
 import UIKit
 
@@ -7,6 +8,7 @@ import UIKit
 final class TunnelSigns {
     static let id = "tunnel-portals"
     private static let from: Float = 14
+    private static let log = Logger(subsystem: "santiago", category: "Tunnels")
     private var portals: [CLLocationCoordinate2D] = []
     /// Where they were looked for last.
     private var built: MapCameraFrame?
@@ -40,6 +42,7 @@ final class TunnelSigns {
         }
         portals = TunnelPortals.find(major: lines(["motorway", "trunk", "primary", "secondary", "tertiary"], inTunnels: true), minor: lines(["minor"], inTunnels: true),
                                      tracks: lines(["rail"], inTunnels: false), in: box)
+        Self.log.info("\(self.portals.count) at \(now.zoom): \(self.portals.map { String(format: "%.5f,%.5f", $0.longitude, $0.latitude) }.joined(separator: " "), privacy: .public)")
         (style.source(withIdentifier: Self.id) as? MLNShapeSource)?.shape = MLNPointCollectionFeature(coordinates: portals, count: UInt(portals.count))
     }
 }

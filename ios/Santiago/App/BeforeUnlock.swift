@@ -7,11 +7,13 @@ final class AppParts {
     let app: AppModel
     /// (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)
     let live: LiveServices
-    let search = SearchStore()
+    let search: SearchStore
 
     init() {
+        let search = SearchStore()
         app = AppModel()
-        live = LiveServices(app: app)
+        live = LiveServices(app: app, home: { search.saved.get(.home) })
+        self.search = search
     }
 }
 

@@ -162,7 +162,7 @@ private struct PlaceStep: View {
             switch isEnd ? place.kind : .via {
             case .from: Circle().strokeBorder(.primary, lineWidth: 4).frame(width: 16, height: 16)
             case .via: Circle().strokeBorder(.secondary, lineWidth: 3).frame(width: 14, height: 14)
-            case .to: SantiagoPin().frame(width: 17, height: 23)
+            case .to: Icon(.pin(.to), width: 17, height: 23)
             }
         } content: {
             Text(verbatim: place.name).font(.headline).fixedSize(horizontal: false, vertical: true)

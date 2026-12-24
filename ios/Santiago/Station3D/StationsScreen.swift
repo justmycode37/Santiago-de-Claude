@@ -21,7 +21,7 @@ struct StationsScreen: View {
             }
         }
         .sheetList()
-        .cardHead {
+        .sheetHead {
             VStack(spacing: 6) {
                 SheetHeader(Text("Stations in 3D"), onClose: close)
                 TextField("Search for a station", text: $query)
@@ -33,7 +33,6 @@ struct StationsScreen: View {
                     .padding(.bottom, 8)
             }
         }
-        .ownHeader()
         .accessibilityAction(.escape, close)
         .task { all = Station3DCatalog.entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
     }

@@ -39,11 +39,12 @@ final class SearchStoreTests: XCTestCase {
     func testEverythingOverTheSheetIsClosed() {
         _ = store
         XCTAssertFalse(app.uncover(), "nothing there")
-        (app.showSettings, app.showAR, app.showMapLayers) = (true, true, true)
-        app.menu.open()
+        (app.showSettings, app.showAR) = (true, true)
+        app.menu = .open
         app.pisteMap = .init(area: .init(id: "a", name: "A", box: SportBox(8, 46, 8.1, 46.1)), map: PisteMap(url: URL(filePath: "/a.jpg")))
         XCTAssertTrue(app.uncover())
-        XCTAssertFalse(app.showSettings || app.showAR || app.showMapLayers || app.menu.isOpen)
+        XCTAssertFalse(app.showSettings || app.showAR)
+        XCTAssertEqual(app.menu, .closed)
         XCTAssertNil(app.pisteMap)
         XCTAssertFalse(app.uncover())
     }
@@ -54,17 +55,12 @@ final class SearchStoreTests: XCTestCase {
         store.startAssigning(.home)
         XCTAssertTrue(app.searching)
         store.pickOnMap(.saved(.home))
-        XCTAssertEqual(app.page, .map)
         XCTAssertFalse(app.searching)
-        XCTAssertEqual(app.detent, .peek, "the map is free")
-        XCTAssertTrue(app.sheetIsUp(store), "with the hint in it")
-        XCTAssertEqual(store.pickingOnMap, .saved(.home), "the hint with its Cancel stands in place of the field, which peek shows")
+        XCTAssertEqual(store.pickingOnMap, .saved(.home), "the hint with its Cancel stands at the top")
         store.leavePicking()
         XCTAssertNil(store.pickingOnMap)
         XCTAssertNil(store.assigning)
-        XCTAssertEqual(app.detent, .half)
         XCTAssertFalse(app.searching)
-        XCTAssertEqual(app.page, .now, "back where it was asked for")
     }
 
     func testASpotBecomesHome() async {
@@ -112,32 +108,34 @@ final class SearchStoreTests: XCTestCase {
         await never.open()
     }
 
+    func testSwappedEndsTurnTheViasRound() {
+        (app.from, app.to) = (place("One", 7.44).appPlace, place("Two", 7.45).appPlace)
+        for (name, lon) in [("Lunch", 7.46), ("Shop", 7.47), ("Thun", 7.48)] { app.journeys.vias.put(JourneyEnd(place(name, lon).appPlace), isMore: true) }
+        XCTAssertNotNil(store.swapEnds())
+        XCTAssertEqual(app.from?.name, "Two")
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), ["Thun", "Shop", "Lunch"])
+    }
+
     // MARK: A place of the trip by a tap on the map
 
     func testASpotBecomesTheStopOnTheWay() async {
         names("Rosengarten")
-        app.page = .now
-        app.open(.journeys)
-        app.paths[.map] = [.place(place("One", 7.44).appPlace)]
+        app.path = [.place(place("One", 7.44).appPlace), .journeys]
         app.to = place("Two", 7.45).appPlace
         store.pickOnMap(.trip(.via))
-        XCTAssertEqual(app.page, .map)
-        XCTAssertTrue(app.mapPath.isEmpty, "what was open over the map makes way")
-        XCTAssertTrue(app.sheetIsUp(store))
+        XCTAssertTrue(app.path.isEmpty, "what was open over the map makes way")
         XCTAssertFalse(store.hasLeftPick)
         XCTAssertNil(store.assigning)
         store.mapTapped(spot)
-        await eventually { self.app.journeys.via != nil }
-        XCTAssertEqual(app.journeys.via?.place.title, "Rosengarten")
+        await eventually { !self.app.journeys.vias.isEmpty }
+        XCTAssertEqual(app.journeys.vias.first?.place.title, "Rosengarten")
         XCTAssertNil(store.pickingOnMap)
-        XCTAssertEqual(app.page, .now, "back on the timetable")
-        XCTAssertEqual(app.path, [.journeys])
-        XCTAssertEqual(app.mapPath.count, 1)
+        XCTAssertEqual(app.path.count, 2)
+        XCTAssertEqual(app.path.last, .journeys)
     }
 
     func testBothEndsAtOneSpotWaitForAnotherTap() async {
         names("Kramgasse 12")
-        app.page = .now
         app.open(.journeys)
         app.from = SearchStore.pin(LatLon(spot), title: "Kramgasse 12").appPlace
         store.pickOnMap(.trip(.to))
@@ -147,57 +145,38 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNotNil(store.notice)
         XCTAssertEqual(store.pickingOnMap, .trip(.to))
         XCTAssertFalse(store.isNamingSpot)
-        XCTAssertEqual(app.page, .map)
         store.leavePicking()
-        XCTAssertEqual(app.page, .now)
+        XCTAssertEqual(app.path, [.journeys])
         XCTAssertNil(store.pickingOnMap)
     }
 
     /// The trip that is open over the map makes way for the tap, and is there again after it.
     func testATripOverTheMapComesBack() {
-        app.page = .map
         app.open(.journeys)
+        app.detent = .full
         store.pickOnMap(.trip(.from))
         XCTAssertFalse(app.showsTrip)
         store.leavePicking()
-        XCTAssertEqual(app.mapPath, [.journeys])
-        XCTAssertEqual(app.detent, .half)
-    }
-
-    /// "Show on the map", and a stop on the way picked there: ✕ still goes back to the page, with the trip.
-    func testATripFromAPageStillGoesBackThereAfterThePick() {
-        app.page = .now
-        app.open(.journeys)
-        app.showOnMap()
-        store.pickOnMap(.trip(.via))
-        XCTAssertFalse(app.showsTrip)
-        store.leavePicking()
-        XCTAssertTrue(app.showsTrip)
-        app.closeTrip()
-        XCTAssertEqual(app.page, .now)
         XCTAssertEqual(app.path, [.journeys])
-        XCTAssertTrue(app.mapPath.isEmpty)
+        XCTAssertEqual(app.detent, .mid)
     }
 
-    /// Another page, the search, or something opened over the map: the map waits for nothing any more, and nobody is pulled back.
+    /// The search, or something opened over the map: the map waits for nothing any more, and nobody is pulled back.
     func testLeavingAnotherWayEndsThePick() {
-        app.page = .now
+        app.open(.journeys)
         store.pickOnMap(.trip(.from))
-        app.page = .explore
+        app.open(.stations3D) // (a page lies over the map)
         XCTAssertTrue(store.hasLeftPick)
         store.dropPick()
         XCTAssertNil(store.pickingOnMap)
         XCTAssertFalse(store.hasLeftPick)
-        XCTAssertEqual(app.page, .explore)
+        XCTAssertEqual(app.path, [.journeys, .stations3D], "over the trip, which is there again")
 
-        app.page = .map
-        app.open(.journeys)
+        app.path = [.journeys]
         store.pickOnMap(.trip(.from))
-        app.open(.stations3D) // (what takes the map ends the pick itself: `mapIsTaken`)
+        app.open(.line) // (what takes the map ends the pick itself: `mapIsTaken`)
         XCTAssertNil(store.pickingOnMap)
-        XCTAssertFalse(store.hasLeftPick)
-        XCTAssertEqual(app.mapPath, [.journeys, .stations3D], "over the trip, which is there again")
-        XCTAssertEqual(app.detent, .half)
+        XCTAssertEqual(app.path, [.journeys, .line])
 
         store.pickOnMap(.saved(.home))
         app.searching = true
@@ -231,55 +210,76 @@ final class SearchStoreTests: XCTestCase {
     // MARK: The map is taken by something else
 
     func testATripShownOnTheMapEndsPicking() {
-        app.page = .now
         store.pickOnMap(.saved(.home))
-        app.page = .now // (the tabs lead back)
         app.open(.journeys)
-        app.showOnMap()
         XCTAssertNil(store.pickingOnMap)
         XCTAssertNil(store.assigning)
-        XCTAssertEqual(app.page, .map, "not back where it was asked for")
         store.mapTapped(spot)
         XCTAssertFalse(store.isNamingSpot, "a tap on the map is no longer Home")
         XCTAssertNil(store.saved.get(.home))
     }
 
-    func testATripShownOnTheMapTakesTheListAway() {
-        _ = showList()
-        app.page = .now
-        app.open(.journeys)
-        app.showOnMap()
-        XCTAssertNil(store.list)
-        XCTAssertTrue(store.mapPins.isEmpty)
-        XCTAssertEqual(app.mapPath, [.journeys])
-    }
-
     func testAPlaceOfTheListLeavesTheListUnderIt() {
         _ = showList()
-        app.page = .map
         app.open(.departures(AppPlace.currentLocation(spot)))
         XCTAssertNotNil(store.list)
     }
 
-    // MARK: A tab chosen once more
+    // MARK: The fields at the top
 
-    /// (that the trip ends then, or goes on where it is followed or open elsewhere: ShellHostTests, PagePathsTests)
-    func testTheTabClosesTheTripsPage() {
-        for page in [AppPage.now, .map] {
-            app.page = page
-            app.to = .currentLocation(spot)
-            app.open(.journeys)
-            app.show(page)
-            XCTAssertTrue(app.path.isEmpty)
-            XCTAssertNotNil(app.to, "the page is not emptied on its way out: JourneyLinks ends the trip after it")
-        }
+    /// A field that is tapped says what it said, to be replaced or corrected, and nothing is searched for yet.
+    func testAFieldOfTheTripIsTypedInWithWhatItSays() {
+        (app.from, app.to) = (place("Bern", 7.44).appPlace, place("Thun", 7.63).appPlace)
+        app.open(.journeys)
+        store.begin(.from)
+        XCTAssertEqual([store.query, store.typed], ["Bern", ""])
+        XCTAssertTrue(store.isUntouched && app.searching)
+        XCTAssertEqual(store.field, .from)
+        store.pick(place("Olten", 7.9))
+        XCTAssertEqual(app.from?.name, "Olten")
+        XCTAssertEqual(app.to?.name, "Thun")
+        XCTAssertFalse(app.searching)
+        XCTAssertEqual(store.field, .to, "the next search is for a destination")
+        XCTAssertEqual(app.path, [.journeys])
+        store.begin(.from)
+        store.pickEnd(nil)
+        XCTAssertNil(app.from, "where you are")
+        store.begin(.via)
+        XCTAssertEqual(store.query, "")
+        store.pick(place("Spiez", 7.68))
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), ["Spiez"])
+        store.begin(.via, isMore: true)
+        XCTAssertEqual(store.query, "", "another one, not that one")
+        store.pick(place("Visp", 7.88))
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), ["Spiez", "Visp"])
+        store.clear(.via)
+        XCTAssertTrue(app.journeys.vias.isEmpty)
+    }
+
+    func testATripWithoutItsDestinationAsksForAnother() {
+        app.to = place("Thun", 7.63).appPlace
+        app.path = [.journeys, .journeyDetail("a")]
+        store.clear(.to)
+        XCTAssertNil(app.to)
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertTrue(app.searching)
+        XCTAssertEqual(store.query, "")
+    }
+
+    /// From the home sheet the field is empty, whatever was planned last.
+    func testTheHomeSheetsFieldIsEmpty() {
+        app.to = place("Thun", 7.63).appPlace
+        store.begin()
+        XCTAssertEqual(store.query, "")
+        XCTAssertFalse(store.isUntouched)
+        app.back()
+        XCTAssertFalse(app.searching)
     }
 
     // MARK: The pins
 
     func testTheListsPinsLeaveTheMapToATrip() {
         let all = showList()
-        app.page = .map
         XCTAssertEqual(store.mapPins.map(\.id), all.map(\.id))
         store.select(all[0])
         XCTAssertEqual(store.mapPins.count, 2)
@@ -340,7 +340,7 @@ final class SearchStoreTests: XCTestCase {
         }
     }
 
-    /// A place on the map without a name has what it is as its title, in every language; so has a card its bay.
+    /// A place on the map without a name has what it is as its title, in every language.
     func testAPlaceWithoutANameIsCalledWhatItIs() {
         let before = AppText.shared.table
         defer { AppText.shared.table = before }
@@ -348,12 +348,11 @@ final class SearchStoreTests: XCTestCase {
         func name(_ own: String?) -> String {
             MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: own, details: nil), category: kind).appPlace(sources: []).name
         }
-        for (code, words, quay) in [("de", "Öffentliches WC", "Kante T"), ("fr", "Toilettes publiques", "Quai T"), ("it", "WC pubblico", "Corsia T")] {
+        for (code, words) in [("de", "Öffentliches WC"), ("fr", "Toilettes publiques"), ("it", "WC pubblico")] {
             let language = AppLanguage.of(code)!
             AppText.shared.table = .init(language: language, bundle: LanguageFiles.standard.bundle(language))
             XCTAssertEqual(name(nil), words)
             XCTAssertEqual(name("Bahnhof WC"), "Bahnhof WC")
-            XCTAssertEqual(NowOption.Quay(kind: .bay, label: "T").title, quay, "on the cards of Now")
         }
     }
 

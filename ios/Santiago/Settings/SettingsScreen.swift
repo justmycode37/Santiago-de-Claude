@@ -105,7 +105,6 @@ struct SettingsScreen: View {
     @Environment(FareStore.self) private var fares
     @Environment(WalkPace.self) private var pace
     @Environment(SearchStore.self) private var search
-    @Environment(\.dismiss) private var dismiss
 
     @State private var confirmReset = false
     @State private var confirmClearHistory = false
@@ -143,7 +142,7 @@ struct SettingsScreen: View {
             // screens of the sheet reached from here (an event of the Events add-on, …)
             .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { PageClose(label: "Close") { app.showSettings = false } }.sharedBackgroundVisibility(.hidden)
             }
         }
         .haptic(.open, trigger: path.count) { $1 > $0 }
@@ -265,7 +264,7 @@ struct SettingsScreen: View {
 
     private var aboutSection: some View {
         Section {
-            Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play") }.tint(.primary).id(SettingsPlace.about)
+            Button { app.showSettings = false; app.showOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play") }.tint(.primary).id(SettingsPlace.about)
             NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised") }
             NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Acknowledgements", symbol: "heart") }
             if AppContact.ours.isReachable, let mail = AppContact.ours.mail {

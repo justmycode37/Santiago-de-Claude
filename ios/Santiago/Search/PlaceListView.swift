@@ -23,7 +23,7 @@ struct PlaceListView: View {
         }
         .sheetList()
         .animation(.smooth, value: list.places.map(\.id))
-        .cardHead {
+        .sheetHead {
             VStack(spacing: 0) {
                 SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.found.isEmpty ? nil : count, onClose: search.closeList)
                 if list.knowsHours || list.openNow { filters }
@@ -120,29 +120,22 @@ private struct ListedPlaceSkeleton: View {
     }
 }
 
-/// "Search this area" on glass over the map, once the map was moved by hand while a list is on show.
+/// "Search this area" over the map (`.float-chip`), once the map was moved by hand while a list is on show.
 struct SearchAreaButton: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var isLoading: Bool { search.list?.loading == true && !(search.list?.places.isEmpty ?? true) }
-    private var isShown: Bool { search.list != nil && (search.areaOffered || isLoading) && app.mapPath.isEmpty && !app.searching && app.detent != .large }
+    private var isShown: Bool { search.list != nil && (search.areaOffered || isLoading) && app.inSheet == nil && !app.searching && app.detent != .full }
 
     var body: some View {
         ZStack {
             if isShown {
                 Button { search.searchArea() } label: {
-                    HStack(spacing: 7) {
-                        if isLoading { ProgressView().controlSize(.small) } else { Image(systemName: "magnifyingglass") }
-                        Text(isLoading ? "Searching…" : "Search this area")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.accentInk)
-                    .frame(minHeight: 32)
+                    Text(isLoading ? "Searching…" : "Search this area")
                 }
-                .buttonStyle(.feltGlass)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(.floatChip)
                 .disabled(isLoading)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))

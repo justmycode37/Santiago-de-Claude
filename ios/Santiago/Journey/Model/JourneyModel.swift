@@ -228,7 +228,7 @@ nonisolated struct Journey: Identifiable, Sendable {
     var timetabledArrival: UInt32
     /// Seconds waited before a walk after the last ride (an entrance that opens later), by the walk's place in `parts`.
     var waits: [Int: Int] = [:]
-    /// Planned without the via: it was too close to the start or the destination.
+    /// Planned without its only via: it was too close to the start or the destination.
     var viaLeftOut = false
     /// The engine's walks where the parts have a station's own way in their place (`setWalk`), by part.
     var engineWalks: [Int: Kante_V1_Walk] = [:]
@@ -325,9 +325,12 @@ nonisolated struct Journey: Identifiable, Sendable {
 
     /// The walks the journey makes that are longer than the maximum walk of Settings (to the first stop: access, from
     /// the last: egress).
-    var longWalks: Set<Kante_V1_WalkKind> {
-        Set(api.alerts.filter { $0.kind == .longWalk && $0.hasLeg && Int($0.leg) < api.legs.count }
-            .compactMap { api.legs[Int($0.leg)].walkLeg?.kind })
+    var longWalks: [Kante_V1_Walk] {
+        api.alerts.filter { $0.kind == .longWalk && $0.hasLeg && Int($0.leg) < api.legs.count }.compactMap { api.legs[Int($0.leg)].walkLeg }
+    }
+    /// Whether one of a step's walks is one of them. (There may be several to and from vias: told apart by when they start.)
+    func hasLongWalk(among walks: [Kante_V1_Walk]) -> Bool {
+        longWalks.contains { l in walks.contains { $0.kind == l.kind && ($0.dep == l.dep || (l.kind != .toVia && l.kind != .fromVia)) } }
     }
 
     /// The first time of the journey as a headline: "14:05 – 15:10 · IC 8 → Tram 6".

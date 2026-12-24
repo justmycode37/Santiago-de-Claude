@@ -19,7 +19,7 @@ final class PlacesMapLayer: MapLayer {
 
     /// The place whose card is open.
     private var openID: String? {
-        switch app.mapPath.last {
+        switch app.path.last {
         case .place(let p): return p.id
         case .event(let id): return "event:" + id
         default: return nil
@@ -35,7 +35,7 @@ final class PlacesMapLayer: MapLayer {
         guard let surface else { return }
         let open = openID, named = places.zoom >= PlaceLayout.labelZoom
         var out = places.shown.enumerated().map { n, p in
-            var m = MapMarker(id: p.id, coordinate: p.coordinate, icon: .place(glyph: p.category.glyph, p.group.tone))
+            var m = MapMarker(id: p.id, coordinate: p.coordinate, icon: .place(glyph: p.category.glyph, p.group))
             m.selected = open == p.id
             m.name = named || m.selected ? p.title : nil
             m.nameStyle = Self.name
@@ -87,12 +87,12 @@ final class PlacesMapLayer: MapLayer {
 
 extension MapGroup {
     /// Its colour on the map (`GROUPS` in the web's src/map-layers.ts).
-    nonisolated var tone: WebTone {
+    var tile: Color {
         switch self {
-        case .events, .shops, .mobility, .culture, .stay: .rose
-        case .health, .food, .recycling: .tang
-        case .money, .rest, .kids, .sport: .sun
-        case .toilets, .water, .help, .access, .transit, .learn, .faith, .business: .navy
+        case .events, .shops, .mobility, .culture, .stay: Palette.rose
+        case .health, .food, .recycling: Palette.tang
+        case .money, .rest, .kids, .sport: Palette.sun
+        case .toilets, .water, .help, .access, .transit, .learn, .faith, .business: Palette.navy
         }
     }
 }

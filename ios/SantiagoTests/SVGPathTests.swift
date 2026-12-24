@@ -32,9 +32,9 @@ struct SVGPathTests {
     }
 
     /// Every sign of a place is one that can be drawn, inside its field of 24.
-    @Test func allGlyphsOfTheMapAreDrawn() {
+    @Test @MainActor func allGlyphsOfTheMapAreDrawn() {
         let field = CGRect(x: 0, y: 0, width: 24, height: 24)
-        for (name, d) in WebGlyphs.places { #expect(field.contains(box(d)) && box(d).width > 0, "\(name)") }
-        for kind in SearchKind.allCases { for d in kind.pin.paths { #expect(field.contains(box(d)), "\(kind)") } }
+        for (name, icon) in WebIcon.Glyph.named { for p in icon.parts { #expect(field.contains(p.path.boundingRect) && p.path.boundingRect.width > 0, "\(name)") } }
+        for kind in SearchKind.allCases { for p in kind.icon.parts { #expect(field.contains(p.path.boundingRect), "\(kind)") } }
     }
 }

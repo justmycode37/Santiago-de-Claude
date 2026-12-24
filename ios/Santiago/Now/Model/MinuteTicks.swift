@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// When the Now page is drawn again by itself: as the app's clock passes a minute, where every countdown steps, and when something has gone.
+/// When the home sheet is drawn again by itself: as the app's clock passes a minute, where every countdown steps, and when something has gone.
 /// In between it stands still, for the battery.
 nonisolated struct MinuteTicks: TimelineSchedule {
     /// Not on show: it stays as it is.

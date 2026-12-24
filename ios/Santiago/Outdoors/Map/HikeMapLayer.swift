@@ -32,7 +32,7 @@ final class HikeMapLayer: MapLayer {
 
     private func draw() {
         guard let surface else { return }
-        let hike = store.shown, showsNetwork = app.mapPath.contains(.outdoor(.hikes)) && hike == nil && store.showsNetwork
+        let hike = store.shown, showsNetwork = app.path.contains(.outdoor(.hikes)) && hike == nil && store.showsNetwork
         surface.setStops(hike != nil ? .edges : nil)
         var shapes: [MapShape] = []
         if showsNetwork { shapes.append(MapShape(id: "network", geometry: .tiles(Self.network), alpha: Wanderland.tilesOpacity, band: .base, zooms: ZoomSpan(from: 8))) }

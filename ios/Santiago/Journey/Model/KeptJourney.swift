@@ -11,19 +11,19 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
     /// The engine's record, and the walks that are others than its own (through a station, say), by part.
     private var record: Data
     private var walks: [Int: Data]
-    private var via: JourneyVia?
+    private var vias: [JourneyVia]
     private var extraMin: Int
 
     init?(_ t: JourneyTimeline, at: Date = AppClock.now) {
         guard let record = try? t.journey.api.serializedData() else { return nil }
-        (rides, self.at, self.record, via, extraMin) = (t.journey.ridesKey, at, record, t.via, t.extraMin)
+        (rides, self.at, self.record, vias, extraMin) = (t.journey.ridesKey, at, record, t.vias, t.extraMin)
         walks = t.journey.engineWalks.keys.reduce(into: [:]) { out, p in out[p] = try? t.journey.parts[p].walk?.serializedData() }
     }
 
     /// It as steps, by the plan: what was heard live since is not kept.
     func timeline(to destination: String) -> JourneyTimeline? {
         guard let api = try? Kante_V1_Journey(serializedBytes: record) else { return nil }
-        var t = JourneyTimeline(Journey(api), destination: destination, via: via, extraMin: extraMin)
+        var t = JourneyTimeline(Journey(api), destination: destination, vias: vias, extraMin: extraMin)
         for i in t.steps.indices where t.steps[i].isFoot && t.steps[i].walks.count == 1 {
             guard let p = JourneyStations.part(ofStep: i, in: t), let kept = walks[p], let walk = try? Kante_V1_Walk(serializedBytes: kept) else { continue }
             t.rewalked(i, walk, speed: 1)
@@ -31,6 +31,16 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
         }
         t.applyLiveTimes()
         return t
+    }
+}
+
+nonisolated extension KeptJourney {
+    private enum CodingKeys: String, CodingKey { case rides, at, record, walks, vias = "via", extraMin }
+
+    init(from decoder: any Swift.Decoder) throws { // (SwiftProtobuf has one too)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        (rides, at, record) = (try c.decode(String.self, forKey: .rides), try c.decode(Date.self, forKey: .at), try c.decode(Data.self, forKey: .record))
+        (walks, vias, extraMin) = (try c.decode([Int: Data].self, forKey: .walks), try c.decodeVias(forKey: .vias), try c.decode(Int.self, forKey: .extraMin))
     }
 }
 

@@ -106,5 +106,6 @@ enum Station3DRest: String {
     static var saved: Station3DRest { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .low }
     func save() { UserDefaults.standard.set(rawValue, forKey: Self.key) }
 
-    func detent(low: CGFloat) -> PresentationDetent { switch self { case .low: .height(low); case .half: .half; case .large: .large } }
+    static let middle = PresentationDetent.fraction(0.52)
+    func detent(low: CGFloat) -> PresentationDetent { switch self { case .low: .height(low); case .half: Self.middle; case .large: .large } }
 }

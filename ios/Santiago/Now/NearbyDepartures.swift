@@ -2,7 +2,7 @@ import CoreLocation
 import Observation
 import SwiftUI
 
-/// A stop near a point: what the Now page lists (its id is the engine's or its number).
+/// A stop near a point: what the home sheet lists (its id is the engine's or its number).
 nonisolated struct NearbyStop: Identifiable, Hashable, Sendable {
     var id: String
     var name: String
@@ -150,7 +150,7 @@ extension LargeHeading where Trailing == EmptyView {
     init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
 }
 
-/// "From here" on Now.
+/// "Nearby departures" in the home sheet.
 struct NearbyDeparturesView: View {
     @Environment(AppModel.self) private var app
     let model: NearbyDepartures
@@ -252,27 +252,6 @@ struct ThinLine: View {
     var body: some View { Rectangle().fill(.separator).frame(height: 0.5).accessibilityHidden(true) }
 }
 
-/// A line's badge large, as the home sheet leads its rows with: the vehicle's outline and the number, in the line's colour.
-struct LargeLineBadge: View {
-    let line: ShownLine
-
-    var body: some View {
-        let color = LineColors.color(for: line), shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        HStack(spacing: 5) {
-            Image(systemName: line.mode.symbol.replacingOccurrences(of: ".fill", with: "")).font(.footnote.weight(.semibold))
-            Text(verbatim: line.label.isEmpty ? "?" : line.label).font(.title3.bold()).fixedSize()
-        }
-        .lineLimit(1)
-        .foregroundStyle(color.badgeForeground)
-        .padding(.horizontal, 9)
-        .frame(minWidth: 76, minHeight: 38)
-        .background(color.badgeBackground, in: shape)
-        .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
-    }
-}
-
 /// Line, where it goes and from which bay, and how soon.
 struct NearbyDepartureRow: View {
     let departure: BoardDeparture
@@ -287,7 +266,7 @@ struct NearbyDepartureRow: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 14) {
-                    LargeLineBadge(line: departure.line)
+                    LineBadge(departure.line, size: .board)
                     if !isLarge { direction }
                     Spacer(minLength: 4)
                     HStack(spacing: 7) {
@@ -322,7 +301,7 @@ struct NearbyDepartureRow: View {
     }
 
     @ViewBuilder private var time: some View {
-        let minutes = NowOption.minutes(departure.date.timeIntervalSince1970, now: now.timeIntervalSince1970) // (rounded down, as on the cards)
+        let minutes = NearbyBoard.minutes(departure.date.timeIntervalSince1970, now: now.timeIntervalSince1970)
         Group {
             if departure.cancelled {
                 Text("Cancelled").font(.body.weight(.semibold)).foregroundStyle(Palette.alert)

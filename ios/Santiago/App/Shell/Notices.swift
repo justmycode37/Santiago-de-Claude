@@ -1,40 +1,42 @@
 import SwiftUI
 
-extension View {
-    /// Shows what the journeys and the search say for a moment, `foot` points over the bottom of the page or the sheet, whichever is on top.
-    /// One above the other: "“Gym” removed · Undo" can stay for long, and must not be covered.
-    func notices(isOn: Bool = true, foot: CGFloat = 12) -> some View { modifier(Notices(isOn: isOn, foot: foot)) }
-}
-
-private struct Notices: ViewModifier {
-    let isOn: Bool
-    let foot: CGFloat
+/// What the search and the journeys say for a moment (index.html `.toast`): under what stands at the top of the screen, and at its foot while
+/// something is typed or the menu is out. One above the other: "“Gym” removed · Undo" can stay for long, and must not be covered.
+struct Toasts: View {
+    @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var journeys
     @Environment(SearchStore.self) private var search
+    @Environment(Addons.self) private var addons
     @Environment(\.accessibilityReduceMotion) private var still
 
-    func body(content: Content) -> some View {
-        let ofJourneys = isOn ? journeys.notice : nil
-        let ofSearch = isOn ? search.notice : nil
-        let coming: AnyTransition = still ? .opacity : .move(edge: .bottom).combined(with: .opacity)
-        content
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 8) {
-                    if let ofJourneys {
-                        JourneyNoticeBar(text: ofJourneys.text) { journeys.noticeShown() }.id(ofJourneys.id).transition(coming)
-                    }
-                    if let ofSearch { SearchNoticeBar(notice: ofSearch).id(ofSearch.id).transition(coming) }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, foot)
+    private var isAtFoot: Bool { app.searching || app.menu != .closed }
+    /// Trips are kept (as `FareStore.keeping`): switched off in the settings, or with its add-on.
+    private var keepsTrips: Bool { addons.isEnabled(.fares) && app.settings.settings.fareTracking }
+
+    var body: some View {
+        let ofJourneys = journeys.notice, ofSearch = search.notice
+        VStack(spacing: 8) {
+            if let ofJourneys {
+                Button { journeys.noticeShown() } label: { Toast(text: Text(verbatim: ofJourneys.text)) }
+                    .buttonStyle(PressFade()).accessibilityHint("Puts the message away")
+                    .id(ofJourneys.id).transition(coming)
             }
-            .animation(.snappy(duration: 0.3), value: ofJourneys?.id)
-            .animation(.snappy(duration: 0.3), value: ofSearch?.id)
-            .task(id: ofJourneys?.id) {
-                guard let ofJourneys else { return }
-                AccessibilityNotification.Announcement(ofJourneys.text).post()
-                try? await Task.sleep(for: .seconds(ofJourneys.text.count > 45 ? 6 : 4))
-                if !Task.isCancelled, journeys.notice?.id == ofJourneys.id { journeys.noticeShown() }
-            }
+            if let ofSearch { SearchNoticeBar(notice: ofSearch).id(ofSearch.id).transition(coming) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, max(app.isCovered(search) ? 0 : app.topBar - app.screen.top, 58) + 10)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isAtFoot ? .bottom : .top)
+        .animation(WebCurve.spring.animation(0.35), value: ofJourneys?.id)
+        .animation(WebCurve.spring.animation(0.35), value: ofSearch?.id)
+        .task(id: ofJourneys?.id) {
+            guard let ofJourneys else { return }
+            AccessibilityNotification.Announcement(ofJourneys.text).post()
+            try? await Task.sleep(for: .seconds(ofJourneys.text.count > 45 ? 6 : 4))
+            if !Task.isCancelled, journeys.notice?.id == ofJourneys.id { journeys.noticeShown() }
+        }
+        .onChange(of: keepsTrips) { _, on in if !on { search.closeNotice() } } // (the "Undo" of a removed trip would bring nothing back)
     }
+
+    private var coming: AnyTransition { still ? .opacity : .offset(y: -8).combined(with: .opacity) }
 }

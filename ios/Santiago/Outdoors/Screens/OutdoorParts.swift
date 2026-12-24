@@ -16,10 +16,8 @@ struct OutdoorCard<Head: View, Content: View>: View {
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .softEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) { if let main { OutdoorMainButton(main: main) } }
-        .cardHead(head)
-        .ownHeader()
+        .sheetFoot { if let main { OutdoorMainButton(main: main) } }
+        .sheetHead(head)
         .accessibilityAction(.escape, onClose)
     }
 }

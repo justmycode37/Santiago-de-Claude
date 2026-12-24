@@ -3,7 +3,7 @@ import Foundation
 // The list of journeys and the sheet's head (`optionRow`, `buildChain`, `firstAction`, `listBody` of
 // src/app/sheet-content.ts).
 
-/// A journey's rides, longer walks and via, one after the other.
+/// A journey's rides, longer walks and vias, one after the other.
 nonisolated struct JourneyChain: Hashable, Sendable {
     enum Item: Hashable, Sendable {
         /// `over`: longer than the maximum walk.
@@ -88,22 +88,22 @@ nonisolated extension JourneyTimeline {
     }
 
     func chain(limit: Int = .max, showLong: Bool = false) -> JourneyChain {
-        let long = showLong ? journey.longWalks : [], mark = viaMark
+        let marks = vias.indices.compactMap { n in viaMark(n).map { (name: vias[n].place.title, at: $0) } }
         var items: [JourneyChain.Item] = []
+        func add(_ i: Int, after: Bool) { items += marks.filter { $0.at.i == i && $0.at.after == after }.map { .via($0.name, seated: $0.at.seated) } }
         for (i, st) in steps.enumerated() {
-            let via = mark?.i == i ? mark : nil
-            if let via, !via.after { items.append(.via(self.via!.place.title, seated: false)) }
+            add(i, after: false)
             if let n = st.ride { items.append(.ride(rides[n].line)) }
             else if st.isFoot {
-                let over = st.walks.contains { long.contains($0.kind) }
+                let over = showLong && journey.hasLongWalk(among: st.walks)
                 if rides.isEmpty || st.minutes > 3 || over { items.append(.walk(minutes: st.minutes, over: over)) }
             }
-            if let via, via.after { items.append(.via(self.via!.place.title, seated: via.seated)) }
+            add(i, after: true)
         }
         return limit < .max && items.count > limit + 1 ? JourneyChain(items: Array(items.prefix(limit)), more: items.count - limit) : JourneyChain(items: items)
     }
 
-    /// The spares a row warns of: every change, and the ride after the via once it is missed.
+    /// The spares a row warns of: every change, and the ride after a via once it is missed.
     func rowSpares(now: Double) -> [ChangeSpare] {
         steps.indices.compactMap { i in
             let s = steps[i].kind == .change ? spare(at: i, now: now) : viaSpare(at: i, now: now)
@@ -111,7 +111,7 @@ nonisolated extension JourneyTimeline {
             return ChangeSpare(seconds: Int(s.seconds.rounded(.down)), level: s.level, short: s.short)
         }
     }
-    /// The first ride ahead that cannot be reached in time, by its change or after the via, as while the trip is followed (`TripFollower.brokenChange`):
+    /// The first ride ahead that cannot be reached in time, by its change or after a via, as while the trip is followed (`TripFollower.brokenChange`):
     /// the engine offered the change, so by the timetable alone it is never lost.
     func lostChange(now: Double) -> Int? {
         for i in steps.indices {

@@ -35,13 +35,13 @@ extension DebugScene {
         "test-clock": { _, at in AppClock.shared.start(at: AppClock.parse(at) ?? AppClock.now.addingTimeInterval(86400)) },
         "addons": { app, _ in app.openSettings(at: .addons) },
         "addon-detail": { app, id in app.openSettings(at: .addon(Addon(rawValue: id) ?? .events)) },
-        "tour": { app, _ in app.wantsOnboarding = true },
-        "tour-demo": { app, _ in OnboardingScreen.firstPage = .demo; app.wantsOnboarding = true },
-        "tour-speed": { app, _ in OnboardingScreen.firstPage = .speed; app.wantsOnboarding = true },
-        "tour-access": { app, _ in OnboardingScreen.firstPage = .access; app.wantsOnboarding = true },
-        "events": { app, _ in app.open(.events); app.detent = .large },
-        "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)); app.detent = .large },
-        "language-courses": { app, _ in app.open(.languageCourses); app.detent = .large },
+        "tour": { app, _ in app.showOnboarding = true },
+        "tour-demo": { app, _ in OnboardingScreen.firstPage = .demo; app.showOnboarding = true },
+        "tour-speed": { app, _ in OnboardingScreen.firstPage = .speed; app.showOnboarding = true },
+        "tour-access": { app, _ in OnboardingScreen.firstPage = .access; app.showOnboarding = true },
+        "events": { app, _ in app.open(.events); app.detent = .full },
+        "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)); app.detent = .full },
+        "language-courses": { app, _ in app.open(.languageCourses); app.detent = .full },
         // fares, fares:trips (four weeks of dummy trips), fares:history, fares:profile
         "fares": { app, which in
             stores?.fares.setDummy(false)

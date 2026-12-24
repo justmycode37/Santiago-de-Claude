@@ -9,35 +9,34 @@ enum MapScenes {
     static let all: [String: DebugScene.Run] = [
         // map-bern, or map-bern:lat,lon,zoom[,pitch,heading]
         "map-bern": { app, at in
-            app.detent = .peek
+            app.homeDetent = .low
             go(app, at, or: bern, zoom: 14.5)
         },
         // each platform and bay round Zürich HB
         "map-zurich-stops": { app, at in
-            app.detent = .peek
+            app.homeDetent = .low
             go(app, at, or: zurich, zoom: 17.5)
         },
         "map-satellite": { app, at in
-            app.detent = .peek
+            app.homeDetent = .low
             go(app, at, or: bern, zoom: 15, style: .satellite)
         },
-        // Satellite and back a few times, another page, the side menu over the photo; ends over the photo
+        // Satellite and back a few times, the menu over the photo; ends over the photo
         "satellite-switch": { app, _ in
-            app.detent = .peek
+            app.homeDetent = .low
             func wait(_ s: Double = 1) async { try? await Task.sleep(for: .seconds(s)) }
             go(app, "", or: bern, zoom: 15)
             await wait(3)
             for style in [MapStyleChoice.satellite, .standard, .satellite] { app.map.style = style; await wait() }
-            for page in [AppPage.now, .map, .explore, .map] { app.page = page; await wait() }
-            for _ in 0..<2 { app.menu.open(); await wait(); app.menu.close(); await wait() }
+            for menu in [FanMenu.open, .views, .closed] { app.menu = menu; await wait() }
         },
         "map-3d": { app, at in
-            app.detent = .peek
+            app.homeDetent = .low
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.9466, longitude: 7.4440), zoom: 16, pitch: 60, heading: 30)
         },
         // what runs now, from the engine
         "map-vehicles": { app, at in
-            app.detent = .peek
+            app.homeDetent = .low
             app.settings.settings.liveVehicles = true
             go(app, at, or: zurich, zoom: 17)
         },
@@ -48,7 +47,7 @@ enum MapScenes {
         },
         // the hiking routes
         "map-tiles": { app, at in
-            app.detent = .peek
+            app.homeDetent = .low
             app.map.add(TilesLayer())
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.6240, longitude: 8.0414), zoom: 13)
         },
@@ -59,14 +58,14 @@ enum MapScenes {
             await DebugScene.plan(app, parts.first ?? "")
             app.open(.journeys)
             for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
-            app.detent = .peek
+            app.detent = .low
             try? await Task.sleep(for: .seconds(1))
             if parts.last == "fit" { if let j = app.journeys.selected { JourneyMapLayer.fit(j, app: app) }; return }
             go(app, parts.count > 1 ? parts[1] : "", or: zurich, zoom: 16.5)
         },
         // vehicles on discs of the ground while the camera moves: do they stay together?
         "map-drift": { app, _ in
-            app.detent = .peek
+            app.homeDetent = .low
             app.settings.settings.liveVehicles = false
             go(app, "", or: zurich, zoom: 17)
             try? await Task.sleep(for: .seconds(2))
@@ -95,7 +94,7 @@ enum MapScenes {
 
     @discardableResult
     private static func fleet(_ app: AppModel, _ count: Int) -> VehicleLayer {
-        app.detent = .peek
+        app.homeDetent = .low
         app.settings.settings.liveVehicles = false
         let layer = VehicleLayer(source: VehicleFleet(round: zurich, count: count))
         app.map.add(layer)

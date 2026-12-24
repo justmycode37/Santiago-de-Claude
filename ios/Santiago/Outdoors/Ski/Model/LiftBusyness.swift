@@ -10,8 +10,8 @@ nonisolated enum LiftRadar {
     struct Lift: Sendable, Hashable { var name: String, type: String, status: String }
     struct Report: Sendable { var updated: Date, lifts: [Lift] }
 
-    /// The states of an area's lifts, in its order: open, closed, or not known.
-    struct Status: Sendable, Hashable { var open: [Bool?], updated: Date }
+    /// The states of an area's lifts, in its order: open, closed, or not known; when each was that, and the oldest of the reports.
+    struct Status: Sendable, Hashable { var open: [Bool?], at: [Date?], updated: Date }
 
     static func isFresh(_ updated: Date, now: Date) -> Bool { now.timeIntervalSince(updated) < stale }
 
@@ -147,8 +147,8 @@ nonisolated enum LiftRadar {
     static func status(_ lifts: [SportLift], _ reports: [Report], now: Date) -> Status? {
         let fresh = reports.filter { isFresh($0.updated, now: now) }
         guard let oldest = fresh.map(\.updated).min() else { return nil }
-        let theirs = agreed(fresh.map(\.lifts))
-        return Status(open: match(lifts, theirs).map { $0.flatMap { theirs[$0].status == "open" ? true : theirs[$0].status == "closed" ? false : nil } }, updated: oldest)
+        let theirs = agreed(fresh.map(\.lifts)), times = fresh.flatMap { r in r.lifts.map { _ in r.updated } }, found = match(lifts, theirs)
+        return Status(open: found.map { $0.flatMap { theirs[$0].status == "open" ? true : theirs[$0].status == "closed" ? false : nil } }, at: found.map { $0.map { times[$0] } }, updated: oldest)
     }
 
     /// The lifts of all reports. Where two resorts tell of the same lift, closed counts: rather a way round than one that ends at a

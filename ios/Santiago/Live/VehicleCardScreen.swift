@@ -20,24 +20,25 @@ struct VehicleCardScreen: View {
         ScrollView {
             // (what is said of it moves on by the clock)
             TimelineView(.periodic(from: .now, by: 1)) { _ in content }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 14)
                 .padding(.bottom, 24)
         }
         .sceneScroll()
-        .softEdges()
-        .modifier(HeadOnTop(isFirst: app.mapPath.first == .vehicle(key), head: head))
-        .navigationBarTitleDisplayMode(.inline)
+        .sheetHead { head }
+        .accessibilityAction(.escape, close)
         .onAppear {
             vehicles.open(key)
             if !wasFollowed, vehicles.followedKey != key { vehicles.follow(key) }
             wasFollowed = true
         }
         .onDisappear {
-            if !app.mapPath.contains(.vehicle(key)) { vehicles.close(key) }
+            if !app.path.contains(.vehicle(key)) { vehicles.close(key) }
             onboard.leave(vehicle: key)
         }
         .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
     }
+
+    private func close() { app.path.removeAll { $0 == .vehicle(key) } }
 
     /// Its line and where it goes, and whether the map goes along with it.
     private var head: some View {
@@ -62,9 +63,11 @@ struct VehicleCardScreen: View {
             .accessibilityShowsLargeContentViewer()
             .accessibilityLabel("Follow")
             .accessibilityAddTraits(isFollowed ? .isSelected : [])
+            CloseButton(action: close)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 10)
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .padding(.bottom, 8)
     }
 
     private var content: some View {
@@ -114,8 +117,8 @@ struct VehicleCardScreen: View {
 
     /// The stop it is looked at from: the board it was tapped on, or where the journey's ride is boarded.
     private var board: UInt32? {
-        guard let trip, let i = app.mapPath.lastIndex(of: .vehicle(key)), i > 0 else { return nil }
-        switch app.mapPath[i - 1] {
+        guard let trip, let i = app.path.lastIndex(of: .vehicle(key)), i > 0 else { return nil }
+        switch app.path[i - 1] {
         case .departures(let stop): return trip.calls.first { $0.quay.stationID == stop.kanteID }?.seq
         case .journeyDetail, .tracking:
             let t = tracking.trip ?? app.journeys.timeline
@@ -172,15 +175,5 @@ struct VehicleCardScreen: View {
         } else if vehicles.trip?.failure == nil {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 20)
         }
-    }
-}
-
-/// The head over what scrolls: the first card in the sheet has none of the system's bars above it, a further one has the way back there.
-private struct HeadOnTop<Head: View>: ViewModifier {
-    let isFirst: Bool
-    let head: Head
-
-    func body(content: Content) -> some View {
-        if isFirst { content.cardHead { head.padding(.top, 24) } } else { content.safeAreaBar(edge: .top, spacing: 0) { head } }
     }
 }

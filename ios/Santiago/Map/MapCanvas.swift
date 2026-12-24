@@ -10,7 +10,7 @@ final class MapCanvasView: UIView {
     /// The map itself for VoiceOver, under its markers.
     let handle = MapHandle()
     var onLayout: (() -> Void)?
-    /// Another page is on show: the markers are not VoiceOver's then. (`accessibilityHidden` around it does not reach them, and SwiftUI sets
+    /// A page lies over it: the markers are not VoiceOver's then. (`accessibilityHidden` around it does not reach them, and SwiftUI sets
     /// the view's own property back.)
     var isBehind = false
     override var accessibilityElementsHidden: Bool {
@@ -167,16 +167,23 @@ final class MarkerBoard: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 
-/// Who the map is from, small, above the sheet (the web's `.map-attrib`); a tap leads to them. Names keep out from under it while the map rests
+/// Who the map is from, small, above the sheet (`.map-attrib`); a tap leads to them. Names keep out from under it while the map rests
 /// (`MapHost.layOutNames`).
 final class MapCredit: UIButton {
-    private var shown: MapTheme?
     /// The ground is swisstopo's, the places, slopes and ways on it are OpenStreetMap's.
     private static let words = "© swisstopo · © OpenStreetMap"
     private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"), ("MapLibre", "https://maplibre.org")]
 
     init() {
         super.init(frame: .zero)
+        var look = UIButton.Configuration.plain()
+        look.contentInsets = .init(top: 1, leading: 6, bottom: 1, trailing: 6)
+        look.background.backgroundColor = UIColor(Palette.barBg.opacity(0.72))
+        look.background.cornerRadius = 8
+        look.baseForegroundColor = UIColor(Palette.barText.opacity(0.72))
+        look.attributedTitle = AttributedString(Self.words, attributes: .init([.font: UIFont.systemFont(ofSize: 10.5)]))
+        configuration = look
+        bounds.size = CGSize(width: intrinsicContentSize.width.rounded(.up), height: 17)
         accessibilityLabel = Self.words
         showsMenuAsPrimaryAction = true
         menu = UIMenu(children: Self.sources.map { name, address in
@@ -188,15 +195,4 @@ final class MapCredit: UIButton {
 
     /// (a finger covers more than the words)
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -8, dy: -14).contains(point) }
-
-    func show(_ theme: MapTheme) {
-        guard theme != shown else { return }
-        shown = theme
-        // (the web's --bar-bg and --bar-text)
-        let ground = UIColor(hex: theme.dark ? 0x2C2C2E : 0xFFFFFF), ink = UIColor(hex: theme.dark ? 0xFFFFFF : 0x1C1C1E)
-        setAttributedTitle(NSAttributedString(string: Self.words, attributes: [.font: UIFont.systemFont(ofSize: 10.5), .foregroundColor: ink.withAlphaComponent(0.72)]), for: .normal)
-        backgroundColor = ground.withAlphaComponent(0.72)
-        layer.cornerRadius = 8
-        bounds.size = CGSize(width: ceil(titleLabel?.intrinsicContentSize.width ?? 0) + 12, height: 17)
-    }
 }

@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Which lifts are open, asked of LiftRadar only while "Lift busyness" is on (src/extensions/ski/index.ts `liftStatus`). Off, no
-/// request leaves the phone and what was known is forgotten.
+/// Which lifts are open, asked of LiftRadar only while "Lift busyness" is on (src/extensions/ski/index.ts `liftStatus`), or for an area it was
+/// asked for in Ski day. Switched off, no request leaves the phone and what was known is forgotten.
 @Observable
 final class LiftStates {
     /// "Lift busyness", kept.
@@ -17,6 +17,12 @@ final class LiftStates {
     private(set) var known: [String: LiftRadar.Status] = [:]
     /// The areas an answer came for, also one that says nothing.
     private(set) var answered: Set<String> = []
+
+    /// The areas asked about in Ski day while "Lift busyness" is off.
+    private(set) var wanted: Set<String> = []
+    func isAllowed(_ area: String) -> Bool { isOn || wanted.contains(area) }
+    /// "Check which lifts are open".
+    func want(_ area: String) { wanted.insert(area) }
 
     static let key = "santiago.ski.busy"
     /// How long a way waits for the states (s).
@@ -46,13 +52,13 @@ final class LiftStates {
     func forget() {
         asked.values.forEach { $0.task.cancel() }
         index?.task.cancel()
-        (asked, known, answered, index) = ([:], [:], [], nil)
+        (asked, known, answered, wanted, index) = ([:], [:], [], [], nil)
     }
 
     /// The states of an area's lifts, asked for once an hour; nil: none is known.
     @discardableResult
     func status(of area: SportArea) async -> LiftRadar.Status? {
-        guard isOn else { return nil }
+        guard isAllowed(area.id) else { return nil }
         if let a = asked[area.id], now() < a.until { return await a.task.value }
         let resorts = resorts(), fetch = fetch, at = now()
         let task = Task { [weak self] () -> LiftRadar.Status? in
@@ -62,7 +68,7 @@ final class LiftStates {
                 return nil
             }
             let read = await Self.reports(LiftRadar.resorts(of: area.id, area.box, in: all), fetch: fetch)
-            guard let self, !Task.isCancelled, isOn else { return nil }
+            guard let self, !Task.isCancelled, isAllowed(area.id) else { return nil }
             let now = now(), status = LiftRadar.status(area.lifts, read.reports, now: now)
             let fresh = read.reports.map(\.updated).filter { LiftRadar.isFresh($0, now: now) }
             keep(area.id, until: min(LiftRadar.keepUntil(now, fresh), read.failed ? LiftRadar.keepUntil(now, nil) : .distantFuture), status)
@@ -73,7 +79,7 @@ final class LiftStates {
     }
 
     private func keep(_ area: String, until: Date, _ status: LiftRadar.Status?) {
-        guard isOn else { return }
+        guard isAllowed(area) else { return }
         asked[area]?.until = until
         if !answered.contains(area) { answered.insert(area) }
         if known[area] != status { known[area] = status }
@@ -81,7 +87,8 @@ final class LiftStates {
 
     /// The states of these areas, or what is known after three seconds.
     func ready(_ areas: [SportArea]) async {
-        guard isOn, !areas.isEmpty else { return }
+        let areas = areas.filter { isAllowed($0.id) }
+        guard !areas.isEmpty else { return }
         let (done, end) = AsyncStream.makeStream(of: Void.self)
         let asks = areas.map { a in Task { _ = await status(of: a) } }
         Task {

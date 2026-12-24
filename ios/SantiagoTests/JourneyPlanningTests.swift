@@ -178,7 +178,7 @@ final class JourneyPlanningTests: XCTestCase {
         var long = Fx.direct("long", dep: 10, mins: 40)
         long.alerts = [Fx.alert(.longWalk, leg: 0)]
         let list = JourneyPlanning.offers(response([normal, long]), arriveBy: false, time: nil).list
-        XCTAssertEqual(list.first { $0.id == "long" }?.longWalks, [.access])
+        XCTAssertEqual(list.first { $0.id == "long" }?.longWalks.map(\.kind), [.access])
         let kept = JourneyPlanning.prune(list, lessOutside: false, shelter: .empty).map(\.id)
         XCTAssertEqual(Set(kept), ["normal", "long"], "offered beside it, not in its place")
     }

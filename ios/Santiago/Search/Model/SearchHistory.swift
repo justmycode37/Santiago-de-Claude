@@ -147,6 +147,9 @@ nonisolated enum HistoryRules {
         return same(a, b, a.title, b.title)
     }
 
+    /// One place, perhaps under two names: also what lies within 150 m.
+    static func isSame(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool { samePlace(a, b) || a.position.metres(to: b.position) < 150 }
+
     /// The same in every language: for what is taken out of the kept places, so that a change of language never does.
     static func sameKept(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool { same(a, b, a.keptName, b.keptName) }
 
@@ -300,7 +303,7 @@ nonisolated struct HistoryLog: Sendable {
     /// Every entry that names the place, the trips from and to it too. What was taken out, for `restore`.
     @discardableResult
     mutating func remove(place: HistoryPlace) -> [HistoryEntry] {
-        func isIt(_ p: HistoryPlace) -> Bool { NowTargets.isSame(p, place) }
+        func isIt(_ p: HistoryPlace) -> Bool { HistoryRules.isSame(p, place) }
         return take { e in
             switch e.item {
             case .place(let p): isIt(p)

@@ -10,7 +10,6 @@ enum SearchScenes {
     static let all: [String: DebugScene.Run] = [
         // the search with answers of its own, for SantiagoUITests
         "search-stand-in": { _, _ in },
-        "search-start": { app, _ in fill(); start(app) },
         "search-first": { app, _ in start(app) },
         "search-newcomer": { app, _ in app.settings.settings.newcomer = true; start(app) },
         // search:Bern Gleis 7
@@ -34,7 +33,7 @@ enum SearchScenes {
         },
         // place:Zytglogge
         "place": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name) },
-        "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .large },
+        "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .full },
         // a sight, with no network needed (for SantiagoUITests)
         "place-sight": { _, _ in
             let sight = KanteSearch.engineIcon("sight")
@@ -49,7 +48,7 @@ enum SearchScenes {
             (x.ft, x.l, x.d, x.o) = ("Behinderten-WC Fr. 1.-- oder Eurokey, Multifunktions-WC gratis", "-1", "Shown at the middle of the station, the exact spot is not recorded. · À côté des ascenseurs", "SBB")
             let category = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
             app.open(.place(MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category).appPlace(sources: ["OpenStreetMap"])))
-            app.detent = .large
+            app.detent = .full
         },
         "place-pin": { app, _ in store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) },
         "saved-bar": { _, _ in fill() },
@@ -61,9 +60,9 @@ enum SearchScenes {
         "search-history": { _, _ in fill(); store?.page = .history },
     ]
 
-    /// In the scenes "search-stand-in" and "timetable-stand-in" the app's place search: two sights, one station for all else, and no network.
+    /// In the scene "search-stand-in" the app's place search: two sights, one station for all else, and no network.
     static var standIn: PlaceSearch? {
-        guard ["search-stand-in", "timetable-stand-in"].contains(DebugScene.requested?.name) else { return nil }
+        guard DebugScene.requested?.name == "search-stand-in" else { return nil }
         return PlaceSearch(engine: FewPlaces(), web: SearchWeb { _, _ in throw URLError(.notConnectedToInternet) }, memory: AnswerMemory(), pictures: WikidataMemory())
     }
 
@@ -91,7 +90,7 @@ enum SearchScenes {
         func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { throw KanteError(reason: .off) }
     }
 
-    private static func start(_ app: AppModel) { app.searching = true }
+    private static func start(_ app: AppModel) { store?.begin() }
 
     private static func type(_ app: AppModel, _ text: String) {
         start(app)

@@ -6,7 +6,7 @@ protocol NoticeCenter: AnyObject {
     func attach(_ delegate: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>)
     /// The buttons again, in another language.
     func name(_ categories: Set<UNNotificationCategory>)
-    func isDenied() async -> Bool
+    func status() async -> UNAuthorizationStatus
     func authorize() async -> Bool
     func add(_ request: UNNotificationRequest)
     /// The same, done once iOS has it: for an app that may be put to sleep right after.
@@ -24,7 +24,7 @@ final class SystemNotices: NoticeCenter {
         name(categories)
     }
     func name(_ categories: Set<UNNotificationCategory>) { center.setNotificationCategories(categories) }
-    func isDenied() async -> Bool { await center.notificationSettings().authorizationStatus == .denied }
+    func status() async -> UNAuthorizationStatus { await center.notificationSettings().authorizationStatus }
     func authorize() async -> Bool { (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false }
     func add(_ request: UNNotificationRequest) { center.add(request) }
     func book(_ request: UNNotificationRequest) async { try? await center.add(request) }

@@ -55,7 +55,6 @@ struct EventsScreen: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .softEdges()
         .overlay {
             if ready, list.isEmpty {
                 if query.isEmpty {

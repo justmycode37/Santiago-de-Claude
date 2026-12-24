@@ -1,16 +1,21 @@
 import SwiftUI
 
-/// What floats over the map while a journey is followed, in the slot at the top (Map/MapTopBar.swift): the trip on one line of glass
-/// (`JourneyPill`). It is there while the journey's own sheet is open; everywhere else the strip says how it goes.
+/// What stands at the top of the screen while a journey is followed (App/Shell/TopBar.swift): the trip on one line of glass (`JourneyPill`). Over its
+/// guide the arrow goes back and a tap moves the sheet; from anywhere else a tap leads to the guide.
 struct TripPill: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+
+    private func open(_ trip: JourneyTimeline) {
+        guard app.isGuiding(tracking) else { return app.showGuide(tracking.journeyID ?? trip.journey.id) }
+        app.detent = app.detent == .full ? .low : .full
+    }
 
     var body: some View {
         if let trip = tracking.trip {
             let line = TripLine(trip)
             JourneyPill(line: line, at: tracking.now > trip.start || tracking.isByPosition ? line.time(at: tracking.share) : line.departure,
-                        onBack: { if !app.mapPath.isEmpty { app.paths[.map].removeLast() } }, onOpen: { app.detent = app.detent == .large ? .peek : .large })
+                        onBack: { if !app.path.isEmpty { app.path.removeLast() } }, onOpen: { open(trip) })
         }
     }
 }

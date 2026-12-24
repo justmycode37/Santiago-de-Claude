@@ -3,7 +3,7 @@ import UIKit
 
 /// The app's own colours on the map, for the signs the web has none of (events, Outdoors).
 extension MapTheme {
-    private func tone(_ c: Color) -> UIColor { UIColor(c).resolvedColor(with: traits) }
+    func tone(_ c: Color) -> UIColor { UIColor(c).resolvedColor(with: traits) }
     /// What a sign lies on, and the thin line round it.
     var sign: UIColor { tone(Palette.card) }
     var edge: UIColor { tone(Palette.line) }
@@ -22,9 +22,17 @@ enum MapDraw {
         g.restoreGState()
     }
 
+    /// One of the web's icons of lines on its disc, 15 points large.
+    static func icon(_ g: CGContext, _ icon: WebIcon, at c: CGPoint, _ width: CGFloat, _ color: UIColor) {
+        g.translateBy(x: c.x - 7.5, y: c.y - 7.5)
+        g.scaleBy(x: 15 / icon.box.width, y: 15 / icon.box.height)
+        for p in icon.parts { path(g, p.path.cgPath, width, color) }
+    }
+
     /// One of the web's paths, with round ends and corners.
-    static func path(_ g: CGContext, _ d: String, _ width: CGFloat, _ color: UIColor) {
-        g.addPath(SVGPath.path(d))
+    static func path(_ g: CGContext, _ d: String, _ width: CGFloat, _ color: UIColor) { path(g, SVGPath.path(d), width, color) }
+    private static func path(_ g: CGContext, _ p: CGPath, _ width: CGFloat, _ color: UIColor) {
+        g.addPath(p)
         g.setLineCap(.round)
         g.setLineJoin(.round)
         g.setLineWidth(width)
@@ -122,26 +130,21 @@ extension MapIcon {
 
     /// Something found (`.place-pin` in the web's index.html): what kind it is, on a disc.
     static func found(_ kind: SearchKind) -> MapIcon {
-        let (tone, paths) = kind.pin
-        return MapIcon(key: "found|\(kind)", size: CGSize(width: 28, height: 28), bleed: 6) { g, r, theme in
+        MapIcon(key: "found|\(kind)", size: CGSize(width: 28, height: 28), bleed: 6) { g, r, theme in
             let c = CGPoint(x: r.midX, y: r.midY)
             MapDraw.shadow(g, blur: 5) { MapDraw.disc(g, c, 14, theme.dark ? UIColor(hex: 0x1C1C1E) : .white) }
-            MapDraw.disc(g, c, 12, UIColor(hex: tone.fill(dark: theme.dark)))
-            g.translateBy(x: c.x - 7.5, y: c.y - 7.5)
-            g.scaleBy(x: 15 / 24, y: 15 / 24)
-            for d in paths { MapDraw.path(g, d, 2.4, UIColor(hex: tone.ink)) }
+            MapDraw.disc(g, c, 12, theme.tone(kind.icon.tile ?? Palette.navy))
+            MapDraw.icon(g, kind.icon, at: c, 2.4, theme.tone(kind.icon.ink))
         }
     }
 
     /// A place of the map, in the colour of its group (`pl` in the web's src/app/overlays.ts).
-    static func place(glyph: String, _ tone: WebTone) -> MapIcon {
-        MapIcon(key: "pl|\(glyph)|\(tone)", size: CGSize(width: 26, height: 26), bleed: 4) { g, r, theme in
+    static func place(glyph: String, _ group: MapGroup) -> MapIcon {
+        MapIcon(key: "pl|\(glyph)|\(group)", size: CGSize(width: 26, height: 26), bleed: 4) { g, r, theme in
             let c = CGPoint(x: r.midX, y: r.midY)
             MapDraw.shadow(g) { MapDraw.disc(g, c, 13, .white) }
-            MapDraw.disc(g, c, 11.25, UIColor(hex: tone.fill(dark: theme.dark)))
-            g.translateBy(x: c.x - 7.5, y: c.y - 7.5)
-            g.scaleBy(x: 15 / 24, y: 15 / 24)
-            MapDraw.path(g, WebGlyphs.places[glyph] ?? "", 2.5, UIColor(hex: tone.ink))
+            MapDraw.disc(g, c, 11.25, theme.tone(group.tile))
+            if let icon = WebIcon.Glyph.named[glyph] { MapDraw.icon(g, icon, at: c, 2.5, group.tile == Palette.sun ? UIColor(hex: 0x344D77) : .white) }
         }
     }
 

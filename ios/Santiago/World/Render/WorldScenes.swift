@@ -42,7 +42,7 @@ enum WorldScenes {
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
         "world-hide": { app, at in
-            app.detent = .peek
+            app.homeDetent = .low
             app.map.style = .standard
             let host = app.map.hostView()
             let c = camera(at)
@@ -122,7 +122,7 @@ enum WorldScenes {
     private static var clock: Timer?
 
     private static func show(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
-        app.detent = .peek
+        app.homeDetent = .low
         app.settings.settings.liveVehicles = false
         app.map.style = style
         let host = app.map.hostView()

@@ -45,10 +45,8 @@ struct PlaceSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(.smooth, value: details)
         }
-        .softEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details) }
-        .cardHead { head }
-        .ownHeader()
+        .sheetFoot { PlaceCardActions(place: current, details: details) }
+        .sheetHead { head }
         .accessibilityAction(.escape, close)
         .onAppear { search.cardOpened(SearchResult(place: current)) }
         .onDisappear { search.cardClosed(id: place.id) }
@@ -138,13 +136,13 @@ private struct PlaceCardActions: View {
                     Label("Directions", systemImage: AppSymbol.directions).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
                 }
                 .mainButton()
-                RoundGlassButton("location", label: "Start here") { search.startHere(place) }
+                Fab("location", label: "Start here") { search.startHere(place) }
                 SavePlaceMenu(place: place)
                 if place.kind == .stop {
-                    RoundGlassButton("clock", label: "Departures") { search.openDepartures(place) }
+                    Fab("clock", label: "Departures") { search.openDepartures(place) }
                     StationCardAction(stationID: place.kanteID ?? place.id, name: place.name, platform: place.info?["platform"] ?? "", coordinate: place.coordinate, isRound: true)
                 }
-                if let tel = ContactText.telURL(details.phone) { RoundGlassButton("phone", label: "Call") { openURL(tel) } }
+                if let tel = ContactText.telURL(details.phone) { Fab("phone", label: "Call") { openURL(tel) } }
                 // (the website is a row of the card)
             }
         }
@@ -163,10 +161,10 @@ private struct SavePlaceMenu: View {
         let saved = place.historyPlace.flatMap { search.saved.find($0) }
         Group {
             if saved == nil || saved?.role == .fav {
-                Menu { choices(saved) } label: { RoundGlassLabel(saved == nil ? "star" : "star.fill", isOn: saved != nil) } primaryAction: { search.toggleStar(place) }
+                Menu { choices(saved) } label: { FabLabel(saved == nil ? "star" : "star.fill", isOn: saved != nil) } primaryAction: { search.toggleStar(place) }
             } else {
                 // (Home and Work are changed in the menu: a tap opens it)
-                Menu { choices(saved) } label: { RoundGlassLabel(saved?.role == .home ? AppSymbol.houseFilled : "briefcase.fill", isOn: true) }
+                Menu { choices(saved) } label: { FabLabel(saved?.role == .home ? AppSymbol.houseFilled : "briefcase.fill", isOn: true) }
             }
         }
         .buttonStyle(PressFadeLook())

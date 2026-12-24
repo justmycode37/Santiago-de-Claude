@@ -19,6 +19,13 @@ nonisolated struct NearbyBoard: Sendable {
         case departures([BoardDeparture], asOf: Date?)
     }
 
+    /// Whole minutes until something leaves, rounded down: nobody is told a minute they do not have. Counted to the minute it is in, so that
+    /// every countdown steps as the clock does (`MinuteTicks`). nil an hour or more before, when the time of day says more.
+    static func minutes(_ leave: Double, now: Double) -> Int? {
+        let s = (leave / 60).rounded(.down) * 60 - now
+        return s >= 3600 ? nil : max(0, Int((s / 60).rounded(.down)))
+    }
+
     func isOld(_ now: Date, every: Double) -> Bool { abs(now.timeIntervalSince(at)) > every + Self.lateS } // (the clock can be set back)
 
     /// When something that is shown of it at `now` goes. (What moves up then goes with the minute, or with the next answer.)

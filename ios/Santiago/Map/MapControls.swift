@@ -1,41 +1,35 @@
 import SwiftUI
 
-/// The round buttons at the end of the map's top edge: where you are, the layers, and the compass while the map is turned; under the trip's
-/// card those the sheet leaves room for (`MapButtons`).
+/// The round buttons under the menu: where you are, and north while the map is turned (`.locate-btn`, `.north-btn`). They go while you search,
+/// while the menu is out and while the sheet is so high that it would cover them.
 struct MapControls: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(TrackingStore.self) private var tracking
     @State private var isTurned = false
-    /// Where they begin on the screen.
-    @State private var top: CGFloat = 0
 
-    private var room: CGFloat? {
-        guard app.sheetIsUp(search), app.screenHeight > 0, app.sheetHeight > 0 else { return nil }
-        return app.screenHeight - app.sheetHeight - MapButtons.gap - top
+    private var isShown: Bool {
+        let detent = app.isHomeOpen(search) ? app.homeDetent : app.sheetHeight > 0 ? app.detent : .low
+        return !app.searching && app.menu == .closed && !app.askingLocation && !app.isSheetHigh && detent != .full
     }
 
     var body: some View {
-        let shown = MapButtons.shown(room: room, isTurned: isTurned)
-        GlassEffectContainer(spacing: 6) {
-            VStack(spacing: MapButtons.gap) {
-                ForEach(shown, id: \.self) { b in
-                    button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
-                }
-            }
+        // (under way the map goes with the trip by itself, until it is moved)
+        let isGuiding = app.isGuiding(tracking), hasLocate = !isGuiding || tracking.camera.state != .on
+        VStack(spacing: 10) {
+            if hasLocate { LocateButton() }
+            if isTurned { NorthButton(map: app.map) }
         }
-        .frame(width: MapButtons.size, alignment: .top)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+        .frame(width: Fab.size)
         .background { MapTurn(map: app.map, isTurned: $isTurned) }
-        .animation(.easeOut(duration: 0.2), value: shown)
-    }
-
-    @ViewBuilder private func button(_ b: MapButtons) -> some View {
-        switch b {
-        case .locate: LocateButton()
-        case .layers: RoundGlassButton("square.3.layers.3d", label: "Map layers") { app.showMapLayers = true }
-        case .compass: MapCompass(map: app.map)
-        }
+        .opacity(isShown ? 1 : 0)
+        .animation(.easeOut(duration: 0.15), value: isShown)
+        .animation(WebCurve.spring.animation(0.28), value: hasLocate)
+        .allowsHitTesting(isShown)
+        .accessibilityHidden(!isShown)
+        .padding(.trailing, 12)
+        .padding(.top, 66)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 }
 
@@ -57,8 +51,8 @@ private struct MapTurn: View {
     }
 }
 
-/// Where you are: the map goes there and follows you, once more turns it the way you face. From Now it opens the map there.
-struct LocateButton: View {
+/// Where you are: the map goes there and follows you, once more turns it the way you face.
+private struct LocateButton: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @Environment(\.openURL) private var openURL
@@ -67,28 +61,24 @@ struct LocateButton: View {
     @State private var wantsToFollow = false
 
     private var map: MapModel { app.map }
-    private var isOnMap: Bool { app.page == .map }
+    private var isOn: Bool { map.follow != .none || tracking.camera.state == .on }
 
     var body: some View {
-        RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.state == .on), action: locate)
-            .onChange(of: app.location.isAuthorized) { _, may in
-                if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
-                wantsToFollow = false
-            }
-            .alert(Text("Location is off"), isPresented: $asksForLocation) {
-                Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                Button("Not now", role: .cancel) {}
-            } message: {
-                Text("Allow it in Settings to see where you are and plan from there.")
-            }
-    }
-
-    private var symbol: String {
-        if tracking.isTracking { return tracking.camera.state == .on ? "location.north.line.fill" : "location" }
-        switch map.follow {
-        case .none: return "location"
-        case .location: return "location.fill"
-        case .heading: return "location.north.line.fill"
+        Button(action: locate) {
+            Icon(isOn ? .locateOn : WebIcon.Bar.locate, size: 22).foregroundStyle(isOn ? Palette.accentInk : Palette.icon)
+        }
+        .buttonStyle(FabStyle(haptic: nil))
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .onChange(of: app.location.isAuthorized) { _, may in
+            if may, wantsToFollow { map.arrivalIsFelt = true; map.follow = .location }
+            wantsToFollow = false
+        }
+        .alert(Text("Location is off"), isPresented: $asksForLocation) {
+            Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Allow it in Settings to see where you are and plan from there.")
         }
     }
 
@@ -110,19 +100,15 @@ struct LocateButton: View {
         default:
             Haptics.play(.select)
             app.location.start()
-            // (under way the map goes with the trip)
-            if tracking.isTracking {
-                app.page = .map
-                return tracking.camera.start()
-            }
-            if !isOnMap || map.follow == .none { map.arrivalIsFelt = true }
-            if isOnMap { map.cycleFollow() } else { app.page = .map; map.follow = .location }
+            if tracking.isTracking { return tracking.camera.start() } // (under way the map goes with the trip)
+            if map.follow == .none { map.arrivalIsFelt = true }
+            map.cycleFollow()
         }
     }
 }
 
 /// A tap puts north up again.
-private struct MapCompass: View {
+private struct NorthButton: View {
     let map: MapModel
     /// Degrees from north, while the map moves too.
     @State private var heading = 0.0
@@ -131,20 +117,21 @@ private struct MapCompass: View {
     private final class Ears {}
 
     var body: some View {
-        // (only the needle turns: glass that turns is drawn as large as the square round it)
-        Button { Haptics.play(.select); map.setCamera(heading: 0) } label: {
-            Image(systemName: "location.north.fill")
-                .font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary)
-                .rotationEffect(.degrees(-heading))
-                .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
-                .contentShape(Circle())
-                .glassEffect(.regular.interactive(), in: .circle)
-        }
-        .buttonStyle(.feltPlain)
-        .accessibilityLabel("North up")
-        .onAppear {
-            heading = map.heading
-            map.onCameraMove(ears) { if abs($0.heading - heading) > 0.2 { heading = $0.heading } }
-        }
+        Button { Haptics.play(.select); map.setCamera(heading: 0) } label: { Icon(WebIcon.Bar.north, size: 26).rotationEffect(.degrees(-heading)) }
+            .buttonStyle(FabStyle(haptic: nil))
+            .accessibilityLabel("North up")
+            .onAppear {
+                heading = map.heading
+                map.onCameraMove(ears) { if abs($0.heading - heading) > 0.2 { heading = $0.heading } }
+            }
     }
+}
+
+private extension WebIcon {
+    /// Filled while the map goes with you.
+    static let locateOn: WebIcon = {
+        var icon = Bar.locate
+        icon.parts = icon.parts.map { var p = $0; p.kind = .both; return p }
+        return icon
+    }()
 }

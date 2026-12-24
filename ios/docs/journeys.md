@@ -9,7 +9,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | File | What it is |
 |---|---|
 | `Model/` | Pure logic, no UI, `nonisolated`, tested on the Mac (see below) |
-| `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `via`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
+| `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `vias`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
 | `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `Map/MapTopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
 | `TimetablePage.swift` | What the timetable's page has of its own (see below): `PageBar`, `PageTitle`, `TimetableStart` |
@@ -53,11 +53,12 @@ The model, by what it answers:
 | Files in `Model/` | Question |
 |---|---|
 | `JourneyTrip`, `JourneyPlanning`, `OpenShared`, `OnboardPlanning`, `JoinTrip` | What the engine is asked, and which journeys are offered: vias, Less outside, pages, a link's rides, from on board, onto a friend's trains |
-| `JourneyModel`, `JourneySteps`, `WalkParts`, `JourneyLive` | A journey as steps (`JourneyTimeline`), its live times, moved platforms, the via's stay, the news of a poll |
+| `JourneyModel`, `JourneySteps`, `WalkParts`, `JourneyLive` | A journey as steps (`JourneyTimeline`), its live times, moved platforms, where the vias are and their stays, the news of a poll |
 | `JourneySheet`, `JourneyList`, `JourneyNotes`, `QuayText`, `TrainSplit` | What the sheet and the list say: rows, ladders, other ways, notes, chains, days |
 | `SharedJourney`, `SavedJourneys`, `JourneyShare`, `JourneyActions`, `FareQuote` | Links, saved journeys, the text of a share, the copy for no signal, SBB's ticket link, the standard fare |
 | `DepartureBoard`, `DepartureList` | A stop's board by boarding point, its last minute, top-ups; which rows are listed |
 | `WalkWords` | The engine's walking directions in the language of the app |
+| `LastConnection` | The last sensible journey from A to B on the evening of a day |
 | `JourneyFocus` | From a step to its place on the map, the calendar entry, crowding |
 | `Outside`, `LineColors`, `JourneyTime` | Time in the cold, lines' colours, Swiss time |
 
@@ -73,13 +74,19 @@ The model, by what it answers:
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
   `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
+- `lastConnection(from:to:on:)`: the last one that still makes sense on the evening of a Swiss day ("2027-01-15", up to 04:00 of the next), with the traveller's settings: for the last way
+  home ([live.md](live.md)) and the ski day. No journey is an answer, no engine is an error.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
 - With "Precise Location" off `app.isStartRough` is true while the trip starts at the traveller's place: the list says so
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
-- `replan(_:place:here:isViaDone:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
-  they were where no answer comes, and says so in `notice`.
+- `vias`: up to three stops on the way (`JourneyVia.most`), in order and each with its own stay, 12 h for all together; `plan()` after changing
+  them. `vias.put(place, isMore: true)` adds one, without `isMore` it takes the place of the only one. Swapping the ends turns them round. The
+  engine leaves out a single via that is too close to an end (`viaLeftOut`), but refuses several: `failed` then says which rule they break. It gets
+  30 s for several. What was kept, saved or shared with one via still opens (`decodeVias`).
+- `replan(_:isFromHere:at:staysWithoutWay:)` for the trip that is followed ("Replan", another via). Like a refresh it leaves the journeys as
+  they were where no answer comes, and says so in `notice`. Changing vias under way is `TrackingStore`'s ([live.md](live.md)).
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
@@ -92,7 +99,7 @@ The model, by what it answers:
   without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
-  trip's card has the stay at the via, Less outside and the way to the walking settings.
+  trip's card has the stay at each via, Less outside and the way to the walking settings.
 - Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the
   journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
   their times (`SheetContext.span`).
@@ -152,7 +159,8 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 - "Add to home screen" on a board is the web wrapper's; the widget is a feature of its own.
 - Outside Switzerland walks are the engine's only. The web asks routing.openstreetmap.de where the engine finds no way and does not
   route abroad itself; today's engine does.
-- "Replan" drops a via that is behind the traveller without asking "Have you been to …?", and asks only for the rest of a stay begun.
+- "Replan" asks only for the rest of a stay begun.
+- Several vias are shown and taken off on the trip's card; the search still puts its place where the only one is. A share of them is always the long link: the engine's record has room for one.
 - The copy of the last journey is offered for the first trip after a launch: the app does not reopen its last trip by itself.
 - Without a location the timetable asks "Where are you starting from?"; the web plans from the middle of the map. The timetable is a page of its own here, and
   the map behind it is not what the traveller is looking at.

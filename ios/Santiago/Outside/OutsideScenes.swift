@@ -30,7 +30,7 @@ enum OutsideScenes {
         "outside-open": { _, address in if let link = URL(string: address).flatMap(AppLink.init) { AppRouter.shared.open(link) } },
         // … while Settings or the tour is open, or the question about the position
         "outside-over-settings": { app, address in app.openSettings(); try? await Task.sleep(for: .seconds(2)); await all["outside-open"]!(app, address) },
-        "outside-over-tour": { app, address in app.wantsOnboarding = true; try? await Task.sleep(for: .seconds(3)); await all["outside-open"]!(app, address) },
+        "outside-over-tour": { app, address in app.showOnboarding = true; try? await Task.sleep(for: .seconds(3)); await all["outside-open"]!(app, address) },
         "outside-over-question": { app, address in app.askingLocation = true; await all["outside-open"]!(app, address) },
         // a long press on the icon, as iOS tells the scene of it: outside-icon:0 the first shortcut
         "outside-icon": { app, n in

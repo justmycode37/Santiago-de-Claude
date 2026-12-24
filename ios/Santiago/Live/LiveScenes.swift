@@ -11,7 +11,7 @@ enum LiveScenes {
     static weak var onboard: OnboardStore?
     static weak var reminders: ReminderCenter?
     /// How high the sheet stands while a journey is followed.
-    private static var sheet: PresentationDetent?
+    private static var sheet: SheetDetent?
 
     /// A time to leave is set, in 40 minutes.
     static func remind() async {
@@ -30,8 +30,8 @@ enum LiveScenes {
             await follow(app, trip, isLate: true) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.8) } }
         },
         "tracking-arrived": { app, trip in await follow(app, trip.isEmpty ? "Bern>47.3745,8.5430" : trip) { t in t.steps.lastIndex { $0.isFoot }.map { ($0, 1) } } },
-        "tracking-steps": { app, trip in sheet = .large; await all["tracking-ride"]!(app, trip) },
-        "tracking-half": { app, trip in sheet = .half; await all["tracking-walk"]!(app, trip) },
+        "tracking-steps": { app, trip in sheet = .full; await all["tracking-ride"]!(app, trip) },
+        "tracking-half": { app, trip in sheet = .mid; await all["tracking-walk"]!(app, trip) },
         // (following goes on for ever: what comes on top of it, comes of itself)
         "tracking-offer": { app, trip in
             Task { try? await Task.sleep(for: .seconds(12)); tracking?.pretendOffer() }
@@ -46,7 +46,7 @@ enum LiveScenes {
             await start(app, trip)
         },
         "tracking-elsewhere": { app, trip in
-            Task { try? await Task.sleep(for: .seconds(12)); app.popToRoot(); app.detent = .half }
+            Task { try? await Task.sleep(for: .seconds(12)); app.popToRoot(); app.detent = .mid }
             await all["tracking-ride"]!(app, trip)
         },
         // a vehicle near Bern station; "line:6" a line's
@@ -58,7 +58,7 @@ enum LiveScenes {
             app.open(.vehicle(v.id))
         },
         "vehicle-trace": { app, _ in if let vehicles { await VehicleTrace.run(app, vehicles) } },
-        "vehicle-full": { app, _ in await all["vehicle"]!(app, ""); app.detent = .large },
+        "vehicle-full": { app, _ in await all["vehicle"]!(app, ""); app.detent = .full },
         "line": { app, text in
             app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 14, animated: false)
             let from = LatLon(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420))
@@ -114,7 +114,7 @@ enum LiveScenes {
             let b = t.steps[i].t1 ?? a
             return spot(layout, i, b > a ? min(1, (time - a) / (b - a)) : 1)
         }
-        app.detent = sheet ?? .peek
+        app.detent = sheet ?? .low
         let clock = tracking!.now - EngineClock.ahead
         for s in stride(from: -150.0, through: 0, by: 1) {
             EngineClock.ahead = end + s - clock

@@ -1,36 +1,5 @@
 import SwiftUI
 
-/// The heights the sheet rests at: only the search field, about half the screen, all of it, and up to the trip's card.
-extension PresentationDetent {
-    static let peek = PresentationDetent.height(76)
-    static let half = PresentationDetent.fraction(0.52)
-    /// Under way: what to do now (so high) with the buttons under it.
-    static func now(_ content: CGFloat) -> CGFloat { min(360, max(216, (content / 12).rounded(.up) * 12 + 100)) }
-    /// Up to the trip's card: a strip of the map with the route stays in sight below it, a narrower one where the card is tall.
-    /// - Parameters:
-    ///   - card: its lower edge (`AppModel.topCard`), 0 while it is not known yet
-    ///   - free: the share of the screen above the sheet at least; none under way, where every step counts
-    static func below(card: CGFloat, screen: CGFloat, free: CGFloat = 0.35) -> CGFloat? {
-        guard card > 0, screen > 0 else { return nil }
-        let edge = max(card + 14, screen * free)
-        return (screen - edge - 18).rounded() // (a sheet is 18 points taller than it is asked to be, for the safe area)
-    }
-    /// Whether half the screen is a height of its own between these two: on a small iPhone the lowest may be as high, or the highest as low.
-    static func hasHalf(low: CGFloat, top: CGFloat, screen: CGFloat) -> Bool {
-        screen <= 0 || (low + 40 < screen * 0.52 && top - 40 > screen * 0.52)
-    }
-    /// Where the sheet rests for one of the three heights the rest of the app knows. Without a half of its own that is the lowest under
-    /// way, where the map matters more, else the top one.
-    static func resting(at detent: PresentationDetent, lowest: PresentationDetent, top: PresentationDetent, hasHalf: Bool, isFollowing: Bool) -> PresentationDetent {
-        switch detent {
-        case .large: top
-        case .peek: lowest
-        case .half where !hasHalf: isFollowing ? lowest : top
-        default: detent
-        }
-    }
-}
-
 /// A section's heading in the sheet: "Nearby departures", "Recent", with something to do at its end.
 struct SheetHeading<Trailing: View>: View {
     let title: LocalizedStringKey
@@ -43,12 +12,12 @@ struct SheetHeading<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text(title).type(20, 700, line: 25, tracking: -0.5).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            trailing().font(.subheadline)
+            trailing().type(14, 600)
         }
-        .padding(.top, 18)
-        .padding(.bottom, 6)
+        .padding(.top, 9)
+        .padding(.bottom, 3)
     }
 }
 
@@ -56,24 +25,8 @@ extension SheetHeading where Trailing == EmptyView {
     init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
 }
 
-extension View {
-    /// Puts the head of a card with none of the system's bars over what scrolls. In the sheet over the map it stands at the sheet's own upper
-    /// edge and not on the safe area: there is nothing up there to keep clear of, and SwiftUI can leave the head on one from when the sheet
-    /// was still on its way up, with an empty strip over the title.
-    func cardHead(@ViewBuilder _ head: () -> some View) -> some View { modifier(CardHead(head: head())) }
-}
-
-private struct CardHead<Head: View>: ViewModifier {
-    let head: Head
-    @Environment(\.page) private var page
-
-    func body(content: Content) -> some View {
-        content.safeAreaBar(edge: .top, spacing: 0) { head }.ignoresSafeArea(.container, edges: page == .map ? .top : [])
-    }
-}
-
-/// The head of a card in the sheet (a place, a stop, a list): a large name, a grey line, and the buttons at its end, the
-/// last of them the close button. Cards that go deeper use the navigation bar instead.
+/// The head of a card in the sheet (`.ps-head`: a place, a stop, a list): its name, a grey line, and round buttons at its end, the last of
+/// them the close button.
 struct SheetHeader<Actions: View>: View {
     let title: Text
     var subtitle: Text?
@@ -88,18 +41,18 @@ struct SheetHeader<Actions: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                title.font(.title2.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                if let subtitle { subtitle.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
+                title.type(18, 700, line: 24).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                if let subtitle { subtitle.type(12).foregroundStyle(Palette.ink3).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 4)
             actions()
             if let onClose { CloseButton(action: onClose) }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 20)
+        .frame(minHeight: 36)
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
         .padding(.bottom, 8)
     }
 }
@@ -107,44 +60,6 @@ struct SheetHeader<Actions: View>: View {
 extension SheetHeader where Actions == EmptyView {
     init(_ title: Text, subtitle: Text? = nil, onClose: (() -> Void)? = nil) {
         self.init(title, subtitle: subtitle, onClose: onClose) { EmptyView() }
-    }
-}
-
-/// The round ✕ of a card. On the sheet's glass it is a quiet disc, not glass itself.
-struct CloseButton: View {
-    var label: LocalizedStringKey = "Close"
-    let action: () -> Void
-
-    var body: some View { RoundButton("xmark", label: label, action: action) }
-}
-
-/// A small round button on a card: close, share, star. Filled where it is what the card is mostly opened for (`SmallCard`).
-struct RoundButton: View {
-    let symbol: String
-    let label: LocalizedStringKey
-    let isMain: Bool
-    let action: () -> Void
-
-    init(_ symbol: String, label: LocalizedStringKey, isMain: Bool = false, action: @escaping () -> Void) {
-        self.symbol = symbol
-        self.label = label
-        self.isMain = isMain
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isMain ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.secondary))
-                .frame(width: 34, height: 34)
-                .background(isMain ? Palette.accent : Palette.quiet, in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.feltPlain)
-        .padding(-5)
-        .accessibilityLabel(label)
     }
 }
 
@@ -171,9 +86,9 @@ struct SheetNote<Action: View>: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(.secondary).accessibilityHidden(true).padding(.bottom, 2)
-            title.font(.headline)
-            if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }
+            Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(Palette.ink3).accessibilityHidden(true).padding(.bottom, 2)
+            title.type(15, 600).foregroundStyle(Palette.ink)
+            if let detail { detail.type(14).foregroundStyle(Palette.ink2) }
             action().padding(.top, 6)
         }
         .multilineTextAlignment(.center)
