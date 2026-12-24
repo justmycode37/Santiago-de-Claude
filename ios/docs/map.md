@@ -262,7 +262,8 @@ colours are ours. A new layer of theirs stops the script until it has been given
   loaded behind a picture of the last one, and all shapes go into it again.
 - Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
   hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
-  takes the room in MapLibre's own search for collisions.
+  takes the room in MapLibre's own search for collisions. "© swisstopo" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
+  Then, and for lines and houses, a still picture under it fades into the ground's colour.
 - After every move the map comes to rest once and lays out the names, whether MapLibre tells of it or not (`settleSoon`).
 - `MapHost.world` is the way in for the world in 3D: its layer, the height of its ground for markers, names and taps, and
   `showsFlat`, which hides everything flat.
