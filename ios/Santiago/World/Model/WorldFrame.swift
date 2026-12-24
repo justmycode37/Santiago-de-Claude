@@ -189,7 +189,7 @@ nonisolated struct WorldAnchor: Sendable {
     private(set) var frame: LocalFrame?
     private(set) var shift = 0.0, raised = 0.0
     private var known = false, place = CLLocationCoordinate2D()
-    private var flight: (from: Double, to: Double, began: Double, takes: Double)?
+    private var flight: (from: Double, to: Double, began: Double, takes: Double, evenly: Bool)?
     private var due: Rest?
     /// The height in the middle is not finely known yet: the plane goes along with what is known of it.
     private(set) var isLoose = true
@@ -205,8 +205,13 @@ nonisolated struct WorldAnchor: Sendable {
         var middle: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
     }
 
-    /// The camera flies: the plane goes from where it is to the land at the end in one curve, not over the land between.
-    mutating func fly(to height: Double, at time: Double, takes: Double) { flight = (shift, height, time, max(0.01, takes)) }
+    /// The camera goes somewhere: the plane goes from where it is to the land at the end in one curve, not over the land between, so that the
+    /// place it goes to is in the middle there. In no time: at once.
+    /// - Parameter evenly: for a camera that follows, from second to second
+    mutating func fly(to height: Double, at time: Double, takes: Double, evenly: Bool = false) {
+        guard takes > 0 else { (shift, flight, due, isLoose, known) = (height, nil, nil, true, true); return }
+        flight = (shift, height, time, takes, evenly)
+    }
 
     /// The flight was broken off: the plane stays where it is. `rest` puts it right once the finger is off.
     mutating func stop() { if flight != nil { (flight, isLoose) = (nil, false) } }
@@ -229,7 +234,7 @@ nonisolated struct WorldAnchor: Sendable {
         let isFlat = WorldFrame.rise(pitch: camera.pitch) == 0, leapt = known && flight == nil && simd_length(LocalFrame(place).metres(camera.middle)) > 20_000
         if let f = flight {
             let t = min(1, (time - f.began) / f.takes)
-            shift = f.from + (f.to - f.from) * t * t * (3 - 2 * t)
+            shift = f.from + (f.to - f.from) * (f.evenly ? max(0, t) : t * t * (3 - 2 * t))
             if t >= 1 { (flight, isLoose) = (nil, true) }
         } else if let h = land(camera.middle) {
             if leapt || !known { isLoose = true }

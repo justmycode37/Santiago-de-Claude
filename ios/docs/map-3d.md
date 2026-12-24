@@ -48,7 +48,7 @@ The whole world has one look: every shape, height and place is true, and every e
 - The land under the middle of the screen lies on the map's plane: the world is shifted down by that height. The shift **stands still while a finger is
   down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
   land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
-  the land between.
+  the land between; a camera that jumps has the end's height at once.
 - The eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
   tilt gives way: the eye is lifted to 15 m above it, softly (0.08 s up, 0.4 s back down), and never drawn inside it.
 - Taps, long presses, "pick a spot", markers and names meet the land by ray and height (`MapHost`'s projection), as MapLibre's own conversions only know the plane.

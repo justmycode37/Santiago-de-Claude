@@ -259,9 +259,9 @@ final class WorldRenderer {
     func rest(_ camera: MapCamera) -> WorldAnchor.Rest? { anchor.rest(camera) { self.context.height(at: $0) } }
     /// The most the map may tilt for the eye to stay above the land.
     func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.height(at: $0) } }
-    /// The camera flies there: the land's height goes along in one curve.
-    func fly(to p: CLLocationCoordinate2D, takes: Double) {
-        if let h = context.height(at: p) { anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes); wantsFrame() }
+    /// The camera goes there: the land's height goes along in one curve.
+    func fly(to p: CLLocationCoordinate2D, takes: Double, evenly: Bool = false) {
+        if let h = context.height(at: p) { anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes, evenly: evenly); wantsFrame() }
     }
 
     /// The system is short of memory.

@@ -181,6 +181,7 @@ final class MapHost: NSObject {
     }
 
     private func place(_ c: Camera) {
+        if c.pitch > 0 { world?.fly(to: c.center, takes: 0, evenly: false) }
         send(c)
         guard isReady else { return }
         moved()
@@ -210,7 +211,7 @@ final class MapHost: NSObject {
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration
         move = Move(make: make, end: CACurrentMediaTime() + time, curve: curve)
-        if flying, to.pitch > 0 { world?.fly(to: to.center, takes: time) }
+        if to.pitch > 0 { world?.fly(to: to.center, takes: time, evenly: curve == .linear) }
         send(to, duration: time, curve: curve, flying: flying)
         settleSoon()
     }
@@ -370,8 +371,8 @@ final class MapHost: NSObject {
         guard model.isAway else {
             guard model.isAsleep else { return }
             (map.isHidden, model.isAsleep) = (false, false)
-            travellerChanged()
             world?.asleep(false)
+            travellerChanged()
             return
         }
         fallingAsleep = Task { [weak self] in
@@ -381,8 +382,8 @@ final class MapHost: NSObject {
             }
             guard let self, !Task.isCancelled else { return }
             (map.isHidden, model.isAsleep) = (true, true)
-        }
             world?.asleep(true)
+        }
     }
 
     @objc private func shortOfMemory() { spare = [] }

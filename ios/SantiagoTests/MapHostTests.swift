@@ -75,6 +75,8 @@ struct MapHostTests {
     }
 
     @Test func aMapNobodySeesSleepsAndIsThereAtOnceAgain() async {
+        let world = World("one")
+        host.world = world
         host.dozes = .milliseconds(20)
         #expect(!model.isAsleep)
         model.isAway = true
@@ -85,8 +87,6 @@ struct MapHostTests {
         #expect(layer.surface.markers["a"]?.seenAt.longitude == 8.541, "nothing glides on it")
         model.isAway = false
         #expect(!host.view.map.isHidden && !model.isAsleep)
-    }
-
         #expect(world.sleeps == [true, false], "and the world in 3D with it")
     }
 
@@ -100,6 +100,8 @@ struct MapHostTests {
         model.setCamera(center: there, zoom: 16, pitch: 45, duration: 0)
         let f = try #require(world.flights.last)
         #expect(world.flights.count == 1 && f.takes == 0 && f.to.latitude == there.latitude)
+    }
+
     @Test func aShortLookElsewhereDoesNotPutTheMapToSleep() async {
         host.dozes = .milliseconds(200)
         model.isAway = true
