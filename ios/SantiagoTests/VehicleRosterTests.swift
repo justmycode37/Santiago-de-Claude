@@ -216,21 +216,21 @@ struct VehicleRosterTests {
             } }
             return sum / n
         }
-        // (over and under the windows, clear of the white stripe and the white roof by the 17 cm a point is; from far away a pixel is half a metre)
-        let bands = [0.45, 2.55], all = Array(stride(from: 0.4, to: 3, by: 0.25))
+        // (under its windows; over them it is black and its roof is white)
+        let band = [0.45, 0.6, 0.75]
         let near = p.camera(Self.bern.latitude, Self.bern.longitude - 0.0003, 18.5, 60), far = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
         await p.draw(near)
-        let first = try yellow(bands)
+        let first = try yellow(band)
         #expect(abs(first) < 0.05, "not there yet: plain grey")
         #expect(await p.rest(near) { part.models.kinds.contains { $0.state == .there } && !part.models.isMoving })
         for _ in 0..<2 { await p.draw(near) }
-        let close = try yellow(bands)
+        let close = try yellow(band)
         #expect(close > 0.25)
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/postbus-near-\(isDark).png") }
         for _ in 0..<2 { await p.draw(far) }
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/postbus-far-\(isDark).png") }
-        let away = try yellow(all)
-        #expect(away > 0.06)
+        let away = try yellow(band)
+        #expect(away > 0.08)
     }
 
     /// Two hundred vehicles in the picture: what a frame of them costs is written down, and stays within the world's bounds.
