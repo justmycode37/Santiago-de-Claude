@@ -145,7 +145,7 @@ private struct SideMenuFoot: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, 20)
-        .padding(.bottom, 4)
+        .padding(.bottom, app.footInset > 0 ? 4 : 16) // (an iPhone with a home button keeps nothing free there)
     }
 
     private var newTrip: some View {
