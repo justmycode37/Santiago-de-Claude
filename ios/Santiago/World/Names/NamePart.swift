@@ -46,7 +46,13 @@ final class NamePart: WorldPart {
     private var glyphs: [TileKey: TileBlob] = [:], noGlyphs: Set<TileKey> = [], wantedGlyphs: Set<TileKey> = []
     private var wanted: Set<TileKey> = []
     private var version = 0, seen = -1, asked = 0.0, told = 0.0
-    private var camera: [Double] = [], isBusy = false
+    private var seenFrom: View?, isBusy = false
+    /// What the names were last looked for: with the same there is nothing new.
+    private struct View: Equatable {
+        var latitude: Double, longitude: Double, zoom: Double, pitch: Double, bearing: Double, shift: Double
+        var isDark: Bool, satellite: Bool, land: Int
+    }
+    private weak var world: WorldContext?
 
     /// Seconds between two looks at which names there are while the map moves.
     private static let often = 0.3
@@ -55,13 +61,14 @@ final class NamePart: WorldPart {
     nonisolated static func rank(_ away: Double) -> Float { max(100, TileQueue.rank(away: away) * 0.7) }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         guard !isBusy else { return false }
-        let now = [frame.middle.latitude, frame.middle.longitude, frame.zoom, frame.pitch, frame.bearing, frame.shift, world.look.isDark ? 1 : 0, world.look.satellite ? 1 : 0,
-                   Double(world.ground?.version ?? 0)]
-        guard now != camera || seen != version else { return false }
+        let now = View(latitude: frame.middle.latitude, longitude: frame.middle.longitude, zoom: frame.zoom, pitch: frame.pitch, bearing: frame.bearing, shift: frame.shift,
+                       isDark: world.look.isDark, satellite: world.look.satellite, land: world.ground?.version ?? 0)
+        guard now != seenFrom || seen != version else { return false }
         // (a map that stands still has no other frame for it)
         guard frame.time - asked > Self.often else { world.soon(Self.often - (frame.time - asked)); return false }
-        (asked, camera, seen) = (frame.time, now, version)
+        (asked, seenFrom, seen) = (frame.time, now, version)
         let feed = world.feed
         if tiles == nil {
             tiles = feed.add(VectorSource(name: "base")) { [weak self] key, blob in
@@ -81,8 +88,11 @@ final class NamePart: WorldPart {
             feed.want(tiles, wishes.lazy.filter { self.blobs[$0.key] == nil && !self.nothing.contains($0.key) }.map { TileQueue.Wish(key: $0.key, rank: Self.rank($0.near)) })
         }
         if blobs.count > 120 { blobs = blobs.filter { keys.contains($0.key) } }
+        let there = wishes.compactMap { w in blobs[w.key].map { (w.key, $0) } }
+        // (none of the tiles is there yet: that does not say that there are no names. The first one that comes looks again)
+        guard !there.isEmpty || keys.isSubset(of: nothing) else { return false }
         isBusy = true
-        let there = wishes.compactMap { w in blobs[w.key].map { (w.key, $0) } }, style = world.look.satellite ? "ground-satellite" : world.look.isDark ? "ground-dark" : "ground-light"
+        let style = world.look.satellite ? "ground-satellite" : world.look.isDark ? "ground-dark" : "ground-light"
         Task { [maker, glyphs, noGlyphs, land = world.ground?.heights] in
             let (names, missing) = await maker.names(there, style, frame, glyphs, noGlyphs, land: land ?? { @Sendable _ in nil })
             isBusy = false
@@ -100,8 +110,10 @@ final class NamePart: WorldPart {
     func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
 
     func shrink() {
-        // (the tiles are asked for again, by a map at rest too)
-        (blobs, camera, wanted) = ([:], [], [])
+        // (names that are seen stay, and so do the tiles they are from: without those the next look would find none)
+        blobs = world?.isSeen == true ? blobs.filter { wanted.contains($0.key) } : [:]
+        // (what was still to come is asked for again, by a map at rest too)
+        (seenFrom, told) = (nil, -.infinity)
         Task { [maker] in await maker.shrink() }
     }
 }

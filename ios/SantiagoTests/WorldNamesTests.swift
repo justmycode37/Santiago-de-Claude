@@ -245,17 +245,29 @@ struct WorldNamesTests {
         GroundDrawing.folder = Self.folder
         let part = NamePart(), made = await WorldPicture(feed: feed) { $0.add(GridPart(Self.valley, height: 800, heights: { middle.metres($0).y > 200 ? 4500 : 800 })); $0.add(part) }
         let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
-        var shown: [NamePart.Shown] = []
-        part.show = { shown = $0 }
+        var shown: [NamePart.Shown] = [], shows = 0, vanished = 0
+        part.show = { now in
+            shows += 1
+            if now.isEmpty, !shown.isEmpty { vanished += 1 }
+            shown = now
+        }
         #expect(await p.rest(camera) { !shown.isEmpty })
         #expect(shown.map(\.name.text) == ["ABCDE"])
         let light = try #require(shown.first).name.look.ink
         p.renderer.context.look = .dark
         #expect(await p.rest(camera) { shown.first.map { $0.name.look.ink.x > light.x } == true }, "the change is not forgotten")
-        // …and they are there again after the tiles were given back.
+        // …and they stay when memory is short and another page lies over the map, one right after the other.
         p.renderer.shrink()
-        shown = []
-        #expect(await p.rest(camera) { !shown.isEmpty })
+        p.renderer.sleep()
+        let before = shows
+        #expect(await p.rest(camera) { shows > before })
+        #expect(vanished == 0 && shown.map(\.name.text) == ["ABCDE"])
+        // …and also until the tiles are there again after it was out of sight.
+        let then = shows
+        p.renderer.context.isSeen = false
+        part.shrink()
+        #expect(await p.rest(camera) { shows > then })
+        #expect(vanished == 0 && shown.map(\.name.text) == ["ABCDE"])
     }
 
     @Test func longNamesAreBrokenAndHeightsAreSmaller() throws {
