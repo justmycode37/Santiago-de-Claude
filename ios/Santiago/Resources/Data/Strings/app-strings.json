@@ -2281,7 +2281,7 @@
 {"key":"When"},
 {"key":"When you get off, head toward the back of the bus"},
 {"key":"When you get off, head toward the front of the bus"},
-{"key":"When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, its times and rides, and the walking and accessibility settings it was planned with. Anyone who has the link can see it."},
+{"key":"When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stop you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it."},
 {"key":"Where are you starting from?"},
 {"key":"Where do you start?"},
 {"key":"Where its 1st class coaches are isn’t published for this train, so the way leads to its nearest door. First class coaches have a yellow band and a 1 by the doors."},

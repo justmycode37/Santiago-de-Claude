@@ -46,7 +46,7 @@ struct PrivacyScreen: View {
                 paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: { Text("The server stores none of these requests. Cloudflare may keep its own records.") }
             Section {
-                paragraph("When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, its times and rides, and the walking and accessibility settings it was planned with. Anyone who has the link can see it.")
+                paragraph("When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stop you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.")
                 paragraph("If you shared from your location, the start is where you stood. Tapping Share saves it, also when you then cancel.")
                 paragraph("To limit misuse, the server remembers for an hour, in memory only, which IP addresses shared a journey.")
             } header: { Text("Shared journeys") }
