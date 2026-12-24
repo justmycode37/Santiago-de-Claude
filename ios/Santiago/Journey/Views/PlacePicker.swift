@@ -64,7 +64,7 @@ struct PlacePicker: View {
     // MARK: Nothing typed
 
     @ViewBuilder private var offered: some View {
-        if end == .from, app.location.location != nil {
+        if end == .from, app.location.isKnown {
             row(Text("Your location"), icon: SearchIcon(symbol: "location")) { onPick(nil) }
         }
         // (a spot is no station)

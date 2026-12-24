@@ -62,7 +62,7 @@ struct TripEditor: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
-            row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil)
+            row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.originID == nil)
             line
             if let via = store.via {
                 row(.via, name: via.place.title, isPlaceholder: false, clear: { Haptics.play(.select); store.via = nil; app.planTripAgain() })

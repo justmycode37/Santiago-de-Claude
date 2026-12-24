@@ -30,7 +30,7 @@ struct JourneysScreen: View {
     private var hasBack: Bool { (app.path.firstIndex(of: .journeys) ?? 0) > 0 }
 
     /// What decides that the journeys are planned again: the two ends, as chosen.
-    private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)|\(app.isStartRough)" }
+    private var tripKey: String { "\(app.originID ?? "")|\(app.to?.id ?? "")|\(app.isStartRough)" }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -72,7 +72,7 @@ struct JourneysScreen: View {
         }
         .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
-        .onChange(of: app.location.location, initial: true) { store.positionCame() }
+        .background { PositionWatch() }
         .onAppear {
             onFoot = store.selected?.isWalkOnly == true
             if isNew { (isNew, store.fitted) = (false, nil) }
@@ -101,7 +101,7 @@ struct JourneysScreen: View {
     private var isOnboardIdle: Bool { if case .idle = onboard.state { return true } else { return false } }
     /// The same journeys are asked for again: they stay as they are meanwhile.
     private var refreshing: Bool { pulled || store.isRefreshing }
-    private var isSameTrip: Bool { store.plannedTo?.id == app.to?.id && store.plannedFrom?.id == app.origin?.id }
+    private var isSameTrip: Bool { store.plannedTo?.id == app.to?.id && store.plannedFrom?.id == app.originID }
 
     // MARK: What there is
 
@@ -340,6 +340,14 @@ struct JourneysScreen: View {
         guard app.page == .map else { return }
         JourneyMapLayer.fit(j, app: app)
     }
+}
+
+/// Tells the store of each new position. A view of its own: read in the list's, each fix would draw every row again.
+private struct PositionWatch: View {
+    @Environment(LocationService.self) private var location
+    @Environment(JourneyStore.self) private var store
+
+    var body: some View { Color.clear.onChange(of: location.location, initial: true) { store.positionCame() } }
 }
 
 /// A journey's row, for the list to go to.
