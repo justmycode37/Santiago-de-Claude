@@ -27,7 +27,7 @@ struct FarePrice: View {
                     // (two lines with large text: what it is reduced by is always read)
                     .font(.footnote).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 2)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.feltGlass)
             .foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.primary))
             .accessibilityHint("Fare options")
             .transition(.opacity)
@@ -110,7 +110,7 @@ private struct FareSheet: View {
         // (not under the cursor: the field would take its empty text for what they paid)
         .onChange(of: quote) { _, _ in if !isTyping { entry.propose(proposal(half: half)) } }
         .onChange(of: isTyping) { _, now in if !now { entry.propose(proposal(half: half)) } }
-        .haptic(trigger: outcome) { felt($1) }
+        .haptic(trigger: outcome, always: true) { felt($1) }
         .presentationDetents([.medium, .large])
     }
 
