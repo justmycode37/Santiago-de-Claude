@@ -689,12 +689,12 @@ final class MapHost: NSObject {
     }
 
     private var worldLayers: [MLNStyleLayer] = []
-    /// Over everything of the map's own; what looks at the ground lies right on it, under the shapes.
+    /// Over everything of the map's own; what looks at the ground lies right on it, under the lines and shapes.
     private func enter(_ world: MapWorld, _ s: MLNStyle) {
-        let top = world.layer(), ours = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [MapStyle.shapes])
+        let top = world.layer(), over = MapStyle.overGround(s.layers, ours: Set(shapes.flatMap { $0.layers.map(\.identifier) }))
         s.addLayer(top)
         worldLayers = [top]
-        if let first = s.layers.first(where: { ours.contains($0.identifier) }), let ground = world.ground() { s.insertLayer(ground, below: first); worldLayers.append(ground) }
+        if let over, let ground = world.ground() { s.insertLayer(ground, below: over); worldLayers.append(ground) }
     }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
