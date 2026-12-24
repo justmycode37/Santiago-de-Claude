@@ -27,6 +27,8 @@ enum LineShader {
 
     /// How strongly what is hidden is seen, and what is in a tunnel, where all of it is hidden.
     static let hidden: Float = 0.36, under: Float = 0.6
+    /// With Increase Contrast.
+    static let strong = SIMD2<Float>(0.6, 0.8)
 
     static let source = """
     struct Corner { packed_float3 at; float along, before; uint look; };

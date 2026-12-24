@@ -37,7 +37,7 @@ final class MapHost: NSObject {
         view.cover(ground.ground)
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
-        view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { [weak self] (_: MapCanvasView, _) in
+        view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) { [weak self] (_: MapCanvasView, _) in
             self?.refreshTheme()
         }
         for n in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] { NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: n, object: nil) }
@@ -327,7 +327,7 @@ final class MapHost: NSObject {
 
     private func readTheme() -> MapTheme {
         let scale = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: view.traitCollection) / 100
-        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5))
+        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: view.traitCollection.accessibilityContrast == .high)
     }
 
     private func refreshTheme(comingBack: Bool = false) {

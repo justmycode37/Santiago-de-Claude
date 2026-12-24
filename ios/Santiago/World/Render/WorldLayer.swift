@@ -182,7 +182,7 @@ final class WorldMap: MapWorld {
 
     func themeChanged(_ t: MapTheme) {
         var look = t.dark ? WorldLook.dark : .light
-        look.satellite = t.satellite
+        (look.satellite, look.strong) = (t.satellite, t.strong)
         renderer.context.look = look
         draw(t)
     }

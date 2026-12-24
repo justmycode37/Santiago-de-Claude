@@ -361,7 +361,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 3. Something is always there: coarse before fine, bundled before fetched, kept before asked again.
 4. Every failure has a picture: no buildings → the land; no fine land → the coarse; no world at all → the flat map stays, tilted, and says nothing.
 5. Every part has a scene for `dev.sh shot`, a test of its pure half, and its numbers in this file.
-6. Reduce Motion: no flights, and no move of ours lets the land rise or sink: the map lies as it should at once (`MapHost.isCalm`), and the world fades in over it. Two fingers that tilt the map are the person's own movement: the land goes along with them. VoiceOver: elements at their place on the land, silent behind a mountain.
+6. Reduce Motion: no flights, and no move of ours lets the land rise or sink: the map lies as it should at once (`MapHost.isCalm`), and the world fades in over it. Two fingers that tilt the map are the person's own movement: the land goes along with them. VoiceOver: elements at their place on the land, silent behind a mountain. Increase Contrast: what is hidden of a line, or in a tunnel, is drawn stronger (`LineShader.strong`).
 
 ## Order of work
 
