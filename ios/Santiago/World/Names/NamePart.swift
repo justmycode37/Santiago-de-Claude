@@ -101,7 +101,7 @@ final class NamePart: WorldPart {
                 if let l = c.load { loads.add(l) }
             }
             ask(frame, world)
-            return coming != nil || isOnItsWay || frame.time - (drawn?.at ?? -1) < NameShader.fade
+            return coming != nil || isOnItsWay || frame.time - (drawn?.at ?? -1) < (drawn?.batch.isMoving == true ? max(NameShader.fade, SignGround.takes) : NameShader.fade)
         }
     }
 
@@ -139,7 +139,7 @@ final class NamePart: WorldPart {
         let heights = world.ground?.heights
         let question = NameQuestion(NameMaker.Ask(frame: frame, style: style, tiles: blobs.there, nothing: blobs.none, letters: glyphs.there, noLetters: glyphs.none,
                                                                                 signs: signs, labels: labels, reserved: reserved, land: { heights?($0) }, shownAt: drawn?.at ?? frame.time,
-                                                                                generation: generation))
+                                                                                generation: generation, isCalm: world.isCalm))
         let work = Task.detached(priority: .medium) { await question.take(to: maker) }
         Task { [weak self, weak world] in
             let a = await work.value
@@ -299,7 +299,9 @@ nonisolated struct NameBatch: @unchecked Sendable {
     var since: Double
     /// (Written by the graphics chip alone, between two frames: `NameLoad`.)
     var picture: any MTLTexture
-    /// The names for the graphics chip, 56 bytes each. Theirs alone, not of the world's big buffers: those can be full, and names would be gone until there is room.
+    /// Some go to another height.
+    var isMoving = false
+    /// The names for the graphics chip, 64 bytes each. Theirs alone, not of the world's big buffers: those can be full, and names would be gone until there is room.
     var buffer: any MTLBuffer
 }
 
@@ -321,6 +323,8 @@ actor NameMaker {
         var shownAt: Double
         /// Whoever asks has thrown away what was before this one.
         var generation = 0
+        /// Reduce Motion: a name is at its new height at once.
+        var isCalm = false
     }
     struct Answer: Sendable {
         var tiles: [WorldNames.Wish], keys: Set<TileKey>
@@ -342,7 +346,12 @@ actor NameMaker {
     private var pictures: [NamePicture.Key: NamePicture] = [:]
 
     /// A name that is seen, or goes.
-    private struct Standing { var name: WorldName, key: NamePicture.Key, style: String, side: Int, height: Double, came: Double, left: Double? }
+    private struct Standing { var name: WorldName, key: NamePicture.Key, style: String, side: Int, height: Double, came: Double, left: Double?
+        /// Metres it was above that when finer land came, and when that was.
+        var off = 0.0, moved = 0.0
+        /// How high it is seen.
+        func seen(at now: Double) -> Double { off == 0 ? height : height + off * SignGround.left(after: now - moved) }
+    }
     private var standing: [String: Standing] = [:]
     private struct Shape: Equatable { var id: String, key: NamePicture.Key, side: Int, height: Double, isLeaving: Bool }
     private var last: [Shape] = [], number = 0, generation = 0
@@ -440,7 +449,12 @@ actor NameMaker {
                 continue
             }
             there.insert(n.name.id)
-            standing[n.name.id] = Standing(name: n.name, key: n.picture.key, style: n.style, side: side, height: a.land(n.name.at) ?? f.shift, came: isNew ? Self.soon : old!.came, left: nil)
+            var s = Standing(name: n.name, key: n.picture.key, style: n.style, side: side, height: a.land(n.name.at) ?? f.shift, came: isNew ? Self.soon : old!.came, left: nil)
+            if !isNew, !a.isCalm, let old {
+                // (finer land still comes while it is on its way: it goes on from where it is)
+                if s.height == old.height { (s.off, s.moved) = (old.off, old.moved) } else if case let off = old.seen(at: f.time) - s.height, abs(off) > SignGround.least { (s.off, s.moved) = (off, Self.soon) }
+            }
+            standing[n.name.id] = s
         }
         for (id, s) in standing where s.left == nil && !there.contains(id) { standing[id]!.left = Self.soon }
         // (without others that go there is no more room later either; without the picture there may be memory for it later)
@@ -463,6 +477,10 @@ actor NameMaker {
     private func settle(_ now: Double, shownAt: Double) {
         for (id, s) in standing {
             if s.came < 0 { standing[id]!.came = shownAt }
+            if s.off != 0 {
+                if s.moved < 0 { standing[id]!.moved = shownAt }
+                if standing[id]!.moved + SignGround.takes < now { standing[id]!.off = 0 }
+            }
             guard let left = s.left.map({ $0 < 0 ? shownAt : $0 }) else { continue }
             if left + NameShader.fade < now { standing[id] = nil } else { standing[id]!.left = left }
         }
@@ -482,14 +500,15 @@ actor NameMaker {
             func time(_ t: Double) -> Float { t < 0 ? -1 : Float(max(0, t - began)) }
             return NameShader.Name(corner: SIMD2(Float(p.corner.x), Float(p.corner.y + p.lower[min(s.side, p.lower.count - 1)])), size: SIMD2<Float>(p.size),
                                    from: SIMD2(Float(spot.x), Float(spot.y)) / whole, part: SIMD2(Float(spot.width), Float(spot.height)) / whole,
-                                   x: Float(m.x), y: Float(m.y), z: Float(s.height), came: time(s.came), left: s.left.map(time) ?? NameShader.Name.stays)
+                                   x: Float(m.x), y: Float(m.y), z: Float(s.height), came: time(s.came), left: s.left.map(time) ?? NameShader.Name.stays,
+                                   off: Float(s.off), moved: s.off == 0 ? 0 : time(s.moved))
         }
         // (never of no bytes; of nothing but numbers, so it is copied as it is)
         let bytes = max(1, names.count) * MemoryLayout<NameShader.Name>.stride
         guard let buffer = device.makeBuffer(length: bytes, options: .storageModeShared) else { return nil }
         buffer.label = "Names"
         names.withUnsafeBytes { if let from = $0.baseAddress { buffer.contents().copyMemory(from: from, byteCount: $0.count) } }
-        return NameBatch(names: names, middle: middle, since: began, picture: all, buffer: buffer)
+        return NameBatch(names: names, middle: middle, since: began, picture: all, isMoving: names.contains { $0.off != 0 }, buffer: buffer)
     }
 
     /// The pictures that are not in the one of all yet, for the graphics chip. nil: there is no memory

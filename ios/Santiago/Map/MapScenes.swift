@@ -24,6 +24,7 @@ enum MapScenes {
         // Satellite and back a few times, another page, the side menu over the photo; ends over the photo
         "satellite-switch": { app, _ in
             app.detent = .peek
+            app.settings.settings.liveVehicles = false
             func wait(_ s: Double = 1) async { try? await Task.sleep(for: .seconds(s)) }
             go(app, "", or: bern, zoom: 15)
             await wait(3)

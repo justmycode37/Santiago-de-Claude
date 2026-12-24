@@ -9,7 +9,7 @@ struct JourneyHeader: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            if let onBack { RoundButton("arrow.backward", label: "Back", action: onBack) }
+            if let onBack { RoundButton("chevron.backward", label: "Back", action: onBack) }
             title.font(.title2.bold())
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)

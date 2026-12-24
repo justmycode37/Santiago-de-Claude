@@ -194,7 +194,8 @@ is that near. Of two alike the upper one, then the one whose middle is nearer. A
 
 `VehicleLayer` draws what a `VehicleSource` knows; `LiveVehiclesStore` is one. The source says which vehicles there are, the
 engine's time, which one is followed or open. It owns a `VehicleLayout` (pure, tested), which the layer moves on: where each
-vehicle is, how its parts lie along the way, who waits behind whom.
+vehicle is, how its parts lie along the way, who waits behind whom. They are on until somebody
+turns them off (`Settings.liveVehicles`; the web has them off at first).
 
 | Zoom | What is drawn |
 |---|---|
@@ -204,7 +205,9 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 
 - Neither arrow nor pictogram on the badges: the body shows what it is and the way it goes. One that is not in the timetable has a
   dashed line inside its badge, and its card says so.
-- Faded: known from the timetable only, or no answer for a while. While one is followed the others step back.
+- Without live data (the timetable only, or data that is old) its badge is an outline in the line's colour with neutral words, not filled, its dot a ring, and VoiceOver says so. Its body is as solid as any other, flat and in 3D
+  (`VehicleLook.inWorld`). The web app draws such vehicles fainter; here pale already means that something is hidden, behind a house or in a tunnel, and one look cannot say both.
+- No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
 - Tilted, the bodies have sides and windows: pictures laid over each side, not paths.

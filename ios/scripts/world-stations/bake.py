@@ -21,6 +21,7 @@ def bake(s):
     beside = []
     if not pieces and ts:
         more, beside = spare.polygons(s, core, rail)
+        beside = [f for f in beside if shape.over_ground(c, f['xyz']) < shape.AIR]
         # (its platforms are where the tracks are drawn round, not the point alone)
         if more and not core.buffer(30).contains(shapely.union_all(more)): ts = shape.tracks(c, shapely.union_all([core, *more])); rail = shape.Rail(ts)
         plats = [p for q in soft([q for whole in more for q in shape.split(whole, ts)]) if (p := shape.platform(c, q, rail)) is not None]

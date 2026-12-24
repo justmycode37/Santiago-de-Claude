@@ -36,7 +36,7 @@ struct MapPage: View {
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
             .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
-            .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
+            .onChange(of: away, initial: true) { _, now in app.map.away = now }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
             // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)
             .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
@@ -64,7 +64,7 @@ struct MapPage: View {
     }
 
     /// (not under a sheet: over its upper edge a strip of the map is seen)
-    private var isAway: Bool { app.page != .map || app.showAR || app.station3D != nil || outdoors.openMap != nil }
+    private var away: MapModel.Away { app.showAR || app.station3D != nil || outdoors.openMap != nil ? .under : app.page != .map ? .page : .no }
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }

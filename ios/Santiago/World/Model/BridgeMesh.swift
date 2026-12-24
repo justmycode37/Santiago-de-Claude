@@ -307,6 +307,17 @@ nonisolated struct BridgeLand: Sendable {
         for s in sheets { tiles[s.key] = s }
         (first, last) = (sheets.map { Int($0.key.level) }.min() ?? 0, sheets.map { Int($0.key.level) }.max() ?? -1)
     }
+    var isEmpty: Bool { tiles.isEmpty }
+    /// Metres above the sea, and how far off that may be.
+    func spot(_ p: CLLocationCoordinate2D) -> (sea: Double, off: Double)? {
+        guard last >= first else { return nil }
+        var k = LandGrid.key(last, p)
+        while k.level >= first {
+            if let s = tiles[k] { return s.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)).map { (Double($0.height), LandGrid.nominal(Int(k.level)) * LandTree.share) } }
+            k = LandGrid.parent(k)
+        }
+        return nil
+    }
     /// Metres above the sea, at a place of Mercator's square.
     func height(_ x: Double, _ y: Double) -> Double? {
         guard last >= first else { return nil }

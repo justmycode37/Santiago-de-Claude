@@ -86,8 +86,9 @@ On 23 December 2026, all 1,927 stations (1,921 have something above the ground; 
 | Roofs | 0.14 | 0.50 | 1.59 | 5.00 | 2,974 roofs and buildings |
 
 No track runs through a platform, and no funicular platform has a step where there is a slope or a stair. What is left, by `check.txt`: 103 roofs and 30 houses the scan has elsewhere (built or pulled down
-between the two surveys), 73 platforms over the scan's land (most on bridges, which the scan leaves out) and 23 under it (Le Châble under its deck; Châtel-St-Denis, rebuilt 3.8 m lower than the old land),
-52 stations wholly underground, 12 without a platform in any source.
+between the two surveys), 72 platforms over the scan's land (most on bridges, which the scan leaves out) and 23 under it (Le Châble under its deck; Châtel-St-Denis, rebuilt 3.8 m lower than the old land),
+52 stations wholly underground, 18 without a platform in any source or with one that is not seen.
+A platform for buses is none of the railway's, as the one in the street below the Polybahn at Central. Where no source has a platform, stairs beside a funicular's track are only a guess: they are left out where they would hang more than 2.5 m over the ground.
 `look.sh` draws a station from anywhere with the world's renderer on the Mac, in a release build; it compiles only when something changed.
 
 ## Making the files anew
