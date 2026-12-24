@@ -104,6 +104,22 @@ struct FunicularTracksTests {
         #expect(abs(h[0] - h[h.count - 1]) > 33)
     }
 
+    /// On its bridge over the Seilergraben, which is a landmark with its rails on the survey's line: the ends of a common deck come down to the land, so the car must not go by those.
+    @Test(arguments: [up, down]) nonisolated func itStaysOnTheRailsOfItsBridge(text: String) throws {
+        let w = try #require(RideHeightsTests.world), t = try #require(RideTrack(Self.way(text, try Self.all()), .funicular, w.tracks))
+        var onDeck = 0
+        for up in [-2.4, -1.5, -0.7, 0, 0.5, 2] {
+            // (land so far above or below the rails)
+            func land(_ p: CLLocationCoordinate2D) -> Double? { t.places.indices.min { LiveGeo.distM(t.places[$0], p) < LiveGeo.distM(t.places[$1], p) }.map { t.sea[$0] + up } }
+            let g = RideGround(land: { p in land(p).map { ($0, 0.4) } }, rails: { _ in nil }, decks: { p, toward, mode, add in WorldRides.decks(w.bridges, p, toward, mode, land: land, add) })
+            let h = try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).heights
+            for (k, p) in t.places.enumerated() { g.decks(p, t.toward[k], .funicular) { _, _ in onDeck += 1 } }
+            let off = t.places.indices.map { abs(Double(h[$0]) - t.sea[$0]) }.max() ?? .infinity
+            #expect(off < 0.25, "\(off) m off its rails with land \(up) m over them")
+        }
+        #expect(onDeck > 50)
+    }
+
     /// A car that stands at an end, half of it beyond, is as steep there as on its way; a train does not climb on.
     @Test func atTheEndsItIsAsSteep() {
         let h = WayHeights((0..<30).map { 410 + Float($0) * 5 * 0.24 }, under: [Bool](repeating: false, count: 30), version: 1), p = EncodedPath("p")

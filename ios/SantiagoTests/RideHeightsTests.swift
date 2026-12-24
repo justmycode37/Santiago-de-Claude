@@ -62,11 +62,8 @@ nonisolated struct RideHeightsTests {
     }()
 
     static func ground(_ w: World, _ stations: [StationRails]) -> RideGround {
-        RideGround(land: { p in w.land.at(p).map { ($0, 0.41) } }, rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first }, decks: { p, toward, onRails, add in
-            w.bridges.each(at: p, toward: toward, room: onRails ? 4 : 2.5) { s in
-                guard s.along > 0.85, (onRails ? BridgeFile.Ways.rails : .roads).has(w.bridges.file.pieces[s.piece].way) else { return }
-                add(w.bridges.height(s, at: p) { w.land.at($0) }, s.beside)
-            }
+        RideGround(land: { p in w.land.at(p).map { ($0, 0.41) } }, rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first }, decks: { p, toward, mode, add in
+            WorldRides.decks(w.bridges, p, toward, mode, land: { w.land.at($0) }, add)
         })
     }
 
@@ -105,7 +102,7 @@ nonisolated struct RideHeightsTests {
             for k in track.places.indices {
                 let p = track.places[k], a = max(0, k - 20), b = min(track.places.count - 1, k + 20), isKnown = !track.sea[k].isNaN
                 var deck: (Double, Double)?
-                ground(w, rails).decks(p, track.toward[k], RideTrack.runsOnRails(mode)) { h, beside in if !isKnown || abs(h - track.sea[k]) < 2.5, beside < deck?.1 ?? .infinity { deck = (h, beside) } }
+                ground(w, rails).decks(p, track.toward[k], mode) { h, beside in if !isKnown || abs(h - track.sea[k]) < 2.5, beside < deck?.1 ?? .infinity { deck = (h, beside) } }
                 let station = isKnown ? rails.lazy.compactMap { $0.height(at: p) }.first.flatMap { abs($0 - track.sea[k]) < 2.5 ? $0 : nil } : nil
                 out.drawn.append(track.kinds[k].contains(.under) ? .nan : station ?? deck?.0 ?? (mode != .funicular && track.kinds[k].isDisjoint(with: [.bridge, .inside]) ? w.land.at(p) ?? .nan : .nan))
                 // (as steep as the survey says of a rack railway, and a road as the land)
@@ -159,8 +156,7 @@ nonisolated struct RideHeightsTests {
             func check() {
                 #expect(new.count == 0, "\(line)")
                 // (where the land dips under a track for a few metres it goes on straight)
-                // (a funicular keeps to its survey: a deck may be drawn beside that, as the one near the Bürgenstock's lower station, 1.9 m)
-                #expect(share.0 < (r.mode == Kante_V1_Mode.funicular.rawValue ? 2.2 : 1.5), "\(line)")
+                #expect(share.0 < 1.5, "\(line)")
             }
             if r.name.hasPrefix("12 Bern"), !hasNydegg { withKnownIssue("Bern's Nydeggbrücke is not among the bridges yet: the bus has only the land deep under it") { check() } } else { check() }
         }
