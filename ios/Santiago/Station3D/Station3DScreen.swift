@@ -69,7 +69,7 @@ struct Station3DScreen: View {
         .onChange(of: location.location, initial: true) { _, l in if let l, -l.timestamp.timeIntervalSinceNow < 60 { IndoorNavigator.shared.feed(l) } }
         .onChange(of: location.heading) { _, h in if let h { IndoorNavigator.shared.feed(heading: h, accuracy: location.headingAccuracy) } }
         .onDisappear { store.close() }
-        .haptic(.failure, trigger: store.phase) { if case .failed = $1 { true } else { false } }
+        .haptic(.failure, trigger: store.phase, always: true) { if case .failed = $1 { true } else { false } }
         .statusBarHidden(false)
         .interactiveDismissDisabled()
     }
@@ -85,8 +85,8 @@ struct Station3DScreen: View {
         case .failed(let why, let again):
             SheetNote("The 3D view could not be shown", detail: Text(why), symbol: again ? "wifi.exclamationmark" : "cube.transparent") {
                 HStack {
-                    if again { Button("Try again") { attempt += 1 }.buttonStyle(.borderedProminent).foregroundStyle(Palette.onAccent) }
-                    Button("Close", action: close).buttonStyle(.bordered)
+                    if again { Button("Try again") { attempt += 1 }.buttonStyle(.feltBorderedProminent).foregroundStyle(Palette.onAccent) }
+                    Button("Close", action: close).buttonStyle(.feltBordered)
                 }
                 .controlSize(.large)
             }

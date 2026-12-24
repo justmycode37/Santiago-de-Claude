@@ -39,7 +39,7 @@ struct HikesScreen: View {
                 } else if let note = store.emptyNote {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(verbatim: note).foregroundStyle(.secondary)
-                        if store.isUnreachable { Button("Try again") { store.look() }.buttonStyle(.bordered) }
+                        if store.isUnreachable { Button("Try again") { store.look() }.buttonStyle(.feltBordered) }
                     }
                     .font(.subheadline)
                     .padding(.vertical, 6)
@@ -120,7 +120,7 @@ private struct HikeSearchField: View {
                 .autocorrectionDisabled()
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.feltPlain)
                     .padding(.trailing, -13)
                     .accessibilityLabel("Clear")
             }

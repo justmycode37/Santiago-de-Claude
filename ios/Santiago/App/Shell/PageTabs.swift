@@ -36,7 +36,7 @@ struct PageTabs: View {
         .overlay(alignment: .leading) { lens }
         .contentShape(Rectangle().inset(by: -8))
         .highPriorityGesture(slide)
-        .haptic(.select, trigger: over) { was, now in now != nil && now != (was ?? app.page) }
+        .haptic(.select, trigger: over, always: true) { was, now in now != nil && now != (was ?? app.page) }
         .onChange(of: isSliding) { _, on in if !on, isHeld { letGo(on: app.page) } }
         .onChange(of: app.page) { _, to in if !isHeld { settle(on: to) } }
         .accessibilityElement(children: .contain)

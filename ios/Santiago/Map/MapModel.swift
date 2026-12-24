@@ -159,6 +159,9 @@ final class MapModel {
         }
     }
 
+    /// The locate button was tapped: its arrival at the traveller's dot is felt, once.
+    @ObservationIgnored var arrivalIsFelt = false
+
     /// The locate button: off → in the middle → turned the way you face → in the middle.
     func cycleFollow() {
         switch follow {

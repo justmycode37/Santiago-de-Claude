@@ -194,8 +194,8 @@ struct ARLiveView: View {
             .padding(.top, 8)
             .animation(still ? nil : .snappy, value: store.notice)
         }
-        .haptic(.success, trigger: store.found)
-        .haptic(.success, trigger: store.recognisedStops)
+        .haptic(.success, trigger: store.found, always: true)
+        .haptic(.success, trigger: store.recognisedStops, always: true)
         .haptic(.select, trigger: store.tapped) { $1 != nil }
         .onChange(of: store.phase) { _, _ in
             guard !store.title.isEmpty else { return }
@@ -290,7 +290,7 @@ struct ARLiveView: View {
                     if store.photo != nil { GlassRound("camera.fill", label: "Use the camera again") { store.use(nil) } }
                     else {
                         PhotosPicker(selection: $picked, matching: .images) { GlassRound.face("photo", on: false) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.feltPlain)
                             .accessibilityLabel("Use a photo instead")
                     }
                 }
@@ -311,7 +311,7 @@ struct ARLiveView: View {
             }
             #endif
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.feltBordered)
         .controlSize(.small)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)

@@ -174,7 +174,7 @@ private struct MenuButton: View {
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.feltPlain)
         .accessibilityLabel("Menu")
         .accessibilityFocused($isFocused)
         .onChange(of: app.menu.isOpen) { _, isOpen in if !isOpen { Task { isFocused = true } } } // (once the page is there for VoiceOver again)

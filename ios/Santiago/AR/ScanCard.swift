@@ -91,7 +91,7 @@ struct ScanCard: View {
             }
             if let n = sheet.note {
                 Text(n).font(.footnote).foregroundStyle(.secondary).padding(.top, sheet.departures.isEmpty ? 0 : 6)
-                if sheet.canRetry { Button("Try again", action: retry).buttonStyle(.bordered).padding(.top, 8) }
+                if sheet.canRetry { Button("Try again", action: retry).buttonStyle(.feltBordered).padding(.top, 8) }
             }
         }
     }

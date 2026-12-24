@@ -17,7 +17,7 @@ struct RoundGlassButton: View {
 
     var body: some View {
         Button(action: action) { RoundGlassLabel(symbol, isOn: isOn) }
-            .buttonStyle(.plain)
+            .buttonStyle(.feltPlain)
             .accessibilityLabel(label)
             .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -45,8 +45,15 @@ struct RoundGlassLabel: View {
 
 /// A rounded chip among the content of a sheet: filled in the accent where it is on. (On the map a chip is glass:
 /// `.buttonStyle(.glass)`.)
-struct ChipStyle: ButtonStyle {
+struct ChipStyle: PrimitiveButtonStyle {
     var on = false
+    var haptic: Haptic? = .select
+
+    func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(ChipLook(on: on)) }
+}
+
+private struct ChipLook: ButtonStyle {
+    let on: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -69,14 +76,15 @@ struct ChipStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == ChipStyle {
-    static func chip(on: Bool = false) -> ChipStyle { ChipStyle(on: on) }
+extension PrimitiveButtonStyle where Self == ChipStyle {
+    /// - Parameter haptic: nil where what comes of the tap is felt
+    static func chip(on: Bool = false, haptic: Haptic? = .select) -> ChipStyle { ChipStyle(on: on, haptic: haptic) }
 }
 
 extension View {
     /// The one filled button of a screen (Start, Directions, Continue): a large glass capsule in the accent.
     func mainButton() -> some View {
-        buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+        buttonStyle(.feltProminent).buttonBorderShape(.capsule).controlSize(.large).tint(Palette.accent).foregroundStyle(Palette.onAccent)
     }
 }
 
@@ -163,7 +171,12 @@ struct CardActionLabel: View {
 }
 
 /// A tap dims what is pressed, nothing else.
-struct PressFade: ButtonStyle {
+struct PressFade: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(PressFadeLook()) }
+}
+
+/// How it looks alone, for a `Menu`: the system answers for that.
+struct PressFadeLook: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
     }
@@ -171,7 +184,11 @@ struct PressFade: ButtonStyle {
 
 /// Words alone that are a button, in the accent: as `PressFade`, and underlined where the traveller has asked iOS for Button Shapes. Not for a
 /// row, a card or a chip, which have a shape.
-struct WordsButtonStyle: ButtonStyle {
+struct WordsButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(WordsLook()) }
+}
+
+private struct WordsLook: ButtonStyle {
     @Environment(\.accessibilityShowButtonShapes) private var showsShape
 
     func makeBody(configuration: Configuration) -> some View {
@@ -179,12 +196,16 @@ struct WordsButtonStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == WordsButtonStyle {
+extension PrimitiveButtonStyle where Self == WordsButtonStyle {
     static var words: WordsButtonStyle { WordsButtonStyle() }
 }
 
 /// A row that is a button: lit while pressed, tappable over its whole width.
-struct RowButtonStyle: ButtonStyle {
+struct RowButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(RowLook()) }
+}
+
+private struct RowLook: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +214,7 @@ struct RowButtonStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == RowButtonStyle {
+extension PrimitiveButtonStyle where Self == RowButtonStyle {
     static var row: RowButtonStyle { RowButtonStyle() }
 }
 

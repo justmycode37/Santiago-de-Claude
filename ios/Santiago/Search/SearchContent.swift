@@ -286,7 +286,11 @@ struct PlaceAttribution: View {
 }
 
 /// "Show more…" under a list.
-struct MoreRowStyle: ButtonStyle {
+struct MoreRowStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(MoreRowLook()) }
+}
+
+private struct MoreRowLook: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -295,7 +299,7 @@ struct MoreRowStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == MoreRowStyle {
+extension PrimitiveButtonStyle where Self == MoreRowStyle {
     static var moreRow: MoreRowStyle { MoreRowStyle() }
 }
 

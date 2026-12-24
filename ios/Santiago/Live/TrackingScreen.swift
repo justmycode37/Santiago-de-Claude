@@ -97,6 +97,7 @@ struct TrackingScreen: View {
     private func open(_ settings: String) { if let url = URL(string: settings) { openURL(url) } }
 
     private func end() {
+        Haptics.play(tracking.isArrived ? .select : .toggle(false))
         tracking.stop()
         leave()
     }

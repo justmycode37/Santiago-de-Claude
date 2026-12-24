@@ -29,6 +29,7 @@ struct NowPage: View {
         .refreshable {
             await store?.refresh(all: true)
             await nearby.refresh(near: app.location.goodFix?.coordinate, directory: app.stops, force: true)
+            Haptics.refreshed()
         }
         .task(id: watch) {
             let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search)

@@ -95,7 +95,7 @@ struct MapSheet: View {
     /// The finger has let it go there.
     private func rest(_ detent: PresentationDetent) {
         guard detent != app.detent else { return }
-        Haptics.play(.snap)
+        Haptics.answer(.snap)
         app.detent = detent
     }
 

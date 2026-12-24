@@ -17,7 +17,7 @@ struct LeaveBell: View {
             Button(action: toggle) {
                 Text(isSet ? "Reminder set" : "Remind me")
             }
-            .buttonStyle(.chip(on: isSet))
+            .buttonStyle(.chip(on: isSet, haptic: nil))
             .fixedSize()
             .accessibilityLabel(isSet ? "Reminder set: cancel it" : "Remind me when to leave")
             .alert(Text("Notifications are off"), isPresented: $isRefused) {

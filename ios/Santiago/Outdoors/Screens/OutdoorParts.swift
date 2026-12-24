@@ -165,7 +165,7 @@ struct SportAreaLoader<Content: View>: View {
             VStack {
                 if hasFailed {
                     SheetNote("Could not load this area", detail: Text(verbatim: store.sport.areaNotLoaded), symbol: "wifi.exclamationmark") {
-                        Button("Try again") { hasFailed = false }.buttonStyle(.bordered)
+                        Button("Try again") { hasFailed = false }.buttonStyle(.feltBordered)
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)

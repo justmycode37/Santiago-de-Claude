@@ -47,7 +47,7 @@ private struct OutdoorNotices: ViewModifier {
             .onAppear { (OutdoorScenes.outdoors, OutdoorScenes.addons) = (outdoors, addons) }
             #endif
             .alert(Text(verbatim: hikes.message ?? ""), isPresented: Binding { hikes.message != nil } set: { if !$0 { hikes.message = nil } }) { Button("OK") {} }
-            .haptic(.warning, trigger: hikes.message) { $1 != nil }
+            .haptic(.warning, trigger: hikes.message, always: true) { $1 != nil }
             .onChange(of: addons.isEnabled(.hiking), initial: true) { _, on in search.offersHikes = on }
             .onChange(of: outdoors.ski.welcome) { _, _ in welcome(outdoors.ski) }
             .onChange(of: outdoors.bike.welcome) { _, _ in welcome(outdoors.bike) }

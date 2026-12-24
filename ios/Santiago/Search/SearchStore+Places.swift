@@ -60,7 +60,7 @@ extension SearchStore {
             if answer.places.isEmpty {
                 let why = PlaceList.nothing(of: c, answered: answer.answered, isOnline: isOnline)
                 list?.loading = false
-                if inView { flash(why) } else { list?.message = why }
+                if inView { flash(why) } else { list?.message = why; Haptics.play(.warning) }
                 return
             }
             show(PlaceList(title: c.label, text: c.query ?? "", category: c, places: answer.places, openNow: answer.openNow), fit: !inView)
