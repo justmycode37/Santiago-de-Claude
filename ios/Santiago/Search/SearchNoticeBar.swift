@@ -39,7 +39,7 @@ struct SearchNoticeBar: View {
                 Spacer(minLength: 8)
                 Button("Undo") { Haptics.play(.select); withAnimation { search.undo() } }
                     .fontWeight(.bold)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.feltPlain)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                     .padding(.vertical, -12)
@@ -48,7 +48,7 @@ struct SearchNoticeBar: View {
                 Button { withAnimation { search.closeNotice() } } label: {
                     Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.feltPlain)
                 .padding(.vertical, -12).padding(.trailing, -12)
                 .accessibilityLabel("Close")
             }

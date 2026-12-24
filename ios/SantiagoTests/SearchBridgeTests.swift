@@ -90,6 +90,16 @@ final class SearchBridgeTests: XCTestCase {
         XCTAssertEqual(back.id, r.id)
     }
 
+    /// The pin of an open card has the symbol the card shows, not the one of the place's broad kind.
+    func testAPlaceKeepsItsOwnSymbol() {
+        var sight = SearchResult(title: "Zytglogge", kind: .building, origin: .kante, position: LatLon(lat: 46.9480, lon: 7.4478), kanteID: "poi:13")
+        sight.iconOverride = SearchIcon(symbol: "binoculars")
+        XCTAssertEqual(SearchResult(place: sight.appPlace).icon.symbol, sight.appPlace.searchIcon.symbol)
+        XCTAssertEqual(SearchResult(place: sight.appPlace).icon.symbol, "binoculars")
+        let plain = AppPlace(id: "poi:14", name: "Kornhaus", coordinate: sight.coordinate, kind: .poi, info: [PlaceInfo.kind: SearchKind.building.rawValue])
+        XCTAssertEqual(SearchResult(place: plain).icon.symbol, SearchKind.building.icon.symbol)
+    }
+
     func testAStopIsAStopAndAPinIsAPin() {
         var s = SearchResult(title: "Bern", kind: .station, origin: .kante, position: LatLon(lat: 46.9488, lon: 7.4391), kanteID: "st:Parentch:1")
         s.subtitle = "Train, Bus"

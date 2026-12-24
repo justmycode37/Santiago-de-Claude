@@ -80,11 +80,12 @@ nonisolated final class VehicleLayout {
     }
 
     /// Moves the vehicles on to `tNow` (the engine's clock, s); `clock`: this device's, s. Those far out of view, for which
-    /// `near` is false, take turns.
-    func step(_ list: [MapVehicle], at tNow: Double, clock: Double, near: ((CLLocationCoordinate2D) -> Bool)? = nil) {
+    /// `near` is false, take turns. `led`: the one the camera goes along with, which moves with the camera only (`step(one:)`).
+    func step(_ list: [MapVehicle], at tNow: Double, clock: Double, led: String? = nil, near: ((CLLocationCoordinate2D) -> Bool)? = nil) {
         frame += 1
         for (i, v) in list.enumerated() {
             let s = shown[v.id]
+            if s != nil, v.id == led { continue }
             if let s, let near, (i + frame) % 8 != 0, !near(s.coordinate) { continue }
             shown[v.id] = VehicleMotion.show(s, answer: v.hop, at: tNow, dt: clock - (stepped[v.id] ?? clock), paths: bodies.paths)
             stepped[v.id] = clock
@@ -142,27 +143,37 @@ nonisolated final class VehicleLayout {
             let want = asides[id] ?? 0, before = was[id]?.aside ?? want, aside = before + min(max(want - before, -Self.giveWay * dt), Self.giveWay * dt)
             held[id] = Held(back: back, speed: u, inset: P.inset, aside: aside)
             if P.near { return nil }
-            let body = back > 0.01 ? bodies.body(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: back) : P.body
-            guard let body, body.count > 1 else { return Placed(vehicle: P.v, shown: P.s, cars: nil, speed: u) }
-            let cum = LiveGeo.cumKm(body), total = cum[cum.count - 1], scale = total > 0 ? total / P.len : 0.001
-            var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)] = [], at = 0.0
-            for part in P.v.make.parts {
-                cars.append((LiveGeo.pointAt(body, cum, km: at * scale), LiveGeo.pointAt(body, cum, km: (at + part) * scale)))
-                at += part + P.v.make.gap
-            }
-            if abs(aside) > 0.01 {
-                cars = cars.map { a, b in (Self.aside(a, toward: b, aside), Self.aside(b, toward: a, -aside)) }
-            }
-            let under = P.v.make.rail ? tunnels.map { t in cars.map { t.isUnder($0.0, $0.1, P.v.hop.mode) } } : nil
-            var from = 0, to = cars.count
-            if let c = cuts[id] {
-                // (two are left: a train there is one)
-                let part = P.len / Double(cars.count)
-                from = min(Int((c.rear / part).rounded(.up)), max(0, to - 2))
-                to = max(to - Int((c.front / part).rounded(.up)), min(from + 2, to))
-            }
-            return Placed(vehicle: P.v, shown: P.s, cars: cars, seen: from..<to, tunnel: under ?? [], speed: u)
+            return lay(P.v, P.s, on: back > 0.01 ? bodies.body(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: back) : P.body, speed: u)
         }
+    }
+
+    /// One of them where it has gone since, as far behind the one ahead and as far to the side as it was.
+    func again(_ p: Placed) -> Placed {
+        guard let s = shown[p.vehicle.id] else { return p }
+        return lay(p.vehicle, s, on: bodies.body(s.hop, share: s.f, length: p.vehicle.make.length, before: s.before, back: held[p.vehicle.id]?.back ?? 0), speed: p.speed)
+    }
+
+    /// Its parts along the way it covers, to the side where it gives way, and which of them are to be seen.
+    private func lay(_ v: MapVehicle, _ s: VehicleMotion.Shown, on body: [CLLocationCoordinate2D]?, speed: Double) -> Placed {
+        guard let body, body.count > 1 else { return Placed(vehicle: v, shown: s, cars: nil, speed: speed) }
+        let cum = LiveGeo.cumKm(body), total = cum[cum.count - 1], scale = total > 0 ? total / v.make.length : 0.001
+        var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)] = [], at = 0.0
+        for part in v.make.parts {
+            cars.append((LiveGeo.pointAt(body, cum, km: at * scale), LiveGeo.pointAt(body, cum, km: (at + part) * scale)))
+            at += part + v.make.gap
+        }
+        if let aside = held[v.id]?.aside, abs(aside) > 0.01 {
+            cars = cars.map { a, b in (Self.aside(a, toward: b, aside), Self.aside(b, toward: a, -aside)) }
+        }
+        let under = v.make.rail ? tunnels.map { t in cars.map { t.isUnder($0.0, $0.1, v.hop.mode) } } : nil
+        var from = 0, to = cars.count
+        if let c = cuts[v.id] {
+            // (two are left: a train there is one)
+            let part = v.make.length / Double(cars.count)
+            from = min(Int((c.rear / part).rounded(.up)), max(0, to - 2))
+            to = max(to - Int((c.front / part).rounded(.up)), min(from + 2, to))
+        }
+        return Placed(vehicle: v, shown: s, cars: cars, seen: from..<to, tunnel: under ?? [], speed: speed)
     }
 
     // MARK: Out of each other's way

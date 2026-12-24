@@ -41,10 +41,7 @@ struct JourneyDetailScreen: View {
                 }
                 .sceneScroll()
                 .softEdges()
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    // (pulled down to its lowest the sheet has room for its name alone)
-                    if !app.isPeeking { bar(j, t) }
-                }
+                .safeAreaBar(edge: .bottom, spacing: 0) { bar(j, t) }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
                 .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
@@ -318,7 +315,7 @@ private struct JourneyActions: View {
     /// While the map looks at one step.
     private var wholeJourney: some View {
         Button { focus = nil } label: { Text("Show full journey").font(.subheadline.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 4) }
-            .buttonStyle(.glass)
+            .buttonStyle(.feltGlass)
             .foregroundStyle(.primary)
             .transition(.opacity)
     }

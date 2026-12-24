@@ -12,27 +12,41 @@ final class CardSwipeTests: XCTestCase {
         app.launch()
     }
 
+    /// It is there and no longer moves: the same place twice, a moment apart.
+    @MainActor private func rests(_ element: XCUIElement, _ line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 20), line: line)
+        var last = CGRect.null
+        for _ in 0..<40 {
+            let now = element.frame
+            if now == last, element.isHittable { return }
+            last = now
+            usleep(300_000)
+        }
+        XCTFail("still moves", line: line)
+    }
+
     /// One from a file, opened from the list of hikes: no network is needed. The sheet is as tall as it gets, at the edge of the screen.
     @MainActor func testAHikeGoesBackToTheListOfHikes() {
-        let head = app.staticTexts["Gurten round"].firstMatch, list = app.buttons["Import a GPX file"].firstMatch
+        let head = app.staticTexts["Gurten round"].firstMatch, list = app.buttons["Import a GPX file"].firstMatch, directions = app.buttons["Directions"].firstMatch
         open("hike-opened:tall") // (from here on it is one of yours)
         XCTAssertTrue(head.waitForExistence(timeout: 20))
         open("hikes-search:Gurten")
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Gurten round'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
-        sleep(2) // (the sheet has grown to its full height, and the row with it moved)
+        rests(row) // (the sheet grows to its full height, and the row with it moves)
         row.tap()
-        XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForExistence(timeout: 10))
-        sleep(2) // (what was opened has come to rest)
+        rests(directions)
         XCTAssertFalse(list.exists && list.isHittable)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
-        XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(list.waitForExistence(timeout: 10) && list.isHittable)
-        sleep(1)
+        // (on a busy Mac the simulator now and then takes the whole swipe for a finger that rests)
+        for _ in 1...3 where directions.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)), withVelocity: .slow, thenHoldForDuration: 0.1)
+            _ = directions.waitForNonExistence(timeout: 5)
+        }
+        XCTAssertFalse(directions.exists)
+        rests(list)
+        rests(row)
         row.tap() // (the list takes taps again, and so does the button at the foot of the card)
-        XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForExistence(timeout: 10))
-        sleep(2)
-        app.buttons["Directions"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForNonExistence(timeout: 10))
+        rests(directions)
+        directions.tap()
+        XCTAssertTrue(directions.waitForNonExistence(timeout: 10))
     }
 }

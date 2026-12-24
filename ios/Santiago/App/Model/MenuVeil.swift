@@ -1,28 +1,43 @@
 import Foundation
 
-/// How the page looks behind the open side menu, across the screen: at the far side soft and still itself, towards the menu's words more
-/// and more blurred and sunk into its own colour. (docs/layout.md)
+/// How the page looks behind the open side menu (docs/layout.md): softly blurred all over, and strongly where the menu's words are, as far as
+/// each of them reaches. Its colours stay. One connected shape with wide soft ends, made of the words' own places: right in every language
+/// and at every size of the text.
 nonisolated enum MenuVeil {
-    /// The blur's radius at the far side and at the words, in points.
-    static let radius: ClosedRange<Double> = 5...26
-    /// How much of the page's colour lies over it, there and there.
-    static let colour: ClosedRange<Double> = 0.12...0.78
-    /// Between these shares of the width it grows.
-    static let ramp: ClosedRange<Double> = 0.12...0.98
+    /// The blur's radius all over, and at the words, in points.
+    static let soft: CGFloat = 4
+    static let strong: CGFloat = 16
+    /// How much of the page's own colour lies under the words besides, as much as they need to be read. (The system's blurs lift the colours
+    /// and bring some light or dark with them, the dark one all that is needed.)
+    static func tint(isDark: Bool) -> CGFloat { isDark ? 0 : 0.2 }
 
-    /// How far it has grown: 1 at the words, 0 at the far side.
-    /// - Parameter x: 0 to 1, from the side the menu comes from
-    static func share(at x: Double) -> Double {
-        let t = min(1, max(0, (ramp.upperBound - x) / (ramp.upperBound - ramp.lowerBound)))
-        return t * t * (3 - 2 * t)
+    /// All of it so far round the words, then softly less until there is nothing.
+    static let room: CGFloat = 8
+    static let reach: CGFloat = 48
+
+    /// How strong it is there.
+    /// - Parameter words: where the menu's lines stand, each from the side the menu comes from to its last letter
+    static func share(at p: CGPoint, words: [CGRect]) -> CGFloat {
+        1 - words.reduce(1) { left, r in
+            let x = max(r.minX - p.x, p.x - r.maxX, 0), y = max(r.minY - p.y, p.y - r.maxY, 0)
+            return left * EdgeReach.part((x * x + y * y).squareRoot(), from: room, to: room + reach)
+        }
     }
 
-    static func colour(at x: Double) -> Double { colour.lowerBound + share(at: x) * (colour.upperBound - colour.lowerBound) }
+    /// Of one place in `step` each way, row after row: so coarse is enough for something so soft.
+    static let step: CGFloat = 6
+    static func shares(in area: CGRect, words: [CGRect]) -> (width: Int, height: Int, bytes: [UInt8]) {
+        let w = max(1, Int((area.width / step).rounded(.up))), h = max(1, Int((area.height / step).rounded(.up)))
+        var bytes = [UInt8](repeating: 0, count: w * h)
+        for y in 0..<h {
+            let at = area.minY + (CGFloat(y) + 0.5) * step
+            let near = words.filter { abs($0.midY - at) < $0.height / 2 + room + reach }
+            guard !near.isEmpty else { continue }
+            for x in 0..<w { bytes[y * w + x] = UInt8((share(at: CGPoint(x: area.minX + (CGFloat(x) + 0.5) * step, y: at), words: near) * 255).rounded()) }
+        }
+        return (w, h, bytes)
+    }
 
-    /// The blurs that make it, each over the one before: how strong, and between which shares of the way to the words it comes in. (Blurs
-    /// over each other add up as the sides of a right triangle do.)
-    static let blurs: [(radius: Double, from: Double, to: Double)] = [(radius.lowerBound, -1, 0), (11, 0, 0.55), (23, 0.35, 1)]
-
-    /// The page is soft all over before the far end of the movement: how much of the first blur is there, and of what is at the words.
+    /// The page is soft all over before the far end of the movement: how much is there of the soft blur, and of what is at the words.
     static func parts(_ progress: Double) -> (soft: Double, deep: Double) { (min(1, max(0, progress / 0.45)), min(1, max(0, (progress - 0.15) / 0.85))) }
 }

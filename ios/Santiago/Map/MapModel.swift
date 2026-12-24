@@ -163,6 +163,9 @@ final class MapModel {
         }
     }
 
+    /// The locate button was tapped: its arrival at the traveller's dot is felt, once.
+    @ObservationIgnored var arrivalIsFelt = false
+
     /// The locate button: off → in the middle → turned the way you face → in the middle.
     func cycleFollow() {
         switch follow {
@@ -226,6 +229,16 @@ final class MapModel {
     func show(_ c: CLLocationCoordinate2D, zoom: Double = 16, animated: Bool = true) {
         setCamera(center: c, zoom: zoom, heading: 0, pitch: 0, duration: animated ? 0.6 : 0)
     }
+
+    /// Something was opened (a place): the map goes there, unless it is in sight already.
+    /// - Parameter zoom: at least as near as this
+    func reveal(_ c: CLLocationCoordinate2D, zoom least: Double) {
+        if !isInSight(c) { setCamera(center: c, zoom: max(host?.frame.zoom ?? zoom, least)) }
+    }
+
+    /// In the free part of the map, and it stays there: not on a map that goes along with something, nor while nobody has chosen what it shows, as
+    /// the first position would take it away again.
+    func isInSight(_ c: CLLocationCoordinate2D) -> Bool { viewChosen && !isFollowing && host?.sees(c) == true }
 
     /// Shows all the points, north up, in the free part of the map.
     func fit(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {

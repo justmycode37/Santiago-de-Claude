@@ -17,6 +17,100 @@ final class ShellHostTests: XCTestCase {
         }
     }
 
+    /// While its radius moves a blur holds an animation still. UIKit ends the app when one of those is let go as it stands.
+    func testABlurOverAPhotoCanGoAtAnyTime() async throws {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.isHidden = false
+        func moment() async throws { try await Task.sleep(for: .milliseconds(60)) }
+        weak var gone: HeldBlur?
+        func each(_ how: (HeldBlur) async throws -> Void) async throws {
+            var blur: HeldBlur? = HeldBlur(radius: 6)
+            gone = blur
+            try await how(blur!)
+            blur = nil
+            try await moment()
+            XCTAssertNil(gone)
+        }
+        try await each { _ in } // (never in a window)
+        try await each { window.addSubview($0); $0.removeFromSuperview() }
+        try await each { window.addSubview($0); try await moment(); $0.removeFromSuperview() }
+        try await each { window.addSubview($0); try await moment(); $0.radius = 0; $0.radius = 9; $0.removeFromSuperview() }
+        try await each { window.addSubview($0); try await moment(); window.overrideUserInterfaceStyle = .dark; try await moment(); $0.removeFromSuperview() }
+
+        // the whole edge: to a photo and back, and away with the page
+        var edge: EdgeBlurView? = EdgeBlurView(.top)
+        edge?.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+        window.addSubview(edge!)
+        for isPhoto in [true, false, true] { edge?.isPhoto = isPhoto; try await moment() }
+        edge?.removeFromSuperview()
+        edge = nil
+        try await moment()
+
+        // a page that goes with all that is in it
+        var page: UIView? = UIView()
+        page?.addSubview(HeldBlur(radius: 6))
+        window.addSubview(page!)
+        try await moment()
+        page?.removeFromSuperview()
+        page = nil
+        try await moment()
+    }
+
+    /// An animation that is held, even one that stands still, keeps the app from counting as at rest: every real tap in a test waits for that.
+    func testABlurHoldsNoAnimationOnceItsRadiusStays() async throws {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func animations(_ l: CALayer) -> Int { (l.animationKeys()?.count ?? 0) + (l.sublayers ?? []).map(animations).reduce(0, +) }
+        func rests(_ blur: HeldBlur) async throws -> Bool {
+            for _ in 0..<150 where animations(blur.layer) > 0 { try await Task.sleep(for: .milliseconds(20)) }
+            return animations(blur.layer) == 0 && blur.effect != nil
+        }
+        let blur = HeldBlur(radius: 6)
+        blur.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+        window.addSubview(blur)
+        for _ in 0..<150 where blur.effect == nil { try await Task.sleep(for: .milliseconds(20)) }
+        for radius: CGFloat in [16, 4, 9] {
+            blur.radius = radius
+            XCTAssertGreaterThan(animations(blur.layer), 0)
+            let isAtRest = try await rests(blur)
+            XCTAssertTrue(isAtRest, "\(radius)")
+        }
+    }
+
+    func testTheWhiteClockGoesWithItsPage() throws {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        let spot = WhiteClock.Spot()
+        window.addSubview(spot)
+        spot.isOn = true
+        let over = try XCTUnwrap(spot.over)
+        XCTAssertFalse(over.isHidden)
+        WhiteClock.dismantleUIView(spot, coordinator: ())
+        XCTAssertNil(spot.over)
+        XCTAssertTrue(over.isHidden)
+    }
+
+    /// Now's kept connections tell where you went: they go when the search history is switched off, whichever screen does it.
+    func testSwitchingTheHistoryOffForgetsNowsConnections() async throws {
+        let app = AppModel(), search = SearchStore(), wasOn = app.settings.settings.searchHistory, was = UserDefaults.standard.data(forKey: NowKept.key)
+        defer {
+            app.settings.settings.searchHistory = wasOn
+            UserDefaults.standard.set(was, forKey: NowKept.key)
+        }
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        app.settings.settings.searchHistory = true
+        window.rootViewController = UIHostingController(rootView: HistoryOff().environment(app.settings).environment(search))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(200)) // (SwiftUI has seen it)
+        UserDefaults.standard.set(Data("{}".utf8), forKey: NowKept.key)
+        search.flash("Removed", undo: {})
+        app.settings.settings.searchHistory = false
+        for _ in 0..<500 where search.notice != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(UserDefaults.standard.data(forKey: NowKept.key))
+        XCTAssertNil(search.notice)
+    }
+
     func testThePisteMapComesOnceTheLayersAreGone() {
         let outdoors = Outdoors(app: AppModel())
         let area = SportAreaInfo(id: "a", name: "A", box: SportBox(7, 46, 8, 47))

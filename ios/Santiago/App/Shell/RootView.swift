@@ -14,7 +14,7 @@ struct RootView: View {
 
     /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
     private var hasWhiteClock: Bool {
-        scheme == .light && contrast != .increased && !isOpaque && app.isOnPhoto && !app.menu.isOpen && !app.hasCover(search)
+        scheme == .light && contrast != .increased && !isOpaque && app.isOnPhoto && !app.hasCover(search)
     }
 
     var body: some View {
@@ -174,7 +174,7 @@ private struct MenuButton: View {
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.feltPlain)
         .accessibilityLabel("Menu")
         .accessibilityFocused($isFocused)
         .onChange(of: app.menu.isOpen) { _, isOpen in if !isOpen { Task { isFocused = true } } } // (once the page is there for VoiceOver again)

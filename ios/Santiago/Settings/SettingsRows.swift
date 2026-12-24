@@ -111,7 +111,7 @@ struct SpeedSlider: View {
     private var stop: Binding<Double> {
         Binding(get: { Double(index) }, set: { v in
             let to = stops[min(stops.count - 1, max(0, Int(v.rounded())))].kmh
-            if to != kmh { kmh = to }
+            if to != kmh { Haptics.play(.select); kmh = to }
         })
     }
 

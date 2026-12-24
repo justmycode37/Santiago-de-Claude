@@ -16,8 +16,10 @@ extension SearchStore {
     func toggleStar(_ p: AppPlace) {
         guard let hp = p.historyPlace else { return }
         if let found = saved.find(hp) {
-            if found.role == .fav { saved.remove(found.id) }
-        } else if !saved.addFav(hp) {
+            if found.role == .fav { saved.remove(found.id); Haptics.play(.toggle(false)) }
+        } else if saved.addFav(hp) {
+            Haptics.play(.toggle(true))
+        } else {
             let full = saved.list.count { $0.role == .fav } >= SavedLog.maxFavs
             flash(full ? String(localized: "You can star up to \(SavedLog.maxFavs) places. Remove one in Settings.") : Self.cannotChange)
         }

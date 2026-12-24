@@ -266,6 +266,7 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertEqual(r.waiting(now: t0), [])
         _ = r.toggleLeave(t, now: t0)
         XCTAssertEqual(r.waiting(now: t0).map(\.destination), ["Seen"])
+        XCTAssertEqual(r.alarms, [try XCTUnwrap(r.leave).at - TripReminders.leaveLead], "awake when it comes, not only when they leave")
         XCTAssertEqual(r.waiting(now: t0 + 4 * min), [], "it has come")
         // put off, beside one for another trip: the next one first
         _ = r.snooze(n, trip: id, journey: nil, now: t0 + 4 * min)

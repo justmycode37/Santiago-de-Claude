@@ -46,7 +46,7 @@ private struct SearchStrip: View {
                 Button { app.searching = true } label: {
                     Text("Where to?").font(.title3.weight(.medium)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.feltPlain)
                 .accessibilityHint("Opens the search")
             }
             if !search.query.isEmpty {
@@ -84,7 +84,7 @@ private struct SearchStrip: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.feltPlain)
         .accessibilityLabel(label)
     }
 }
@@ -117,7 +117,7 @@ private struct TripStrip: View {
                 .frame(minHeight: 58)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.feltPlain)
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(Text(verbatim: trip.spoken.isEmpty ? "\(trip.title) · \(trip.detail)" : trip.spoken))
@@ -125,10 +125,10 @@ private struct TripStrip: View {
             Button { if trip.isOver { tracking.stop() } else { asks = true } } label: {
                 Image(systemName: "xmark").font(.body.weight(.medium)).foregroundStyle(.secondary).frame(width: 48, height: 48).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.feltPlain)
             .accessibilityLabel("End following")
             .confirmationDialog(Text("End following this journey?"), isPresented: $asks, titleVisibility: .visible) {
-                Button("End following", role: .destructive) { tracking.stop() }
+                Button("End following", role: .destructive) { Haptics.play(.toggle(false)); tracking.stop() }
                 Button("Keep following", role: .cancel) {}
             }
         }

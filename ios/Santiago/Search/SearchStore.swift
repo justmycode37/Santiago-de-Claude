@@ -48,7 +48,7 @@ final class SearchStore {
     /// Counts up where the search field is to be typed in at once (opened from outside).
     var wantsField = 0
     /// The screens opened over the search: the saved places, the search history.
-    var page: SearchPage?
+    var page: SearchPage? { didSet { if page != nil, oldValue == nil { Haptics.answer(.open) } } }
     /// A dropped pin's name once it is known: the card shows this in place of the pin it was opened with.
     var renamed: [String: AppPlace] = [:]
 
@@ -258,7 +258,7 @@ final class SearchStore {
             case .history(let e): pick(history: e)
             case .places: showPlaces()
             case .result(let r): pick(r)
-            case nil: break
+            case nil: Haptics.play(.warning) // (what was typed finds nothing: the page says it)
             }
         }
     }

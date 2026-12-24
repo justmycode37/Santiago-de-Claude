@@ -221,7 +221,9 @@ final class VehicleLayer: MapLayer {
         if !ground.content.affineTransform().isIdentity { ground.content.setAffineTransform(.identity) }
         let camera = surface.camera, zoom = camera.zoom, screen = surface.bounds, list = source.vehicles
         let wide = screen.insetBy(dx: -screen.width, dy: -screen.height)
-        MapCost.time("v step") { source.layout.step(list, at: source.engineNow(), clock: start) { project.point($0).map(wide.contains) ?? false } }
+        // (the camera has moved the one it goes along with: a moment later it would be ahead of the camera)
+        let led = surface.host.leads ? source.focusedVehicle : nil
+        MapCost.time("v step") { source.layout.step(list, at: source.engineNow(), clock: start, led: led) { project.point($0).map(wide.contains) ?? false } }
         if !surface.isMoving || abs(zoom - artZoom) > 0.7 { artZoom = (zoom * 4).rounded() / 4 }
         fastest = 0
         var seen = Set<String>()
@@ -253,6 +255,8 @@ final class VehicleLayer: MapLayer {
                 }
                 let most = placed.reduce(0) { max($0, $1.speed) } * perMetre * (scene.tilted ? 2 : 1)
                 placedUntil = surface.isMoving ? start + min(0.05, 0.5 / max(most, 1)) : 0
+            } else if let led, let n = placed.firstIndex(where: { $0.vehicle.id == led }) {
+                placed[n] = source.layout.again(placed[n])
             }
             if surface.isMoving {
                 scene.until = CACurrentMediaTime() + Self.newWork

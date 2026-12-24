@@ -43,7 +43,7 @@ struct Station3DCard: View {
             get: { rest.detent(low: low) },
             set: { d in
                 let to: Station3DRest = d == .large ? .large : d == .half ? .half : .low
-                if to != rest { Haptics.play(.snap) }
+                if to != rest { Haptics.answer(.snap) }
                 rest = to
             }))
         .presentationBackgroundInteraction(.enabled(upThrough: low > screen * 0.45 ? .height(low) : .half))

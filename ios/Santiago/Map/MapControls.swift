@@ -1,16 +1,58 @@
 import SwiftUI
 
-/// The round buttons at the end of the map's top edge: where you are, the layers, and the compass while the map is turned.
+/// The round buttons at the end of the map's top edge: where you are, the layers, and the compass while the map is turned; under the trip's
+/// card those the sheet leaves room for (`MapButtons`).
 struct MapControls: View {
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var isTurned = false
+    /// Where they begin on the screen.
+    @State private var top: CGFloat = 0
+
+    private var room: CGFloat? {
+        guard app.sheetIsUp(search), app.screenHeight > 0, app.sheetHeight > 0 else { return nil }
+        return app.screenHeight - app.sheetHeight - MapButtons.gap - top
+    }
 
     var body: some View {
+        let shown = MapButtons.shown(room: room, isTurned: isTurned)
         GlassEffectContainer(spacing: 6) {
-            VStack(spacing: 10) {
-                LocateButton()
-                RoundGlassButton("square.3.layers.3d", label: "Map layers") { app.showMapLayers = true }
-                MapCompass(map: app.map).frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+            VStack(spacing: MapButtons.gap) {
+                ForEach(shown, id: \.self) { b in
+                    button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
+                }
             }
+        }
+        .frame(width: MapButtons.size, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+        .background { MapTurn(map: app.map, isTurned: $isTurned) }
+        .animation(.easeOut(duration: 0.2), value: shown)
+    }
+
+    @ViewBuilder private func button(_ b: MapButtons) -> some View {
+        switch b {
+        case .locate: LocateButton()
+        case .layers: RoundGlassButton("square.3.layers.3d", label: "Map layers") { app.showMapLayers = true }
+        case .compass: MapCompass(map: app.map)
+        }
+    }
+}
+
+/// Says whether the map is turned away from north.
+private struct MapTurn: View {
+    let map: MapModel
+    @Binding var isTurned: Bool
+    @State private var ears = Ears()
+
+    private final class Ears {}
+
+    private func hear(_ heading: Double) { if (min(heading, 360 - heading) > 1) != isTurned { isTurned.toggle() } }
+
+    var body: some View {
+        Color.clear.onAppear {
+            hear(map.heading)
+            map.onCameraMove(ears) { hear($0.heading) }
         }
     }
 }
@@ -30,7 +72,7 @@ struct LocateButton: View {
     var body: some View {
         RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.state == .on), action: locate)
             .onChange(of: app.location.isAuthorized) { _, may in
-                if may, wantsToFollow { app.page = .map; map.follow = .location }
+                if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
                 wantsToFollow = false
             }
             .alert(Text("Location is off"), isPresented: $asksForLocation) {
@@ -73,40 +115,33 @@ struct LocateButton: View {
                 app.page = .map
                 return tracking.camera.start()
             }
+            if !isOnMap || map.follow == .none { map.arrivalIsFelt = true }
             if isOnMap { map.cycleFollow() } else { app.page = .map; map.follow = .location }
         }
     }
 }
 
-/// There while the map is turned; a tap puts north up again.
+/// A tap puts north up again.
 private struct MapCompass: View {
     let map: MapModel
     /// Degrees from north, while the map moves too.
     @State private var heading = 0.0
     @State private var ears = Ears()
-    @Environment(\.accessibilityReduceMotion) private var still
 
     private final class Ears {}
-    private var isTurned: Bool { min(heading, 360 - heading) > 1 }
 
     var body: some View {
-        ZStack {
-            if isTurned {
-                // (only the needle turns: glass that turns is drawn as large as the square round it)
-                Button { Haptics.play(.select); map.setCamera(heading: 0) } label: {
-                    Image(systemName: "location.north.fill")
-                        .font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary)
-                        .rotationEffect(.degrees(-heading))
-                        .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("North up")
-                .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
-            }
+        // (only the needle turns: glass that turns is drawn as large as the square round it)
+        Button { Haptics.play(.select); map.setCamera(heading: 0) } label: {
+            Image(systemName: "location.north.fill")
+                .font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary)
+                .rotationEffect(.degrees(-heading))
+                .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+                .contentShape(Circle())
+                .glassEffect(.regular.interactive(), in: .circle)
         }
-        .animation(.easeOut(duration: 0.2), value: isTurned)
+        .buttonStyle(.feltPlain)
+        .accessibilityLabel("North up")
         .onAppear {
             heading = map.heading
             map.onCameraMove(ears) { if abs($0.heading - heading) > 0.2 { heading = $0.heading } }

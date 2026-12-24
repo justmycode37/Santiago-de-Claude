@@ -50,14 +50,18 @@ struct VehicleCardScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            Button("Follow") {
+            Button(isFollowed ? "Following" : "Follow") {
                 Haptics.play(.toggle(!isFollowed))
                 if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
             }
             .buttonStyle(.chip(on: isFollowed))
             .lineLimit(1)
             .layoutPriority(1)
-            .accessibilityLabel(isFollowed ? "Stop following" : "Follow")
+            // (beside where it goes, which needs the room more in the largest sizes)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityShowsLargeContentViewer()
+            .accessibilityLabel("Follow")
+            .accessibilityAddTraits(isFollowed ? .isSelected : [])
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 10)

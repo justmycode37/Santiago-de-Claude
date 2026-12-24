@@ -154,22 +154,34 @@ struct EdgeReachTests {
 }
 
 struct MenuVeilTests {
-    @Test func growsTowardsTheWords() {
-        #expect(MenuVeil.colour(at: 1) == 0.12)
-        #expect(abs(MenuVeil.colour(at: 0) - 0.78) < 1e-9)
-        let all = stride(from: 0.0, through: 1, by: 0.02).map(MenuVeil.colour(at:))
-        #expect(zip(all, all.dropFirst()).allSatisfy { $0 >= $1 })
+    /// A long line, a short one 50 points under it, and one far below.
+    private let words = [CGRect(x: -200, y: 100, width: 420, height: 28), CGRect(x: -200, y: 150, width: 320, height: 28), CGRect(x: -200, y: 500, width: 320, height: 28)]
+    private func share(_ x: CGFloat, _ y: CGFloat) -> CGFloat { MenuVeil.share(at: CGPoint(x: x, y: y), words: words) }
+
+    @Test func isAsWideAsTheWords() {
+        #expect(share(210, 114) == 1 && share(110, 164) == 1) // under the last letters
+        #expect(share(170, 514) < share(170, 114)) // (a short line reaches less far)
+        let far = MenuVeil.room + MenuVeil.reach
+        #expect(share(220 + far, 114) == 0 && share(60, 528 + far) == 0)
+        #expect(share(60, 340) < 0.05) // nothing is written there
     }
 
-    @Test func theBlursAddUp() {
-        let all = MenuVeil.blurs.map { $0.radius * $0.radius }.reduce(0, +).squareRoot()
-        #expect(abs(all - MenuVeil.radius.upperBound) < 1)
-        // only the first is there at the far side
-        #expect(MenuVeil.blurs.map { EdgeReach.part(MenuVeil.share(at: 1), from: $0.from, to: $0.to) } == [1, 0, 0])
-        #expect(MenuVeil.blurs.map { EdgeReach.part(MenuVeil.share(at: 0), from: $0.from, to: $0.to) } == [1, 1, 1])
+    @Test func hasNoSteps() {
+        #expect(share(60, 139) > 0.98) // one shape from line to line
+        for y in stride(from: CGFloat(0), through: 640, by: 7) {
+            let row = stride(from: CGFloat(0), through: 400, by: 6).map { share($0, y) }
+            #expect(zip(row, row.dropFirst()).allSatisfy { $0 >= $1 && $0 - $1 < 0.2 }) // softly less, away from the words
+        }
     }
 
-    @Test func thePageIsSoftBeforeTheWordsSide() {
+    @Test func isMadeForThePlaceItIsShownIn() {
+        let area = CGRect(x: 0, y: 40, width: 402, height: 560), s = MenuVeil.shares(in: area, words: words)
+        #expect(s.width == 67 && s.height == 94 && s.bytes.count == s.width * s.height)
+        #expect(s.bytes[Int((114 - area.minY) / MenuVeil.step) * s.width] == 255)
+        #expect(s.bytes[Int((114 - area.minY) / MenuVeil.step) * s.width + s.width - 1] == 0)
+    }
+
+    @Test func thePageIsSoftBeforeTheWordsAreThere() {
         let away = MenuVeil.parts(0), all = MenuVeil.parts(1), half = MenuVeil.parts(0.5)
         #expect(away.soft == 0 && away.deep == 0)
         #expect(all.soft == 1 && all.deep == 1)
