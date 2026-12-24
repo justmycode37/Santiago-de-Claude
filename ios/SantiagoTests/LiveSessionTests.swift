@@ -713,15 +713,22 @@ final class LiveSessionTests: XCTestCase {
         let t = now + 2400, way = [Town.at(-150, 100), Town.at(-150, 0), Town.at(0, 0)], a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
         app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [Town.walk(.access, way, dep: t - 300, seconds: 300, to: a), Town.ride("a", a, b)])), via: nil))
         app.location.pretend(fix(way[0]), heading: 180)
-        app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 440, right: 0)
-        tracking.start(journeyID: "a")
-        await until("the map is at the traveller") { tracking.camera.isHere }
-        try await Task.sleep(for: .milliseconds(200))
-        app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 230, right: 0)
         let free = 667.0 - 150 - 230, seen = FollowCam.ahead(below: free * 0.2, above: free * 0.42, height: 667, zoom: FollowCam.walkZoom, latitude: way[0].latitude, pitch: FollowCam.pitch)
         let close = FollowCam.walkZoom(bend: try XCTUnwrap(FollowCam.bend(LiveLine(way), fromKm: 0)), seen: seen)
         XCTAssertLessThan(close, FollowCam.walkZoom - 0.1, "(the bend is out of sight at the usual one)")
-        await until("the bend is seen") { abs(app.map.zoom - close) < 0.06 }
+        // (the second time the sheet has long been where it is as Start is touched)
+        for _ in 0..<2 {
+            app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 440, right: 0)
+            tracking.start(journeyID: "a")
+            await until("the map is at the traveller") { tracking.camera.isHere }
+            try await Task.sleep(for: .milliseconds(200))
+            app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 230, right: 0)
+            await until("the bend is seen") { abs(app.map.zoom - close) < 0.06 }
+            app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 440, right: 0)
+            try await Task.sleep(for: .milliseconds(1200))
+            tracking.stop()
+            app.map.setCamera(zoom: 10, duration: 0)
+        }
     }
 
     /// Behind another page it rests, and is right at once when the map is seen again.
@@ -739,6 +746,28 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertGreaterThan(off(Town.at(-900, 0)), 400)
         app.map.isCovered = false
         await until("it is where they are now") { off(Town.at(-900, 0)) < 150 }
+    }
+
+    /// Back from the background the map counts as seen a moment before the app may draw: it is where they are at once, and does not glide the whole way.
+    func testTheMapDoesNotGlideAfterThePhoneWasInThePocket() async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: 35, walk: 300)
+        app.location.pretend(fix(Town.at(-300, 0)), heading: 40)
+        tracking.start(journeyID: "a")
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
+        try await Task.sleep(for: .seconds(1))
+        var isActive = false
+        tracking.camera.isActive = { isActive }
+        app.map.isBehind = true
+        app.location.pretend(fix(Town.at(-3000, 0)), heading: 40)
+        try await Task.sleep(for: .milliseconds(400))
+        app.map.isBehind = false
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertLessThan(off(Town.at(-300, 0)), 150, "not before the app may draw")
+        isActive = true
+        await until("it moves") { off(Town.at(-300, 0)) > 160 }
+        XCTAssertLessThan(off(Town.at(-3000, 0)), 150, "in one step")
     }
 
     /// Moved by hand the day before the trip: the way back is there. A step they looked at is let go once the trip goes on, and the map stays.
@@ -792,6 +821,17 @@ final class LiveSessionTests: XCTestCase {
         await until("it is at the step under way") { scrolled() > 200 }
         app.detent = .half
         await until("that step alone again") { !shows("Aarau") && scrolled() < 5 }
+
+        // a part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide
+        live.tracking.camera.pause()
+        app.journeys.focusedPart = 1
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(app.journeys.focusedPart, 1)
+        live.tracking.camera.start()
+        await until("the whole trip is on the map") { app.journeys.focusedPart == nil }
+        app.journeys.focusedPart = 1
+        window.rootViewController = UIViewController()
+        await until("and after the guide") { app.journeys.focusedPart == nil }
     }
 
     /// Nobody knows yet where they are: the map waits at the trip's first place, never over the whole of it, and goes once a position comes.

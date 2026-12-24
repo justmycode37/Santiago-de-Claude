@@ -78,9 +78,9 @@ struct TrackingScreen: View {
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
         // (the map is theirs again)
-        .onChange(of: tracking.camera.state) { _, s in if s == .on { tracking.forgetFocus() } }
+        .onChange(of: tracking.camera.state) { _, s in if s == .on { tracking.showWhole() } }
         .onDisappear {
-            tracking.forgetFocus()
+            tracking.showWhole()
             if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
         }
     }

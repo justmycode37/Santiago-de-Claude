@@ -699,6 +699,10 @@ final class TrackingStore {
     /// The trip has gone on, or the map is somebody else's: it stays where it is.
     func forgetFocus() {
         guard focus != nil else { return }
+        showWhole()
+    }
+    /// No part of the trip stands out on the map any more, whoever chose it ("Done" in a station's 3D view does too).
+    func showWhole() {
         focus = nil
         app.journeys.focusedPart = nil
     }
