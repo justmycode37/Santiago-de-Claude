@@ -29,6 +29,13 @@ struct WebIcon {
     init(box: CGRect = CGRect(x: 0, y: 0, width: 24, height: 24), width: CGFloat, _ parts: [Part], cap: CGLineCap = .round, tile: Color? = nil, ink: Color = .white) {
         (self.box, self.width, self.parts, self.cap, self.tile, self.ink) = (box, width, parts, cap, tile, ink)
     }
+
+    /// The same on a tile of another colour; on yellow the web draws in navy.
+    func on(_ tile: Color) -> WebIcon {
+        var icon = self
+        (icon.tile, icon.ink) = (tile, tile == Palette.sun ? Palette.onBrand : .white)
+        return icon
+    }
 }
 
 /// An icon at the web's size, in the foreground colour. Say nothing about it to VoiceOver: what it stands beside, or its button, does.

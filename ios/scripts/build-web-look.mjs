@@ -112,6 +112,12 @@ const ofClass = (name) => new RegExp(`<svg class="${name}"[\\s\\S]*?</svg>`).exe
 const settings = Object.fromEntries([...html.matchAll(/<span class="set-ic" style="--c:([^;"]+)(?:;--f:(#\w+))?"[^>]*>(<svg(?:(?!<\/svg>)[\s\S])*<\/svg>)<\/span>\s*<(?:span|div) class="set-text"[^>]*>\s*<b[^>]*>([^<]+)</g)]
   .map(([, color, fg, svg, title]) => [title.replace(/&\w+;/g, " "), { svg, color, fg }]));
 
+/** The icons of the add-ons' own settings, each by a word that stands before it in its file. */
+const preference = (file, word) => {
+  const text = read(`src/extensions/${file}`), [, d, color, fg] = /icon: \{ path: '([^']+)', color: '([^']+)'(?:, ink: '([^']+)')? \}/.exec(text.slice(text.indexOf(word))) ?? fail(`${word}?`);
+  return { svg: path(d), color, fg };
+};
+
 /** Group in WebIcon, where it is from, the width of its lines where the web shows it, the icons. */
 const GROUPS = [
   ["K", "src/app/sheet.ts KICON: journeys, places, everything in a sheet", 2, constant("src/app/sheet.ts", "KICON")],
@@ -132,6 +138,10 @@ const GROUPS = [
     lock: /class="set-foot set-private"[^>]*>(<svg[\s\S]*?<\/svg>)/.exec(html)[1],
   }],
   ["Addon", "src/extensions/runtime.ts: the add-ons by their ids", 2.1, addons],
+  ["Preference", "src/extensions: the add-ons' own settings, with the colour of their tiles", 2.1, {
+    firstPerson: preference("station-3d/index.ts", "'firstPerson'"), lowVision: preference("events/index.ts", "'lowVision'"), women: preference("events/index.ts", "'women'"),
+    tripHistory: preference("fares/index.ts", "'Trip history'"), lifts: preference("ski/index.ts", "'Lift busyness'"), speed: preference("sport-area.ts", "title: tr.title"),
+  }],
   ["Event", "src/extensions/events: the kinds of events", 2, events],
   ["Card", "src/app/place-sheet.ts: a place's sheet", 2.2, constant("src/app/place-sheet.ts", "ICON", { svg: (inner) => inner })],
   ["Glyph", "src/map-layers.ts and src/app/search-places.ts: places on the map", 2, paths({ ...constant("src/map-layers.ts", "GLYPHS"), ...constant("src/app/search-places.ts", "ICON_PATH") })],
@@ -224,9 +234,11 @@ function drawn(icon, width) {
   const tile = color ? `, tile: ${swiftColour(color)}${fg ? `, ink: ${swiftColour(fg)}` : ""}` : "";
   return `WebIcon(${size}width: ${own}, [${parts.join(", ")}]${cap}${tile})`;
 }
+const NAMED = new Set(["Glyph"]);
 const RESERVED = new Set(["return", "switch", "in", "is", "as", "default"]);
 const groups = GROUPS.map(([name, from, width, icons]) => `    /// ${from}\n    enum ${name} {\n${Object.entries(icons)
-  .map(([id, icon]) => { const n = camel(id); return `        static let ${RESERVED.has(n) ? `\`${n}\`` : n} = ${drawn(icon, width)}`; }).join("\n")}\n    }`);
+  .map(([id, icon]) => { const n = camel(id); return `        static let ${RESERVED.has(n) ? `\`${n}\`` : n} = ${drawn(icon, width)}`; }).join("\n")}${NAMED.has(name)
+  ? `\n        /// By the names the web's data has for them.\n        static let named: [String: WebIcon] = [${Object.keys(icons).map((id) => `"${id}": ${camel(id)}`).join(", ")}]` : ""}\n    }`);
 
 // ---- The files ----
 

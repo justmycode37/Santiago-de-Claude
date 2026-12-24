@@ -2,20 +2,81 @@ import SwiftUI
 
 // The rows of the web's settings and add-ons (`.set-…` in index.html): groups of rows on `spCard`, with the page `spBg` behind.
 
-/// The words over a group (`.set-head`).
-struct SetHead: View {
+/// A page behind a row of the settings (`.lang-page`): the way back stays at the top, the title goes with what is under it.
+struct SetPage<Top: View, Content: View>: View {
     let title: Text
-    /// Below something that keeps its own distance.
-    var isFirst = false
+    /// The page it goes back to.
+    let back: Text
+    /// Stays under the way back (the search of the languages).
+    @ViewBuilder let top: Top
+    @ViewBuilder let content: Content
+    @Environment(\.dismiss) private var dismiss
 
-    init(_ title: LocalizedStringKey, isFirst: Bool = false) { (self.title, self.isFirst) = (Text(title), isFirst) }
+    init(_ title: Text, back: Text = Text("Settings"), @ViewBuilder top: () -> Top, @ViewBuilder content: () -> Content) {
+        (self.title, self.back, self.top, self.content) = (title, back, top(), content())
+    }
 
     var body: some View {
-        title.textCase(.uppercase).type(13, tracking: 0.26).foregroundStyle(Palette.barSecondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                title.type(34, 700, line: 37.4, tracking: 0.34).foregroundStyle(Palette.barText).fixedSize(horizontal: false, vertical: true)
+                    .padding(EdgeInsets(top: 4, leading: 0, bottom: 12, trailing: 0))
+                    .accessibilityAddTraits(.isHeader)
+                content
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(EdgeInsets(top: isFirst ? 0 : 28, leading: 16, bottom: 8, trailing: 16))
-            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 40)
+        }
+        .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                Button { dismiss() } label: {
+                    HStack(spacing: 2) { Icon(WebIcon.Bar.back, size: 24, line: 2.6); back.type(17) }
+                        .padding(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 10)).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.setButton)
+                .accessibilityLabel(Text("Back"))
+                .accessibilityHint(back)
+                .padding(.leading, -10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                top
+            }
+            .padding(EdgeInsets(top: 10, leading: 16, bottom: 0, trailing: 16))
+            .background(Palette.spBg.ignoresSafeArea())
+        }
+        .background(Palette.spBg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar) // (not only its button: the swipe back from the edge stays)
     }
+}
+
+extension SetPage where Top == EmptyView {
+    init(_ title: Text, back: Text = Text("Settings"), @ViewBuilder content: () -> Content) { self.init(title, back: back, top: { EmptyView() }, content: content) }
+}
+
+/// The words over a group (`.set-head`), with something to do at their end (`.set-headrow`).
+struct SetHead<Link: View>: View {
+    let title: Text
+    /// Below something that keeps its own distance.
+    let isFirst: Bool
+    @ViewBuilder let link: Link
+
+    init(_ title: Text, isFirst: Bool = false, @ViewBuilder link: () -> Link) { (self.title, self.isFirst, self.link) = (title, isFirst, link()) }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            title.textCase(.uppercase).type(13, tracking: 0.26).foregroundStyle(Palette.barSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            link.type(15).buttonStyle(.setButton)
+        }
+        .padding(EdgeInsets(top: isFirst ? 0 : 28, leading: 16, bottom: Link.self == EmptyView.self ? 8 : 15, trailing: 16))
+    }
+}
+
+extension SetHead where Link == EmptyView {
+    init(_ title: LocalizedStringKey, isFirst: Bool = false) { self.init(Text(title), isFirst: isFirst) }
+    init(_ title: Text, isFirst: Bool = false) { self.init(title, isFirst: isFirst) { EmptyView() } }
 }
 
 /// The small print under a group (`.set-foot`).
@@ -260,6 +321,41 @@ struct SetSlider: View {
             }
         }
     }
+}
+
+/// Words alone that do something, in a row of their own (`.set-reset`; under other rows with a line over it, `.set-line`).
+struct SetAction: View {
+    let title: LocalizedStringKey
+    var hasLine = false
+    let action: () -> Void
+
+    init(_ title: LocalizedStringKey, hasLine: Bool = false, action: @escaping () -> Void) { (self.title, self.hasLine, self.action) = (title, hasLine, action) }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).type(17).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).padding(.horizontal, 16).contentShape(Rectangle())
+        }
+        .buttonStyle(.setButton)
+        .overlay(alignment: .top) { if hasLine { Palette.hair.frame(height: 0.5) } }
+    }
+}
+
+/// Words that are a button in the settings, fainter while pressed (`.set-link`, `.set-mini`, `.lang-back`).
+struct SetButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look()) }
+
+    private struct Look: ButtonStyle {
+        @Environment(\.accessibilityShowButtonShapes) private var showsShape
+        @Environment(\.isEnabled) private var isEnabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.underline(showsShape).foregroundStyle(Palette.accentInk).opacity(configuration.isPressed ? 0.55 : isEnabled ? 1 : 0.5)
+        }
+    }
+}
+
+extension PrimitiveButtonStyle where Self == SetButtonStyle {
+    static var setButton: SetButtonStyle { SetButtonStyle() }
 }
 
 /// A row that leads further, grey while pressed (`.set-nav`).

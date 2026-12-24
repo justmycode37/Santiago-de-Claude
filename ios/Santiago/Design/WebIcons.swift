@@ -151,6 +151,16 @@ extension WebIcon {
         static let mtb = WebIcon(width: 2.1, [.line("M2 16C2 17.933 3.567 19.5 5.5 19.5C7.433 19.5 9 17.933 9 16C9 14.067 7.433 12.5 5.5 12.5C3.567 12.5 2 14.067 2 16M15 16C15 17.933 16.567 19.5 18.5 19.5C20.433 19.5 22 17.933 22 16C22 14.067 20.433 12.5 18.5 12.5C16.567 12.5 15 14.067 15 16M5.5 16L9.5 8.5L15.5 8.5L18.5 16M9.5 8.5L12 16L5.5 16M12 16L15.5 8.5M15.5 8.5L14.7 5.5L17 5.5M8 8.5L11 8.5")], tile: Palette.navy)
     }
 
+    /// src/extensions: the add-ons' own settings, with the colour of their tiles
+    enum Preference {
+        static let firstPerson = WebIcon(width: 2.1, [.line("M2.5 12C2.5 12 6 5.5 12 5.5C18 5.5 21.5 12 21.5 12C21.5 12 18 18.5 12 18.5C6 18.5 2.5 12 2.5 12ZM12 9.5C10.619 9.5 9.5 10.619 9.5 12C9.5 13.381 10.619 14.5 12 14.5C13.381 14.5 14.5 13.381 14.5 12C14.5 10.619 13.381 9.5 12 9.5Z")], tile: Palette.navy)
+        static let lowVision = WebIcon(width: 2.1, [.line("M2.5 12C2.5 12 6 5.5 12 5.5C18 5.5 21.5 12 21.5 12C21.5 12 18 18.5 12 18.5C6 18.5 2.5 12 2.5 12ZM12 9C10.343 9 9 10.343 9 12C9 13.657 10.343 15 12 15C13.657 15 15 13.657 15 12C15 10.343 13.657 9 12 9Z")], tile: Palette.rose)
+        static let women = WebIcon(width: 2.1, [.line("M12 4C10.067 4 8.5 5.567 8.5 7.5C8.5 9.433 10.067 11 12 11C13.933 11 15.5 9.433 15.5 7.5C15.5 5.567 13.933 4 12 4ZM5 20.5C5 16.634 8.134 13.5 12 13.5C15.866 13.5 19 16.634 19 20.5")], tile: Palette.rose)
+        static let tripHistory = WebIcon(width: 2.1, [.line("M3 6L21 6L21 10C19.895 10 19 10.895 19 12C19 13.105 19.895 14 21 14L21 18L3 18L3 14C4.105 14 5 13.105 5 12C5 10.895 4.105 10 3 10ZM15 7L15 9M15 12L15 13M15 16L15 17")], tile: Palette.navy)
+        static let lifts = WebIcon(width: 2.1, [.line("M12 3C7.029 3 3 7.029 3 12C3 16.971 7.029 21 12 21C16.971 21 21 16.971 21 12C21 7.029 16.971 3 12 3ZM12 7L12 12L15 14")], tile: Palette.navy)
+        static let speed = WebIcon(width: 2.1, [.line("M4 17C4 12.582 7.582 9 12 9C16.418 9 20 12.582 20 17M12 17L16 12")], tile: Palette.navy)
+    }
+
     /// src/extensions/events: the kinds of events
     enum Event {
         static let language = WebIcon(width: 2, [.line("M5 5L19 5C20.105 5 21 5.895 21 7L21 15C21 16.105 20.105 17 19 17L11 17L7 20.5L7 17L5 17C3.895 17 3 16.105 3 15L3 7C3 5.895 3.895 5 5 5Z")], tile: Color(hex: 0x344D77))
@@ -239,6 +249,8 @@ extension WebIcon {
         static let mask = WebIcon(width: 2, [.line("M4 5L20 5L20 12C20 16.418 16.418 20 12 20C7.582 20 4 16.418 4 12ZM8.5 10L8.51 10M15.5 10L15.51 10M9 14.5C9.759 15.361 10.852 15.854 12 15.854C13.148 15.854 14.241 15.361 15 14.5")])
         static let bread = WebIcon(width: 2, [.line("M5 11C5 8.515 8.134 6.5 12 6.5C15.866 6.5 19 8.515 19 11L19 19L5 19ZM9 9.5L9 12.5M12 9L12 12M15 9.5L15 12.5")])
         static let eye = WebIcon(width: 2, [.line("M2.5 12C2.5 12 6 5.5 12 5.5C18 5.5 21.5 12 21.5 12C21.5 12 18 18.5 12 18.5C6 18.5 2.5 12 2.5 12ZM9.5 12C9.5 13.381 10.619 14.5 12 14.5C13.381 14.5 14.5 13.381 14.5 12C14.5 10.619 13.381 9.5 12 9.5C10.619 9.5 9.5 10.619 9.5 12")])
+        /// By the names the web's data has for them.
+        static let named: [String: WebIcon] = ["calendar": calendar, "cross": cross, "wc": wc, "drop": drop, "hospital": hospital, "sign": sign, "bolt": bolt, "aed": aed, "tooth": tooth, "phone": phone, "shield": shield, "info": info, "people": people, "heart": heart, "mail": mail, "building": building, "briefcase": briefcase, "book": book, "glass": glass, "wifi": wifi, "brush": brush, "plug": plug, "lock": lock, "fork": fork, "icecream": icecream, "cup": cup, "bag": bag, "cart": cart, "bench": bench, "stall": stall, "shelter": shelter, "cash": cash, "tree": tree, "wheelchair": wheelchair, "elevator": elevator, "tactile": tactile, "sound": sound, "ticket": ticket, "bus": bus, "train": train, "bike": bike, "wrench": wrench, "car": car, "parking": parking, "swing": swing, "child": child, "school": school, "ball": ball, "star": star, "swim": swim, "bed": bed, "worship": worship, "bin": bin, "plane": plane, "castle": castle, "scissors": scissors, "tent": tent, "mask": mask, "bread": bread, "eye": eye]
     }
 
     /// src/app/journey-steps.ts: the steps of a followed journey
