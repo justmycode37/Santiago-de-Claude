@@ -44,7 +44,7 @@ glass under the bar, whatever the sheet shows. Everywhere else the strip says ho
 phone points. While the compass is disturbed (`FollowCam.trusts`) the map is turned the way the trip goes. Until a position comes it waits at the trip's first place, and the location button does not say
 that the map follows (`FollowCamera.isHere`). A move by hand ends it, the location button brings it back.
 
-**A vehicle's card** has a way out at every height, whether it is followed or only open: the round arrow at its top left, the ✕ of the small card, a swipe down (`AppModel.leave(vehicle:)`). The map stays
+**A vehicle's card** has a way out at every height, whether it is followed or only open: the round ‹ at its top left (the same as in the bar of a trip under way), the ✕ of the small card, a swipe down (`AppModel.leave(vehicle:)`). The map stays
 where it is.
 
 ## GPS and the battery

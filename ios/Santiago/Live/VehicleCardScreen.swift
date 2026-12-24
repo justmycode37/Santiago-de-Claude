@@ -46,7 +46,7 @@ struct VehicleCardScreen: View {
     private var head: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                RoundGlassButton("arrow.backward", label: vehicles.followedKey == key ? "Stop following" : "Back", action: leave)
+                RoundGlassButton("chevron.backward", label: vehicles.followedKey == key ? "Stop following" : "Back", action: leave)
                 Spacer(minLength: 0)
                 follow
             }
