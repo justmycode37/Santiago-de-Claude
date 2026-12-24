@@ -1,0 +1,361 @@
+// LOGIC_TEST
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+/// The journey as steps, its live times, changes, platforms and via (src/app/journey-steps.ts, live-engine.ts).
+final class JourneyStepsTests: XCTestCase {
+    private let here = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
+    private func north(_ metres: Double) -> CLLocationCoordinate2D { .init(latitude: here.latitude + metres / 111_195, longitude: here.longitude) }
+    private func t(_ m: Int, _ s: Int = 0) -> Double { Double(Fx.at(m, s)) }
+    private let bern = "st:Parentch:1:sloid:7000", olten = "st:Parentch:1:sloid:218", zurich = "st:Parentch:1:sloid:3000"
+    private let past = 0.0 // no time has come
+
+    /// Walk 5 min, IC 12:10–12:40, change (5 min walk), S3 12:50–13:10, walk 3 min.
+    private func twoRides(live: Bool = false, dep2: Int = 50, toLabel: String = "4", nextLabel: String = "7") -> Journey {
+        Journey(Fx.journey("two", [
+            Fx.walk(.access, dep: Fx.at(4), arr: Fx.at(9), from: north(0), to: north(400)),
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: bern, label: "7", dep: Fx.at(10), pos: north(400)),
+                    to: Fx.call(5, "Olten", id: olten, label: toLabel, arr: Fx.at(40), pos: north(5000))),
+            Fx.walk(.transfer, dep: Fx.at(40), arr: Fx.at(45), from: north(5000), to: north(5200)),
+            Fx.ride("s3", line: Fx.s3, headsign: "Aarau", from: Fx.call(2, "Olten", id: olten, label: nextLabel, dep: Fx.at(dep2), pos: north(5200)),
+                    to: Fx.call(6, "Aarau", id: zurich, label: "1", arr: Fx.at(70), pos: north(9000))),
+            Fx.walk(.egress, dep: Fx.at(70), arr: Fx.at(73), from: north(9000), to: north(9300)),
+        ]))
+    }
+    private func trip(_ j: Journey, _ n: Int, cancelled: Bool = false, _ change: (inout [Kante_V1_StopCall]) -> Void) -> Kante_V1_Trip {
+        .with { t in
+            t.calls = j.rides[n].legs[0].calls
+            for k in t.calls.indices { t.calls[k].live = true }
+            change(&t.calls)
+            t.cancelled = cancelled
+            t.liveInfo.state = .predicted
+        }
+    }
+
+    func testStepsOfAJourneyWithAChange() {
+        let l = JourneyTimeline(twoRides(), destination: "Home")
+        XCTAssertEqual(l.steps.map(\.kind), [.walk, .ride, .change, .ride, .walk, .arrive])
+        XCTAssertEqual(l.steps[0].toName, "Bern")
+        XCTAssertEqual(l.steps[0].minutes, 5)
+        XCTAssertEqual([l.steps[2].from, l.steps[2].next], [0, 1])
+        XCTAssertEqual([l.steps[2].t0, l.steps[2].t1], [t(40), t(45)])
+        XCTAssertTrue(l.steps[4].isFinal)
+        XCTAssertEqual(l.steps[4].toName, "Home")
+        XCTAssertEqual([l.start, l.end], [t(4), t(73)])
+        XCTAssertEqual(l.steps[0].nextRide, 0)
+        XCTAssertEqual(l.steps[4].prevRide, 1)
+        // the walk goes to the platform itself
+        XCTAssertTrue(l.steps[2].lines[0][1].isSame(as: l.steps[3].depAt!.coordinate))
+    }
+
+    func testAChangeWithoutAWalkHasALineOnlyToAnotherPlace() {
+        func change(_ metres: Double) -> JourneyStep {
+            JourneyTimeline(Journey(Fx.journey("c", [
+                Fx.ride("a", line: Fx.ic, headsign: "x", from: Fx.call(1, "Bern", id: bern, dep: Fx.at(0)), to: Fx.call(2, "Olten", id: olten, label: "4", arr: Fx.at(20), pos: north(0))),
+                Fx.ride("b", line: Fx.s3, headsign: "y", from: Fx.call(1, "Olten", id: olten, label: "5", dep: Fx.at(25), pos: north(metres)), to: Fx.call(2, "Aarau", arr: Fx.at(40))),
+            ])), destination: "x").steps[1]
+        }
+        XCTAssertTrue(change(10).lines.isEmpty)
+        XCTAssertEqual(change(20).lines.count, 1)
+        XCTAssertEqual(change(10).t1, t(25), "no walk: until the next departure")
+    }
+
+    func testLiveTimesMoveTheWalksTheChangeAndTheEnd() {
+        let j = twoRides()
+        var l = JourneyTimeline(j, destination: "Home")
+        l.apply(trip(j, 0) { $0[0].dep += 180; $0[1].arr += 240 }, ride: 0, leg: 0, at: Date())
+        l.apply(trip(j, 1) { $0[1].arr += 60 }, ride: 1, leg: 0, at: Date())
+        l.applyLiveTimes(now: past)
+        XCTAssertEqual([l.steps[0].t0, l.steps[0].t1], [t(7), t(12)], "the first walk follows the live departure")
+        XCTAssertEqual([l.steps[2].t0, l.steps[2].t1], [t(44), t(49)])
+        XCTAssertEqual(l.end, t(74))
+        XCTAssertEqual(l.spare(at: 2, now: past)?.text, "1 min to spare")
+        XCTAssertEqual(l.spare(at: 2, now: past)?.level, .tight)
+        XCTAssertEqual(l.changeRoomS(2), 360)
+        // said again, the walk does not move twice; back on time it moves back
+        l.applyLiveTimes(now: past)
+        XCTAssertEqual(l.steps[0].t0, t(7))
+        l.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: Date())
+        l.applyLiveTimes(now: past)
+        XCTAssertEqual(l.steps[0].t0, t(4))
+        XCTAssertEqual(l.journey.rides[0].from.dep, Fx.at(10), "the journey keeps the same live times")
+    }
+
+    func testACancelledRideDoesNotMoveTheWalkLater() {
+        let j = twoRides()
+        var l = JourneyTimeline(j, destination: "Home")
+        l.apply(trip(j, 0, cancelled: true) { $0[0].dep += 180 }, ride: 0, leg: 0, at: Date())
+        l.applyLiveTimes(now: past)
+        XCTAssertEqual(l.steps[0].t0, t(4))
+        XCTAssertEqual(l.rides[0].trouble(), .cancelled)
+    }
+
+    func testTheEndIsWhereTheTravellerIsSeen() {
+        var l = JourneyTimeline(twoRides(), destination: "Home")
+        XCTAssertEqual(l.endAt(1, place: StepPlace(i: 1, kmIn: 1), now: t(42)), t(42), "still on it: not over before now")
+        XCTAssertEqual(l.endAt(1, now: t(42)), t(40))
+        l.steps[1].got = .init(at: t(39), coordinate: north(5000))
+        XCTAssertEqual(l.endAt(1, now: t(42)), t(39))
+    }
+
+    func testSpareInWords() {
+        XCTAssertEqual(Spare(-30, estimated: false, extraMin: 0).level, .missed)
+        XCTAssertEqual(Spare(119, estimated: false, extraMin: 0).level, .tight)
+        XCTAssertTrue(Spare(120, estimated: false, extraMin: 0).easy)
+        XCTAssertTrue(Spare(200, estimated: false, extraMin: 4).short)
+        XCTAssertEqual(Spare(45, estimated: true, extraMin: 0).text, "Less than a minute to spare")
+        XCTAssertEqual(Spare(200, estimated: true, extraMin: 0).text, "About 3 min to spare")
+    }
+
+    // MARK: Platforms
+
+    func testAMovedPlatformGivesNewEndsAndAWalkToRouteAgain() {
+        let j = twoRides()
+        var l = JourneyTimeline(j, destination: "Home")
+        XCTAssertNil(l.requay())
+        l.apply(trip(j, 1) { $0[0].quay.label = "9"; $0[0].quay.id = "q9"; $0[0].quay.pos = Kante_V1_Coord(self.north(5300)) }, ride: 1, leg: 0, at: Date())
+        XCTAssertEqual(l.requay(), [2])
+        XCTAssertEqual(l.steps[2].lines[0][0].latitude, north(5000).latitude, accuracy: 1e-6)
+        XCTAssertEqual(l.steps[2].lines[0][1].latitude, north(5300).latitude, accuracy: 1e-6)
+        let ask = l.walkRequest(2, options: .init())
+        XCTAssertEqual(ask?.to.quay, "q9")
+        XCTAssertEqual(ask?.limitS, 600)
+        l.rewalked(2, nil, speed: 1.3)
+        XCTAssertTrue(l.steps[2].estimated)
+        XCTAssertEqual(l.steps[2].walkS!, 300 * 1.35 / 1.3, accuracy: 1)
+        XCTAssertNil(l.requay(), "only once")
+    }
+
+    func testALongerWalkToTheFirstPlatformStartsEarlier() {
+        let j = Journey(Fx.direct("a", dep: 10))
+        var l = JourneyTimeline(j, destination: "Home")
+        let end = l.steps[0].t1!
+        l.apply(trip(j, 0) { $0[0].quay.label = "9"; $0[0].quay.id = "q9"; $0[0].quay.pos.latE7 += 9000 }, ride: 0, leg: 0, at: Date())
+        XCTAssertEqual(l.requay(), [0])
+        func walk(_ s: Int32, _ m: UInt32) -> Kante_V1_Walk {
+            .with { $0.durationS = s; $0.distanceM = m; $0.geometry = Polyline.encode([north(0), north(Double(m))]) }
+        }
+        l.rewalked(0, walk(600, 700), speed: 1.3)
+        XCTAssertEqual(l.steps[0].t1, end)
+        XCTAssertEqual(l.steps[0].t0, end - 600)
+        XCTAssertEqual(l.steps[0].minutes, 10)
+        l.applyLiveTimes()
+        XCTAssertEqual(l.start, end - 600, "and stays so")
+        // whole minutes as the web has them
+        for (s, m, minutes) in [(61, 80, 1), (91, 100, 2), (20, 25, 1), (4, 5, 0)] {
+            l.rewalked(0, walk(Int32(s), UInt32(m)), speed: 1.3)
+            XCTAssertEqual(l.steps[0].minutes, minutes, "\(s) s")
+        }
+    }
+
+    func testThePartOfAJourneyIsAStep() {
+        let l = JourneyTimeline(twoRides(), destination: "Home"), parts = l.journey.parts
+        for i in parts.indices {
+            let st = l.place(part: i, kmIn: 0.5).map { l.steps[$0.i] }
+            if case .ride = parts[i] { XCTAssertEqual(st?.kind, .ride) } else { XCTAssertEqual(st?.isFoot, true) }
+        }
+        XCTAssertNil(l.place(part: 99, kmIn: 0))
+    }
+
+    func testTheSamePlatformAfterAllHasNoWalk() {
+        let j = twoRides()
+        var l = JourneyTimeline(j, destination: "Home")
+        l.apply(trip(j, 1) { $0[0].quay = j.rides[0].to.quay }, ride: 1, leg: 0, at: Date())
+        XCTAssertEqual(l.requay(), [])
+        XCTAssertTrue(l.steps[2].lines.isEmpty)
+        XCTAssertEqual(l.steps[2].footS, 0)
+    }
+
+    func testAnotherFloorIsSaid() {
+        var api = twoRides().api
+        api.legs[1].ride.from.quay.level = -2
+        let l = JourneyTimeline(Journey(api), destination: "Home")
+        XCTAssertEqual(l.levelChange(0)?.text, "Go down to level −2")
+        XCTAssertNil(l.levelChange(2))
+        api.legs[1].ride.to.quay.level = -1
+        XCTAssertEqual(JourneyTimeline(Journey(api), destination: "Home").levelChange(2)?.text, "Go up to street level")
+    }
+
+    func testAChangedPlatformIsAnotherNumber() {
+        XCTAssertNil(QuayText.changedFrom(Fx.call(1, "Bern", label: "7", planned: "7A")))
+        XCTAssertEqual(QuayText.changedFrom(Fx.call(1, "Bern", label: "8", planned: "7")), "7")
+        XCTAssertEqual(QuayText.key("Gleis 12AB"), "12")
+        XCTAssertEqual(QuayText.key("Kante H"), "H")
+    }
+
+    // MARK: Via
+
+    private func viaWalk(stay: Int = 900) -> (Journey, JourneyVia) {
+        let pin = JourneyVia(place: JourneyEnd(title: "Pin", latitude: north(500).latitude, longitude: 7.44), stayS: stay)
+        return (Journey(Fx.journey("v", [
+            Fx.walk(.toVia, dep: Fx.at(0), arr: Fx.at(6), from: north(0), to: north(500)),
+            Fx.walk(.fromVia, dep: Fx.at(21), arr: Fx.at(24), from: north(500), to: north(700)),
+            Fx.ride("b", line: Fx.tram9, headsign: "x", from: Fx.call(1, "Zytglogge", id: bern, label: "A", dep: Fx.at(26), pos: north(700)),
+                    to: Fx.call(2, "Wabern", id: olten, label: "A", arr: Fx.at(35), pos: north(3000))),
+        ])), pin)
+    }
+
+    func testAViaOnFoot() {
+        let (j, pin) = viaWalk(), l = JourneyTimeline(j, destination: "Home", via: pin)
+        XCTAssertEqual(l.steps.map(\.kind), [.walk, .walk, .ride, .arrive])
+        XCTAssertEqual(l.steps[0].toName, "Pin")
+        XCTAssertEqual([l.steps[1].t0, l.steps[1].t1], [t(21), t(24)])
+        XCTAssertNil(l.steps[0].nextRide)
+        XCTAssertEqual(l.viaSpot, .init(i: 0, walk: .to))
+        XCTAssertEqual(l.viaMark?.after, true)
+        XCTAssertEqual(l.viaArrival(now: past)?.t, t(6))
+        XCTAssertEqual(l.viaSpare(at: 1, now: past)?.seconds, 120)
+        XCTAssertEqual(l.viaOnward(1), 0)
+    }
+
+    func testAViaStationWithinAChangeTakesItsStayOfTheSpareTime() {
+        let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 120)
+        let l = JourneyTimeline(twoRides(), destination: "Home", via: stop, extraMin: 1)
+        XCTAssertEqual(l.viaSpot, .init(i: 2))
+        XCTAssertEqual(l.viaStay(at: 2), 120)
+        XCTAssertEqual(l.spare(at: 2, now: past)?.seconds, 180)
+        XCTAssertEqual(l.changeRoomS(2), 420)
+        let gone = stop, seat = JourneyVia(place: JourneyEnd(title: "Bern", latitude: 0, longitude: 0, kanteID: bern), stayS: 0)
+        XCTAssertEqual(JourneyTimeline(twoRides(), destination: "Home", via: seat).viaSpot, .init(i: 1, stop: 0))
+        var j = twoRides()
+        j.viaLeftOut = true
+        XCTAssertNil(JourneyTimeline(j, destination: "Home", via: gone).viaSpot)
+    }
+
+    func testWhatIsLeftOfTheStay() {
+        let (j, pin) = viaWalk()
+        var l = JourneyTimeline(j, destination: "Home", via: pin)
+        XCTAssertEqual(l.viaAhead(place: StepPlace(i: 0, kmIn: 0.2), now: t(3))?.stayS, 900, "on the way there")
+        l.steps[0].got = .init(at: t(5), coordinate: north(500))
+        XCTAssertEqual(l.viaAhead(place: StepPlace(i: 1, kmIn: 0), here: north(505), now: t(10))?.stayS, 600)
+        XCTAssertNil(l.viaAhead(place: StepPlace(i: 1, kmIn: 0.1), here: north(620), now: t(10)), "walked on")
+        XCTAssertNil(l.viaAhead(place: nil, now: t(21)), "the stay is over")
+    }
+
+    // MARK: News
+
+    func testWhatChangedIsSaidOnce() {
+        let j = twoRides(), now = Date(timeIntervalSince1970: t(0))
+        var l = JourneyTimeline(j, destination: "Home"), news = LiveNews(l.rides)
+        l.apply(trip(j, 0) { $0[0].dep += 240; $0[0].quay.label = "9" }, ride: 0, leg: 0, at: now)
+        XCTAssertEqual(news.changes(l.rides, now: now), ["IC 8 now leaves from platform 9.", "IC 8 is 4 min late, leaves at 12:14."])
+        XCTAssertEqual(news.changes(l.rides, now: now), [])
+        l.apply(trip(j, 0) { $0[0].quay.label = "9" }, ride: 0, leg: 0, at: now)
+        XCTAssertEqual(news.changes(l.rides, now: now), ["IC 8 is on time again, leaves at 12:10."])
+        l.apply(trip(j, 0, cancelled: true) { $0[0].quay.label = "9" }, ride: 0, leg: 0, at: now)
+        XCTAssertEqual(news.changes(l.rides, now: now), ["IC 8 is cancelled."])
+        XCTAssertEqual(news.changes(l.rides, now: now.addingTimeInterval(200)), [], "not heard of lately: nothing new")
+        l.apply(trip(j, 1) { $0[0].skipped = true }, ride: 1, leg: 0, at: now)
+        XCTAssertEqual(news.changes(l.rides, now: now), ["S3 no longer stops at Olten."])
+        XCTAssertEqual(l.rides[1].trouble(), .from)
+        XCTAssertNil(l.rides[1].trouble(aboard: true))
+    }
+
+    /// The reminder's notification says it: it is not said twice, and what it does not say is.
+    func testWhatANotificationSaysIsNotSaidAgain() {
+        let j = twoRides(), now = Date(timeIntervalSince1970: t(0))
+        var l = JourneyTimeline(j, destination: "Home"), news = LiveNews(l.rides)
+        l.apply(trip(j, 0, cancelled: true) { _ in }, ride: 0, leg: 0, at: now)
+        l.apply(trip(j, 1) { $0[0].quay.label = "9" }, ride: 1, leg: 0, at: now)
+        XCTAssertEqual(news.changes(l.rides, now: now, isOffSaid: true), ["S3 now leaves from platform 9."])
+        XCTAssertEqual(news.changes(l.rides, now: now), [])
+    }
+
+    func testARideGoneIsNoNewsButTheStopToGetOffIs() {
+        let j = twoRides(), now = Date(timeIntervalSince1970: t(20))
+        var l = JourneyTimeline(j, destination: "Home"), news = LiveNews(l.rides)
+        l.apply(trip(j, 0) { $0[0].dep += 240; $0[1].skipped = true }, ride: 0, leg: 0, at: now)
+        XCTAssertEqual(news.changes(l.rides, now: now), ["IC 8 no longer stops at Olten."])
+    }
+
+    func testOldLiveTimesAreSaid() {
+        let j = twoRides(), now = Date(timeIntervalSince1970: t(5))
+        var l = JourneyTimeline(j, destination: "Home")
+        XCTAssertEqual(l.toAsk(now: t(5)).map(\.trip), ["ic", "s3"])
+        XCTAssertEqual(l.toAsk(now: t(43)).map(\.trip), ["s3"])
+        XCTAssertEqual(l.toAsk(now: t(-40)), [])
+        // with a reminder: early too, every five minutes until the live times matter
+        XCTAssertEqual(l.toAsk(now: t(-400), isEarly: true).map(\.trip), ["ic", "s3"])
+        XCTAssertEqual(l.toAsk(now: l.end + 1900, isEarly: true), [])
+        XCTAssertEqual([-10_000, -2000, -1801, -1700, 60].map { l.awaitedS(now: l.start + $0) }, [300, 200, 30, 30, 30])
+        XCTAssertNil(l.stale(now: now, offline: true), "no live times: none are old")
+        l.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: now)
+        XCTAssertNil(l.stale(now: now.addingTimeInterval(74), offline: false))
+        XCTAssertEqual(l.stale(now: now.addingTimeInterval(75), offline: false), "Live times unavailable")
+        XCTAssertNil(l.stale(now: now.addingTimeInterval(75), offline: false, asking: true))
+        XCTAssertEqual(l.stale(now: now, offline: true), "Offline · check times at the stop")
+    }
+
+    /// The network goes right after the plan, before any trip was asked for: the plan's times are live ones that move on.
+    func testThePlansLiveTimesAreOldOffline() {
+        var a = Fx.direct("a", dep: 10, late: 4)
+        let l = JourneyTimeline(Journey(a), destination: "Home"), now = Date(timeIntervalSince1970: t(5))
+        XCTAssertNil(l.stale(now: now, offline: true), "the timetable's do not get old")
+        a.legs[1].ride.from.live = true
+        let live = JourneyTimeline(Journey(a), destination: "Home")
+        XCTAssertEqual(live.stale(now: now, offline: true), "Offline · check times at the stop")
+        XCTAssertNil(live.stale(now: now, offline: false))
+        XCTAssertNil(live.stale(now: Date(timeIntervalSince1970: t(75)), offline: true), "it is over")
+    }
+
+    // MARK: Walks
+
+    private func routed(_ change: (inout Kante_V1_Walk) -> Void = { _ in }) -> Kante_V1_Walk {
+        .with { w in
+            let line = [north(0), north(100), north(200), north(300)]
+            w.geometry = Polyline.encode(line)
+            w.distanceM = 300
+            w.durationS = 240
+            w.levels = [0, 0, -1, -1].map { l in .with { $0.level = l } }
+            let steps: [(Kante_V1_WalkStepKind, UInt32, UInt32, String)] = [(.depart, 0, 1, "Head north"), (.stairsDown, 1, 2, "Take the stairs down"),
+                                                                           (.walk, 2, 3, "Continue"), (.arrive, 3, 3, "Arrive")]
+            w.steps = steps.map { s in .with { $0.kind = s.0; $0.from = s.1; $0.to = s.2; $0.text = s.3 } }
+            change(&w)
+        }
+    }
+
+    func testTheDirectionsOfAWalk() {
+        let p = WalkParts(routed())!
+        XCTAssertEqual(p.directions.map(\.kind), [.depart, .stairsDown, .walk])
+        XCTAssertEqual(p.directions[1].connector, "stairs")
+        XCTAssertEqual(p.floors.map { [$0.from, $0.to] }, [[0, -1]])
+        XCTAssertEqual(p.metres, 300)
+        XCTAssertFalse(p.isUnchecked)
+        XCTAssertNil(WalkParts(.init()))
+    }
+
+    func testWhereNoWayIsMappedIsSaid() {
+        let p = WalkParts(routed { $0.approxStart = 1; $0.approxEnd = 3 })!
+        XCTAssertEqual(p.directions.first?.text, "Walk about 100 m where no way is mapped")
+        XCTAssertEqual(p.approxTo, 1)
+        XCTAssertNil(p.approxFrom, "the end of the line is no guess")
+        XCTAssertTrue(p.isUnchecked)
+        let flat = WalkParts(routed { $0.levels = []; $0.steps = []; $0.approxStart = 3 })!
+        XCTAssertEqual(flat.directions.map(\.text), ["Walk about 300 m where no way is mapped"])
+        XCTAssertTrue(flat.approximate)
+    }
+
+    func testDoorsAndAFlatterWay() {
+        let p = WalkParts(routed { w in
+            w.noStepFreeDoor = true
+            w.door.addr = "Kornhausplatz 18"
+            w.flatter.extraS = 130
+            w.flatter.lessClimbM = 25
+        })!
+        XCTAssertEqual(p.directions.first?.text, "There is time for a flatter way: 25 m less uphill, 2 min longer")
+        XCTAssertEqual(p.directions.suffix(2).map(\.text), ["No step-free entrance is mapped for this building", "In at the entrance, Kornhausplatz 18"])
+        XCTAssertEqual(WalkParts(routed { $0.door.kind = .main })!.directions.last?.text, "In at the main entrance")
+    }
+
+    func testTheOfficialChangeTimeHasNoDistance() {
+        XCTAssertNil(WalkParts(routed { $0.kind = .transfer; $0.durationS = 60; $0.steps[0].durS = 300 })!.metres)
+    }
+
+    func testChangesAcrossTheViaAreNoChanges() {
+        XCTAssertEqual(JourneyNotes.changeSpares(twoRides()).map(\.seconds), [300])
+        var api = twoRides().api
+        api.legs[2].walk.kind = .toVia
+        XCTAssertEqual(JourneyNotes.changeSpares(Journey(api)).count, 0)
+    }
+}

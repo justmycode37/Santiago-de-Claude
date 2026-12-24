@@ -1,0 +1,70 @@
+#!/bin/bash
+# Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
+# SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
+# UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
+# feature, the world's Metal and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# The rules of the translations (check-strings.mjs) are checked first.
+# Usage: ios/scripts/test-logic.sh [swift test arguments, e.g. --filter JourneyTests]
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+strings=0; node "$here/scripts/check-strings.mjs" || strings=$?
+work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
+rm -rf "$work/Sources" "$work/Tests"
+mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
+S="$here/Santiago"
+ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
+for f in AppPlace AppText SettingsStore; do ln -s "$S/Core/$f.swift" "$work/Sources/Santiago/$f.swift"; done
+n=0
+for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
+# (the world's drawing, but for the one file that knows the map: Metal is on the Mac too)
+for f in "$S"/World/*/*.swift; do case "$f" in */Model/*|*/WorldLayer.swift|*/WorldScenes.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/World-$(basename "$f")" ;; esac; done
+# (stores that need neither the app's model nor a screen)
+for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Hiking/HikeStore Explore/ExploreStore; do
+  ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
+done
+# (the 3D stations' scene: SceneKit and Core Text only, but for the view it is shown in)
+mkdir -p "$work/Sources/Santiago/Scene"
+for f in "$S"/Station3D/Scene/*.swift; do case "$f" in *View.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/Scene/$(basename "$f")" ;; esac; done
+# (a copy of the resources the logic reads)
+mkdir -p "$work/Sources/Santiago/Resources"
+for t in "$here"/SantiagoTests/*.swift; do
+  if ! grep -q "LOGIC_TEST" "$t"; then continue; fi
+  ln -s "$t" "$work/Tests/SantiagoTests/$(basename "$t")"
+done
+cat > "$work/Package.swift" <<'PKG'
+// swift-tools-version:6.2
+import PackageDescription
+let settings: [SwiftSetting] = [.swiftLanguageMode(.v5), .defaultIsolation(MainActor.self),
+  .enableUpcomingFeature("NonisolatedNonsendingByDefault"), .enableUpcomingFeature("InferIsolatedConformances")]
+let package = Package(
+  name: "SantiagoLogic",
+  platforms: [.macOS(.v15)],
+  dependencies: [.package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0")],
+  targets: [
+    .target(name: "Santiago", dependencies: [.product(name: "SwiftProtobuf", package: "swift-protobuf")], path: "Sources/Santiago", swiftSettings: settings),
+    .testTarget(name: "SantiagoTests", dependencies: ["Santiago"], path: "Tests/SantiagoTests", swiftSettings: settings),
+  ]
+)
+PKG
+cd "$work"
+# The whole output goes to a file; shown are what failed (or, when it did not build, the errors) and both summaries: the
+# XCTest one comes long before the end, so a plain `tail` would hide it.
+log="$work/test.log"; ok=0
+# Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
+locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
+# (whichever place is free first; 75 is lockf's word for a taken one)
+while :; do
+  for n in 1 2; do
+    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
+    [ $ok = 75 ] || break 2
+  done
+  sleep 3
+done
+grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
+grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
+grep -E "Test run with" "$log" | tail -1 || true
+# (a test that this Mac cannot do passes without having looked at anything: it says so)
+grep -aE "^NOT TESTED" "$log" | sort | uniq -c || true
+[ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"
+[ $strings = 0 ] || echo "FAILED: the texts listed at the top"
+[ $ok$strings = 00 ] && echo "PASSED"

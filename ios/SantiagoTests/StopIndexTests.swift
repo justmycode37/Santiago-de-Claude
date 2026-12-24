@@ -1,0 +1,63 @@
+// LOGIC_TEST
+import CoreLocation
+import Testing
+@testable import Santiago
+
+struct StopIndexTests {
+    private static let index: StopIndex? = {
+        let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data").path
+        return (try? Data(contentsOf: URL(fileURLWithPath: dir + "/Stops/platforms.bin"))).flatMap(PlatformStore.unpack).map(StopIndex.init)
+    }()
+
+    private func box(_ lat: Double, _ lon: Double, zoom: Double) -> GeoBox {
+        let w = 402 * 360 / (512 * pow(2, zoom))
+        return GeoBox(center: .init(latitude: lat, longitude: lon), latitudeDelta: w * 2 * cos(lat * .pi / 180), longitudeDelta: w)
+    }
+
+    private func names(_ i: StopIndex, _ list: [StopIndex.Entry]) -> [String] { list.map { i.pack.name(at: Int($0.stop)) } }
+
+    @Test func onlyLargeStationsFromFar() throws {
+        let i = try #require(Self.index)
+        let far = i.select(in: box(46.95, 7.44, zoom: 10), zoom: 10)
+        #expect(names(i, far).contains("Bern"))
+        #expect(far.allSatisfy { $0.mode == .train })
+        #expect(far.count < 40)
+        #expect(i.select(in: box(46.95, 7.44, zoom: 8), zoom: 8).isEmpty)
+    }
+
+    @Test func everyStopCloseIn() throws {
+        let i = try #require(Self.index), b = box(46.9488, 7.4391, zoom: 16)
+        let near = i.select(in: b, zoom: 16)
+        #expect(near.contains { $0.mode == .bus || $0.mode == .tram })
+        #expect(near.count <= StopIndex.limit)
+        // none on top of another
+        let k = 512 * pow(2, 16.0) / 360, s = 1 / cos(46.9488 * .pi / 180)
+        for (n, a) in near.enumerated() {
+            for b in near.dropFirst(n + 1) { #expect(hypot((a.lon - b.lon) * k, (a.lat - b.lat) * k * s) >= 23.5) }
+        }
+    }
+
+    /// Close in, a platform in view is drawn wherever the middle of its station is, and however near the next stop's is.
+    @Test func everyEdgeInViewHasItsStop() throws {
+        let i = try #require(Self.index)
+        var far = 0
+        for (lat, lon) in [(47.3770, 8.5405), (47.3785, 8.5385), (46.9488, 7.4391), (47.5475, 7.5896), (46.2101, 6.1424)] {
+            for zoom in [16.995, 17.5, 18.5] {
+                let b = box(lat, lon, zoom: zoom), shown = i.select(in: b, zoom: zoom), chosen = Set(shown.map(\.stop))
+                for e in i.entries {
+                    guard i.pack.stop(at: Int(e.stop)).edges.contains(where: { b.contains($0.coordinate) }) else { continue }
+                    #expect(chosen.contains(e.stop), "\(i.pack.name(at: Int(e.stop))) at \(zoom)")
+                    if !b.contains(e.coordinate) { far += 1 }
+                }
+            }
+        }
+        #expect(far > 0)
+    }
+
+    @Test func theMoreImportantGoesFirst() {
+        #expect(StopIndex.minZoom(.train, edges: 12) < StopIndex.minZoom(.train, edges: 2))
+        #expect(StopIndex.minZoom(.train, edges: 1) < StopIndex.minZoom(.tram, edges: 8))
+        #expect(StopIndex.minZoom(.boat, edges: 1) < StopIndex.minZoom(.bus, edges: 1))
+    }
+}

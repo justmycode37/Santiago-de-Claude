@@ -1,0 +1,364 @@
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+/// The search's flows across the sheet and the map: Home set by a tap on the map, a list's pins while a trip is on, what is remembered.
+final class SearchStoreTests: XCTestCase {
+    private let clock = StoppedClock()
+    private let engine = FakeEngine(["reverse-poi"]), web = FakeWeb()
+    private lazy var defaults: UserDefaults = {
+        let d = UserDefaults(suiteName: "search-store-tests")!
+        d.removePersistentDomain(forName: "search-store-tests")
+        return d
+    }()
+    private lazy var app = AppModel(settings: SettingsStore(defaults: defaults))
+    private lazy var store: SearchStore = {
+        let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
+                            places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()))
+        s.attach(app)
+        return s
+    }()
+    private let spot = CLLocationCoordinate2D(latitude: 46.9512, longitude: 7.4386)
+
+    override func setUp() { clock.stop(for: self) }
+
+    private func names(_ name: String) {
+        engine.reverses { _ in enginePlace("poi:1", name, lon: 7.4386, lat: 46.9512) { $0.distM = 3 } }
+    }
+    private func place(_ name: String, _ lon: Double) -> SearchResult {
+        SearchResult(title: name, subtitle: "Restaurant", kind: .food, origin: .kante, position: LatLon(lat: 46.95, lon: lon), kanteID: "poi:\(name)")
+    }
+    private func showList() -> [SearchResult] {
+        let all = [place("One", 7.44), place("Two", 7.45)]
+        store.list = PlaceList(title: "Restaurants", text: "restaurant", places: all)
+        store.clearPins()
+        return all
+    }
+
+    /// What opens the app from outside is not left behind a screen that covers everything.
+    func testEverythingOverTheSheetIsClosed() {
+        _ = store
+        XCTAssertFalse(app.uncover(), "nothing there")
+        (app.showSettings, app.showAR, app.showMapLayers) = (true, true, true)
+        app.menu.open()
+        app.pisteMap = .init(area: .init(id: "a", name: "A", box: SportBox(8, 46, 8.1, 46.1)), map: PisteMap(url: URL(filePath: "/a.jpg")))
+        XCTAssertTrue(app.uncover())
+        XCTAssertFalse(app.showSettings || app.showAR || app.showMapLayers || app.menu.isOpen)
+        XCTAssertNil(app.pisteMap)
+        XCTAssertFalse(app.uncover())
+    }
+
+    // MARK: Home by a tap on the map
+
+    func testTheMapSaysWhatItWaitsFor() {
+        store.startAssigning(.home)
+        XCTAssertTrue(app.searching)
+        store.pickOnMap(.saved(.home))
+        XCTAssertEqual(app.page, .map)
+        XCTAssertFalse(app.searching)
+        XCTAssertEqual(app.detent, .peek, "the map is free")
+        XCTAssertTrue(app.sheetIsUp(store), "with the hint in it")
+        XCTAssertEqual(store.pickingOnMap, .saved(.home), "the hint with its Cancel stands in place of the field, which peek shows")
+        store.leavePicking()
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertNil(store.assigning)
+        XCTAssertEqual(app.detent, .half)
+        XCTAssertFalse(app.searching)
+        XCTAssertEqual(app.page, .now, "back where it was asked for")
+    }
+
+    func testASpotBecomesHome() async {
+        names("Kramgasse 12")
+        store.startAssigning(.home)
+        store.pickOnMap(.saved(.home))
+        store.mapTapped(spot)
+        XCTAssertTrue(store.isNamingSpot)
+        await eventually { self.store.saved.get(.home) != nil }
+        XCTAssertEqual(store.saved.get(.home)?.p.title, "Kramgasse 12")
+        XCTAssertNil(store.assigning)
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertFalse(store.isNamingSpot)
+    }
+
+    func testCancelledWhileTheSpotIsNamedSetsNothing() async {
+        let gate = Gate()
+        engine.features = [] // (Photon is asked, and answers late)
+        let slow = SearchWeb { _, _ in await gate.wait(); return Data(#"{"features":[]}"#.utf8) }
+        let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
+                            places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()))
+        s.attach(app)
+        s.startAssigning(.home)
+        s.pickOnMap(.saved(.home))
+        s.mapTapped(spot)
+        let task = s.spotTask
+        s.leavePicking()
+        await gate.open()
+        await task?.value
+        XCTAssertNil(s.saved.get(.home))
+        XCTAssertNil(s.assigning)
+    }
+
+    func testASpotWithoutAnAnswerIsStillSet() async {
+        let never = Gate()
+        engine.features = []
+        let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
+                            places: PlaceSearch(engine: engine, web: SearchWeb { _, _ in await never.wait(); return Data() }, memory: AnswerMemory(), pictures: WikidataMemory()))
+        s.attach(app)
+        s.pickOnMap(.saved(.work))
+        s.mapTapped(spot)
+        await clock.pass(2)
+        await eventually { s.saved.get(.work) != nil }
+        XCTAssertEqual(s.saved.get(.work)?.p.title, SearchStore.pinName)
+        await never.open()
+    }
+
+    // MARK: A place of the trip by a tap on the map
+
+    func testASpotBecomesTheStopOnTheWay() async {
+        names("Rosengarten")
+        app.page = .now
+        app.open(.journeys)
+        app.paths[.map] = [.place(place("One", 7.44).appPlace)]
+        app.to = place("Two", 7.45).appPlace
+        store.pickOnMap(.trip(.via))
+        XCTAssertEqual(app.page, .map)
+        XCTAssertTrue(app.mapPath.isEmpty, "what was open over the map makes way")
+        XCTAssertTrue(app.sheetIsUp(store))
+        XCTAssertFalse(store.hasLeftPick)
+        XCTAssertNil(store.assigning)
+        store.mapTapped(spot)
+        await eventually { self.app.journeys.via != nil }
+        XCTAssertEqual(app.journeys.via?.place.title, "Rosengarten")
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertEqual(app.page, .now, "back on the timetable")
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertEqual(app.mapPath.count, 1)
+    }
+
+    func testBothEndsAtOneSpotWaitForAnotherTap() async {
+        names("Kramgasse 12")
+        app.page = .now
+        app.open(.journeys)
+        app.from = SearchStore.pin(LatLon(spot), title: "Kramgasse 12").appPlace
+        store.pickOnMap(.trip(.to))
+        store.mapTapped(spot)
+        await store.spotTask?.value
+        XCTAssertNil(app.to)
+        XCTAssertNotNil(store.notice)
+        XCTAssertEqual(store.pickingOnMap, .trip(.to))
+        XCTAssertFalse(store.isNamingSpot)
+        XCTAssertEqual(app.page, .map)
+        store.leavePicking()
+        XCTAssertEqual(app.page, .now)
+        XCTAssertNil(store.pickingOnMap)
+    }
+
+    /// The trip that is open over the map makes way for the tap, and is there again after it.
+    func testATripOverTheMapComesBack() {
+        app.page = .map
+        app.open(.journeys)
+        store.pickOnMap(.trip(.from))
+        XCTAssertFalse(app.showsTrip)
+        store.leavePicking()
+        XCTAssertEqual(app.mapPath, [.journeys])
+        XCTAssertEqual(app.detent, .half)
+    }
+
+    /// "Show on the map", and a stop on the way picked there: ✕ still goes back to the page, with the trip.
+    func testATripFromAPageStillGoesBackThereAfterThePick() {
+        app.page = .now
+        app.open(.journeys)
+        app.showOnMap()
+        store.pickOnMap(.trip(.via))
+        XCTAssertFalse(app.showsTrip)
+        store.leavePicking()
+        XCTAssertTrue(app.showsTrip)
+        app.closeTrip()
+        XCTAssertEqual(app.page, .now)
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertTrue(app.mapPath.isEmpty)
+    }
+
+    /// Another page, the search, or something opened over the map: the map waits for nothing any more, and nobody is pulled back.
+    func testLeavingAnotherWayEndsThePick() {
+        app.page = .now
+        store.pickOnMap(.trip(.from))
+        app.page = .explore
+        XCTAssertTrue(store.hasLeftPick)
+        store.dropPick()
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertFalse(store.hasLeftPick)
+        XCTAssertEqual(app.page, .explore)
+
+        app.page = .map
+        app.open(.journeys)
+        store.pickOnMap(.trip(.from))
+        app.open(.stations3D) // (what takes the map ends the pick itself: `mapIsTaken`)
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertFalse(store.hasLeftPick)
+        XCTAssertEqual(app.mapPath, [.journeys, .stations3D], "over the trip, which is there again")
+        XCTAssertEqual(app.detent, .half)
+
+        store.pickOnMap(.saved(.home))
+        app.searching = true
+        XCTAssertTrue(store.hasLeftPick)
+        store.dropPick()
+        XCTAssertNil(store.assigning)
+        XCTAssertTrue(app.searching)
+    }
+
+    // MARK: While Home is set
+
+    func testOnlyAPlaceOfTheHistoryCanBeHome() {
+        let bern = place("Bern", 7.44).historyPlace, thun = place("Thun", 7.63).historyPlace
+        store.history.record(.category(HistoryCategory(key: "restaurants", label: "Restaurants")))
+        store.history.record(.trip(from: bern, to: thun))
+        store.history.record(place: bern)
+        store.page = .history
+        store.startAssigning(.home)
+        XCTAssertNil(store.page, "the whole history is not offered")
+        for e in store.history.log.list { if case .place = e.item { continue }; store.pick(history: e) }
+        XCTAssertEqual(store.assigning, .home)
+        XCTAssertNil(store.list)
+        XCTAssertNil(app.to)
+        store.page = .history
+        for e in store.history.log.list { if case .place = e.item { store.pick(history: e) } }
+        XCTAssertEqual(store.saved.get(.home)?.p.title, "Bern")
+        XCTAssertNil(store.page)
+        XCTAssertNil(store.assigning)
+    }
+
+    // MARK: The map is taken by something else
+
+    func testATripShownOnTheMapEndsPicking() {
+        app.page = .now
+        store.pickOnMap(.saved(.home))
+        app.page = .now // (the tabs lead back)
+        app.open(.journeys)
+        app.showOnMap()
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertNil(store.assigning)
+        XCTAssertEqual(app.page, .map, "not back where it was asked for")
+        store.mapTapped(spot)
+        XCTAssertFalse(store.isNamingSpot, "a tap on the map is no longer Home")
+        XCTAssertNil(store.saved.get(.home))
+    }
+
+    func testATripShownOnTheMapTakesTheListAway() {
+        _ = showList()
+        app.page = .now
+        app.open(.journeys)
+        app.showOnMap()
+        XCTAssertNil(store.list)
+        XCTAssertTrue(store.mapPins.isEmpty)
+        XCTAssertEqual(app.mapPath, [.journeys])
+    }
+
+    func testAPlaceOfTheListLeavesTheListUnderIt() {
+        _ = showList()
+        app.page = .map
+        app.open(.departures(AppPlace.currentLocation(spot)))
+        XCTAssertNotNil(store.list)
+    }
+
+    // MARK: A tab chosen once more
+
+    /// (that the trip ends then, or goes on where it is followed or open elsewhere: ShellHostTests, PagePathsTests)
+    func testTheTabClosesTheTripsPage() {
+        for page in [AppPage.now, .map] {
+            app.page = page
+            app.to = .currentLocation(spot)
+            app.open(.journeys)
+            app.show(page)
+            XCTAssertTrue(app.path.isEmpty)
+            XCTAssertNotNil(app.to, "the page is not emptied on its way out: JourneyLinks ends the trip after it")
+        }
+    }
+
+    // MARK: The pins
+
+    func testTheListsPinsLeaveTheMapToATrip() {
+        let all = showList()
+        app.page = .map
+        XCTAssertEqual(store.mapPins.map(\.id), all.map(\.id))
+        store.select(all[0])
+        XCTAssertEqual(store.mapPins.count, 2)
+        store.plan(to: all[0].appPlace)
+        XCTAssertEqual(app.path.last, .journeys)
+        XCTAssertTrue(store.mapPins.isEmpty)
+        app.open(.journeyDetail("1"))
+        XCTAssertTrue(store.mapPins.isEmpty)
+        app.popToRoot()
+        XCTAssertEqual(store.mapPins.map(\.id), all.map(\.id), "back with the list")
+    }
+
+    // MARK: Start here
+
+    func testStartHereRemembersTheTrip() {
+        store.startHere(place("Bern", 7.44).appPlace)
+        XCTAssertEqual(store.history.count, 0, "no trip yet")
+        app.to = place("Thun", 7.63).appPlace
+        store.startHere(place("Olten", 7.9).appPlace)
+        XCTAssertEqual(app.from?.name, "Olten")
+        XCTAssertEqual(Set(store.history.log.list.map(\.item.title)), ["Olten", "Olten → Thun"])
+        XCTAssertEqual(app.path.last, .journeys)
+    }
+
+    // MARK: A dropped pin
+
+    func testAPinStarredBeforeItsNameCameStaysSaved() async {
+        let gate = Gate()
+        engine.features = []
+        let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
+        let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
+                            places: PlaceSearch(engine: engine, web: SearchWeb { _, _ in await gate.wait(); return Data(answer.utf8) }, memory: AnswerMemory(), pictures: WikidataMemory()))
+        s.attach(app)
+        s.dropPin(at: spot)
+        guard case .place(let pin) = app.path.last else { return XCTFail("no card") }
+        s.toggleStar(pin)
+        XCTAssertEqual(s.saved.favs.map(\.label), [SearchStore.pinName])
+        await gate.open()
+        await eventually { s.latest(pin).name != SearchStore.pinName }
+        XCTAssertEqual(s.saved.favs.map(\.label), [s.latest(pin).name])
+        XCTAssertEqual(s.role(of: s.latest(pin)), .fav)
+    }
+
+    // MARK: Words
+
+    /// The line of a holiday without hours of its own, in every language: its " · " does not part it.
+    func testTheHolidayLineIsTranslated() {
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        for (code, words) in [("de", "Feiertag"), ("fr", "Jour férié"), ("it", "Giorno festivo")] {
+            let language = AppLanguage.of(code)!
+            AppText.shared.table = .init(language: language, bundle: LanguageFiles.standard.bundle(language))
+            let line = SearchWords.line("Café · Public holiday · hours may differ · 120 m")
+            XCTAssertTrue(line.contains(words), line)
+            XCTAssertFalse(line.contains("differ"), line)
+            XCTAssertTrue(line.hasSuffix("120\u{A0}m"), line)
+            XCTAssertFalse(SearchWords.parts("Public holiday · hours may differ")[0].contains("holiday"))
+        }
+    }
+
+    /// A place on the map without a name has what it is as its title, in every language; so has a card its bay.
+    func testAPlaceWithoutANameIsCalledWhatItIs() {
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        let kind = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        func name(_ own: String?) -> String {
+            MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: own, details: nil), category: kind).appPlace(sources: []).name
+        }
+        for (code, words, quay) in [("de", "Öffentliches WC", "Kante T"), ("fr", "Toilettes publiques", "Quai T"), ("it", "WC pubblico", "Corsia T")] {
+            let language = AppLanguage.of(code)!
+            AppText.shared.table = .init(language: language, bundle: LanguageFiles.standard.bundle(language))
+            XCTAssertEqual(name(nil), words)
+            XCTAssertEqual(name("Bahnhof WC"), "Bahnhof WC")
+            XCTAssertEqual(NowOption.Quay(kind: .bay, label: "T").title, quay, "on the cards of Now")
+        }
+    }
+
+    func testTheFactsOfAPlaceOnTheMapInOneLine() {
+        XCTAssertEqual(SearchWords.facts(["Fee CHF 1.00", "Wheelchair toilet", "Eurokey"]), "Fee CHF 1.00\u{A0}· Wheelchair toilet\u{A0}· Eurokey")
+        XCTAssertEqual(SearchWords.facts(["Fee"]), "Fee")
+    }
+}
