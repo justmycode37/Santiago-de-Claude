@@ -51,6 +51,9 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     /// How full its fullest train is expected to be, where that is worth a word (`Crowding.row`).
     var crowd: Int?
 
+    /// How strong a row is drawn that is `gone`; never the word "Cancelled".
+    static let pale = 0.55
+
     /// "Leaves in 5 min", "On board": what the times do not say yet.
     var state: String? { title == leave || cancelled ? nil : title }
     /// When the first ride leaves, where the way to it comes before.
