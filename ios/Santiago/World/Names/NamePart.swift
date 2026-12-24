@@ -107,7 +107,7 @@ final class NamePart: WorldPart {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
         guard !fresh.isEmpty || !sent.isEmpty else { return }
         NameCost.time {
-            // (first which are done, then whether some were lost: so none is missed)
+            // (first which are done, then whether some were lost: so none is missed. No test: a frame that the graphics chip loses cannot be made on purpose)
             let ring = world.gpu.ring, finished = ring.finished
             if ring.failures != failures { (failures, fresh, sent) = (ring.failures, sent.map(\.load) + fresh, []) }
             sent.removeAll { $0.frame <= finished }
