@@ -66,7 +66,7 @@ import Testing
     }
 
     /// Bern, some points to the east.
-    private static func view(_ points: Double = 0, zoom: Double = 15, bearing: Double = 0) -> MapCamera {
+    private nonisolated static func view(_ points: Double = 0, zoom: Double = 15, bearing: Double = 0) -> MapCamera {
         MapCamera(middle: .init(latitude: 46.948, longitude: 7.447 + points / (512 * pow(2, zoom)) * 360), zoom: zoom, pitch: 50, bearing: bearing, size: CGSize(width: 402, height: 874))
     }
     /// The seconds after which the world comes, asked ten times in each; nil: not within a minute.
