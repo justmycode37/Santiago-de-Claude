@@ -26,7 +26,7 @@ fakeModule('engine.ts', {
 fakeModule('settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [] } }, SRC_URL);
 fakeModule('outside.ts', { loadShelter: async () => {}, outside: () => ({ cost: 0 }), pickLessOutside: (_: unknown, best: unknown) => best }, SRC_URL);
 
-const [N, { KanteJourney, ridesOf }, { KANTE_BOARD }, { lastConnection }] = await Promise.all([
+const [N, { KanteJourney, ridesOf }, { KANTE_BOARD }, { eveningOf, lastConnection }] = await Promise.all([
   loadMod('journey-notes.ts'), loadMod('engine-journey.ts', SRC_URL), loadMod('engine-departures.ts', SRC_URL), loadMod('last-connection.ts', SRC_URL),
 ]);
 const call = (name: string, k: number, arr?: number, dep?: number, pos: LngLat = [7.5, 46.8 + k * 0.01], extra: { onRequest?: boolean } = {}): StopCall =>
@@ -395,11 +395,18 @@ await testAsync('the last sensible one before 04:00: not the first train, a nigh
     return [last?.id ?? null, onFoot?.id ?? null, asks.length];
   };
   const s = go('s', at('23:47', '2027-01-15'), 32), first = go('first', at('04:20'), 25), bus = go('bus', at('02:10'), 56);
+  eq(['16:59', '17:00', '23:59'].map((t) => eveningOf(at(t) * 1000)), [null, '2027-01-16', '2027-01-16']);
+  eq(['00:00', '03:59', '04:00'].map((t) => eveningOf(at(t) * 1000)), ['2027-01-15', '2027-01-15', null], 'past midnight: still the evening before');
   eq(await night([[s, bus, first]]), ['bus', null, 1], 'a night bus counts, the first train does not');
   eq([asks[0].time, asks[0].arriveBy], [at('05:00'), true], 'asked: home by 05:00 the next morning');
   eq(await night([[s, go('wait', at('00:40'), 230)]]), ['s', null, 1], 'a night at a station');
   eq(await night([[s, go('off', at('00:10'), 30, true), go('miss', at('00:15'), 30, false, [{ kind: AlertKind.MISSED_CONNECTION, severity: AlertSeverity.SEVERE }])]]), ['s', null, 1], 'cancelled, missed');
   eq(await night([[first], [s]]), ['s', null, 2], 'only first trains: the page before them');
+  eq(await night([[first], [go('second', at('04:10'), 25)], [s]]), ['s', null, 3], 'two pages of first trains');
+  eq(await night([[first], [go('before', at('22:00', '2027-01-14'), 30)], [s]]), [null, null, 2], 'none that evening, only the day before: no further');
+  const walked = journey([walk(WalkKind.ACCESS, at('03:55'), 1200), ride(line('S1', 'S'), 'Thun', call('Bern', 1, undefined, at('04:15')), call('Thun', 9, at('04:40')))], [], 'walked');
+  eq(await night([[s, walked]]), ['s', null, 1], 'the walk to the first train begins before 04:00');
+  eq(await night([[go('off', at('00:10'), 30, true)], [s]]), ['s', null, 2], 'all cancelled: the page before them');
   eq(await night([[go('yesterday', at('22:00', '2027-01-14'), 30)]]), [null, null, 1], 'none that evening');
   eq(await night([[s]], journey([walk(WalkKind.DIRECT, at('04:40'), 900)], [], 'w')), ['s', 'w', 1], 'on foot');
 });

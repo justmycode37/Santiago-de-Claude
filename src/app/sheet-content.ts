@@ -40,6 +40,7 @@ import { followLayer, joinTrip, tripClosed, tripOpened } from './journey-nav.ts'
 import { meetingOf, type Meeting } from '../join-trip.ts';
 import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
+import { wayBack } from './last-way-home.ts';
 import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, Mode, WalkKind, type ChangeStop, type Line, type OtherWay, type StopCall, type Trip } from '../kante-api.ts';
@@ -892,6 +893,8 @@ function buildBody() {
   }
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
   for (const a of topAlerts(journey.conn)) frag.append(notice(String(a.severity), a.text));
+  const back = wayBack();
+  if (back?.late) frag.append(notice('', `You arrive after the last way home from there (${fmtTime(back.t)}).`));
   const conn = journey.conn, vias = (conn.viaLeftOut ? [] : viasOf(journey.via)).map((via) => ({ via, vs: viaAt(via), va: viaArrival(journey.steps, via.kanteId, via.stayS, undefined, undefined, viasOf(via).length) })), tl = h('ol', 'tl');
   for (const { via, vs } of vias) if (!vs) frag.append(notice('', 'No longer goes through ', h('b', 'stop-name', via.title)));
   const ends = (at: 'start' | 'end') => SLOTS.render('journey.ends', (rows) => rows({ conn, at, time: at === 'start' ? journeyStart() : journeyEnd() })).flat();
@@ -909,7 +912,10 @@ function buildBody() {
   });
   const last = journey.steps.findLast((st) => st.type !== 'arrive');
   if (last?.type === 'walk' && last.final) tl.append(placeRow(journeyEnd(), journey.dest ? journey.dest.title : 'Destination', 'to'));
-  return (tl.append(...ends('end')), frag.append(tl, dv('sheet-end')), frag);
+  tl.append(...ends('end'));
+  frag.append(tl);
+  if (back && !back.late) frag.append(qLine(false, 'shelter', sp(null, 'Last way home from there'), bold(`Leave by ${fmtTime(back.t)}`)));
+  return (frag.append(dv('sheet-end')), frag);
 }
 let bodyFor: JourneyOptions | null = null;
 /** What each item of the list on show was built from. The page's own HTML is no measure: the translator has changed it since. */
