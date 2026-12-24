@@ -157,9 +157,16 @@ struct SetSwitch: View {
 
 /// The web's switch (`.switch`), for a `Toggle` that stands elsewhere.
 struct WebSwitch: ToggleStyle {
+    /// Without its label, which stands beside it.
+    var isAlone = false
+
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: 14) { configuration.label.frame(maxWidth: .infinity, alignment: .leading); SwitchKnob(isOn: configuration.isOn) }.contentShape(Rectangle())
+            HStack(spacing: 14) {
+                if !isAlone { configuration.label.frame(maxWidth: .infinity, alignment: .leading) }
+                SwitchKnob(isOn: configuration.isOn)
+            }
+            .contentShape(Rectangle().inset(by: isAlone ? -7 : 0))
         }
         .buttonStyle(SwitchPress())
         .haptic(trigger: configuration.isOn) { _, on in .toggle(on) }
@@ -337,6 +344,31 @@ struct SetAction: View {
         }
         .buttonStyle(.setButton)
         .overlay(alignment: .top) { if hasLine { Palette.hair.frame(height: 0.5) } }
+    }
+}
+
+/// Words that open what is under them (the web's `details`), with its triangle.
+struct SetDetails<Content: View>: View {
+    let title: LocalizedStringKey
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: Content
+
+    init(_ title: LocalizedStringKey, isOpen: Binding<Bool>, @ViewBuilder content: () -> Content) { (self.title, _isOpen, self.content) = (title, isOpen, content()) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { isOpen.toggle() } label: {
+                HStack(spacing: 7) {
+                    Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 8, y: 4.5), CGPoint(x: 0, y: 9)]) }.fill().frame(width: 8, height: 9).rotationEffect(.degrees(isOpen ? 90 : 0))
+                    Text(title).type(14, line: 19.6)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.feltPlain)
+            .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
+            if isOpen { content }
+        }
+        .foregroundStyle(Palette.barText)
     }
 }
 
