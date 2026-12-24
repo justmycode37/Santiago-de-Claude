@@ -232,7 +232,7 @@ struct TripSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             // (asked again once the network is back or the engine answers, while it has not said)
-            .task(id: "\(store.isOnline)|\(store.features.isEmpty ? store.answers : 0)") { await store.askFeatures() }
+            .task(id: "\(store.isOnline)|\(store.answers)") { await store.askFeatures() }
             .sheet(item: Bindable(app).tripSheet.only(isOn), onDismiss: {
                 if wantsSettings { wantsSettings = false; app.openSettings(at: .access) }
                 gone()

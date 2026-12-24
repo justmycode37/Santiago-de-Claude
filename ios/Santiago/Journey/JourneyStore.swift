@@ -1233,9 +1233,9 @@ final class JourneyStore {
         plan()
     }
     func showAllMeetings() { join?.all = true }
-    /// Asks the engine what it can do.
+    /// Asks the engine what it can do. (Its client keeps the answer, for half a day.)
     func askFeatures() async {
-        if features.isEmpty, let meta = await app.kante.ready() { features = Set(meta.features) }
+        if let new = await app.kante.ready().map({ Set($0.features) }), new != features { features = new }
     }
 
     /// Whether the search for a start opens by itself now.
