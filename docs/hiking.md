@@ -92,4 +92,5 @@ imported again).
 
 ## Not done
 
-Tapping a route on the map (the map's taps are core's), recording your walk, the trail network's yellow paths (`ch.swisstopo.swisstlm3d-wanderwege`) and KML or GeoJSON import.
+Tapping a route on the map (the map's taps are core's), recording your walk, the trail network's yellow paths
+(`ch.swisstopo.swisstlm3d-wanderwege`) and KML or GeoJSON import.
