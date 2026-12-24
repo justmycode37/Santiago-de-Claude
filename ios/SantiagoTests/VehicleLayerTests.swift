@@ -11,7 +11,8 @@ struct VehicleLayerTests {
         var vehicles: [MapVehicle] = []
         let layout = VehicleLayout()
         var isStale = false, focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
-        func engineNow() -> Double { 0 }
+        var now: () -> Double = { 0 }
+        func engineNow() -> Double { now() }
         func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
         func vehicleTapped(_ id: String) { openVehicle = id }
     }
@@ -181,6 +182,18 @@ struct VehicleLayerTests {
         // and there it is as long as it is, not as its place on the map drawn up the slope
         let car = try #require(world.driven?.coaches.first), long = Double(simd_distance(car.rear, car.front))
         #expect(abs(long - make.length) < 0.05 && abs(car.front.z - car.rear.z) > 1.5, "\(long) of \(make.length)")
+        // and it stays as it was laid, however long the camera moves over it
+        #expect(await until { !layer.isComing })
+        let was = try #require(world.driven?.coaches.first)
+        var frames = 0
+        world.drove = { frames += 1 }
+        for n in 1...20 {
+            model.setCamera(center: LiveGeo.offset(way[way.count / 2], east: Double(n), north: 0), heading: Double(n) * 4, duration: 0)
+            let before = frames
+            #expect(await until { frames > before })
+        }
+        let after = try #require(world.driven?.coaches.first)
+        #expect(after.rear == was.rear && after.front == was.front && after.flags == was.flags)
     }
 
     /// A cabin hangs level over the higher one of its ends, however steep its rope is.
@@ -299,6 +312,55 @@ struct VehicleLayerTests {
         #expect(worst < 0.5, "\(worst) m")
     }
 
+    /// The place all are measured from changes under one that is in the picture all the time: it stays where it is.
+    @Test func itStaysWhereItIsWhenTheMeasuringPlaceChanges() async throws {
+        let c = Self.at(0, 2010)
+        await start(["a": c], zoom: 17, pitch: 45)
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (40, 1, 1)
+        host.world = world
+        host.heightsChanged()
+        var worst = 0.0, zeros = Set<Double>(), last: CLLocationCoordinate2D?, isThere = false, gaps = 0
+        world.drove = {
+            last = host.frame.center
+            guard isThere, let d = world.driven else { return }
+            guard let a = d.coaches.first, let b = d.coaches.last else { gaps += 1; return }
+            zeros.insert(d.zero.y)
+            let at = d.zero.metres(c), m = (a.rear + b.front) / 2
+            worst = max(worst, abs(Double(m.x) - at.x), abs(Double(m.y) - at.y))
+        }
+        for y in [0.0, 1980] + Array(stride(from: 1984.0, through: 2030, by: 4)) {
+            model.setCamera(center: Self.at(0, y), duration: 0)
+            #expect(await until { last.map { LiveGeo.distM($0, Self.at(0, y)) < 0.5 } == true })
+            if y == 1980 {
+                #expect(await until { world.driven?.vehicles == 1 })
+                isThere = true
+            }
+        }
+        #expect(zeros.count == 2 && gaps == 0 && worst < 0.5, "\(zeros.count) places, \(gaps) frames without it, \(worst) m")
+    }
+
+    /// One that goes along outside the picture makes nobody look for room again.
+    @Test func whoIsOutOfThePictureMovesNoBadge() async throws {
+        await start(["a": Self.at(0, 20), "beside": Self.at(220, 0)], zoom: 17, pitch: 45)
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (0, 1, 1)
+        host.world = world
+        host.heightsChanged()
+        // (it goes north, beside the screen, 4 m/s)
+        let from = Self.at(220, -200), to = Self.at(220, 200), begun = CACurrentMediaTime()
+        source.vehicles[1].hop = VehicleHop(from: from, to: to, dep: 0, arr: 100, nextSeq: 2, way: HopWayData(path: Polyline.encode([from, to], precision: Polyline.hopPrecision)), mode: .tram)
+        source.now = { min(70, 40 + CACurrentMediaTime() - begun) }
+        #expect(await until { !host.isMoving && !layer.isComing && !layer.isSettling && world.driven?.vehicles == 1 })
+        var frames = 0
+        world.drove = { frames += 1 }
+        #expect(await until { frames >= 3 })
+        let rooms = layer.debugRooms, there = source.layout.shown["beside"]?.coordinate
+        #expect(await until { frames >= 9 })
+        #expect(layer.debugRooms == rooms)
+        #expect(there.flatMap { a in source.layout.shown["beside"].map { LiveGeo.distM(a, $0.coordinate) } } ?? 0 > 0.5)
+    }
+
     /// The world comes and goes in its own time: it knows them before it draws any, has them until it is gone, also on a map that lies flat already, and what the map draws gives way at once, also while the map moves.
     @Test func theyComeAndGoWithTheWorld() async throws {
         await start(["a": Self.at(0, 60)], zoom: 17, pitch: 45)
@@ -391,7 +453,7 @@ struct VehicleLayerTests {
             frames = 0
             let was = world.looks
             world.drove = { frames += 1 }
-            _ = await until { frames >= 4 }
+            #expect(await until { frames >= 4 })
             return world.looks - was
         }
         // (the first frame at rest still lays them all out)
@@ -419,24 +481,73 @@ struct VehicleLayerTests {
         #expect(await until { world.driven?.vehicles == 2 })
     }
 
-    /// A station's name is read first: a badge that would lie on it goes along its train, or is not there.
+    /// A railway station's name is read first: a badge that would lie on it goes along its train frame by frame, or is not there. For nothing else does it: who stands at the stop, or has opened it, reads which one comes.
     @Test func noBadgeLiesOnAStationsName() async throws {
         await start(["a": Self.at(0, 0)], mode: .rail, zoom: 17)
         let badge = try #require(layer.debugBox("a")), at = host.view.coordinate(at: CGPoint(x: badge.midX - 20, y: badge.midY))
         final class Signs: MapLayer { var surface: MapSurface?; func attach(to s: MapSurface) { surface = s }; func detach() {} }
         let signs = Signs()
         model.add(signs)
-        func put(_ isStation: Bool) {
+        func put(_ isStation: Bool, selected: Bool = false, band: MapBand = .stops) {
             var m = MapMarker(id: "hb", coordinate: at, icon: MapIcon(key: "test", size: CGSize(width: 10, height: 10)) { _, _, _ in })
-            (m.name, m.nameStyle, m.band, m.isStation) = ("Zürich HB", MapNameStyle(sides: [.right]), .stops, isStation)
+            (m.name, m.nameStyle, m.band, m.isStation, m.selected) = ("Zürich HB", MapNameStyle(sides: [.right]), band, isStation, selected)
             signs.surface?.setMarkers([m])
         }
-        put(false)
-        #expect(await until { signs.surface?.markers["hb"]?.nameSide != nil })
-        #expect(host.firstLabels.count == (host.view.credit.isHidden ? 0 : 1) && layer.debugBox("a") == badge)
+        for (selected, band) in [(false, MapBand.stops), (true, .stops), (false, .user)] {
+            put(false, selected: selected, band: band)
+            #expect(await until { signs.surface?.markers["hb"]?.nameSide != nil })
+            let rooms = layer.debugRooms
+            #expect(await until { host.heightsChanged(); return layer.debugRooms > rooms + 2 })
+            #expect(host.stationNames.isEmpty && layer.debugBox("a") == badge && !layer.isSettling)
+        }
         put(true)
-        #expect(await until { host.firstLabels.count >= 2 && (layer.debugBox("a").map { b in !host.firstLabels.contains { $0.intersects(b) } } ?? true) })
+        #expect(await until { host.heightsChanged(); return layer.isSettling })
+        #expect(await until { !layer.isSettling && host.stationNames.count == 1 && (layer.debugBox("a").map { b in !host.stationNames.contains { $0.intersects(b) } } ?? true) })
         #expect(layer.debugBox("a") != badge)
+        // one that is opened says so at once, over the name; and the name of a station that is gone is in nobody's way
+        source.openVehicle = "a"
+        layer.themeChanged(host.theme)
+        #expect(layer.debugBox("a") != nil)
+        #expect(await until { layer.debugBox("a") == badge })
+        source.openVehicle = nil
+        layer.themeChanged(host.theme)
+        #expect(await until { !layer.isSettling && layer.debugBox("a") != badge })
+        signs.surface?.setMarkers([])
+        #expect(host.stationNames.isEmpty)
+    }
+
+    /// Of all stops only the railway stations are the ones whose names badges keep clear of, from further away and among their platforms.
+    @Test(arguments: [15.5, 18]) func theStopsSayWhichAreStations(zoom: Double) async throws {
+        let app = AppModel(kante: KanteClient(baseURL: nil)), store = StopStore()
+        try #require(await store.load() != nil)
+        // (the station and the tram stops round it)
+        model.setCamera(center: CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402), zoom: zoom, heading: 0, pitch: 0, duration: 0)
+        model.add(StopsMapLayer(app: app, store: store))
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        func named() -> [MapMarker] { host.surfaces.flatMap { $0.markers.values.map(\.marker) }.filter { $0.name != nil } }
+        #expect(await until { named().contains { $0.name == "Zürich HB" } })
+        #expect(named().allSatisfy { $0.isStation == ($0.name == "Zürich HB") }, "\(named().map { ($0.name ?? "", $0.isStation) })")
+    }
+
+    /// A train of which some cars are left out, as it would lie in another one, is out of the picture when all others are; one that reaches behind the camera is in it.
+    @Test func aTrainCutShortIsNotInThePictureFromAfar() async throws {
+        await start(["a": Self.at(0, 0)], mode: .rail, zoom: 17, pitch: 45)
+        let g = VehicleGlyph(bodies: CALayer(), rings: CALayer(), signs: CALayer(), badges: CALayer()), at = Self.at(900, 0)
+        let cars = (0..<4).map { (LiveGeo.offset(at, east: Double($0) * 26, north: 0), LiveGeo.offset(at, east: Double($0) * 26 + 25, north: 0)) }
+        var v = source.vehicles[0]
+        v.make.parts = [25, 25, 25, 25]
+        v.make.looks = []
+        let shown = try #require(source.layout.shown["a"]), project = try #require(host.projection()), origin = CGPoint.zero
+        var p = VehicleLayout.Placed(vehicle: v, shown: shown, cars: cars, speed: 20)
+        p.tunnel = Array(repeating: false, count: 4)
+        let s = VehicleLayer.Scene(theme: host.theme, camera: host.frame, project: project, origin: origin, artZoom: 17, focus: nil, open: nil, stale: false)
+        for seen in [0..<4, 0..<2] {
+            p.seen = seen
+            p.stamp += 1
+            g.body(p, s)
+            #expect(!g.isIn(screen.bounds, origin, speed: 20), "\(seen)")
+        }
     }
 
     // MARK: Behind the camera

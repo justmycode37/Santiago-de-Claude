@@ -336,4 +336,23 @@ struct VehicleLayoutTests {
         #expect(p.tunnel.count == v.make.parts.count)
         #expect(p.tunnel.first == false && p.tunnel.last == true)
     }
+
+    /// However seldom it is drawn, each has been looked at within a second; and nobody comes into the picture unseen.
+    @Test func whatIsDoneNowAndThenIsDoneInTime() {
+        for (n, every) in [(3, 0.25), (80, 0.25), (200, 0.25), (200, 1 / 30.0), (1000, 1 / 60.0), (200, 3)] {
+            var left = n, time = 0.0
+            while left > 0 { left -= VehicleLook.looks(of: n, since: every); time += every }
+            #expect(time <= max(1, every) + every, "\(n) every \(every) s")
+        }
+        for (speed, perMetre) in [0.0, 5, 40, 90].flatMap({ s in [0.3, 2.5, 20].map { (s, $0) } }) {
+            let p = speed * perMetre
+            // (from one drawing to the next where nothing else moves)
+            #expect(!VehicleLook.due(since: 0.2, pointsPerSecond: 0, tilted: true, free: false) && VehicleLook.ahead(p) >= p * 0.25)
+            for gap in [0.0, 10, 100, 1000, 10000] {
+                let t = VehicleLook.away(gap, speed: speed, pointsPerMetre: perMetre)
+                #expect(t >= 0 && t <= 1 && (t == 0 || (t + 0.25) * p < gap), "\(speed) m/s, \(perMetre), \(gap): \(t)")
+            }
+        }
+        #expect(VehicleLook.away(1000, speed: 10, pointsPerMetre: 2.5) == 1)
+    }
 }
