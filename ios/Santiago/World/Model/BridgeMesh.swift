@@ -66,7 +66,7 @@ nonisolated struct BridgeMesh {
             let thick = min(Self.thick(p.way), 0.25 + line.length * 0.04)
             // (on a body its edge goes down into that: they are not all of one height)
             // (where two of them meet they overlap: never at one height, or they would flicker; rails in a road stay on top)
-            deck(line, p.goesOn, tone: p.way.rawValue, width: Double(p.width), thick: on == nil || p.way == .tram ? thick : 1.2, under: on == nil, sink: p.way == .tram ? 0 : Double(i % 3) * 0.05, stays: p.isFunicular)
+            deck(line, p.goesOn, tone: p.way.rawValue, width: Double(p.width), thick: on == nil || p.way == .tram ? thick : 1.2, under: on == nil, sink: p.way == .tram ? 0 : Double(i % 3) * 0.05, stays: p.isFunicular || on.map { file.bodies[$0].isFunicular } ?? false)
             if on == nil { stand(line, p.structure, isPath: p.way == .path || p.way == .stairs, isRail: p.way == .rail || p.way == .narrow, thick: thick, own: { $0 == Int(i) }) }
         }
         pack()

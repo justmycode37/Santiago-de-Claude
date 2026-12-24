@@ -13,7 +13,7 @@ struct BridgeTests {
         var line: [SIMD3<Double>]
     }
     struct Body {
-        var structure: UInt8 = 0, joined: UInt8 = 0
+        var structure: UInt8 = 0, joined: UInt8 = 0, isFunicular = false
         var line: [SIMD3<Double>]
         var left = 6.0, right = 6.0
     }
@@ -21,7 +21,7 @@ struct BridgeTests {
     static let middle = CLLocationCoordinate2D(latitude: 46.9427, longitude: 7.4597), frame = LocalFrame(middle)
 
     /// As `make-bridges.py` writes it. Lines in metres round `middle` and above the sea.
-    static func file(_ pieces: [Piece], _ bodies: [Body] = []) throws -> Data {
+    static func file(_ pieces: [Piece], _ bodies: [Body] = [], version: Int = BridgeFile.version, after: [UInt8] = []) throws -> Data {
         func number(_ v: Int) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 127) | (v > 127 ? 128 : 0)); v >>= 7 } while v > 0; return out }
         func word(_ v: UInt32) -> [UInt8] { withUnsafeBytes(of: v.littleEndian) { Array($0) } }
         func steps(_ v: [Int]) -> [UInt8] { var last = 0; return v.flatMap { x in defer { last = x }; let d = x - last; return number(d << 1 ^ d >> 63) } }
@@ -30,10 +30,10 @@ struct BridgeTests {
             return [steps(p.map { Int(($0.longitude * 4e6).rounded()) }), steps(p.map { Int(($0.latitude * 4e6).rounded()) }), steps(l.map { Int(($0.z * 100).rounded()) })]
         }
         var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map { $0.structure | ($0.isFunicular ? 128 : 0) }, pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
-        all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 }] + columns(bodies.flatMap(\.line))
+        all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 | ($0.isFunicular ? 128 : 0) }] + columns(bodies.flatMap(\.line))
         all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
-        let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 })
-        return Data("SNBR".utf8) + Data(word(1) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
+        let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 } + after)
+        return Data("SNBR".utf8) + Data(word(UInt32(version)) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
     static func index(_ pieces: [Piece], _ bodies: [Body] = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies)))) }
     static func mesh(_ i: BridgeIndex, isLong: Bool = true, without: Set<UInt32> = [], _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
@@ -82,6 +82,9 @@ struct BridgeTests {
         for w in [150.0, 2e6] { let (piece, body) = (try isRead { p, _ in p.width = w }, try isRead { _, b in b.left = w * 2 }); #expect(!piece && !body, "\(w) m wide") }
         let negative = try isRead { _, b in b.right = -1 }, other = try isRead { p, _ in p.body = 2 }
         #expect(!negative && !other)
+        // (a file of the format before, whose reader does not know a funicular's mark; a bit no body has; and something after the last column)
+        let body = Body(joined: 4, line: Self.across.line), ofBefore = try Self.file([Self.across], version: 1), unknown = try Self.file([Self.across, Self.across], [body]), longer = try Self.file([Self.across], after: [0, 0, 0, 0]), more = try Self.file([Self.across], after: [7])
+        for (what, d) in [("version 1", ofBefore), ("bit 64", unknown), ("a column more", longer), ("a byte more", more)] { #expect(BridgeFile(d) == nil, "\(what)") }
     }
 
     /// Pieces are drawn with the body they lie on, and a square knows how far its bridges reach out of it, and how high.
@@ -280,6 +283,19 @@ struct BridgeTests {
         }
     }
 
+    /// What lies on one body with a funicular's track stays up with it, as at Mont-Pèlerin's: the body does, and the path would come down through it.
+    @Test func whatLiesBesideAFunicularStaysUpToo() throws {
+        for isFunicular in [false, true] {
+            let track = Piece(way: 1, width: 2.6, body: 1, isFunicular: isFunicular, line: [SIMD3(-40, 0, 540), SIMD3(40, 0, 540)]), path = Piece(way: 5, width: 1.2, id: 2, body: 1, line: [SIMD3(-40, 3, 540), SIMD3(40, 3, 540)])
+            let i = try Self.index([track, path], [Body(isFunicular: isFunicular, line: track.line)])
+            #expect(i.file.bodies[0].isFunicular == isFunicular && !i.file.pieces[1].isFunicular && i.file.stays(1) == isFunicular)
+            let top = Self.corners(try Self.mesh(i) { _ in 538 }).filter { abs($0.p.x) > 39.9 && abs($0.p.y - 3) < 0.7 && $0.v.nz > 120 }.map(\.p.z).max() ?? 0
+            #expect(abs(top - (isFunicular ? 540 : 538)) < 0.3, "\(top)")
+            let p = Self.frame.place(SIMD2(39.9, 3)), s = try #require(i.on(.paths, at: p, toward: SIMD2(1, 0)))
+            #expect(abs(i.height(s, at: p) { _ in 538 } - (isFunicular ? 540 : 538)) < 0.3)
+        }
+    }
+
     /// Below such a deck an underpass is a road on the land; but only there, and only one that is no real tunnel: the motorway's at Seelisberg, 249 m below a road over a brook, was drawn across the land for 2 km.
     @Test func onlyWhatPassesBelowIsOpen() throws {
         func index(_ isOpenBelow: Bool) throws -> BridgeIndex {
@@ -314,7 +330,7 @@ struct BridgeTests {
     /// Decks that go on into each other meet, high over the land: a road's by Wattwil (5 m were missing) and one by La Chaux-de-Fonds (4.6 m). And two that end at one switch both go on to the land: in Zug the one held the other back, and its rails dived 2.5 m in the last metres.
     @Test func noDeckStopsBeforeTheNext() throws {
         let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
-        for (one, next) in [(0x340C8293, 0x7A955730), (0x9BF335EB, 0x7DE1CD48)] as [(UInt32, UInt32)] {
+        for (one, next) in [(0x340C8293, 0x2E038DC7), (0x2E038DC7, 0x7A955730), (0x9BF335EB, 0x7DE1CD48)] as [(UInt32, UInt32)] {
             func ends(_ id: UInt32) -> [CLLocationCoordinate2D] { i.file.pieces.filter { $0.id == id }.flatMap { [$0.points.lowerBound, $0.points.upperBound - 1] }.map { BridgeFile.place(i.file.points[$0]) } }
             let apart = ends(one).flatMap { a in ends(next).map { hypot((a.latitude - $0.latitude) * 111_200, (a.longitude - $0.longitude) * 75_700) } }.min()
             #expect(try #require(apart) < 0.3, "\(one)")
@@ -370,6 +386,9 @@ struct BridgeTests {
             let piece = try #require(f.pieces.first { $0.id == id })
             #expect(piece.goesOn == BridgeFile.Ends(first: true, last: true), "\(id)")
         }
+        // Every funicular is known as one, also Sierre–Montana's, which has the gauge of the railway; and a railway is none.
+        for id in [0x55A7E568, 0x574BE3B4, 0x0AEC0CF9, 0x9C8D57BE] as [UInt32] { #expect(f.pieces.contains { $0.id == id } && f.pieces.allSatisfy { $0.id != id || $0.isFunicular }, "\(id)") }
+        #expect(f.pieces.allSatisfy { !$0.isFunicular || [.rail, .narrow, .tram].contains($0.way) } && f.bodies.contains { $0.isFunicular } && f.pieces.count { $0.isFunicular } < 500)
     }
 
     /// What the towns with the most bridges cost: all within 1,500 m and the long ones within 6 km, which is as far as they are drawn. That is all round, more than any picture has. (The world draws 700,000 triangles at most.)
