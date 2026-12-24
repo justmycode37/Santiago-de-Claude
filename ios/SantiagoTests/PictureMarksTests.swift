@@ -39,14 +39,15 @@ final class PictureMarksTests: XCTestCase {
     /// The words of a mark keep clear of the app's buttons and card, which lie at other sides for whoever holds the phone sideways.
     func testLabelsKeepClearOfTheButtons() {
         let label = CGSize(width: 200, height: 30), long = CGSize(width: 800, height: 400)
-        func x(_ f: CGRect, _ up: ScreenEdge) -> ClosedRange<Double> { let c = MarkLabel.place(label, over: f, in: long, up: up).x; return c - 100...c + 100 }
+        func x(_ f: CGRect, _ up: ScreenEdge) -> ClosedRange<Double> { let c = MarkLabel.place(label, over: f, in: long, up: up, card: 390).x; return c - 100...c + 100 }
         let atLeft = CGRect(x: 0, y: 150, width: 90, height: 90), atRight = CGRect(x: 700, y: 150, width: 90, height: 90)
         XCTAssertGreaterThanOrEqual(x(atLeft, .right).lowerBound, MarkLabel.top)
-        XCTAssertLessThanOrEqual(x(atRight, .right).upperBound, 480)
-        XCTAssertGreaterThanOrEqual(x(atLeft, .left).lowerBound, 320)
+        XCTAssertLessThanOrEqual(x(atRight, .right).upperBound, 400)
+        XCTAssertGreaterThanOrEqual(x(atLeft, .left).lowerBound, 400)
         XCTAssertLessThanOrEqual(x(atRight, .left).upperBound, 800 - MarkLabel.top)
         XCTAssertEqual(MarkLabel.place(label, over: atLeft, in: long, up: .right).y, 129, "over it: nothing is at the upper side")
         XCTAssertEqual(MarkLabel.place(label, over: CGRect(x: 50, y: 300, width: 90, height: 90), in: CGSize(width: 400, height: 800)), CGPoint(x: 150, y: 279))
+        XCTAssertEqual(MarkLabel.place(label, over: CGRect(x: 50, y: 600, width: 90, height: 90), in: CGSize(width: 400, height: 800), card: 390), CGPoint(x: 150, y: 385), "not under the card")
     }
 
     func testWordsKeepTheirDirection() throws {
