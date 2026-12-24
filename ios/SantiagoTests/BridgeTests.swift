@@ -311,6 +311,19 @@ struct BridgeTests {
         }
     }
 
+    /// Decks that go on into each other meet, high over the land: a road's by Wattwil (5 m were missing) and one by La Chaux-de-Fonds (4.6 m). And two that end at one switch both go on to the land: in Zug the one held the other back, and its rails dived 2.5 m in the last metres.
+    @Test func noDeckStopsBeforeTheNext() throws {
+        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        for (one, next) in [(0x340C8293, 0x7A955730), (0x9BF335EB, 0x7DE1CD48)] as [(UInt32, UInt32)] {
+            func ends(_ id: UInt32) -> [CLLocationCoordinate2D] { i.file.pieces.filter { $0.id == id }.flatMap { [$0.points.lowerBound, $0.points.upperBound - 1] }.map { BridgeFile.place(i.file.points[$0]) } }
+            let apart = ends(one).flatMap { a in ends(next).map { hypot((a.latitude - $0.latitude) * 111_200, (a.longitude - $0.longitude) * 75_700) } }.min()
+            #expect(try #require(apart) < 0.3, "\(one)")
+        }
+        // (the land is 2.5 m below the switch and comes up to the rails 2 m behind it)
+        let p = CLLocationCoordinate2D(latitude: 47.172802, longitude: 8.510896), s = try #require(i.on(.rails, at: p, toward: SIMD2(1, -0.1)))
+        #expect(abs(i.height(s, at: p) { $0.longitude < 8.510875 ? 423 : 420.5 } - 423) < 0.3)
+    }
+
     /// In the app's file the road below Feldstrasse's tracks is open, and nothing that lies far below the land: the motorway at Seelisberg, a railway near Bellinzona, the tram at Schwamendingen, the railway at Zürich's airport.
     @Test func realTunnelsStayClosed() throws {
         let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
@@ -345,8 +358,11 @@ struct BridgeTests {
         }
         // A bridge ends at the land, not at its abutment some metres before: a motorway in Basel goes on over a last piece of 13 m, which swisstopo's 3D tiles lack (its height service has 259.8 m at the end). A staircase that would go on through a house is as the survey has it.
         for (id, lon, lat, height) in [(0x0CD610E8, 7.6133662, 47.5589384, 259.8), (0x1E416D49, 8.57524325, 47.41466975, 429.97)] as [(UInt32, Double, Double, Double)] {
-            let piece = try #require(f.pieces.first { $0.id == id }), end = f.points[piece.points.upperBound - 1], at = BridgeFile.place(end), metre = 111_320.0
-            #expect(!piece.goesOn.last && hypot((at.longitude - lon) * metre * cos(lat * .pi / 180), (at.latitude - lat) * metre) < 0.3, "\(id)")
+            let piece = try #require(f.pieces.first { $0.id == id }), metre = 111_320.0
+            // (which of the two ends it is, the survey says)
+            func off(_ k: Int) -> Double { let at = BridgeFile.place(f.points[k]); return hypot((at.longitude - lon) * metre * cos(lat * .pi / 180), (at.latitude - lat) * metre) }
+            let first = off(piece.points.lowerBound) < off(piece.points.upperBound - 1), k = first ? piece.points.lowerBound : piece.points.upperBound - 1, end = f.points[k]
+            #expect(!(first ? piece.goesOn.first : piece.goesOn.last) && off(k) < 0.3, "\(id)")
             #expect(Double(end.z) / 100 > height - 0.3 && Double(end.z) / 100 < height + 0.7, "\(end.z)")
         }
         // A funicular is too steep for that: its decks go on along its own track, as at Andermatt's and Les Marécottes' (2.1 m over the land before, to which the app brought the deck down while the car stayed up).
