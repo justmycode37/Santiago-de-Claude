@@ -25,8 +25,9 @@ struct VehicleCardScreen: View {
         }
         .sceneScroll()
         .softEdges()
-        .modifier(HeadOnTop(isFirst: isFirst, head: head))
-        .navigationBarTitleDisplayMode(.inline)
+        .cardHead { head.padding(.top, 20) }
+        .ownHeader()
+        .accessibilityAction(.escape, leave)
         .onAppear {
             vehicles.open(key)
             if !wasFollowed, vehicles.followedKey != key { vehicles.follow(key) }
@@ -39,23 +40,18 @@ struct VehicleCardScreen: View {
         .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
     }
 
-    /// Nothing lies under it in the sheet: it has the way out itself, where a further card has the system's.
-    private var isFirst: Bool { app.mapPath.first == .vehicle(key) }
+    private func leave() { app.leave(vehicle: key, vehicles) }
 
     /// Its line and where it goes, and whether the map goes along with it.
     private var head: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if isFirst {
-                HStack(spacing: 12) {
-                    RoundGlassButton("arrow.backward", label: vehicles.followedKey == key ? "Stop following" : "Back") { app.leave(vehicle: key, vehicles) }
-                    Spacer(minLength: 0)
-                    follow
-                }
-                .padding(.horizontal, ShellSize.side)
-                name.padding(.horizontal, 24)
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 12) { name; follow }.padding(.horizontal, 24)
+            HStack(spacing: 12) {
+                RoundGlassButton("arrow.backward", label: vehicles.followedKey == key ? "Stop following" : "Back", action: leave)
+                Spacer(minLength: 0)
+                follow
             }
+            .padding(.horizontal, ShellSize.side)
+            name.padding(.horizontal, 24)
         }
         .padding(.bottom, 10)
     }
@@ -199,15 +195,5 @@ extension AppModel {
     func leave(vehicle key: String, _ vehicles: LiveVehiclesStore) {
         if vehicles.followedKey == key { vehicles.stopFollowing() }
         paths[.map].removeAll { $0 == .vehicle(key) }
-    }
-}
-
-/// The head over what scrolls: the first card in the sheet has none of the system's bars above it, a further one has the way back there.
-private struct HeadOnTop<Head: View>: ViewModifier {
-    let isFirst: Bool
-    let head: Head
-
-    func body(content: Content) -> some View {
-        if isFirst { content.cardHead { head.padding(.top, 20) } } else { content.safeAreaBar(edge: .top, spacing: 0) { head } }
     }
 }

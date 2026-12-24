@@ -10,7 +10,7 @@ struct TrackingScreen: View {
     @Environment(ReminderCenter.self) private var reminders
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var size
-    @State private var focus: StepFocus?
+    @Environment(\.accessibilityReduceMotion) private var still
     /// It was followed here: that it is not any more means that it has ended.
     @State private var wasFollowed = false
 
@@ -31,16 +31,20 @@ struct TrackingScreen: View {
                                 TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
                                 steps(trip)
                                 if !isWhole {
-                                    Button("Show full journey") { Haptics.play(.select); (focus, app.detent) = (nil, .large) }.buttonStyle(.chip())
+                                    Button("Show full journey") { 
+                                        Haptics.play(.select)
+                                        if tracking.focus != nil { tracking.look(at: nil) }
+                                        app.detent = .large
+                                    }
+                                    .buttonStyle(.chip())
                                 }
                             }
                             // (at the lowest height only what to do now)
-                            .opacity(isLow ? 0 : 1)
-                            .accessibilityHidden(isLow)
+                            .modifier(Unseen(isLow))
                             if isWhole { placeHint }
-                            noticeHint.opacity(isLow ? 0 : 1).accessibilityHidden(isLow)
+                            noticeHint.modifier(Unseen(isLow))
                         }
-                        .animation(.smooth(duration: 0.25), value: app.detent)
+                        .animation(still ? nil : .smooth(duration: 0.25), value: app.detent)
                         .padding(.horizontal, 24)
                         .padding(.top, 26)
                         .padding(.bottom, 24)
@@ -48,9 +52,12 @@ struct TrackingScreen: View {
                     }
                     .sceneScroll()
                     .softEdges()
-                    .onChange(of: isWhole) { _, isWhole in
-                        // (from the start of the trip its heading stays to be seen)
-                        if isWhole, let now = tracking.currentStep, now > 0 { list.scrollTo(StepAnchor(step: now), anchor: .top) } else { list.scrollTo(Self.top, anchor: .top) }
+                    .task(id: isWhole) {
+                        // (from the start of the trip its heading stays to be seen, and once they are there no step is under way)
+                        guard isWhole, !tracking.isArrived, let now = tracking.currentStep, now > 0 else { return list.scrollTo(Self.top, anchor: .top) }
+                        // (once the sheet has its height, and the steps are there)
+                        guard (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+                        withAnimation(still ? nil : .snappy) { list.scrollTo(StepAnchor(step: now), anchor: .top) }
                     }
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
@@ -70,12 +77,10 @@ struct TrackingScreen: View {
             app.detent = .peek
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
-        .onChange(of: focus) { _, f in show(f) }
-        // (the map is theirs again, or the steps are another way's: none of them is looked at)
-        .onChange(of: tracking.camera.state) { _, s in if s == .on { focus = nil } }
-        .onChange(of: tracking.journeyID) { _, _ in focus = nil }
+        // (the map is theirs again)
+        .onChange(of: tracking.camera.state) { _, s in if s == .on { tracking.forgetFocus() } }
         .onDisappear {
-            app.journeys.focusedPart = nil
+            tracking.forgetFocus()
             if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
         }
     }
@@ -88,8 +93,8 @@ struct TrackingScreen: View {
     private func steps(_ trip: JourneyTimeline) -> some View {
         var c = SheetContext(app: app, store: app.journeys, journey: trip.journey, now: Date(timeIntervalSince1970: tracking.now))
         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
-        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.currentStep,
-                                only: isWhole ? nil : tracking.isArrived ? trip.steps.count : focus?.step ?? tracking.currentStep ?? 0, showsPassed: true)
+        return JourneyStepsView(timeline: trip, context: c, focus: Binding { tracking.focus } set: { tracking.look(at: $0) }, current: tracking.isArrived ? trip.steps.count : tracking.currentStep,
+                                only: isWhole ? nil : tracking.isArrived ? trip.steps.count : tracking.focus?.step ?? tracking.currentStep ?? 0, showsPassed: true)
     }
 
     /// What keeps the app from saying where to go, and the way to change it; the first one that is so.
@@ -127,24 +132,14 @@ struct TrackingScreen: View {
         leave()
     }
     private func leave() { app.paths[.map].removeAll { $0 == .tracking(journeyID) } }
+}
 
-    /// A step on the map; the map comes back to the traveller with "Recenter".
-    private func show(_ f: StepFocus?) {
-        guard let trip = tracking.trip else { return }
-        guard let f else {
-            app.journeys.focusedPart = nil
-            if tracking.isTracking, tracking.camera.state != .on { tracking.camera.start() }
-            return
-        }
-        app.journeys.focusedPart = trip.part(ofStep: f.step)
-        tracking.camera.pause()
-        if app.detent == .large { app.detent = .half }
-        if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
-            app.map.fit(all[n].coordinates, maxZoom: 18.5)
-        } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
-            app.map.show(at, zoom: 18)
-        } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: 17) }
-    }
+/// What the lowest height has no room for: not seen, not read and not tapped.
+private struct Unseen: ViewModifier {
+    let isUnseen: Bool
+    init(_ isUnseen: Bool) { self.isUnseen = isUnseen }
+
+    func body(content: Content) -> some View { content.opacity(isUnseen ? 0 : 1).allowsHitTesting(!isUnseen).accessibilityHidden(isUnseen) }
 }
 
 /// What to do now, and that the live times are old. (Its metres change with every fix: read here, the steps below are not built again for them.)
@@ -203,7 +198,7 @@ private struct TripButtons: View {
         FootBar(title: title, isBusy: tracking.isReplanning, action: main) {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
-                if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff, !tracking.gpsRough {
+                if title == nil, tracking.canGoBack {
                     glass(Text("Recenter")) { Haptics.play(.select); tracking.camera.start() }.accessibilityLabel("Back to where you are")
                 }
             }

@@ -55,7 +55,7 @@ struct JourneyStepsView: View {
                     switch item {
                     case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
-                    case .ladder(let l): LadderStep(item: l, begins: n == shown, focus: $focus, open: $open)
+                    case .ladder(let l): LadderStep(item: l, begins: n == shown || only != nil, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
                     }
                 }

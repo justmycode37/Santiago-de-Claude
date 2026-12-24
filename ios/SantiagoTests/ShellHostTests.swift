@@ -280,6 +280,19 @@ final class ShellHostTests: XCTestCase {
         XCTAssertEqual(app.mapPath, [.journeyDetail("a")])
     }
 
+    /// Under a guide or a vehicle the map goes along with, a list of journeys that changes does not take it.
+    func testWhoTheMapGoesWith() {
+        let app = AppModel()
+        app.page = .map
+        app.paths[.map] = [.journeys, .journeyDetail("a")]
+        XCTAssertFalse(app.followsOnMap(vehicle: "1|2"))
+        app.paths[.map] = [.journeys, .tracking("a"), .departures(AppPlace(name: "Bern", coordinate: .init(latitude: 46.95, longitude: 7.44), kind: .stop))]
+        XCTAssertTrue(app.followsOnMap(vehicle: nil))
+        app.paths[.map] = [.journeys, .vehicle("1|2")]
+        XCTAssertTrue(app.followsOnMap(vehicle: "1|2"))
+        XCTAssertFalse(app.followsOnMap(vehicle: nil), "only looked at")
+    }
+
     /// (what the app says for a moment stands over the strip, wherever that is there)
     func testTheStripIsOnAnOpenedPageOnlyUnderWay() {
         let app = AppModel()

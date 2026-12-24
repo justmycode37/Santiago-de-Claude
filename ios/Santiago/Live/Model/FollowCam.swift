@@ -44,6 +44,20 @@ nonisolated struct CourseTracker: Sendable {
 }
 
 nonisolated enum FollowCam {
+    /// Where the traveller is, and what they are on.
+    struct Here {
+        var position: CLLocationCoordinate2D
+        var onRide = false
+        /// Which way the trip goes there.
+        var bearing: Double?
+        /// The ride under way: from boarding to getting off (m), and its stops.
+        var span: (metres: Double, stops: Int)?
+        /// On foot: how far it is to the next bend of the way (m).
+        var bend: Double?
+        /// Nothing newer has come for a while: good enough to stay at, not to go to.
+        var isOld = false
+    }
+
     /// Where the phone faces (deg, true north) and half the angle it may be off.
     struct Heading: Equatable, Sendable { var deg: Double; var spread: Double }
 
