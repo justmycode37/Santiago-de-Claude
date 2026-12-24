@@ -44,6 +44,20 @@ nonisolated struct CourseTracker: Sendable {
 }
 
 nonisolated enum FollowCam {
+    /// Where the traveller is, and what they are on.
+    struct Here {
+        var position: CLLocationCoordinate2D
+        var onRide = false
+        /// Which way the trip goes there.
+        var bearing: Double?
+        /// The ride under way: from boarding to getting off (m), and its stops.
+        var span: (metres: Double, stops: Int)?
+        /// On foot: how far it is to the next bend of the way (m).
+        var bend: Double?
+        /// Nothing newer has come for a while: good enough to stay at, not to go to.
+        var isOld = false
+    }
+
     /// Where the phone faces (deg, true north) and half the angle it may be off.
     struct Heading: Equatable, Sendable { var deg: Double; var spread: Double }
 
@@ -53,6 +67,10 @@ nonisolated enum FollowCam {
     static let dotAt = 0.7
     /// How often it looks again whether to move, and how long a move takes; the first one is quicker.
     static let everyS = 0.25, easeS = 0.9, firstS = 0.7
+
+    /// Whether the compass is sure enough to turn the map on foot, where the way itself says a direction too. (Not to and fro where it is
+    /// just about sure enough.)
+    static func trusts(spread: Double, before: Bool) -> Bool { spread <= (before ? 50 : 40) }
 
     /// Which way to turn the map while following a trip. On a ride, the way the GPS fixes go (the phone's compass says where it points,
     /// not where the vehicle goes). On foot, the compass, drawn towards the direction you walk as much as each is sure; when the two
@@ -85,6 +103,29 @@ nonisolated enum FollowCam {
     static func lineBearing(_ line: LiveLine, atKm km: Double) -> Double? {
         guard let a = line.point(atKm: km), let b = line.point(atKm: km + 0.025), LiveGeo.distKm(a, b) > 0.008 else { return nil }
         return LiveGeo.bearing(a, b)
+    }
+
+    /// How far along the line from km it is to its first bend (m), nil: it goes straight on for as far as one could see.
+    static func bend(_ line: LiveLine, fromKm km: Double, within: Double = 400) -> Double? {
+        guard let there = lineBearing(line, atKm: km) else { return nil }
+        return stride(from: 10, through: within, by: 10).first { m in lineBearing(line, atKm: km + m / 1000).map { LiveGeo.turn($0, there) >= 35 } == true }
+            .map { $0 + 25 } // (`lineBearing` looks so far on)
+    }
+
+    /// How close on foot, for the next bend to be seen from where they are: a little further away than usual, not so far that the way is no longer
+    /// one to walk by.
+    /// - Parameter seen: how much of the way ahead `walkZoom` shows (m)
+    static func walkZoom(bend: Double?, seen: Double) -> Double {
+        guard let bend, seen > 0, bend > seen else { return walkZoom }
+        let out = log2(bend / seen)
+        return out <= 1 ? walkZoom - out : walkZoom
+    }
+
+    /// How much ground there is from a point `below` points under the middle of a map `height` points high to one `above` points over it (m).
+    static func ahead(below: Double, above: Double, height: Double, zoom: Double, latitude: Double, pitch: Double) -> Double {
+        let away = height / MapZoom.viewPerDistance, tilt = pitch * LiveGeo.rad, m = MapZoom.metresPerPoint(zoom: zoom, latitude: latitude)
+        func ground(_ y: Double) -> Double { m * y * away / max(1, away * cos(tilt) - y * sin(tilt)) } // (up is ahead)
+        return ground(above) - ground(-below)
     }
 
     /// How close: nearer on foot; on a short ride of up to four stops, as close as shows the whole of it. `spanM`: from boarding to getting off.
