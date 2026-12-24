@@ -1016,8 +1016,8 @@ final class VehicleGlyph {
         } }
         if !s.tilted, !sides.isEmpty { walls.sublayers = nil; (sides, end) = ([], nil) }
         let k = (seen.lowerBound + seen.upperBound) / 2, middle = seen.count % 2 == 1 ? spans[k] : spans[k - 1].flatMap { rear in spans[k].map { (rear.1, $0.0) } }
-        let seen = middle ?? spans.indices.filter { spans[$0] != nil }.min { abs($0 - k) < abs($1 - k) }.flatMap { spans[$0] }
-        return seen.map { CGPoint(x: ($0.0.x + $0.1.x) / 2, y: ($0.0.y + $0.1.y) / 2) }
+        let nearest = middle ?? spans.indices.filter { spans[$0] != nil }.min { abs($0 - k) < abs($1 - k) }.flatMap { spans[$0] }
+        return nearest.map { CGPoint(x: ($0.0.x + $0.1.x) / 2, y: ($0.0.y + $0.1.y) / 2) }
     }
 
     private func part() -> CALayer {
