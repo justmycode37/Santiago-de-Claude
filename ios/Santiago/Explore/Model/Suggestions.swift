@@ -436,10 +436,12 @@ nonisolated struct Visit: Hashable, Sendable {
         return .open(visit)
     }
 
-    /// Not on a day that is a holiday, if only in some cantons (26 December), where the hours say nothing of holidays: many places are shut then.
+    /// Not on a day that is a holiday, if only in some cantons (26 December), where the hours say nothing of holidays: many places are shut then. Nor on
+    /// 24 December, a holiday nowhere, unless holidays change nothing at the place or it names the day before one.
     private static func isSaid(_ hours: String, on day: OpeningHours.WallClock) -> Bool {
-        guard OpeningHours.publicHoliday(day) != .none, let h = OpeningHours.hours(hours) else { return true }
-        return h.holiday != nil || h.week.allSatisfy { $0 == [OpeningHours.Span(a: 0, b: 1440)] }
+        guard let h = OpeningHours.hours(hours), !h.week.allSatisfy({ $0 == [OpeningHours.Span(a: 0, b: 1440)] }) else { return true }
+        if day.month == 12, day.day == 24 { return h.eve != nil || h.holiday == h.week[day.weekday] }
+        return OpeningHours.publicHoliday(day) == .none || h.holiday != nil
     }
 
     /// Shut on that weekday anyway.

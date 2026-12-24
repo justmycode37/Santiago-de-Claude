@@ -70,6 +70,29 @@ final class SeasonalHoursTests: XCTestCase {
         for value in ["24/7", "Tu-Su 10:00-17:00", "Mo-Fr 08:00-12:00,14:00-18:00, Sa,Su 09:00-16:00; PH off"] { check(value, ["2027-01-14": .hours(value)]) }
     }
 
+    /// A day that is shut by its date stays so, whatever season is named after it; one with hours of its own does not.
+    func testADayBeforeASeason() {
+        check("Dec 25 off; Nov-Mar Mo-Su,PH 11:00-17:00", ["2026-12-25": .closed, "2026-12-27": .hours("Mo-Su,PH 11:00-17:00")])
+        check("Dec 25 off; Tu-Su,PH 11:00-17:00", ["2026-12-25": .closed])
+        check("Nov-Mar off; Dec 25 11:00-17:00", ["2026-12-25": .hours("Mo-Su,PH 11:00-17:00"), "2026-12-27": .closed])
+        check("Dec 24-26 off; Dec 26 11:00-17:00", ["2026-12-24": .closed, "2026-12-26": .hours("Mo-Su,PH 11:00-17:00")])
+        check("Oct-Mar off; Jan 10:00-16:00", ["2027-01-14": .hours("10:00-16:00"), "2027-02-14": .closed])
+    }
+
+    /// From Christmas Eve to 2 January a place is only said to be open where its hours speak of holidays, of that very day, or are always the same.
+    func testTheAppsPlacesOverTheHolidays() {
+        let data = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }
+        for (day, name) in [("2026-12-24", "Dec 24"), ("2026-12-25", "Dec 25"), ("2026-12-26", "Dec 26"), ("2026-12-31", "Dec 31"), ("2027-01-01", "Jan 01"), ("2027-01-02", "Jan 02")] {
+            var open = 0
+            for t in data.trips where !t.isOutside {
+                guard case .open = Visit.ask(t.hours, from: AppClock.parse("\(day)T11:00")!) else { continue }
+                open += 1
+                XCTAssertTrue(["PH", "24/7", "Mo-Su 00:00-24:00", name].contains(where: t.hours.contains), "\(day): \(t.name), \(t.hours)")
+            }
+            XCTAssertGreaterThan(open, 5, day)
+        }
+    }
+
     /// All of the app's places, once a month: read, or known not to be, and most of them are.
     func testTheAppsPlaces() {
         let data = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }

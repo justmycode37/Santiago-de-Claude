@@ -21,7 +21,7 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
             return
         }
         guard let rules = Self.known(value) else { self = .unknown; return }
-        var kept: [String] = [], isShut = false, isShutByDate = false, isUnsure = false, namesYear = false
+        var kept: [String] = [], shut: Rule.Reach?, isUnsure = false, namesYear = false
         for rule in rules {
             if rule.dates.contains(where: { $0.namesYear }) { namesYear = true }
             guard rule.applies(on: day) else { continue }
@@ -34,20 +34,20 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
             case .unsure: isUnsure = true; continue
             }
             if Self.isOff(rest) {
-                (kept, isShut, isShutByDate, isUnsure) = ([], true, !rule.dates.isEmpty, false)
+                (kept, shut, isUnsure) = ([], max(shut ?? .year, rule.reach(on: day)), false)
                 continue
             }
-            // (what is shut on a date stays so where the usual week is only named after it)
-            if isShutByDate, rule.dates.isEmpty { continue }
-            (isShut, isShutByDate) = (false, false)
+            // (what is shut on a day stays so where a season or the usual week is only named after it)
+            if let shut, rule.reach(on: day) < shut { continue }
+            shut = nil
             if (Self.dayNames + ["PH"]).contains(where: rest.hasPrefix) { kept.append(rest) } else {
                 // (a holiday that is named has these hours, whatever others do)
-                (kept, isUnsure) = ([rule.isOneDay(on: day) ? "Mo-Su,PH \(rest)" : rest], false)
+                (kept, isUnsure) = ([rule.reach(on: day) == .day ? "Mo-Su,PH \(rest)" : rest], false)
             }
         }
         if isUnsure {
             self = .unknown
-        } else if isShut {
+        } else if shut != nil {
             self = .closed
         } else if !kept.contains(where: { $0.contains(":") }) {
             // (hours of a year that has gone by: nobody has said what holds since)
@@ -68,7 +68,12 @@ nonisolated enum SeasonalHours: Hashable, Sendable {
         var remark: String
 
         func applies(on day: Day) -> Bool { dates.isEmpty || dates.contains { $0.contains(day) } }
-        func isOneDay(on day: Day) -> Bool { dates.contains { $0.to == nil && !$0.from.isMonth && $0.contains(day) } }
+        /// How closely it names the day: always, by a season, or as this very day.
+        enum Reach: Int, Comparable {
+            case year, season, day
+            static func < (a: Reach, b: Reach) -> Bool { a.rawValue < b.rawValue }
+        }
+        func reach(on day: Day) -> Reach { dates.isEmpty ? .year : dates.contains { $0.to == nil && !$0.from.isMonth && $0.contains(day) } ? .day : .season }
     }
 
     private static let monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]

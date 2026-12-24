@@ -335,6 +335,15 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(Visit.ask("Mo-Su,PH 10:00-17:00", from: day), .open(Visit(until: "17:00")))
         XCTAssertEqual(Visit.ask("Mo-Su 10:00-17:00; PH off", from: day), .unknown, "open or shut, by the canton")
         XCTAssertEqual(Visit.ask("24/7", from: day), .open(Visit()))
+        // Christmas Eve is a holiday nowhere, and many museums are shut
+        let eve = at("2026-12-24T11:00")
+        XCTAssertEqual(Visit.ask("Tu-Su 10:00-17:00", from: eve), .unknown)
+        XCTAssertEqual(Visit.ask("Tu-Su 10:00-17:00; PH off", from: eve), .unknown)
+        XCTAssertEqual(Visit.ask("Fr-Su 10:00-17:00", from: eve), .closed, "a Thursday")
+        XCTAssertEqual(Visit.ask("Tu-Su,PH 10:00-17:00; Dec 24 off", from: eve), .closed)
+        XCTAssertEqual(Visit.ask("Tu-Su,PH 10:00-17:00", from: eve), .open(Visit(until: "17:00")))
+        XCTAssertEqual(Visit.ask("Tu-Su 10:00-17:00; Dec 24 10:00-14:00", from: eve), .open(Visit(until: "14:00")))
+        XCTAssertEqual(Visit.ask("24/7", from: eve), .open(Visit()))
     }
 
     /// What the engine plans is a way only where one can still go it.
