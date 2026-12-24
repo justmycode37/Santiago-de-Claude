@@ -98,6 +98,7 @@ the model has no way, the engine's walk stands. A followed trip has it when it w
 
 Swapping works with one end empty: the destination becomes the start, and where to is asked. The way back is remembered like any trip.
 Lengths of time are `SwissTime.minutes`, `shortDuration` and `exactDuration`: in the language of the app, not the phone's ("1 Std. 05 min", "1 س 05 د").
+Beside its two times a length is the difference of the minutes they show (`shortDuration(from:to:)`), so that it always adds up.
 
 ## Refusals and fallbacks (as on the web)
 
