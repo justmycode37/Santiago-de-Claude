@@ -35,6 +35,9 @@ export function cumKm(pts: readonly Ll[]): number[] {
   let s = 0;
   return pts.length ? pts.map((p, k) => (k ? (s += distKm(pts[k - 1], p)) : 0)) : [0];
 }
+const cums = new WeakMap<readonly Ll[], number[]>();
+/** `cumKm()` of a line asked about again and again, and never changed: kept. */
+export const cumOf = (pts: readonly Ll[]): number[] => cums.get(pts) ?? cums.set(pts, cumKm(pts)).get(pts)!;
 export const lengthKm = (pts: readonly Ll[]) => pts.reduce((km, p, k) => km + (k ? distKm(pts[k - 1], p) : 0), 0);
 export function segAt(cum: ArrayLike<number>, km: number): number {
   let lo = 1, hi = cum.length - 1;
@@ -46,18 +49,25 @@ export const pointAtKm = (pts: ArrayLike<Ll>, cum: ArrayLike<number>, km: number
 export const splitAtKm = (pts: readonly Ll[], cum: ArrayLike<number>, km: number): [before: LngLat[], after: LngLat[], at: LngLat] =>
   ((ll, at, k) => (pts.length < 2 ? [[at], [at], at] : [[...pts.slice(0, k).map(ll), at], [at, ...pts.slice(k).map(ll)], at]))(
     (p: Ll): LngLat => [p[0], p[1]], pointAtKm(pts, cum, km), pts.length < 2 ? 0 : segAt(cum, km));
-const segProj = (p: Ll, a: Ll, b: Ll, kx: number, minT = 0) =>
-  ((ax, ay, dx, dy) => ((t) => ({ d: Math.hypot(ax + dx * t, ay + dy * t), t }))(clamp(dx * dx + dy * dy ? -(ax * dx + ay * dy) / (dx * dx + dy * dy) : 0, minT, 1)))(
-    (a[0] - p[0]) * kx, (a[1] - p[1]) * M_PER_DEG, (b[0] - a[0]) * kx, (b[1] - a[1]) * M_PER_DEG);
-export const projectOnSeg = (p: Ll, a: Ll, b: Ll) => segProj(p, a, b, kxAt(p[1]));
+const segT = (ax: number, ay: number, dx: number, dy: number, minT = 0) => clamp(dx * dx + dy * dy ? -(ax * dx + ay * dy) / (dx * dx + dy * dy) : 0, minT, 1);
+/** `kx`: for many segments and one `p`, worked out once. */
+export function projectOnSeg(p: Ll, a: Ll, b: Ll, kx = kxAt(p[1])): { d: number; t: number } {
+  const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * M_PER_DEG, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * M_PER_DEG, t = segT(ax, ay, dx, dy);
+  return { d: Math.hypot(ax + dx * t, ay + dy * t), t };
+}
 export function projectOnto(pts: readonly Ll[], cum: ArrayLike<number>, p: Ll, from = -Infinity): { km: number; d: number; i: number } | null {
   if (pts.length === 1) return from <= 0 ? { km: 0, d: distM(p, pts[0]), i: 0 } : null;
   const kx = kxAt(p[1]);
-  return pts.slice(0, -1).reduce<{ km: number; d: number; i: number } | null>((best, a, j) => {
-    if (cum[j + 1] < from) return best;
-    const span = cum[j + 1] - cum[j], { d, t } = segProj(p, a, pts[j + 1], kx, from > cum[j] && span > 0 ? (from - cum[j]) / span : 0);
-    return !best || d < best.d - 1e-9 ? { km: Math.max(from, cum[j] + t * span), d, i: j } : best;
-  }, null);
+  let km = 0, d = 0, i = -1, far = Infinity;
+  for (let j = 0; j < pts.length - 1; j++) {
+    if (cum[j + 1] < from) continue;
+    const a = pts[j], b = pts[j + 1], ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * M_PER_DEG, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * M_PER_DEG;
+    const span = cum[j + 1] - cum[j], t = segT(ax, ay, dx, dy, from > cum[j] && span > 0 ? (from - cum[j]) / span : 0), x = ax + dx * t, y = ay + dy * t;
+    if (x * x + y * y > far) continue; // (hypot is slow: only for one that may be nearer)
+    const m = Math.hypot(x, y);
+    if (i < 0 || m < d - 1e-9) [km, d, i, far] = [Math.max(from, cum[j] + t * span), m, j, m * m * (1 + 1e-9)];
+  }
+  return i < 0 ? null : { km, d, i };
 }
 export const mercX = (lng: number) => (lng + 180) / 360;
 export const mercY = (lat: number) => ((s) => 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI))(Math.sin(lat * RAD));

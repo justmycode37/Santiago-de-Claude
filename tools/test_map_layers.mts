@@ -38,6 +38,7 @@ fakeModule('terrain.ts', {
 });
 fakeModule('xray.ts', { LAYER: 'xray' });
 fakeModule('journey-map.ts', { transitView: false, ROUTE_FC: { features: [] } });
+fakeModule('journey-steps.ts', { uncut: new WeakMap() });
 fakeModule('follow-cam.ts', { followCamOn: () => false });
 fakeModule('tracking.ts', { tripHere: () => null });
 fakeModule('../theme.ts', { currentTheme: () => 'light' });

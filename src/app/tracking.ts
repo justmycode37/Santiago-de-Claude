@@ -10,7 +10,7 @@ import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
 import { developerMode, mk } from '../dom.ts';
-import { bearingDeg, boxAround, cumKm, distKm, distM, lengthKm, mercX, mercY, pointAtKm, projectOnSeg, projectOnto, tileKey } from '../geo.ts';
+import { bearingDeg, boxAround, cumKm, cumOf, distKm, distM, kxAt, lengthKm, mercX, mercY, pointAtKm, projectOnSeg, projectOnto, tileKey } from '../geo.ts';
 import type { Fix } from '../gps-filter.ts';
 import { hillStart, type HillCue, type StreetSegment } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
@@ -35,10 +35,9 @@ type MapTile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['get
 const POOR_ACC = 50, OFF_ACC = 150, OFF_POOR_MS = 8000, BOARDED_KM = 0.3, RIDE_STALE_MS = 15000, ASK_MS = 10000;
 const ROLLING = { ms: 8000, windowMs: 20000, speed: 6, maxAcc: 30, maxAccMoving: 60, jump: 0.7 };
 const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
-const cumOf = new WeakMap<LngLat[], number[]>(), streetCache = new WeakMap<MapTile, StreetSegment[]>(), resolvedGrade = new WeakMap<RoutedWalk, HillCue | null>();
+const streetCache = new WeakMap<MapTile, StreetSegment[]>(), resolvedGrade = new WeakMap<RoutedWalk, HillCue | null>();
 const offWeight = (acc: number) => Math.min(1, Math.max(0.3, 30 / Math.max(1, acc)));
-const lineCum = (cs: LngLat[]) => cumOf.get(cs) ?? cumOf.set(cs, cumKm(cs)).get(cs)!;
-const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, lineCum(cs), km) : null);
+const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, cumOf(cs), km) : null);
 const walkedPoints = (st: JourneyStep) => (st.walked || []).reduce((n, pc) => n + pc.coords.length, 0);
 const activeTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null);
 const isRoutedFoot = (st: JourneyStep | null | undefined) => !!st && st.type !== 'ride' && (st.walks || []).some((w) => w?.net && !w.approx);
@@ -125,30 +124,33 @@ function guessedKm(st: JourneyStep, cum: number[]): [number, number][] {
   });
 }
 function snapBoth(p: LngLat, ref: number, now: number, reach?: { lo: number; hi: number } | null, dw = 1): { best: TripSnap | null; free: TripSnap | null } {
-  const lay = tripLayout();
+  const lay = tripLayout(), kx = kxAt(p[1]);
   let best: TripSnap | null = null, free: TripSnap | null = null;
   journey.steps.forEach((st, i) => {
     const cs = stepLine(st);
     if (!cs.length) return;
     const early = st.type === 'ride' && st.t0 != null && now < st.t0 - 60000 ? 150 : 0;
-    const consider = (d: number, kmIn: number, walkedKmIn?: number, reachOnly?: boolean) => {
+    const consider = (d: number, kmIn: number, guessAt?: (k: number) => number | undefined, reachOnly?: boolean) => {
       const km = lay.km0[i] + kmIn, out = reach ? Math.max(0, reach.lo - km, km - reach.hi) : 0;
       const c = d * dw + early + (km < ref ? (ref - km) * 500 : (km - ref) * 20) + (out > 0 ? 1000 + out * 2000 : 0), near = d + early + Math.abs(km - ref) * 2;
+      const nearer = !best || c < best.cost, freer = !reachOnly && (!free || near < free.cost);
+      if (!nearer && !freer) return;
+      const walkedKmIn = guessAt?.(kmIn);
       const snap = (cost: number): TripSnap => ({ cost, d, i, kmIn, km, ...(walkedKmIn != null && { walkedKmIn, guess: true }) });
-      if (!best || c < best.cost) best = snap(c);
-      if (!reachOnly && (!free || near < free.cost)) free = snap(near);
+      if (nearer) best = snap(c);
+      if (freer) free = snap(near);
     };
     if (cs.length === 1) return consider(distKm(p, cs[0]) * 1000, 0);
-    const wp = walkedPoints(st), cum = lineCum(cs), guesses = guessedKm(st, cum), k0 = cum[wp] || 0, nearEnd = distKm(p, cs.at(-1)!) < 0.025;
+    const wp = walkedPoints(st), cum = cumOf(cs), guesses = guessedKm(st, cum), k0 = cum[wp] || 0, nearEnd = distKm(p, cs.at(-1)!) < 0.025;
     const guessAt = (k: number) => guesses.filter(([a, b]) => k >= a && k <= b && (k > a || a === k0)).map((g) => (nearEnd ? k : g[0]))[0];
     for (let j = wp; j < cs.length - 1; j++) {
-      const q = projectOnSeg(p, cs[j], cs[j + 1]), k = cum[j] + q.t * (cum[j + 1] - cum[j]);
-      consider(q.d, k, guessAt(k));
+      const q = projectOnSeg(p, cs[j], cs[j + 1], kx), k = cum[j] + q.t * (cum[j + 1] - cum[j]);
+      consider(q.d, k, guessAt);
       if (!reach) continue;
       const s0 = lay.km0[i] + cum[j], s1 = lay.km0[i] + cum[j + 1], kk = lay.km0[i] + k, lo = Math.max(s0, reach.lo), hi = Math.min(s1, reach.hi);
       if (lo > hi || (kk >= lo && kk <= hi) || s1 <= s0) continue;
       const kc = Math.min(hi, Math.max(lo, kk)), t = (kc - s0) / (s1 - s0), kin = kc === s0 ? cum[j] : kc - lay.km0[i];
-      consider(distKm(p, [cs[j][0] + (cs[j + 1][0] - cs[j][0]) * t, cs[j][1] + (cs[j + 1][1] - cs[j][1]) * t]) * 1000, kin, guessAt(kin), true);
+      consider(distKm(p, [cs[j][0] + (cs[j + 1][0] - cs[j][0]) * t, cs[j][1] + (cs[j + 1][1] - cs[j][1]) * t]) * 1000, kin, guessAt, true);
     }
   });
   return { best, free };
@@ -172,14 +174,14 @@ export function missedRide(t: TripPlace, now: number): JourneyRideStep | null {
 function toPlatform(s: TripSnap): number {
   const st = journey.steps[s.i], r = journey.steps[s.i + 1];
   if (st.type === 'ride' || r?.type !== 'ride' || tripLayout().lens[s.i] - s.kmIn > AT_STOP_KM) return Infinity;
-  const far = platformKm(r), cum = lineCum(r.path), end = cum.findIndex((km) => km >= far), q = nearestOnLine(end < 0 ? r.path : r.path.slice(0, end + 1), userLngLat!);
+  const far = platformKm(r), cum = cumOf(r.path), end = cum.findIndex((km) => km >= far), q = nearestOnLine(end < 0 ? r.path : r.path.slice(0, end + 1), userLngLat!);
   return q.km <= far ? q.d : Infinity;
 }
 /** Notes the ride as rolling: since a minute before its time the fixes went along its line faster than anyone runs, and not in one jump of GPS.
  *  Indoors a position drifts as fast: only good fixes count, or coarser ones when the phone measures that speed too; none when it measures you standing. */
 function noteRolling(st: JourneyRideStep, kmIn: number) {
   if (kmIn <= AT_STOP_KM || movedOff(st, kmIn)) return;
-  const fixes = recentFixList(), last = fixes.at(-1)?.t ?? 0, v = fixes.at(-1)?.speed, cum = lineCum(st.path);
+  const fixes = recentFixList(), last = fixes.at(-1)?.t ?? 0, v = fixes.at(-1)?.speed, cum = cumOf(st.path);
   if (v != null && v < ROLLING.speed / 2) return;
   const maxAcc = v != null && v >= ROLLING.speed ? ROLLING.maxAccMoving : ROLLING.maxAcc;
   const on = fixes.filter((f) => f.t > last - ROLLING.windowMs && f.acc <= maxAcc && toNow(f.t) >= (st.t0 ?? 0) - 60000).flatMap((f) => {

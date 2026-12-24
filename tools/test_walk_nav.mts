@@ -191,6 +191,8 @@ function showWalkOnly(dep: number, durationS: number, g: LngLat[], pin: LngLat, 
     walkOnly: { id: 'w', dep, arr: dep + durationS, durationS, transfers: 0, walkS: durationS, walkM: (leg.kind.value as Walk).distanceM, legs: [leg] },
   }, pin, title);
 }
+const wholeLines = () => (JS.stepFeatures(S.journey.steps, false) as Feat[]).filter((f) => f.properties.kind === 'walk' || f.properties.kind === 'ride')
+  .map((f) => JS.uncut.get(f.geometry.coordinates) ?? f.geometry.coordinates).filter((l: LngLat[]) => l.length);
 const doneLen = (stepIdx: number) => Math.round(
   (JS.stepFeatures(S.journey.steps, false) as Feat[])
     .filter((f) => f.properties.kind === 'walk' && f.properties.step === stepIdx && f.properties.done)
@@ -443,7 +445,10 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   const step0 = () => S.journey.steps[0];
 
   await show(); // 1-5: noise, parallel street, approxStart/lastOn, engine down retry, cooldown
+  const whole = wholeLines();
   const sh1 = await runN(16, (k) => fix(k * 6.5, 0, NOW + (k * 6.5) / 1.3));
+  assert(sh1.at(-1)!.done > 50 && whole.length > 1, '1 walked');
+  deepEq(wholeLines(), whole, '1 the lines cut where you are, whole again');
   let t = NOW + 100 / 1.3;
   for (const [e, n] of [[105, 40], [106, 1], [110, 50], [111, 52]]) sh1.push(await fix(e, n, ++t));
   sh1.push(...await runN(22, (k) => fix(112 + k * 1.3, 0, ++t)));
