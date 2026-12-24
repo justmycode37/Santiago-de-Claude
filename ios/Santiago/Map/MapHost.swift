@@ -109,6 +109,7 @@ final class MapHost: NSObject {
         // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
         lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
         isReady = true
+        wasFree = freeRect
         readFrame()
         model.ready()
         for s in surfaces { s.layer?.attach(to: s) }
@@ -127,6 +128,9 @@ final class MapHost: NSObject {
             dolly?.set(insets: model.insets.vector, takes: Self.withSheet)
         } else if let last = lastFit, last.until > now {
             perform(last.make, duration: Self.withSheet, curve: .smooth)
+        } else if model.isFollowing { // (somebody who stands: they stay in the middle)
+            let was = frame
+            perform({ Camera(center: was.center, zoom: was.zoom, heading: was.heading, pitch: was.pitch) }, duration: Self.withSheet, curve: .smooth)
         } else {
             keepInSight()
         }

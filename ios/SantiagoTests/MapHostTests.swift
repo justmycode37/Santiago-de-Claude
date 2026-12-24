@@ -488,6 +488,17 @@ struct MapHostTests {
         #expect(abs(p.y - host.freeRect.midY) < 2 && abs(p.x - 120) < 2)
     }
 
+    /// The traveller stands still in the middle, and the sheet comes up: they stay in the middle of what is free.
+    @Test func whoIsFollowedStaysInTheMiddleAboveTheSheet() async throws {
+        #expect(await until { layer.settled > 0 })
+        model.located(Self.hb)
+        model.follow = .location
+        try await Task.sleep(for: .seconds(1.3))
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 450, right: 0)
+        #expect(await until { abs(host.view.point(for: Self.hb).y - host.freeRect.midY) < 2 })
+        #expect(model.follow == .location)
+    }
+
     /// The camera goes along with something, and lets it go.
     @Test func itGoesAlongUntilAnythingElseMovesTheMap() async {
         #expect(await until { layer.settled > 0 })
