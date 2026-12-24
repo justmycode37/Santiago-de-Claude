@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The followed journey in the sheet: at its lowest what to do now, very large, and the buttons; pulled up, when it is there and every step
-/// with its live times. The trip on one line floats over the map (`TripPill`). Leaving this screen does not end following: "End" does.
+/// The followed journey in the sheet: at its lowest what to do now, very large, and the buttons; at half its height also when it is there and
+/// the step under way; as far up as it goes the whole journey with its live times, at the step under way. The trip on one line floats over the map (`TripPill`). Leaving this screen does not end following: "End" does.
 struct TrackingScreen: View {
     let journeyID: String
 
@@ -17,27 +17,42 @@ struct TrackingScreen: View {
     var body: some View {
         Group {
             if tracking.follows(journeyID), let trip = tracking.trip {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
-                        VStack(alignment: .leading, spacing: 20) {
-                            TripNowHead()
-                            hint
+                ScrollViewReader { list in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 28) {
+                            if !isWhole {
+                                VStack(alignment: .leading, spacing: 20) {
+                                    TripNowHead()
+                                    placeHint
+                                }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
+                            }
+                            VStack(alignment: .leading, spacing: 14) {
+                                TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
+                                steps(trip)
+                                if !isWhole {
+                                    Button("Show full journey") { Haptics.play(.select); (focus, app.detent) = (nil, .large) }.buttonStyle(.chip())
+                                }
+                            }
+                            // (at the lowest height only what to do now)
+                            .opacity(isLow ? 0 : 1)
+                            .accessibilityHidden(isLow)
+                            if isWhole { placeHint }
+                            noticeHint.opacity(isLow ? 0 : 1).accessibilityHidden(isLow)
                         }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
-                        VStack(alignment: .leading, spacing: 14) {
-                            TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
-                            steps(trip)
-                        }
-                        // (at the lowest height only what to do now)
-                        .opacity(app.detent == .peek && !size.isAccessibilitySize ? 0 : 1)
                         .animation(.smooth(duration: 0.25), value: app.detent)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 26)
+                        .padding(.bottom, 24)
+                        .id(Self.top)
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 26)
-                    .padding(.bottom, 24)
+                    .sceneScroll()
+                    .softEdges()
+                    .onChange(of: isWhole) { _, isWhole in
+                        // (from the start of the trip its heading stays to be seen)
+                        if isWhole, let now = tracking.currentStep, now > 0 { list.scrollTo(StepAnchor(step: now), anchor: .top) } else { list.scrollTo(Self.top, anchor: .top) }
+                    }
                 }
-                .sceneScroll()
-                .softEdges()
                 .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
             } else if wasFollowed {
                 SheetNote("This journey has ended", symbol: "flag.checkered").frame(maxHeight: .infinity, alignment: .top)
@@ -65,19 +80,29 @@ struct TrackingScreen: View {
         }
     }
 
+    private static let top = "top"
+    private var isWhole: Bool { app.detent == .large }
+    /// (with very large text the lowest height is half the screen)
+    private var isLow: Bool { app.detent == .peek && !size.isAccessibilitySize }
+
     private func steps(_ trip: JourneyTimeline) -> some View {
         var c = SheetContext(app: app, store: app.journeys, journey: trip.journey, now: Date(timeIntervalSince1970: tracking.now))
         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
-        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.currentStep)
+        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.currentStep,
+                                only: isWhole ? nil : tracking.isArrived ? trip.steps.count : focus?.step ?? tracking.currentStep ?? 0, showsPassed: true)
     }
 
-    /// What keeps the app from saying where to go and when to get off, and the way to change it; the first one that is so.
-    @ViewBuilder private var hint: some View {
+    /// What keeps the app from saying where to go, and the way to change it; the first one that is so.
+    @ViewBuilder private var placeHint: some View {
         if tracking.gpsOff {
             hint("Location is off: the journey is followed by its timetable.", detail: blind, "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
         } else if tracking.gpsRough {
             hint("Precise location is off: the journey is followed by its timetable.", "Use exact location") { app.location.askForPrecise() }
-        } else if reminders.isDenied, tracking.wantsNotices {
+        }
+    }
+    /// What keeps it from saying when to get off: after the journey, which is what one looks for here.
+    @ViewBuilder private var noticeHint: some View {
+        if reminders.isDenied, tracking.wantsNotices, !tracking.gpsOff, !tracking.gpsRough {
             hint("Notifications are off: with the app closed nothing tells you when to get off.", "Turn them on in Settings") { open(UIApplication.openNotificationSettingsURLString) }
         }
     }
