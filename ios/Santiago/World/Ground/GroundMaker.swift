@@ -16,6 +16,8 @@ final class GroundMaker {
         }
         var last: Int { GroundPages.last }
         var look: Int { switch self { case .photo: 1; case let .map(dark, decks): 2 + (dark ? 1 : 0) + (decks ? 2 : 0) } }
+        /// That of the pages above the level from which on bridges are left out.
+        var coarse: Int { switch self { case .photo: 1; case let .map(dark, _): 2 + (dark ? 1 : 0) } }
     }
 
     private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) { (self.blob, self.used) = (blob, used) } }
@@ -24,6 +26,8 @@ final class GroundMaker {
     private var nothing: Set<TileQueue.Job> = []
     private var sources: [Int] = []
     private var kind: Kind?
+    /// Those a page of `Kind.map(decks: true)` leaves out.
+    var decks: BridgeIndex?
     private var wanted: Set<TileQueue.Job> = [], told = 0.0
     private var asked = 0.0, version = 0, seen = -1
     /// The pages the last look was for.
@@ -141,7 +145,7 @@ final class GroundMaker {
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
     private func make(_ kind: Kind, _ key: TileKey, _ buffer: any MTLBuffer, _ feed: TileFeed) {
-        let to = Memory(to: buffer.contents()), turn = turn, drawing = drawing
+        let to = Memory(to: buffer.contents()), turn = turn, drawing = drawing, bridges = decks
         var photos: [(blob: TileBlob, x: Int, y: Int)] = [], needed: [TileBlob?] = []
         if kind == .photo {
             for y in -1...2 { for x in -1...2 {
@@ -154,7 +158,7 @@ final class GroundMaker {
             let seconds: Double
             switch kind {
             case .photo: seconds = await GroundDrawing.photos(photos, to)
-            case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+            case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
             }
             let isWhole = !Task.isCancelled
             if isWhole, took.count < 1000 { took.append(seconds) }

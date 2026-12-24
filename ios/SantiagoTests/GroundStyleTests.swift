@@ -1,6 +1,8 @@
 // LOGIC_TEST
 import CoreGraphics
+import CoreLocation
 import Foundation
+import simd
 import Testing
 @testable import Santiago
 
@@ -115,21 +117,32 @@ import Testing
         #expect(afar == before)
     }
 
-    /// The near pages leave out what a bridge carries, once bridges are drawn for themselves; from afar it stays in the picture, and what is on the land always.
+    /// The near pages leave out what a bridge carries that is drawn for itself; from afar it stays in the picture, and always what is on the land and a bridge the app has none of.
     @Test func bridgesLeaveTheNearPages() async throws {
         let s = try GroundStyle(Data(##"{"layers":[{"id":"road","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9,"line-color":"#ff0000"}}]}"##.utf8)), size = GroundPages.full * GroundPages.full * 4
-        func isDrawn(_ value: String, _ level: Int, decks: Bool) async throws -> Bool {
-            let blob = try #require(try VectorSource(name: "base").decode(Self.tile("brunnel", value), TileKey(14, 0, 0))), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+        // (the line of the tile, and a deck along it or elsewhere)
+        let key = TileKey(14, 8500, 5767), r = GroundPages.rect(key)
+        func decks(_ y: Double) throws -> BridgeIndex {
+            let line = [-20.0, 40].map { x in
+                let n = r.north + r.width * y / 4096, p = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * n))) * 180 / .pi, longitude: (r.west + r.width * x / 4096) * 360 - 180), m = BridgeTests.frame.metres(p)
+                return SIMD3(m.x, m.y, 500)
+            }
+            return try BridgeTests.index([BridgeTests.Piece(way: 2, width: 12, line: line)])
+        }
+        let there = try decks(20), elsewhere = try decks(400)
+        func isDrawn(_ value: String, _ level: Int, decks: BridgeIndex?) async throws -> Bool {
+            let blob = try #require(try VectorSource(name: "base").decode(Self.tile("brunnel", value), key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
             defer { m.to.deallocate() }
             memset(m.to, 0, size)
-            _ = await GroundDrawing([false: s]).map(TileKey(level, 0, 0), dark: false, decks: decks, base: blob, relief: nil, m)
+            _ = await GroundDrawing([false: s]).map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), dark: false, decks: decks, base: blob, relief: nil, m)
             let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
             return (0..<size / 4).contains { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
         }
-        #expect(try await isDrawn("bridge", BridgePart.level, decks: false))
-        #expect(try await isDrawn("tunnel", BridgePart.level, decks: true))
-        #expect(try await isDrawn("bridge", BridgePart.level, decks: true) == false)
-        #expect(try await isDrawn("bridge", BridgePart.level - 1, decks: true))
+        #expect(try await isDrawn("bridge", BridgePart.level, decks: nil))
+        #expect(try await isDrawn("tunnel", BridgePart.level, decks: there))
+        #expect(try await isDrawn("bridge", BridgePart.level, decks: there) == false)
+        #expect(try await isDrawn("bridge", BridgePart.level, decks: elsewhere))
+        #expect(try await isDrawn("bridge", BridgePart.level - 1, decks: there))
     }
 
     /// The app's own two styles, softened for the world: a track is a pale bed with rails near by and one line from afar, never both, and the edge of a road is a little wider than the road.
