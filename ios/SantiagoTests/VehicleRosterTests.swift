@@ -120,10 +120,11 @@ struct VehicleRosterTests {
                 #expect(c.lods[0].numbers <= 3 * 3600 && c.lods[1].numbers <= 3 * 900, "\(file)/\(c.name): \(c.lods.map { $0.numbers / 3 })")
                 for l in 0..<2 { #expect(try !m.level(i, l).isEmpty) }
             }
-            let top = try m.top(0), size = CGImageSourceCreateWithData(top as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.map { SIMD2(Double($0.width), Double($0.height)) }
-            let first = m.head.cars[0], shape = Double((first.length + 0.9) / (first.width + 0.9))
-            #expect(abs(try #require(size, "\(file)").x / size!.y / shape - 1) < 0.05, "\(file)")
-            #expect(try m.page(0).count == VehicleModel.bytes(m.head.pages[0]))
+            for (i, c) in m.head.cars.enumerated() {
+                let top = try #require(CGImageSourceCreateWithData(m.top(i) as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }, "\(file)/\(c.name)")
+                #expect(abs(Double(top.width) / Double(top.height) / Double((c.length + 0.9) / (c.width + 0.9)) - 1) < 0.05, "\(file)/\(c.name)")
+            }
+            for (i, p) in m.head.pages.enumerated() { #expect(try m.page(i).count == VehicleModel.bytes(p), "\(file)") }
         }
     }
 
@@ -135,6 +136,23 @@ struct VehicleRosterTests {
         #expect(throws: VehicleModel.Failure.self) { try cut.top(last) }
         #expect(throws: VehicleModel.Failure.self) { try cut.level(last, 1) }
         #expect(MemoryLayout<VehicleCorner>.stride == 16)
+    }
+
+    /// A head that can be read, but says what cannot be.
+    @Test func aHeadThatMakesNoSenseIsRefused() throws {
+        func file(_ change: (String) -> String = { $0 }) -> Data {
+            let head = Data(change(#"{"id":"a","pages":[{"data":[0,1,1],"levels":[1,1,1,1,1,1,1,1]}],"cars":[{"name":"x","length":20,"width":2.8,"height":4,"floor":0.4,"lean":0,"page":0,"join":[1,1,3],"faces":{"side":[0,0,1,1],"roof":[0,0,1,1]},"lods":[{"corners":3,"numbers":3,"data":[0,1,54]},{"corners":3,"numbers":3,"data":[0,1,54]}],"top":[0,1,1]}]}"#).utf8)
+            var n = UInt32(head.count).littleEndian
+            return Data("SVM1".utf8) + Data(bytes: &n, count: 4) + head + Data([0])
+        }
+        #expect(try VehicleModel(file()).head.cars.count == 1)
+        for (is_, bad) in [(#""page":0"#, #""page":1"#), (#""numbers":3"#, #""numbers":4"#), (#""corners":3"#, #""corners":-1"#), (#""join":[1,1,3]"#, #""join":[1]"#), (#""length":20"#, #""length":0"#), (#""height":4"#, #""height":0.3"#),
+                           (#""roof":[0,0,1,1]"#, #""roof":[0,0]"#), (#""levels":[1,1,1,1,1,1,1,1]"#, #""levels":[1]"#)] {
+            #expect(throws: VehicleModel.Failure.self, "\(bad)") { try VehicleModel(file { $0.replacingOccurrences(of: is_, with: bad) }) }
+        }
+        // a place outside the file is refused when it is read
+        let far = try VehicleModel(file { $0.replacingOccurrences(of: #""data":[0,1,54]"#, with: #""data":[9000000000000000000,9000000000000000000,54]"#) })
+        #expect(throws: VehicleModel.Failure.self) { try far.level(0, 0) }
     }
 
     // MARK: As the world draws them

@@ -90,7 +90,7 @@ final class TrafficModels {
     private func make(_ layers: Int) -> (any MTLTexture)? {
         let d = MTLTextureDescriptor()
         (d.textureType, d.pixelFormat, d.usage, d.storageMode) = (.type2DArray, .astc_6x6_ldr, .shaderRead, .private)
-        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (VehicleModel.page, VehicleModel.page, layers, 8)
+        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (VehicleModel.page, VehicleModel.page, layers, VehicleModel.levels)
         let t = gpu?.device.makeTexture(descriptor: d)
         t?.label = "Vehicles"
         return t

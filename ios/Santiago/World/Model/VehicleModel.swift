@@ -40,6 +40,8 @@ nonisolated struct VehicleModel: Sendable {
 
     /// Pixels of a page each way, and of a block of its (ASTC).
     static let page = 1024, block = 6
+    /// How many levels a page has, each half as large as the one before.
+    static let levels = 8
     static let room = 0.45
 
     let head: Head
@@ -51,8 +53,9 @@ nonisolated struct VehicleModel: Sendable {
         guard n > 0, 8 + n <= data.count else { throw Failure.damaged }
         let head = try JSONDecoder().decode(Head.self, from: data.subdata(in: data.startIndex + 8..<data.startIndex + 8 + n))
         guard head.cars.flatMap(\.lods).allSatisfy({ (0..<1 << 16).contains($0.corners) && (0..<1 << 20).contains($0.numbers) && $0.numbers % 3 == 0 }) else { throw Failure.damaged }
-        guard head.cars.allSatisfy({ $0.lods.count == 2 && $0.join.count == 3 && head.pages.indices.contains($0.page) && $0.length > 0 && $0.width > 0
+        guard head.cars.allSatisfy({ $0.lods.count == 2 && $0.join.count == 3 && head.pages.indices.contains($0.page) && $0.length > 0 && $0.width > 0 && $0.floor >= 0 && $0.height > $0.floor
             && ([$0.faces.side, $0.faces.roof] + [$0.faces.left, $0.faces.front, $0.faces.rear].compactMap { $0 }).allSatisfy { $0.count == 4 } }) else { throw Failure.damaged }
+        guard head.pages.allSatisfy({ $0.levels.count == Self.levels }) else { throw Failure.damaged }
         (self.head, self.data, start) = (head, data, 8 + n)
     }
 
