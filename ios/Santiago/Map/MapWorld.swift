@@ -20,6 +20,8 @@ protocol MapWorld: AnyObject {
     /// known), which stays as long as `landVersion` does, and how high that is drawn this moment.
     func land(at c: CLLocationCoordinate2D) -> Double?
     var landVersion: Int { get }
+    /// Another number whenever `stand` may say something else of a place: other land, rails or bridges are drawn.
+    var standVersion: Int { get }
     func up(_ sea: Double) -> Double
     /// How high something that goes along here is drawn this moment, metres above the plane as `height`: on a station's rails, on a bridge, in a tunnel, else on the land.
     /// - Parameters:
@@ -71,6 +73,7 @@ extension MapWorld {
     func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double { stand(at: c, toward: toward, mode, under: under).map { up($0.sea) } ?? 0 }
     func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? { land(at: c).map { ($0, 1) } }
+    var standVersion: Int { landVersion }
     var drives: Double { 0 }
     var takes: Bool { false }
     func drive(_ t: Traffic, now: Bool) {}

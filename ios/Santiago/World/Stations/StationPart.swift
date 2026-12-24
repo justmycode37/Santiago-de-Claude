@@ -149,7 +149,7 @@ final class StationPart: WorldPart, WorldRails {
             if let place = file?.rows[s.row].place { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
-            if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
+            if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + (world.vehicles > 0 ? 2 : 1) * s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
         }
         world.triangles += triangles
         self.triangles = triangles
@@ -374,6 +374,8 @@ final class StationPart: WorldPart, WorldRails {
             details(e, frame, tail, \.tails) { $0.tails }
             if let picture { e.setFragmentTexture(picture, index: 4); details(e, frame, letter, \.letters) { $0.detail } }
         case .moving:
+            // (what is under the roofs is told by them; nothing is)
+            guard world.vehicles > 0 else { return }
             e.setDepthStencilState(world.gpu.nearest)
             details(e, frame, cover, \.panes) { _ in 1 }
         case .glass:
