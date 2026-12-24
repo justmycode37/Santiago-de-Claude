@@ -11,42 +11,51 @@ nonisolated struct FareSubject: Equatable, Sendable {
     }
 }
 
-/// The standard price of the journey in its ••• menu, "Half Fare · CHF 12.40": with or without the Half Fare Travelcard. With trip
-/// history on it opens the trip's fares, to confirm it (`tripForm` of src/extensions/fares/index.ts).
+/// What the journey costs, over the ticket button: "CHF 12.40  Half Fare · 2nd class". Nothing where the fare is not certain. It opens the
+/// details (`FareSheet`).
+struct FarePrice: View {
+    let quote: FareQuote?
+    @Binding var isOpen: Bool
+    @Environment(FareStore.self) private var fares
+
+    var body: some View {
+        let half = fares.profile.hasHalfFare == true
+        if let shown = quote?.text(halfFare: half) ?? quote?.text(halfFare: !half) {
+            Button { isOpen = true } label: {
+                Text("\(Text(verbatim: shown.price).fontWeight(.semibold).monospacedDigit())  \(Text(verbatim: shown.rate).foregroundStyle(.secondary))")
+                    // (two lines with large text: what it is reduced by is always read)
+                    .font(.footnote).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 2)
+            }
+            .buttonStyle(.glass)
+            .foregroundStyle(.primary)
+            .accessibilityHint("Fare options")
+            .transition(.opacity)
+        }
+    }
+}
+
+/// "Trip fares" in the journey's ••• menu, with trip history on: to confirm the trip, also one whose price nobody could say.
 struct FareMenu: View {
     let journey: Journey
-    let quote: FareQuote?
     /// The trip's fares (`fareSheet`).
     @Binding var isOpen: Bool
 
     @Environment(FareStore.self) private var fares
 
     var body: some View {
-        let half = fares.profile.hasHalfFare == true, shown = quote?.text(halfFare: half)
         if fares.keeping(), let trip = FareSubject(journey) {
-            let id = FareStore.tripID(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature)
-            let before = fares.routeFare(from: trip.from, to: trip.to)?.0, kept = half ? before?.halfFare : before?.fare
+            let id = FareStore.tripID(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature), before = fares.routeFare(from: trip.from, to: trip.to)?.0
             Button { isOpen = true } label: {
                 Label("Trip fares", systemImage: fares.findConfirmed(id: id) == nil ? "francsign" : "checkmark")
-                if let shown { Text(verbatim: "\(shown.rate) · \(shown.price)") }
-                else if let kept { Text("\(Text("Saved price")) · \(FareQuote.money(kept))") }
+                if let kept = fares.profile.hasHalfFare == true ? before?.halfFare : before?.fare { Text("\(Text("Saved price")) · \(FareQuote.money(kept))") }
             }
             .accessibilityHint("Fare options")
-        } else if shown != nil {
-            Section("Standard second-class fare") {
-                Picker("Fare", selection: Binding(get: { half }, set: { Haptics.play(.select); fares.setHalfFare($0) })) {
-                    if let full = quote?.text(halfFare: false) { Text(verbatim: "\(full.rate) · \(full.price)").tag(false) }
-                    if let reduced = quote?.text(halfFare: true) { Text(verbatim: "\(reduced.rate) · \(reduced.price)").tag(true) }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            }
         }
     }
 }
 
 extension View {
-    /// The trip's fares, opened from `FareMenu`.
+    /// The trip's fares, opened from `FarePrice` and `FareMenu`.
     func fareSheet(isPresented: Binding<Bool>, journey: Journey, quote: FareQuote?) -> some View {
         sheet(isPresented: isPresented) {
             if let trip = FareSubject(journey) {
@@ -56,7 +65,8 @@ extension View {
     }
 }
 
-/// The price paid, to be kept with the trip on this device.
+/// The standard fare with and without the Half Fare Travelcard; with trip history on the price paid, to be kept with the trip on this device
+/// (`tripForm` of src/extensions/fares/index.ts).
 private struct FareSheet: View {
     let trip: FareSubject
     let id: String
@@ -71,17 +81,19 @@ private struct FareSheet: View {
         let half = fares.profile.hasHalfFare == true, isKept = fares.findConfirmed(id: id) != nil
         NavigationStack {
             GroupedList {
-                Section {
-                    LabeledContent(half ? "Half Fare (CHF)" : "Full fare (CHF)") {
-                        TextField("Price", value: $amount, format: .number.precision(.fractionLength(0...2)), prompt: Text(verbatim: "0.00"))
-                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
-                    }
-                    Toggle("Half Fare Travelcard", isOn: Binding(get: { half }, set: { fares.setHalfFare($0); amount = proposal(half: $0) }))
-                } header: { Text(verbatim: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
-                Section {
-                    Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((amount ?? 0) < 0)
-                    NavigationLink { FareSuggestionsScreen() } label: { Text("Fare suggestions") }
-                } footer: { if let outcome { Text(verbatim: said(outcome)) } }
+                if !fares.keeping() { standard(half: half) } else {
+                    Section {
+                        LabeledContent(half ? "Half Fare (CHF)" : "Full fare (CHF)") {
+                            TextField("Price", value: $amount, format: .number.precision(.fractionLength(0...2)), prompt: Text(verbatim: "0.00"))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
+                        }
+                        Toggle("Half Fare Travelcard", isOn: Binding(get: { half }, set: { fares.setHalfFare($0); amount = proposal(half: $0) }))
+                    } header: { Text(verbatim: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
+                    Section {
+                        Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((amount ?? 0) < 0)
+                        NavigationLink { FareSuggestionsScreen() } label: { Text("Fare suggestions") }
+                    } footer: { if let outcome { Text(verbatim: said(outcome)) } }
+                }
             }
             .navigationTitle(Text("Trip fares"))
             .navigationBarTitleDisplayMode(.inline)
@@ -90,6 +102,18 @@ private struct FareSheet: View {
         .onAppear { amount = proposal(half: half) }
         .haptic(trigger: outcome) { felt($1) }
         .presentationDetents([.medium, .large])
+    }
+
+    private func standard(half: Bool) -> some View {
+        Section {
+            ForEach([false, true], id: \.self) { reduced in
+                if let fare = quote?.text(halfFare: reduced) {
+                    LabeledContent { Text(verbatim: fare.price).monospacedDigit().foregroundStyle(.primary) } label: { Text(verbatim: fare.rate) }
+                        .fontWeight(reduced == half ? .semibold : .regular)
+                }
+            }
+            Toggle("Half Fare Travelcard", isOn: Binding(get: { half }, set: { fares.setHalfFare($0) }))
+        } header: { Text(verbatim: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { Text("Standard second-class fare") }
     }
 
     private func proposal(half: Bool) -> Double? {

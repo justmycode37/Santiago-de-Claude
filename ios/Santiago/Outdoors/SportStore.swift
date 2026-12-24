@@ -24,6 +24,15 @@ final class SportStore {
     /// The piste map of where you are.
     private(set) var pisteMap: (area: String, map: PisteMap)?
 
+    /// Whether your speed is measured here and now, also with the phone locked.
+    private(set) var watching = SportWatch.Level.off
+    /// It has ended by itself: nothing was measured for long.
+    private(set) var hasEnded = false
+    /// `watching` has changed. (In the background SwiftUI may say nothing of it.)
+    @ObservationIgnored var onWatching: (() -> Void)?
+    /// The map draws the area you are in: your dot is to be on the right run.
+    private(set) var showsYou = false
+
     let recorder: SportRecorder
     /// Skis only.
     let lifts: LiftStates?
@@ -39,6 +48,12 @@ final class SportStore {
     @ObservationIgnored private var tried: Set<String> = []
     @ObservationIgnored private var welcomed: Set<String> = []
     @ObservationIgnored private var here: SportPoint?
+    @ObservationIgnored private var watch: SportWatch
+    private let patience: SportWatch.Patience
+    /// When it ends by itself, and what waits for that.
+    @ObservationIgnored private var ends: ContinuousClock.Instant?
+    @ObservationIgnored private var waitsUntil: ContinuousClock.Instant?
+    @ObservationIgnored private var ending: Task<Void, Never>?
     @ObservationIgnored private var view: (box: SportBox, zoom: Double)?
     @ObservationIgnored private var viewNumber = 0
     @ObservationIgnored private var planNumber = 0
@@ -47,11 +62,14 @@ final class SportStore {
     /// Where you are, or were not long ago.
     private let you: () -> SportPoint?
 
-    init(_ sport: Sport, recorder: SportRecorder? = nil, lifts: LiftStates? = nil, files: SiteFiles = .live, now: @escaping () -> Date = { AppClock.now }, you: @escaping () -> SportPoint?) {
+    init(_ sport: Sport, recorder: SportRecorder? = nil, lifts: LiftStates? = nil, files: SiteFiles = .live, patience: SportWatch.Patience = .init(), now: @escaping () -> Date = { AppClock.now },
+         you: @escaping () -> SportPoint?) {
         self.sport = sport
         self.recorder = recorder ?? SportRecorder(sport)
         self.lifts = sport == .ski ? lifts ?? LiftStates() : nil
         self.files = files
+        self.patience = patience
+        watch = SportWatch(patience: patience)
         self.now = now
         self.you = you
     }
@@ -72,7 +90,9 @@ final class SportStore {
             guard let self, !Task.isCancelled else { return }
             self.areas = areas ?? []
             self.maps = pictures ?? [:]
-            if let here { arrive(at: here) }
+            // (while little is asked for, the next fix can be long in coming)
+            if let p = you() ?? here { arrive(at: p) }
+            look()
             await showView()
         }
     }
@@ -86,6 +106,8 @@ final class SportStore {
         (starting, loading, areas, loaded, inView, maps) = (nil, [:], [], [:], [], [:])
         (asked, tried, welcomed) = ([], [], [])
         (welcome, way, picked, pisteMap, isShown) = (nil, nil, nil, nil, false)
+        (here, watch, showsYou) = (nil, SportWatch(patience: patience), false)
+        settle()
         viewNumber += 1
         planNumber += 1
     }
@@ -136,6 +158,7 @@ final class SportStore {
     /// The map settled.
     func show(_ box: SportBox, zoom: Double) {
         view = (box, zoom)
+        look()
         if isOn { Task { await showView() } }
     }
 
@@ -158,15 +181,104 @@ final class SportStore {
     var isPositionKnown: Bool { you() != nil }
 
     /// Every fix, as it comes.
-    func position(_ fix: LiveFix, simulated: Bool) {
-        guard isOn else { return }
+    /// - Parameters:
+    ///   - height: metres above the sea, where the phone knows it well
+    ///   - ageS: how old it is. An old one is where you were: with it the time would run from then.
+    func position(_ fix: LiveFix, height: Double? = nil, ageS: Double = 0, simulated: Bool) {
+        guard isOn, ageS <= SportWatch.oldS else { return }
         let p = SportPoint(fix.coordinate)
         here = p
         arrive(at: p)
         let snap = SportAreas.at(areas, loaded: loaded, p, margin: sport.snapM / SportGeo.mPerDeg)
-        recorder.record(fix, in: ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil, simulated: simulated)
+        let area = ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil
+        look(fix, height: height, measured: !isStoppedToday && recorder.record(fix, in: area, simulated: simulated))
         // A way without a start waits for you to be known, or to come to its area.
         if let way, way.from == nil, !way.isLoading, now() >= again, way.areas.contains(where: { $0.box.contains(p, margin: SportGeo.margin) }) { plan() }
+    }
+
+    /// The app is opened, or the recorder switched on or off.
+    func wake() {
+        wake(isAsked: false)
+    }
+
+    private func wake(isAsked: Bool) {
+        guard isOn else { return }
+        watch.begin()
+        // (without a network an area's file, or the list of them, could not be loaded: now perhaps it can)
+        asked.formIntersection(loaded.keys)
+        if areas.isEmpty { Task { await ready() } } else if let p = you() ?? here { _ = ask(areas(at: p)) }
+        look(isAsked: isAsked)
+    }
+
+    /// Whether you are on board while a journey is followed. The app's root sets it.
+    @ObservationIgnored var isAboard: () -> Bool = { false }
+    /// Nothing begins at night, when you sleep beside a run, nor on a train that passes one. (What goes on goes on: some ski and sledge at night.)
+    private var mayBegin: Bool { !(hour >= 23 || hour < 6) && !isAboard() }
+    private var hour: Int { SwissTime.calendar.component(.hour, from: now()) }
+
+    /// Stopped by hand: not measured again today, however often the app is opened.
+    var isStoppedToday: Bool { recorder.isOn && recorder.stoppedOn.map { $0 == SwissTime.date(now()) } == true }
+
+    func stopMeasuring() {
+        recorder.stoppedOn = SwissTime.date(now())
+        recorder.reset()
+        look()
+    }
+
+    func measureAgain() {
+        recorder.stoppedOn = nil
+        wake(isAsked: true)
+    }
+
+    /// Whether you are where something is to be measured, or shown closely.
+    /// `isAsked`: "Measure again" was tapped, at night too.
+    private func look(_ fix: LiveFix? = nil, height: Double? = nil, measured: Bool = false, isAsked: Bool = false) {
+        guard isOn else { return }
+        let p = fix.map { SportPoint($0.coordinate) } ?? you() ?? here
+        if recorder.isOn, !isStoppedToday {
+            // (without a fix, how accurate the place is is not known: it may begin there, but only a fix can say that you left)
+            let near = p.flatMap { p in watch.reachM(accuracy: fix?.accuracy ?? 0).map { isNear(p, within: $0) } }
+            watch.step(isNear: near, fix: fix, height: height, isInside: p.map { p in areas.contains { $0.box.contains(p) } } == true, measured: measured,
+                       mayBegin: isAsked || watch.level != .off || mayBegin)
+        } else {
+            watch = SportWatch(patience: patience)
+        }
+        settle()
+        let shows = p.map { p in view.map { $0.zoom >= Self.minZoom && $0.box.contains(p) } == true && areas.contains { $0.box.contains(p, margin: SportGeo.margin) } } == true
+        if showsYou != shows { showsYou = shows }
+    }
+
+    private func isNear(_ p: SportPoint, within m: Double) -> Bool {
+        areas.contains { a in a.box.contains(p, margin: m / SportGeo.mPerDeg) && loaded[a.id]?.isNear(p, within: m) == true }
+    }
+
+    /// What the watch says now holds, and its time runs, also while no fix comes.
+    private func settle() {
+        ends = watch.leftS.map { .now + .seconds($0) }
+        // (put off, it is noticed as the wait is over; sooner than that, it waits anew)
+        if ends.map({ $0 + .seconds(1) < waitsUntil ?? $0 }) ?? true {
+            ending?.cancel()
+            ending = nil
+        }
+        if ends != nil, ending == nil {
+            waitsUntil = ends
+            ending = Task { [weak self] in
+                while let at = self?.ends, at > .now {
+                    self?.waitsUntil = at
+                    try? await Task.sleep(until: at, clock: .continuous)
+                    if Task.isCancelled { return }
+                }
+                guard let self, !Task.isCancelled, ends != nil else { return }
+                watch.end()
+                settle()
+            }
+        }
+        if hasEnded != watch.isTired { hasEnded = watch.isTired }
+        guard watching != watch.level else { return }
+        // (in the background the app may be stopped once no fix comes any more)
+        if watch.level == .off { recorder.save() }
+        watching = watch.level
+        onWatching?()
     }
 
     private func arrive(at p: SportPoint) {
@@ -184,7 +296,8 @@ final class SportStore {
                 _ = await self?.load(a.id)
                 guard let self, isOn else { return }
                 tried.insert(a.id)
-                if let here { arrive(at: here) }
+                if let p = you() ?? here { arrive(at: p) }
+                look()
             }
         }
         return list.allSatisfy { loaded[$0.id] != nil || tried.contains($0.id) }

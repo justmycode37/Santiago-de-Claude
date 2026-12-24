@@ -33,6 +33,8 @@ enum CameraOrientation {
 /// ARKit's camera (world tracking aligned with gravity and the compass), full screen, with an arrow that stands in the world: the way to
 /// the boarding point or the door. Hands every picture to `events`, on the main actor.
 struct ARCameraView: UIViewRepresentable {
+    /// False: the camera, the tracking and the compass rest.
+    var runs = true
     /// Where the arrow on the ground points (degrees from true north); nil hides it.
     var arrowBearing: Double?
     /// Another number has ARKit find north again.
@@ -56,22 +58,20 @@ struct ARCameraView: UIViewRepresentable {
         view.accessibilityElementsHidden = true
         view.session.delegate = context.coordinator
         context.coordinator.view = view
-        context.coordinator.run()
+        context.coordinator.set(runs: runs)
         return view
     }
 
     func updateUIView(_ view: ARSCNView, context: Context) {
         context.coordinator.events = events
         context.coordinator.arrowBearing = arrowBearing
+        context.coordinator.set(runs: runs)
         if context.coordinator.northAgain != northAgain { context.coordinator.northAgain = northAgain; context.coordinator.run() }
         context.coordinator.setTorch(torch)
     }
 
     static func dismantleUIView(_ view: ARSCNView, coordinator: Coordinator) {
-        coordinator.setTorch(false)
-        coordinator.keepTorch()
-        coordinator.compass.stop()
-        view.session.pause()
+        coordinator.set(runs: false)
         view.session.delegate = nil
     }
 
@@ -85,9 +85,23 @@ struct ARCameraView: UIViewRepresentable {
         private var state: CameraState?
         private var torch = TorchLight()
 
+        private var runs = false
+
         init(_ events: CameraEvents) { self.events = events }
 
+        func set(runs on: Bool) {
+            guard on != runs else { return }
+            runs = on
+            if on { run(); return }
+            setTorch(false)
+            keepTorch()
+            compass.stop()
+            view?.session.pause()
+            arrow.isHidden = true // (the next session has another world)
+        }
+
         func run() {
+            guard runs else { return }
             compass.start()
             torch.lost() // (a new session begins without light)
             let config = ARWorldTrackingConfiguration()
@@ -130,6 +144,7 @@ struct ARCameraView: UIViewRepresentable {
         }
 
         private func handle(_ buffer: CVPixelBuffer, transform: simd_float4x4, intrinsics: simd_float3x3, resolution: CGSize, timestamp: TimeInterval, state now: CameraState) {
+            guard runs else { return } // (the last one, after the camera was stopped)
             // (a picture has come: the camera itself runs, whatever the tracking still does)
             report(now == .starting ? .live : now)
             let orientation = CameraOrientation.of(view), portrait = orientation == .right || orientation == .left

@@ -597,7 +597,7 @@ final class ARGuidanceStore {
     // MARK: The stop's departures and the next ride
 
     private func loadDepartures(_ c: ScanSession.Candidate) {
-        let uic = c.uic, stop = c.stop
+        let uic = c.uic, stop = c.stop, asked = scan.generation
         scan.update(uic) { $0.departuresBusy = true }
         Task { [weak self] in
             guard let kante = self?.kante else { return }
@@ -616,7 +616,7 @@ final class ARGuidanceStore {
             }
             guard let self else { return }
             let now = Self.now()
-            self.scan.update(uic) { ev in
+            self.scan.update(uic, askedIn: asked) { ev in
                 ev.departuresBusy = false
                 if let failure, failure.reason != .refused {
                     (ev.departuresFailed, ev.departuresWhy, ev.departuresAt) = (true, failure.reason == .off ? .off : .down, now - 45)

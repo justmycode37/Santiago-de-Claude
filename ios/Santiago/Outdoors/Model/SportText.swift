@@ -122,11 +122,8 @@ nonisolated extension Sport {
 }
 
 nonisolated enum SportText {
-    /// "12 min", "1 h 5 min".
-    static func minutes(_ s: Double) -> String {
-        let m = max(1, Int((s / 60).rounded()))
-        return m < 60 ? "\(m) min" : "\(m / 60) h \(m % 60) min"
-    }
+    /// "12 min", "1 h 05 min".
+    static func minutes(_ s: Double) -> String { SwissTime.shortDuration(max(60, Int(s.rounded()))) }
 
     /// "350 m", "4.2 km".
     static func distance(_ m: Double) -> String {

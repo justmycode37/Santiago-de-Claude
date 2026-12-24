@@ -53,12 +53,12 @@ final class SearchStoreTests: XCTestCase {
     func testTheMapSaysWhatItWaitsFor() {
         store.startAssigning(.home)
         XCTAssertTrue(app.searching)
-        store.pickOnMap(.home)
+        store.pickOnMap(.saved(.home))
         XCTAssertEqual(app.page, .map)
         XCTAssertFalse(app.searching)
         XCTAssertEqual(app.detent, .peek, "the map is free")
         XCTAssertTrue(app.sheetIsUp(store), "with the hint in it")
-        XCTAssertEqual(store.pickingOnMap, .home, "the hint with its Cancel stands in place of the field, which peek shows")
+        XCTAssertEqual(store.pickingOnMap, .saved(.home), "the hint with its Cancel stands in place of the field, which peek shows")
         store.leavePicking()
         XCTAssertNil(store.pickingOnMap)
         XCTAssertNil(store.assigning)
@@ -70,7 +70,7 @@ final class SearchStoreTests: XCTestCase {
     func testASpotBecomesHome() async {
         names("Kramgasse 12")
         store.startAssigning(.home)
-        store.pickOnMap(.home)
+        store.pickOnMap(.saved(.home))
         store.mapTapped(spot)
         XCTAssertTrue(store.isNamingSpot)
         await eventually { self.store.saved.get(.home) != nil }
@@ -88,7 +88,7 @@ final class SearchStoreTests: XCTestCase {
                             places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()))
         s.attach(app)
         s.startAssigning(.home)
-        s.pickOnMap(.home)
+        s.pickOnMap(.saved(.home))
         s.mapTapped(spot)
         let task = s.spotTask
         s.leavePicking()
@@ -104,12 +104,107 @@ final class SearchStoreTests: XCTestCase {
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
                             places: PlaceSearch(engine: engine, web: SearchWeb { _, _ in await never.wait(); return Data() }, memory: AnswerMemory(), pictures: WikidataMemory()))
         s.attach(app)
-        s.pickOnMap(.work)
+        s.pickOnMap(.saved(.work))
         s.mapTapped(spot)
         await clock.pass(2)
         await eventually { s.saved.get(.work) != nil }
         XCTAssertEqual(s.saved.get(.work)?.p.title, SearchStore.pinName)
         await never.open()
+    }
+
+    // MARK: A place of the trip by a tap on the map
+
+    func testASpotBecomesTheStopOnTheWay() async {
+        names("Rosengarten")
+        app.page = .now
+        app.open(.journeys)
+        app.paths[.map] = [.place(place("One", 7.44).appPlace)]
+        app.to = place("Two", 7.45).appPlace
+        store.pickOnMap(.trip(.via))
+        XCTAssertEqual(app.page, .map)
+        XCTAssertTrue(app.mapPath.isEmpty, "what was open over the map makes way")
+        XCTAssertTrue(app.sheetIsUp(store))
+        XCTAssertFalse(store.hasLeftPick)
+        XCTAssertNil(store.assigning)
+        store.mapTapped(spot)
+        await eventually { self.app.journeys.via != nil }
+        XCTAssertEqual(app.journeys.via?.place.title, "Rosengarten")
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertEqual(app.page, .now, "back on the timetable")
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertEqual(app.mapPath.count, 1)
+    }
+
+    func testBothEndsAtOneSpotWaitForAnotherTap() async {
+        names("Kramgasse 12")
+        app.page = .now
+        app.open(.journeys)
+        app.from = SearchStore.pin(LatLon(spot), title: "Kramgasse 12").appPlace
+        store.pickOnMap(.trip(.to))
+        store.mapTapped(spot)
+        await store.spotTask?.value
+        XCTAssertNil(app.to)
+        XCTAssertNotNil(store.notice)
+        XCTAssertEqual(store.pickingOnMap, .trip(.to))
+        XCTAssertFalse(store.isNamingSpot)
+        XCTAssertEqual(app.page, .map)
+        store.leavePicking()
+        XCTAssertEqual(app.page, .now)
+        XCTAssertNil(store.pickingOnMap)
+    }
+
+    /// The trip that is open over the map makes way for the tap, and is there again after it.
+    func testATripOverTheMapComesBack() {
+        app.page = .map
+        app.open(.journeys)
+        store.pickOnMap(.trip(.from))
+        XCTAssertFalse(app.showsTrip)
+        store.leavePicking()
+        XCTAssertEqual(app.mapPath, [.journeys])
+        XCTAssertEqual(app.detent, .half)
+    }
+
+    /// "Show on the map", and a stop on the way picked there: ✕ still goes back to the page, with the trip.
+    func testATripFromAPageStillGoesBackThereAfterThePick() {
+        app.page = .now
+        app.open(.journeys)
+        app.showOnMap()
+        store.pickOnMap(.trip(.via))
+        XCTAssertFalse(app.showsTrip)
+        store.leavePicking()
+        XCTAssertTrue(app.showsTrip)
+        app.closeTrip()
+        XCTAssertEqual(app.page, .now)
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertTrue(app.mapPath.isEmpty)
+    }
+
+    /// Another page, the search, or something opened over the map: the map waits for nothing any more, and nobody is pulled back.
+    func testLeavingAnotherWayEndsThePick() {
+        app.page = .now
+        store.pickOnMap(.trip(.from))
+        app.page = .explore
+        XCTAssertTrue(store.hasLeftPick)
+        store.dropPick()
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertFalse(store.hasLeftPick)
+        XCTAssertEqual(app.page, .explore)
+
+        app.page = .map
+        app.open(.journeys)
+        store.pickOnMap(.trip(.from))
+        app.open(.stations3D)
+        let opened = app.mapPath
+        XCTAssertTrue(store.hasLeftPick)
+        store.dropPick()
+        XCTAssertEqual(app.mapPath, [.journeys] + opened, "over the trip")
+
+        store.pickOnMap(.saved(.home))
+        app.searching = true
+        XCTAssertTrue(store.hasLeftPick)
+        store.dropPick()
+        XCTAssertNil(store.assigning)
+        XCTAssertTrue(app.searching)
     }
 
     // MARK: While Home is set
@@ -137,7 +232,7 @@ final class SearchStoreTests: XCTestCase {
 
     func testATripShownOnTheMapEndsPicking() {
         app.page = .now
-        store.pickOnMap(.home)
+        store.pickOnMap(.saved(.home))
         app.page = .now // (the tabs lead back)
         app.open(.journeys)
         app.showOnMap()

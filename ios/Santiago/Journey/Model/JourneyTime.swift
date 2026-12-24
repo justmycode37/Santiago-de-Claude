@@ -66,21 +66,51 @@ nonisolated extension SwissTime {
         return wall.addingTimeInterval(-3600)
     }
 
+    // Lengths of time, in the language of the app (not the phone's): these three write them everywhere. The app's own four languages have
+    // their words in the catalog ("Std."), the others the short ones the system knows ("23 د"): a unit alone is too little to translate.
+
+    /// "23 min".
+    static func minutes(_ m: Int) -> String { AppText.language.isOwn ? String(localized: "\(m) min") : unit(m * 60, .minutes) }
+
+    /// "+3 min", "−1 min": how late or early something is, to be shown. Every delay with its unit is written here.
+    static func delay(_ m: Int, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
+        SignedNumber.text(m, amount: minutes(abs(m)), isRightToLeft: isRightToLeft)
+    }
+
+    /// "+3", or "+3′": the same where there is little room.
+    static func shortDelay(_ m: Int, mark: String = "", isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
+        SignedNumber.text(m, amount: "\(abs(m))\(mark)", isRightToLeft: isRightToLeft)
+    }
+
     /// "< 1 min", "23 min", "1 h 05 min", "2 h": never "0 min" for a time that is not zero.
     static func shortDuration(_ s: Int) -> String {
-        if s > 0 && s < 60 { return "< 1 min" }
+        if s > 0 && s < 60 { return AppText.language.isOwn ? String(localized: "< 1 min") : "< \(minutes(1))" }
         let m = max(0, Int((Double(s) / 60).rounded()))
-        if m < 60 { return "\(m) min" }
+        if m < 60 { return minutes(m) }
         let h = m / 60, r = m % 60
-        return r > 0 ? String(format: "%d h %02d min", h, r) : "\(h) h"
+        guard AppText.language.isOwn else { return unit(h * 3600, .hours) + (r > 0 ? " " + unit(r * 60, .minutes, digits: 2) : "") }
+        return r > 0 ? String(localized: "\(h) h \(String(format: "%02d", r)) min") : String(localized: "\(h) h")
     }
+
+    /// The length beside its two times: the difference of the minutes they show, so that it adds up ("04:35 – 06:06" is 1 h 31 min, whatever the seconds).
+    static func shortDuration(from start: Double, to end: Double) -> String {
+        let m = shownMinutes(from: start, to: end)
+        return shortDuration(m > 0 ? m * 60 : min(59, max(0, Int((end - start).rounded(.up)))))
+    }
+    /// (a clock leaves its seconds out)
+    static func shownMinutes(from start: Double, to end: Double) -> Int { max(0, Int((end / 60).rounded(.down)) - Int((start / 60).rounded(.down))) }
 
     /// Where seconds decide: "45 s", "1 min 15 s", then whole minutes rounded down.
     static func exactDuration(_ seconds: Int) -> String {
         let s = max(0, seconds)
-        if s < 60 { return "\(s) s" }
-        if s < 90 { return ["\(s / 60) min", s > 60 ? "\(s % 60) s" : nil].compactMap { $0 }.joined(separator: " ") }
+        func rest(_ n: Int) -> String { AppText.language.isOwn ? String(localized: "\(n) s") : unit(n, .seconds) }
+        if s < 60 { return rest(s) }
+        if s < 90 { return minutes(1) + (s > 60 ? " " + rest(s - 60) : "") }
         return shortDuration(s / 60 * 60)
+    }
+
+    private static func unit(_ seconds: Int, _ unit: Duration.UnitsFormatStyle.Unit, digits: Int = 1) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [unit], width: .abbreviated, zeroValueUnits: .show(length: digits), valueLength: digits).locale(AppText.locale))
     }
 
     /// "14:05" for an optional Unix time, "--:--" without one.

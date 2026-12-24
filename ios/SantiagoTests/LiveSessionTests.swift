@@ -30,8 +30,11 @@ final class LiveSessionTests: XCTestCase {
         func trip(_ r: Kante_V1_TripRequest) async -> Kante_V1_Trip {
             asked.append(r.id)
             if !isOpen { await withCheckedContinuation { waiting.append($0) } }
-            return .with { $0.tripID = r.id; $0.serviceDate = r.date; $0.cancelled = true }
+            return told ?? .with { $0.tripID = r.id; $0.serviceDate = r.date; $0.cancelled = true }
         }
+        private var told: Kante_V1_Trip?
+        /// From now on it says this of every ride.
+        func tell(_ t: Kante_V1_Trip) { told = t }
         /// Answers what was asked until now.
         func answer() { waiting.forEach { $0.resume() }; waiting = [] }
         func open() { isOpen = true; answer() }
@@ -78,13 +81,18 @@ final class LiveSessionTests: XCTestCase {
     }
 
     /// The app as it starts, with what was kept.
-    /// - Parameter reopen: what comes of looking for the kept journey
-    private func restart(reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil) {
+    /// - Parameters:
+    ///   - reopen: what comes of looking for the kept journey
+    ///   - ways: those through the 3D stations
+    ///   - walk: the engine's
+    private func restart(reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil, ways: @escaping (Set<StationAsk>) async -> [StationAsk: StationWay] = { _ in [:] },
+                         walk: @escaping @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk = { _ in throw KanteError(reason: .down) }) {
         let rides = rides!, clock = EngineClock()
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
-        let engine = JourneyEngine(known: { nil }, ready: { nil }, plan: { _ in throw KanteError(reason: .down) }, walk: { _ in throw KanteError(reason: .down) },
+        let engine = JourneyEngine(known: { nil }, ready: { nil }, plan: { _ in throw KanteError(reason: .down) }, walk: walk,
                                    trip: { await rides.trip($0) }, saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
-        tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock), reminders: reminders, clock: clock, engine: engine, defaults: defaults, reopen: reopen)
+        tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock), reminders: reminders, clock: clock, engine: engine, defaults: defaults, reopen: reopen,
+                                 stationWays: ways)
     }
     /// The app was ended while the train `id` was followed, and is started again.
     private func leaveOff(_ id: String = "old", in minutes: Double = 5, reopen: @escaping (SharedJourney) async -> JourneyStore.Reopened) async {
@@ -324,6 +332,135 @@ final class LiveSessionTests: XCTestCase {
             app.location.onFix?(CLLocation(coordinate: Town.at(-400, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 8)))
         }
         await until("it is said") { notices.pending[TripReminders.missedID] != nil }
+    }
+
+    /// The way through a 3D station comes after "Start": the trip under way has it, and the journey on its page with it. The platform then
+    /// moves: the way to that one is the station's as well, the engine (which gives no answer here) is not needed.
+    func testAStationsOwnWayFoundOnTheWay() async throws {
+        let gate = Rides(), bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), t = now + 1200
+        let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
+        restart(ways: { asks in
+            _ = await gate.trip(.with { $0.id = "ways" })
+            var out: [StationAsk: StationWay] = [:]
+            for a in asks { out[a] = await StationWay.find(a, stations: stations) { _ in .with { $0.durationS = 200; $0.distanceM = 260 } } }
+            return out
+        })
+        let start = CLLocationCoordinate2D(latitude: 46.9461, longitude: 7.4391)
+        let ride = Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: UInt32(t), pos: bern),
+                           to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: UInt32(t + 3000), pos: Town.at(90_000, 0)))
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [
+            Fx.walk(.access, dep: UInt32(t - 600), arr: UInt32(t - 60), metres: 340, geometry: Polyline.encode([start, bern]), from: start, to: bern), ride,
+        ])), via: nil))
+        tracking.start(journeyID: "a")
+        await until("it is asked for") { await gate.asked == ["ways"] }
+        XCTAssertEqual(tracking.trip?.steps[0].isStations, false)
+        await gate.open()
+        await until("the trip has it") { tracking.trip?.steps[0].isStations == true }
+        XCTAssertEqual(app.journeys.timelines["a"]?.steps[0].isStations, true)
+        XCTAssertEqual(tracking.trip?.steps[0].walkS, app.journeys.timelines["a"]?.steps[0].walkS)
+        XCTAssertFalse(tracking.drawing.ways.isEmpty, "the map draws it")
+        // another platform
+        let was = try XCTUnwrap(tracking.trip?.steps[0].walkS), leg = try XCTUnwrap(tracking.trip?.rides[0].legs[0])
+        await rides.tell(.with { r in
+            (r.tripID, r.serviceDate, r.line, r.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
+            r.calls[0].quay.label = "3"
+            r.calls[0].quay.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: 46.9487, longitude: 7.4391))
+            r.liveInfo.state = .predicted
+        })
+        await rides.open()
+        await until("the way to the new platform is the station's") {
+            tracking.trip?.rides[0].from.quay.label == "3" && tracking.trip?.steps[0].isStations == true && tracking.trip?.steps[0].walkS != was
+        }
+        let asked = await gate.asked
+        XCTAssertEqual(asked.count, 2)
+        // another language: its directions are written anew
+        tracking.relabel()
+        await until("they are asked for again") { await gate.asked.count == 3 }
+    }
+
+    /// A walk to platform 1 of Bern, which has a model, and a train in 20 minutes; followed. The models answer once `gate` is open.
+    private func startToBern(models gate: Rides) async throws -> Kante_V1_Trip {
+        let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), t = now + 1200, start = CLLocationCoordinate2D(latitude: 46.9461, longitude: 7.4391)
+        let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
+        restart(ways: { asks in
+            _ = await gate.trip(.with { $0.id = "ways" })
+            var out: [StationAsk: StationWay] = [:]
+            for a in asks { out[a] = await StationWay.find(a, stations: stations) { _ in .with { $0.durationS = 200; $0.distanceM = 260 } } }
+            return out
+        }, walk: { r in
+            .with {
+                ($0.kind, $0.durationS, $0.distanceM, $0.from.pos, $0.to.pos) = (.access, 333, 330, r.from.pos, r.to.pos)
+                $0.geometry = Polyline.encode([r.from.pos.coordinate, r.to.pos.coordinate])
+            }
+        })
+        let ride = Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: UInt32(t), pos: bern),
+                           to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: UInt32(t + 3000), pos: Town.at(90_000, 0)))
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", [
+            Fx.walk(.access, dep: UInt32(t - 600), arr: UInt32(t - 60), metres: 340, geometry: Polyline.encode([start, bern]), from: start, to: bern), ride,
+        ])), via: nil))
+        tracking.start(journeyID: "a")
+        let leg = try XCTUnwrap(tracking.trip?.rides[0].legs[0])
+        return .with { r in
+            (r.tripID, r.serviceDate, r.line, r.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
+            r.calls[0].quay.label = "3"
+            r.calls[0].quay.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: 46.9487, longitude: 7.4391))
+            r.liveInfo.state = .predicted
+        }
+    }
+
+    func testLiveTimesDoNotWaitForAStationsModel() async throws {
+        let models = Rides()
+        var said = try await startToBern(models: models)
+        tracking.stationS = 60 // (longer than the test)
+        await rides.tell(said)
+        await rides.open()
+        await until("the platform is another one") { tracking.trip?.rides[0].from.quay.label == "3" }
+        await until("its way is asked for") { await models.asked.count == 2 }
+        // the walk still waits, and the train is late
+        let dep = said.calls[0].dep + 300
+        (said.calls[0].dep, said.calls[0].live) = (dep, true)
+        await rides.tell(said)
+        tracking.setHidden(true)
+        tracking.setHidden(false) // (back in front it asks at once)
+        await until("the delay is there") { tracking.trip?.rides[0].from.expectedDep == dep }
+        XCTAssertEqual(tracking.trip?.steps[0].isStations, false)
+        await models.open()
+        await until("the station's way comes after it") { tracking.trip?.steps[0].isStations == true }
+    }
+
+    func testTheEnginesWalkStandsInForAStationsModel() async throws {
+        let models = Rides(), said = try await startToBern(models: models)
+        tracking.stationS = 0.05
+        await rides.tell(said)
+        await rides.open()
+        await until("the engine's walk to the new platform") { tracking.trip?.rides[0].from.quay.label == "3" && tracking.trip?.steps[0].walkS == 333 }
+        XCTAssertEqual(tracking.trip?.steps[0].isStations, false)
+        XCTAssertEqual(tracking.trip?.steps[0].routed, true)
+        // the model is there after all
+        await models.open()
+        await until("the station's own way") { tracking.trip?.steps[0].isStations == true }
+        XCTAssertNotEqual(tracking.trip?.steps[0].walkS, 333)
+    }
+
+    func testAnotherWalkingSpeedWhileAStationIsAskedIsAskedForAgain() async throws {
+        let models = Rides()
+        _ = try await startToBern(models: models)
+        await until("it is asked for") { await models.asked.count == 1 }
+        app.settings.settings.walkKmh = 3
+        await until("they walk at it") { tracking.follower?.options.walkKmh == 3 }
+        await models.open()
+        await until("the way at the new speed") { tracking.trip?.steps[0].isStations == true }
+        let asked = await models.asked
+        XCTAssertEqual(asked.count, 2)
+    }
+
+    func testAnotherLanguageWhileAStationIsAskedIsAskedForAgain() async throws {
+        let models = Rides()
+        _ = try await startToBern(models: models)
+        await until("it is asked for") { await models.asked.count == 1 }
+        tracking.relabel()
+        await until("once more, though the first is not answered") { await models.asked.count == 2 }
+        await models.open()
     }
 
     func testTheLiveActivityLeadsBackToTheJourney() async throws {

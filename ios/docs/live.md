@@ -18,6 +18,14 @@ thresholds, named alike in the Swift tuning enums.
 `LiveStores` makes the stores and connects them. `.tracking(id)` stays valid when following goes on with another journey (`tracking.follows(id)`):
 after "Replan" with the new best one, after "Looks like you're on …" with the one from that vehicle.
 
+## Its walks
+
+The planner puts the 3D stations' own ways on a journey's walks beside the list ([journeys.md](journeys.md)). A trip followed before they were there asks for them
+itself, and again where a platform moves (`TrackingStore.goThroughStations`, `TripFollower.took`): the way, its time and so the time to leave are the
+station's from then on; where it has none the engine's walk stands. With a moved platform the walk waits 4 s (`TrackingStore.stationS`) for
+the model, which may still have to be downloaded, then it has the engine's until the station's way comes; the live times wait for neither.
+A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
+
 ## On the screen
 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
@@ -30,8 +38,8 @@ glass under the bar, whatever the sheet shows. Everywhere else the strip says ho
 ## GPS and the battery
 
 `GpsMode` asks for as little as the step needs: precise on foot, at a stop, soon to get off or with the app on screen; ten metres on board out
-of sight; a rough place in the hour before the trip; nothing earlier, nor after it. Background location runs only while a journey is followed, with
-the blue indicator (without a journey nothing is asked for out of sight: [architecture.md](architecture.md)), and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
+of sight; a rough place in the hour before the trip; nothing earlier, nor after it. For a journey, background location runs only while it is followed, with
+the blue indicator (what else may ask for it out of sight: [architecture.md](architecture.md)), and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
 not resume in the background, so a wait on a platform would end the guidance. With "Precise Location" off a fix says nothing of the way: only a rough
 place is asked for, the timetable does the rest, and the page says so with a button that asks for the exact position until the app is left.
 
@@ -56,7 +64,7 @@ In the background the app gets time only through location updates, so whatever h
 
 What is booked is kept on the device. If the app was ended on the way, it offers to go on with the journey when it is opened (`KeptTrip`): "Go on" finds
 it again by its rides (or one with others before or after them), from the stop of its first ride, and the card says from where; "End" takes the alarms back, as does starting another one,
-and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they are all that is left.
+and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they will still come.
 A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"

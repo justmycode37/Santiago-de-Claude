@@ -8,6 +8,9 @@ struct StepFocus: Equatable {
     var platform = false
 }
 
+/// Where a list goes to show a step.
+nonisolated struct StepAnchor: Hashable { var step: Int }
+
 /// The journey from top to bottom (`buildBody` of src/app/sheet-content.ts): places, walks, changes and rides on one rail, with their
 /// live times and platforms. What is long is folded.
 struct JourneyStepsView: View {
@@ -50,11 +53,18 @@ struct JourneyStepsView: View {
                     }
                 }
                 .opacity(isAside(item) ? 0.5 : 1)
+                .background(alignment: .top) { if let a = anchor(n, in: items) { Color.clear.frame(height: 1).id(a) } } // (behind it: an id of its own would make the row anew)
                 .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
             if let after { TripPartRows(part: after, side: .end) }
         }
         .animation(.snappy(duration: 0.25), value: open)
+    }
+
+    /// The first row of a step is where the list goes for it.
+    private func anchor(_ n: Int, in items: [SheetItem]) -> StepAnchor? {
+        guard let s = step(items[n]), items.firstIndex(where: { step($0) == s }) == n else { return nil }
+        return StepAnchor(step: s)
     }
 
     private func isAside(_ item: SheetItem) -> Bool {
@@ -123,7 +133,7 @@ private struct TripPartRows: View {
             ForEach(part.steps) { s in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: s.title).font(.subheadline)
-                    Text(verbatim: [s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+                    Text(line: [s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.top, 3)
                 .accessibilityElement(children: .combine)
@@ -226,7 +236,7 @@ private struct WalkStep: View {
                     Text(verbatim: item.target.isEmpty ? item.lead : "\(item.lead) \(item.target)").font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     if !item.meta.isEmpty || item.stepFree {
                         WrapLayout(spacing: 12, lineSpacing: 3) {
-                            if !item.meta.isEmpty { Text(verbatim: item.meta.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                            if !item.meta.isEmpty { Text(line: item.meta.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                             if item.stepFree { Tag(text: String(localized: "Step-free"), symbol: "figure.roll", color: Palette.live) }
                         }
                     }
@@ -406,7 +416,7 @@ private struct LadderStep: View {
                 if s.planned { Tag(text: String(localized: "Planned"), color: Palette.accentInk) }
             }
             .font(s.planned ? .body : .subheadline)
-            Text(verbatim: [s.walk.map { String(localized: "\($0) on foot") }, s.next, s.board.map { String(localized: "from \($0)") }, s.spare].compactMap { $0 }.joined(separator: " · "))
+            Text(line: [s.walk.map { String(localized: "\($0) on foot") }, s.next, s.board.map { String(localized: "from \($0)") }, s.spare].compactMap { $0 }.joined(separator: " · "))
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if s.planned, let w = item.warning { SpareLineView(spare: w) }
         }
@@ -677,7 +687,7 @@ private struct OtherWays: View {
                         if let line = w.line { LineBadge(line, compact: true) } else { Image(systemName: "figure.walk").foregroundStyle(.secondary) }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: w.title).fontWeight(.semibold).monospacedDigit()
-                            Text(verbatim: w.details.joined(separator: " · ")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(line: w.details.joined(separator: " · ")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .accessibilityElement(children: .combine)

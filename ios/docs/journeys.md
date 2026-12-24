@@ -17,13 +17,14 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare |
 | `Views/JourneyHeader.swift` | The head of both: the name, the round arrow, the round ✕; `ownHeader()` takes the navigation bar away and keeps the swipe back |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
-| `Views/FareMenu.swift` | The standard fare in a journey's ••• menu, and the sheet to keep what was paid (`fareSheet`) |
+| `Views/FareMenu.swift` | What the trip costs, over the buttons of a journey (`FarePrice`, as soon as it is certain), its details, and the sheet to keep what was paid (`fareSheet`) |
+| `OperatorTexts.swift` | Disruption texts in the language of the app |
 | `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
 | `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and `.journeyNotices()` (`notice` at the foot of the sheet) |
-| `Views/PlacePicker.swift` | One end of the trip, with a `SearchStore.makeSession` of its own |
-| `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s |
+| `Views/PlacePicker.swift` | One end of the trip, with a `SearchStore.makeSession` of its own, or by a tap on the map (`SearchStore.pickOnMap(.trip(…))`) |
+| `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s while its page is looked at (`BoardTurn`; clocks: `Ticking` in App/Shell/WhileShown.swift) |
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
 
@@ -61,7 +62,8 @@ The model, by what it answers:
 - `app.journeys.timeline` / `timelines[id]`: the journey as steps with the times, platforms and walks as they are now. The store asks
   `GetTrip` every 30 s for the journey on show while the sheet has a journey route and the app is active, and routes a walk again
   (`PlanWalk`) when its platform or its time to change moves.
-- `open(link:)` for any link of a shared journey, `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
+- `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
+  `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
 - With "Precise Location" off `app.isStartRough` is true while the trip starts at the traveller's place: the list says so
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
@@ -85,6 +87,22 @@ The model, by what it answers:
 - `SheetRoute.station3D(uic)` is opened with the stop's **UIC number** ("8507000"); `StationModels.model(for:)` says which stops
   have a model (the web's `stations3d/index.js`).
 
+## Walks through the 3D stations
+
+As on the web (`refineJourney` in `src/app/routing.ts`), a walk or a change that starts or ends inside a station with a 3D model goes the model's own way: its floors,
+stairs, escalators and lifts, from coach to coach, with its line on the map. `Model/StationWay` asks for it (`StationAsk`) and puts the streets the engine
+knows to its doors; `JourneyStore.walkThroughStations` does so in the background, the chosen journey first, and the list never waits for it. Until then, and wherever
+the model has no way, the engine's walk stands. A followed trip has it as well, also where it comes after the start ([live.md](live.md)).
+
+The live times never wait for a walk: where a platform has moved, its way is worked out beside them (`rerouteBeside`), one round after the other. `reroute` waits four seconds for the model,
+which may have to be fetched first. Then the engine's walk stands in, on the map too, until the model's way comes.
+
+## Swapping, lengths of time
+
+Swapping works with one end empty: the destination becomes the start, and where to is asked. The way back is remembered like any trip.
+Lengths of time are `SwissTime.minutes`, `shortDuration` and `exactDuration`: in the language of the app, not the phone's ("1 Std. 05 min", "1 س 05 د").
+Beside its two times a length is the difference of the minutes they show (`shortDuration(from:to:)`), so that it always adds up.
+
 ## Refusals and fallbacks (as on the web)
 
 - A **refused** plan is an answer: OUT_OF_RANGE says which days the timetable covers (`notCovered`) and is not asked again, any other
@@ -98,7 +116,9 @@ The model, by what it answers:
 
 Models build their sentences with `String(localized:)`, days follow the app's language too. The engine writes the directions of a walk
 in English, by a small grammar: `WalkWords` takes them apart and says them in the app's language (the web sends them to a translator); a
-sentence it does not know stays English. Alerts are shown as the operators wrote them. Names that stand for a place in stored trips ("Your location", "Map centre", "Shared start") are kept in English and translated when shown
+sentence it does not know stays English. Alerts come in the language their operator wrote them in: `OperatorTexts` has the
+iPhone translate them (Apple's Translation, on the device: no text is sent anywhere), at once where it has both languages, else after a tap on "Translate"; the original
+is a tap away. Names that stand for a place in stored trips ("Your location", "Map centre", "Shared start") are kept in English and translated when shown
 (`JourneyEnd.shown`). A platform, bay or pier is one word per kind and language: `QuayText.Kind`.
 
 ## Where it differs from the web app
@@ -115,7 +135,8 @@ sentence it does not know stays English. Alerts are shown as the operators wrote
   route abroad itself; today's engine does.
 - "Replan" drops a via that is behind the traveller without asking "Have you been to …?", and asks only for the rest of a stay begun.
 - The copy of the last journey is offered for the first trip after a launch: the app does not reopen its last trip by itself.
-- Walks drawn by the 3D station models belong to [station3d.md](station3d.md); a journey's walks here are the engine's.
+- Without a location the timetable asks "Where are you starting from?"; the web plans from the middle of the map. The timetable is a page of its own here, and
+  the map behind it is not what the traveller is looking at.
 - GPS following and walk rerouting on the way are in [live.md](live.md).
 
 ## Data and scripts

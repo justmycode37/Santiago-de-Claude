@@ -10,7 +10,7 @@ final class DeparturesModel {
     private(set) var board: [BoardDeparture] = []
     private(set) var phase: Phase = .loading
     private(set) var stop: PlatformStop?
-    /// Set where the last answer did not come: the board is from then.
+    /// Set where the last answer did not come, or nobody has asked for a while: the board is from then.
     private(set) var staleSince: Date?
     /// It in words, under the board.
     var staleNote: String? { staleSince.map { Self.staleNote(since: $0, isOnline: isOnline) } }
@@ -52,7 +52,9 @@ final class DeparturesModel {
         return try await kante.search(r).results.first { $0.kind == .station }?.id
     }
 
+    /// A turn begins (`BoardTurn`). After a while in which nobody looked, the board says from when it is until there is an answer.
     func open(_ place: AppPlace, stops: StopStore?) async {
+        if phase == .loaded, staleSince == nil, AppClock.now.timeIntervalSince(askedAt) > DepartureBoard.recentS { staleSince = askedAt }
         let known = stop != nil
         if stop == nil, let pack = await stops?.load()?.pack { stop = pack.stop(of: place) }
         if !isPlaced { choose(place.info?["platform"], near: place.coordinate) } else if !known, stop != nil, let edge { choose(edge.key) }
@@ -81,10 +83,10 @@ final class DeparturesModel {
 
     #if DEBUG
     /// A board that is not asked for (previews and scenes).
-    init(stop: PlatformStop?, board: [BoardDeparture], phase: Phase = .loaded, staleSince: Date? = nil, kante: KanteClient = .shared) {
+    init(stop: PlatformStop?, board: [BoardDeparture], phase: Phase = .loaded, askedAt: Date = AppClock.now, staleSince: Date? = nil, kante: KanteClient = .shared) {
         self.kante = kante
         boards = kante === KanteClient.shared ? Self.shared : DepartureBoardLoader { try await kante.departures($0) }
-        (self.stop, self.board, self.phase, self.staleSince) = (stop, board, phase, staleSince)
+        (self.stop, self.board, self.phase, self.askedAt, self.staleSince) = (stop, board, phase, askedAt, staleSince)
     }
     #endif
 }
@@ -94,7 +96,9 @@ struct DeparturesScreen: View {
     let stop: AppPlace
 
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
     @Environment(\.scenePhase) private var scene
+    @Environment(\.page) private var page
     @State private var model: DeparturesModel
     @State private var limit = DepartureBoard.few
     @State private var near: [PlatformStop] = []
@@ -115,7 +119,7 @@ struct DeparturesScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 head
                 platforms
-                TimelineView(.periodic(from: .now, by: 5)) { _ in list(now: AppClock.now) }
+                Ticking(every: 5) { list(now: $0) }
                 if let note = model.staleNote { QuietLine(text: Text(verbatim: note), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash").padding(.vertical, 10) }
                 if model.edge == nil { alsoNear }
             }
@@ -128,19 +132,15 @@ struct DeparturesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
         .refreshable { await model.load(stop) }
-        .task(id: "\(stop.id)|\(round)|\(scene == .active)|\(model.isOnline)") { await run() }
+        .boardTurns(turn) {
+            await model.open(stop, stops: app.stops as? StopStore)
+            showOnMap()
+        } ask: { await model.load(stop) }
         .task(id: stop.id) { await findNear() }
     }
 
-    /// Now and every 30 seconds; not in the background, and at once when the app or the connection is back.
-    private func run() async {
-        guard isLive, scene != .background else { return }
-        await model.open(stop, stops: app.stops as? StopStore)
-        showOnMap()
-        while !Task.isCancelled {
-            await model.load(stop)
-            try? await Task.sleep(for: .seconds(30))
-        }
+    private var turn: BoardTurn {
+        BoardTurn(stop: stop.id, round: round, isOnline: model.isOnline, isLookedAt: isLive && app.isLookedAt(page, search), isInBackground: scene == .background)
     }
 
     /// The stop is brought into view where the map shows something else.

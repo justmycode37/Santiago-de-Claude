@@ -94,25 +94,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Santiago nutzt Ihren Standort, um Reisen von dort zu planen, wo Sie sind, Ihrem Weg zu folgen und Haltestellen in der Nähe zu zeigen."
+            "value": "Santiago nutzt Ihren Standort, um Reisen von dort zu planen, wo Sie sind, Ihrem Weg zu folgen, Haltestellen in der Nähe zu zeigen und, wenn Sie es einschalten, Ihr Tempo auf Skipisten und Biketrails zu messen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Santiago uses your location to plan journeys from where you are, follow your route and show nearby stops."
+            "value": "Santiago uses your location to plan journeys from where you are, follow your route, show nearby stops and, if you switch it on, measure your speed on ski runs and bike trails."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Santiago utilise votre position pour planifier des trajets depuis l’endroit où vous êtes, suivre votre itinéraire et afficher les arrêts à proximité."
+            "value": "Santiago utilise votre position pour planifier des trajets depuis l’endroit où vous êtes, suivre votre itinéraire, afficher les arrêts à proximité et, si vous l’activez, mesurer votre vitesse sur les pistes de ski et les sentiers VTT."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Santiago usa la tua posizione per pianificare viaggi da dove ti trovi, seguire il tuo percorso e mostrare le fermate vicine."
+            "value": "Santiago usa la tua posizione per pianificare viaggi da dove ti trovi, seguire il tuo percorso, mostrare le fermate vicine e, se lo attivi, misurare la tua velocità sulle piste da sci e sui sentieri per mountain bike."
           }
         }
       }

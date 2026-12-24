@@ -20,17 +20,20 @@ struct SearchContent: View {
     }
 }
 
-/// While Home, Work or a new favourite waits for a tap on the map: it takes the place of the field, so that it is seen with the
+/// While Home, Work, a new favourite or a place of the trip waits for a tap on the map: it takes the place of the field, so that it is seen with the
 /// sheet down.
 struct MapPickHint: View {
-    let role: SavedRole
+    let pick: MapPick
     @Environment(SearchStore.self) private var search
 
     private var title: LocalizedStringKey {
-        switch role {
-        case .home: "Tap the map to set your home"
-        case .work: "Tap the map to set your work"
-        case .fav: "Tap the map to save a place"
+        switch pick {
+        case .saved(.home): "Tap the map to set your home"
+        case .saved(.work): "Tap the map to set your work"
+        case .saved(.fav): "Tap the map to save a place"
+        case .trip(.from): "Tap the map to set the start"
+        case .trip(.via): "Tap the map to set the via stop"
+        case .trip(.to): "Tap the map to set the destination"
         }
     }
 
@@ -62,7 +65,7 @@ private struct EmptySearch: View {
 
     var body: some View {
         if let role = search.assigning {
-            Button { search.pickOnMap(role) } label: {
+            Button { search.pickOnMap(.saved(role)) } label: {
                 RowLabel(title: Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap"))
             }
             .buttonStyle(.row)

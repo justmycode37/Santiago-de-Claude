@@ -37,6 +37,8 @@ final class TrackingStore {
     struct ViaQuestion: Identifiable { var id: Int; var via: String; fileprivate var answer: (Bool) -> Void }
 
     var isTracking: Bool { journeyID != nil }
+    /// On a ride of the journey that is followed.
+    var isAboard: Bool { follower.flatMap { f in f.activeTrack(now: now).map { f.trip.steps[$0.i].kind == .ride && f.isBoarded($0, now: now) } } == true }
     /// Something is asked over the map (`TripQuestions`).
     var isAsking: Bool { leftOff != nil || question != nil || offer != nil }
     /// GPS is not available (denied or restricted): the trip is followed by its timetable.
@@ -82,6 +84,11 @@ final class TrackingStore {
     /// … and they are found, or at this time.
     @ObservationIgnored private var anotherWayBy: Double?
     @ObservationIgnored private let reopen: (SharedJourney) async -> JourneyStore.Reopened
+    @ObservationIgnored private let stationWays: (Set<StationAsk>) async -> [StationAsk: StationWay]
+    /// So long a walk with a moved platform waits for the station's own way (s); then it has the engine's until that comes.
+    @ObservationIgnored var stationS = 4.0
+    /// Live times have come that the walks have not been looked at for.
+    @ObservationIgnored private var hasMoved = false
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var arrivedAt: Double?
     @ObservationIgnored private var drawnVersion: Int?
@@ -93,12 +100,16 @@ final class TrackingStore {
     @ObservationIgnored private(set) var isHidden = false
     @ObservationIgnored private var keepsScreenOn = false { didSet { if keepsScreenOn != oldValue { StayAwake.set(keepsScreenOn, for: self) } } }
 
-    /// - Parameter reopen: finds a kept journey again
+    /// - Parameters:
+    ///   - reopen: finds a kept journey again
+    ///   - stationWays: the ways through the 3D stations
     init(app: AppModel, live: LiveVehiclesStore, reminders: ReminderCenter, clock: EngineClock = EngineClock(), engine: JourneyEngine? = nil,
-         defaults: UserDefaults = .standard, reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil) {
+         defaults: UserDefaults = .standard, reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil,
+         stationWays: ((Set<StationAsk>) async -> [StationAsk: StationWay])? = nil) {
         (self.app, self.live, self.reminders, self.clock, self.defaults) = (app, live, reminders, clock, defaults)
         self.engine = engine ?? JourneyEngine(app.kante)
         self.reopen = reopen ?? { await app.journeys.reopen($0) }
+        self.stationWays = stationWays ?? { await app.journeys.ways($0) }
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
         camera.here = { [weak self] in self?.cameraHere }
@@ -158,11 +169,14 @@ final class TrackingStore {
         app.journeys.followedID = id
         (drawnVersion, nextPoll, tripAt) = (nil, nil, 0)
         round += 1
-        for name in ["trips", "look", "offer"] { tasks.cancel(name) }
+        for name in ["trips", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
         ride.replanned()
         trip = f.trip
         kept = KeptTrip(journey: app.journeys.keepable(f.trip, of: own), end: f.trip.end, trip: own)
         kept?.keep(defaults)
+        // (the planner may not have had the ways through the stations yet: its walks are this trip's own from here on)
+        let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && !f.trip.steps[$0].isStations }
+        run("stations") { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
     }
 
     // MARK: After the app was ended
@@ -339,7 +353,12 @@ final class TrackingStore {
     /// The app's language was changed: what is booked, and the buttons, in the new one.
     func relabel() {
         reminders.relabel()
-        if let f = follower { reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, now: now)) }
+        guard let f = follower else { return }
+        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, now: now))
+        // (the directions through a station are written once, in the language of then; a walk from where they stood is the engine's)
+        let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].reroute == nil }
+        tasks.cancel("stations") // (still in the language of then)
+        run("stations") { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
     }
 
     // MARK: Live times
@@ -368,19 +387,72 @@ final class TrackingStore {
             guard isMine(), let self, follower != nil else { return }
             _ = follower!.took(answers.map { (ask: $0.0, trip: $0.1) }, now: now)
             update(isNews: true)
-            await routeAgain(isMine)
+            // (beside the live times: the next ones never wait for a walk)
+            hasMoved = true
+            run("walks") { [weak self] isMine in
+                while let self, isMine(), hasMoved {
+                    hasMoved = false
+                    await routeAgain(isMine)
+                }
+            }
         }
     }
 
-    /// The walks that a moved platform or another time makes different.
-    private func routeAgain(_ isMine: () -> Bool) async {
-        guard let f = follower, let due = watch?.due(f.trip), !due.isEmpty else { return }
-        let asks = f.walkRequests(due, now: now), version = f.version, engine = engine
+    /// The walks that a moved platform or another time makes different: inside a 3D station by its model, else by the engine.
+    private func routeAgain(_ isMine: @escaping () -> Bool) async {
+        guard let trip = follower?.trip, let due = watch?.due(trip), !due.isEmpty else { return }
+        let inside = await goThroughStations(due, within: stationS, isMine)
+        guard isMine(), let f = follower else { return }
+        let asks = f.walkRequests(due.filter { !inside.contains($0) }, now: now), engine = engine
         guard !asks.isEmpty else { return }
         let answers = await Self.all(asks.map(\.request)) { try? await engine.walk($0) }
-        // (they left the way meanwhile, and are on another walk now)
-        guard isMine(), follower?.version == version, watch != nil else { return }
-        follower!.rewalked(zip(asks, answers).map { ($0.step, $1.1) }, watch: &watch!, now: now)
+        guard isMine(), let was = follower, watch != nil else { return }
+        // (one they have left meanwhile, that has the station's way by now, or whose platform has moved again is another walk)
+        let current = Dictionary(uniqueKeysWithValues: was.walkRequests(asks.map(\.step), now: now).map { ($0.step, $0.request) })
+        let still = zip(asks, answers).filter { a, _ in
+            was.isSameWalk(a.step, as: f) && current[a.step]?.from == a.request.from && current[a.step]?.to == a.request.to
+        }
+        guard !still.isEmpty else { return }
+        follower!.rewalked(still.map { (step: $0.step, walk: $1.1) }, watch: &watch!, now: now)
+        // (there is another time for the change since it was asked for)
+        for (a, _) in still where was.trip.steps[a.step].reroute == nil && current[a.step]?.limitS != a.request.limitS { watch!.askAgain(a.step) }
+        relaid()
+    }
+
+    /// Gives the walks `steps` the stations' own ways where there are any, and says which have one now.
+    /// - Parameter limit: So many seconds are waited for them: a model that is not on the phone yet may take minutes. They are taken
+    ///   whenever they come, where the walk is still the one asked for.
+    @discardableResult
+    private func goThroughStations(_ steps: [Int], within limit: Double? = nil, _ isMine: @escaping () -> Bool) async -> Set<Int> {
+        guard let f = follower else { return [] }
+        let asks = steps.compactMap { i in f.stationAsk(i, prefs: stationPrefs).map { (step: i, ask: $0) } }
+        guard !asks.isEmpty else { return [] }
+        let stationWays = stationWays, asking = Task { await stationWays(Set(asks.map(\.ask))) }
+        guard let limit else { return await take(asking.value, for: asks, isMine) }
+        if let ways = await Within.seconds(limit, { await asking.value }) { return await take(ways, for: asks, within: limit, isMine) }
+        Task { [weak self] in
+            let ways = await asking.value
+            await self?.take(ways, for: asks, isMine)
+        }
+        return []
+    }
+    private var stationPrefs: (_ day: String?) -> StationRouter.Prefs {
+        let settings = settings
+        return { settings.stationPrefs(day: $0) }
+    }
+    @discardableResult
+    private func take(_ ways: [StationAsk: StationWay], for asks: [(step: Int, ask: StationAsk)], within limit: Double? = nil, _ isMine: @escaping () -> Bool) async -> Set<Int> {
+        guard isMine(), follower != nil, watch != nil else { return [] }
+        let inside = follower!.took(asks.compactMap { a in ways[a.ask].map { (a.step, a.ask, $0) } }, prefs: stationPrefs, watch: &watch!, now: now)
+        if !inside.isEmpty { relaid() }
+        // (walking speed, language or platform changed while it was asked for: the answer was for before, and it is asked for as it is now)
+        guard let f = follower else { return inside }
+        let others = asks.filter { a in f.stationAsk(a.step, prefs: stationPrefs).map { $0 != a.ask } ?? false }.map(\.step).filter { !inside.contains($0) }
+        return others.isEmpty ? inside : inside.union(await goThroughStations(others, within: limit, isMine))
+    }
+    /// The trip's lines are others now: looks where they are on them, and tells everybody.
+    private func relaid() {
+        if let ask = follower?.follow(now: now) { walk(ask) }
         update(isNews: true)
     }
 

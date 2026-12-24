@@ -9,22 +9,34 @@ struct JourneyDetailScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
+    @Environment(SearchStore.self) private var search
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
     @Environment(\.page) private var page
 
     @State private var focus: StepFocus?
+    /// The step the list goes to: the map opened at it, and half a sheet would show the first ones.
+    @State private var sought: Int?
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         Group {
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] {
-                ScrollView {
-                    // (the minutes to the departure count down by themselves; the times are the store's)
-                    TimelineView(.periodic(from: .now, by: 10)) { _ in content(j, t, context(j)) }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 2)
-                        .padding(.bottom, 24)
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        // (the minutes to the departure count down by themselves; the times are the store's)
+                        Ticking(every: 10) { _ in content(j, t, context(j)) }
+                            .padding(.horizontal, 20)
+                            .padding(.top, 2)
+                            .padding(.bottom, 24)
+                    }
+                    .task(id: sought) {
+                        // (once the sheet has its height)
+                        guard let step = sought, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+                        withAnimation(still ? nil : .snappy) { scroll.scrollTo(StepAnchor(step: step), anchor: .top) }
+                        sought = nil
+                    }
                 }
                 .sceneScroll()
                 .softEdges()
@@ -58,6 +70,8 @@ struct JourneyDetailScreen: View {
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] { show(focus, j, t) }
         }
         .onChange(of: store.stepWanted) { _, _ in takeStep() }
+        // (its live times stand still meanwhile)
+        .onChange(of: app.isLookedAt(page, search)) { _, isBack in if isBack { Task { await store.poll() } } }
         .onDisappear { if !isPage { store.focusedPart = nil } }
     }
 
@@ -70,7 +84,7 @@ struct JourneyDetailScreen: View {
     private func takeStep() {
         guard !isPage, let step = store.stepWanted else { return }
         store.stepWanted = nil
-        focus = step
+        (focus, sought) = (step, step.step)
     }
 
     // MARK: Content
@@ -108,7 +122,7 @@ struct JourneyDetailScreen: View {
 
     /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
-        TimelineView(.periodic(from: .now, by: 10)) { _ in
+        Ticking(every: 10) { _ in
             let c = context(j)
             JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span) && !t.isCancelled(c), canJoin: store.canJoin, focus: $focus)
         }
@@ -129,7 +143,7 @@ struct JourneyDetailScreen: View {
             return
         }
         store.focusedPart = t.part(ofStep: f.step)
-        if app.detent == .large { app.detent = .half }
+        if app.detent == .large { (app.detent, sought) = (.half, f.step) }
         if let n = f.direction, case let all = t.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
             app.map.fit(all[n].coordinates, maxZoom: 18.5)
         } else if f.platform, let at = t.steps[f.step].depAt?.coordinate {
@@ -183,7 +197,7 @@ private struct JourneyHead: View {
         Text(verbatim: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
     }
     private var isCancelled: Bool { timeline.isCancelled(context) }
-    private func summary(_ s: String) -> some View { Text(verbatim: s).font(.subheadline).foregroundStyle(.secondary) }
+    private func summary(_ s: String) -> some View { Text(line: s).font(.subheadline).foregroundStyle(.secondary) }
 
     /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late.
     @ViewBuilder private func first(_ a: FirstAction) -> some View {
@@ -229,13 +243,14 @@ private struct JourneyActions: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if focus != nil { wholeJourney }
+            if focus != nil { wholeJourney } else { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
             FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
         .fareSheet(isPresented: $showFares, journey: journey, quote: store.fares[journey.ridesKey])
+        .animation(.easeOut(duration: 0.2), value: store.fares[journey.ridesKey])
     }
 
     @ViewBuilder private var others: some View {
@@ -268,7 +283,7 @@ private struct JourneyActions: View {
             }
             .accessibilityLabel("AR camera for the whole trip: your stop, your vehicle and the way")
         }
-        if !journey.isWalkOnly { FareMenu(journey: journey, quote: store.fares[journey.ridesKey], isOpen: $showFares) }
+        if !journey.isWalkOnly { FareMenu(journey: journey, isOpen: $showFares) }
     }
 
     /// While the map looks at one step.

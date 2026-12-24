@@ -15,7 +15,7 @@ enum PrivacyNotice {
 
     /// Asked in the ordinary use of the app.
     static let others: [PrivacyHost] = [
-        .init(name: "Apple", domains: [], gets: "Draws the map of the tour, always the same square in Bern. When you tap Translate at an event, iOS translates its text. Both under Apple’s own privacy policy."),
+        .init(name: "Apple", domains: [], gets: "Draws the map of the tour, always the same square in Bern. iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy."),
         .init(name: "GitHub", domains: ["justmycode37.github.io"],
               gets: "Hosts the app’s data. Some requests tell where you look or travel: the places around the middle of the map, the 3D models and photos of stations near your journey, the ski and bike areas you look at, and the pictures of events, the nearest first. For the camera it is also asked for photos to compare with, of the area around you in squares about 2 km wide."),
         .init(name: "Wikimedia", domains: ["commons.wikimedia.org", "upload.wikimedia.org"],

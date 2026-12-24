@@ -37,10 +37,10 @@ final class OutdoorsStoresTests: XCTestCase {
 
     private final class Here { var at: SportPoint?; init(_ p: SportPoint?) { at = p } }
 
-    private func store(_ files: [String: String]? = nil, here: Here, lifts: LiftStates? = nil) async -> SportStore {
+    private func store(_ files: [String: String]? = nil, here: Here, lifts: LiftStates? = nil, patience: SportWatch.Patience = .init()) async -> SportStore {
         let files = files ?? Self.ski
         let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: lifts ?? LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
-                           files: SiteFiles { files[$0].map { Data($0.utf8) } }, now: { Self.noon }, you: { here.at })
+                           files: SiteFiles { files[$0].map { Data($0.utf8) } }, patience: patience, now: { Self.noon }, you: { here.at })
         s.setOn(true)
         await s.ready()
         return s
@@ -233,6 +233,180 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertTrue(SportRecorder(.ski, defaults: defaults, folder: folder).history.isEmpty)
         s.recorder.isOn = false
         XCTAssertEqual(SportRecorder(.ski, defaults: defaults, folder: folder).history, s.recorder.history)
+    }
+
+    /// Only near a run or lift, only while the switch is on; and again as you come back.
+    func testTheDayIsMeasuredWhereThereAreRuns() async {
+        let s = await store(here: Here(nil)), hill = SportPoint(8.012, 46.009), south = SportPoint(8, 45.985)
+        func at(_ p: SportPoint, _ t: Double) { s.position(Out.fix(p, seconds: t), simulated: false) }
+        at(hill, 0)
+        await wait("the area") { s.loaded["test"] != nil }
+        at(hill, 1)
+        XCTAssertEqual(s.watching, .off, "the switch is off")
+        s.recorder.isOn = true
+        s.wake()
+        XCTAssertEqual(s.watching, .measure)
+        at(south, 200) // (1.7 km from the valley station: not yet over)
+        XCTAssertEqual(s.watching, .measure)
+        at(Self.away, 3000)
+        at(Self.away, 3100)
+        XCTAssertEqual(s.watching, .off)
+        at(south, 8000)
+        XCTAssertEqual(s.watching, .off, "not near enough to begin")
+        at(hill, 8200)
+        XCTAssertEqual(s.watching, .measure)
+        s.recorder.isOn = false
+        s.wake()
+        XCTAssertEqual(s.watching, .off)
+        s.recorder.isOn = true
+        s.wake()
+        s.setOn(false)
+        XCTAssertEqual(s.watching, .off)
+    }
+
+    /// Asleep in the hotel: no fix comes any more, and it ends all the same.
+    func testTheDayEndsWithoutAFix() async {
+        let s = await store(here: Here(nil), patience: .init(first: 660.2, later: 0))
+        var told: [SportWatch.Level] = []
+        s.onWatching = { told.append(s.watching) }
+        s.recorder.isOn = true
+        s.position(Out.fix(Self.hut, seconds: 0), simulated: false)
+        await wait("the area") { s.loaded["test"] != nil }
+        s.position(Out.fix(Self.hut, seconds: 0), simulated: false)
+        s.position(Out.fix(Self.hut, seconds: 660), simulated: false)
+        XCTAssertEqual(s.watching, .rest)
+        await wait("the end") { s.watching == .off }
+        XCTAssertTrue(s.hasEnded)
+        XCTAssertEqual(told, [.measure, .rest, .off], "whoever asks for the position hears of it")
+        s.wake()
+        XCTAssertTrue(s.watching != .off && !s.hasEnded, "the app is opened")
+    }
+
+    /// One fix from a mast far off, in a hut: only a good one says that you left.
+    func testARoughFixIsNoWayOut() async {
+        let s = await store(here: Here(nil)), far = SportPoint(8, 45.979) // (2.3 km from the valley station)
+        s.recorder.isOn = true
+        s.position(Out.fix(Self.hut, seconds: 0), simulated: false)
+        await wait("the area") { s.loaded["test"] != nil }
+        s.position(Out.fix(Self.hut, seconds: 1), simulated: false)
+        s.position(Out.fix(Self.away, seconds: 60, accuracy: 1500), simulated: false)
+        XCTAssertEqual(s.watching, .measure)
+        s.position(Out.fix(far, seconds: 120, accuracy: 450), simulated: false)
+        XCTAssertEqual(s.watching, .measure)
+        s.position(Out.fix(far, seconds: 180), simulated: false)
+        XCTAssertEqual(s.watching, .measure, "one that claims to be good may be wrong too")
+        s.position(Out.fix(far, seconds: 230), simulated: false)
+        XCTAssertEqual(s.watching, .measure)
+        s.position(Out.fix(far, seconds: 240), simulated: false)
+        XCTAssertEqual(s.watching, .off)
+    }
+
+    /// Breakfast in the village, the app opened at the lift: the first fix iOS gives is from breakfast.
+    func testTheFirstFixMayBeOld() async {
+        let s = await store(here: Here(Self.hut))
+        s.recorder.isOn = true
+        s.wake()
+        await wait("the day") { s.watching == .measure }
+        s.position(Out.fix(Self.hut, seconds: -90 * 60), ageS: 90 * 60, simulated: false)
+        s.position(Out.fix(Self.hut, seconds: 0), simulated: false)
+        XCTAssertEqual(s.watching, .measure)
+        s.position(Out.fix(Self.hut, seconds: 50 * 60), simulated: false)
+        XCTAssertNotEqual(s.watching, .off, "the hour runs from now")
+        s.position(Out.fix(Self.away, seconds: 51 * 60), ageS: 25 * 60, simulated: false)
+        s.position(Out.fix(Self.away, seconds: 53 * 60), ageS: 25 * 60, simulated: false)
+        XCTAssertNotEqual(s.watching, .off)
+    }
+
+    /// No reception in the car park: the area comes when the app is opened again.
+    func testTheAreaIsAskedForAgain() async {
+        nonisolated final class Net: @unchecked Sendable { var isUp = false, list = false }
+        let net = Net(), all = Self.ski
+        let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
+                           files: SiteFiles { path in net.isUp || (net.list && path != "ski/test.json") ? all[path].map { Data($0.utf8) } : nil }, now: { Self.noon }, you: { Self.hut })
+        s.recorder.isOn = true
+        s.setOn(true)
+        await s.ready()
+        XCTAssertTrue(s.areas.isEmpty)
+        net.list = true
+        s.wake()
+        await wait("the list") { !s.areas.isEmpty }
+        _ = await s.load("test")
+        s.position(Out.fix(Self.hut, seconds: 0), simulated: false)
+        XCTAssertEqual(s.watching, .off)
+        net.isUp = true
+        try? await Task.sleep(for: .milliseconds(50))
+        s.wake()
+        await wait("the day") { s.watching == .measure }
+    }
+
+    /// Not on a train past the runs, nor at night beside one; but what goes on goes on, and what is asked for begins.
+    func testWhenItMayBegin() async {
+        final class Clock { var now = Date(); var isAboard = false }
+        let clock = Clock(), files = Self.ski
+        let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
+                           files: SiteFiles { files[$0].map { Data($0.utf8) } }, now: { clock.now }, you: { Self.hut })
+        func at(_ hour: Double) { clock.now = Self.noon.addingTimeInterval((hour - 12) * 3600) }
+        s.isAboard = { clock.isAboard }
+        s.setOn(true)
+        await s.ready()
+        _ = await s.load("test")
+        s.recorder.isOn = true
+        for (hour, isAboard, begins) in [(12.0, false, true), (12, true, false), (22.9, false, true), (23, false, false), (27, false, false), (29.9, false, false), (30.1, false, true)] {
+            at(hour)
+            clock.isAboard = isAboard
+            s.wake()
+            XCTAssertEqual(s.watching != .off, begins, "\(hour) \(isAboard)")
+            s.recorder.isOn = false
+            s.wake()
+            s.recorder.isOn = true
+        }
+        at(22)
+        s.wake()
+        at(23.5)
+        s.position(Out.fix(Self.hut, seconds: 0), simulated: false)
+        XCTAssertNotEqual(s.watching, .off, "sledging at night")
+        s.stopMeasuring()
+        XCTAssertEqual(s.watching, .off)
+        s.measureAgain()
+        XCTAssertNotEqual(s.watching, .off)
+    }
+
+    /// "Stop measuring" holds for the day, however often the app is opened.
+    func testStoppedForToday() async {
+        let s = await store(here: Here(Self.hut)), run = Out.fixes(SportPoint(8.012, 46.0171), SportPoint(8.012, 46.0063), 10)
+        s.recorder.isOn = true
+        s.position(run[0], simulated: false)
+        await wait("the day") { s.watching == .measure }
+        s.stopMeasuring()
+        XCTAssertEqual(s.watching, .off)
+        s.wake()
+        for f in run { s.position(f, simulated: false) }
+        XCTAssertTrue(s.watching == .off && s.isStoppedToday && s.recorder.history.isEmpty)
+        XCTAssertEqual(SportRecorder(.ski, defaults: defaults, folder: folder).stoppedOn, s.recorder.stoppedOn)
+        s.recorder.stoppedOn = "2026-12-07"
+        s.wake()
+        XCTAssertTrue(s.watching == .measure && !s.isStoppedToday, "a new day")
+        s.stopMeasuring()
+        s.measureAgain()
+        XCTAssertEqual(s.watching, .measure)
+        s.stopMeasuring()
+        s.recorder.isOn = false
+        s.recorder.isOn = true
+        XCTAssertFalse(s.isStoppedToday, "switched on again, it is wanted")
+    }
+
+    func testTheMapShowsYouInAnArea() async {
+        let s = await store(here: Here(Self.hut)), box = SportBox(7.9, 45.9, 8.1, 46.1)
+        XCTAssertFalse(s.showsYou)
+        s.show(box, zoom: 8)
+        XCTAssertFalse(s.showsYou, "no runs are drawn so far out")
+        s.show(box, zoom: 12)
+        XCTAssertTrue(s.showsYou)
+        s.show(SportBox(9, 46, 9.1, 46.1), zoom: 12)
+        XCTAssertFalse(s.showsYou, "you are not on it")
+        s.show(box, zoom: 12)
+        s.position(Out.fix(Self.away, seconds: 0), simulated: false)
+        XCTAssertFalse(s.showsYou)
     }
 
     // MARK: The lifts' states

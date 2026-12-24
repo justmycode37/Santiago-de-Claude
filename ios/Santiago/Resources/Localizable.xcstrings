@@ -1869,6 +1869,50 @@
         }
       }
     },
+    "%lld h": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld Std."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld h"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld h"
+          }
+        }
+      }
+    },
+    "%lld h %@ min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld Std. %2$@ min"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld h %2$@ min"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld h %2$@ min"
+          }
+        }
+      }
+    },
     "%lld lifts": {
       "localizations": {
         "en": {
@@ -2059,6 +2103,12 @@
     "%lld min": {
       "localizations": {
         "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld min"
+          }
+        },
+        "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld min"
@@ -2668,6 +2718,28 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld s": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld s"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld s"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld s"
           }
         }
       }
@@ -3906,6 +3978,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tra 5 minuti"
+          }
+        }
+      }
+    },
+    "< 1 min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 1 min"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 1 min"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 1 min"
           }
         }
       }
@@ -5307,6 +5401,28 @@
         }
       }
     },
+    "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch bei gesperrtem iPhone, bis Sie das Gebiet verlassen oder eine Weile nichts gemessen wird. Nur auf diesem Gerät gespeichert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même iPhone verrouillé, jusqu’à ce que vous quittiez le domaine ou que rien ne soit mesuré pendant un moment. Conservé uniquement sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche con l’iPhone bloccato, finché non lasci il comprensorio o per un po’ non viene misurato nulla. Conservato solo su questo dispositivo."
+          }
+        }
+      }
+    },
     "American": {
       "extractionState": "manual",
       "localizations": {
@@ -5371,6 +5487,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "In qualsiasi momento"
+          }
+        }
+      }
+    },
+    "Anyone may use this toilet without buying anything while the business is open.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle dürfen diese Toilette während der Öffnungszeiten ohne Kauf benutzen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout le monde peut utiliser ces toilettes sans rien acheter pendant les heures d’ouverture."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti possono usare questo bagno senza comprare nulla durante gli orari di apertura."
           }
         }
       }
@@ -13360,24 +13499,24 @@
         }
       }
     },
-    "Draws the map of the tour, always the same square in Bern. When you tap Translate at an event, iOS translates its text. Both under Apple’s own privacy policy.": {
+    "Draws the map of the tour, always the same square in Bern. iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeichnet die Karte der Tour, immer denselben Ort in Bern. Tippen Sie bei einem Anlass auf «Übersetzen», übersetzt iOS seinen Text. Für beides gilt Apples eigene Datenschutzerklärung."
+            "value": "Zeichnet die Karte der Tour, immer denselben Ort in Bern. Störungsmeldungen der Verkehrsbetriebe übersetzt iOS direkt auf dem iPhone, ohne Antippen, den Text eines Anlasses oder zu einem Ort nach dem Tippen auf «Übersetzen». Für alles gilt Apples eigene Datenschutzerklärung."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dessine la carte de la visite, toujours le même endroit à Berne. Quand vous touchez « Traduire » pour un événement, iOS traduit son texte. Les deux selon la politique de confidentialité d’Apple."
+            "value": "Dessine la carte de la visite, toujours le même endroit à Berne. iOS traduit les messages de perturbation des entreprises de transport sur l’iPhone même, sans rien toucher, et le texte d’un événement ou sur un lieu quand vous touchez « Traduire ». Le tout selon la politique de confidentialité d’Apple."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disegna la mappa del tour, sempre lo stesso punto di Berna. Quando tocchi «Traduci» in un evento, iOS ne traduce il testo. Entrambi secondo l’informativa sulla privacy di Apple."
+            "value": "Disegna la mappa del tour, sempre lo stesso punto di Berna. iOS traduce gli avvisi di perturbazione delle imprese di trasporto direttamente sull’iPhone, senza alcun tocco, e il testo di un evento o su un luogo quando si tocca «Traduci». Il tutto secondo l’informativa sulla privacy di Apple."
           }
         }
       }
@@ -13445,6 +13584,213 @@
           "stringUnit": {
             "state": "translated",
             "value": "Acqua potabile"
+          }
+        }
+      }
+    },
+    "Drinking water of this campsite.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Campingplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de ce camping."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo campeggio."
+          }
+        }
+      }
+    },
+    "Drinking water of this caravan site.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Wohnmobilstellplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cette aire de camping-cars."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di quest’area camper."
+          }
+        }
+      }
+    },
+    "Drinking water of this picnic site.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Picknickplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cette aire de pique-nique."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di quest’area picnic."
+          }
+        }
+      }
+    },
+    "Drinking water of this rest area.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Rastplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cette aire de repos."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di quest’area di sosta."
+          }
+        }
+      }
+    },
+    "Drinking water of this shelter.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Unterstands."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cet abri."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo riparo."
+          }
+        }
+      }
+    },
+    "Drinking water of this spring.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieser Quelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cette source."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questa sorgente."
+          }
+        }
+      }
+    },
+    "Drinking water of this water point.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieser Wasserstelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de ce point d’eau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo punto acqua."
+          }
+        }
+      }
+    },
+    "Drinking water of this watering trough.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieser Viehtränke."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de cet abreuvoir."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo abbeveratoio."
+          }
+        }
+      }
+    },
+    "Drinking water of this well.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trinkwasser dieses Brunnens."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eau potable de ce puits."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acqua potabile di questo pozzo."
           }
         }
       }
@@ -16693,6 +17039,29 @@
         }
       }
     },
+    "Free for customers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für Kundinnen und Kunden gratis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratuit pour la clientèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratuito per i clienti."
+          }
+        }
+      }
+    },
     "Free meal": {
       "localizations": {
         "de": {
@@ -19406,6 +19775,28 @@
         }
       }
     },
+    "Historic town": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historische Stadt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ville historique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Città storica"
+          }
+        }
+      }
+    },
     "Historical area": {
       "extractionState": "manual",
       "localizations": {
@@ -20145,6 +20536,28 @@
         }
       }
     },
+    "If you switch on speed tracking in the Ski areas or Mountain biking add-on, your position is also read with the screen locked while you are in or near such an area (up to about 2 km). That begins with the app open, or while you follow a journey, but not between 23:00 and 6:00 unless you tap “Measure again”. It ends when you leave the area, when you stop it on the area’s card or here, and otherwise at the latest 3 hours after the last run or trail that was measured, or 60 minutes after you last opened the app if that is later. Before the first one, the 60 minutes start again when you move more than 1 km in the area or climb.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Sie im Add-on «Skigebiete» oder «Mountainbike» die Tempomessung einschalten, wird Ihre Position auch bei gesperrtem Bildschirm gelesen, solange Sie in einem solchen Gebiet oder in dessen Nähe sind (bis etwa 2 km). Das beginnt bei geöffneter App oder während Sie eine Reise mitverfolgen, aber nicht zwischen 23:00 und 6:00 Uhr, ausser Sie tippen auf «Wieder messen». Es endet, wenn Sie das Gebiet verlassen, wenn Sie es auf der Infokarte des Gebiets oder hier beenden, und sonst spätestens 3 Stunden nach der letzten gemessenen Piste oder dem letzten gemessenen Trail oder, falls das später ist, 60 Minuten nachdem Sie die App zuletzt geöffnet haben. Vor der ersten Messung beginnen die 60 Minuten neu, wenn Sie sich im Gebiet mehr als 1 km bewegen oder aufsteigen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous activez la mesure de la vitesse dans l’extension « Domaines skiables » ou « VTT », votre position est aussi lue lorsque l’écran est verrouillé tant que vous êtes dans un tel domaine ou à proximité (jusqu’à environ 2 km). Cela commence lorsque l’app est ouverte ou pendant que vous suivez un trajet, mais pas entre 23 h et 6 h, sauf si vous touchez « Mesurer à nouveau ». Cela prend fin quand vous quittez le domaine, quand vous l’arrêtez sur la fiche du domaine ou ici, et sinon au plus tard 3 heures après la dernière piste ou le dernier sentier mesuré, ou 60 minutes après la dernière ouverture de l’app si c’est plus tard. Avant la première mesure, les 60 minutes recommencent quand vous parcourez plus de 1 km dans le domaine ou que vous montez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se attivi la misurazione della velocità nell’estensione «Comprensori sciistici» o «Mountain bike», la tua posizione viene letta anche a schermo bloccato finché sei in un comprensorio di questo tipo o nelle vicinanze (fino a circa 2 km). Inizia con l’app aperta o mentre segui un viaggio, ma non tra le 23:00 e le 6:00, a meno che tu non tocchi «Misura di nuovo». Finisce quando lasci il comprensorio, quando la interrompi sulla scheda del comprensorio o qui, e altrimenti al più tardi 3 ore dopo l’ultima pista o l’ultimo sentiero misurato, oppure 60 minuti dopo l’ultima apertura dell’app, se è più tardi. Prima della prima misurazione, i 60 minuti ripartono quando ti sposti di più di 1 km nel comprensorio o sali."
+          }
+        }
+      }
+    },
     "Import a GPX file": {
       "localizations": {
         "de": {
@@ -20233,46 +20646,46 @@
         }
       }
     },
-    "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb. Kept only on this device.": {
+    "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb, also with your iPhone locked if you open Santiago as you start. Kept only on this device.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In einem Bikegebiet misst Ihr Standort, wie schnell Sie auf Trails jeder Schwierigkeit hinunterfahren und wie schnell Sie steigen. Nur auf diesem Gerät gespeichert."
+            "value": "In einem Bikegebiet misst Ihr Standort, wie schnell Sie auf Trails jeder Schwierigkeit hinunterfahren und wie schnell Sie steigen, auch bei gesperrtem iPhone, wenn Sie Santiago beim Start öffnen. Nur auf diesem Gerät gespeichert."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans un domaine VTT, votre position mesure à quelle vitesse vous descendez chaque niveau de sentier et grimpez. Conservé uniquement sur cet appareil."
+            "value": "Dans un domaine VTT, votre position mesure à quelle vitesse vous descendez chaque niveau de sentier et grimpez, même iPhone verrouillé, si vous ouvrez Santiago au départ. Conservé uniquement sur cet appareil."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In un comprensorio bike la tua posizione misura quanto scendi veloce su ogni grado di sentiero e quanto sali. Conservato solo su questo dispositivo."
+            "value": "In un comprensorio bike la tua posizione misura quanto scendi veloce su ogni grado di sentiero e quanto sali, anche con l’iPhone bloccato, se apri Santiago alla partenza. Conservato solo su questo dispositivo."
           }
         }
       }
     },
-    "In a ski area, your location measures how fast you ski on each kind of run. Kept only on this device.": {
+    "In a ski area, your location measures how fast you ski on each kind of run, also with your iPhone locked if you open Santiago as you start. Kept only on this device.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In einem Skigebiet misst Ihr Standort, wie schnell Sie auf jeder Art Piste fahren. Nur auf diesem Gerät gespeichert."
+            "value": "In einem Skigebiet misst Ihr Standort, wie schnell Sie auf jeder Art Piste fahren, auch bei gesperrtem iPhone, wenn Sie Santiago beim Start öffnen. Nur auf diesem Gerät gespeichert."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans un domaine skiable, votre position mesure à quelle vitesse vous skiez sur chaque type de piste. Conservé uniquement sur cet appareil."
+            "value": "Dans un domaine skiable, votre position mesure à quelle vitesse vous skiez sur chaque type de piste, même iPhone verrouillé, si vous ouvrez Santiago au départ. Conservé uniquement sur cet appareil."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In un comprensorio sciistico la tua posizione misura quanto vai veloce su ogni tipo di pista. Conservato solo su questo dispositivo."
+            "value": "In un comprensorio sciistico la tua posizione misura quanto vai veloce su ogni tipo di pista, anche con l’iPhone bloccato, se apri Santiago alla partenza. Conservato solo su questo dispositivo."
           }
         }
       }
@@ -24460,6 +24873,28 @@
         }
       }
     },
+    "Measure again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wieder messen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesurer à nouveau"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misura di nuovo"
+          }
+        }
+      }
+    },
     "Measures your pace and sets the speed for you. Stays on this device.": {
       "localizations": {
         "de": {
@@ -24478,6 +24913,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Misura il tuo passo e imposta la velocità per te. Resta su questo dispositivo."
+          }
+        }
+      }
+    },
+    "Measuring your riding speed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Tempo beim Biken wird gemessen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre vitesse à vélo est mesurée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua velocità in bici viene misurata"
+          }
+        }
+      }
+    },
+    "Measuring your skiing speed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Tempo beim Skifahren wird gemessen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre vitesse à skis est mesurée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua velocità con gli sci viene misurata"
+          }
+        }
+      }
+    },
+    "Measuring your speed has ended: nothing was measured for a while.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Tempomessung ist beendet: Eine Weile wurde nichts gemessen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mesure de votre vitesse est terminée : rien n’a été mesuré pendant un moment."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La misurazione della velocità è terminata: per un po’ non è stato misurato nulla."
           }
         }
       }
@@ -29973,28 +30474,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unico lato in vista"
-          }
-        }
-      }
-    },
-    "Only the alarm before your stop is left.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Es bleibt nur noch der Alarm vor Ihrer Haltestelle."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il ne reste que l’alarme avant votre arrêt."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resta solo l’allarme prima della tua fermata."
           }
         }
       }
@@ -38434,6 +38913,28 @@
         }
       }
     },
+    "Show original": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l’original"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra l’originale"
+          }
+        }
+      }
+    },
     "Show the notice": {
       "localizations": {
         "de": {
@@ -38567,6 +39068,28 @@
         }
       }
     },
+    "Show translation": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersetzung anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher la traduction"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra la traduzione"
+          }
+        }
+      }
+    },
     "Show what is behind you": {
       "localizations": {
         "de": {
@@ -38652,6 +39175,259 @@
           "stringUnit": {
             "state": "translated",
             "value": "Doccia"
+          }
+        }
+      }
+    },
+    "Showers of this bathing place.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieser Badestelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ce lieu de baignade."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo luogo di balneazione."
+          }
+        }
+      }
+    },
+    "Showers of this campsite.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Campingplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ce camping."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo campeggio."
+          }
+        }
+      }
+    },
+    "Showers of this caravan site.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Wohnmobilstellplatzes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de cette aire de camping-cars."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di quest’area camper."
+          }
+        }
+      }
+    },
+    "Showers of this lido.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Strandbads."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de cette plage."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo lido."
+          }
+        }
+      }
+    },
+    "Showers of this marina.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Jachthafens."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ce port de plaisance."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo porto turistico."
+          }
+        }
+      }
+    },
+    "Showers of this mountain hut.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieser Berghütte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de cette cabane."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questa capanna."
+          }
+        }
+      }
+    },
+    "Showers of this public bath.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses öffentlichen Bads."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ces bains publics."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo bagno pubblico."
+          }
+        }
+      }
+    },
+    "Showers of this sports centre.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieses Sportzentrums."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ce centre sportif."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo centro sportivo."
+          }
+        }
+      }
+    },
+    "Showers of this toilet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieser Toilette."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de ces toilettes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questo bagno."
+          }
+        }
+      }
+    },
+    "Showers of this unstaffed hut.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duschen dieser unbewarteten Hütte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douches de cette cabane non gardée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docce di questa capanna non custodita."
+          }
+        }
+      }
+    },
+    "Shown at the middle of the station, the exact spot is not recorded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Mitte des Bahnhofs gezeigt, die genaue Stelle ist nicht erfasst."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiché au milieu de la gare, l’endroit exact n’est pas enregistré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrato al centro della stazione, il punto esatto non è registrato."
           }
         }
       }
@@ -40130,6 +40906,29 @@
         }
       }
     },
+    "Staffed mountain hut: a toilet for guests is assumed, it is not mapped.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bewartete Berghütte: Eine Toilette für Gäste wird angenommen, sie ist nicht erfasst."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cabane gardée : des toilettes pour les hôtes sont supposées, elles ne sont pas répertoriées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capanna custodita: si presume che ci sia un bagno per gli ospiti, ma non è registrato."
+          }
+        }
+      }
+    },
     "Stairs": {
       "localizations": {
         "de": {
@@ -41405,6 +42204,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fermata al chiuso"
+          }
+        }
+      }
+    },
+    "Stop measuring": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messung beenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter la mesure"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi la misurazione"
           }
         }
       }
@@ -42722,6 +43543,72 @@
         }
       }
     },
+    "Tap the map to set the destination": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf die Karte tippen, um das Ziel festzulegen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez la carte pour définir la destination"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca la mappa per impostare la destinazione"
+          }
+        }
+      }
+    },
+    "Tap the map to set the start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf die Karte tippen, um den Start festzulegen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez la carte pour définir le départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca la mappa per impostare la partenza"
+          }
+        }
+      }
+    },
+    "Tap the map to set the via stop": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf die Karte tippen, um den Via-Halt festzulegen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez la carte pour définir l’arrêt via"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca la mappa per impostare la fermata via"
+          }
+        }
+      }
+    },
     "Tap the map to set your home": {
       "localizations": {
         "de": {
@@ -43785,6 +44672,28 @@
         }
       }
     },
+    "The historic towns in Explore, from the federal inventory of townscapes worth protecting.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die historischen Städte unter «Entdecken», aus dem Bundesinventar der schützenswerten Ortsbilder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les villes historiques sous « Explorer », tirées de l’Inventaire fédéral des sites construits à protéger."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le città storiche in «Esplora», dall’Inventario federale degli insediamenti svizzeri da proteggere."
+          }
+        }
+      }
+    },
     "The journey engine can't be reached right now.": {
       "localizations": {
         "de": {
@@ -44771,6 +45680,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’orario, i ritardi e i binari, le fermate, la composizione dei treni e la loro occupazione prevista."
+          }
+        }
+      }
+    },
+    "The toilet of this place, in or by the building.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Toilette dieses Ortes, im oder beim Gebäude."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les toilettes de ce lieu, dans le bâtiment ou à côté."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il bagno di questo luogo, nell’edificio o accanto."
           }
         }
       }
@@ -47167,6 +48099,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Traduci"
+          }
+        }
+      }
+    },
+    "Translated": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersetzt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduit"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tradotto"
           }
         }
       }
@@ -52427,6 +53381,72 @@
         }
       }
     },
+    "You stopped it. It starts again tomorrow in a bike area.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie haben die Messung beendet. Morgen beginnt sie in einem Bikegebiet wieder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez arrêté la mesure. Elle reprend demain dans un domaine VTT."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai interrotto la misurazione. Riprende domani in un comprensorio bike."
+          }
+        }
+      }
+    },
+    "You stopped it. It starts again tomorrow in a ski area.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie haben die Messung beendet. Morgen beginnt sie in einem Skigebiet wieder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez arrêté la mesure. Elle reprend demain dans un domaine skiable."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai interrotto la misurazione. Riprende domani in un comprensorio sciistico."
+          }
+        }
+      }
+    },
+    "You will still be told before your stop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie werden trotzdem vor Ihrer Haltestelle benachrichtigt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous recevrez tout de même un avis avant votre arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riceverai comunque un avviso prima della tua fermata."
+          }
+        }
+      }
+    },
     "You're at %@": {
       "localizations": {
         "de": {
@@ -53307,6 +54327,28 @@
         }
       }
     },
+    "Your speed is not measured today": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Tempo wird heute nicht gemessen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre vitesse n’est pas mesurée aujourd’hui"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oggi la tua velocità non viene misurata"
+          }
+        }
+      }
+    },
     "Your stop, your bus and the way, through the camera.": {
       "localizations": {
         "de": {
@@ -53988,6 +55030,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "soppresso"
+          }
+        }
+      }
+    },
+    "check the opening hours": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnungszeiten prüfen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vérifiez les heures d’ouverture"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "controlla gli orari d’apertura"
           }
         }
       }
