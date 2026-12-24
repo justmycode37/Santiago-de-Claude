@@ -13,10 +13,7 @@ struct NowPage: View {
     /// A missing Home or Work is not asked for any more.
     @AppStorage("santiago.now.enough-places") private var hasEnough = false
 
-    /// It is looked at, with nothing over it: only then it asks for anything, and only then your position is sent (Settings › Privacy).
-    private var isOnShow: Bool {
-        app.page == .now && app.path.isEmpty && scene == .active && !app.searching && !app.showSettings && !app.showAR && app.station3D == nil
-    }
+    private var isOnShow: Bool { scene == .active && app.isOnShow(.now, search) }
 
     /// (allowed to know where you are, everything begins at once)
     private var watch: [Bool] { [isOnShow, app.location.isAuthorized] }
