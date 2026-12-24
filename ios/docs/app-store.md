@@ -23,7 +23,7 @@ and the version keys are in it.
 | Encryption | Only HTTPS by the system: `ITSAppUsesNonExemptEncryption` is `NO`, so no question at each upload |
 | Devices | iPhone, iOS 26 or later |
 | Sign-in for the review | None: the app has no accounts |
-| Background location | While a journey is followed: to say when to get off and to keep the Live Activity right. And with "Track my skiing (riding) speed" switched on (off at first), while you are at the runs or trails of an area: to measure your speed with the phone in a pocket. The area's card and Settings › Privacy say so while it goes on, with "Stop measuring"; by itself it ends 2 km away, or after 20 minutes without a run (3 hours after the last one) |
+| Background location | While a journey is followed: to say when to get off and to keep the Live Activity right. And with "Track my skiing (riding) speed" switched on (off at first), while you are in or near an area (it begins within 1 km of a run, trail or lift and ends about 2 km from them): to measure your speed with the phone in a pocket. The area's card and Settings › Privacy say so while it goes on, with "Stop measuring". By itself it ends at the latest 3 hours after the last run, or 60 minutes after the app was last opened if that is later; before the first run, moving more than 1 km in the area or climbing starts the 60 minutes again. It does not begin between 23:00 and 6:00 (unless "Measure again" is tapped), nor on board while a journey is followed |
 | Content rights | Timetable and map data are open data, credited in the app (Settings) |
 | Advertising identifier, tracking | None |
 

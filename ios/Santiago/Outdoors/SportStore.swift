@@ -26,6 +26,8 @@ final class SportStore {
 
     /// Whether your speed is measured here and now, also with the phone locked.
     private(set) var watching = SportWatch.Level.off
+    /// It has ended by itself: nothing was measured for long.
+    private(set) var hasEnded = false
     /// `watching` has changed. (In the background SwiftUI may say nothing of it.)
     @ObservationIgnored var onWatching: (() -> Void)?
     /// The map draws the area you are in: your dot is to be on the right run.
@@ -179,23 +181,40 @@ final class SportStore {
     var isPositionKnown: Bool { you() != nil }
 
     /// Every fix, as it comes.
-    func position(_ fix: LiveFix, simulated: Bool) {
-        guard isOn else { return }
+    /// - Parameters:
+    ///   - height: metres above the sea, where the phone knows it well
+    ///   - ageS: how old it is. An old one is where you were: with it the time would run from then.
+    func position(_ fix: LiveFix, height: Double? = nil, ageS: Double = 0, simulated: Bool) {
+        guard isOn, ageS <= SportWatch.oldS else { return }
         let p = SportPoint(fix.coordinate)
         here = p
         arrive(at: p)
         let snap = SportAreas.at(areas, loaded: loaded, p, margin: sport.snapM / SportGeo.mPerDeg)
         let area = ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil
-        look(fix, measured: !isStoppedToday && recorder.record(fix, in: area, simulated: simulated))
+        look(fix, height: height, measured: !isStoppedToday && recorder.record(fix, in: area, simulated: simulated))
         // A way without a start waits for you to be known, or to come to its area.
         if let way, way.from == nil, !way.isLoading, now() >= again, way.areas.contains(where: { $0.box.contains(p, margin: SportGeo.margin) }) { plan() }
     }
 
     /// The app is opened, or the recorder switched on or off.
     func wake() {
-        watch.begin()
-        look()
+        wake(isAsked: false)
     }
+
+    private func wake(isAsked: Bool) {
+        guard isOn else { return }
+        watch.begin()
+        // (without a network an area's file, or the list of them, could not be loaded: now perhaps it can)
+        asked.formIntersection(loaded.keys)
+        if areas.isEmpty { Task { await ready() } } else if let p = you() ?? here { _ = ask(areas(at: p)) }
+        look(isAsked: isAsked)
+    }
+
+    /// Whether you are on board while a journey is followed. The app's root sets it.
+    @ObservationIgnored var isAboard: () -> Bool = { false }
+    /// Nothing begins at night, when you sleep beside a run, nor on a train that passes one. (What goes on goes on: some ski and sledge at night.)
+    private var mayBegin: Bool { !(hour >= 23 || hour < 6) && !isAboard() }
+    private var hour: Int { SwissTime.calendar.component(.hour, from: now()) }
 
     /// Stopped by hand: not measured again today, however often the app is opened.
     var isStoppedToday: Bool { recorder.isOn && recorder.stoppedOn.map { $0 == SwissTime.date(now()) } == true }
@@ -208,19 +227,19 @@ final class SportStore {
 
     func measureAgain() {
         recorder.stoppedOn = nil
-        wake()
+        wake(isAsked: true)
     }
 
     /// Whether you are where something is to be measured, or shown closely.
-    private func look(_ fix: LiveFix? = nil, measured: Bool = false) {
+    /// `isAsked`: "Measure again" was tapped, at night too.
+    private func look(_ fix: LiveFix? = nil, height: Double? = nil, measured: Bool = false, isAsked: Bool = false) {
         guard isOn else { return }
         let p = fix.map { SportPoint($0.coordinate) } ?? you() ?? here
         if recorder.isOn, !isStoppedToday {
             // (without a fix, how accurate the place is is not known: it may begin there, but only a fix can say that you left)
             let near = p.flatMap { p in watch.reachM(accuracy: fix?.accuracy ?? 0).map { isNear(p, within: $0) } }
-            let isMoving = fix != nil && watch.level != .off
-            watch.step(isNear: fix == nil && near == false ? nil : near, fix: fix, measured: measured,
-                       onLift: isMoving && p.map { p in areas.contains { $0.box.contains(p) && loaded[$0.id]?.isOnLift(p) == true } } == true)
+            watch.step(isNear: near, fix: fix, height: height, isInside: p.map { p in areas.contains { $0.box.contains(p) } } == true, measured: measured,
+                       mayBegin: isAsked || watch.level != .off || mayBegin)
         } else {
             watch = SportWatch(patience: patience)
         }
@@ -254,6 +273,7 @@ final class SportStore {
                 settle()
             }
         }
+        if hasEnded != watch.isTired { hasEnded = watch.isTired }
         guard watching != watch.level else { return }
         // (in the background the app may be stopped once no fix comes any more)
         if watch.level == .off { recorder.save() }

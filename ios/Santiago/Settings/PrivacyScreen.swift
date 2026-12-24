@@ -60,7 +60,7 @@ struct PrivacyScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.").wholeText()
                     Text("Your position comes from your iPhone, and only after you allow it there. While you follow a journey it is also read with the screen locked, until you arrive or end it.").wholeText()
-                    Text("If you switch on speed tracking in the Ski areas or Mountain biking add-on, your position is also read with the screen locked while you are in such an area. That ends when you leave it, when nothing was measured for a while, or when you stop it on the area’s card or here.").wholeText()
+                    Text("If you switch on speed tracking in the Ski areas or Mountain biking add-on, your position is also read with the screen locked while you are in or near such an area (up to about 2 km). That begins with the app open, or while you follow a journey, but not between 23:00 and 6:00 unless you tap “Measure again”. It ends when you leave the area, when you stop it on the area’s card or here, and otherwise at the latest 3 hours after the last run or trail that was measured, or 60 minutes after you last opened the app if that is later. Before the first one, the 60 minutes start again when you move more than 1 km in the area or climb.").wholeText()
                 }
             }
         }
