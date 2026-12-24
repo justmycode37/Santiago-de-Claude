@@ -97,12 +97,12 @@ enum WorldScenes {
         func three(_ v: [Double]) -> String { [0.5, 0.95, 0.99].map { ms(v, $0) }.joined(separator: " / ") }
         let late = Double(n.intervals.count { $0 > 1.5 / 60 }) / Double(max(1, n.intervals.count)) * 100
         let lines = ["\(n.cpu.count) frames, " + String(format: "%.1f", late) + " % late (half, 95 %, 99 % under …)", "interval " + three(n.intervals) + " ms", "world on main " + three(n.cpu) + " ms",
-                     "gpu, map and world " + three(n.gpu) + " ms"]
+                     "gpu, map and world " + three(n.gpu) + " ms", "at most \(n.calls) draws, \(n.triangles / 1000)k triangles"]
         return lines.joined(separator: "\n")
     }
 
     private static func label(_ host: MapHost) {
-        note.frame = CGRect(x: 12, y: 60, width: 370, height: 140)
+        note.frame = CGRect(x: 12, y: 114, width: 330, height: 150)
         note.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         note.numberOfLines = 0
         note.textColor = .label

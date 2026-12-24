@@ -199,7 +199,7 @@ final class WorldRenderer {
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
         cpu = CACurrentMediaTime() - began
-        numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
+        numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step, context)
     }
 
     /// The land and the buildings keep what they can have again up to limits of their own, together all there is: whoever comes later finds
@@ -377,12 +377,15 @@ final class WorldRenderer {
 /// What the last frames took, for the measuring scene.
 struct WorldNumbers {
     private(set) var cpu: [Double] = [], gpu: [Double] = [], intervals: [Double] = []
+    /// The most draws and triangles of a frame.
+    private(set) var calls = 0, triangles = 0
     /// Off: nothing is kept, nothing allocated.
-    var on = false { didSet { (cpu, gpu, intervals) = ([], [], []); [\Self.cpu, \.gpu, \.intervals].forEach { self[keyPath: $0].reserveCapacity(20_000) } } }
+    var on = false { didSet { (cpu, gpu, intervals, calls, triangles) = ([], [], [], 0, 0); [\Self.cpu, \.gpu, \.intervals].forEach { self[keyPath: $0].reserveCapacity(20_000) } } }
 
-    mutating func add(cpu c: Double, gpu g: Double, interval: Double) {
+    mutating func add(cpu c: Double, gpu g: Double, interval: Double, _ world: WorldContext) {
         guard on, cpu.count < 20_000 else { return }
         cpu.append(c); gpu.append(g); intervals.append(interval)
+        (calls, triangles) = (max(calls, world.calls), max(triangles, world.triangles))
     }
 
     static func share(_ v: [Double], _ p: Double) -> Double { v.isEmpty ? 0 : v.sorted()[min(v.count - 1, Int(Double(v.count) * p))] }
