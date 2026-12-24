@@ -23,7 +23,7 @@ final class HapticTouchTests: XCTestCase {
         sleep(2)
     }
 
-    /// A list opened by the app is silent; pulling its sheet is felt once each time, and so is a row that opens another card.
+    /// A list opened by the app is silent; pulling its sheet is felt once each time.
     @MainActor func testASheetIsFeltOncePerPull() throws {
         try open("hikes")
         XCTAssertTrue(app.buttons["Import a GPX file"].firstMatch.waitForExistence(timeout: 20))
@@ -33,22 +33,38 @@ final class HapticTouchTests: XCTestCase {
         XCTAssertEqual(felt, ["snap"])
         pull(to: 0.5)
         XCTAssertEqual(felt, ["snap", "snap"])
-        app.buttons["Menu"].firstMatch.tap()
+    }
+
+    /// A tab ticks, what opens is felt softly, one each. (Not the side menu: under its blur the app never counts as at rest.)
+    @MainActor func testAButtonHasOneAnswer() throws {
+        try open("now")
+        XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 20))
         sleep(2)
-        XCTAssertEqual(felt, ["snap", "snap", "snap"], "the side menu")
+        XCTAssertEqual(felt, [], "nothing by itself")
+        app.buttons["Explore"].firstMatch.tap()
+        sleep(2)
+        XCTAssertEqual(felt, ["select"])
+        app.buttons["Where to?"].firstMatch.tap()
+        sleep(2)
+        XCTAssertEqual(felt, ["select", "open"])
+        app.buttons["Close the search"].firstMatch.tap()
+        sleep(2)
+        XCTAssertEqual(felt, ["select", "open", "select"])
     }
 
     /// While a trip is followed the lowest height grows and shrinks with what to do now: nothing is felt of that.
     @MainActor func testAFollowedTripsSheetIsSilentByItself() throws {
         try open("tracking-walk")
-        guard app.buttons["Recenter"].firstMatch.waitForExistence(timeout: 25) || app.buttons["End following"].firstMatch.exists else { throw XCTSkip("no engine to plan the trip") }
+        guard app.buttons["End following"].firstMatch.waitForExistence(timeout: 25) else { throw XCTSkip("no engine to plan the trip") }
         sleep(4)
-        let before = felt
-        XCTAssertFalse(before.contains("snap"), "\(before)")
-        pull(to: 0.95)
-        pull(to: 0.4)
-        sleep(6)
-        XCTAssertLessThanOrEqual(felt.count { $0 == "snap" }, 2, "\(felt)")
-        XCTAssertFalse(felt.contains("select"), "\(felt)")
+        func snaps() -> Int { felt.count { $0 == "snap" } }
+        XCTAssertEqual(snaps(), 0, "\(felt)")
+        pull(to: 0.4) // (it starts at the lowest)
+        XCTAssertEqual(snaps(), 1, "\(felt)")
+        sleep(5)
+        XCTAssertEqual(snaps(), 1, "\(felt)")
+        pull(to: 0.72)
+        sleep(5)
+        XCTAssertEqual(snaps(), 2, "\(felt)")
     }
 }
