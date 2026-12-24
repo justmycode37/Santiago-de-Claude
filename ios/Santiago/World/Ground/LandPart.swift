@@ -37,6 +37,7 @@ final class LandPart: WorldPart, WorldGround {
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
         let feed = world.feed, gpu = world.gpu
+        if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if source == nil {
             store.configureCache(folder: feed.folderURL)
             source = feed.add(LandSource()) { [weak self] key, blob in

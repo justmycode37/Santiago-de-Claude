@@ -14,6 +14,7 @@ import Testing
 @Suite struct WorldLoadTests {
     private struct NetSource: TileSource {
         let name: String, version = 1, isSlow: Bool, host: String, countsTowardUpload: Bool
+        var networkHost: String { host }
         init(name: String, isSlow: Bool = false, host: String = "3d.geo.admin.ch", countsTowardUpload: Bool = true) {
             (self.name, self.isSlow, self.host, self.countsTowardUpload) = (name, isSlow, host, countsTowardUpload)
         }
@@ -165,6 +166,80 @@ import Testing
         }
         #expect(done == 14)
         #expect(tracker.withLock { $0.peak } <= 6)
+    }
+
+    /// Per-host seat accounting prevents 3d.geo.admin.ch land jobs from blocking vectortiles.geo.admin.ch ground tiles, and reserves a quarter of shared 3d seats for houses even when land ranks ahead.
+    @Test @MainActor func perHostSeatsNeverStarveVectortilesOrNearHouses() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "load-perhost-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let feed = TileFeed(folder: folder, fetch: { url in
+            if url.path.contains("blocked-land") { try await Task.sleep(for: .seconds(10)) }
+            return (Data("ok".utf8), 200)
+        })
+        let land = feed.add(NetSource(name: "blocked-land", isSlow: false, host: "3d.geo.admin.ch")) { _, _ in }
+        var gotHouses = 0, gotGround = 0
+        let houses = feed.add(NetSource(name: "near-houses", isSlow: true, host: "3d.geo.admin.ch")) { _, _ in gotHouses += 1 }
+        let ground = feed.add(NetSource(name: "ground-vec", isSlow: false, host: "vectortiles.geo.admin.ch")) { _, _ in gotGround += 1 }
+
+        feed.want(land, (0..<30).map { TileQueue.Wish(key: TileKey(12, $0, 0), rank: Float($0)) })
+        feed.want(houses, (0..<8).map { TileQueue.Wish(key: TileKey(11, $0, 0), rank: 500 + Float($0)) })
+        feed.want(ground, (0..<8).map { TileQueue.Wish(key: TileKey(14, $0, 0), rank: 600 + Float($0)) })
+
+        for _ in 0..<250 where gotHouses < 8 || gotGround < 8 {
+            try await Task.sleep(for: .milliseconds(5))
+            feed.deliver()
+        }
+        feed.rest()
+        #expect(gotHouses == 8, "reserved quarter of 3d host must let near houses finish even behind 30 land jobs")
+        #expect(gotGround == 8, "vectortiles host must never sit idle behind 3d.geo.admin.ch")
+    }
+
+    /// Low Data Mode applies before LandPart's first request, and a 429 or 503 (even without Retry-After) pauses every source on the same host while leaving other hosts running.
+    @Test @MainActor func lowDataModeCapsFirstFrameAndBusyPausesWholeHost() async throws {
+        // 1. Host-wide pause on 503 without Retry-After across two sources sharing 3d.geo.admin.ch, while vectortiles continues.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "load-hostpause-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let hits = OSAllocatedUnfairLock(initialState: (houses: 0, vectortiles: 0))
+        let feed = TileFeed(folder: folder, fetch: { url in
+            if url.path.contains("land-503") { return (Data(), 503) }
+            if url.path.contains("houses-3d") { hits.withLock { $0.houses += 1 }; return (Data("h".utf8), 200) }
+            hits.withLock { $0.vectortiles += 1 }
+            return (Data("v".utf8), 200)
+        })
+        let land = feed.add(NetSource(name: "land-503", isSlow: false, host: "3d.geo.admin.ch")) { _, _ in }
+        let houses = feed.add(NetSource(name: "houses-3d", isSlow: true, host: "3d.geo.admin.ch")) { _, _ in }
+        var gotVec = 0
+        let vec = feed.add(NetSource(name: "vec-ok", isSlow: false, host: "vectortiles.geo.admin.ch")) { _, _ in gotVec += 1 }
+
+        feed.want(land, [TileQueue.Wish(key: TileKey(12, 1, 1), rank: 1)])
+        for _ in 0..<100 where feed.counts.failed == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        // Now ask for houses on the paused 3d host AND tiles on vectortiles.
+        feed.want(houses, [TileQueue.Wish(key: TileKey(11, 1, 1), rank: 10)])
+        feed.want(vec, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 20)])
+        for _ in 0..<100 where gotVec == 0 { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        try await Task.sleep(for: .milliseconds(40))
+        feed.rest()
+        let h = hits.withLock { $0 }
+        #expect(h.houses == 0, "503 on 3d.geo.admin.ch must pause sibling sources on the same host")
+        #expect(gotVec == 1 && h.vectortiles == 1, "other hosts must keep running when 3d.geo.admin.ch is paused")
+
+        // 2. LandPart.prepare sets feed.isConstrained from world.lean before asking for the first terrain tiles.
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let leanFolder = FileManager.default.temporaryDirectory.appending(path: "load-firstlean-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: leanFolder) }
+        let leanFeed = TileFeed(folder: leanFolder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: leanFeed)
+        ctx.lean = true
+        let landPart = LandPart(pictures: 8 << 20)
+        try await landPart.build(gpu)
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
+        _ = landPart.prepare(frame, ctx)
+        #expect(leanFeed.isConstrained == true, "LandPart.prepare must propagate world.lean before its first feed.want")
+        leanFeed.rest()
     }
 
     /// Vector/photo sources (`countsTowardUpload = false`) are never blocked behind a large GPU-uploading tile in `deliver()`.
@@ -380,6 +455,40 @@ import Testing
         let z10Min = tree.wishes.filter { $0.key.level == 10 }.map(\.rank).min() ?? .infinity
         let z15Min = tree.wishes.filter { $0.key.level == 15 }.map(\.rank).min() ?? 0
         #expect(z10Min < z15Min, "coarse levels must rank ahead of finer levels")
+
+        // BFS order check: all coarse predicted levels (z11..z13) appear earlier in `wishes` than deep z16+ tiles.
+        let lastZ12 = tree.wishes.lastIndex { $0.key.level == 12 } ?? -1
+        let firstZ16 = tree.wishes.firstIndex { $0.key.level >= 16 } ?? Int.max
+        #expect(lastZ12 >= 0 && lastZ12 < firstZ16, "BFS must queue coarse predicted levels across the screen before deep z16+ tiles")
+    }
+
+    /// Predicted deeper terrain (z11+) ranks strictly behind near buildings in Lauterbrunnen so Alpine terrain prediction never starves first houses.
+    @Test @MainActor func predictedTerrainRanksBehindNearBuildings() throws {
+        let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1, time: 10)
+        var slots: [TileKey: LandSlot] = [:]
+        var k = LandGrid.key(9, lauter)
+        var chain: [TileKey] = []
+        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
+        for tileKey in chain.reversed() {
+            let s = try LandTests.sheet(tileKey, 2, low: 700, high: 900) { _, _ in 800 }
+            slots[tileKey] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+        }
+        for y in LandGrid.bounds(LandTree.first).y { for x in LandGrid.bounds(LandTree.first).x {
+            let rk = TileKey(LandTree.first, x, y)
+            if slots[rk] == nil {
+                let s = try LandTests.sheet(rk, 2, low: 700, high: 900) { _, _ in 800 }
+                slots[rk] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+            }
+        } }
+        var tree = LandTree()
+        tree.choose(f, error: 0.5, slots: slots, empty: [])
+        let nearBuildingRank = try #require(BuildingChoice.wishes(f, BuildingSets.built.sets, .init(most: 300), reach: BuildingChoice.reach, land: 800) { _ in false }.map(\.rank).min())
+        let directZ10Max = try #require(tree.wishes.filter { $0.key.level == 10 }.map(\.rank).max())
+        let predictedMin = try #require(tree.wishes.filter { $0.key.level >= 11 }.map(\.rank).min())
+        #expect(directZ10Max < nearBuildingRank, "direct next terrain level (\(directZ10Max)) should precede near buildings (\(nearBuildingRank))")
+        #expect(predictedMin > nearBuildingRank, "predicted deeper terrain (\(predictedMin)) must rank behind first near buildings (\(nearBuildingRank))")
     }
 
     /// `LandStore` persists pre-baked GPU-layout meshes on disk so a warm store uploads child geometry immediately, opens `LandSheet` off the main thread (accounting for its memory), and renders through `LandTree.choose`.

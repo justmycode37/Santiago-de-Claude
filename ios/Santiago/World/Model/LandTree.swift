@@ -126,7 +126,8 @@ nonisolated struct LandTree: Sendable {
     }
 
     /// Coarse-first, center-first, pan-ahead priority for a terrain tile.
-    @inline(__always) private func landRank(_ level: Int, away d: Double, box: Box, frame: WorldFrame) -> Float {
+    /// Speculatively predicted deeper tiles (`isPredicted == true`) rank behind near buildings so terrain prediction never starves first houses.
+    @inline(__always) private func landRank(_ level: Int, away d: Double, box: Box, frame: WorldFrame, isPredicted: Bool = false) -> Float {
         if level <= 9 { return Float(level - Self.first) * 4 + Float(min(d, 50_000)) * 0.0001 }
         let mid = (box.low + box.high) * 0.5
         let side: Double
@@ -142,6 +143,7 @@ nonisolated struct LandTree: Sendable {
             if len > 1 { ahead = simd_dot(to / len, panDir) }
         }
         let r = Double(TileQueue.rank(away: min(d, 8000), side: side, ahead: ahead))
+        if isPredicted { return Float(2200 + Double(level - 10) * 200 + r * 0.15) }
         if level <= 14 { return Float(50 + Double(level - 10) * 110 + r * 0.05) }
         return Float(1600 + Double(level - 15) * 400 + r * 0.20)
     }
@@ -230,10 +232,13 @@ nonisolated struct LandTree: Sendable {
             }
         }
 
-        // Virtual descent for missing subtrees: asks for all needed levels in parallel while coarse ancestors load.
+        // Breadth-first virtual descent for missing subtrees so coarse z10..z14 levels across the whole view are queued before deep z15..z18 tiles fill `maxWishes`.
         if !predictStack.isEmpty {
             let maxWishes = 192
-            while let item = predictStack.popLast(), wishes.count < maxWishes {
+            var head = 0
+            while head < predictStack.count, wishes.count < maxWishes {
+                let item = predictStack[head]
+                head += 1
                 let key = item.key, level = Int(key.level)
                 guard level < item.maxDepth else { continue }
                 let rect = LandGrid.rect(key), next = Self.reach(level, error: off, focal: frame.focal) / 2
@@ -247,7 +252,7 @@ nonisolated struct LandTree: Sendable {
                     let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : waist, x == 0 ? 0.5 : 1, y == 0 ? waist : 1, item.low, item.high)
                     let d = b.away(eye)
                     guard d < next, b.isSeen(frame, d) else { continue }
-                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame)))
+                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame, isPredicted: true)))
                     if level + 1 < item.maxDepth, wishes.count < maxWishes {
                         predictStack.append((child, item.low, item.high, item.maxDepth))
                     }

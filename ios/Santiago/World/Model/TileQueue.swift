@@ -22,6 +22,8 @@ nonisolated struct TileQueue: Sendable {
     /// Sources whose tiles take long to decode, and how many of theirs are loaded at a time: the others always have places left. (Fifty houses' tiles would otherwise
     /// hold all of them for seconds, and what the land and its picture still lack, nearer or not, would wait behind them.)
     var slow: Set<Int> = [], mostSlow = 5
+    /// Optional network host per source; a 429/503 pause on one source pauses every source sharing the same host.
+    var host: [Int: String] = [:]
     private var wishes: [Job: Float] = [:]
     private(set) var running: Set<Job> = []
     private var failed: [Job: (tries: Int, until: Double)] = [:]
@@ -47,8 +49,9 @@ nonisolated struct TileQueue: Sendable {
         return start(now: now, upTo: room, maxSlow: slowRoom) { _ in true }
     }
 
-    /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` so fast sources (land, ground) always keep seats.
-    mutating func start(now: Double, upTo room: Int, maxSlow slowRoom: Int, matching keep: (Job) -> Bool) -> [Job] {
+    /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` so fast sources (land, ground) always keep seats,
+    /// while reserving up to `minSlow` seats for slow sources (e.g. near buildings) when queued.
+    mutating func start(now: Double, upTo room: Int, maxSlow slowRoom: Int, minSlow: Int = 0, matching keep: (Job) -> Bool) -> [Job] {
         pauses = pauses.filter { $0.value > now }
         guard room > 0 else { return [] }
         func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.source, a.job.key.x, a.job.key.y) < (b.rank, b.job.source, b.job.key.x, b.job.key.y) }
@@ -65,7 +68,12 @@ nonisolated struct TileQueue: Sendable {
             }
             return next
         }
-        let next = (pick(room, isSlow: false) + pick(min(room, slowRoom), isSlow: true)).sorted(by: isBefore).prefix(room).map(\.job)
+        let fastPicked = pick(room, isSlow: false)
+        let slowPicked = pick(min(room, slowRoom), isSlow: true)
+        let reserved = min(room, max(0, minSlow), slowPicked.count)
+        let keptSlow = Array(slowPicked.prefix(reserved))
+        let rest = (fastPicked + slowPicked.dropFirst(reserved)).sorted(by: isBefore).prefix(max(0, room - reserved))
+        let next = (keptSlow + rest).sorted(by: isBefore).map(\.job)
         running.formUnion(next)
         return next
     }
@@ -86,7 +94,12 @@ nonisolated struct TileQueue: Sendable {
             failed[job] = (tries, now + min(30, pow(2, Double(tries))))
             return false
         case let .busy(seconds):
-            pauses[job.source] = max(pauses[job.source] ?? 0, now + min(300, max(2, seconds)))
+            let until = now + min(300, max(2, seconds))
+            if let h = host[job.source], !h.isEmpty {
+                for (src, srcHost) in host where srcHost == h { pauses[src] = max(pauses[src] ?? 0, until) }
+            } else {
+                pauses[job.source] = max(pauses[job.source] ?? 0, until)
+            }
             return false
         }
     }

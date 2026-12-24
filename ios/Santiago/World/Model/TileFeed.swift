@@ -15,6 +15,8 @@ nonisolated protocol TileSource: Sendable {
     var isSlow: Bool { get }
     /// Whether handing this tile to its consumer counts against the per-frame GPU upload byte budget.
     var countsTowardUpload: Bool { get }
+    /// Primary network host used for per-host concurrency accounting and host-wide rate-limit pauses ("" when unspecified).
+    var networkHost: String { get }
     /// Answers that mean "there is nothing here".
     var empty: Set<Int> { get }
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
@@ -37,6 +39,7 @@ nonisolated extension TileSource {
     var isMapped: Bool { false }
     var isSlow: Bool { false }
     var countsTowardUpload: Bool { true }
+    var networkHost: String { "" }
     var empty: Set<Int> { [204, 403, 404] }
     func proof(_ key: TileKey) -> URL? { nil }
     func refused(_ key: TileKey) {}
@@ -72,9 +75,11 @@ final class TileFeed {
     /// What is on its way, and who waits for it: two parts that want the same tile of the same service (the ground, the names and the trees all read
     /// the map's own) load and decode it once.
     private struct Load: Hashable { var shelf: String, key: TileKey }
-    private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job], isLocal: Bool, isSlow: Bool)] = [:]
+    private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job], isLocal: Bool, isSlow: Bool, host: String)] = [:]
     private var localRunning = 0, localSlowRunning = 0
     private var netRunning = 0, netSlowRunning = 0
+    private var hostRunning: [String: Int] = [:], hostSlowRunning: [String: Int] = [:]
+    private var networkHosts: [String] = []
     private var ready: [(job: TileQueue.Job, blob: TileBlob?, rank: Float)] = []
     private var retry: Task<Void, Never>?, isPumping = false
     private let network = HostNetworkGate(total: TileFeed.maxNetwork)
@@ -109,7 +114,7 @@ final class TileFeed {
         let c = URLSessionConfiguration.default
         c.urlCache = nil // (kept decoded, by `TileShelf`)
         c.timeoutIntervalForRequest = 20
-        c.httpMaximumConnectionsPerHost = 16
+        c.httpMaximumConnectionsPerHost = 6
         c.httpAdditionalHeaders = ["User-Agent": "MapClient/1.0"]
         return URLSession(configuration: c)
     }()
@@ -160,8 +165,11 @@ final class TileFeed {
             return s
         }()
         sources.append((shelf, source, take))
-        if source.isSlow { queue.slow.insert(sources.count - 1) }
-        return sources.count - 1
+        let idx = sources.count - 1
+        if source.isSlow { queue.slow.insert(idx) }
+        if !source.networkHost.isEmpty { queue.host[idx] = source.networkHost }
+        if !networkHosts.contains(source.networkHost) { networkHosts.append(source.networkHost) }
+        return idx
     }
 
     /// What a part wants from now on and does not have: in place of what it wanted before.
@@ -184,13 +192,15 @@ final class TileFeed {
         retry = nil
     }
 
-    private func releaseLane(isLocal: Bool, isSlow: Bool) {
+    private func releaseLane(isLocal: Bool, isSlow: Bool, host: String) {
         if isLocal {
             localRunning = max(0, localRunning - 1)
             if isSlow { localSlowRunning = max(0, localSlowRunning - 1) }
         } else {
             netRunning = max(0, netRunning - 1)
             if isSlow { netSlowRunning = max(0, netSlowRunning - 1) }
+            hostRunning[host] = max(0, (hostRunning[host] ?? 0) - 1)
+            if isSlow { hostSlowRunning[host] = max(0, (hostSlowRunning[host] ?? 0) - 1) }
         }
     }
 
@@ -204,7 +214,7 @@ final class TileFeed {
             if load.jobs.isEmpty {
                 load.task.cancel()
                 loads[what] = nil
-                releaseLane(isLocal: load.isLocal, isSlow: load.isSlow)
+                releaseLane(isLocal: load.isLocal, isSlow: load.isSlow, host: load.host)
             } else {
                 loads[what] = load
             }
@@ -259,12 +269,24 @@ final class TileFeed {
                 start(job, isLocal: true)
             }
         }
-        // 2. Network lane: multiplexed HTTP/2, capped in Low Data Mode, always reserving half for fast (land/ground) sources.
+        // 2. Network lane: seats counted per host so one host (e.g. 3d.geo.admin.ch) never occupies global seats while
+        // another host (vectortiles.geo.admin.ch) sits idle, and a quarter of shared hosts is reserved for slow (house) tiles.
         let netCap = isConstrained ? Self.maxNetworkConstrained : Self.maxNetwork
-        let netFree = max(0, netCap - netRunning)
-        let netSlowFree = max(0, max(1, netCap / 2) - netSlowRunning)
-        if netFree > 0 {
-            for job in queue.start(now: now, upTo: netFree, maxSlow: netSlowFree, matching: { !self.isLocalJob($0) }) {
+        for host in networkHosts {
+            let globalFree = max(0, netCap - netRunning)
+            guard globalFree > 0 else { break }
+            let hostCap: Int
+            if host == "3d.geo.admin.ch" { hostCap = min(netCap, isConstrained ? 4 : 16) }
+            else if host.isEmpty { hostCap = netCap }
+            else { hostCap = min(netCap, isConstrained ? 3 : 8) }
+            let hRunning = hostRunning[host] ?? 0
+            let hSlow = hostSlowRunning[host] ?? 0
+            let hostFree = max(0, min(globalFree, hostCap - hRunning))
+            guard hostFree > 0 else { continue }
+            let hostMaxSlow = max(0, min(max(1, hostCap / 2) - hSlow, max(1, netCap / 2) - netSlowRunning))
+            let hasSlow = sources.contains { $0.source.networkHost == host && $0.source.isSlow }
+            let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, max(1, hostCap / 4) - hSlow)) : 0
+            for job in queue.start(now: now, upTo: hostFree, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { !self.isLocalJob($0) && self.sources[$0.source].source.networkHost == host }) {
                 start(job, isLocal: false)
             }
         }
@@ -287,25 +309,27 @@ final class TileFeed {
             return
         }
         let rank = queue.rank(of: job) ?? 1e6
-        let isSlow = source.isSlow
+        let isSlow = source.isSlow, host = source.networkHost
         if isLocal {
             localRunning += 1
             if isSlow { localSlowRunning += 1 }
         } else {
             netRunning += 1
             if isSlow { netSlowRunning += 1 }
+            hostRunning[host, default: 0] += 1
+            if isSlow { hostSlowRunning[host, default: 0] += 1 }
         }
         let fetch = self.fetch, decoderGate = isSlow ? slow : decoders
         let task = Task { [network, proofs] in
             await Self.load(job.key, rank, shelf, source, fetch, network, decoderGate, proofs)
         }
-        loads[what] = (task, [job], isLocal, isSlow)
+        loads[what] = (task, [job], isLocal, isSlow, host)
         Task { [weak self] in
             let out = await task.value
             // (given up in the meantime, and perhaps begun anew)
             guard let self, let load = loads[what], load.task == task else { return }
             loads[what] = nil
-            releaseLane(isLocal: load.isLocal, isSlow: load.isSlow)
+            releaseLane(isLocal: load.isLocal, isSlow: load.isSlow, host: load.host)
             finished(load.jobs, out)
         }
     }
@@ -367,6 +391,7 @@ final class TileFeed {
                 shelf.writeAsync(key, nil)
                 return .empty
             }
+            if status == 503 { return .busy(10) }
             guard status == 200, data.count <= largest else { return .failed }
             // (once it is here it is decoded and kept, wanted or not)
             let blob: TileBlob?

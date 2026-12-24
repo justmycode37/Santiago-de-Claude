@@ -349,7 +349,7 @@ final class GroundMaker {
 
 /// swisstopo's aerial pictures, 256 pixels wide, kept as they come: packed they are a tenth of the size.
 nonisolated struct PhotoSource: TileSource {
-    let name = "photo", version = 1
+    let name = "photo", version = 1, networkHost = "wmts.geo.admin.ch"
     let limit = 200_000_000
     var countsTowardUpload: Bool { false }
     /// (400: outside Switzerland)
@@ -366,7 +366,7 @@ nonisolated struct PhotoSource: TileSource {
 
 /// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What neither the ground nor its names need is left out (their own shading), the rest kept packed.
 nonisolated struct VectorSource: TileSource {
-    let name: String, version = 3
+    let name: String, version = 3, networkHost = "vectortiles.geo.admin.ch"
     /// 80 MB vector tiles + 20 MB per rendered-page cache look in `GroundMaker` = within 120 MB base map disk budget.
     let limit = 80_000_000
     var countsTowardUpload: Bool { false }
