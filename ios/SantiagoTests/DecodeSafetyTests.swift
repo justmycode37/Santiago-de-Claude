@@ -738,6 +738,11 @@ import Testing
 
         // facesA must still return its exact original bent normal after facesB reused `scratch`!
         #expect(facesA.normal(face0A, at: ridgePtA) == bentBefore)
+
+        // Empty BuildingFaces must return empty from coarser without force-unwrapping nil baseAddress.
+        let empty = BuildingFaces([], isFoot: [], [], scratch: scratch)
+        #expect(empty.coarser(12).isEmpty)
+        #expect(empty.coarserInto(12, scratch: scratch))
     }
 
     /// Findings 4 & 6: JSON numbers >= 18 digits, 16-digit 0-ULP decimals, `\u` escapes in keys, populated `table.kind`

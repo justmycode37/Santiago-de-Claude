@@ -1291,6 +1291,7 @@ nonisolated struct BuildingFaces {
     @discardableResult
     func coarserInto(_ grid: Int32, scratch: BuildingFacesScratch) -> Bool {
         let nPts = points.count
+        guard nPts > 0 else { return true }
         let nTris = triangles.count
         scratch.coarserSlots.removeAll(keepingCapacity: true); scratch.coarserSlots.reserveCapacity(nPts)
         scratch.coarserStand.reset(minCapacity: nPts)
