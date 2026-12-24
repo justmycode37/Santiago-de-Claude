@@ -288,7 +288,7 @@ export function detectionGate() {
       under = true;
       try { await detect(); } finally {
         under = false;
-        held.splice(0).forEach((f) => f());
+        held.splice(0).forEach((f) => { try { f(); } catch (e) { console.error(e); } });
       }
     },
   };

@@ -328,8 +328,9 @@ await testAsync('A detection in a worker: what comes meanwhile is applied after 
   await reader;
   eq([said, gate.under], [['before', 'boxes', 'motion', 'reading', 'board', 'reader goes on', 'after'], false]);
   const failed = gate.run(() => Promise.reject(new Error('worker'))).catch(() => said.push('failed'));
+  gate.after(() => { throw new Error('one that fails (test) does not stop the others'); });
   hear('held by a failed one');
-  await failed;
+  await withGlobals({ console: { ...console, error: () => {} } }, () => failed);
   eq([said.slice(-2), gate.under], [['held by a failed one', 'failed'], false]);
   // a reading before the board that comes after it: a board never makes an old picture a fresh one
   const late = defer<void>(), g2 = detectionGate(), [held, plain] = [createArSession(RIDE), createArSession(RIDE)], box = B(0.2);
