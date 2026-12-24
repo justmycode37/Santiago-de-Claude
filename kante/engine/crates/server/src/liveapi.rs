@@ -5,7 +5,6 @@ use crate::state::App;
 use crate::{pb, wire};
 use kante_core::geo::{polyline, BBox, LatLon};
 use kante_core::{time::{self, Date}, *};
-use rayon::prelude::*;
 use std::sync::Arc;
 
 pub const VEHICLE_WAY_PAD_M: f32 = 1500.0;
@@ -658,16 +657,13 @@ pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) 
     let ((date, secs), tt, ages, mut out) = (time::from_unix(t), &app.tt, feed_age(app), Vec::new());
     let mut under_way = app.router.vehicles(bbox, date, secs, live);
     if under_way.len() > MAX { spread(&mut under_way); }
-    for part in under_way.chunks(MAX) {
+    for v in under_way {
         if out.len() >= MAX { break; }
-        out.par_extend(part.par_iter().filter_map(|v| {
-            let tl = live.and_then(|l| l.trip(v.date, v.trip));
-            if tl.is_some_and(|l| l.cancelled) { return None; }
-            let head = tt.str(tt.trips[v.trip as usize].headsign).to_string();
-            vehicle_of(app, &Run::of_trip(app, v.trip, v.date, tl), app.line_badge(v.trip), head, App::live_state_pb(tl), ages, t, bbox, true)
-        }));
+        let tl = live.and_then(|l| l.trip(v.date, v.trip));
+        if tl.is_some_and(|l| l.cancelled) { continue; }
+        let head = tt.str(tt.trips[v.trip as usize].headsign).to_string();
+        out.extend(vehicle_of(app, &Run::of_trip(app, v.trip, v.date, tl), app.line_badge(v.trip), head, App::live_state_pb(tl), ages, t, bbox, true));
     }
-    out.truncate(MAX);
     if let Some(l) = live {
         for x in l.extras().iter().filter(|x| !x.cancelled) {
             if out.len() >= MAX { break; }
