@@ -277,7 +277,7 @@ final class MapHost: NSObject {
     }
 
     private func startDriver() {
-        guard driver == nil else { return }
+        guard driver == nil else { driver?.isPaused = false; return }
         let l = CADisplayLink(target: LinkTarget { [weak self] in self?.driven() }, selector: #selector(LinkTarget.fire))
         l.add(to: .main, forMode: .common)
         driver = l
@@ -307,11 +307,6 @@ final class MapHost: NSObject {
             return
         }
         if let a = along {
-            if model.isAsleep || model.isCovered { // (nobody sees it)
-                along!.waits = true
-                (dolly, sent) = (nil, nil)
-                return
-            }
             if dolly == nil {
                 if a.isTheirs { (along!.zoom, along!.pitch) = (map.zoomLevel, map.camera.pitch) }
                 (along!.waits, along!.isTheirs) = (false, false)
@@ -369,7 +364,7 @@ final class MapHost: NSObject {
         let near = min(max(zoom ?? frame.zoom, MapZoom.min), MapZoom.max), pitch = model.in3D ? lie(at: near) : frame.pitch, wasAlong = along != nil
         along = nil
         // (from far away it flies there first)
-        if !wasAlong || dolly == nil, let at = place(), view.window != nil {
+        if !wasAlong || dolly == nil, model.isSeen, let at = place(), view.window != nil {
             let far = LiveGeo.distM(frame.center, at) / max(frame.metresPerPoint * view.bounds.height, 1) > 3 || abs(near - frame.zoom) > 4
             if far { perform({ [unowned self] in Camera(center: place() ?? at, zoom: near, heading: frame.heading, pitch: pitch) }, duration: 1.2, curve: .smooth, fades: true) }
         }
@@ -382,8 +377,21 @@ final class MapHost: NSObject {
             d.set(insets: model.insets.vector, takes: Self.over)
             drive(d)
         } else { startDriver() }
+        sightChanged()
         settleSoon()
     }
+
+    /// Nobody sees the map, or somebody does again: what goes along with something stands still meanwhile, and is where it belongs at once.
+    func sightChanged() {
+        guard along != nil else { return }
+        if model.isSeen { if driver?.isPaused == true { startDriver() }; return }
+        along!.waits = true
+        (dolly, sent) = (nil, nil)
+        driver?.isPaused = true
+    }
+    #if DEBUG
+    var debugDrives: Bool { driver?.isPaused == false }
+    #endif
 
     /// (without a window nothing glides)
     private func sit(_ at: CLLocationCoordinate2D) {
@@ -495,8 +503,9 @@ final class MapHost: NSObject {
 
     /// The map is at rest, but not as it should lie there (it went on zooming after the fingers).
     private func lieDown() {
-        guard model.in3D, !isHeld, move == nil, dolly == nil, abs(frame.pitch - lie(at: frame.zoom)) > 1 else { return }
-        tiltChanged()
+        guard model.in3D, !isHeld, move == nil, dolly == nil, let to = tilt.right(from: frame.pitch, at: frame.zoom, most: map.maximumPitch) else { return }
+        let now = frame, at = middle
+        perform({ Camera(center: at, zoom: now.zoom, heading: now.heading, pitch: to) }, duration: 0.45, curve: .smooth)
     }
 
     private func tilted() {

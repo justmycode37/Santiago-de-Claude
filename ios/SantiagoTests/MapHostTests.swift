@@ -515,6 +515,32 @@ struct MapHostTests {
         #expect(!model.isFollowing && follower.lost == 1)
     }
 
+    /// While nobody sees the map nothing moves the camera; seen again it is where that is which it goes along with.
+    @Test func itStandsStillWhileNobodySeesIt() async {
+        #expect(await until { layer.settled > 0 })
+        let window = UIWindow(frame: screen.bounds), follower = NSObject()
+        window.addSubview(screen)
+        window.isHidden = false
+        defer { screen.removeFromSuperview(); window.isHidden = true }
+        var at = Self.hb, asked = 0
+        model.takeCamera(follower) {}
+        model.goAlong(by: follower) { asked += 1; return at }
+        #expect(await until { host.leads && asked > 2 })
+        model.isCovered = true
+        #expect(!host.debugDrives && !host.leads)
+        let before = asked
+        at = Self.c(8.5450, 47.3790)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(asked == before)
+        async let seen: Void = model.comesInSight()
+        model.isCovered = false
+        await seen
+        #expect(host.debugDrives)
+        #expect(await until { LiveGeo.distM(model.debugMiddle, at) < 2 })
+        model.releaseCamera(follower)
+        #expect(await until { !host.debugDrives })
+    }
+
     /// What was fitted before the sheet came up is fitted again to what is left; not once a finger has moved the map.
     @Test func aFitGoesOnWithTheSheet() async {
         #expect(await until { layer.settled > 0 })

@@ -93,14 +93,22 @@ final class MapModel {
 
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
-    var isCovered = false
+    var isCovered = false { didSet { if isCovered != oldValue { host?.sightChanged() } } }
     /// Connections, or the trip that is followed, are drawn: other lines keep quiet. `JourneyMapLayer` sets it.
     var showsJourney = false
     /// Nothing of the map can be seen: another page is on show, or the camera, a station or a piste map lies over the whole screen. The
     /// shell sets it.
     var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
-    var isAsleep = false
+    var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
+    var isSeen: Bool { !isCovered && !isAsleep }
+
+    /// Goes on once the map is seen: at once when it is.
+    func comesInSight() async {
+        while !isSeen, !Task.isCancelled {
+            await withCheckedContinuation { go in withObservationTracking { _ = isSeen } onChange: { go.resume() } }
+        }
+    }
     /// Whether there is a world in 3D to look across: without it the map opens flat, and "3D" only tilts it.
     #if DEBUG
     // (`dev.sh shot … -- -santiago.world NO`; the tests ask for it where they need it)

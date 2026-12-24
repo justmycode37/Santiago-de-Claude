@@ -73,6 +73,7 @@ final class LiveVehiclesStore {
     /// What the camera does for the one followed: goes along with it, glides after where its times have it, stands where it starts or ended.
     private enum Cam { case none, along, glides, stands(CLLocationCoordinate2D) }
     @ObservationIgnored private var cam = Cam.none
+    @ObservationIgnored private var approach = VehicleApproach()
     @ObservationIgnored private var tripTask: Task<Void, Never>?
     @ObservationIgnored private var active = true
     @ObservationIgnored private let makes = VehicleMakes()
@@ -124,7 +125,10 @@ final class LiveVehiclesStore {
         if on {
             update()
             if let trip { ask(trip.key) }
-            if followedKey != nil { moveCamera() }
+            if followedKey != nil {
+                approach.isUnseen = true
+                moveCamera()
+            }
         } else {
             stop()
             // (a followed journey keeps the app running: nothing here is of use to it)
@@ -366,6 +370,7 @@ final class LiveVehiclesStore {
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.endFollowing() }
         followedKey = key
         cam = .none
+        approach = VehicleApproach(zoom: tappedKey == key ? nil : max(app.map.zoom, Self.nearZoom), moves: app.map.moves)
         moveCamera()
     }
     private func moveCamera() {
@@ -374,6 +379,12 @@ final class LiveVehiclesStore {
         guard active else { return }
         camTask = Task { [weak self] in
             while !Task.isCancelled {
+                guard let map = self?.app.map else { return }
+                if !map.isSeen {
+                    self?.approach.isUnseen = true
+                    await map.comesInSight()
+                    continue
+                }
                 self?.followCamera()
                 try? await Task.sleep(for: .milliseconds(250))
             }
@@ -392,21 +403,28 @@ final class LiveVehiclesStore {
     /// Looks now and then at what is known of where it is; the camera itself goes with it in every frame (`MapModel.goAlong`).
     private func followCamera() {
         guard active, let key = followedKey else { return }
-        var near: Double?
-        if case .none = cam, tappedKey != key { near = max(app.map.zoom, Self.nearZoom) }
+        let now = CACurrentMediaTime()
+        approach.moved(app.map.moves)
         if vehicles.contains(where: { $0.id == key }) {
-            if case .along = cam { return }
+            // (the host puts what it goes along with where it belongs by itself)
+            if case .along = cam { approach.isUnseen = false; return }
+            if approach.isUnseen {
+                if let p = followed() { app.map.setCamera(center: p, zoom: approach.zoom, duration: 0, by: self) }
+                approach.isUnseen = false
+            } else if approach.isOnItsWay(at: now) { return }
             cam = .along
-            app.map.goAlong(zoom: near, by: self) { [weak self] in self?.followed() }
+            app.map.goAlong(zoom: approach.zoom, by: self) { [weak self] in self?.followed() }
         } else if let p = status(of: key, board: nil).place {
             cam = .glides
-            app.map.setCamera(center: p, zoom: near, duration: 1, curve: .linear, by: self)
+            guard let move = approach.next(at: now) else { return }
+            app.map.setCamera(center: p, zoom: approach.zoom, duration: move == .atOnce ? 0 : 1, curve: move == .even ? .linear : .smooth, by: self)
         } else if let t = trip?.trip, let end = t.position.state == .ended ? t.calls.last : t.calls.first(where: { !$0.skipped }) {
             // (not on its way, or over: where it starts or ended)
             let at = end.quay.pos.coordinate
             if case .stands(let was) = cam, was.isSame(as: at) { return }
             cam = .stands(at)
-            app.map.setCamera(center: at, zoom: Self.nearZoom, duration: 0.9, by: self)
+            app.map.setCamera(center: at, zoom: Self.nearZoom, duration: approach.isUnseen ? 0 : 0.9, by: self)
+            approach.isUnseen = false
         }
     }
     /// How near the map goes to one that was chosen in a list.
