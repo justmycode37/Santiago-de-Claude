@@ -71,7 +71,8 @@ struct BridgeTests {
             var p = Self.across, b = Body(line: Self.across.line)
             p.body = 1
             change(&p, &b)
-            return BridgeFile(try Self.file([p], [b])) != nil
+            // (a body has two pieces or more)
+            return BridgeFile(try Self.file([p, p], [b])) != nil
         }
         let good = try isRead { _, _ in }, high = try isRead { p, _ in p.line[1].z = 3600 }
         #expect(good && high)
@@ -141,7 +142,7 @@ struct BridgeTests {
 
     /// It stands on something: down to the land, at most as far apart as such bridges are, and not on what runs below.
     @Test func piersReachTheLand() throws {
-        let long = Piece(way: 3, line: [SIMD3(-200, 0, 540), SIMD3(200, 0, 540)]), land = { (p: SIMD2<Double>) in abs(p.x) >= 200 ? 540.0 : 520.0 }
+        let long = Piece(way: 3, line: [SIMD3(-200, 0, 540), SIMD3(200, 0, 540)]), land = { (p: SIMD2<Double>) in abs(p.x) > 199.5 ? 540.0 : 520.0 }
         func feet(_ pieces: [Piece]) throws -> [Double] {
             let c = Self.corners(try Self.mesh(try Self.index(pieces), land)).filter { $0.v.tone == BridgeMesh.body && $0.p.z < 519 }
             #expect(c.allSatisfy { abs($0.p.z - 517.5) < 0.1 && abs($0.p.y) < 4 })
@@ -229,7 +230,7 @@ struct BridgeTests {
         #expect(bare(.rails, [SIMD2(-60, 0), SIMD2(60, 0)]) == [0..<2])
         #expect(bare(.roads, [SIMD2(0, -60), SIMD2(0, 60)]) == [0..<2], "it only crosses")
         #expect(bare(.roads, [SIMD2(-200, 0), SIMD2(-61, 0), SIMD2(0, 0), SIMD2(64, 0), SIMD2(68, 0)]) == [0..<2], "and a rest of four metres is none")
-        #expect(bare(.roads, [SIMD2(0, 300), SIMD2(0, 300), SIMD2(3, 300)]) == [0..<3])
+        #expect(bare(.roads, [SIMD2(0, 300), SIMD2(0, 300), SIMD2(3, 300)]) == [1..<3], "one of three metres is one all the same")
     }
 
     /// Two tracks side by side lie on one body, which carries them: it is under both, and theirs has no underside of its own.

@@ -119,7 +119,8 @@ import Testing
 
     /// The near pages leave out what a bridge carries that is drawn for itself; from afar it stays in the picture, and always what is on the land and a bridge the app has none of.
     @Test func bridgesLeaveTheNearPages() async throws {
-        let s = try GroundStyle(Data(##"{"layers":[{"id":"road","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9,"line-color":"#ff0000"}}]}"##.utf8)), size = GroundPages.full * GroundPages.full * 4
+        // (the tile's area has a line round it, too: that is no bridge)
+        let s = try GroundStyle(Data(##"{"layers":[{"id":"road","type":"line","source":"base","source-layer":"transportation","filter":["!=",["get","brunnel"],"path"],"paint":{"line-width":9,"line-color":"#ff0000"}}]}"##.utf8)), size = GroundPages.full * GroundPages.full * 4
         // (the line of the tile, and a deck along it or elsewhere)
         let key = TileKey(14, 8500, 5767), r = GroundPages.rect(key)
         func decks(_ y: Double) throws -> BridgeIndex {

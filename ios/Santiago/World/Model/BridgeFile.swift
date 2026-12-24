@@ -286,18 +286,19 @@ nonisolated struct BridgeIndex: Sendable {
     /// The parts of a line of the flat map's that no deck of this kind carries, as ranges of its points: some bridges are not in the file (no readable shape, or beyond the border).
     /// - Parameter count: how many points it has, two or more; at: where they are
     func bare(_ ways: BridgeFile.Ways, _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> [Range<Int>] {
-        var out: [Range<Int>] = [], from: Int?, a = at(0), run = 0.0
+        var out: [Range<Int>] = [], from: Int?, a = at(0), run = 0.0, isCarried = false
         // (what is left over at the end of one that is there is no bridge)
-        func close(_ i: Int) { if let f = from, run > 8 || f == 0 && i == count - 1 { out.append(f..<i + 1) }; (from, run) = (nil, 0) }
+        func close(_ i: Int) { if let f = from, run > 8 || !isCarried && i == count - 1 { out.append(f..<i + 1) }; (from, run) = (nil, 0) }
         for i in 0..<count - 1 {
             let b = at(i + 1), d = SIMD2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude) * 111_320, long = simd_length(d)
             defer { a = b }
+            guard long > 0.01 else { continue }
             // (two maps, drawn by different people: some metres beside each other)
-            let n = min(64, max(1, Int(long / 8))), there = long < 0.01 ? (from == nil ? n : 0) : (0..<n).count { j in
+            let n = min(64, max(1, Int(long / 8))), there = (0..<n).count { j in
                 let t = (Double(j) + 0.5) / Double(n)
                 return on(ways, at: CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t), toward: d, room: 5) != nil
             }
-            if there * 2 >= n { close(i) } else { from = from ?? i; run += long }
+            if there * 2 >= n { close(i); isCarried = true } else { from = from ?? i; run += long }
         }
         close(count - 1)
         return out
