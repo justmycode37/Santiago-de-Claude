@@ -9,11 +9,12 @@ import Testing
 @testable import Santiago
 
 /// The operators' own vehicles: their files, which of them runs where, and how the world draws them.
-struct VehicleRosterTests {
-    nonisolated static let folder = (ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
+/// (All files are read and unpacked here: that is not to keep the main thread from the tests that wait for a frame.)
+nonisolated struct VehicleRosterTests {
+    static let folder = (ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
         ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Santiago/Resources")).appending(path: "Vehicles")
-    nonisolated static func file(_ name: String) -> Data? { try? Data(contentsOf: folder.appending(path: name + ".svm")) }
-    nonisolated static let fleet: VehicleRoster? = {
+    static func file(_ name: String) -> Data? { try? Data(contentsOf: folder.appending(path: name + ".svm")) }
+    static let fleet: VehicleRoster? = {
         guard let v = try? Data(contentsOf: folder.appending(path: "vehicles.json")), let f = try? Data(contentsOf: folder.appending(path: "fleet.json")) else { return nil }
         return try? VehicleRoster(vehicles: v, fleet: f)
     }()
@@ -175,7 +176,7 @@ struct VehicleRosterTests {
     }
 
     /// A formation as the map hands it over, from west to east.
-    private static func coaches(_ make: VehicleMake, east: Double, north: Double, sea: Double, there: Double = 1) -> [Traffic.Coach] {
+    @MainActor private static func coaches(_ make: VehicleMake, east: Double, north: Double, sea: Double, there: Double = 1) -> [Traffic.Coach] {
         var x = east, out: [Traffic.Coach] = []
         for (i, l) in make.looks.enumerated() {
             var c = Traffic.Coach(rear: SIMD3(Float(x), Float(north), Float(sea)), width: Float(l.width), front: SIMD3(Float(x + make.parts[i]), Float(north), Float(sea)), height: Float(l.height),
