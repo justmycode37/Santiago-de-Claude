@@ -44,6 +44,8 @@ LINK = 30
 LINK_BESIDE = 7.5
 # … and how far from the link's other end the middle of the deck it leads to may be: with 5 m the centimetres decided (8D2B59B8: 4.999), from 5.5 to 7 it is the same ones.
 LINK_TO = 6.0
+# A road that lies on another deck with a corner only, and whose middle ends further than this before that one's edge, has not reached it: one sees through between the two.
+SHORT_OF = 2.0
 # How far a deck reaches onto the one that goes on at its end.
 ONTO = 3.0
 # As steep as this a way may be, metres for each metre, for a deck no map has to go along it: what is steeper is a lift, a ladder or a step in the survey's line. (Railways have their own steepest ones, and funiculars go as they go.)
@@ -689,21 +691,25 @@ def onward(rail, road, ids, kinds, widths, lines, joined, leave=()):
 
 
 def linked(road, kinds, widths, lines, joined):
-    """Where a road for cars joins another in the middle of a bridge the survey ends its line beside it, and has a short link from there to the other's: without a deck along that the road would end in the air, above a wall. (A lift is a link, too: this one is level.)
+    """Where a road for cars joins another in the middle of a bridge the survey ends its line beside it, and has a short link from there to the other's: without a deck along that the road would end in the air, above a wall, or with a corner on the other one and a gap beside it (`SHORT_OF`). (A lift is a link, too: this one is level.)
     - Returns: such decks (id, kind, width, line)"""
     from scipy.spatial import cKDTree
     some = np.array([i for i in np.flatnonzero(road.kinds["OBJEKTART"] == "Verbindung") if len(road[i]) > 1 and run(road[i])[-1] < LINK])
     ends = np.concatenate([road.points[road.first[some]], road.points[road.first[some + 1] - 1]])
     cars = (np.asarray(widths) > ROADWAY) & np.isin(kinds, (MOTORWAY, ROAD, LANE))
     low, top = np.array([l[:, :2].min(0) for l in lines]), np.array([l[:, :2].max(0) for l in lines])
-    free = [(n, e) for n in np.flatnonzero(cars).tolist() for e in (0, 1) if not joined[n] >> e & 1]
+    def short_of(n, q):
+        there = np.flatnonzero(((low < q[:2] + 15) & (top > q[:2] - 15)).all(1))
+        gaps = [np.hypot(*(p - q)[k, :2].T).min() - widths[j] / 2 for j in there if j != n for p in [at(lines[j], np.append(np.arange(0, run(lines[j])[-1], 0.5), run(lines[j])[-1]))] for k in [np.abs(p[:, 2] - q[2]) < 1.5] if k.any()]
+        return min(gaps, default=np.inf) > SHORT_OF
+    free = [(n, e) for n in np.flatnonzero(cars).tolist() for e in (0, 1)]
     tip = np.array([lines[n][-e] for n, e in free])
     near, out = cKDTree(ends[:, :2]).query_ball_point(tip[:, :2], LINK_BESIDE), []
     asked = [k for k, m in enumerate(near) if len(m)]
     high = np.zeros(len(free))
     high[asked] = tip[asked, 2] - surface(tip[asked, :2])
     for (n, e), q, near, over in zip(free, tip, near, high):
-        if over < CHECKED: continue
+        if over < CHECKED or joined[n] >> e & 1 and not short_of(n, q): continue
         for m in sorted(near, key=lambda m: np.hypot(*(ends[m] - q)[:2])):
             link = road[some[m % len(some)]]
             to, best = link[-1] if m < len(some) else link[0], None
