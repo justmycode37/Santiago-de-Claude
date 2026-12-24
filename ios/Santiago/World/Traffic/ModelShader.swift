@@ -62,7 +62,8 @@ enum ModelShader {
         o.open = q.open / 255.0;
         o.page = q.material == 0 ? int(m.page) : -1;
         o.gloss = q.material == 1 ? (q.v >> 8) / 255.0 : 0;
-        o.plain = float3(q.u & 255, q.u >> 8, q.v & 255) / 255;
+        // (as long as its page is not there what is painted is plain grey)
+        o.plain = q.material == 0 ? unpainted(w) : float3(q.u & 255, q.u >> 8, q.v & 255) / 255;
         if (q.material >= 2) {
             bool isAhead = (q.material == 2) == (turn > 0);
             o.plain = lamp(c.flags & (isAhead ? kCabFront : kTail), isAhead);
