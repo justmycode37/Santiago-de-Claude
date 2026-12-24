@@ -117,8 +117,8 @@ final class GroundMaker {
     }()
 
     func build(_ gpu: WorldGPU) -> Bool {
-        free = (0..<6).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
-        return free.count == 6
+        free = (0..<10).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
+        return free.count == 10
     }
 
     /// - Parameter keeping: the tiles stay: light and dark are drawn from the same ones, and who looks at the photos for a moment comes back.
@@ -285,14 +285,27 @@ final class GroundMaker {
         return workerLoad.indices.min { workerLoad[$0] < workerLoad[$1] } ?? preferred
     }
 
-    /// The next page that is ready and still wanted, highest priority first.
-    func next(_ wishes: [GroundPages.Wish]) -> (key: TileKey, buffer: any MTLBuffer)? {
+    /// The next page that is ready and still wanted, highest priority first, skipping any keys already queued for copy this frame.
+    func next(_ wishes: [GroundPages.Wish], excluding: Set<TileKey> = []) -> (key: TileKey, buffer: any MTLBuffer)? {
         if ready.count > 1 { ready.sort { $0.rank < $1.rank } }
-        while let first = ready.first {
-            if wishes.contains(where: { $0.key == first.key }) { return (first.key, first.buffer) }
-            free.append(ready.removeFirst().buffer)
+        var i = 0
+        while i < ready.count {
+            let item = ready[i]
+            if !wishes.contains(where: { $0.key == item.key }) {
+                free.append(ready.remove(at: i).buffer)
+                continue
+            }
+            if !excluding.contains(item.key) { return (item.key, item.buffer) }
+            i += 1
         }
         return nil
+    }
+    /// Claims a ready page's staging buffer for GPU copy in `frame`; returns nil if it is no longer ready.
+    func takeReady(_ key: TileKey, frame: Int) -> (any MTLBuffer)? {
+        guard let i = ready.firstIndex(where: { $0.key == key }) else { return nil }
+        let buffer = ready.remove(at: i).buffer
+        leaving.append((buffer, frame))
+        return buffer
     }
     /// That one is copied in this frame.
     func sent(_ frame: Int) { leaving.append((ready.removeFirst().buffer, frame)) }

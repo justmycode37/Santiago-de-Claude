@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import Metal
+import QuartzCore
 import simd
 
 /// The ground's picture: a fixed number of pages in one texture array, and the table that says where each is (`GroundPages`). The land and the roofs read
@@ -18,8 +19,14 @@ final class GroundPicture {
     private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
-    /// The page this frame copies, and its layer.
-    private var coming: (key: TileKey, layer: Int)?
+    /// The pages this frame copies, and their layers.
+    private var coming: [(key: TileKey, layer: Int)] = []
+    /// Adaptive per-frame copy cap: starts conservatively at 2 for slower iPhone blits and grows up to 6 while GPU & prepare budgets have room.
+    static let minBatch = 1, startBatch = 2, maxBatch = 6
+    /// Main-thread `prepare` ceiling (seconds) for scheduling extra copies beyond the first in a single frame.
+    static let copyPrepBudget = 0.00020
+    private(set) var batchLimit = GroundPicture.startBatch
+    private(set) var lastCopied = 0
     /// How many lost frames it knows of (`WorldRing.lost`).
     private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
@@ -56,7 +63,16 @@ final class GroundPicture {
     ///   - store: whose heights say where a page is
     ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
     /// - Returns: whether another frame has to follow
+    /// Updates the adaptive per-frame copy cap from the previous frame's measured GPU duration and quality strain.
+    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double, isLight: Bool) -> Int {
+        guard lastCopied > 0 else { return current }
+        if isLight || gpuMs > 4.5 { return max(minBatch, current - 1) }
+        if gpuMs > 0, gpuMs < 3.0, lastCopied >= current { return min(maxBatch, current + 1) }
+        return current
+    }
+
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
+        let prepStart = CACurrentMediaTime()
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
         let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
         if self.kind != kind {
@@ -67,8 +83,15 @@ final class GroundPicture {
         }
         let ring = world.gpu.ring
         for n in ring.lost(&told) { pages.lost(n) }
-        // (the last frame was not drawn after all)
-        if let c = coming { pages.leave(c.key); coming = nil }
+        // (the last frame was not drawn after all: release every layer taken for it)
+        if !coming.isEmpty {
+            for c in coming { pages.leave(c.key) }
+            coming.removeAll(keepingCapacity: true)
+        }
+        if lastCopied > 0 {
+            batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: lastCopied, gpuMs: ring.gpuTime * 1000, isLight: world.quality.isLight)
+            lastCopied = 0
+        }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
         var left = isBusy ? 2 : Self.looks, late = false
         let version = store.version, metre = frame.anchor.metre
@@ -92,8 +115,17 @@ final class GroundPicture {
         }
         var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
         if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
-        // (its layer is taken before the table is written, so that this frame does not look for another page in it)
-        if let next = maker.next(pages.wishes), let layer = pages.take(next.key, count: ring.frame) { (coming, again) = ((next.key, layer), true) }
+        // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
+        let cap = world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit
+        var taken: Set<TileKey> = []
+        while coming.count < cap {
+            if !coming.isEmpty, CACurrentMediaTime() - prepStart >= Self.copyPrepBudget { break }
+            guard let next = maker.next(pages.wishes, excluding: taken),
+                  let layer = pages.take(next.key, count: ring.frame) else { break }
+            taken.insert(next.key)
+            coming.append((next.key, layer))
+            again = true
+        }
         pages.fill(frame)
         write(frame, world)
         return again
@@ -104,18 +136,25 @@ final class GroundPicture {
         awaitsDecks && kind != .photo ? wishes.filter { $0.key.level < BridgePart.level } : wishes
     }
 
-    /// Copies what is ready into its layers.
+    /// Copies ready pages queued this frame in a single blit pass.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        // (one page of 1.1 MB is all a frame uploads)
-        guard let texture, let (key, layer) = coming, let next = maker.next(pages.wishes), next.key == key, let e = commands.makeBlitCommandEncoder() else { return }
-        let n = GroundPages.full
-        e.copy(from: next.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
-               to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-        e.generateMipmaps(for: views[layer])
+        guard let texture, !coming.isEmpty, let e = commands.makeBlitCommandEncoder() else { return }
+        let n = GroundPages.full, count = world.gpu.ring.frame
+        var copied = 0
+        for (key, layer) in coming {
+            guard let buffer = maker.takeReady(key, frame: count) else {
+                pages.leave(key)
+                continue
+            }
+            e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+                   to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            e.generateMipmaps(for: views[layer])
+            pages.made(key, at: frame.time, count: count)
+            copied += 1
+        }
         e.endEncoding()
-        coming = nil
-        maker.sent(world.gpu.ring.frame)
-        pages.made(key, at: frame.time, count: world.gpu.ring.frame)
+        coming.removeAll(keepingCapacity: true)
+        lastCopied = copied
     }
 
     /// The colour of the ground, and of roofs, where there is no picture: the flat map's (`MapStyle.ground`).
@@ -157,7 +196,11 @@ final class GroundPicture {
     }
 
     /// The pages stay as they are (their memory is fixed); what is only on its way goes.
-    func shrink() { maker.clear() }
+    func shrink() {
+        for c in coming { pages.leave(c.key) }
+        coming.removeAll(keepingCapacity: true)
+        maker.clear()
+    }
 
     /// Seconds the pages took to make, in the background.
     var took: [Double] { maker.took }

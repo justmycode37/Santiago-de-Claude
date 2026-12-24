@@ -1513,4 +1513,62 @@ import Testing
         #expect(askedBase && askedRelief, "GroundMaker must ask for base and relief promptly even while land tiles arrive on consecutive frames")
         feed.rest()
     }
+
+    /// `GroundPicture` copies multiple ready pages in a single blit pass, releases all queued layers when a frame is skipped, and adapts its per-frame copy cap from GPU timing and strain.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureBatchesMultiPageUploadsAndAdaptsToBudget() async throws {
+        // 1. Adaptive cap controller: starts at 2, grows when saturated with GPU < 3 ms, shrinks on > 4.5 ms or light mode.
+        #expect(GroundPicture.startBatch == 2)
+        #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: 1.5, isLight: false) == 3)
+        #expect(GroundPicture.nextBatchLimit(current: 3, lastCopied: 1, gpuMs: 1.5, isLight: false) == 3, "only grow when batch was saturated")
+        #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 5.2, isLight: false) == 3, "shrink above 4.5 ms GPU")
+        #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 1.0, isLight: true) == 3, "shrink under light quality strain")
+        #expect(GroundPicture.nextBatchLimit(current: 1, lastCopied: 1, gpuMs: 8.0, isLight: true) == 1, "never drop below 1 page/frame")
+
+        // 2. End-to-end Metal blit: multiple ready pages upload in ONE frame, and skipping `before()` releases all taken layers cleanly.
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-multi-blit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let store = LandStore()
+        let picture = GroundPicture(memory: 48 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+        // Drive prepare until vector tiles decode and >= 2 pages finish rendering in background workers.
+        var maxCopiedInOneFrame = 0
+        for step in 0..<200 {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(frame, ctx, store, isBusy: false)
+            picture.before(cmd, frame, ctx)
+            maxCopiedInOneFrame = max(maxCopiedInOneFrame, picture.lastCopied)
+            cmd.commit()
+            cmd.waitUntilCompleted()
+            if maxCopiedInOneFrame >= 2 && step > 10 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(maxCopiedInOneFrame >= 2, "GroundPicture must copy >= 2 ready pages in one blit pass (got \(maxCopiedInOneFrame))")
+
+        // Verify skipped frame (`prepare` without `before`) releases every taken `born == nil` layer on the next `prepare`.
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        // Intentionally skip `picture.before(...)` and commit empty buffer!
+        cmd1.commit(); cmd1.waitUntilCompleted()
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        picture.before(cmd2, frame, ctx)
+        cmd2.commit(); cmd2.waitUntilCompleted()
+        #expect(picture.pages.layers.compactMap { $0 }.allSatisfy { $0.born != nil }, "no uncopied born==nil layer may leak after a skipped frame")
+        feed.rest()
+    }
 }
