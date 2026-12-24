@@ -13,7 +13,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapShape.swift` | Lines, areas, circles and tiles on the ground |
 | `MapTiles.swift` | Picture tiles of a web map |
 | `MapGround.swift` | A sheet of the map that a layer draws on by itself, frame by frame |
-| `VehicleArt.swift` | A vehicle's parts and badge |
+| `VehicleArt.swift` | A vehicle's parts and badge; the parts from above are the real ones (`VehicleTops`, [vehicles.md](vehicles.md)) |
 | `MapDraw.swift` | The app's own pins, boards and signs as `MapIcon`s |
 | `MapHost.swift` | The view itself: gestures, camera, diffing, names |
 | `MapCanvas.swift` | The views: MapLibre's, the board with the markers over it, who the map is from |
@@ -205,7 +205,9 @@ turns them off (`Settings.liveVehicles`; the web has them off at first).
 
 - Neither arrow nor pictogram on the badges: the body shows what it is and the way it goes. One that is not in the timetable has a
   dashed line inside its badge, and its card says so.
-- Faded: known from the timetable only, or no answer for a while. While one is followed the others step back.
+- Without live data (the timetable only, or data that is old) its badge is an outline in the line's colour with neutral words, not filled, its dot a ring, and VoiceOver says so. Its body is as solid as any other, flat and in 3D
+  (`VehicleLook.inWorld`). The web app draws such vehicles fainter; here pale already means that something is hidden, behind a house or in a tunnel, and one look cannot say both.
+- No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
 - Tilted, the bodies have sides and windows: pictures laid over each side, not paths.

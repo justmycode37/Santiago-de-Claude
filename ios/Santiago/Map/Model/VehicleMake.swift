@@ -1,17 +1,48 @@
+import CoreLocation
 import Foundation
 
-/// The makes of the lines asked for so far: to find one tries many patterns, and an answer has hundreds of vehicles.
+/// The makes of the lines asked for so far: to find one looks through many rules, and an answer has hundreds of vehicles.
 nonisolated final class VehicleMakes {
-    private struct Line: Hashable { var mode: Kante_V1_Mode, category: String, owner: String, name: String }
-    private var known: [Line: VehicleMake] = [:]
+    private struct Line: Hashable { var mode: Kante_V1_Mode, category: String, owner: String, name: String, regions: Set<String> }
+    private var known: [Line: [VehicleMake]] = [:]
+    /// What each trip got: it keeps that, also where its line's number means another train.
+    private var given: [String: VehicleMake] = [:], older: [String: VehicleMake] = [:]
+    private let roster: () -> VehicleRoster?
 
-    func of(mode: Kante_V1_Mode, category: String, operator owner: String, name: String) -> VehicleMake {
-        let line = Line(mode: mode, category: category, owner: owner, name: name)
-        if let m = known[line] { return m }
+    /// - Parameter roster: asked for with the first vehicle; the app's own is read in the background until then
+    init(roster: @escaping () -> VehicleRoster? = { .shared }) {
+        self.roster = roster
+        Task.detached(priority: .utility) { _ = VehicleRoster.shared }
+    }
+
+    /// - Parameters:
+    ///   - near: where it is: some lines' numbers are given in several regions, each with trains of its own
+    ///   - trip: which of a line's vehicles it is, where it has several kinds: the same one gets the same each time
+    func of(mode: Kante_V1_Mode, category: String, operator owner: String, name: String, near: CLLocationCoordinate2D? = nil, trip: String = "") -> VehicleMake {
+        if let m = given[trip] ?? older[trip] { return keep(m, trip) }
+        let roster = roster(), line = Line(mode: mode, category: category, owner: owner, name: name, regions: roster?.regions(near) ?? [])
+        let all = known[line] ?? {
+            let own = roster.map { r in r.names(mode: mode, category: category, operator: owner, name: name, in: line.regions).compactMap(r.make) } ?? []
+            let plain = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
+            return own.isEmpty ? [plain] : own.map { m in
+                var m = m
+                (m.rail, m.road, m.hangs) = (plain.rail, plain.road, plain.hangs)
+                m.facesUp = mode == .funicular && m.parts.count == 1
+                return m
+            }
+        }()
         if known.count >= 500 { known = [:] }
-        let m = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
-        known[line] = m
-        return m
+        known[line] = all
+        // (its own sum: Swift's hash is another one after each start)
+        return keep(all[all.count == 1 ? 0 : Int(trip.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 } >> 8) % all.count], trip)
+    }
+
+    /// (those that have not been asked for while 3000 others were are forgotten)
+    private func keep(_ make: VehicleMake, _ trip: String) -> VehicleMake {
+        guard !trip.isEmpty, given[trip] == nil else { return make }
+        if given.count >= 3000 { (older, given) = (given, [:]) }
+        given[trip] = make
+        return make
     }
 }
 
@@ -28,6 +59,22 @@ nonisolated struct VehicleMake: Hashable, Sendable {
     var road = false
     /// Metres from the rear to the middle of each door, on its right side.
     var doors: [Double] = []
+
+    /// Which model each part is (`VehicleRoster.cars`), and whether it runs with its own rear ahead.
+    struct Look: Hashable, Sendable {
+        var car: Int, isTurned: Bool, width: Double, height: Double, colour: UInt32 = 0xC8CACC
+        /// Whether one can walk on into the next: not where two trains are coupled nose to nose, nor from an engine.
+        var isJoined = true
+    }
+    /// One for each of `parts`; empty: there is no model, it is drawn as a plain shape in the line's colour.
+    var looks: [Look] = []
+    /// A funicular's car: its model's front is the end uphill, also when it goes down.
+    var facesUp = false
+    /// A cabin on a rope: it stays level, however steep its way.
+    var hangs = false
+
+    /// Whether it goes up, by how high its rear and its front are; where the way is nearly level, as `before`.
+    static func climbs(rear: Double, front: Double, length: Double, before: Bool) -> Bool { abs(front - rear) < 0.03 * length ? before : front > rear }
 
     var length: Double { parts.reduce(0, +) + gap * Double(parts.count - 1) }
 
@@ -69,7 +116,8 @@ nonisolated struct VehicleMake: Hashable, Sendable {
         case .rack: return VehicleMake(parts: [24, 24], width: 2.65, cabs: 2, gap: 0.8)
         // (about the Polybahn's; two of them pass each other in loops whose tracks are 2.3 m apart)
         case .funicular: return VehicleMake(parts: [8.8], width: 2.2, cabs: 2, gap: 0)
-        case .cableway: return VehicleMake(parts: [8], width: 3, cabs: 2, gap: 0, rail: false)
+        case .cableway: return VehicleMake(parts: [8], width: 3, cabs: 2, gap: 0, rail: false, hangs: true)
+        case .lift: return VehicleMake(parts: [1.8], width: 1.8, cabs: 2, gap: 0, rail: false, hangs: true)
         case .boat: return VehicleMake(parts: [50], width: 9, cabs: 1, gap: 0, rail: false)
         case .bus, .onDemand:
             return VehicleMake(parts: matches(op, "PostAuto|CarPostal|AutoPostale") ? [12] : [10.5, 7.2], width: 2.55, cabs: 1, gap: 0.6, rail: false, road: true)

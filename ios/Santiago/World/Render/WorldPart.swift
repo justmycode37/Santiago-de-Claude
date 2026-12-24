@@ -106,6 +106,8 @@ final class WorldContext {
     var triangles = 0
     /// Those of the vehicles in the frame before: they come after the trees, which leave them their room.
     var vehicles = 0
+    /// And how often the graphics chip would have to be told to draw for them (0: there are none): the buildings leave them so much of `quality.calls`.
+    var vehicleCalls = 0
     /// How often the parts tell the graphics chip to draw in this frame, over all passes: `Budget.calls` at most. Who comes last makes do with what is left.
     var calls = 0
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
