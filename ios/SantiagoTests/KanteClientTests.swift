@@ -5,7 +5,7 @@ import XCTest
 /// How long the engine's client waits, and what it keeps of what the engine said of itself.
 final class KanteClientTests: XCTestCase {
     /// The engine over the wire, which can be slow or away.
-    private nonisolated final class Wire: URLProtocol, @unchecked Sendable {
+    private nonisolated final class Wire: URLProtocol {
         struct State {
             var isOff = false
             /// Its answers come in this many pieces, one every 40 ms; nil: a byte at a time, without end.
@@ -14,9 +14,12 @@ final class KanteClientTests: XCTestCase {
             var asked: [String] = [], cancelled: [String] = []
         }
         private static let lock = NSLock()
-        nonisolated(unsafe) private static var _state = State()
-        static var state: State { get { lock.withLock { _state } } set { lock.withLock { _state = newValue } } }
-        private static func note(_ change: (inout State) -> Void) { lock.withLock { change(&_state) } }
+        /// By the engine's host: each test has its own, so that a call one of them leaves behind is not counted by the next.
+        nonisolated(unsafe) private static var states: [String: State] = [:]
+        static func state(_ host: String) -> State { lock.withLock { states[host] ?? State() } }
+        static func change(_ host: String, _ change: (inout State) -> Void) { lock.withLock { change(&states[host, default: State()]) } }
+        private func note(_ change: (inout State) -> Void) { Self.change(host, change) }
+        private var host: String { request.url!.host()! }
 
         private let own = NSLock()
         private var _isOver = false
@@ -26,12 +29,12 @@ final class KanteClientTests: XCTestCase {
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func stopLoading() {
-            if !isOver { Self.note { $0.cancelled.append(method) } }
+            if !isOver { note { $0.cancelled.append(method) } }
             isOver = true
         }
         override func startLoading() {
-            Self.note { $0.asked.append(method) }
-            let state = Self.state
+            note { $0.asked.append(method) }
+            let state = Self.state(host)
             if state.isOff {
                 isOver = true
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
@@ -55,7 +58,8 @@ final class KanteClientTests: XCTestCase {
                 return
             }
             client?.urlProtocol(self, didLoad: d)
-            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(40)) { [self] in send(n + 1, piece) }
+            nonisolated(unsafe) let wire = self // (one piece after the other, and `isOver` has its lock)
+            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(40)) { wire.send(n + 1, piece) }
         }
     }
 
@@ -65,31 +69,32 @@ final class KanteClientTests: XCTestCase {
         var t: Double { get { lock.withLock { _t } } set { lock.withLock { _t = newValue } } }
     }
     private let clock = Clock()
+    private let host = "\(UUID().uuidString.lowercased()).test"
+    private var wire: Wire.State { Wire.state(host) }
 
     private func client(limit: Double = 20) -> KanteClient {
         let c = URLSessionConfiguration.ephemeral
         c.protocolClasses = [Wire.self]
-        return KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: c), limit: { _ in limit }, clock: { [clock] in clock.t })
+        return KanteClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: c), limit: { _ in limit }, clock: { [clock] in clock.t })
     }
-    override func setUp() { Wire.state = .init() }
 
     // MARK: How long it waits
 
     /// A byte now and then keeps the pause short for ever: the whole answer has a limit too, and the request ends with it.
     func testAnAnswerThatOnlyTricklesEnds() async {
-        Wire.state.pieces = nil
+        Wire.change(host) { $0.pieces = nil }
         let started = ContinuousClock.now
         do {
             _ = try await client(limit: 0.3).plan(.init())
             XCTFail("there was no answer")
         } catch { XCTAssertEqual((error as? KanteError)?.reason, .down) }
         XCTAssertLessThan(started.duration(to: .now), .seconds(5), "not the 15 s without a byte")
-        await eventually { Wire.state.cancelled.contains("Plan") }
-        XCTAssertTrue(Wire.state.cancelled.contains("Plan"), "nothing goes on in the background")
+        await eventually { wire.cancelled.contains("Plan") }
+        XCTAssertTrue(wire.cancelled.contains("Plan"), "nothing goes on in the background")
     }
 
     func testASlowAnswerIsWaitedFor() async throws {
-        Wire.state.pieces = 6
+        Wire.change(host) { $0.pieces = 6 }
         let answer = try await client().plan(.init())
         XCTAssertEqual(answer.later, "p")
     }
@@ -112,12 +117,12 @@ final class KanteClientTests: XCTestCase {
 
     // MARK: What the engine can do, and until when its timetable goes
 
-    private var askedMeta: Int { Wire.state.asked.count { $0 == "GetMeta" } }
+    private var askedMeta: Int { wire.asked.count { $0 == "GetMeta" } }
 
     func testWhatItSaysOfItselfIsAskedAgainAfterHalfADay() async {
         let c = client(), first = await c.ready()
         XCTAssertEqual(first?.features, ["via"])
-        Wire.state.feature = "via_place"
+        Wire.change(host) { $0.feature = "via_place" }
         clock.t += KanteClient.metaS - 1
         let kept = await c.ready()
         XCTAssertEqual(kept?.features, ["via"])
@@ -132,14 +137,14 @@ final class KanteClientTests: XCTestCase {
         let c = client()
         await c.ready()
         clock.t += KanteClient.metaS
-        Wire.state.isOff = true
+        Wire.change(host) { $0.isOff = true }
         for _ in 0..<2 {
             let old = await c.ready()
             XCTAssertEqual(old?.features, ["via"])
         }
         XCTAssertTrue(c.has("via"))
         XCTAssertEqual(askedMeta, 2, "then it rests for half a minute")
-        (Wire.state.isOff, Wire.state.feature) = (false, "via_place")
+        Wire.change(host) { ($0.isOff, $0.feature) = (false, "via_place") }
         clock.t += KanteClient.retryS
         let new = await c.ready()
         XCTAssertEqual(new?.features, ["via_place"])
@@ -151,7 +156,7 @@ final class KanteClientTests: XCTestCase {
         await c.ready()
         _ = try await c.plan(.init())
         XCTAssertEqual(askedMeta, 1)
-        Wire.state.feature = "via_place"
+        Wire.change(host) { $0.feature = "via_place" }
         clock.t += KanteClient.metaS
         _ = try await c.plan(.init())
         await eventually { c.has("via_place") }
