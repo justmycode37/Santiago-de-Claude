@@ -71,9 +71,11 @@ final class LiveSessionTests: XCTestCase {
 
     private var app: AppModel!, notices: Notices!, rides: Rides!, defaults: UserDefaults!, reminders: ReminderCenter!, tracking: TrackingStore!
     private let suite = "live-session-tests"
-    private let now = AppClock.now.timeIntervalSince1970
+    /// When the test began. (XCTest makes the tests' objects long before: all of them at the start of the run.)
+    private var now = 0.0
 
     override func setUp() async throws {
+        now = AppClock.now.timeIntervalSince1970
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
