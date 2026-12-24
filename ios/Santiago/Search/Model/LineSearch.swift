@@ -37,7 +37,8 @@ nonisolated enum LineSearch {
         /// "to Wabern · to Wankdorf · 3 on the way nearby"
         var subtitle: String {
             let where_ = headsigns.map { String(localized: "to \($0)") }.joined(separator: " · ")
-            let many = vehicles.count == 1 ? String(localized: "1 on the way, \(Distance.engine(nearestKm * 1000)) away") : String(localized: "\(vehicles.count) on the way nearby")
+            let away = Distance.engine(nearestKm * 1000)
+            let many = vehicles.count == 1 ? String(localized: "1 on the way, \(Distance.shown(kept: away) ?? away) away") : String(localized: "\(vehicles.count) on the way nearby")
             return where_.isEmpty ? many : "\(where_) · \(many)"
         }
     }

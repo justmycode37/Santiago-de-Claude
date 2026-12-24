@@ -144,6 +144,9 @@ nonisolated enum ClearerEnglish {
         "Give box": "Gift exchange box",
         "Drop in": "Come without registration",
         "Dropped pin": "Marked point on the map",
+        "Your class": "Your travel class",
+        "Up": "Ascent",
+        "Down": "Downhill",
         "{1} away": "{1} from here",
         "{1} walk": "{1} on foot",
         // stops and changes

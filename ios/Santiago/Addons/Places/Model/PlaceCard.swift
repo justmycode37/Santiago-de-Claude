@@ -52,7 +52,7 @@ extension MapPlace {
             if !tags.isEmpty { info[PlaceInfo.facts] = tags.joined(separator: "\n") }
         }
         if let s = PlaceCard.source(row.details, sources: sources) { info[PlaceInfo.source] = s }
-        return AppPlace(id: "place:\(id)", name: title, subtitle: row.name == nil ? row.details?.a : category.label,
+        return AppPlace(id: "place:\(id)", name: title, ownName: ownName, subtitle: row.name == nil ? row.details?.a : category.label,
                         coordinate: coordinate, kind: .poi, symbol: PlaceGlyph.symbol(category.glyph),
                         category: category.label, info: info.isEmpty ? nil : info)
     }

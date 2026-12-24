@@ -55,7 +55,7 @@ nonisolated enum KanteSearch {
         let pos = LatLon(p.pos.coordinate)
         let dist: Double? = p.hasDistM ? Double(p.distM) : nil
         let distText = dist.map(Distance.engine) ?? ""
-        var r = SearchResult(title: p.name, kind: .other, origin: .kante, position: pos, distance: dist, kanteID: p.id)
+        var r = SearchResult(title: p.name, ownName: p.kind == .poi ? OwnName(engine: p.name, category: p.category) : nil, kind: .other, origin: .kante, position: pos, distance: dist, kanteID: p.id)
         switch p.kind {
         case .station:
             let modes = p.modes.compactMap { modeWord[$0] }
@@ -168,7 +168,7 @@ nonisolated enum KanteSearch {
 
     static func result(_ p: Platform, from: LatLon) -> SearchResult {
         let m = from.metres(to: p.position)
-        return SearchResult(title: String(localized: "\(p.stop), platform \(p.ref)"), subtitle: "\(platformMode[p.mode] ?? "Stop") · \(Distance.engine(m))", kind: .station,
+        return SearchResult(ownName: .platform(stop: p.stop, ref: p.ref), subtitle: "\(platformMode[p.mode] ?? "Stop") · \(Distance.engine(m))", kind: .station,
                             origin: .kante, position: p.position, distance: m)
     }
 
