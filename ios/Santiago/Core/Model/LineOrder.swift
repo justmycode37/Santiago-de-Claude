@@ -6,7 +6,7 @@ import Foundation
 /// stay without marks, as they are searched, compared and parted.
 nonisolated enum LineOrder {
     static func line(_ s: String, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
-        guard isRightToLeft, s.contains("· ") || s.contains(" → ") else { return s }
+        guard isRightToLeft, s.contains("· ") || s.contains(" → ") || s.contains(" – ") else { return s }
         return s.components(separatedBy: "\n").map(row).joined(separator: "\n")
     }
 

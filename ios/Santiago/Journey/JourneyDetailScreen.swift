@@ -195,7 +195,7 @@ private struct JourneyHead: View {
     }
 
     private func times(_ s: String) -> some View {
-        Text(verbatim: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
+        Text(line: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
     }
     private var isCancelled: Bool { timeline.isCancelled(context) }
     private func summary(_ s: String) -> some View { Text(line: s).font(.subheadline).foregroundStyle(.secondary) }
