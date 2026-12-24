@@ -44,8 +44,8 @@ nonisolated struct GroundPages: Sendable {
     private var home: [TileKey: Int] = [:]
     /// Pages to be made, the most urgent first.
     private(set) var wishes: [Wish] = []
-    /// Pages the picture is made of.
-    private(set) var wanted = 0
+    /// Pages the picture is made of, and those of them where nothing is seen yet, or only something far too coarse.
+    private(set) var wanted = 0, bare = 0
     /// Grows while there are more pages wanted than layers: everything a little less sharp, instead of something missing.
     private(set) var strain = 1.0
     /// Metres from the eye within which level 0 would be wanted sharper, in this frame.
@@ -85,7 +85,7 @@ nonisolated struct GroundPages: Sendable {
     ///   - heights: the lowest and the highest land in a page, metres above the sea
     mutating func choose(_ frame: WorldFrame, sharp: Double, count: Int, bounds: MercatorRect, most: Int = last, nothing: Set<TileKey> = [], heights: (TileKey) -> (Double, Double)) {
         wishes.removeAll(keepingCapacity: true)
-        (wanted, moving) = (0, false)
+        (wanted, bare, moving) = (0, 0, false)
         near = Self.distance(frame, sharp: sharp * strain)
         let near = near, eye = frame.eye, anchor = frame.anchor
         let n = Double(1 << Self.first)
@@ -105,11 +105,11 @@ nonisolated struct GroundPages: Sendable {
             wanted += 1
             if let i = home[k] {
                 layers[i]!.used = count
-                if let b = layers[i]!.born, frame.time - b < Self.fade { moving = true; hold(k, count) }
+                if let b = layers[i]!.born { if frame.time - b < Self.fade { moving = true; hold(k, count) } } else if !hold(k, count) { bare += 1 }
                 // (another look: there is something to be seen, so the nearest first)
                 if layers[i]!.look != look(of: k) { wishes.append(Wish(key: k, rank: TileQueue.rank(away: away))) }
             } else {
-                hold(k, count)
+                if !hold(k, count) { bare += 1 }
                 wishes.append(Wish(key: k, rank: TileQueue.rank(away: away) * (isGround ? 0.05 : 1)))
             }
         }
@@ -124,12 +124,14 @@ nonisolated struct GroundPages: Sendable {
     }
 
     /// What is seen where a page is missing or still fades in, the next one above it that is there, is the last to go.
-    private mutating func hold(_ k: TileKey, _ count: Int) {
+    /// - Returns: whether there is one that is not much coarser: a town is still a town in it
+    @discardableResult private mutating func hold(_ k: TileKey, _ count: Int) -> Bool {
         var up = k
         while Int(up.level) > Self.first {
             up = Self.parent(up)
-            if let i = home[up], layers[i]!.born != nil { layers[i]!.used = max(layers[i]!.used, count - 1); return }
+            if let i = home[up], layers[i]!.born != nil { layers[i]!.used = max(layers[i]!.used, count - 1); return k.level - up.level <= 3 }
         }
+        return false
     }
 
     private mutating func free(_ i: Int) {

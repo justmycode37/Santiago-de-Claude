@@ -37,7 +37,9 @@ The whole world has one look: every shape, height and place is true, and every e
   double. (Drawn at its full height at once, land 1,500 m above the middle would sit 65 pt off the flat map before any tilt.)
 - **Nobody looks at an empty town.** The app opens tilted, and until the world is ready one sees the flat map in that tilt, with its streets, plans of houses, stops and names. The world
   comes in once the land in the middle is right to 12 points, four fifths of the ground's pictures are there and no houses are missing up to a little beyond the middle (`WorldPart.isReady`), or 5 s
-  after the land with what there is, and never under a finger (`WorldRenderer.comes`). It comes as flat as the map and then grows out of it in 0.7 s (`WorldAnchor.grown`). Without land, offline somewhere new, the flat map stays.
+  after the land with what there is, as long as that is a picture of the ground everywhere, at most three levels too coarse (`WorldPart.isBare`): over the photos the bare ground
+  is green. For those it waits up to 20 s in one and the same view, but not when nothing has been on its way for a second (`WorldEntry`). Meanwhile the flat map is used as ever, and what counts is the view as it is then.
+  It never comes under a finger (`WorldRenderer.comes`). It comes as flat as the map and then grows out of it in 0.7 s (`WorldAnchor.grown`). Without land, offline somewhere new, the flat map stays.
   Over a place nobody has been to, reached in 3D, the ground's picture with streets and plans comes first, and houses grow out of their plans (`Place.b`).
 - After the fade MapLibre's layers are taken out through `minimumZoomLevel`, not `visibility`: a visibility change makes it throw its tiles away
   and parse them again on the way back (`fill_layer_impl.cpp`, `TilePyramid::update`). Measured (scene `world-hide`, 27 tiles, hidden for 2 s): by zoom nothing is loaded

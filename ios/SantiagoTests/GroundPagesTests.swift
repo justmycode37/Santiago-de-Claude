@@ -56,11 +56,51 @@ import Testing
             let empty = Self.places(f).count { p.look($0.x, $0.y, level: GroundPages.last) == nil }
             if empty == 0 { covered = true }
             #expect(!covered || empty == 0)
+            // (asked before the page of this round comes: nothing bare, nothing empty)
+            #expect(p.bare > 0 || empty == 0)
             if n == 12 { #expect(covered) }
             guard let w = p.wishes.first else { break }
             if p.take(w.key, count: n) != nil { p.made(w.key, at: 0) }
         }
-        #expect(covered)
+        #expect(covered && p.bare == 0)
+    }
+
+    /// Bern, some points to the east.
+    private static func view(_ points: Double = 0, zoom: Double = 15, bearing: Double = 0) -> MapCamera {
+        MapCamera(middle: .init(latitude: 46.948, longitude: 7.447 + points / (512 * pow(2, zoom)) * 360), zoom: zoom, pitch: 50, bearing: bearing, size: CGSize(width: 402, height: 874))
+    }
+    /// The seconds after which the world comes, asked ten times in each; nil: not within a minute.
+    private static func comes(_ camera: (Double) -> MapCamera = { _ in view() }, isReady: (Double) -> Bool = { _ in false }, isBare: (Double) -> Bool = { _ in false },
+                              isLoading: (Double) -> Bool = { _ in true }) -> Double? {
+        var e = WorldEntry()
+        return (0...600).lazy.map { Double($0) / 10 }.first { e.isTime(100 + $0, camera($0), isReady: isReady($0), isBare: isBare($0), isLoading: isLoading($0)) }
+    }
+
+    /// The photos of the flat map are whole when the world takes its place: it waits until it has at least a coarse picture everywhere, but not for what
+    /// does not come.
+    @Test func theWorldDoesNotComeBare() throws {
+        #expect(Self.comes(isReady: { $0 >= 0.5 }) == 0.5)
+        #expect(try abs(#require(Self.comes()) - 5) < 0.2, "coarse everywhere")
+        #expect(Self.comes(isBare: { $0 < 12 }) == 12)
+        #expect(try abs(#require(Self.comes(isBare: { _ in true })) - 20) < 0.2, "not for ever")
+        #expect(try abs(#require(Self.comes(isBare: { _ in true }, isLoading: { _ in false })) - 5) < 0.2, "without a network")
+        #expect(Self.comes(isBare: { $0 < 8 }, isLoading: { Int($0 * 10) % 8 == 0 }) == 8, "between a tile and the page made of it nothing is loaded")
+    }
+
+    /// Who moves the flat map on meanwhile gets the world with the pictures of where they are then.
+    @Test func theWorldWaitsForTheViewAsItIsNow() throws {
+        let bare: (Double) -> Bool = { _ in true }
+        for there in [Self.view(300), Self.view(zoom: 16.5), Self.view(zoom: 13.5), Self.view(bearing: 90)] {
+            #expect(try abs(#require(Self.comes({ $0 < 19 ? Self.view() : there }, isBare: bare)) - 39) < 0.2, "not a second after the move")
+            #expect(Self.comes({ $0 < 19 ? Self.view() : there }, isBare: { $0 < 22 }) == 22)
+            // (in the first frame there nothing is asked for yet)
+            #expect(Self.comes({ $0 < 8 ? Self.view() : there }, isBare: { $0 < 10 }, isLoading: { !(8..<8.5 ~= $0) }) == 10)
+        }
+        // (a hand that trembles, and north is north on both sides)
+        #expect(try abs(#require(Self.comes({ Self.view(($0 * 10).truncatingRemainder(dividingBy: 2) * 40) }, isBare: bare)) - 20) < 0.2)
+        #expect(try abs(#require(Self.comes({ Self.view(bearing: $0 < 9 ? 359 : 1) }, isBare: bare)) - 20) < 0.2)
+        // Along with a train, all the time somewhere else: with a coarse picture everywhere it comes as ever.
+        #expect(try abs(#require(Self.comes({ Self.view($0 * 100) })) - 5) < 0.2)
     }
 
     /// The pool never grows. When more is wanted than fits, all of it gets a little less sharp until it does, and no page on the screen is thrown out.
