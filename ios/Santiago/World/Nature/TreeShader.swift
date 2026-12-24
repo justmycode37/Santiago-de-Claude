@@ -49,14 +49,14 @@ nonisolated enum TreeShader {
     }
 
     // One soft, matte tone. Its light comes for each pixel, or the triangles would be seen.
-    inline float3 treeTone(constant World& w, const device Ground& g, texture2d_array<float> pages, const device Tree& tree, float3 foot, float z) {
+    inline float3 treeTone(constant World& w, const device Ground& g, texture2d_array<float> pages, texture2d<float> sight, const device Tree& tree, float3 foot, float z) {
         float third = fract(float(tree.turn) * 0.37);
-        float3 tone = w.satellite > 0 ? groundAt(g, pages, foot, 1.5) * (0.96 + 0.12 * third) + 0.03 : (w.dark > 0 ? float3(0.215, 0.235, 0.215) : float3(0.862, 0.888, 0.848)) * (0.98 + 0.04 * third);
+        float3 tone = w.satellite > 0 ? groundAt(g, pages, sight, foot, 1.5) * (0.96 + 0.12 * third) + 0.03 : (w.dark > 0 ? float3(0.215, 0.235, 0.215) : float3(0.862, 0.888, 0.848)) * (0.98 + 0.04 * third);
         return tone * mix(0.94, 1.0, smoothstep(0.0, 0.6, z));
     }
 
     vertex TreeOut treeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], const device TreePoint* shape [[buffer(2)]],
-                              constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]]) {
+                              constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         const device Tree& tree = trees[n];
         Standing s = treeStanding(t, tree);
         TreeOut o;
@@ -66,14 +66,14 @@ nonisolated enum TreeShader {
         float2 turned = float2(v.at.x * c - v.at.y * d, v.at.x * d + v.at.y * c), side = float2(v.up.x * c - v.up.y * d, v.up.x * d + v.up.y * c);
         o.p = s.foot + float3(turned * s.broad, v.at.z * s.height * t.heights.z);
         o.up = normalize(float3(side / s.broad, v.up.z / max(0.01, s.height * t.heights.z)));
-        o.colour = treeTone(w, g, pages, tree, s.foot, v.at.z) * (v.at.w > 0 ? 0.93 : 1.0);
+        o.colour = treeTone(w, g, pages, sight, tree, s.foot, v.at.z) * (v.at.w > 0 ? 0.93 : 1.0);
         o.at = clipOf(w, o.p);
         return o;
     }
 
     // Far away: the half of the crown that one sees, a lid that always looks at the eye. It reaches the ground, for the trunk is too small to be seen.
     vertex TreeOut treeFarVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]],
-                                 constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]]) {
+                                 constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         const device Tree& tree = trees[n];
         Standing s = treeStanding(t, tree);
         TreeOut o;
@@ -94,7 +94,7 @@ nonisolated enum TreeShader {
         }
         o.p = middle + q * size;
         o.up = up;
-        o.colour = treeTone(w, g, pages, tree, s.foot, z);
+        o.colour = treeTone(w, g, pages, sight, tree, s.foot, z);
         o.at = clipOf(w, o.p);
         return o;
     }

@@ -20,6 +20,11 @@ final class MapHost: NSObject {
         (isReady, isClosed) = (false, true)
         settling?.cancel()
         hiding?.cancel()
+        // (each of them would ask the model that has gone)
+        ahead?.cancel()
+        fallingAsleep?.cancel()
+        scrolledOut?.cancel()
+        if let scrolling { CFRunLoopObserverInvalidate(scrolling) }
         glideLink?.invalidate()
         glideLink = nil
         (glides, settles) = ([:], [:])
@@ -47,10 +52,12 @@ final class MapHost: NSObject {
             self?.refreshTheme()
         }
         for n in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] { NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: n, object: nil) }
+        NotificationCenter.default.addObserver(self, selector: #selector(leavesFront), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(wentBehind), name: UIApplication.didEnterBackgroundNotification, object: nil)
         view.handle.onZoom = { [weak self] in self?.zoom(by: $0) }
         view.handle.onMove = { [weak self] in self?.pan($0) ?? false }
         NotificationCenter.default.addObserver(self, selector: #selector(shortOfMemory), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        watchScrolling()
         addGestures()
     }
 
@@ -108,7 +115,7 @@ final class MapHost: NSObject {
             return
         }
         refreshTheme()
-        makeWorld()
+        if !model.isAway { makeWorld(); looksSoon() }
         place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
         // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
         lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
@@ -118,6 +125,8 @@ final class MapHost: NSObject {
         model.ready()
         for s in surfaces { s.layer?.attach(to: s) }
         settleSoon()
+        // (the app starts on another page: nobody tells the map so any more)
+        if model.isAway { awayChanged() }
     }
 
     /// The sheet goes up or down. What the map goes along with, or was just sent to, comes to the middle of what is free now, as softly as the
@@ -483,10 +492,7 @@ final class MapHost: NSObject {
         lastFit?.until = .infinity
         guard LiveGeo.distM(was.center, c) > 100 || abs(was.zoom - 15) > 0.5 else { return }
         isDrawn = false
-        // (not where the world covers the flat map: it asks for no frames while nobody sees it, and its land there would not be loaded yet)
-        guard model.isAsleep, showsFlat else { return }
-        map.isHidden = false
-        fallAsleep()
+        wakeForPicture()
     }
 
     // MARK: The tilt
@@ -497,7 +503,58 @@ final class MapHost: NSObject {
     private func lie(at zoom: Double) -> Double { model.in3D ? tilt.pitch(at: zoom) : 0 }
 
     /// Only once it is wanted: a map that stays flat is MapLibre's alone.
-    private func makeWorld() { if model.in3D, world == nil { world = WorldMap(self, device: MTLCreateSystemDefaultDevice()) } }
+    private func makeWorld() {
+        ahead?.cancel()
+        ahead = nil
+        if model.in3D, world == nil { world = makes(self) }
+    }
+    /// (the tests have one that draws nothing)
+    var makes: (MapHost) -> (any MapWorld)? = { WorldMap($0, device: MTLCreateSystemDefaultDevice()) }
+
+    /// Under way until the page in front has been drawn.
+    private var ahead: Task<Void, Never>?
+    private static let afterFirst = Duration.milliseconds(400)
+    /// While another page is on show: nobody is to wait for it when the map is opened. Not in the way of the app's first picture.
+    private func makeWorldAhead() {
+        guard ahead == nil, world == nil, model.in3D, model.away == .page, !wasShort else { return }
+        // (what is begun in it is not in a hurry either, until the map is asked for: `WorldRenderer.hurry`)
+        ahead = Task(priority: .utility) { [weak self] in
+            guard (try? await Task.sleep(for: Self.afterFirst)) != nil, let self, !isClosed else { return }
+            ahead = nil
+            // (begun in the background, by a place or a notice, or about to go there: once somebody is there, `cameBack`)
+            guard isActive(), model.away == .page, model.mayMake3DAhead() else { return }
+            // (before anything of it is there: were the app to go over it, the next start is to know)
+            model.makes3DAhead(true)
+            makeWorld()
+            wakeForPicture()
+            tellAhead()
+        }
+    }
+    /// The app began on the map. (Not at once: the shell may be about to say that another page is on show.)
+    private func looksSoon() {
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.afterFirst)
+            if let self, !isClosed, !model.isAway, isActive() { model.looksAtMap() }
+        }
+    }
+    /// (the tests say so themselves)
+    var isActive: () -> Bool = { UIApplication.shared.applicationState == .active }
+
+    /// 3D is being made behind another page: were the app to go now, the next start leaves it.
+    private func tellAhead() { model.makes3DAhead(world != nil && model.isAway && !sleeps && isInFront && !model.isBehind) }
+    /// (from the moment the app is left it may be ended by hand, and that says nothing)
+    private var isInFront = true
+
+    /// Nobody has looked at the map since the app was started, and what it keeps for that is needed elsewhere.
+    private func letGo() {
+        ahead?.cancel()
+        ahead = nil
+        // (what is on its way to it ends, too)
+        world?.asleep(true)
+        world = nil
+    }
+    /// The system was short of memory: nothing is made ahead any more in this start.
+    private var wasShort = false
 
     /// 3D was switched on or off.
     func tiltChanged() {
@@ -570,7 +627,8 @@ final class MapHost: NSObject {
 
     /// Another fix, or the phone was turned.
     func travellerChanged() {
-        guard followed != .none, !model.isAsleep, let at = model.here?.at else { return }
+        // (behind another page it stays where it is: it would never come to rest there, and goes to them as its page is opened)
+        guard followed != .none, !model.isAway, let at = model.here?.at else { return }
         // (the way into the middle is not cut short)
         if let move, move.curve == .smooth, move.end > CACurrentMediaTime() { return }
         let now = CACurrentMediaTime()
@@ -606,6 +664,7 @@ final class MapHost: NSObject {
         world?.themeChanged(now)
         if MapStyle(now) != ground {
             ground = MapStyle(now)
+            isDrawn = false
             pictures.withLock { $0 = PictureWatch() }
             view.cover(nil)
             style = nil
@@ -617,12 +676,13 @@ final class MapHost: NSObject {
         for s in surfaces { for a in s.markers.values { a.view?.update(theme: theme, heading: frame.heading, animated: false) } }
         for s in surfaces { s.layer?.themeChanged(theme) }
         namesSoon()
+        wakeForPicture()
     }
 
     let warmUp = MapWarmUp()
     private var warmed = false
-    /// All that belongs to the picture where the map is has been drawn once.
-    private var isDrawn = false
+    /// All that belongs to the picture where the map is has been drawn once. (The tests, which have no window, say so themselves.)
+    var isDrawn = false
 
     // MARK: Out of sight
 
@@ -635,35 +695,142 @@ final class MapHost: NSObject {
     /// map is drawn to its end, so that it is there when its page is opened.)
     func awayChanged() {
         fallingAsleep?.cancel()
+        map.preferredFramesPerSecond = model.isAway ? Self.behind : .maximum
         guard model.isAway else {
-            guard model.isAsleep else { return }
-            (map.isHidden, model.isAsleep) = (false, false)
-            world?.asleep(false)
-            picturesSeen()
+            // (it may not have been made, or not yet)
+            if isReady { makeWorld() }
+            (sleeps, isScrolled) = (false, false)
+            hideOrShow()
+            world?.behind(false)
+            tellAhead()
+            if model.isAsleep {
+                model.isAsleep = false
+                world?.asleep(false)
+                picturesSeen()
+            }
             travellerChanged()
             return
         }
+        if isReady { makeWorldAhead() }
+        // (from another page to the camera or back)
+        guard !sleeps else { return }
+        world?.behind(true)
         fallAsleep()
+        tellAhead()
     }
+    /// Frames a second behind another page: the ones of that page come first.
+    private static let behind = MLNMapViewPreferredFramesPerSecond.lowPower
 
+    /// (what is missing is waited for 16 seconds at most: without a network it does not come)
     private func fallAsleep() {
         fallingAsleep?.cancel()
         fallingAsleep = Task { [weak self] in
-            for _ in 0..<8 {
-                guard let wait = self?.dozes, (try? await Task.sleep(for: wait)) != nil else { return }
-                if self?.isDrawn ?? true { break }
+            var whole = 0, n = 0
+            while n < 29 {
+                guard let doze = self?.dozes, (try? await Task.sleep(for: n == 0 ? doze : doze / 4)) != nil else { return }
+                // (nothing came meanwhile)
+                guard let self, !isClosed else { return }
+                if isScrolled { continue }
+                n += 1
+                if model.away == .under { break }
+                // (twice: for a moment nothing is on its way between a tile and what is made of it)
+                whole = isWhole ? whole + 1 : 0
+                if whole > 1 { break }
             }
-            guard let self, !Task.isCancelled else { return }
-            (map.isHidden, model.isAsleep) = (true, true)
-            world?.asleep(true)
+            guard let self, !Task.isCancelled, !isClosed else { return }
+            // (before `sleep`, which takes the mark back)
+            if model.away != .under { model.made3DAhead() }
+            sleep()
+        }
+    }
+    private func sleep() {
+        fallingAsleep?.cancel()
+        (sleeps, isScrolled, model.isAsleep) = (true, false, true)
+        hideOrShow()
+        world?.asleep(true)
+        tellAhead()
+    }
+    /// It draws nothing. (`MapModel.isAsleep` is for the layers: that one also stays while the map is woken for one picture.)
+    private var sleeps = false
+    private func hideOrShow() {
+        let now = sleeps || isScrolled || model.isBehind && model.isAway
+        if map.isHidden != now { map.isHidden = now }
+    }
+
+    // While another page is scrolled the map behind it draws nothing: MapLibre waits for the graphics chip on the main thread, and that page would stutter.
+    private var isScrolled = false, scrolling: CFRunLoopObserver?, scrolledOut: Task<Void, Never>?
+    /// (UIKit's run loop is in a mode of its own as long as anything is dragged or still glides)
+    private func watchScrolling() {
+        scrolling = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.entry.rawValue | CFRunLoopActivity.exit.rawValue, true, 0) { [weak self] _, what in
+            MainActor.assumeIsolated { self?.scrolls(what == .entry) }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), scrolling, CFRunLoopMode(RunLoop.Mode.tracking.rawValue as CFString))
+    }
+    private func scrolls(_ now: Bool) {
+        scrolledOut?.cancel()
+        if now {
+            guard model.away == .page, !sleeps else { return }
+            isScrolled = true
+            hideOrShow()
+            return
+        }
+        guard isScrolled else { return }
+        // (between two strokes of a finger it is not worth beginning again)
+        scrolledOut = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(200))) != nil, let self, !isClosed else { return }
+            isScrolled = false
+            hideOrShow()
         }
     }
 
-    @objc private func shortOfMemory() { spare = [] }
-    @objc private func wentBehind() { model.isBehind = true }
-    @objc private func cameBack() {
-        model.isBehind = false
+    /// The picture of where the map is has been drawn, in 3D where it is to be.
+    private var isWhole: Bool { isDrawn && ahead == nil && (!model.in3D || world?.isWhole ?? true) }
+
+    /// Behind another page it shows something else from now on: one picture of that, and it sleeps again. Is it awake still, it has all the time for it anew.
+    private func wakeForPicture() {
+        guard model.isAway else { return }
+        sleeps = false
+        hideOrShow()
+        // (in the background nothing is drawn: `cameBack`)
+        guard !model.isBehind else { return }
+        world?.behind(true)
+        fallAsleep()
+        tellAhead()
+    }
+
+    @objc func shortOfMemory() {
+        spare = []
+        guard isReady, model.isAway else { return }
+        wasShort = true
+        if !model.wasLookedAt { letGo() }
+        // (it would fetch again at once what has just been given back)
+        sleep()
+    }
+    @objc func leavesFront() { isInFront = false; tellAhead() }
+    @objc func wentBehind() {
+        model.isBehind = true
+        ahead?.cancel()
+        ahead = nil
+        // (an app that keeps less is ended later)
+        if isReady, model.isAway, !model.wasLookedAt { letGo() }
+        // What is under way ends here, and goes on in `cameBack`: a followed trip keeps the app going, and iOS ends one that draws in the background.
+        if model.isAway, !sleeps {
+            fallingAsleep?.cancel()
+            hideOrShow()
+            world?.asleep(true)
+        }
+        tellAhead()
+    }
+    @objc func cameBack() {
+        let was = model.isBehind
+        (model.isBehind, isInFront) = (false, true)
+        hideOrShow()
         refreshTheme(comingBack: true)
+        if isReady, model.isAway {
+            makeWorldAhead()
+            if was, !sleeps { world?.behind(true); fallAsleep() }
+        } else if isReady, isActive() { model.looksAtMap() }
+        tellAhead()
         if !model.isAsleep { picturesSeen() }
     }
 
@@ -676,7 +843,7 @@ final class MapHost: NSObject {
         hidden = []
         for p in shapes { enter(p) }
         room.again(in: s)
-        if let world { s.addLayer(world.layer()) }
+        if let world { enter(world, s) }
         if !showsFlat { hideFlat() }
     }
 
@@ -684,10 +851,20 @@ final class MapHost: NSObject {
     var world: MapWorld? {
         didSet {
             guard world !== oldValue else { return }
-            if let style, let old = oldValue.flatMap({ style.layer(withIdentifier: $0.identifier) }) { style.removeLayer(old) }
-            if let style, let world { style.addLayer(world.layer()) }
+            if let style { for l in worldLayers { style.removeLayer(l) } }
+            worldLayers = []
+            if let style, let world { enter(world, style) }
             if world == nil { showsFlat = true; hideBehindLand(for: 0) } else { namesSoon() }
         }
+    }
+
+    private var worldLayers: [MLNStyleLayer] = []
+    /// Over everything of the map's own; what looks at the ground lies right on it, under the lines and shapes.
+    private func enter(_ world: MapWorld, _ s: MLNStyle) {
+        let top = world.layer(), over = MapStyle.overGround(s.layers, ours: Set(shapes.flatMap { $0.layers.map(\.identifier) }))
+        s.addLayer(top)
+        worldLayers = [top]
+        if let over, let ground = world.ground() { s.insertLayer(ground, below: over); worldLayers.append(ground) }
     }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
@@ -1195,7 +1372,7 @@ final class MapHost: NSObject {
         model.moveListeners.send(frame)
         // (as the map begins to tilt the world hears where the signs are. In the world names stand upright: as it turns they come to lie on each other, and
         // the world's own would take the room of what comes into view)
-        if world != nil, frame.pitch > 0, before.pitch == 0 || !showsFlat { namesSoon() }
+        if let world, frame.pitch > 0, before.pitch == 0 || world.isSeen { namesSoon() }
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
 
@@ -1460,8 +1637,10 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { styleLoaded(style) }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
+        world?.drawn(whole: fullyRendered)
         guard fullyRendered else { return }
         isDrawn = true
+        WorldStages.reach("map whole")
         view.lift()
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }

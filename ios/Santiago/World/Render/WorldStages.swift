@@ -1,0 +1,25 @@
+import Foundation
+import os
+
+/// When what the world needs to be seen was there, in seconds since the app was started: a line in the log for each, the first time only. In debug builds; nothing of it
+/// is in the app people get.
+enum WorldStages {
+    #if DEBUG
+    private static var reached: Set<String> = []
+    private static let log = Logger(subsystem: "app.omniroute.santiago", category: "Stages")
+    private static let began: Double = {
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return Date().timeIntervalSince1970 }
+        let t = info.kp_proc.p_starttime
+        return Double(t.tv_sec) + Double(t.tv_usec) / 1e6
+    }()
+
+    static func reach(_ stage: String, _ isThere: Bool = true) {
+        guard isThere, reached.insert(stage).inserted else { return }
+        let seconds = Date().timeIntervalSince1970 - began
+        log.notice("\(seconds, format: .fixed(precision: 3), privacy: .public) \(stage, privacy: .public)")
+    }
+    #else
+    @inline(__always) static func reach(_ stage: @autoclosure () -> String, _ isThere: @autoclosure () -> Bool = true) {}
+    #endif
+}

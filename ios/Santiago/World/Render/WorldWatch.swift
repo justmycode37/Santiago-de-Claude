@@ -20,20 +20,22 @@ final class WorldWatch {
 
     /// The world is asked for: from here on the first picture is waited for, and the diary is open. What takes the most memory comes before anything is seen of it.
     func wanted(_ now: Double) {
-        guard !isAway else { return }
+        guard !isAway, !isBehind else { return }
         if askedAt == nil, diary.loaded == nil { askedAt = now }
         if !isOpen { open(now) }
     }
 
     /// The app is not in front: from here on it may be ended at any time, by the system or by hand, and that says nothing.
     var isAway = false { didSet { if isAway { close() } } }
+    /// Another page is in front of the map: 3D is not on the screen, whatever is made for it (`WorldAhead` keeps an eye on that).
+    var isBehind = false { didSet { if isBehind { close() } } }
 
     /// A frame with the world in it.
     /// - Parameters:
     ///   - interval: seconds since the one before, while the map moves; nil at rest and while the world comes in
     ///   - isWhole: the flat map has given way
     func frame(_ now: Double, interval: Double?, due: Double, budget: Budget, lost: Int, feed: TileFeed, isWhole: Bool) {
-        guard !isAway else { return }
+        guard !isAway, !isBehind else { return }
         if !isOpen { open(now) }
         if let interval {
             diary.frame(interval: interval, due: due)
@@ -95,7 +97,7 @@ final class WorldWatch {
     }
 
     /// Bytes the system counts for the app: what it ends the app for.
-    private static func memory() -> UInt64 {
+    static func memory() -> UInt64 {
         var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
         let ok = withUnsafeMutablePointer(to: &info) { p in
             p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }

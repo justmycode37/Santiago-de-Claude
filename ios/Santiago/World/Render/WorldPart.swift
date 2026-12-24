@@ -76,17 +76,24 @@ protocol WorldGround: AnyObject {
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
     var isThere: Bool { get }
+    /// How many of its own pictures of the ground are there: until then the flat map's lies on it (`FlatSight`).
+    var pictures: GroundPictures { get }
     /// Binds the pictures of the ground and what it takes to read them: fragment textures 0–3, fragment buffer 1.
     func bind(_ encoder: any MTLRenderCommandEncoder)
 }
 
+enum GroundPictures { case few, most, all }
+
 extension WorldGround {
+    var pictures: GroundPictures { .all }
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
 }
 
 /// What a frame's parts share.
 final class WorldContext {
     let gpu: WorldGPU, feed: TileFeed
+    /// What the flat map shows of the ground.
+    let sight: FlatSight
     weak var ground: (any WorldGround)?
     var look = WorldLook.light
     var quality = Budget.Quality()
@@ -133,13 +140,15 @@ final class WorldContext {
         replacings += 1
     }
 
-    init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }
+    init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed, sight) = (gpu, feed, FlatSight(gpu)) }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { ground?.height(at: p) }
 
     /// The stations' tracks, where some are drawn, and what carries a way over a valley.
     weak var rails: (any WorldRails)?
     weak var decks: (any WorldDecks)?
+    /// They are being built still: what looks different with them waits.
+    var awaitsDecks = false
     /// How much higher than it is something on the ground counts as being, for what hides what (`forward` in the shaders), metres: more
     /// while the land is only roughly known.
     func before(at p: CLLocationCoordinate2D) -> Float { Float(min(5, max(0.7, 1.3 * (ground?.off(at: p) ?? 4)))) }
@@ -186,6 +195,9 @@ struct WorldLook: Equatable {
     var wall: SIMD3<Float>, roof: SIMD3<Float>, edge: SIMD3<Float>
     /// How dark shade is.
     var shade: Float
+
+    /// Which ground the flat map has with it.
+    var ground: Int { satellite ? 2 : isDark ? 1 : 0 }
 
     static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
 
