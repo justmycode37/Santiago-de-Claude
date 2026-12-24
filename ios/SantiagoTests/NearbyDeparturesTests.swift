@@ -1,4 +1,5 @@
 import CoreLocation
+import SwiftUI
 import XCTest
 @testable import Santiago
 
@@ -158,6 +159,42 @@ import XCTest
         await m.refresh(finder, l, directory: stops, force: true)
         XCTAssertTrue(finder.place.isRough)
         XCTAssertFalse(m.isRough)
+    }
+
+    /// VoiceOver: heading, then that the place is only approximate and what to do about it, then the stops; with small and the largest text.
+    func testThatThePlaceIsRoughIsSaidBeforeTheStops() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let app = AppModel(kante: KanteClient(baseURL: nil)), m = NearbyDepartures(ask: { _ in [] })
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        app.location.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: 3000, verticalAccuracy: -1, timestamp: .now))
+        app.location.changed(.authorizedWhenInUse, isPrecise: false)
+        window.rootViewController = UIHostingController(rootView: ScrollView { NearbyDeparturesView(model: m, finder: HereFinder(), isOnShow: true) }
+            .environment(app).environment(app.journeys).environment(SearchStore()))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let rough = "Your location is only approximate, Use exact location"
+        for size in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
+            window.traitOverrides.preferredContentSizeCategory = size
+            var said: [String] = [], stop: String?
+            for _ in 0..<50 where stop == nil || said.count < 3 {
+                try await Task.sleep(for: .milliseconds(100))
+                said = VoiceOverTree.labels(in: window)
+                stop = m.stops.first.flatMap { s in said.first { $0.hasPrefix(s.stop.name) } }
+            }
+            let first = try XCTUnwrap(stop, "\(size.rawValue): \(said)")
+            XCTAssertEqual(Array(said.prefix(3)), ["From here", rough, first], size.rawValue)
+            let line = try XCTUnwrap(VoiceOverTree.frame(of: [rough], in: window)), below = try XCTUnwrap(VoiceOverTree.frame(of: [first], in: window))
+            XCTAssertGreaterThan(line.height, 43.9)
+            XCTAssertLessThanOrEqual(line.maxY, below.minY + 1)
+            XCTAssertLessThanOrEqual(line.maxX, window.bounds.maxX)
+        }
+        // (allowed since: nothing left to say or to tap)
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        fix(app.location, accuracy: 10)
+        for _ in 0..<50 where m.isRough { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(VoiceOverTree.labels(in: window).contains { $0.hasPrefix("Your location is only") })
     }
 
     func testAfterAFailureItIsAskedAtOnce() async {

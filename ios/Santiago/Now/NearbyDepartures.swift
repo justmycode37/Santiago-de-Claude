@@ -192,7 +192,7 @@ struct NearbyDeparturesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             LargeHeading("From here")
-            if model.isRough { QuietLine(text: Text("Your location is only approximate"), symbol: "location").padding(.vertical, 4) }
+            if model.isRough { RoughPlaceLine() }
             switch model.phase {
             case .loading where finder.place == .missing:
                 QuietRow(symbol: "location.slash", title: Text("No location found"), detail: Text("Search for a stop or a place instead.")) { app.searching = true }
@@ -215,6 +215,29 @@ struct NearbyDeparturesView: View {
         // lost or back: at once, so that the note is right and the departures are live again)
         .task(id: [isOnShow, app.journeys.isOnline]) {
             if isOnShow { await model.run(finder, app.location, directory: { app.stops }) }
+        }
+    }
+}
+
+/// Under "From here" while the stops are those of a rough place. Where "Precise Location" is off, a tap asks for it until the app is left (for good
+/// it is switched on in Settings, where the row above the cards goes).
+private struct RoughPlaceLine: View {
+    @Environment(AppModel.self) private var app
+
+    private var line: some View { QuietLine(text: Text("Your location is only approximate"), symbol: "location") }
+
+    var body: some View {
+        if app.location.isPrecise { line.padding(.vertical, 4) } else {
+            Button { app.location.askForPrecise(to: .plan) } label: {
+                FlowRows(spacing: 14) {
+                    line
+                    Text("Use exact location").font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressFade())
+            .accessibilityElement(children: .combine)
         }
     }
 }
