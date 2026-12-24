@@ -127,7 +127,8 @@ nonisolated struct TrackNetTests {
             let k = LiveGeo.segAt(all.cum, cut), share = all.cum[k] / total, rest = Array(all.points[k...])
             var part = v
             part.way = HopWayData(path: Polyline.encode(rest, precision: Polyline.hopPrecision), start: share, end: 1)
-            guard let p = w.net.lay(part).way?.path, p.side?.to == to else { continue }
+            guard let p = w.net.lay(part).way?.path, p.side != nil else { continue }
+            #expect(p.side?.to == to, "\(name)")
             n += 1
             for d in stride(from: 0.0, to: 0.5, by: 0.05) { #expect(LiveGeo.distM(p.line.point(atKm: p.line.lengthKm - d)!, whole.point(atKm: total - d)!) < 8, "\(name)") }
             #expect(LiveGeo.distM(p.line.points.last!, whole.points.last!) < 0.01)
@@ -135,21 +136,146 @@ nonisolated struct TrackNetTests {
         #expect(n > 5)
     }
 
-    /// The platform at the next stop but one is looked at only on the way there: until then the train is on the way first sent, and then it is led on without a leap.
-    @Test func aPlatformKnownLaterIsNoLeap() throws {
-        let w = try #require(Self.world), paths = HopPaths()
-        let v = try #require(w.hops.map(\.hop).first { v in w.net.lay(v).way?.path?.side?.to != nil && v.way!.start <= 0 && v.way!.end >= 1 && v.way!.path!.line.lengthKm > 2.5 })
-        var early = v
-        early.way = w.net.lay({ var x = v; x.to = LiveGeo.offset(v.to, east: 200, north: 200); return x }()).way
-        let late = w.net.lay(v)
-        var s: VehicleMotion.Shown?, last: CLLocationCoordinate2D?
-        for t in stride(from: 0.0, through: 330, by: 0.5) {
-            s = VehicleMotion.show(s, answer: t < 20 ? early : late, at: t, dt: 0.5, paths: paths)
-            let c = try #require(s).coordinate
-            if let last { #expect(LiveGeo.distM(last, c) < 40, "at \(t)") }
-            last = c
+    /// Drives a train into its stop and out again, `other` being the answer from `metres` before the stop on (nil: while it stands there), and looks at its middle and at both its ends in each picture: each goes
+    /// as far as it drives, and to another track only while nothing of it is seen. - Returns: how often it changed its track, and where it stood last and left from.
+    private func drive(_ v: VehicleHop, then other: VehicleHop, at metres: Double?, _ name: String) throws -> (changes: Int, stood: CLLocationCoordinate2D) {
+        let bodies = VehicleBodies(), step = 0.1, len = VehicleMotion.wayLenM(v, paths: bodies.paths), arrives = v.arr, turns = metres.map { arrives - $0 / 20 } ?? arrives + 25
+        var s: VehicleMotion.Shown?, was: [CLLocationCoordinate2D] = [], eye: CLLocationCoordinate2D?, changes = 0, stood = v.to
+        for t in stride(from: max(1, arrives - min(len, 1700) / 20), through: arrives + 100, by: step) {
+            s = VehicleMotion.show(s, answer: t < turns ? v : other, at: t, dt: step, paths: bodies.paths)
+            let x = try #require(s), body = try #require(bodies.body(x.hop, share: x.f, length: 200, before: x.before)), now = [x.coordinate, body[0], body[body.count - 1]]
+            if x.strength < 0.01 { changes += 1 } else if !was.isEmpty {
+                for (n, (a, b)) in zip(was, now).enumerated() where LiveGeo.distM(a, b) > max(x.speed, 25) * step + 1 { Issue.record("\(name), changed \(metres ?? 0) m before: \(["its middle", "its rear", "its front"][n]) leaps \(LiveGeo.distM(a, b)) m, \(t - arrives) s after it came"); return (changes, stood) }
+            }
+            // (the camera that goes with it glides over)
+            if let eye { #expect(LiveGeo.distM(eye, x.eye) < 45) }
+            (was, eye) = (now, x.eye)
+            if x.hop.standing { stood = x.coordinate }
         }
-        #expect(LiveGeo.distM(try #require(last), try #require(late.way?.path?.line.points.last)) < 0.5)
+        return (changes, stood)
+    }
+
+    /// Another platform on the way there, or once it stands: until then the train is on the way it was first seen on, and it never goes sideways.
+    @Test(arguments: [1500, 1000, 600, 400, 100, nil] as [Double?]) func anotherPlatformIsNoLeap(metres: Double?) throws {
+        let w = try #require(Self.world)
+        var n = 0, changed = 0
+        for (name, hop) in w.hops where !hop.standing && Self.isBern(hop.to) && hop.onward != nil {
+            guard let way = hop.way, way.start <= 0, way.end >= 1, case let len = way.path!.line.lengthKm * 1000, len > 1700 else { continue }
+            var v = hop
+            (v.dep, v.arr) = (0, len / 20)
+            (v.onward!.dep, v.onward!.arr) = (v.arr + 60, v.arr + 360)
+            let a = w.net.lay(v)
+            guard let end = a.way?.path?.line.points.last else { continue }
+            for stop in Self.platforms(w) {
+                var x = v
+                x.to = stop
+                let b = w.net.lay(x)
+                guard let other = b.way?.path?.line.points.last, LiveGeo.distM(end, other) > 3 else { continue }
+                n += 1
+                let d = try drive(a, then: b, at: metres, name)
+                #expect(LiveGeo.distM(d.stood, other) < 0.5, "\(name): it stands at its new platform")
+                changed += d.changes
+                // The track is known only now, of the same platform.
+                var late = v
+                late.to = stop
+                let e = try drive(late, then: b, at: metres, name + ", known late")
+                #expect(LiveGeo.distM(e.stood, other) < 0.5, "\(name)")
+            }
+        }
+        #expect(n > 15 && changed <= n)
+        #expect((metres ?? 0) > 1000 || changed == n, "once, at the stop")
+    }
+    /// One boarding point for each track of Bern that is led to.
+    private static func platforms(_ w: World) -> [CLLocationCoordinate2D] {
+        led(w).reduce(into: [CLLocationCoordinate2D]()) { all, l in if !all.contains(where: { LiveGeo.distM($0, l.stop) < 6 }) { all.append(l.stop) } }.prefix(6).map { $0 }
+    }
+
+    /// The part of a way sent for another view may be a stub round the train, or reach less far than what is led.
+    @Test func aWayIsLeftOnlyWhereBothAreTheSame() throws {
+        let zero = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44), points = (0...100).map { LiveGeo.offset(zero, east: Double($0) * 100, north: 0) }, paths = HopPaths()
+        func way(_ to: Double?, _ part: ClosedRange<Double> = 0...1) -> HopWayData {
+            let some = Array(points[Int(part.lowerBound * 100)...Int(part.upperBound * 100)])
+            var w = HopWayData(path: "", start: part.lowerBound, end: part.upperBound)
+            w.path = EncodedPath("\(part)", side: to.map { TrackSide(to: .init(LiveGeo.offset(zero, east: 0, north: $0))) }, laid: LiveLine(some))
+            return w
+        }
+        func hop(_ w: HopWayData) -> VehicleHop { VehicleHop(from: points[0], to: points[100], dep: 0, arr: 500, nextSeq: 2, way: w, mode: .rail) }
+        func after(_ f: Double, _ a: HopWayData, _ b: HopWayData) -> HopWayData? {
+            let s = VehicleMotion.show(nil, answer: hop(a), at: f * 500, dt: 0, paths: paths)
+            return VehicleMotion.show(s, answer: hop(b), at: f * 500, dt: 0.1, paths: paths).hop.way
+        }
+        let led = way(6), other = way(12)
+        #expect(after(0.5, led, other) == other && after(0.76, led, other) == other)
+        #expect(after(0.79, led, other) == led, "2.1 km before the stop its front is where it is led")
+        #expect(after(0.5, led, way(nil, 0.4...0.52)) == led, "a stub")
+        #expect(after(0.42, led, way(nil, 0.4...1)) == led, "its rear")
+        #expect(after(0.5, led, way(nil, 0.2...1)) == way(nil, 0.2...1))
+        // (0…0.7 of it is led from 0.15 on at most, not from 0.4)
+        #expect(after(0.6, way(6, 0...0.7), way(12, 0...0.7)) == way(12, 0...0.7))
+    }
+
+    // MARK: Made-up tracks
+
+    /// Tracks of points in metres to the east and to the north and above the sea.
+    private static func made(_ lines: [[SIMD3<Double>]]) throws -> (net: TrackNet, tracks: RailTracks) {
+        func word(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).littleEndian) { Data($0) } }
+        func number(_ n: Int) -> Data { var n = n << 1 ^ n >> 63, d = Data(); while n > 127 { d.append(UInt8(n & 127 | 128)); n >>= 7 }; d.append(UInt8(n)); return d }
+        func block(_ all: [Int]) -> Data { let d = all.reduce(into: Data()) { $0.append(number($1)) }; return word(d.count) + d }
+        func steps(_ all: [Int]) -> Data { block(zip(all, [0] + all).map { $0 - $1 }) }
+        let all = lines.flatMap { $0 }, places = all.map { at($0.x, $0.y) }
+        let raw = word(lines.count) + word(all.count) + block(lines.map(\.count)) + word(lines.count) + Data(repeating: 0, count: lines.count)
+            + steps(places.map { Int(($0.longitude * 1e6).rounded()) }) + steps(places.map { Int(($0.latitude * 1e6).rounded()) }) + steps(all.map { Int(($0.z * 20).rounded()) })
+        let tracks = try #require(RailTracks(Data("SNRL".utf8) + word(1) + word(raw.count) + (try (raw as NSData).compressed(using: .zlib) as Data)))
+        return (TrackNet(tracks), tracks)
+    }
+    private static func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D { LiveGeo.offset(CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44), east: e, north: n) }
+    private static func north(_ l: LiveLine, _ e: Double) -> Double? { l.points.map { LiveGeo.xy($0, from: at(0, 0)) }.min { abs($0.x - e) < abs($1.x - e) }?.y }
+    private static func line(_ p: (Double, Double)...) -> [SIMD3<Double>] { p.map { SIMD3($0.0, $0.1, 500) } }
+    private static func usual(_ from: Double, _ to: Double) -> [CLLocationCoordinate2D] { (0...100).map { at(from + (to - from) * Double($0) / 100, 0) } }
+
+    /// The view shows all of a short way but its first metres: both its ends are led, and what is led of each ends before the other begins.
+    @Test(arguments: [0.0, 10, 400]) func bothEndsOfAPartAreLed(before: Double) throws {
+        let (net, tracks) = try Self.made([Self.line((-300, 6), (300, 6)), Self.line((300, 6), (380, 0)), Self.line((-300, 0), (380, 0)), Self.line((380, 0), (1300, 0)), Self.line((1300, 0), (1380, 6)),
+                                           Self.line((1380, 6), (2800, 6)), Self.line((1300, 0), (2800, 0))])
+        let whole = 2500.0, line = Self.usual(before, whole)
+        let a = net.track(at: Self.at(0, 6), [.init(from: line, before: before)]), b = net.track(at: Self.at(whole, 6), [.init(to: line, beyond: before)])
+        let l = try #require(net.lay(line, from: a, to: b))
+        #expect(Self.off(l.points, metres: whole, tracks) == 0)
+        #expect(abs(Self.north(l, before)! - 6) < 0.2 || before > 300)
+        #expect(abs(Self.north(l, 700)!) < 0.2 && abs(Self.north(l, whole)! - 6) < 0.2)
+    }
+
+    /// Where two lines meet that both go straight on, it is mostly a plain crossing: a train takes the points a little further on.
+    @Test func atACrossingItGoesStraightOn() throws {
+        let real = [Self.line((-300, 6), (240, 6)), Self.line((240, 6), (380, 6)), Self.line((380, 6), (440, 0)), Self.line((-300, 0), (300, 0)), Self.line((300, 0), (440, 0)), Self.line((440, 0), (2500, 0))]
+        let crossing = [Self.line((240, 6), (300, 0)), Self.line((300, 0), (360, -6)), Self.line((360, -6), (2500, -6))]
+        let line = Self.usual(0, 2400)
+        func north(_ lines: [[SIMD3<Double>]], _ e: Double) throws -> Double {
+            let net = try Self.made(lines).net, l = try #require(net.lay(line, from: net.track(at: Self.at(0, 6), [.init(from: line)]), to: nil))
+            return try #require(l.point(atKm: e / 1000).map { LiveGeo.xy($0, from: Self.at(0, 0)).y })
+        }
+        #expect(try abs(north(real + crossing, 340) - 6) < 0.3)
+        // (a double slip, for all that is known: where there is no other way it is taken)
+        #expect(try abs(north(real.filter { $0 != real[2] } + crossing, 340)) < 0.3)
+    }
+
+    /// The boarding point is where one line of the survey ends and the next one begins: there is nothing left of the first one before the train.
+    @Test func aStopWhereALineEnds() throws {
+        let net = try Self.made([Self.line((-300, 6), (0, 6)), Self.line((0, 6), (300, 6)), Self.line((300, 6), (380, 0)), Self.line((-300, 6), (-380, 0)), Self.line((-380, 0), (380, 0)),
+                                 Self.line((380, 0), (2500, 0)), Self.line((-380, 0), (-2500, 0))]).net
+        for far in [2400.0, -2400] {
+            let line = Self.usual(0, far), l = try #require(net.lay(line, from: net.track(at: Self.at(0, 6), [.init(from: line)]), to: nil))
+            #expect(abs(Self.north(l, 0)! - 6) < 0.2 && abs(Self.north(l, far / 2)!) < 0.2)
+        }
+    }
+
+    /// A tunnel that lies right under the tracks is not where a train from above goes, nor the other way round.
+    @Test(arguments: [500.0, 480]) func tracksUnderOthersAreOthers(sea: Double) throws {
+        let own = [Self.line((-300, 6), (300, 6)), Self.line((300, 6), (380, 0)), Self.line((-300, 0), (380, 0)), Self.line((380, 0), (2500, 0))].map { $0.map { SIMD3($0.x, $0.y, sea) } }
+        // (the engine's line is right on the other one)
+        let other = [SIMD3(390, 0.5, 980 - sea), SIMD3(2500, 0.5, 980 - sea)], line = Self.usual(0, 2400).map { LiveGeo.offset($0, east: 0, north: 0.5) }
+        let net = try Self.made(own + [other]).net, l = try #require(net.lay(line, from: net.track(at: Self.at(0, 6), [.init(from: line)]), to: nil))
+        #expect(abs(Self.north(l, 0)! - 6) < 0.2 && abs(Self.north(l, 1000)!) < 0.2)
     }
 
     /// Where it is not clear the engine's way stays: on another platform's track, but on a track.
@@ -200,6 +326,12 @@ nonisolated struct TrackNetTests {
         _ = await task.value
         for _ in 0..<200 where await left.hasNet { try await Task.sleep(for: .milliseconds(50)) }
         #expect(await !left.hasNet)
+        // (of the trains that have gone since nothing is kept)
+        let some = TrackWays(rest: 0.05) { tracks }
+        _ = await some.lay(hops)
+        _ = await some.lay(Array(hops.prefix(3)))
+        for _ in 0..<200 where await some.hasNet { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(await some.count <= 3)
         let none = await TrackWays { nil }.lay(hops)
         #expect(zip(none, hops).allSatisfy { $0.way == $1.way }, "without a survey the engine's")
     }
