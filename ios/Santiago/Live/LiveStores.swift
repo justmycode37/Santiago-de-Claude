@@ -70,7 +70,7 @@ struct LiveStores: ViewModifier {
     }
 
     private struct LeaveTimes: Equatable { var leave: Double?; var ride: Double? }
-    private var leaveTrip: JourneyTimeline? { app.journeys.all.lazy.compactMap { app.journeys.timelines[$0.id] }.first { reminders.rules.isLeave(of: $0) } }
+    private var leaveTrip: JourneyTimeline? { app.journeys.allOpen.lazy.compactMap { app.journeys.timelines[$0.id] }.first { reminders.rules.isLeave(of: $0) } }
     private var leaveTimes: LeaveTimes? {
         guard reminders.rules.leave != nil else { return nil }
         return leaveTrip.map { LeaveTimes(leave: TripReminders.leaveTime($0), ride: $0.steps.first { $0.kind == .ride }?.t0) }

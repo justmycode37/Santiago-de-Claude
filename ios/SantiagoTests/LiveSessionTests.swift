@@ -475,6 +475,17 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNotNil(app.to)
     }
 
+    /// (A vehicle still standing at its first stop, chosen as the one they are on: it has the bell too, and is on no list.)
+    func testTheTimeToLeaveOfAJourneyFromOnBoardMovesWithIt() async throws {
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live)
+        defer { window.isHidden = true }
+        list("a", in: 60)
+        _ = await live.reminders.toggleLeave(try XCTUnwrap(app.journeys.timelines["a"]), journey: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        list("a", in: 70)
+        await until("it has moved") { live.reminders.rules.leave.map { abs($0.at - (now + 4200)) < 2 } == true }
+    }
+
     func testATappedTimeToLeaveIsNotLeftBehindTheSearch() async throws {
         let live = LiveServices(app: app, notices: notices, defaults: defaults)
         list("a", in: 60)
