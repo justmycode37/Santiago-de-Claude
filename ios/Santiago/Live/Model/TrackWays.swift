@@ -13,7 +13,7 @@ nonisolated extension TrackNet {
         }
         let behind = read(v.behind), now = v.standing ? nil : read(v.way), next = read(v.onward?.way)
         func track(_ stop: CLLocationCoordinate2D, _ a: Read?, _ b: Read?) -> RailTracks.Place? {
-            track(at: stop, [a.map { Part(to: $0.line, after: $0.after, beyond: $0.before) }, b.map { Part(from: $0.line, before: $0.before, beyond: $0.after) }].compactMap { $0 })
+            self.track(at: stop, [a.map { Part(to: $0.line, after: $0.after, beyond: $0.before) }, b.map { Part(from: $0.line, before: $0.before, beyond: $0.after) }].compactMap { $0 })
         }
         // (the stop after the next one is looked at when the train is on its way there: what comes after it is not known before)
         let from = track(v.from, behind, v.standing ? next : now), to = v.standing ? from : track(v.to, now, next)
