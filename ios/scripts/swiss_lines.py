@@ -1,6 +1,6 @@
 """The lines of swisstopo's swissTLM3D (railways, roads, waters) as the survey has them, each point with its height, for the scripts that make and check the bridges.
 
-The shapefiles are one archive of 3.6 GB: only the members needed are read, by ranges and as they come, and only what is near a crossing is kept in the cache folder (some 100 MB)."""
+The shapefiles are one archive of 3.6 GB: only the members needed are read, by ranges and as they come, and only what is near a crossing is kept in the cache folder (some 150 MB)."""
 import concurrent.futures, io, pathlib, struct, urllib.request, zipfile
 import numpy as np
 
@@ -9,7 +9,7 @@ ARCHIVE = f"https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/{EDITION}/{EDITION
 AGENT = {"User-Agent": "MapClient/1.0"}
 # The members, and of each what is kept beside its lines: columns with few different words, and those of a number.
 MEMBERS = {"rail": ("TLM_EISENBAHN", ("OBJEKTART", "KUNSTBAUTE", "VERKEHRSMI", "AUF_STRASS", "AUSSER_BET", "STANDSEILB", "MUSEUMSBAH"), ("STUFE", "ANZAHL_SPU")),
-           "road": ("TLM_STRASSE", ("OBJEKTART", "KUNSTBAUTE", "BELAGSART", "VERKEHRSBD"), ("STUFE",)),
+           "road": ("TLM_STRASSE", ("OBJEKTART", "KUNSTBAUTE", "RICHTUNGSG"), ("STUFE",)),
            "water": ("TLM_FLIESSGEWAESSER", ("OBJEKTART", "VERLAUF"), ("STUFE",))}
 # Metres of the squares by which roads and waters are kept: those with a railway, a structure or something not at the ground's level in them or beside them.
 CELL = 64
