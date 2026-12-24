@@ -267,9 +267,9 @@ export function routeKept(s: Omit<RouteSegs, 'origin' | 'data' | 'radius'>): boo
   if (lines.length !== s.lines.length || !lines.every((l, i) => same(l, s.lines[i]))) return false;
   return (s.features = ROUTE_FC.features), true;
 }
-function syncRoute(at: LngLat, r: number) {
-  const s = S.routeSegs;
-  if (s && routeKept(s) && s.terrain === S.terrainVersion && r <= s.radius * 1.1 && distM(s.origin, at) < Math.min(r, s.radius) / 3) return;
+export function syncRoute(at: LngLat, r: number) {
+  const s = S.routeSegs, far = s ? distM(s.origin, at) : 0;
+  if (s && routeKept(s) && s.terrain === S.terrainVersion && r <= s.radius * 1.1 && far < Math.min(r, s.radius) / 3 && far + r * 1.1 <= s.radius * ROUTE_REACH) return;
   const t0 = performance.now(), reach = r * ROUTE_REACH, out: number[] = [], cos0 = Math.cos((at[1] * Math.PI) / 180);
   const dLng = (reach * 1.1) / (111320 * cos0), dLat = (reach * 1.1) / 110540, [w, e, so, no] = [at[0] - dLng, at[0] + dLng, at[1] - dLat, at[1] + dLat];
   const pt = (p: LngLat) => [...mercatorMetres(at, p), ((map.queryTerrainElevation(p) ?? 0) * cos0) / Math.cos((p[1] * Math.PI) / 180)];

@@ -410,5 +410,10 @@ test('projectOnto: the nearest point of every segment, the first of equals, not 
     const want = plain(way, cum, p, from);
     eq([G.projectOnto(way, cum, p, from), G.projectOnto(way, cum, p, from, G.boxesOf(way))], [want, want]);
   }
+  // Each piece nearer than the last by less than counts
+  for (const step of [0.67e-9, 0.7e-9]) {
+    const p: LngLat = [7.44, 46.95], creep = Array.from({ length: 1501 }, (_, i): LngLat => [p[0] + (1 + (1500 - i) * step) / G.kxAt(p[1]), p[1]]), cum = G.cumKm(creep);
+    eq(G.projectOnto(creep, cum, p, undefined, G.boxesOf(creep)), G.projectOnto(creep, cum, p));
+  }
 });
 finish('map_geometry');

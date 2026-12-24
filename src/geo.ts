@@ -86,7 +86,7 @@ export function projectOnto(pts: readonly Ll[], cum: ArrayLike<number>, p: Ll, f
       const q = pts[Math.min(j, last)], x = (q[0] - p[0]) * kx, y = (q[1] - p[1]) * M_PER_DEG;
       if (cum[Math.min(j, last)] >= from) far = Math.min(far, x * x + y * y);
     }
-    far = (Math.sqrt(far) + 1e-6) ** 2;
+    far = (Math.sqrt(far) + 1e-6 + last * 1e-9) ** 2; // (each may be passed over for being only 1e-9 nearer)
   }
   for (let j = 0; j < last; j++) {
     if (skips && j % BLOCK === 0 && (cum[Math.min(j + BLOCK, last)] < from || boxD2(near, 4 + j / 8, p, kx) > far)) {

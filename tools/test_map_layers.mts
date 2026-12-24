@@ -209,6 +209,12 @@ await testAsync('buildings.ts retries failed cells, stops worker when off, pause
     const kept = (now: () => void, terrain = 0) => { const s = { features: route(line, 0.2) as unknown, lines: [line, walk], terrain }; now(); const k = B.routeKept(s); assert(!k || s.features === ROUTE_FC.features, 'mask of the features now'); return k; };
     eq([kept(nothing), kept(() => route(line, 0.3)), kept(() => route([...line], 0.3))], [true, true, true], 'mask kept');
     eq([kept(() => route([line[0], pt(0.5, 0.7), line[2]], 0.3)), kept(() => route(line, 0.3, true)), kept(() => { ROUTE_FC.features = []; }), kept(() => route(line, 0.3), -1)], [false, false, false, false], 'mask due');
+    let looks = 0;
+    map.queryTerrainElevation = () => (looks++, 410);
+    const synced = (east: number, r: number, on = line) => ((looks = 0), route(on, 0.3), B.syncRoute([line[1][0] + east / 75400, line[1][1]], r), looks > 0);
+    eq([synced(0, 420), synced(130, 420), synced(125, 460), synced(125, 460), synced(300, 460), synced(300, 460, [...line].reverse())],
+      [true, false, true, false, true, true], 'worked out again when it would not reach 1.1 radii, or for other lines');
+    map.queryTerrainElevation = () => 410;
     ROUTE_FC.features = [];
     const toggle3d = (on: boolean) => ((prefs.buildings3d = on), settingChanged({ buildings3d: on }), flush());
     const setHidden = (hidden: boolean) => ((doc.hidden = hidden), (listeners.get('visibilitychange') ?? []).forEach((f) => f()), flush());
