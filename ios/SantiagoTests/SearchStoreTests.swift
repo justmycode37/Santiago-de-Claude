@@ -263,37 +263,16 @@ final class SearchStoreTests: XCTestCase {
 
     // MARK: A tab chosen once more
 
+    /// (that the trip ends then, or goes on where it is followed or open elsewhere: ShellHostTests, PagePathsTests)
     func testTheTabClosesTheTripsPage() {
-        app.page = .now
-        app.to = .currentLocation(spot)
-        app.open(.journeys)
-        app.show(.now)
-        XCTAssertTrue(app.path.isEmpty)
-        XCTAssertNotNil(app.to, "the page is not emptied on its way out: JourneyLinks ends the trip after it")
-    }
-
-    func testTheMapsTabEndsTheTripItCloses() {
-        app.page = .map
-        app.to = .currentLocation(spot)
-        app.open(.journeys)
-        app.show(.map)
-        XCTAssertTrue(app.path.isEmpty)
-        XCTAssertNil(app.to, "the strip's arrow starts anew")
-    }
-
-    func testTheTabLeavesATripAloneThatIsFollowedOrOpenElsewhere() {
-        app.page = .map
-        app.to = .currentLocation(spot)
-        app.open(.journeys)
-        app.journeys.followedID = "1"
-        app.show(.map)
-        XCTAssertNotNil(app.to)
-        app.journeys.followedID = nil
-        app.open(.journeys)
-        app.paths[.now] = [.journeys]
-        app.show(.map)
-        XCTAssertTrue(app.path.isEmpty)
-        XCTAssertNotNil(app.to)
+        for page in [AppPage.now, .map] {
+            app.page = page
+            app.to = .currentLocation(spot)
+            app.open(.journeys)
+            app.show(page)
+            XCTAssertTrue(app.path.isEmpty)
+            XCTAssertNotNil(app.to, "the page is not emptied on its way out: JourneyLinks ends the trip after it")
+        }
     }
 
     // MARK: The pins
@@ -358,6 +337,23 @@ final class SearchStoreTests: XCTestCase {
             XCTAssertFalse(line.contains("differ"), line)
             XCTAssertTrue(line.hasSuffix("120\u{A0}m"), line)
             XCTAssertFalse(SearchWords.parts("Public holiday · hours may differ")[0].contains("holiday"))
+        }
+    }
+
+    /// A place on the map without a name has what it is as its title, in every language; so has a card its bay.
+    func testAPlaceWithoutANameIsCalledWhatItIs() {
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        let kind = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        func name(_ own: String?) -> String {
+            MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: own, details: nil), category: kind).appPlace(sources: []).name
+        }
+        for (code, words, quay) in [("de", "Öffentliches WC", "Kante T"), ("fr", "Toilettes publiques", "Quai T"), ("it", "WC pubblico", "Corsia T")] {
+            let language = AppLanguage.of(code)!
+            AppText.shared.table = .init(language: language, bundle: LanguageFiles.standard.bundle(language))
+            XCTAssertEqual(name(nil), words)
+            XCTAssertEqual(name("Bahnhof WC"), "Bahnhof WC")
+            XCTAssertEqual(NowOption.Quay(kind: .bay, label: "T").title, quay, "on the cards of Now")
         }
     }
 

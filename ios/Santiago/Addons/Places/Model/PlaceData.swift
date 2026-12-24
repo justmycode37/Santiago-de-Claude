@@ -209,7 +209,8 @@ nonisolated struct MapPlace: Identifiable, Hashable, Sendable {
     var order: Int
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: row.lat, longitude: row.lon) }
     var group: MapGroup { category.mapGroup ?? .business }
-    var title: String { row.name ?? category.label }
+    /// Its name, else what it is, in the app's language ("Öffentliches WC").
+    var title: String { row.name ?? AppText.string(category.label) }
 
     static func == (a: MapPlace, b: MapPlace) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }

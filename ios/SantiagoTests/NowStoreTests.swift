@@ -11,10 +11,14 @@ final class NowStoreTests: XCTestCase {
         var asked: [Kante_V1_PlanRequest] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
         var plan: (Kante_V1_PlanRequest) throws -> [Kante_V1_Journey] = { _ in [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)] }
         var now = Date(kante: Fx.noon), isOnline = true
+        /// Holds back the answers to what is asked from now on.
+        var gate: Gate?
         var engine: JourneyEngine {
             JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
                 self.lock.withLock { self._asked.append(r) }
-                return .with { a in a.journeys = (try? self.plan(r)) ?? [] }
+                let journeys = (try? self.plan(r)) ?? []
+                await self.gate?.wait()
+                return .with { a in a.journeys = journeys }
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) },
             saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
         }
@@ -38,10 +42,10 @@ final class NowStoreTests: XCTestCase {
     private func place(_ name: String, _ lat: Double, _ lon: Double) -> HistoryPlace {
         HistoryPlace(title: name, sub: "", kind: "address", origin: "address", lat: lat, lon: lon, kanteID: nil)
     }
-    private func newStore() -> NowStore {
+    private func newStore(looked: @escaping () -> Void = {}) -> NowStore {
         let answers = answers
         return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
-                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, online: { answers.isOnline })
+                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, online: { looked(); return answers.isOnline })
     }
     private func pass(_ minutes: Double) { answers.now += minutes * 60 }
     private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? { NowOption.next(s.cards[i].options, now: answers.now.timeIntervalSince1970) }
@@ -56,7 +60,8 @@ final class NowStoreTests: XCTestCase {
         let o = next(s)
         XCTAssertEqual(o.flatMap { NowOption.minutes($0.leave, now: answers.now.timeIntervalSince1970) }, 7, "the train leaves in ten, the walk to it in seven")
         XCTAssertEqual(o?.line?.category, "IC")
-        XCTAssertEqual(o?.platform, "Platform 7")
+        XCTAssertEqual(o?.quay, .init(kind: .platform, label: "7"))
+        XCTAssertEqual(o?.quay?.text, "Platform 7")
     }
 
     func testItIsNotAskedWhileItIsFresh() async {
@@ -85,6 +90,21 @@ final class NowStoreTests: XCTestCase {
         await s.refresh()
         XCTAssertEqual(answers.asked.count, 6)
         XCTAssertEqual(answers.asked.last?.options.stairs, .never)
+    }
+
+    func testASlowOlderAnswerDoesNotReplaceANewerOne() async {
+        let s = newStore(), gate = Gate()
+        s.update()
+        (answers.gate, answers.plan) = (gate, { _ in [Fx.direct("old", dep: 40)] })
+        let older = Task { await s.refresh() }
+        await eventually { self.answers.asked.count == 2 }
+        (answers.gate, answers.plan) = (nil, { _ in [Fx.direct("new", dep: 10)] })
+        await s.refresh(all: true)
+        let new = s.cards.map(\.options)
+        XCTAssertEqual(new.map(\.count), [1, 1])
+        await gate.open()
+        await older.value
+        XCTAssertEqual(s.cards.map(\.options), new)
     }
 
     func testTheNextOneWhenTheFirstHasGone() async {
@@ -176,6 +196,48 @@ final class NowStoreTests: XCTestCase {
         XCTAssertNotNil(next(s))
     }
 
+    /// Back from another tab, the search or the settings: the cards stand as they were, also one without a way there.
+    func testComingBackChangesNothing() async {
+        var looks = 0
+        let s = newStore { looks += 1 }
+        func lookOnce() async {
+            let before = looks, page = Task { await s.run() }
+            await eventually { looks > before && s.cards.count == 2 && s.cards.allSatisfy { $0.asked != nil } }
+            page.cancel()
+            await page.value
+        }
+        answers.plan = { r in r.to.pos.lonE7 > 74_600_000 ? [] : [Fx.direct("a", dep: 10)] }
+        await lookOnce()
+        let shown = { s.cards.map { s.shown($0, now: self.answers.now.timeIntervalSince1970) } }, was = shown()
+        XCTAssertEqual(was.last, .noWay)
+        let changed = expectation(description: "the cards were touched")
+        changed.isInverted = true
+        withObservationTracking { _ = s.cards } onChange: { changed.fulfill() }
+        defaults.set(Data("{}".utf8), forKey: NowKept.key) // (not read again)
+        await lookOnce()
+        await fulfillment(of: [changed], timeout: 0)
+        XCTAssertEqual(shown(), was)
+        XCTAssertEqual(answers.asked.count, 2, "nor is anything asked while it is fresh")
+        // but what was deleted meanwhile is gone
+        NowKept.forget(defaults)
+        s.update(inOrder: true)
+        XCTAssertEqual(s.cards.map(\.asked), [nil, nil])
+    }
+
+    /// Later in the day another card comes first; what is known of each stays.
+    func testComingBackPutsThemInOrder() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        let was = s.cards
+        pass(20 * 60) // (from noon to the next morning: Work before Home)
+        s.update()
+        XCTAssertEqual(s.cards.map(\.id), was.map(\.id), "not under your finger")
+        s.update(inOrder: true)
+        XCTAssertEqual(s.cards.map(\.id), ["work", "home"])
+        for c in was { XCTAssertEqual(s.cards.first { $0.id == c.id }?.options, c.options) }
+    }
+
     func testClearingTheHistoryDeletesTheLastAnswers() async {
         let s = newStore()
         s.update()
@@ -230,14 +292,13 @@ final class NowStoreTests: XCTestCase {
     // MARK: Where you are
 
     func testAGoodFixIsRecentAndClose() {
-        func fix(_ accuracy: Double, _ age: Double) -> Bool {
-            let t = Date(timeIntervalSince1970: 1_000_000)
-            return LocationService.isGood(.init(coordinate: .init(latitude: 46.95, longitude: 7.44), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
-                                                timestamp: t.addingTimeInterval(-age)), now: t)
+        func isGood(_ accuracy: Double, _ age: Double) -> Bool {
+            fix(46.95, 7.44, accuracy: accuracy, age: age)
+            return app.location.goodFix != nil
         }
-        XCTAssertTrue(fix(80, 100))
-        XCTAssertFalse(fix(80, 121))
-        XCTAssertFalse(fix(1400, 1), "the phone mast's place")
-        XCTAssertFalse(fix(-1, 1), "not a place at all")
+        XCTAssertTrue(isGood(80, 100))
+        XCTAssertFalse(isGood(80, 121))
+        XCTAssertFalse(isGood(1400, 1), "the phone mast's place")
+        XCTAssertFalse(isGood(-1, 1), "not a place at all")
     }
 }

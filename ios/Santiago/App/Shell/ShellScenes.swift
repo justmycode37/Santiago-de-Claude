@@ -49,8 +49,28 @@ enum ShellScenes {
         },
         "map-layers": { app, _ in app.page = .map; app.showMapLayers = true },
         "stations": { app, _ in app.page = .now; app.open(.stations3D) },
+        // the keyboard over an opened page
+        "stations-typing": { app, _ in
+            app.page = .now
+            app.open(.stations3D)
+            try? await Task.sleep(for: .seconds(2))
+            field(in: UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first)?.becomeFirstResponder()
+        },
+        // what the trip asks, on Now, or question-on:stations on an opened page
+        "question-on": { app, at in
+            Task {
+                try? await Task.sleep(for: .seconds(14))
+                app.page = .now
+                if at == "stations" { app.open(.stations3D) }
+            }
+            await LiveScenes.all["tracking-resume"]?(app, "")
+        },
     ]
 
+    private static func field(in view: UIView?) -> UITextField? {
+        guard let view else { return nil }
+        return view as? UITextField ?? view.subviews.lazy.compactMap { field(in: $0) }.first
+    }
     private static func now(_ app: AppModel) async {
         SearchScenes.fill()
         app.page = .now

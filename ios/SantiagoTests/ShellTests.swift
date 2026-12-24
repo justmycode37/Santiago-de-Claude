@@ -50,7 +50,9 @@ struct PagePathsTests {
         #expect(!isLeft(), "it goes on over the map")
         on = now
         now[.map] = []
-        #expect(!isLeft(), "the map's sheet sees to its own")
+        #expect(isLeft(), "from the map as from a page")
+        on = PagePaths()
+        #expect(!isLeft(), "there was none")
     }
 
     @Test func thereIsOneTripAtATime() {

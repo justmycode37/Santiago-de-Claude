@@ -86,6 +86,7 @@ final class NowModelTests: XCTestCase {
     func testMinutesAreRoundedDown() {
         XCTAssertEqual(NowOption.minutes(119, now: 0), 1)
         XCTAssertEqual(NowOption.minutes(59, now: 0), 0)
+        XCTAssertEqual(NowOption.minutes(340, now: 60.05), 3, "to 5:00, not 5:40: it steps as the clock does")
         XCTAssertEqual(NowOption.minutes(-20, now: 0), 0)
         XCTAssertNil(NowOption.minutes(3600, now: 0), "the time of day says more")
     }
@@ -115,6 +116,19 @@ final class NowModelTests: XCTestCase {
         XCTAssertFalse(NowOption.isDue([], asked: nil, tried: 0, moved: nil, now: 19), "no answer: it rests")
         XCTAssertTrue(NowOption.isDue([], asked: nil, tried: 0, moved: nil, now: 20))
         XCTAssertFalse(NowOption.isDue(all, asked: 0, tried: 0, moved: 150, now: 60))
+    }
+
+    /// The word is not kept with the answer, so it is in the language of today; an answer kept by an older version has no platform.
+    func testThePlatformIsKeptWithoutItsWord() throws {
+        XCTAssertEqual(NowOption.Quay(kind: .platform, label: "7").text, "Platform 7")
+        XCTAssertEqual(NowOption.Quay(kind: .bay, label: "U", planned: "T").text, "Bay U, not T")
+        var o = option(100, 900)
+        o.quay = .init(kind: .bay, label: "U", planned: "T")
+        let data = try JSONEncoder().encode(o)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("Bay"))
+        XCTAssertEqual(try JSONDecoder().decode(NowOption.self, from: data), o)
+        let old = Data(#"{"leave":100,"arrive":900,"platform":"Bay T","late":0,"changes":0}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(NowOption.self, from: old).quay)
     }
 
     // MARK: What a card says
