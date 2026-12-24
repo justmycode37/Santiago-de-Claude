@@ -229,7 +229,7 @@ final class ShellHostTests: XCTestCase {
             ([.journeys, .place(bern)], false),
         ] as [([SheetRoute], Bool)] {
             app.path = path
-            XCTAssertEqual(app.tripHasMap, may, "\\(path)")
+            XCTAssertEqual(app.tripHasMap, may, "\(path)")
         }
     }
 
@@ -278,7 +278,7 @@ final class ShellHostTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(100))
                 found = VoiceOverTree.labels(in: window).filter { ["Close", "Stop following"].contains($0) }
             }
-            XCTAssertEqual(found, ["Stop following"], "\\(detent)")
+            XCTAssertEqual(found, ["Stop following"], "\(detent)")
         }
     }
 }
