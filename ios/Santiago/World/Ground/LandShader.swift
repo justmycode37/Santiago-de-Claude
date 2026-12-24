@@ -125,7 +125,7 @@ nonisolated enum LandShader {
             ground.rgb = mix(ground.rgb, rock, wall);
         }
         // (water is level: what rough land there is under it, or how a bank runs out in it, is not to be seen)
-        float3 c = landShaded(w, ground.rgb, normalize(mix(up, float3(0, 0, 1), ground.a * smoothstep(0.6, 0.85, up.z))), away);
+        float3 c = landShaded(w, ground.rgb, normalize(mix(up, float3(0, 0, 1), ground.a)), away);
         // Water mirrors the sky, the more the flatter one looks at it. It stands still.
         if (ground.a > 0) {
             float look = saturate(-in.p.z / away);
