@@ -135,7 +135,7 @@ final class SportMapLayer: MapLayer {
         let near = z >= Self.places - 0.5, named = z >= Self.names
         for (a, parts) in zip(shown.areas, shown.parts) {
             for (i, p) in a.places.enumerated() where box.contains(p.point) {
-                let isOpen = shown.open == .place(sport, a.id, i)
+                let isOpen = shown.open == .place(sport, a.id, i, at: p.point)
                 guard near || isOpen else { continue }
                 var m = MapMarker(id: "place|\(a.id)|\(i)", coordinate: p.point.coordinate,
                                   icon: .sport(sport.placeSymbol(p.kind), isOpen: isOpen, size: 22))

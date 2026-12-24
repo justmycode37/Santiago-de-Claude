@@ -149,7 +149,7 @@ private struct SportAreaContent: View {
         VStack(alignment: .leading, spacing: 0) {
             CardHeading(sport == .ski ? "Eat and drink" : "Places")
             ForEach(Array(area.places.enumerated()).prefix(showsAllPlaces ? .max : Self.few), id: \.offset) { i, p in
-                CardRow(Text(verbatim: p.name), line: Text(verbatim: sport.placeName(p.kind)), isFirst: i == 0) { look(.place(sport, area.id, i), at: p.point) }
+                CardRow(Text(verbatim: p.name), line: Text(verbatim: sport.placeName(p.kind)), isFirst: i == 0) { look(.place(sport, area.id, i, at: p.point), p.point) }
             }
             if !showsAllPlaces, area.places.count > Self.few { all(area.places.count) { showsAllPlaces = true } }
         }
