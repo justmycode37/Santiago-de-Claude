@@ -189,7 +189,7 @@ nonisolated extension SportAreas {
     }
 }
 
-/// An area in figures, for its card.
+/// An area in figures, for its card: its runs or trails, as the map draws them. The roads of a bike area are none.
 nonisolated struct SportAreaFigures: Hashable, Sendable {
     struct Row: Hashable, Sendable, Identifiable {
         /// "Red run", "S2 trail", "Other runs".
@@ -204,7 +204,7 @@ nonisolated struct SportAreaFigures: Hashable, Sendable {
 
     init(_ area: SportArea, _ sport: Sport) {
         var rows: [Row] = []
-        for w in area.ways.sorted(by: { ($0.grade ?? .max) < ($1.grade ?? .max) }) {
+        for w in area.ways.filter({ !$0.isRoad }).sorted(by: { ($0.grade ?? .max) < ($1.grade ?? .max) }) {
             let name = sport.wayName(w.grade), km = SportGeo.lengthM(w.path) / 1000
             if let i = rows.firstIndex(where: { $0.name == name }) {
                 rows[i].km += km

@@ -89,6 +89,18 @@ final class OutdoorsScreensTests: XCTestCase {
         XCTAssertTrue(SportAreaFigures(Out.area(), .mtb).rows.isEmpty)
     }
 
+    /// The card counts the trails that the map draws, not the streets and farm tracks beside them.
+    func testRoadsAreNotInTheFigures() {
+        let line = [(8.0, 46.0, 800.0), (8.0, 46.01, 900.0)], road = Out.trail("Dorfstrasse", "residential", line)
+        let area = Out.area(ways: [road, Out.trail(nil, "track", line), Out.trail("Grütsch-Trail", "path", line), Out.trail(nil, "track", line, grade: 1)])
+        let f = SportAreaFigures(area, .mtb), drawn = SportMapParts(area).ways
+        XCTAssertEqual(f.rows.map(\.grade), [1, nil])
+        XCTAssertEqual(f.rows.last?.name, "Other trails")
+        XCTAssertEqual(f.km, 2.22, accuracy: 0.02)
+        XCTAssertEqual(drawn.reduce(0) { $0 + $1.lines.count }, 2, "the same ones")
+        XCTAssertTrue(SportAreaFigures(Out.area(ways: [road]), .mtb).rows.isEmpty, "no trails at all")
+    }
+
     func testTheLiftsAreListedOnceAndByName() {
         let area = Out.area(lifts: [Out.lift("Sektion 10", "chair_lift", [a, b]), Out.lift("Sektion 2", "gondola", [a, b]), Out.lift(nil, "t-bar", [a, b]),
                                     Out.lift("Sektion 2", "gondola", [b, c], goesOn: true)])
