@@ -140,7 +140,7 @@ struct RoundButton: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.feltPlain)
         .padding(-5)
         .accessibilityLabel(label)
     }

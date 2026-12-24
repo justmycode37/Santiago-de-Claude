@@ -112,7 +112,7 @@ struct Station3DControls: View {
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.feltPlain)
         .glassEffect(.regular.interactive(), in: .circle)
         .glassEffectID("floors", in: glass)
         .accessibilityLabel(picksFloor ? Text("Close") : Text("Floors"))
@@ -127,7 +127,7 @@ struct Station3DControls: View {
                 let on = store.state.floor == l.id, pick = { Haptics.play(.select); store.show(floor: l.id) }
                 line("floor \(l.id)", Text(StationRouter.placeName(l.name)), action: pick) {
                     Button(action: pick) { FloorTag(store: store, id: l.id) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.feltPlain)
                         .accessibilityLabel(SignedNumber.spoken(StationSay.level(l.id, in: store.model?.levels ?? [])))
                         .accessibilityValue(store.isHere(l.id) ? Text("You are here") : Text(verbatim: ""))
                         .accessibilityAddTraits(on ? .isSelected : [])
@@ -142,7 +142,7 @@ struct Station3DControls: View {
                             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.feltPlain)
                     .accessibilityLabel("Show the whole station")
                     .accessibilityAddTraits(store.showsAll ? .isSelected : [])
                 }

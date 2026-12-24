@@ -85,11 +85,15 @@ struct AskCard: View {
 
 extension View {
     /// A plain button that floats at the foot of a sheet, beside the filled one.
-    func floating() -> some View { buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large) }
+    func floating() -> some View { buttonStyle(.feltGlass).buttonBorderShape(.capsule).controlSize(.large) }
 }
 
 /// The plain button beside the filled one: a word on a grey capsule.
-struct WideButtonStyle: ButtonStyle {
+struct WideButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(WideLook()) }
+}
+
+private struct WideLook: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -106,6 +110,6 @@ struct WideButtonStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == WideButtonStyle {
+extension PrimitiveButtonStyle where Self == WideButtonStyle {
     static var wide: WideButtonStyle { WideButtonStyle() }
 }

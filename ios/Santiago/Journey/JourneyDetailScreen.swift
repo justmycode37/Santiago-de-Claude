@@ -318,7 +318,7 @@ private struct JourneyActions: View {
     /// While the map looks at one step.
     private var wholeJourney: some View {
         Button { focus = nil } label: { Text("Show full journey").font(.subheadline.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 4) }
-            .buttonStyle(.glass)
+            .buttonStyle(.feltGlass)
             .foregroundStyle(.primary)
             .transition(.opacity)
     }

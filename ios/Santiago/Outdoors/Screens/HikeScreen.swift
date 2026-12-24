@@ -37,7 +37,7 @@ struct HikeScreen: View {
     @ViewBuilder private var waiting: some View {
         if store.failed == id {
             SheetNote("Could not load that route from swisstopo.", symbol: "wifi.exclamationmark") {
-                Button("Try again") { store.open(id) }.buttonStyle(.bordered)
+                Button("Try again") { store.open(id) }.buttonStyle(.feltBordered)
             }
         } else {
             HStack(spacing: 10) { ProgressView(); Text("Loading the route…").foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.vertical, 40)

@@ -48,7 +48,7 @@ struct GlassRound: View {
 
     var body: some View {
         Button(action: action) { Self.face(symbol, on: on) }
-            .buttonStyle(.plain)
+            .buttonStyle(.feltPlain)
             .accessibilityLabel(label)
             .accessibilityAddTraits(on ? .isSelected : [])
     }
