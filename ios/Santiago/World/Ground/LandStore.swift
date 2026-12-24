@@ -255,7 +255,7 @@ final class LandStore {
               parts.allSatisfy({
                   Int($0.first) + Int($0.count) <= corners &&
                   $0.west.isFinite && $0.east.isFinite && $0.north.isFinite && $0.south.isFinite &&
-                  $0.low.isFinite && $0.high.isFinite
+                  ($0.count == 0 || ($0.low.isFinite && $0.high.isFinite))
               }) else { return nil }
         var valid = true
         if short {

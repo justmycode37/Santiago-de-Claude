@@ -725,6 +725,46 @@ import Testing
         #expect(badSrcStore.sheets(in: LandGrid.rect(child)).isEmpty)
     }
 
+    /// A two-triangle lake tile has empty sixteenths with `low = +∞, high = -∞` (`LandMesh.init`); `parseBaked` must accept it instead of rejecting and deleting it on every warm visit.
+    @Test @MainActor func bakedLandCacheAcceptsTwoTriangleLakeTileWithEmptyParts() async throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-lake-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let parent = LandGrid.key(6, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
+        let child = LandGrid.child(parent, 0)
+        let parentBlob = try LandMesh(QuantizedMesh(LandTests.tile(1, low: 400, high: 401) { _, _ in 400 }), parent).blob()
+        let lakeBlob = try LandMesh(QuantizedMesh(LandTests.tile(1, low: 400, high: 401) { _, _ in 400 }), child).blob()
+        let lakeSheet = try #require(LandSheet(child, lakeBlob))
+        #expect(lakeSheet.parts.prefix(16).contains { $0.count == 0 && !$0.low.isFinite && !$0.high.isFinite })
+
+        let cold = LandStore()
+        cold.configureCache(folder: folder)
+        cold.put(parent, parentBlob, gpu, now: { 1 }) {}
+        for _ in 0..<200 where cold.slots[parent]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.put(child, lakeBlob, gpu, now: { 2 }) {}
+        for _ in 0..<200 where cold.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+
+        var bakedFile: URL?
+        for _ in 0..<200 where bakedFile == nil {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
+                let f = dir.appending(path: "\(child.level)-\(child.x)-\(child.y)")
+                if FileManager.default.fileExists(atPath: f.path) { bakedFile = f }
+            }
+            if bakedFile == nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        let file = try #require(bakedFile)
+
+        // Warm store WITHOUT parent loaded: succeeds ONLY if the baked lake file is accepted (falling back to putStandard would stall in `early` and delete the file).
+        let warm = LandStore()
+        warm.configureCache(folder: folder)
+        warm.put(child, lakeBlob, gpu, now: { 3 }) {}
+        for _ in 0..<200 where warm.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(warm.slots[child]?.sheet != nil)
+        #expect(FileManager.default.fileExists(atPath: file.path), "valid baked lake file must not be deleted")
+    }
+
     // MARK: Piece 4 — Kept rendered ground pages (LZ4) + background prefetch
 
     /// `GroundMaker` caches rendered map pages on disk (LZ4) and unpacks them on a subsequent offline visit without fetching or decoding vector tiles.
