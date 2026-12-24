@@ -173,6 +173,6 @@ Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-o
 - Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-here`, `ski-way[-full]`, `ski-no-start`,
   `piste-map`, `ski-trip`, `ski-trip-down` (in the season), `ski-settings`
 - Bikes: `mtb-map`, `mtb-area`, `mtb-lift`, `mtb-way`
-- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-opened`
+- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-opened[:walked]`
 
 `--loc 46.0045,7.7900` stands on the slopes above Zermatt.
