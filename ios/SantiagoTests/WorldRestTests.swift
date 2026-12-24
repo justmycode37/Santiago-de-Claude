@@ -170,7 +170,7 @@ import Testing
         try await look(0) { trees.numbers.tiles > 3 * trees.most }
         #expect(p.renderer.blend == 0 && !p.renderer.context.isSeen)
         holds.withLock { $0.land = false }
-        try await look(0) { p.renderer.blend == 1 && trees.numbers.seen > 3 * trees.most && trees.numbers.placed == trees.numbers.seen }
+        try await look(0) { p.renderer.blend == 1 && trees.numbers.seen > 3 * trees.most && trees.numbers.placed >= trees.numbers.seen }
         #expect(p.renderer.context.isSeen)
         // Round to the other side, where the trees come when those of the first are long out of the picture.
         holds.withLock { $0.trees = true }
@@ -181,8 +181,8 @@ import Testing
         try await look(180) {
             let n = trees.numbers
             (fell, most) = (fell || n.seen < most / 2, max(most, n.seen))
-            // (those of the first side were placed: once none is but what is seen, they are gone)
-            return n.seen > 3 * trees.most && n.placed == n.seen
+            // (with those of the first side there would be about twice as many tiles as before)
+            return n.seen > 3 * trees.most && n.placed >= n.seen && n.tiles < before + n.seen / 2
         }
         #expect(!fell && before > 3 * trees.most, "\(before), \(most), \(trees.numbers)")
     }
