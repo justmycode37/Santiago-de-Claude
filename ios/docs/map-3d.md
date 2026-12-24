@@ -239,7 +239,7 @@ known bridges, at the height of each piece over its body (of 145,758 places one 
   store it is tried again after 2, 4, 8 and then every 16 seconds, and what was there stays.
 - **Height for what moves**: `WorldContext.decks` (`WorldDecks.deck(at:toward:on:)`) says how high the deck is on which a train, a bus or a walker is, the ends included. The direction tells a deck from the one below it; without one there is an answer only
   where there is no doubt. On a Mac 0.4 to 0.65 µs each.
-- **Cost**, on a Mac: 4,000 triangles at the Landwasser viaduct, 27,000 in Bern, 41,000 to 45,000 in Zürich, in at most 13 squares of one draw each and 1.4 MB. They count in the frame's triangles, so the trees make room.
+- **Cost**: all round, as far as they are drawn, 106,800 triangles at Zürich HB, 63,200 in Basel and 53,500 in Bern (a picture has only what is in view), one draw a square. They count in the frame's triangles, so the trees make room. `BridgeTests.theTownsStayLight` fails above 115,000.
 - **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along; Wiesen's middle arch is 55 m wide, not 20; Langwies stands on piers and not on its one great arch. The best known bridges can get models of their own, as the landmarks have.
 - A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body: the footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. The Kirchenfeldbrücke's model stands for its three; what runs over it still takes its height from them. swisstopo's tiles hold
   each piece twice, once under its UUID and once under a "kml_…" name.

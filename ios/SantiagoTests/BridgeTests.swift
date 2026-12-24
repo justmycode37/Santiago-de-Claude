@@ -311,7 +311,7 @@ struct BridgeTests {
         }
     }
 
-    /// What the towns with the most bridges cost: all within 1,500 m and the long ones within 6 km, which is as far as they are drawn. That is all round; a picture has a third to a half of it. (The world's budget is some 380,000 triangles for everything.)
+    /// What the towns with the most bridges cost: all within 1,500 m and the long ones within 6 km, which is as far as they are drawn. That is all round, more than any picture has. (The world draws 700,000 triangles at most.)
     @Test(arguments: [("Zürich HB", 47.3787, 8.5390), ("Bern", 46.9489, 7.4391), ("Basel", 47.5474, 7.5896)]) func theTownsStayLight(name: String, lat: Double, lon: Double) throws {
         func triangles(_ data: Data) throws -> (near: Int, far: Int) {
             let i = BridgeIndex(try #require(BridgeFile(data))), at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
