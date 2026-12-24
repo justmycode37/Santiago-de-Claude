@@ -26,7 +26,7 @@ import { showToast } from '../toast.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-actions.ts';
 import { cancelReminders, startedFollowing } from './trip-reminders.ts';
-import { askViasDone } from './tracking.ts';
+import { viaDone } from './tracking.ts';
 import { kDur } from './journey-notes.ts';
 import { dayLabel, icon } from './journey-steps.ts';
 import { nowMs } from '../now.ts';
@@ -217,17 +217,15 @@ export function showVias() {
   viaMarkers.forEach((m, i) => setMarker(m, vias[i] ?? null));
   updateWhenChip();
 }
-/** New vias that wait for the answer about one you rode past (asked anew with each). */
-let adding: { via: JourneyVia | null; vs: JourneyVia[] } | null = null;
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */
 export function putVia(v: JourneyVia, more = false) {
   const vias = viasOf(journey.via), at = more ? null : pointOf('via') as JourneyVia | null;
   if (at) return void setVia({ ...v, stayS: at.stayS });
-  // (one you rode past is not gone back to for the new one)
-  const { via } = journey, vs = [...(adding?.via === via ? adding.vs : []), v];
-  if (vias.length + vs.length > MAX_VIAS) return;
-  adding = { via, vs };
-  askViasDone(false, () => journey.via === via, (been) => ((adding = null), setVia(chainVias([...vias.slice(been), ...vs]))));
+  let been = 0; // (one you rode past is not gone back to for the new one)
+  while (viaDone(false, been)) been++;
+  if (vias.length - been >= MAX_VIAS) return;
+  setVia(chainVias([...vias.slice(been), v]));
+  if (been) showToast([{ asIs: vias.slice(0, been).map((x) => x.title).join(', ') }, 'is behind you, so it was taken off the trip.'], 6000);
 }
 export function setVia(v: JourneyVia | null, plan = true): true {
   const was = journey.via;

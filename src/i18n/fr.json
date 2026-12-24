@@ -2594,6 +2594,7 @@
 "Remove the via stop": "Retirer l’arrêt via",
 "Add a via stop": "Ajouter un arrêt via",
 "Change the via stop": "Modifier l’arrêt via",
+"is behind you, so it was taken off the trip.": "est derrière vous et a donc été retiré du trajet.",
 "Move the via stop up": "Déplacer l’arrêt via vers le haut",
 "Move the via stop down": "Déplacer l’arrêt via vers le bas",
 "A via stop is too close to the start or destination. Remove it, or choose one further away.": "Un arrêt via est trop proche du départ ou de la destination. Retirez-le ou choisissez-en un plus éloigné.",

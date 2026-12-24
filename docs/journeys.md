@@ -102,7 +102,7 @@ station picked closes the row again.
 **Up to three vias** (`MAX_VIAS`): "+ Via" stays and adds one more, after those there are, as "Via here" does. With
 several, each has a row of its own (`viaRowOf()`): its name over its stay (a tap sets it), an arrow to change places
 with the one above (the first: below), and ✕. The rows step aside while you search. ⇅ turns their order round too. Adding one when GPS has you
-past another asks "Have you been to …?" about that one first. `journey.via` is the first via and
+past another takes that one off, and says so. `journey.via` is the first via and
 has the others behind it (`JourneyVia.next`; `viasOf()`, `chainVias()` in `src/shared-journey.ts`), so whatever passes
 the via on passes all: the history, a saved journey, a link, a plan from on board. The stays together are 12 h at most. `placeVias()` in `src/app/journey-steps.ts` finds each in the
 journey, in order, and marks its steps with its count from the last (the ones you have been to go from the front).

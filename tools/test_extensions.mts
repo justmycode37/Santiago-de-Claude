@@ -598,7 +598,7 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
   eq([SC.liftHours(Date.parse('2027-04-10T06:45:00Z')), SC.liftHours(Date.parse('2027-04-10T14:45:00Z'))], [true, false], 'liftHours in summer time');
   const appStubs: [string, string[]][] = [
     ['map.ts', ['map']], ['platforms.ts', ['addMapTap', 'platformPopup']], ['state.ts', ['journey', 'popup', 'sameOrigin', 'searchState']], ['pill.ts', ['startJourney']],
-    ['sheet.ts', ['chainIcon', 'h', 'kBadge', 'kBtn', 'kIcon', 'kSaid', 'nameSpan']], ['trip-ends.ts', ['sameEnds', 'setVia', 'showDestinationJourney']],
+    ['sheet.ts', ['chainIcon', 'h', 'kBadge', 'kBtn', 'kIcon', 'kSaid', 'nameSpan']], ['trip-ends.ts', ['sameEnds', 'showDestinationJourney']],
     ['location.ts', ['hereLately', 'onceHere']], ['terrain.ts', ['overDraped']], ['journey-nav.ts', ['planLayer']],
   ];
   const srcStubs: [string, string[]][] = [['engine-journey.ts', ['KanteJourney']], ['now.ts', ['nowMs']], ['theme.ts', ['currentTheme']],
@@ -633,7 +633,7 @@ await testAsync('a ski route from where you are waits for a new position in plac
     fetch: async (url: string) => ({ ok: true, json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area) }),
   }, () => withMocks([
     ['map.ts', { map: any }], ['platforms.ts', all('addMapTap platformPopup')], ['pill.ts', all('startJourney')], ['terrain.ts', all('overDraped')], ['journey-nav.ts', all('planLayer')],
-    ['state.ts', { journey: {}, popup: {}, sameOrigin: nothing, searchState: {} }], ['trip-ends.ts', all('sameEnds setVia showDestinationJourney')],
+    ['state.ts', { journey: {}, popup: {}, sameOrigin: nothing, searchState: {} }], ['trip-ends.ts', all('sameEnds showDestinationJourney')],
     ['sheet.ts', { ...all('chainIcon h kBadge kIcon kSaid nameSpan'), kBtn: (_: string, __: null, run: () => void) => ((tap = run), any) }],
     ['sheet-content.ts', all('connBroken connEnd connStart placeRow queueSheet refreshList rideCancelled')], ['journey-steps.ts', all('fmtTime liveMs stopName')],
     ['location.ts', { hereLately: () => lately, onceHere: (run: () => void) => { go = run; } }],

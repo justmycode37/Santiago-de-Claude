@@ -32,6 +32,8 @@ export interface JourneyRide {
 export interface SharedRides { rides: string; core?: string }
 export interface JourneyOptions {
   list: Journey[]; walk: Journey | null; best: Journey; shared?: Journey | null; earlier: boolean; later: boolean;
+  /** Planned through these: the trip's vias may be fewer by now (those behind you are gone). */
+  via?: JourneyVia | null;
   request: { body: PlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
 }
 export interface JourneyEdge { ref: string; level: number | null; ll: LngLat; side: string }
@@ -270,7 +272,7 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   const list = prune(all);
   if (best !== walk && !list.includes(best)) list.push(best);
   return {
-    list: list.sort(byDeparture), walk, best, shared, earlier: !!res.earlier, later: !!res.later,
+    list: list.sort(byDeparture), walk, best, shared, via, earlier: !!res.earlier, later: !!res.later,
     request: { body: via0 ? { ...body, via: via0 } : body, earlier: res.earlier, later: res.later, want: want && { rides: want.rides, core: want.core } },
   };
 }
@@ -387,7 +389,8 @@ function requay(steps: JourneyStep[], changed: () => void) {
   });
   if (moved) changed();
 }
-const longWalks = (j: ApiJourney): Set<WalkKind> =>
+/** `at`: of the walks to and from a via only these (there may be several vias). */
+const longWalks = (j: ApiJourney, at?: readonly Pick<Walk, 'dep'>[]): Set<WalkKind> =>
   new Set((j.alerts || []).filter((a) => a.kind === AlertKind.LONG_WALK && a.leg != null)
-    .map((a) => walkLeg(j.legs[a.leg!])?.kind).filter((k): k is WalkKind => k != null));
+    .flatMap((a) => ((w) => (w && (!at || (w.kind !== WalkKind.TO_VIA && w.kind !== WalkKind.FROM_VIA) || at.some((x) => x.dep === w.dep)) ? [w.kind] : []))(walkLeg(j.legs[a.leg!]))));
 export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };

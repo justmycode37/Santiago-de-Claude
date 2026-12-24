@@ -156,7 +156,7 @@ function placeVias(steps: JourneyStep[], vias: JourneyVia[]) {
     const w = steps.findIndex((st, i) => i >= from && isWalk(st, j)), stop = stopOf(v);
     if (w >= 0 && !(stop && stop.i < w - 1)) { // (else those are the walks of a later visit)
       put(w, { walk: steps[w].via });
-      if (steps[w].via === 'to') steps[w].toName = v.title;
+      if (steps[w].via === 'to') steps[w].toName = (viasOf(journey.via).at(-n) ?? v).title; // (a pin named since)
       const on = steps[w].via === 'to' && steps[w + 1]?.via === 'from' && isWalk(steps[w + 1], j);
       if (on) put(w + 1, { walk: 'from' });
       [from, past] = [w + (on ? 2 : 1), -1];
@@ -311,7 +311,8 @@ export function buildSteps(conn: Journey, destTitle: string) {
     prevRide: st.via === 'from' ? undefined : steps.slice(0, i).findLast((x): x is JourneyRideStep => x.type === 'ride'),
     nextRide: st.via === 'to' ? undefined : steps.slice(i + 1).find((x): x is JourneyRideStep => x.type === 'ride'),
   }));
-  if (journey.via?.next) placeVias(steps, viasOf(journey.via));
+  const planned = journey.options?.via ?? journey.via;
+  if (planned?.next) placeVias(steps, viasOf(planned));
   applyLiveTimes(steps);
   return steps;
 }

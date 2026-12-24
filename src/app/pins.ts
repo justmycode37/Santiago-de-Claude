@@ -63,8 +63,7 @@ function nameVia(via: JourneyVia, title: string) {
 async function namePin(r: JourneyDest) {
   const hit = PlaceSearch?.reverse ? await PlaceSearch.reverse(r.lngLat).catch(() => null) : null;
   const via = viasOf(journey.via).find((v) => v.lngLat === r.lngLat), f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : via ? 'via' : null;
-  if (!hit) return;
-  if (!f) return void (r.title = hit.title); // (a via that waits for an answer: see putVia())
+  if (!hit || !f) return;
   if (via && f === 'via') return nameVia(via, hit.title);
   const was = r.title;
   r.title = hit.title;

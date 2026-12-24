@@ -351,8 +351,8 @@ const chainWalk = (m: number, cls = 'chain-walk') => attrs(sp(cls, kIcon('walk',
 const chainMore = (n: number) => attrs(sp('chain-more', `+${n}`), { role: 'img', 'aria-label': `and ${n} more` });
 const chainVia = (title: string) => sp('chain-via', kSaid('Via '), Object.assign(kSaid(title), { translate: false }));
 function buildChain(steps: JourneyStep[], conn: Journey | null, limit = Infinity, showLong = false) {
-  const rides = steps.some((st) => st.type === 'ride'), long = showLong && conn ? KanteJourney.longWalks(conn) : null;
-  const isOver = (st: JourneyStep) => !!long && (st.engineWalks || []).some((w) => long.has(w.kind)), marks = conn?.viaLeftOut ? [] : viasOf(journey.via).flatMap((v) => ((m) => (m ? [{ ...m, title: v.title }] : []))(viaMark(steps, v)));
+  const rides = steps.some((st) => st.type === 'ride');
+  const isOver = (st: JourneyStep) => showLong && !!conn && ((ws) => ws.some((w) => KanteJourney.longWalks(conn, ws).has(w.kind)))(st.engineWalks || []), marks = conn?.viaLeftOut ? [] : viasOf(journey.via).flatMap((v) => ((m) => (m ? [{ ...m, title: v.title }] : []))(viaMark(steps, v)));
   const viasAt = (i: number, after: boolean) => marks.filter((m) => m.i === i && m.after === after);
   const items = steps.flatMap((st, i): (JourneyStep | typeof marks[number])[] => [
     ...viasAt(i, false),
@@ -763,7 +763,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     : kBtn('walk-sum', null, () => goToStep(i), h('strong', null, `${lead} `, nameSpan(target.name)), kSaid(rest), line), 'step', i);
   const onward = st.type === 'walk' ? viaSpareOf(journey.steps, i) : null;
   const kind = st.type === 'walk' && (st.via === 'to' ? WalkKind.TO_VIA : st.via ? WalkKind.FROM_VIA : st.final ? WalkKind.EGRESS : WalkKind.ACCESS);
-  const overWalk = kind && journey.conn && KanteJourney.longWalks(journey.conn).has(kind)
+  const overWalk = kind && journey.conn && KanteJourney.longWalks(journey.conn, st.engineWalks).has(kind)
     ? dv('spare tight', kIcon('alert', 15), sp(null, bold('Longer than your maximum walk'), sm(null, ` — ${SETTINGS.prefs().maxWalkMin} min`))) : null;
   const main = dv('tl-main', sum, st.type === 'change' && !spare!.easy ? spareLine(spare!) : null,
     onward?.level === 'missed' ? spareLine(onward) : null, ...walkNotes(st, spare), overWalk, ...walkExtras(st, i));

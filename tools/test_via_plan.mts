@@ -1127,6 +1127,7 @@ group('29: Several vias');
     ((l) => (Object.assign(l.kind.value!, { intermediate: [{ seq: 2, quay: qT, arr: t + 3900, dep: t + 3900 }], to: { ...(l.kind.value as { to: object }).to, seq: 3 } }), l))(ride('B', qS, t + 3600, qU, t + 4200)),
   ];
   const through = (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'm', dep: t, arr: t + 4200, durationS: 4200, transfers: 1, walkS: 464, walkM: 600, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
+  const trip = (legs: (t: number) => Leg[]) => (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'n', dep: t, arr: t + 5000, durationS: 5000, transfers: 1, walkS: 400, walkM: 500, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
   const all = SJ.chainVias([lunch, shop, stop]) as Via, titles = (v: Via | null | undefined) => (SJ.viasOf(v) as Via[]).map((x) => x.title).join(), home = { title: 'Home', lngLat: at(400, -3010) };
   const rows = () => (given['search.ts'].inputs as { via: FEl }).via.closest().rows;
   const planned = async (v: Via, plan = through) => {
@@ -1211,20 +1212,15 @@ group('29: Several vias');
   resetLogs(true);
   TE.putVia({ ...shop }, true);
   await settle(2);
-  check(shown() && said.join().includes('Lunch?') && !bodies.length, '29n. another via, one behind you: asks about that first');
-  await clickBtn('Yes');
-  deepEq([titles(S.journey.via), stays(bodies.at(-1))], ['Shop', '[1800]'], '29n. Yes: only the new one');
-
-  const t35 = await planned(SJ.chainVias([lunch]) as Via);
-  await walkThere(t35);
-  await fix(200, 0, (t35 + 1100) * 1000);
-  await fix(320, 0, (t35 + 1140) * 1000);
-  answer = through(nowSec());
-  TE.putVia({ ...shop }, true);
+  deepEq([titles(S.journey.via), stays(bodies.at(-1)), said.join().includes('Lunch is behind you')], ['Shop', '[1800]', true], '29n. another via, one behind you: that one is off the trip, and said so');
   TE.putVia({ ...stop }, true);
   await settle(2);
-  await clickBtn('Yes');
-  eq(titles(S.journey.via), 'Shop,Bern, Wankdorf', '29t. two added before the answer: both kept');
+  eq(titles(S.journey.via), 'Shop,Bern, Wankdorf', '29n. and the next one is added');
+
+  const t35 = await planned(SJ.chainVias([lunch, stop]) as Via, (t) => trip((x) => legs(x).filter((_, i) => i !== 3 && i !== 4))(t));
+  TE.dropVia(false, 1);
+  const built = STEPS.buildSteps(S.journey.conn, 'Home');
+  deepEq([t35 > 0, STEPS.viaStep(built, 'st:t', 1)?.k, built[0].toName], [true, 1, 'Lunch'], '29t. the first gone, built again: the other keeps its own place');
 
   const near: Via = { ...shop, lngLat: at(320, 0) }, t36 = await planned(SJ.chainVias([lunch, near, stop]) as Via);
   await walkThere(t36);
@@ -1238,7 +1234,6 @@ group('29: Several vias');
 
   // Two stations with a stay each at one change; and a place, then a station walked to from it
   const qM = quay('m', at(400, -1000), 'Bern, Markt'), qX = quay('x', at(400, -1200), 'Bern, Kreuz'), M: Via = { title: 'Markt', lngLat: at(400, -1000), stayS: 1200, kanteId: 'st:m' }, X: Via = { title: 'Kreuz', lngLat: at(400, -1200), stayS: 1200, kanteId: 'st:x' };
-  const trip = (legs: (t: number) => Leg[]) => (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'n', dep: t, arr: t + 5000, durationS: 5000, transfers: 1, walkS: 400, walkM: 500, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
   type AnyStep = Parameters<typeof STEPS.spareOf>[0];
   const t32 = await planned(SJ.chainVias([M, X]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
     walkLeg(WalkKind.TRANSFER, [at(400, -1000), at(400, -1200)], t + 1860, 160, qX), ride('B', qX, t + 660 + 1200 + 160 + 1200 + 180, qU, t + 4200)]));

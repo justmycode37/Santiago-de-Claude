@@ -5,7 +5,7 @@ import { startJourney } from '../app/pill.ts';
 import { connBroken, connEnd, connStart, placeRow, queueSheet, refreshList, rideCancelled } from '../app/sheet-content.ts';
 import { chainIcon, h, kBadge, kBtn, kIcon, kSaid, nameSpan } from '../app/sheet.ts';
 import { fmtTime, liveMs, stopName } from '../app/journey-steps.ts';
-import { sameEnds, setVia, showDestinationJourney } from '../app/trip-ends.ts';
+import { sameEnds, showDestinationJourney } from '../app/trip-ends.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { AlertKind, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { nowMs } from '../now.ts';
@@ -19,7 +19,7 @@ import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
 import type { JourneyEnd, JourneyTrip } from './slots.ts';
 import { LAYERS, type Layer } from '../layers.ts';
 import { planLayer } from '../app/journey-nav.ts';
-import { chainVias, viasKept, viasOf } from '../shared-journey.ts';
+import { viasKept, viasOf } from '../shared-journey.ts';
 import type { Fix } from '../gps-filter.ts';
 import {
   askedAt, distM, downAt, inBox, lastStop, loadedThere, pickArea, quayKey, REACH_M, startOn, upMin, valleyStop, viaOnLifts, viaPastStop, viaToTop, type Box, type LngLat as LL,
@@ -547,7 +547,8 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       await Promise.all(t.tops.map(async (x) => {
         const vias = viasOf(journey.via), last = vias.at(-1) ?? null, v = viaToTop(last, x.ll); // (the last via is the top itself: stayed at there)
         [x.stayS, x.dropped] = [v.stayS, !!last && !v.via];
-        const on = await KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, x.dropped ? chainVias(vias.slice(0, -1)) : journey.via).catch(() => null), seen = new Set<string>();
+        if (x.dropped && vias.length > 1) return; // (the engine leaves out only a single one there)
+        const on = await KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, v.via && journey.via).catch(() => null), seen = new Set<string>();
         x.from = new Map();
         for (const j of on ? [...on.list, ...(on.walk ? [on.walk] : [])] : []) {
           const stop = lastStop(j), q = stop?.quay;
@@ -577,22 +578,21 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (!s.theres.has(o)) planThere(trip, at);
     const t = s.theres.get(o);
     if (!t?.done) return null;
-    let best: { c: Journey; area: string; ride: number; arr: number; stop: StopCall; dropped: boolean } | null = null;
+    let best: { c: Journey; area: string; ride: number; arr: number; stop: StopCall } | null = null;
     for (const x of t.tops) for (const [k, f] of x.on && x.from ? x.from : []) {
       const got = f.on ? firstIn(f.on, at, ok) : firstIn(x.on!, at, (c) => {
         const q = lastStop(c)?.quay;
         return !!q && quayKey(q) === k && ok(c);
       });
       const arr = got && (f.on ? got.arr : rideEnd(got.c) + (x.stayS || 0) * 1000) + f.s * 1000;
-      if (got && arr && openAt(arr - f.s * 1000) && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr, stop: f.stop, dropped: !!x.dropped && !f.on };
+      if (got && arr && openAt(arr - f.s * 1000) && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr, stop: f.stop };
     }
     const direct = firstIn(o, at, ok);
     if (!best || (direct && direct.arr - best.arr < 60_000)) return null;
-    const { stop, area: areaId, dropped } = best;
+    const { stop, area: areaId } = best;
     return optionCard(`${id}-there`, `${verb} there from ${stopName(stop)}`, () => {
       if (!s.layer || journey.options !== o) return;
       const pos = ll(stop.quay!.pos);
-      if (dropped && journey.via?.next) setVia(chainVias(viasOf(journey.via).slice(0, -1)), false); // (the last one is where this goes; a single one is left out)
       if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
       Object.assign(s, {
         thereTrip: { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), on: journey.via },
