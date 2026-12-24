@@ -120,7 +120,7 @@ with all it drew.
 - **`setMarkers` and `setShapes` take the whole list**; the map finds what changed by `id`. Give things stable ids.
 - **Signs of places never lie on each other**, whichever layers they are of: in the band `.places` only the one with the smaller `importance` is there, and the
   other comes nearer in (`MapSignRoom`). One that is not there has no name, cannot be tapped and is not said. A pan changes nothing, and one that is seen
-  stays when more important ones come into view. None lies on "© swisstopo" once the map is at rest, but the open one.
+  stays when more important ones come into view. None lies on "© swisstopo, OpenStreetMap" once the map is at rest, but the open one.
 - `setMarkers(…, moving: 1)` lets markers glide to their new places for a second.
 - `cameraSettled(_:)` is the place to choose what to draw for `viewport.bounds` and `viewport.zoom`. Hold back what is out
   of view: a few hundred markers are fine, thousands are not.
@@ -270,7 +270,7 @@ colours are ours. A new layer of theirs stops the script until it has been given
   loaded behind a picture of the last one, and all shapes go into it again.
 - Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
   hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
-  takes the room in MapLibre's own search for collisions. "© swisstopo" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
+  takes the room in MapLibre's own search for collisions. "© swisstopo, OpenStreetMap" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
   Then, and for lines and houses, a still picture under it fades into the ground's colour. In 3D the names of the ground are ours: they keep clear of it in a move, too
   (`reserved` in `MapLabelLayout.place`).
 - After every move the map comes to rest once and lays out the names, whether MapLibre tells of it or not (`settleSoon`).

@@ -146,12 +146,14 @@ final class MarkerBoard: UIView {
 final class MapCredit: UIButton {
     private let backing = UIImageView()
     private var shown: MapTheme?
-    private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("MapLibre", "https://maplibre.org")]
+    /// The ground is swisstopo's, the places, slopes and ways on it are OpenStreetMap's.
+    private static let words = "© swisstopo, OpenStreetMap"
+    private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"), ("MapLibre", "https://maplibre.org")]
 
     init() {
         super.init(frame: .zero)
         addSubview(backing)
-        accessibilityLabel = Self.sources[0].0
+        accessibilityLabel = Self.words
         showsMenuAsPrimaryAction = true
         menu = UIMenu(children: Self.sources.map { name, address in
             UIAction(title: name) { _ in if let url = URL(string: address) { UIApplication.shared.open(url) } }
@@ -172,7 +174,7 @@ final class MapCredit: UIButton {
     func show(_ theme: MapTheme) {
         guard theme != shown else { return }
         shown = theme
-        setImage(MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(Self.sources[0].0, theme), for: .normal)
+        setImage(MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(Self.words, theme), for: .normal)
         sizeToFit()
         backing.image = Self.backing(bounds.size, theme)
         backing.frame = bounds.insetBy(dx: -Self.fade, dy: -Self.fade)
