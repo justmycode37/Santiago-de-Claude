@@ -554,6 +554,48 @@ struct MapHostTests {
         #expect(host.view.map.isHidden, "only the first one moves it")
     }
 
+    /// What is opened stays in sight: neither the first position, coming later, nor who is followed takes the map away from it, and it is not left
+    /// under the sheet.
+    @Test func whatIsOpenedIsAndStaysInSight() async throws {
+        let name = "map-host-tests-reveal", defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = MapModel(defaults: defaults), host = model.hostView()
+        host.view.frame = screen.bounds
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        #expect(await until { host.isReady && host.projection() != nil })
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
+        func isInMiddle(_ c: CLLocationCoordinate2D) -> Bool {
+            let p = host.view.point(for: c)
+            return abs(p.x - host.freeRect.midX) < 2 && abs(p.y - host.freeRect.midY) < 2
+        }
+        // on the map as it begins, where nobody chose to be
+        let first = host.view.coordinate(at: CGPoint(x: 150, y: 250))
+        #expect(host.sees(first) && !model.isInSight(first))
+        model.reveal(first, zoom: 15.5)
+        model.located(Self.hb)
+        #expect(await until { isInMiddle(first) })
+        // what is seen stays where it is, what lies under the sheet or further away does not
+        let near = host.view.coordinate(at: CGPoint(x: 150, y: 250)), under = host.view.coordinate(at: CGPoint(x: 150, y: 700)), moves = model.moves
+        model.reveal(near, zoom: 15.5)
+        #expect(model.moves == moves && isInMiddle(first))
+        model.reveal(under, zoom: 15.5)
+        #expect(await until { isInMiddle(under) })
+        // right after the map went somewhere, before it says so
+        model.setCamera(center: Self.hb, zoom: 16, duration: 0)
+        model.reveal(under, zoom: 15.5)
+        #expect(await until { isInMiddle(under) } && model.zoom >= 15.5)
+        // while the traveller is followed
+        model.located(Self.hb)
+        model.follow = .location
+        #expect(await until { isInMiddle(Self.hb) })
+        let next = host.view.coordinate(at: CGPoint(x: 150, y: 250))
+        model.reveal(next, zoom: 15.5)
+        #expect(!model.isFollowing)
+        #expect(await until { isInMiddle(next) })
+    }
+
     @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)

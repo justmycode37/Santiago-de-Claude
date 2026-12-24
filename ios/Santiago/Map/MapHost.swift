@@ -434,6 +434,17 @@ final class MapHost: NSObject {
         lastFit = (make, CACurrentMediaTime() + 1.2)
     }
 
+    /// A place is in the free part of the map, with room for its pin: this moment (the viewport is that of the last rest), or near the middle where the
+    /// camera is on its way to.
+    func sees(_ c: CLLocationCoordinate2D) -> Bool {
+        guard isReady else { return false }
+        let free = freeRect.insetBy(dx: 20, dy: 30)
+        if let to = move.flatMap({ $0.end > CACurrentMediaTime() ? $0.make() : nil }) {
+            return LiveGeo.distM(to.center, c) / MapZoom.metresPerPoint(zoom: to.zoom, latitude: c.latitude) < min(free.width, free.height) / 2
+        }
+        return project?.point(c).map(free.contains) ?? false
+    }
+
     /// `fit` would change nothing worth a move: where the camera is, or is on its way to, the box is seen well. (Never on the tilted map.)
     func shows(_ box: GeoBox, maxZoom: Double, padding: CGFloat) -> Bool {
         guard isReady else { return false }
