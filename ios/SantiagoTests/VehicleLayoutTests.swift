@@ -76,6 +76,21 @@ struct VehicleLayoutTests {
         #expect(gap > 0)
     }
 
+    /// The one the camera goes along with is where the camera had it, however much later the others are drawn.
+    @Test func theOneTheCameraIsWithMovesWithTheCameraOnly() throws {
+        let s = at(0), n = at(400), layout = VehicleLayout()
+        let list = ["a", "b"].map { tram($0, VehicleHop(from: s, to: n, dep: 0, arr: 40, nextSeq: 5, way: way(s, n), mode: .tram)) }
+        layout.step(list, at: 10, clock: 10)
+        let placed = layout.place(list, clock: 10) { _, _ in .yes }, a = try #require(placed.first { $0.vehicle.id == "a" })
+        let was = try #require(layout.shown["a"]).f, other = try #require(layout.shown["b"]).f
+        layout.step(list, at: 10.5, clock: 10.5, led: "a")
+        #expect(layout.shown["a"]?.f == was && layout.shown["b"]!.f > other)
+        layout.step(one: list[0], at: 10.5, clock: 10.5)
+        let gone = east(try #require(layout.again(a).cars?.last?.1)) - east(try #require(a.cars?.last?.1))
+        let went = (try #require(layout.shown["a"]).f - was) * 400
+        #expect(went > 1 && abs(gone - went) < 0.1)
+    }
+
     @Test func threeAtOneStopStandInARow() throws {
         let s = at(0), n = at(400), p = at(-400), layout = VehicleLayout()
         layout.bodies.stopMark = { q, _ in LiveGeo.distM(q, s) < 1 ? s : nil }
