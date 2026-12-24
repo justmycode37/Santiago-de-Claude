@@ -215,8 +215,8 @@ struct JourneysScreen: View {
             onFoot = foot
             if let j = foot ? walk : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys.first { store.select(j) }
         })) {
-            Text("Public transport · \(SwissTime.shortDuration(fastest * 60))").tag(false)
-            Text("On foot · \(store.timelines[walk.id].map { SwissTime.shortDuration(from: $0.start, to: $0.end) } ?? SwissTime.shortDuration(walk.durationS))").tag(true)
+            Text(line: String(localized: "Public transport · \(SwissTime.shortDuration(fastest * 60))")).tag(false)
+            Text(line: String(localized: "On foot · \(store.timelines[walk.id].map { SwissTime.shortDuration(from: $0.start, to: $0.end) } ?? SwissTime.shortDuration(walk.durationS))")).tag(true)
         }
         .pickerStyle(.segmented)
         .padding(.vertical, 8)
