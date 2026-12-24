@@ -14,22 +14,6 @@ struct CameraEvents {
     var onTorchOff: () -> Void = {}
 }
 
-/// How the sensor's picture has to be turned to stand upright.
-@MainActor
-enum CameraOrientation {
-    static func of(_ view: UIView?) -> CGImagePropertyOrientation { of(view?.window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait) }
-
-    /// The back camera's picture stands upright with the phone's right side down (its home button's side, once).
-    static func of(_ interface: UIInterfaceOrientation) -> CGImagePropertyOrientation {
-        switch interface {
-        case .landscapeRight: return .up
-        case .landscapeLeft: return .down
-        case .portraitUpsideDown: return .left
-        default: return .right
-        }
-    }
-}
-
 /// ARKit's camera (world tracking aligned with gravity and the compass), full screen, with an arrow that stands in the world: the way to
 /// the boarding point or the door. Hands every picture to `events`, on the main actor.
 struct ARCameraView: UIViewRepresentable {
@@ -84,6 +68,7 @@ struct ARCameraView: UIViewRepresentable {
         let compass = CameraCompass()
         private var state: CameraState?
         private var torch = TorchLight()
+        private var held = HeldPhone()
 
         private var runs = false
 
@@ -147,7 +132,8 @@ struct ARCameraView: UIViewRepresentable {
             guard runs else { return } // (the last one, after the camera was stopped)
             // (a picture has come: the camera itself runs, whatever the tracking still does)
             report(now == .starting ? .live : now)
-            let orientation = CameraOrientation.of(view), portrait = orientation == .right || orientation == .left
+            // (while ARKit begins its world does not stand yet: as it was held before)
+            if now != .starting { held.feel(camera: transform) }
             // what the sensor sees, turned with the picture
             let across = 2 * atan(Double(resolution.width) / (2 * Double(intrinsics[0][0]))) * 180 / .pi
             let down = 2 * atan(Double(resolution.height) / (2 * Double(intrinsics[1][1]))) * 180 / .pi
@@ -155,9 +141,9 @@ struct ARCameraView: UIViewRepresentable {
             let f = -transform.columns.2
             let heading = now == .starting ? nil : GuidanceMath.cameraHeading(forwardX: Double(f.x), y: Double(f.y), z: Double(f.z))
             let pitch = asin(max(-1, min(1, Double(f.y)))) * 180 / .pi
-            events.onFrame(CameraFrame(picture: CIImage(cvPixelBuffer: buffer).oriented(orientation),
+            events.onFrame(CameraFrame(picture: CIImage(cvPixelBuffer: buffer).oriented(held.up.orientation),
                                        at: AppClock.shared.seconds - (ProcessInfo.processInfo.systemUptime - timestamp),
-                                       pose: CameraPose(heading: heading, pitch: pitch, compass: compass.direction?.heading), field: portrait ? (down, across) : (across, down)))
+                                       pose: CameraPose(heading: heading, pitch: pitch, compass: compass.direction?.heading), field: held.up.isSideways ? (across, down) : (down, across), up: held.up))
             arrow.point(arrowBearing, from: transform)
             keepTorch()
         }
@@ -222,6 +208,9 @@ final class CameraCompass {
     }
 
     func stop() { motion.stopDeviceMotionUpdates() }
+
+    /// How far up the screen's right and top edge point (`HeldPhone`).
+    var edges: (right: Double, top: Double)? { motion.deviceMotion.map { (-$0.gravity.x, -$0.gravity.y) } }
 
     /// The heading is nil without a compass, or looking almost straight up or down.
     var direction: (heading: Double?, pitch: Double)? {

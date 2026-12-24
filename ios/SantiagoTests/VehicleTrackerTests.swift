@@ -192,6 +192,22 @@ final class VehicleTrackerTests: XCTestCase {
         ])
     }
 
+    /// Held another way, the picture stands on another edge: no box and no label from before lies on what is seen now.
+    func testThePhoneTurnedBeginsAfresh() {
+        let s = VehicleSession(ride: Self.ride)
+        s.setBoard(VehicleBoard(at: 0, entries: Self.base, complete: true))
+        s.detections([VehicleDetection(box: L, score: 0.9)], at: 0.3)
+        s.words(Self.displayOn(L, ruti.0, ruti.1), capturedAt: 0.3, now: 0.3)
+        XCTAssertEqual(s.labels(0.3).map(\.kind), [.green])
+        s.turned()
+        XCTAssertTrue(s.labels(0.4).isEmpty)
+        s.words(Self.displayOn(L, ruti.0, ruti.1), capturedAt: 0.3, now: 0.5)
+        s.detections([VehicleDetection(box: L, score: 0.9)], at: 0.6)
+        XCTAssertFalse(s.labels(0.6).contains { $0.kind == .green }, "the box in the same place is another one until it is read")
+        s.words(Self.displayOn(L, ruti.0, ruti.1), capturedAt: 0.6, now: 0.7)
+        XCTAssertEqual(s.labels(0.7).map(\.kind), [.green], "the board is still known")
+    }
+
     func testLateReadGoesToTheVehicleThatHeldIt() {
         suite("Late read", [
             S(0, "board; A on the left", board: board(), det: ["A": L], expect: ["A": .none]),

@@ -14,6 +14,8 @@ struct ARScene {
     var pitch = 2.0
     var board: VehicleBoard?
     var denied = false
+    /// The phone held another way: dev.sh shot … -- -ar.up right
+    var up: ScreenEdge { switch UserDefaults.standard.string(forKey: "ar.up") { case "right": .right; case "bottom": .bottom; case "left": .left; default: .top } }
 }
 
 enum ARScenes {
@@ -106,13 +108,15 @@ struct StillCameraView: View {
 
     var body: some View {
         GeometryReader { geo in
-            Image(uiImage: scene.picture).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height).clipped()
+            let size = scene.up.upright(geo.size)
+            Image(uiImage: scene.picture).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
+                .rotationEffect(.degrees(scene.up.degrees)).position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
         .task {
             guard let image = CIImage(image: scene.picture, options: [.applyOrientationProperty: true]) ?? scene.picture.cgImage.map({ CIImage(cgImage: $0) }) else { return }
             events.onState(.live)
             while !Task.isCancelled {
-                events.onFrame(CameraFrame(picture: image, at: AppClock.shared.seconds, pose: CameraPose(heading: scene.heading, pitch: scene.pitch), field: (42, 58)))
+                events.onFrame(CameraFrame(picture: image, at: AppClock.shared.seconds, pose: CameraPose(heading: scene.heading, pitch: scene.pitch), field: (42, 58), up: scene.up))
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }

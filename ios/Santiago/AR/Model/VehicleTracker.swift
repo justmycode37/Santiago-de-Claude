@@ -288,6 +288,9 @@ nonisolated final class VehicleSession {
         lastDetections = at
     }
 
+    /// The phone is held another way now: nothing lies where it was seen, so every vehicle is a new one until its display is read again.
+    func turned() { (tracks, gone) = ([], []) }
+
     /// Where track t was at `when`, from its history (nil when that moment is not covered closely enough).
     func boxAt(_ t: Track, _ when: Double) -> TextBox? {
         var before: (at: Double, box: TextBox)?, after: (at: Double, box: TextBox)?
