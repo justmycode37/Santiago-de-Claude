@@ -86,7 +86,7 @@ enum MapScenes {
         },
         // how long the ground takes to come: map-speed[:rounds[,satellite]] (a round takes about 25 s; the table is on the map and in the log at the end)
         "map-speed": { app, how in
-            app.detent = .peek
+            app.detent = .low
             let parts = how.split(separator: ",")
             await MapSpeed(over: app.map, style: parts.contains("satellite") ? .satellite : .standard).run(rounds: parts.first.flatMap { Int($0) } ?? 3)
         },

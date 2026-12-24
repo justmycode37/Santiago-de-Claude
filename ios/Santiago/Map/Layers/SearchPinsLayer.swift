@@ -40,7 +40,7 @@ final class SearchPinsLayer: MapLayer {
 
 extension SearchKind {
     /// Its icon, with the colour of its disc.
-    var icon: WebIcon {
+    var pin: WebIcon {
         switch self {
         case .address: WebIcon.Kind.address
         case .other: WebIcon.Kind.other

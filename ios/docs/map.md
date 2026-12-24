@@ -281,7 +281,7 @@ The web app is the specification; nothing here is chosen by eye.
   once (`PictureWatch`), but not while a trip is followed. It goes by the single tiles: MapLibre asks the network for one from the cache
   too, but holds that back until it expires.
 - **Signs** are drawn in `MapDraw.swift` from the web's shapes: the pins (`PIN_ART`), boards, levels, portals and vehicles (`DRAW` in `src/app/overlays.ts`), places
-  (`WebIcon.Glyph`, `MapGroup.tile`), events (`EventCard`), what a search found (`SearchKind.icon`). `SVGPath` reads the same paths.
+  (`WebIcon.Glyph`, `MapGroup.tile`), events (`EventCard`), what a search found (`SearchKind.pin`). `SVGPath` reads the same paths.
 - **A journey** (`JourneyMapLayer`, `routeLayers` in `src/app/journey-map.ts`): rides in the line's colour with an outline that stands out on the ground, walks yellow
   with a dark edge and arrows, dashed in tunnels with their portals. From further away (`JourneyMapParts.isPlan`) it is a plan: names, rails and houses of the ground go
   (`MapStyle.hides`), a veil lies over the rest, and the stops have their names (`MapSurface.setPlan`).

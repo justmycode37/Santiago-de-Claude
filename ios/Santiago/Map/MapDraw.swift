@@ -133,8 +133,8 @@ extension MapIcon {
         MapIcon(key: "found|\(kind)", size: CGSize(width: 28, height: 28), bleed: 6) { g, r, theme in
             let c = CGPoint(x: r.midX, y: r.midY)
             MapDraw.shadow(g, blur: 5) { MapDraw.disc(g, c, 14, theme.dark ? UIColor(hex: 0x1C1C1E) : .white) }
-            MapDraw.disc(g, c, 12, theme.tone(kind.icon.tile ?? Palette.navy))
-            MapDraw.icon(g, kind.icon, at: c, 2.4, theme.tone(kind.icon.ink))
+            MapDraw.disc(g, c, 12, theme.tone(kind.pin.tile ?? Palette.navy))
+            MapDraw.icon(g, kind.pin, at: c, 2.4, theme.tone(kind.pin.ink))
         }
     }
 

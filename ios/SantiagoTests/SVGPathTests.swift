@@ -35,6 +35,6 @@ struct SVGPathTests {
     @Test @MainActor func allGlyphsOfTheMapAreDrawn() {
         let field = CGRect(x: 0, y: 0, width: 24, height: 24)
         for (name, icon) in WebIcon.Glyph.named { for p in icon.parts { #expect(field.contains(p.path.boundingRect) && p.path.boundingRect.width > 0, "\(name)") } }
-        for kind in SearchKind.allCases { for p in kind.icon.parts { #expect(field.contains(p.path.boundingRect), "\(kind)") } }
+        for kind in SearchKind.allCases { for p in kind.pin.parts { #expect(field.contains(p.path.boundingRect), "\(kind)") } }
     }
 }
