@@ -45,7 +45,13 @@ final class WorldRenderer {
     private var covers = false
     /// The world's own names stand (true), or the flat map's are needed (false), over the world: never called from within a frame.
     var naming: (Bool) -> Void = { _ in }
-    private var names = NameShift(), asksForNames = false
+    private var names = NameShift()
+    /// Since when the flat map is asked for its names, and the seconds after which ours go though it has not drawn a frame with all of its tiles: without a network, or while
+    /// it is moved, it may never do so, and both would be seen.
+    private var askedForNames: Double?
+    private static let returns = 0.5
+    /// A part that writes names could not be built: the flat map's stay.
+    private var isNameless = false
     private enum Told { case not, told, done }
     /// The map has been told of the last change, and has drawn since.
     private var told = Told.done
@@ -191,7 +197,11 @@ final class WorldRenderer {
             if let d = part as? any WorldDecks { context.decks = d }
             WorldStages.reach("built \(type(of: part))")
             wantsFrame()
-        } catch { if !Task.isCancelled { giveUp("without \(type(of: part)): \(error)") } }
+        } catch {
+            guard !Task.isCancelled else { return }
+            if !part.hasNames { isNameless = true }
+            giveUp("without \(type(of: part)): \(error)")
+        }
     }
     /// Programs, textures and packs are being made still.
     private var isLoading: Bool { troubles.isEmpty && (compose == nil || building > 0 || !waiting.isEmpty) }
@@ -269,7 +279,11 @@ final class WorldRenderer {
         reach(isClear: isClear)
         // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
         let ours = names.isOurs
-        if names.frame(isWanted: goal == 1 && blend == 1 && hides, hasNames: parts.allSatisfy(\.hasNames), step: fades && !isBehind ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
+        if let at = askedForNames {
+            let left = Self.returns - (began - at)
+            if left <= 0 { flatNamesAreThere() } else { context.soon(left) }
+        }
+        if names.frame(isWanted: goal == 1 && blend == 1 && hides && !isNameless, hasNames: parts.allSatisfy(\.hasNames), step: fades && !isBehind ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
         if names.isOurs != ours { name(!ours) }
         if blend == 0 { names = NameShift() }
         // (as long as its picture is needed the flat map goes on under the world)
@@ -350,10 +364,15 @@ final class WorldRenderer {
     }
     /// The map has drawn a frame. - Parameter whole: with all of its tiles
     func drawn(whole: Bool) {
-        if whole, asksForNames { asksForNames = false; names.flatIsThere(); wantsFrame() }
+        if whole, askedForNames != nil { flatNamesAreThere(); wantsFrame() }
         guard takesSight else { return }
         context.sight.drawn(whole: whole)
         if whole, blend == 0 { wantsFrame() }
+    }
+
+    private func flatNamesAreThere() {
+        askedForNames = nil
+        names.flatIsThere()
     }
 
     /// The map lies tilted: what comes in now does not grow with the tilt.
@@ -388,14 +407,16 @@ final class WorldRenderer {
 
     private func cover(_ all: Bool) {
         covers = all
-        DispatchQueue.main.async { [covering] in covering(all) }
+        // (a world that is gone by then has nothing to say any more)
+        DispatchQueue.main.async { [weak self] in self?.covering(all) }
     }
 
     private func name(_ ours: Bool) {
-        (asksForNames, told) = (false, .not)
-        DispatchQueue.main.async { [weak self, naming] in
+        (askedForNames, told) = (nil, .not)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             naming(ours)
-            if let self, names.isOurs == ours { (asksForNames, told) = (!ours, .told); wantsFrame() }
+            if names.isOurs == ours { (askedForNames, told) = (ours ? nil : CACurrentMediaTime(), .told); wantsFrame() }
         }
     }
 

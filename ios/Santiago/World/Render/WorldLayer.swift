@@ -130,8 +130,9 @@ final class WorldMap: MapWorld {
             DispatchQueue.main.async { self?.asksForFrame() }
         }
         r.isHeld = { [weak host] in host?.isHeld ?? false }
-        r.covering = { [weak host] all in host?.showsFlat = !all }
-        r.naming = { [weak host] own in host?.showsFlatNames = !own }
+        // (only the world the map has: one that was before it would hide what nobody shows again)
+        r.covering = { [weak self, weak host] all in if let host, let self, host.world === self { host.showsFlat = !all } }
+        r.naming = { [weak self, weak host] own in if let host, let self, host.world === self { host.showsFlatNames = !own } }
         r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
         rides.changed = { [weak host] in host?.heightsChanged() }
         r.middleMoved = { [weak host] in DispatchQueue.main.async { host?.middleMoved() } }

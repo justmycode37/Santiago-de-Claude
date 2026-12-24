@@ -65,9 +65,11 @@ final class NamePart: WorldPart {
     static var isOff = false
     #endif
 
-    /// Nothing was missing for the last answer; when the last one came for which something was, or something was still on its way.
-    private var isAll = false, heard: Double?
+    /// Whether they may take the place of the flat map's.
+    var standing = NameStanding()
     private(set) var hasNames = false
+    /// The world was seen in the last frame.
+    private var wasSeen = false
 
     /// Every name there is room for is there and has come in. (For pictures and tests.)
     var isSettled: Bool { !isBusy && coming == nil && drawn != nil }
@@ -96,6 +98,9 @@ final class NamePart: WorldPart {
         NameCost.frame()
         #endif
         return NameCost.time {
+            // (whoever comes back to 3D may be somewhere else by then: what is there is looked at anew)
+            if wasSeen, !world.isSeen { standing.begin(); turn.again(); told = -.infinity }
+            wasSeen = world.isSeen
             // (first which frames are done, then whether some were lost: so none is missed)
             let ring = world.gpu.ring, finished = ring.finished, isOnItsWay = loads.look(finished: finished, failures: ring.failures)
             // (never in a frame that has tiles to take in)
@@ -110,15 +115,25 @@ final class NamePart: WorldPart {
         }
     }
 
-    /// What is there is all there is to come. (Without a network some of it never comes: then as soon as nothing has been on its way for a while.)
     private func stand(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
-        // (in the frame after their first: so the fade of all of them is never ahead of each one's own)
-        guard let last = heard, coming == nil, drawn.map({ $0.at < frame.time }) ?? true else { return false }
-        if isAll { return true }
-        let busy = world.feed.isBusy, left = busy ? WorldEntry.quiet : WorldEntry.quiet - (frame.time - last)
-        if busy { heard = frame.time }
-        if left > 0 { world.soon(left) }
-        return left <= 0
+        let view = seen(frame, world), left = standing.wait(view, frame.time, isComing: coming != nil, changed: drawn?.at, isOnItsWay: isOnItsWay(world.feed))
+        if let left, left > 0 { world.soon(left) }
+        return left == 0
+    }
+
+    /// Tiles or letters it has asked for, and that may still come. (What failed is asked for again and again: nobody waits for that.)
+    private func isOnItsWay(_ feed: TileFeed) -> Bool {
+        func some(_ keys: Set<TileKey>, _ source: Int?, _ stock: NameStock) -> Bool {
+            guard let source else { return false }
+            return keys.contains { !stock.knows($0) && !feed.hasFailed(TileQueue.Job(source: source, key: $0)) }
+        }
+        return some(wanted, tiles, blobs) || some(wantedGlyphs, letters, glyphs)
+    }
+
+    private func seen(_ frame: WorldFrame, _ world: WorldContext) -> NameTurn.Seen {
+        let look = world.look, style = look.satellite ? "ground-satellite" : look.isDark ? "ground-dark" : "ground-light"
+        return NameTurn.Seen(latitude: frame.middle.latitude, longitude: frame.middle.longitude, zoom: frame.zoom, pitch: frame.pitch, bearing: frame.bearing, shift: frame.shift,
+                             style: style, version: version, land: world.ground?.version ?? 0)
     }
 
     /// The pictures of new names go into the one they are all in, between the frames: nothing is written to where one on its way reads.
@@ -140,9 +155,7 @@ final class NamePart: WorldPart {
 
     private func ask(_ frame: WorldFrame, _ world: WorldContext) {
         guard !isBusy, coming == nil, let maker else { return }
-        let look = world.look, style = look.satellite ? "ground-satellite" : look.isDark ? "ground-dark" : "ground-light"
-        let now = NameTurn.Seen(latitude: frame.middle.latitude, longitude: frame.middle.longitude, zoom: frame.zoom, pitch: frame.pitch, bearing: frame.bearing, shift: frame.shift,
-                                style: style, version: version, land: world.ground?.version ?? 0)
+        let now = seen(frame, world)
         guard let wait = turn.wait(now, frame.time) else { return }
         // (at the end of a move once more, though no frame is due then)
         guard wait <= 0 else { world.soon(wait); return }
@@ -153,7 +166,7 @@ final class NamePart: WorldPart {
         blobs.ask()
         glyphs.ask()
         let heights = world.ground?.heights
-        let question = NameQuestion(NameMaker.Ask(frame: frame, style: style, tiles: blobs.there, nothing: blobs.none, letters: glyphs.there, noLetters: glyphs.none,
+        let question = NameQuestion(NameMaker.Ask(frame: frame, style: now.style, tiles: blobs.there, nothing: blobs.none, letters: glyphs.there, noLetters: glyphs.none,
                                                                                 signs: signs, labels: labels, reserved: reserved, land: { heights?($0) }, shownAt: drawn?.at ?? frame.time,
                                                                                 generation: generation, isCalm: world.isCalm))
         let work = Task.detached(priority: .medium) { await question.take(to: maker) }
@@ -169,8 +182,7 @@ final class NamePart: WorldPart {
                     if let world, !self.isResting { self.want(a, world.feed) }
                     if let b = a.batch { self.coming = (b, a.load, CACurrentMediaTime()) }
                     if a.isShort { self.turn.again() }
-                    if !a.isAll || self.heard == nil { self.heard = CACurrentMediaTime() }
-                    self.isAll = a.isAll
+                    self.standing.answered(now, CACurrentMediaTime(), isAll: a.isAll)
                 }
                 // (it moved meanwhile, or something came: in a frame of its own)
                 world?.feed.arrived()
@@ -238,7 +250,8 @@ final class NamePart: WorldPart {
         (wanted, used, wantedGlyphs) = ([], [], [])
         // (what a frame on its way still reads is kept by that one)
         (drawn, coming, loads) = (nil, nil, NameLoads())
-        (isAll, heard, hasNames) = (false, nil, false)
+        standing.begin()
+        hasNames = false
     }
 }
 
@@ -248,6 +261,13 @@ nonisolated struct NameTurn {
     struct Seen: Equatable {
         var latitude: Double, longitude: Double, zoom: Double, pitch: Double, bearing: Double, shift: Double
         var style: String, version: Int, land: Int
+
+        /// The names of the one are, but for a few at the edge, those of the other: the same colours, less than half a screen between them.
+        func isLike(_ o: Seen) -> Bool {
+            let points = LiveGeo.distM(CLLocationCoordinate2D(latitude: latitude, longitude: longitude), CLLocationCoordinate2D(latitude: o.latitude, longitude: o.longitude))
+                / MapZoom.metresPerPoint(zoom: max(zoom, o.zoom), latitude: latitude)
+            return style == o.style && abs(zoom - o.zoom) < 1 && points < 400
+        }
     }
     /// Seconds between two answers. (MapLibre's own names have 0.3.)
     static let often = 0.25
@@ -259,6 +279,45 @@ nonisolated struct NameTurn {
     mutating func ask(_ now: Seen, _ time: Double) { (seen, style, asked) = (now, now.style, time) }
     /// Once more, though nothing has changed: when it is their turn, not before.
     mutating func again() { seen = nil }
+}
+
+/// When the world's names may take the place of the flat map's: once all of this view are there, or all that is to be had for now. (Without a network some never come.)
+nonisolated struct NameStanding {
+    /// Seconds after the first answer at which they do whatever is still missing: the flat map's stand in the wrong places on the land, and a few that come later are better than that.
+    var most = 2.0
+    /// What the last answer is for.
+    private var view: NameTurn.Seen?
+    /// When the first one for this place and these colours came, and the first frame that has it.
+    private var first = 0.0, drawn: Double?
+    /// When something they need was last on its way.
+    private var last = 0.0, isAll = false
+
+    /// Another place, or another map: all from the beginning.
+    mutating func begin() { (view, drawn, isAll) = (nil, nil, false) }
+
+    /// - Parameter isAll: it is known of every tile and every letter of that view what there is
+    mutating func answered(_ seen: NameTurn.Seen, _ time: Double, isAll: Bool) {
+        // (not for each step of a map that moves: with something missing on the way it would never be time)
+        if view.map({ !$0.isLike(seen) }) ?? true { (first, last, drawn) = (time, time, nil) }
+        (view, self.isAll) = (seen, isAll)
+    }
+
+    /// Asked in each frame.
+    /// - Parameters:
+    ///   - isComing: an answer waits for a frame that has room for it
+    ///   - changed: when the names that are drawn came into the picture
+    ///   - isOnItsWay: tiles or letters they need are
+    /// - Returns: seconds until it is to be looked at again, 0: they stand, nil: not before the next answer
+    mutating func wait(_ now: NameTurn.Seen, _ time: Double, isComing: Bool, changed: Double?, isOnItsWay: Bool) -> Double? {
+        guard let view, view.isLike(now) else { return nil }
+        if isOnItsWay { last = time }
+        if drawn == nil, !isComing { drawn = time }
+        // (in the frame after their first: so the fade of all of them is never ahead of each one's own)
+        let next = 1 / 60.0
+        guard let drawn, drawn < time else { return next }
+        let isIn = !isComing && (changed ?? 0) < time, left = isAll ? 0 : WorldEntry.quiet - (time - last)
+        return max(0, min(isIn ? left : max(left, next), most - (time - first)))
+    }
 }
 
 /// Tiles, or letters, that have come, and those there are none of. A question holds them until its answer is there: one that came in between would have all of them copied, so it waits.
