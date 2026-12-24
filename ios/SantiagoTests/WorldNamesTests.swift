@@ -343,7 +343,7 @@ struct WorldNamesTests {
     /// The map is zoomed out, or in, and no tile of the new level is there: who is seen stands, a coarser tile says who else there is, and only who is known to have gone goes.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameStandsUntilItIsKnownThatItHasGone() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), tiles = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0)])]
-        let first = try await Self.answer(maker, Self.ask(15, at: 1, tiles))
+        let first = try await Self.answer(maker, Self.ask(14.5, at: 1, tiles))
         #expect(first.keys.contains(Self.key) && first.batch.map(Self.stay) == 1)
         // zoomed out: another tile is wished for, and is not there
         let far = 13.0, out = try await Self.answer(maker, Self.ask(far, at: 2, tiles, shownAt: 1))
@@ -368,6 +368,31 @@ struct WorldNamesTests {
         // (only where the finer one is not there: that one knows better)
         let known = try await Self.answer(maker, Self.ask(near, at: 6, coarse, nothing: filled.keys, shownAt: 5))
         #expect(known.batch.map(Self.stay) == 0 && !known.used.contains(up))
+    }
+
+    /// The same name further along the street, or in a part of the map that is there already, takes nobody's place; close by it does. And far above, a street's name is not left standing.
+    @Test func theSameNameFarAwayTakesNoPlace() throws {
+        let street = Thing(layer: "transportation_name", points: [Self.at(-300, 0), Self.at(300, 0)], words: ["name:latin": "Fuhren", "class": "minor"]), near = Self.frame(zoom: 15.4, pitch: 45)
+        let n = try #require(WorldNames.names([(Self.key, try Self.tile([street]))], try Self.style(), near) { _ in 800 }.first), gaps = [GroundPages.parent(Self.key, up: 4)], o = near.anchor
+        #expect(n.tile == Self.key && n.isLine && abs(n.zoom - 15.4) < 0.1)
+        func other(_ east: Double) -> WorldName { var m = n; (m.id, m.at) = ("\(east)", o.place(SIMD2(east, 0))); return m }
+        func stay(_ list: [WorldName], beside found: [WorldName] = [], zoom: Double = 14.4) -> [String] { WorldNames.staying(list, gaps: gaps, beside: found, Self.frame(zoom: zoom, pitch: 45)) { _ in 800 }.map(\.id) }
+        #expect(stay([n]) == [n.id] && stay([n], beside: [other(2000)]) == [n.id] && stay([n], beside: [other(300)]) == [] && stay([n], beside: [n]) == [])
+        #expect(stay([n, other(2000)]).count == 2 && stay([n, other(300)]).count == 1)
+        #expect(stay([n], zoom: 13.2) == [])
+        #expect(WorldNames.staying([n], gaps: [], beside: [], near) { _ in 800 }.isEmpty)
+    }
+
+    /// The tile of the new level is not there, and the map changes its colours: the name takes them on from the tile it is from.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameThatStandsTakesOnOtherColours() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), tiles = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0)])]
+        _ = try await Self.answer(maker, Self.ask(14.5, at: 1, tiles))
+        let dark = try await Self.answer(maker, Self.ask(13, at: 2, tiles, style: "ground-dark", shownAt: 1))
+        #expect(!dark.keys.contains(Self.key) && dark.used.contains(Self.key))
+        #expect(dark.batch.map(Self.stay) == 1 && dark.load?.copies.count == 1)
+        // (without that tile it stands as it is)
+        let light = try await Self.answer(maker, Self.ask(13, at: 3, [:], shownAt: 2))
+        #expect(light.batch == nil)
     }
 
     /// Other colours have another typeface for summits: until its letters are there the name stays as it was.
@@ -398,6 +423,35 @@ struct WorldNamesTests {
         #expect(!next.isShort && next.load?.copies.map(\.spot) == [size] && next.batch.map(Self.stay) == 1)
     }
 
+    /// A name without room for its new look keeps the old one while another goes, whose room it gets then.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameWaitsForTheRoomOfOneThatGoes() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), f = 15.0, both = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0), Self.quarter("FGHIJ", 0, 250)])]
+        let spots = try #require(try await Self.answer(NameMaker(device), Self.ask(f, at: 1, both)).load).copies.map(\.spot), size = try #require(spots.first)
+        try #require(spots.count == 2)
+        let maker = NameMaker(device, wide: size.width + 8, high: 2 * (size.height + 8))
+        let first = try await Self.answer(maker, Self.ask(f, at: 1, both))
+        #expect(first.batch.map(Self.stay) == 2 && !first.isShort)
+        // the second one is hidden by a vehicle's label, the first is to have other colours
+        var ask = try Self.ask(f, at: 2, both, style: "ground-dark", shownAt: 1)
+        let up = try #require(ask.frame.point(ask.frame.metres(LocalFrame(Self.valley).place(SIMD2(0, 250)), height: 800)))
+        ask.labels = [CGRect(x: up.x - 60, y: up.y - 30, width: 120, height: 60)]
+        let waits = try await Self.answer(maker, ask)
+        #expect(waits.isShort && waits.load == nil && waits.batch.map(Self.stay) == 1 && waits.batch?.names.count == 2)
+        var again = try Self.ask(f, at: 3, both, style: "ground-dark", shownAt: 2)
+        again.labels = ask.labels
+        let next = try await Self.answer(maker, again)
+        #expect(!next.isShort && next.load?.copies.count == 1 && next.batch.map(Self.stay) == 1 && next.batch?.names.count == 1)
+    }
+
+    /// Two gaps, one with a coarser tile right above it, one with only the one above that: each speaks only for its own.
+    @Test func aCoarserTileSpeaksOnlyForItsOwnGap() throws {
+        let up = GroundPages.parent(Self.key), m = LocalFrame(Self.valley), n = Double(1 << 13), at = SIMD2(Int((m.x * n - Double(up.x)) * 4096), Int((m.y * n - Double(up.y)) * 4096))
+        let t = try Self.tile([Thing(layer: "place", points: [at], words: ["name:latin": "ABCDE", "class": "suburb", "rank": "5"])]), s = try Self.style(), f = Self.frame(zoom: 15, pitch: 30)
+        func names(_ gaps: [TileKey]) -> Int { WorldNames.names([], coarser: [(up, t, gaps)], s, f) { _ in 800 }.count }
+        let beside = try #require((0..<4).map { GroundPages.child(up, $0) }.first { $0 != Self.key })
+        #expect(names([Self.key]) == 1 && names([beside]) == 0 && names([]) == 0)
+    }
+
     /// Whatever comes first, an old question or the word that all has gone: of what was before nothing is left, and nothing of it is answered.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func anOldQuestionIsNotAnswered() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), f = 15.0, tiles = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0)])]
@@ -426,6 +480,48 @@ struct WorldNamesTests {
         // (not all had room in the picture)
         turn.again()
         #expect(abs((turn.wait(seen(12), 5.1) ?? 0) - 0.15) < 0.001 && turn.wait(seen(12), 5.3) == 0)
+    }
+
+    /// While a question holds the tiles nothing is put among them: what comes then is there after the answer.
+    @Test func whatComesDuringAnAnswerIsThereAfterIt() throws {
+        let blob = try Self.blob([Self.quarter("ABCDE", 0, 0)]), other = TileKey(3, 1, 1), none = TileKey(3, 2, 2)
+        var s = NameStock()
+        s.came(Self.key, blob)
+        s.ask()
+        s.came(other, blob)
+        s.came(none, nil)
+        #expect(Set(s.there.keys) == [Self.key] && s.none.isEmpty)
+        s.answered()
+        #expect(Set(s.there.keys) == [Self.key, other] && s.none == [none] && s.knows(none) && !s.knows(TileKey(3, 3, 3)))
+        s.keep([other])
+        #expect(Set(s.there.keys) == [other])
+        // (all of it goes while a question is asked)
+        s.ask()
+        s.came(Self.key, blob)
+        s.clear()
+        s.answered()
+        #expect(s.there.isEmpty && s.none.isEmpty)
+    }
+
+    /// Pictures of names on their way into the one of all: each once and in their order, but after a lost frame all of those again that may not have come.
+    @Test func whatALostFrameWasToCopyIsCopiedAgain() {
+        var l = NameLoads<Int>()
+        var follows = false
+        func due(_ finished: Int, _ failures: Int, in frame: Int) -> [Int] {
+            follows = l.look(finished: finished, failures: failures)
+            var out: [Int] = []
+            while let n = l.next { out.append(n); l.sent(in: frame) }
+            return out
+        }
+        l.add(1)
+        #expect(due(0, 0, in: 1) == [1] && due(0, 0, in: 2) == [] && follows)
+        l.add(2)
+        #expect(due(1, 0, in: 3) == [2])
+        // Frame 3 is lost; what came with frame 1 is there.
+        l.add(3)
+        #expect(due(3, 1, in: 4) == [2, 3])
+        #expect(due(3, 1, in: 5) == [] && follows && due(4, 1, in: 6) == [] && follows)
+        #expect(due(5, 1, in: 7) == [] && !follows, "then the map rests")
     }
 
     // MARK: On the screen
@@ -488,7 +584,8 @@ struct WorldNamesTests {
         #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 && part.isSettled })
         // An answer is on its way when all of it goes.
         p.renderer.context.look = .light
-        await p.draw(camera)
+        p.prepare(camera)
+        #expect(!part.isSettled)
         p.renderer.context.isSeen = false
         part.shrink()
         for _ in 0..<40 {

@@ -9,6 +9,8 @@ nonisolated struct WorldName: Identifiable, Sendable, Equatable {
     var kind: NameStyle.Kind, look: NameLook, stand: NameStand
     /// Whose name goes first where there is not room for all: smaller first. Rivers and streets come last: upright they take the room that along their line they do not.
     var importance: Double
+    /// What it was read from, and the zoom it was chosen at; whether it is one of a line (a street, a river), which may have it again further on.
+    var tile: TileKey, zoom: Double, isLine: Bool
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.stand == b.stand && a.importance == b.importance && a.at.latitude == b.at.latitude && a.at.longitude == b.at.longitude }
 }
@@ -55,22 +57,21 @@ nonisolated enum WorldNames {
 
     /// The names in these tiles, as they are seen in this frame.
     /// - Parameters:
-    ///   - gaps: wished tiles that are not there yet
-    ///   - coarser: what is read for them, each only where a gap is
+    ///   - coarser: what is read in place of wished tiles that are not there yet, each only where those are that it stands in for
     ///   - land: metres above the sea; nil where it is not known. A summit knows its own.
-    static func names(_ tiles: [(key: TileKey, tile: VectorTile)], gaps: [TileKey] = [], coarser: [(key: TileKey, tile: VectorTile)] = [], _ style: NameStyle, _ f: WorldFrame,
+    static func names(_ tiles: [(key: TileKey, tile: VectorTile)], coarser: [(key: TileKey, tile: VectorTile, gaps: [TileKey])] = [], _ style: NameStyle, _ f: WorldFrame,
                       land: (CLLocationCoordinate2D) -> Double?) -> [WorldName] {
         // (it is asked anew a few times a second: what comes in meanwhile is there already)
         let room = CGSize(width: f.size.width * 0.3, height: f.size.height * 0.2)
         var out: [WorldName] = [], there: [String: [(at: SIMD3<Double>, apart: Double)]] = [:]
-        let gaps = gaps.map(GroundPages.rect)
+        let gaps = tiles.map { _ in [MercatorRect]() } + coarser.map { $0.gaps.map(GroundPages.rect) }
         for (order, l) in style.layers.enumerated() {
-            for (i, (key, tile)) in (tiles + coarser).enumerated() {
+            for (i, (key, tile)) in (tiles + coarser.map { ($0.key, $0.tile) }).enumerated() {
                 guard let layer = tile.layers[l.from] else { continue }
                 let r = GroundPages.rect(key), unit = r.width / Double(layer.extent)
                 for g in layer.features {
                     guard let spot = spot(g, layer, l) else { continue }
-                    if i >= tiles.count, !gaps.contains(where: { $0.holds(r.west + spot.at.x * unit, r.north + spot.at.y * unit) }) { continue }
+                    if i >= tiles.count, !gaps[i].contains(where: { $0.holds(r.west + spot.at.x * unit, r.north + spot.at.y * unit) }) { continue }
                     let at = f.anchor.place(SIMD2(r.west + spot.at.x * unit - f.anchor.x, f.anchor.y - r.north - spot.at.y * unit) / f.anchor.metre)
                     let p = f.metres(at, height: land(at) ?? layer.value(g, "ele").number ?? f.shift)
                     guard let seen = f.point(p), seen.x > -room.width, seen.y > -room.height, seen.x < f.size.width + room.width, seen.y < f.size.height + room.height else { continue }
@@ -80,17 +81,55 @@ nonisolated enum WorldNames {
                     // (a street has to be about as long as its name)
                     if l.isLine, spot.length * unit / f.anchor.metre * points < Double(n.text.count) * n.look.size * 0.45 { continue }
                     // The same name in the next tile, or in a coarser one of the same place: once is enough. A long river has it again further on.
-                    let apart = (l.isLine ? 320 : 120) / points
+                    let apart = apart(l.isLine) / points
                     let same = "\(l.from)|\(n.text)"
                     if there[same]?.contains(where: { simd_length($0.at - p) < max($0.apart, apart) }) == true { continue }
                     there[same, default: []].append((p, apart))
                     out.append(WorldName(id: "\(same)|\(Int((at.latitude * 200).rounded()))|\(Int((at.longitude * 200).rounded()))", text: n.text, at: at, kind: l.kind, look: n.look, stand: n.stand,
-                                         importance: Double(l.isLine ? order + style.layers.count : order) * 1000 + min(max(n.rank, 0), 999)))
+                                         importance: Double(l.isLine ? order + style.layers.count : order) * 1000 + min(max(n.rank, 0), 999), tile: key, zoom: zoom, isLine: l.isLine))
                 }
             }
         }
         var ids = Set<String>()
         return out.filter { ids.insert($0.id).inserted }
+    }
+
+    /// Points from a name within which the same one is not written again.
+    private static func apart(_ isLine: Bool) -> Double { isLine ? 320 : 120 }
+
+    /// Which of the names that are seen stand on although what they were read from is not among the wished tiles any more: those where a wished tile is not there yet. Not beside the same
+    /// name, and not where the map has gone so far away that they would be much too large.
+    static func staying(_ seen: [WorldName], gaps: [TileKey], beside found: [WorldName], _ f: WorldFrame, land: (CLLocationCoordinate2D) -> Double?) -> [WorldName] {
+        struct Same: Hashable { var text: String, kind: NameStyle.Kind }
+        let gaps = gaps.map(GroundPages.rect), ids = Set(found.map(\.id))
+        guard !gaps.isEmpty else { return [] }
+        func at(_ n: WorldName) -> SIMD3<Double> { f.metres(n.at, height: land(n.at) ?? f.shift) }
+        var there = Dictionary(grouping: found, by: { Same(text: $0.text, kind: $0.kind) }).mapValues { $0.map(at) }
+        return seen.sorted { ($0.importance, $0.id) < ($1.importance, $1.id) }.filter { n in
+            let m = LocalFrame(n.at)
+            guard !ids.contains(n.id), gaps.contains(where: { $0.holds(m.x, m.y) }) else { return false }
+            let p = at(n), same = Same(text: n.text, kind: n.kind), apart = apart(n.isLine) / f.points(at: p)
+            guard zoom(f, at: p) > n.zoom - 2, there[same]?.contains(where: { simd_length($0 - p) < apart }) != true else { return false }
+            there[same, default: []].append(p)
+            return true
+        }
+    }
+
+    /// The same name in other colours, from the tile it was read from. nil: there is none in this style
+    static func again(_ n: WorldName, _ tile: VectorTile, _ style: NameStyle) -> WorldName? {
+        let r = GroundPages.rect(n.tile), m = LocalFrame(n.at)
+        for l in style.layers where l.kind == n.kind && l.isLine == n.isLine {
+            guard let layer = tile.layers[l.from] else { continue }
+            let unit = r.width / Double(layer.extent)
+            for g in layer.features {
+                guard let spot = spot(g, layer, l), abs(r.west + spot.at.x * unit - m.x) < unit, abs(r.north + spot.at.y * unit - m.y) < unit,
+                      let to = style.name(l, GroundStyle.Scene(zoom: n.zoom, layer: layer, feature: g)), to.text == n.text else { continue }
+                var out = n
+                (out.look, out.stand) = (to.look, to.stand)
+                return out
+            }
+        }
+        return nil
     }
 
     /// Where a feature's name stands, in the tile's numbers: the point itself, or the middle of its longest line.
