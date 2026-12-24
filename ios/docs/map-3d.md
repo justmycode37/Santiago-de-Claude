@@ -128,6 +128,8 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
   looks another way, and a cliff was a comb. swissALTI3D (2 m grid, Lauterbrunnen's western wall) has no such teeth. The shape is left alone. The picture of the ground is taken
   up to 24 times softer there, or every line of the flat rock drawing would be a stripe from the top of the wall to its foot. In its place there is a plain light grey with
   strokes as a draughtsman has them, layers and short clefts, near by only. These strokes are **drawn, not measured**: they say "rock", not which rock.
+  Up to some 600 m away the slope of the triangle itself counts as well, and the wall has the tone of the ground: at a retaining wall's upper edge the smoothed slope is only half as steep, and
+  the kerb above it ran down the wall in zigzags (Spiez, behind the tracks). So the ragged edge the land has at such walls (22 of the 70 largest stations have 40 m or more of it) needs no cuts.
 - **Paths, trails and the dashes of tunnels are at most 1.5 m wide on the ground** (`GroundStyle.Layer.widest`). The flat map gives them points, which from close by were as wide as a road. From afar they are as the flat map has them, never under some 1.8 pixels of a page.
 - **Softer than the flat map** (`GroundStyle.soften`): roads and tracks bend within 12 m of a corner, streams within 10, shores and woods within 4, with round joins. The edge lines of roads are
   fine and fade away the further off a page is. From zoom 13.4 on a track is what the stations' modelled ones are, a pale bed of 3.5 m, nearer by with two rails, so there is no step where a station begins.
@@ -137,8 +139,10 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - Woods, meadows and rock drawing on flat ground have the flat map's own strength, so the ground keeps its colours as the map tilts.
 
 - **Cuts** (`LandCut`): where swisstopo's land is wrong under a landmark, or older than it, the landmark's list has a polygon in which the land is never higher than `max` or never lower
-  than `min` (`ground` in `docs/landmarks.md`; first for the Sphinx, whose hollow pavilion had a hump of terrain in it). The mesh gets new points along the polygon and along a line 0.25 m
+  than `min` (`ground` in `docs/landmarks.md`; first for the Sphinx, whose hollow pavilion had a hump of terrain in it; at Zürich Stadelhofen for the hill that hung over track 3 under the promenade). The mesh gets new points along the polygon and along a line 0.25 m
   outside it, so it stays closed and the step is sharp. It is done as a tile is opened, away from the main thread, from level 13; the stored tile keeps swisstopo's heights, and tiles without a cut cost nothing.
+- **Known, left as it is**: swisstopo's buildings have some that lie in the ground (two water reservoirs behind Montebello); their roofs show as pale, ragged patches. Of 1,553 buildings round the landmarks 13 stand less than 1 m out of it.
+  Under Stadelhofen's promenade its path is painted on the lowered land, a pale strip beside track 3.
 
 - **In the dark the light draws, not the shade**: on black there is none to be seen. Slopes that look to the sun rise to the grey of the roofs, the steeper the lighter, ice a step more and slightly cool; the
   others stay near the black of the plain, and cliffs stand out on any side. The same ridges are to be seen as in the light picture.

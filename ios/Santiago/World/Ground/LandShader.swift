@@ -99,12 +99,17 @@ nonisolated enum LandShader {
 
     fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
-        float away = length(in.p), wall = (1 - smoothstep(0.34, 0.72, up.z)) * w.rise;
+        float away = length(in.p), near = 1 - smoothstep(400.0, 900.0, away), wall = 1 - smoothstep(0.34, 0.72, up.z);
+        // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by the triangle's own slope counts too)
+        float3 face = cross(dfdx(in.p), dfdy(in.p));
+        wall = max(wall, near * (1 - smoothstep(0.2, 0.5, abs(face.z) / max(1e-12, length(face))))) * w.rise;
         // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
         float4 ground = groundPicture(g, pages, in.p, 1 + 23 * wall);
         float pixel = max(length(dfdx(in.p)), length(dfdy(in.p)));
         if (wall > 0 && w.satellite == 0) {
             float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);
+            // (a wall by a railway is no rock: near by it has the tone of the ground)
+            rock = mix(rock, g.plain.rgb, near);
             if (pixel < 34 * 0.12) {
                 float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
                 float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
