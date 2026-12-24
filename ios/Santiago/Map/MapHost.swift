@@ -1169,6 +1169,16 @@ final class MapHost: NSObject {
     var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } + placed.reserved }
     private var placed: (items: [MapLabelLayout.Item], sides: [Int?], reserved: [CGRect]) = ([], [], [])
 
+    /// For the vehicles' badges, which keep clear of them: where the railway stations' names are. Points of the map's view, this moment.
+    var stationNames: [CGRect] {
+        guard let project else { return [] }
+        // (asked for in each frame of the vehicles: whoever is there now, not at the last layout)
+        return surfaces.flatMap { s in s.markers.values.lazy.filter(\.marker.isStation) }.compactMap { a in
+            guard a.isThere, let side = a.nameSide, side < a.marker.nameStyle.sides.count, let size = a.marker.nameSize(theme, orMeasure: false),
+                  let p = project.point(a.seenAt, height: height(a)) else { return nil }
+            return PlacedMarker.nameRect(a.marker.nameStyle.sides[side], icon: a.iconRect(at: p), size: size)
+        }
+    }
     /// The world shows other labels of vehicles than before, or they have moved on (`MapWorld.labels`).
     func labelsMoved() { namesSoon() }
 

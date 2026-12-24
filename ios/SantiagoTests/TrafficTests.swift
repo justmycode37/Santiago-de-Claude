@@ -358,7 +358,9 @@ import Testing
         for (at, _) in roofs {
             // (what is seen through that point is a metre and a half further on)
             let sea = Float(s.row.level + at.z - 5.5), coach = Traffic.Coach(rear: SIMD3(-12, 1.5, sea), width: 3, front: SIMD3(12, 1.5, sea), height: 4, colour: Traffic.colour(0xE3000F, 1), before: 0.7)
-            let roof = try await s.colour(at, pitch: 45, nil), with = try await s.colour(at, pitch: 45, coach)
+            let roof = try await s.colour(at, pitch: 45, nil), alone = s.part.triangles, with = try await s.colour(at, pitch: 45, coach)
+            // (the roofs are gone through once more for those under them, and only for them)
+            #expect(s.part.triangles - alone == s.mesh.panes.count / 3)
             gains.append(Self.saturation(with) - Self.saturation(roof))
             s.picture.renderer.context.look.strong = true
             strong.append(Self.saturation(try await s.colour(at, pitch: 45, coach)) - Self.saturation(roof))
