@@ -266,8 +266,14 @@ nonisolated struct BridgeIndex: Sendable {
         guard s.toLand < Self.ease else { return 0 }
         let r = file.pieces[s.piece].points, end = file.points[s.end == 0 ? r.lowerBound : r.upperBound - 1]
         guard let l = land(BridgeFile.place(end)) else { return 0 }
-        let gap = l + 0.06 - Double(end.z) / 100
-        return abs(gap) < BridgeMesh.most ? gap * (1 - BridgeMesh.eased(s.toLand, s.length)) : 0
+        return BridgeMesh.comes(l + 0.06 - Double(end.z) / 100) * (1 - BridgeMesh.eased(s.toLand, s.length))
+    }
+
+    /// Metres above the sea of what is on a deck: where the bank covers the deck's end it is on the bank.
+    func height(_ s: Spot, at p: CLLocationCoordinate2D, _ land: (CLLocationCoordinate2D) -> Double?) -> Double {
+        let up = gap(s, land), h = s.height + up
+        guard up > 0, let l = land(p), l > h, l - h < BridgeMesh.most else { return h }
+        return l
     }
 
     /// The piece something of this kind runs on here: the one whose middle is nearest among those that run its way. Without a direction only where there is
