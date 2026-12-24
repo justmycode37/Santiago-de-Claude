@@ -106,6 +106,12 @@ struct MapLabelLayoutTests {
         #expect(out[0] == 0)
         #expect(out[1] != 0)
     }
+    /// Who the map is from is not written over.
+    @Test func whatIsTakenStaysFree() {
+        #expect(MapLabelLayout.place([item(1, x: 0)], taken: [CGRect(x: -20, y: 14, width: 60, height: 12)]) == [1])
+        #expect(MapLabelLayout.place([item(1, x: 0)], taken: [CGRect(x: -20, y: 0, width: 200, height: 40)]) == [nil])
+        #expect(MapLabelLayout.place([item(1, x: 0, always: true)], taken: [CGRect(x: -20, y: 0, width: 200, height: 40)]) == [0])
+    }
     @Test func theOpenOneAlways() {
         // between two others there is no room for its name
         func names(always: Bool) -> [Int?] { MapLabelLayout.place([item(1, x: 0), item(2, x: 60), item(3, x: 30, always: always)]) }

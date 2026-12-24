@@ -103,7 +103,8 @@ nonisolated enum MapLabelLayout {
     }
 
     /// For each item the index of the place its name goes to, nil where it has no room.
-    static func place(_ items: [Item], padding: CGFloat = 2) -> [Int?] {
+    /// - Parameter taken: room that no name gets
+    static func place(_ items: [Item], taken: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
         var out = [Int?](repeating: nil, count: items.count)
         var grid: [Int64: [(rect: CGRect, owner: Int)]] = [:]
         let cell: CGFloat = 80
@@ -118,6 +119,7 @@ nonisolated enum MapLabelLayout {
             let q = r.insetBy(dx: -padding, dy: -padding)
             return !cells(q).contains { c in grid[c]?.contains { $0.owner != i && $0.rect.intersects(q) } ?? false }
         }
+        for r in taken { add(r, -1) }
         for (i, item) in items.enumerated() { add(item.icon, i) }
         for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) {
             let places = items[i].places
