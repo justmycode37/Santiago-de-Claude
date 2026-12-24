@@ -124,7 +124,7 @@ extension AppModel {
 
     /// The page itself is on show: nothing opened from it, no search and no cover over it. Only then it asks for anything, and only then your
     /// position is sent for it (Settings › Privacy). (Under the side menu one still sees it.)
-    func isOnShow(_ page: AppPage, _ search: SearchStore) -> Bool { self.page == page && paths[page].isEmpty && !searching && !hasCover(search) }
+    func isOnShow(_ page: AppPage, _ search: SearchStore) -> Bool { isLookedAt(page, nil, search) }
 
     /// The sheet was pulled away: what was in it is closed, and the strip and the tabs are there again. (A trip under way goes on, in the strip.)
     func sheetPulledDown(_ search: SearchStore) {

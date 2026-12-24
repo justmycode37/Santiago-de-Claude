@@ -14,6 +14,7 @@ struct JourneyDetailScreen: View {
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
     @Environment(\.page) private var page
+    @Environment(\.route) private var route
 
     @State private var focus: StepFocus?
     /// The step the list goes to: the map opened at it, and half a sheet would show the first ones.
@@ -71,7 +72,7 @@ struct JourneyDetailScreen: View {
         }
         .onChange(of: store.stepWanted) { _, _ in takeStep() }
         // (its live times stand still meanwhile)
-        .onChange(of: app.isLookedAt(page, search)) { _, isBack in if isBack { Task { await store.poll() } } }
+        .onChange(of: app.isLookedAt(page, route, search)) { _, isBack in if isBack { Task { await store.poll() } } }
         .onDisappear { if !isPage { store.focusedPart = nil } }
     }
 
