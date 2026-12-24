@@ -7,7 +7,7 @@ The native port of the web app's place and address search, the place card and th
 ## How a search runs
 
 `SearchSession` is one field being typed in: the text, the rows, and what to say while there are none. It pauses 200 ms (60 when
-the answer is in memory), asks the engine ahead while the letters come in, and shows each source as it answers.
+the answer is in memory), asks the engine ahead while the letters come in (at once where no row on show fits, else after 120 to 160 ms), and shows each source as it answers.
 
 | Source | Asked |
 |---|---|
