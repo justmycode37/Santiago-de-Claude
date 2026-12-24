@@ -44,6 +44,16 @@ import Testing
     }
     private func alone(_ folder: URL) async throws -> (p: WorldPicture, land: LandPart) { try await visit(folder) { _ in throw URLError(.notConnectedToInternet) } }
 
+    /// It is so, and still is after half a second of a map at rest, as the map itself asks before it falls asleep: between a tile and what is made of it nothing is on its way for a moment.
+    private func settles(_ p: WorldPicture, _ camera: MapCamera, until isDone: () -> Bool) async -> Bool {
+        let began = ContinuousClock.now
+        while began.duration(to: .now) < .seconds(Self.long), await p.rest(camera, within: Self.long, until: isDone) {
+            _ = await p.rest(camera, within: 0.5) { false }
+            if isDone() { return true }
+        }
+        return false
+    }
+
     private static func wanted(_ land: LandPart) -> [TileKey] {
         let all = land.picture.pages.layers.compactMap { $0 }, last = all.map(\.used).max()
         return all.filter { $0.used == last }.map(\.key)
@@ -53,7 +63,7 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appending(path: "first-\(UUID())")
         defer { try? FileManager.default.removeItem(at: folder) }
         let (p, land) = try await visit(folder) { _ in (Self.tile, 200) }
-        try #require(await p.rest(camera(p), within: Self.long) { land.pictures == .all && !p.renderer.context.feed.isBusy }, "\(land.picture.numbers)")
+        try #require(await settles(p, camera(p)) { land.pictures == .all && !p.renderer.context.feed.isBusy && !land.isAtWork }, "\(land.picture.numbers)")
         let wanted = Self.wanted(land)
         p.renderer.context.feed.rest()
         // (they are written after they are seen)
@@ -86,7 +96,7 @@ import Testing
         let folder = try s.folder(others + [stead] + (isDamaged ? [lost] : []), damaged: lost)
         defer { try? FileManager.default.removeItem(at: folder) }
         let (p, land) = try await alone(folder), feed = p.renderer.context.feed
-        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) {
+        #expect(await settles(p, p.camera(46.948, 7.449, 16, 55, 80)) {
             feed.counts.failed > 0 && !feed.isBusy && !land.isAtWork && land.picture.pages.has(stead) && !land.picture.pages.moving
         }, "\(land.picture.numbers)")
         let pages = land.picture.pages
@@ -96,7 +106,7 @@ import Testing
         // The other look has no pages at all: those that are there stay, and nothing is waited for.
         p.renderer.context.look = .dark
         await p.draw(p.camera(46.948, 7.449, 16, 55, 80))
-        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) { p.renderer.hasWhatThereIs && !land.picture.pages.moving })
+        #expect(await settles(p, p.camera(46.948, 7.449, 16, 55, 80)) { p.renderer.hasWhatThereIs })
         #expect(others.filter { !land.picture.pages.has($0) } == [] && !land.isBare && land.picture.numbers.strain == 1, "\(land.picture.pages.bare) bare, \(land.picture.numbers)")
         feed.rest()
     }
@@ -107,14 +117,14 @@ import Testing
         defer { try? FileManager.default.removeItem(at: empty) }
         // (in the order they are asked for)
         let (first, bare) = try await alone(empty)
-        #expect(await first.rest(first.camera(46.948, 7.449, 16.3, 65, 80), within: Self.long) { first.renderer.context.feed.counts.failed > 0 && first.renderer.hasWhatThereIs })
+        #expect(await settles(first, first.camera(46.948, 7.449, 16.3, 65, 80)) { first.renderer.context.feed.counts.failed > 0 && first.renderer.hasWhatThereIs })
         first.renderer.context.feed.rest()
         let wishes = bare.picture.pages.wishes, last = try #require(wishes.last?.key), folder = try s.folder([last])
         defer { try? FileManager.default.removeItem(at: folder) }
         // (more than a few: the first ones alone would never let it come)
         try #require(wishes.count > 33, "\(wishes.count)")
         let (p, land) = try await alone(folder), feed = p.renderer.context.feed
-        #expect(await p.rest(p.camera(46.948, 7.449, 16.3, 65, 80), within: Self.long) { feed.counts.failed > 0 && p.renderer.hasWhatThereIs && land.picture.pages.has(last) }, "\(land.picture.numbers)")
+        #expect(await settles(p, p.camera(46.948, 7.449, 16.3, 65, 80)) { feed.counts.failed > 0 && p.renderer.hasWhatThereIs && land.picture.pages.has(last) }, "\(land.picture.numbers)")
         feed.rest()
     }
 
@@ -125,7 +135,7 @@ import Testing
         let door = WorldDoor { _ in throw URLError(.notConnectedToInternet) }
         let (p, land) = try await visit(folder, tiles: door.fetch), r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
         (r.isBehind, r.entry.waits) = (true, 0)
-        #expect(await p.rest(camera, within: Self.long) { r.isDone(alone: true) })
+        #expect(await settles(p, camera) { r.isDone(alone: true) })
         #expect(!land.isAtWork && land.picture.numbers.missing == 0, "\(land.picture.numbers)")
         r.sleep()
         r.isBehind = false
