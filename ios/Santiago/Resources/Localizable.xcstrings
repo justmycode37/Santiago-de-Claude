@@ -30377,24 +30377,24 @@
         }
       }
     },
-    "Places, walking routes with their stairs and entrances, railway tunnels, stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
+    "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
+            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Bauweise der Brücken, Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
+            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, construction des ponts, gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
+            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, struttura dei ponti, stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
           }
         }
       }
