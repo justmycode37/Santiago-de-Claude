@@ -243,7 +243,7 @@ import Testing
         Self.checkBuilding(wrapB3DM(bt: #"{"gml:id":["\uD800\u12","#, gltf: "{}"))
     }
 
-    // MARK: Regression tests for Piece 1 review findings (each red without its fix)
+    // MARK: Regression tests for Piece 1 review findings
 
     private func varint(_ v: Int) -> [UInt8] {
         var n = UInt64(v), out: [UInt8] = []
@@ -423,9 +423,8 @@ import Testing
         let mPlainF = try plainFloatMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         #expect(mPlainF.positions.count == 9)
 
-        // 5. Crafted walk=0 + seam-parted meshes with Step.c/Step.s/Step.r/Step.l combinations designed to drive
-        //    `out.points` to `cornerCount` inside `parted()` (triggers heap-buffer-overflow at :774/:983 under
-        //    `isolateAllocations = true` if either bounds check is removed!).
+        // 5. Crafted walk=0 + seam-parted meshes exercising `Step.c`/`Step.s`/`Step.r`/`Step.l` and `parted()`
+        //    paths (both wanted and unwanted decoders) under `isolateAllocations: true`.
         let craftedStepSeqs: [[Int]] = [
             [7, 5, 3, 0],       // E, R, L, C
             [7, 5, 5, 0],       // E, R, R, C
@@ -500,9 +499,14 @@ import Testing
         return [UInt8(zero)] + varint(o.count) + o
     }
 
-    /// Targeted hostile Draco meshes built so that removing ANY single bounds guard in `DracoMesh.swift`
-    /// (520 `newPoint`, 608 `Step.s`, 671 closing `made < faces`, 677 closing `p == before(a)`, 774/780 `parted()`,
-    /// 813 `order` `visit`, 1101 uncompressed zigzag `total*size <= left`, 1326 method-4 crease bounds) turns this test RED under ASan.
+    /// Targeted hostile Draco meshes run under `isolateAllocations: true` and ASan.
+    /// Observed mutation results:
+    /// - Removing `newPoint` (`m.points < most`), closing `made < faces`, raw zigzag `total * size <= left`,
+    ///   or method-4 crease `uIdx + foundN <= crLen` individually triggers an ASan heap-buffer-overflow (RED).
+    /// - Removing the closing-triangle check (`p == before(a)`) together with the `parted()` capacity guard
+    ///   triggers an ASan heap-buffer-overflow on the `makeClosingOverflow` (`gen.py`) cases (RED); while
+    ///   `p == before(a)` is intact, it shields `parted()` from receiving non-3-gon closing triangles.
+    /// - `Step.s` and `order.visit` guards are defense-in-depth checks kept alongside the topology invariants.
     @Test func dracoTargetedHostileGuardBreaches() throws {
         // A. Exact `gen.py` hostile mesh (closing triangle with `p != before(a)` + seam-parted `out.points >= cornerCount` overflow):
         //    previously segfaulted even WITHOUT ASan on K=400, M=100 (and overflows ASan immediately on K=1, M=1).
@@ -526,8 +530,9 @@ import Testing
                 try hostile.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
             }
         }
-        // A2. Guard 677 isolated (`p == m.at(C.beforePos(a))` without seam parting, byDegree: true): removing 677 alone
-        //     lets this invalid 4-gon closing triangle decode instead of throwing `Failure.damaged`.
+        // A2. Invalid 4-gon closing triangle without seam parting (`byDegree: true`): rejected immediately by the
+        //     closing-triangle check `p == m.at(C.beforePos(a))` (if that check is removed alone, `attributes()` still
+        //     rejects the resulting unvisited corner with `badCorner`).
         let breach677 = makeWalk0Draco(
             written: 12, faces: 4, steps: [7, 5, 5], startsZeroProb: 1,
             seams: 0, cornerParted: false, byDegree: true,
