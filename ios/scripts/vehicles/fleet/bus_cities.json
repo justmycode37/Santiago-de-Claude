@@ -94,6 +94,7 @@
   {"op": "post", "mode": "bus", "cat": "RUB", "in": "post-alps", "use": "post-mini"},
   {"op": "post", "mode": "bus", "cat": "RUB", "in": "post-town", "use": "post-mini"},
   {"op": "post", "mode": "bus", "cat": "EXB", "use": {"post-coach": 3, "post-solo": 2}},
+  {"op": "post", "mode": "bus", "cat": "EXB", "in": "post-town", "use": {"post-coach": 3, "post-solo": 2}},
   {"op": "post", "mode": "bus", "cat": "EXB", "in": "post-alps", "use": {"post-coach": 3, "post-decker": 1}},
   {"op": "post", "mode": "bus", "line": "120 121", "in": "post-east", "use": {"post-decker": 3, "post-solo": 1, "post-artic": 1}},
   {"op": "post", "mode": "bus", "line": "790 791", "in": "post-east", "use": {"post-decker": 2, "post-solo": 1}},

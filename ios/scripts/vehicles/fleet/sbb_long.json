@@ -20,7 +20,7 @@
   "sbb-ic2000-ew4-short": {"cars": ["sbb-re460/loco", "sbb-ic2000/b*3", "sbb-ew4/b*3", "sbb-ew4/bt"], "gap": 0.4},
   "sbb-ew4-8": {"cars": ["sbb-re460/loco", "sbb-ew4/b*7", "sbb-ew4/bt"], "gap": 0.4},
   "sbb-ew4-10": {"cars": ["sbb-re460/loco", "sbb-ew4/b*8", "sbb-ew4/bt"], "gap": 0.4},
-  "sbb-transalpin": {"cars": ["sbb-re460/loco", "sbb-ew4/b*2", "sbb-ew4/pano", "sbb-ew4/b*4"], "gap": 0.4},
+  "sbb-transalpin": {"cars": ["sbb-ew4/b*4", "sbb-ew4/pano", "sbb-ew4/b*2", "sbb-re460/loco"], "gap": 0.4},
   "sbb-gopex": {"cars": ["sbb-ew4/pano*2", "sbb-ew4/b", "sbb-ew4/pano*2", "sbb-ew4/b", "sbb-re460/re420"], "gap": 0.4},
   "sbb-db-ic2": {"cars": ["sbb-db-ic2/loco", "sbb-db-ic2/b*4", "sbb-db-ic2/bt"], "gap": 0.4}},
  "operators": {"sbb": ["Schweizerische Bundesbahnen SBB"]},
