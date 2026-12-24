@@ -204,6 +204,9 @@ struct JourneyMapPartsTests {
         d.show(train(platform: "8"), rerouted: [0: way])
         d.show(train(platform: "8"), rerouted: [0: way])
         #expect(d.builds == 3 && d.reads == 3 && d.parts?.lines.first?.coordinates.first?.latitude == 46.951)
+        // another language: a floor below ground is written otherwise from right to left, also where there is no ride
+        d.show(train(platform: "8"), rerouted: [0: way], language: AppLanguage(code: "ar", englishName: "Arabic"))
+        #expect(d.builds == 4 && d.reads == 3)
         d.show(nil)
         #expect(d.parts == nil)
     }
