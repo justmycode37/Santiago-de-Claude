@@ -7,18 +7,21 @@ final class HeldBlur: UIVisualEffectView {
     /// In points, up to the system's own (30 light, 20 dark).
     var radius: CGFloat { didSet { if radius != oldValue { showRadius() } } }
 
-    var isStill: Bool { didSet { if isStill != oldValue { hold() } } }
+    private let isStill: Bool
+    /// Dark whatever the app looks like.
+    private let isAlwaysDark: Bool
     private let fade = FadeView()
     private var animator: UIViewPropertyAnimator?
 
-    init(radius: CGFloat, isStill: Bool = false) {
+    init(radius: CGFloat, isStill: Bool = false, isAlwaysDark: Bool = false) {
         self.radius = radius
         self.isStill = isStill
+        self.isAlwaysDark = isAlwaysDark
         super.init(effect: nil)
         isUserInteractionEnabled = false
         mask = fade
         fade.backgroundColor = .black
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: HeldBlur, _: UITraitCollection) in view.hold() }
+        if !isAlwaysDark { registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: HeldBlur, _: UITraitCollection) in view.hold() } }
         // (the system ends an animation that stands still when the app goes away)
         for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willEnterForegroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(hold), name: name, object: nil)
@@ -42,7 +45,8 @@ final class HeldBlur: UIVisualEffectView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        hold()
+        // (one that begins on its way, while SwiftUI is placing its views, would be all there at once: a moment later)
+        if isStill || radius < 0.05 { hold() } else { DispatchQueue.main.async { [weak self] in self?.hold() } }
     }
 
     @objc private func hold() {
@@ -64,7 +68,7 @@ final class HeldBlur: UIVisualEffectView {
         return a
     }
 
-    private var isDark: Bool { traitCollection.userInterfaceStyle == .dark }
+    private var isDark: Bool { isAlwaysDark || traitCollection.userInterfaceStyle == .dark }
 
     private func showRadius() {
         isHidden = radius < 0.05
