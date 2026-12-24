@@ -79,10 +79,11 @@ final class LiveVehiclesStore {
     @ObservationIgnored private let makes = VehicleMakes()
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
-    init(app: AppModel, kante: KanteClient = .shared, clock: EngineClock = EngineClock()) {
+    /// - Parameter kante: nil: the engine the app asks
+    init(app: AppModel, kante: KanteClient? = nil, clock: EngineClock = EngineClock()) {
         self.clock = clock
         self.app = app
-        self.kante = kante
+        self.kante = kante ?? app.kante
     }
 
     // MARK: What is wanted

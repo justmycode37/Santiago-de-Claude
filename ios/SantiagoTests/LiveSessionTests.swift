@@ -698,6 +698,26 @@ final class LiveSessionTests: XCTestCase {
         vehicles.show(line: nil)
     }
 
+    /// Nobody has chosen them: a map near enough shows them, and asks the app's engine for them (in a test never the real one).
+    func testTheMapsVehiclesAreOnAndComeFromTheAppsEngine() async {
+        defer { Wire.vehicles = nil }
+        Wire.vehicles = .with { $0.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = ("tram", "2026-12-08", Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0))) }] }
+        wire()
+        let host = app.map.hostView(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        let vehicles = LiveServices(app: app, notices: notices, defaults: defaults).vehicles
+        await until("they are there") {
+            vehicles.update()
+            return vehicles.vehicles.map(\.id) == ["tram|2026-12-08"]
+        }
+        app.settings.settings.liveVehicles = false
+        vehicles.update()
+        XCTAssertTrue(vehicles.vehicles.isEmpty, "turned off")
+    }
+
     func testAVehiclesTripIsNotAskedForWhileTheMapSleeps() {
         let vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil))
         vehicles.open("trip|2026-12-08")

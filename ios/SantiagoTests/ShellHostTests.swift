@@ -276,7 +276,7 @@ final class ShellHostTests: XCTestCase {
     func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)
         defer { VoiceOverTree.read(false) }
-        let app = AppModel(), live = LiveServices(app: app)
+        let app = AppModel(kante: KanteClient(baseURL: nil)), live = LiveServices(app: app)
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         app.page = .now
         window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
@@ -316,7 +316,7 @@ final class ShellHostTests: XCTestCase {
     func testOnlyTheLayoutOfACardThatIsSeenIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)
         defer { VoiceOverTree.read(false) }
-        let app = AppModel(), live = LiveServices(app: app), search = SearchStore()
+        let app = AppModel(kante: KanteClient(baseURL: nil)), live = LiveServices(app: app), search = SearchStore()
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         app.page = .map
         window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
