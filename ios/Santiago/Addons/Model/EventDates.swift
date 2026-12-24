@@ -112,15 +112,4 @@ nonisolated enum EventDates {
         let endOfLast = calendar.date(byAdding: .day, value: 1, to: last) ?? last
         return s.start < to && endOfLast > from
     }
-
-    static func short(_ when: String, now: Date = AppClock.now) -> String {
-        let year = calendar.component(.year, from: now)
-        let ns = when as NSString
-        let whole = NSRange(location: 0, length: ns.length)
-        guard let yearRe = try? NSRegularExpression(pattern: #"\b(?:19|20)\d\d\b"#),
-              let dateRe = try? NSRegularExpression(pattern: #"(\d{1,2}\.? [^\s\d·–-]+) \d{4}\b"#) else { return when }
-        let years = yearRe.matches(in: when, range: whole).compactMap { Int(ns.substring(with: $0.range)) }
-        if years.contains(where: { $0 != year }) { return when }
-        return dateRe.stringByReplacingMatches(in: when, range: whole, withTemplate: "$1")
-    }
 }

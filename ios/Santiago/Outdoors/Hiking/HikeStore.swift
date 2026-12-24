@@ -299,8 +299,6 @@ final class HikeStore {
         await importFile(url)
     }
 
-    func forgetWaiting() { waiting = nil }
-
     /// Reads a GPX file, keeps the hike and opens it.
     func importFile(_ url: URL) async {
         if isUnread { readMine() }

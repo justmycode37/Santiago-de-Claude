@@ -121,12 +121,6 @@ final class EventsTests: XCTestCase {
         XCTAssertEqual(ids(.month), ["t", "s", "long", "r"])
     }
 
-    func testTheCurrentYearIsLeftOutOfTheShortDate() {
-        XCTAssertEqual(EventDates.short("21 Nov 2026 · 13:00", now: now), "21 Nov · 13:00")
-        XCTAssertEqual(EventDates.short("05 Dec 2025 – 31 Dec 2026 · x", now: now), "05 Dec 2025 – 31 Dec 2026 · x")
-        XCTAssertEqual(EventDates.short("Tuesdays", now: now), "Tuesdays")
-    }
-
     func testVenuesGroupEventsAtOnePointAndSortThem() {
         let a = event("a", through: "2026-12-20T23:59:59+01:00", lat: 47.0, lon: 8.0)
         let b = event("b", through: "2026-12-10T23:59:59+01:00", lat: 47.0, lon: 8.0)

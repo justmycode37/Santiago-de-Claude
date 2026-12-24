@@ -177,8 +177,8 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(d.facts, ["Fee CHF 1.00", "Wheelchair accessible", "Wheelchair toilet", "Eurokey", "Baby changing", "Customers only"])
         XCTAssertEqual([d.fee, d.floor, d.about, d.runBy, d.source], ["Free for customers.", "−1", "Beside the lift", "Stadt Bern", "Stadt Bern"])
         XCTAssertEqual([d.phone, d.website, d.weekLines.first], ["+41 31 000 00 00", "https://www.example.ch/page", "Monday: 08:00–17:00"])
-        // every key it is given says something on the card; the address is the card's own (`PlaceCardInfo.address`)
-        for key in info.keys where key != PlaceInfo.address {
+        // every key it is given says something on the card; the address and the glyph are the card's own (`MapPlaceCard`)
+        for key in info.keys where ![PlaceInfo.address, PlaceInfo.glyph].contains(key) {
             XCTAssertNotEqual(PlaceDetails.from(info: info.filter { $0.key != key }), d, "\(key) is not shown")
         }
         XCTAssertEqual(info[PlaceInfo.address], x.a)
