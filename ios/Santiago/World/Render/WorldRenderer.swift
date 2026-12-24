@@ -72,8 +72,8 @@ final class WorldRenderer {
         guard let camera, camera.pitch > WorldFrame.flat, isBuilt, !parts.isEmpty else { return true }
         return blend == 1 && growing == 1 && (context.ground?.pictures ?? .all) == .all && !context.feed.isBusy && parts.allSatisfy(\.isReady) && namesStand
     }
-    /// There is no more to be had without the network.
-    var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy && namesStand }
+    /// There is no more to be had without the network, and all that has come is in the picture. (What falls asleep before that is thrown away.)
+    var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy && context.ground?.isAtWork != true && namesStand }
     /// The names are the world's, and a frame has been drawn without the flat map's.
     private var namesStand: Bool { names.isDone && told == .done }
     /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.

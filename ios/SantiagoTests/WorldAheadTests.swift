@@ -98,6 +98,28 @@ struct WorldDoorTests {
         func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { nil }
     }
 
+    /// One tile cannot be had while another request hangs: the map gets a frame at once, in which something else is asked for in its place. Not at each further try.
+    @MainActor @Test func aTileThatFailsWakesTheMapOnce() async throws {
+        let now = OSAllocatedUnfairLock(initialState: 0.0), asked = OSAllocatedUnfairLock(initialState: 0)
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "fails-\(UUID())"), clock: { now.withLock { $0 } }) { url in
+            if url.lastPathComponent == "1" { try await Task.sleep(for: .seconds(600)) }
+            asked.withLock { $0 += 1 }
+            throw URLError(.notConnectedToInternet)
+        }
+        var frames = 0
+        feed.arrived = { frames += 1 }
+        let source = feed.add(Tiles()) { _, _ in }
+        let list = [TileQueue.Wish(key: TileKey(10, 1, 1), rank: 0), TileQueue.Wish(key: TileKey(10, 2, 1), rank: 1)]
+        feed.want(source, list)
+        for _ in 0..<5000 where feed.counts.failed == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(feed.isBusy && feed.counts.failed == 1 && frames == 1)
+        now.withLock { $0 = 100 }
+        feed.want(source, list)
+        for _ in 0..<5000 where feed.counts.failed == 1 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(feed.isBusy && feed.counts.failed == 2 && asked.withLock { $0 } == 2 && frames == 1)
+        feed.rest()
+    }
+
     /// Closed nothing goes out, and what was wished for comes as soon as it opens.
     @MainActor @Test func whatWasWishedForComesOnceItOpens() async throws {
         let asked = OSAllocatedUnfairLock(initialState: 0), door = WorldDoor { _ in asked.withLock { $0 += 1 }; return (Data([1]), 200) }
@@ -200,6 +222,16 @@ struct WorldDoorTests {
         r.entry.waits = 0
         #expect(await p.rest(camera, within: 60) { r.isDone(alone: true) })
         #expect(r.blend == 1 && !r.isWhole && !r.isDone(alone: false))
+    }
+
+    /// Pages of the ground that are being drawn go through no feed: before they are in the picture the map does not fall asleep, it would throw them away.
+    @Test func whatIsBeingMadeIsWaitedFor() async throws {
+        let part = Loads(), ground = GridPart(.init(latitude: 46.6, longitude: 7.9)), p = try await world(part, on: ground), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)
+        (part.isReady, r.isBehind, ground.pictures, ground.isAtWork) = (true, true, .most, true)
+        #expect(await p.rest(camera, within: 60) { r.blend == 1 && !r.context.feed.isBusy })
+        #expect(!r.isDone(alone: true))
+        ground.isAtWork = false
+        #expect(r.isDone(alone: true))
     }
 
     /// Only the coarsest land is there, and without a network it stays so: the world does not come in over that, and nothing is waited for.

@@ -11,7 +11,7 @@ on:
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
-        description: "all, logic, app or pictures"
+        description: "all, logic, app, pictures or vehicles"
         default: all
       scenes:
         description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
@@ -111,3 +111,22 @@ jobs:
           ls -la shots
       - uses: actions/upload-artifact@v4
         with: { name: pictures, path: shots, retention-days: 3 }
+
+  # Builds the vehicles' models anew at full quality (ios/docs/vehicles.md): `gh run download <id> -n vehicles -D ios/Santiago/Resources/Vehicles`
+  vehicles:
+    name: Vehicles
+    if: ${{ inputs.only == 'vehicles' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
+          python="$(ios/scripts/vehicles/setup.sh)"; rm -f ios/Santiago/Resources/Vehicles/*.svm
+          "$python" ios/scripts/vehicles/make.py --jobs "$(nproc)" | tee vehicles.txt; ok=${PIPESTATUS[0]}
+          { echo '### Vehicles'; echo '```'; tail -40 vehicles.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$ok"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: vehicles, path: ios/Santiago/Resources/Vehicles, retention-days: 5 }

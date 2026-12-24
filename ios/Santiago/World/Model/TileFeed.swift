@@ -13,6 +13,10 @@ nonisolated protocol TileSource: Sendable {
     var isMapped: Bool { get }
     /// A tile takes long to decode: it is not to keep the others waiting.
     var isSlow: Bool { get }
+    /// Whether handing this tile to its consumer counts against the per-frame GPU upload byte budget.
+    var countsTowardUpload: Bool { get }
+    /// Primary network host used for per-host concurrency accounting and host-wide rate-limit pauses ("" when unspecified).
+    var networkHost: String { get }
     /// Answers that mean "there is nothing here".
     var empty: Set<Int> { get }
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
@@ -20,6 +24,8 @@ nonisolated protocol TileSource: Sendable {
     func proof(_ key: TileKey) -> URL?
     /// It was not to be had.
     func refused(_ key: TileKey)
+    /// Fast O(1) check whether `inside(_:)` has this tile without decompressing it.
+    func hasInside(_ key: TileKey) -> Bool
     /// What the service would send, from the app itself: then nothing is asked of the network.
     func inside(_ key: TileKey) -> Data?
     /// nil: there is no such tile.
@@ -32,13 +38,18 @@ nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
     var isMapped: Bool { false }
     var isSlow: Bool { false }
+    var countsTowardUpload: Bool { true }
+    var networkHost: String { "" }
     var empty: Set<Int> { [204, 403, 404] }
     func proof(_ key: TileKey) -> URL? { nil }
     func refused(_ key: TileKey) {}
+    func hasInside(_ key: TileKey) -> Bool { false }
     func inside(_ key: TileKey) -> Data? { nil }
 }
 
 /// Loads the tiles of all parts of the world, the nearest first: from the disk, or from the network, decoded and kept.
+/// Local tiles (disk and bundled) run in their own lane and never wait behind the network; slow sources (`isSlow`) keep
+/// separate decoders and never take more than half of any lane or host gate so land and ground stay unimpeded.
 /// Nothing of it happens in a frame but handing over what is ready, at most `uploads` bytes at a time.
 final class TileFeed {
     /// The service has too much to do and says when to come again.
@@ -52,25 +63,51 @@ final class TileFeed {
     static let uploads = 1_000_000
     /// No tile is nearly as large, bytes: what is comes from somebody else.
     private nonisolated static let largest = 40_000_000
+    /// Local lane (disk + bundled) never waits behind network transfers; network lane multiplexes HTTP/2 and tightens in Low Data Mode.
+    private static let maxLocal = 24, maxLocalSlow = 12
+    private static let maxNetwork = 24, maxNetworkConstrained = 6
 
     nonisolated let fetch: Fetch
     private let folder: URL, clock: () -> Double
     private var sources: [(shelf: TileShelf, source: any TileSource, take: Take)] = []
+    private var shelves: [String: TileShelf] = [:]
     private var queue = TileQueue()
     /// What is on its way, and who waits for it: two parts that want the same tile of the same service (the ground, the names and the trees all read
     /// the map's own) load and decode it once.
     private struct Load: Hashable { var shelf: String, key: TileKey }
-    private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job])] = [:]
-    private var ready: [(job: TileQueue.Job, blob: TileBlob?)] = []
+    private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job], isLocal: Bool, isSlow: Bool, host: String)] = [:]
+    private var localRunning = 0, localSlowRunning = 0
+    private var netRunning = 0, netSlowRunning = 0
+    private var hostRunning: [String: Int] = [:], hostSlowRunning: [String: Int] = [:]
+    private var networkHosts: [String] = []
+    private var ready: [(job: TileQueue.Job, blob: TileBlob?, rank: Float)] = []
     private var retry: Task<Void, Never>?, isPumping = false
-    private let network = TileGate(6), decoders = TileGate(2), slow = TileGate(2), proofs = TileProofs()
+    private let network = HostNetworkGate(total: TileFeed.maxNetwork)
+    private let decoders: PriorityGate
+    private let slow: PriorityGate
+    private let proofs = TileProofs()
     private(set) var counts = Counts()
     /// Something is ready: the world wants a frame.
     var arrived: () -> Void = {}
+    /// Low Data Mode: lowers network concurrency to respect constrained links.
+    var isConstrained = false {
+        didSet {
+            guard isConstrained != oldValue else { return }
+            let cap = isConstrained ? Self.maxNetworkConstrained : Self.maxNetwork
+            Task { await network.setLimit(cap) }
+        }
+    }
+
+    /// Cache directory shared with companion disk caches.
+    var folderURL: URL { folder }
 
     init(folder: URL? = nil, clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, fetch: @escaping Fetch = TileFeed.web) {
         (self.fetch, self.clock) = (fetch, clock)
         self.folder = folder ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "World", directoryHint: .isDirectory)
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        let slots = max(2, min(4, cores - 2))
+        decoders = PriorityGate(slots)
+        slow = PriorityGate(slots)
     }
 
     private nonisolated static let session: URLSession = {
@@ -97,9 +134,18 @@ final class TileFeed {
     /// - Parameter take: gets each tile that was wished for, once, in a frame. The part keeps it; the feed forgets it.
     /// - Returns: the number to wish with
     func add(_ source: any TileSource, take: @escaping Take) -> Int {
-        sources.append((TileShelf(folder: folder, name: source.name, version: source.version, limit: source.limit), source, take))
-        if source.isSlow { queue.slow.insert(sources.count - 1) }
-        return sources.count - 1
+        let shelfKey = "\(source.name)-\(source.version)"
+        let shelf = shelves[shelfKey] ?? {
+            let s = TileShelf(folder: folder, name: source.name, version: source.version, limit: source.limit)
+            shelves[shelfKey] = s
+            return s
+        }()
+        sources.append((shelf, source, take))
+        let idx = sources.count - 1
+        if source.isSlow { queue.slow.insert(idx) }
+        if !source.networkHost.isEmpty { queue.host[idx] = source.networkHost }
+        if !networkHosts.contains(source.networkHost) { networkHosts.append(source.networkHost) }
+        return idx
     }
 
     /// What a part wants from now on and does not have: in place of what it wanted before.
@@ -122,6 +168,18 @@ final class TileFeed {
         retry = nil
     }
 
+    private func releaseLane(isLocal: Bool, isSlow: Bool, host: String) {
+        if isLocal {
+            localRunning = max(0, localRunning - 1)
+            if isSlow { localSlowRunning = max(0, localSlowRunning - 1) }
+        } else {
+            netRunning = max(0, netRunning - 1)
+            if isSlow { netSlowRunning = max(0, netSlowRunning - 1) }
+            hostRunning[host] = max(0, (hostRunning[host] ?? 0) - 1)
+            if isSlow { hostSlowRunning[host] = max(0, (hostSlowRunning[host] ?? 0) - 1) }
+        }
+    }
+
     /// Nobody waits for it any more: it is not loaded to its end.
     private func cancel() {
         for job in queue.unwanted {
@@ -129,50 +187,91 @@ final class TileFeed {
             let what = Load(shelf: sources[job.source].shelf.name, key: job.key)
             guard var load = loads[what] else { continue }
             load.jobs.removeAll { $0 == job }
-            if load.jobs.isEmpty { load.task.cancel() }
-            loads[what] = load.jobs.isEmpty ? nil : load
+            if load.jobs.isEmpty {
+                load.task.cancel()
+                loads[what] = nil
+                releaseLane(isLocal: load.isLocal, isSlow: load.isSlow, host: load.host)
+            } else {
+                loads[what] = load
+            }
         }
     }
 
     /// How many tiles the last frame was handed.
     private(set) var delivered = 0
-    /// Hands over what is ready, in a frame. - Returns: whether there is more
+    /// Hands over what is ready, in a frame, highest priority first, bin-packing up to `most` GPU upload bytes.
+    /// - Returns: whether there is more
     @discardableResult func deliver(_ most: Int = TileFeed.uploads) -> Bool {
-        var bytes = 0, n = 0
-        while n < ready.count, bytes == 0 || bytes + (ready[n].blob?.bytes ?? 0) <= most {
-            let (job, blob) = ready[n]
-            bytes += blob?.bytes ?? 0
-            n += 1
-            sources[job.source].take(job.key, blob)
+        guard !ready.isEmpty else { delivered = 0; return false }
+        var batch = ready
+        ready = []
+        if batch.count > 1 { batch.sort { $0.rank < $1.rank } }
+        var bytes = 0, count = 0, kept: [(job: TileQueue.Job, blob: TileBlob?, rank: Float)] = []
+        for item in batch {
+            let src = sources[item.job.source]
+            let cost = src.source.countsTowardUpload ? (item.blob?.bytes ?? 0) : 0
+            if cost == 0 || bytes == 0 || bytes + cost <= most {
+                bytes += cost
+                count += 1
+                src.take(item.job.key, item.blob)
+            } else {
+                kept.append(item)
+            }
         }
-        ready.removeFirst(n)
-        delivered = n
+        if !kept.isEmpty { ready = kept + ready }
+        delivered = count
         return !ready.isEmpty
     }
 
     /// Something is being loaded, or waits to be handed over.
     var isBusy: Bool { !queue.running.isEmpty || !ready.isEmpty }
 
-    /// It was asked for in vain, and has not come since. (It is asked for again.)
-    func hasFailed(_ job: TileQueue.Job) -> Bool { queue.hasFailed(job) }
+    /// It was asked for in vain and has not come since, or its service wants no questions and it is not on the disk. (It is asked for again.)
+    func hasFailed(_ job: TileQueue.Job) -> Bool { queue.hasFailed(job) || queue.isPaused(job) && !isLocalJob(job) }
+    /// There may be such tiles: else nobody has to look for them.
+    var hasFailures: Bool { queue.hasFailures }
 
     /// After the network comes back.
     func again() { queue.again(); pump() }
 
+    private func isLocalJob(_ job: TileQueue.Job) -> Bool {
+        let (shelf, source, _) = sources[job.source]
+        if loads[Load(shelf: shelf.name, key: job.key)] != nil { return true }
+        return source.hasInside(job.key) || shelf.isOnDisk(job.key) == true
+    }
+
     private func pump() {
-        for job in queue.start(now: clock()) {
-            let (shelf, source, _) = sources[job.source], what = Load(shelf: shelf.name, key: job.key), fetch = self.fetch, decoders = source.isSlow ? slow : decoders
-            if loads[what] != nil { loads[what]?.jobs.append(job); continue }
-            let task = Task { [network, proofs] in await Self.load(job.key, shelf, source, fetch, network, decoders, proofs) }
-            loads[what] = (task, [job])
-            Task { [weak self] in
-                let out = await task.value
-                // (given up in the meantime, and perhaps begun anew)
-                guard let self, let load = loads[what], load.task == task else { return }
-                loads[what] = nil
-                finished(load.jobs, out)
+        let now = clock()
+        // 1. Local lane (disk + bundled + shared in-flight): stored tiles never wait behind network transfers or host rate-limit pauses.
+        let localFree = max(0, Self.maxLocal - localRunning)
+        let localSlowFree = max(0, Self.maxLocalSlow - localSlowRunning)
+        if localFree > 0 {
+            for job in queue.start(now: now, upTo: localFree, maxSlow: localSlowFree, ignorePause: true, matching: { self.isLocalJob($0) }) {
+                start(job, isLocal: true)
             }
         }
+        // 2. Network lane: seats counted per host so one host (e.g. 3d.geo.admin.ch) never occupies global seats while
+        // another host (vectortiles.geo.admin.ch) sits idle, and a quarter of shared hosts is reserved for slow (house) tiles.
+        let netCap = isConstrained ? Self.maxNetworkConstrained : Self.maxNetwork
+        for host in networkHosts {
+            let globalFree = max(0, netCap - netRunning)
+            guard globalFree > 0 else { break }
+            let hostCap: Int
+            if host == "3d.geo.admin.ch" { hostCap = min(netCap, isConstrained ? 4 : 16) }
+            else if host.isEmpty { hostCap = netCap }
+            else { hostCap = min(netCap, isConstrained ? 3 : 8) }
+            let hRunning = hostRunning[host] ?? 0
+            let hSlow = hostSlowRunning[host] ?? 0
+            let hostFree = max(0, min(globalFree, hostCap - hRunning))
+            guard hostFree > 0 else { continue }
+            let hostMaxSlow = max(0, min(max(1, hostCap / 2) - hSlow, max(1, netCap / 2) - netSlowRunning))
+            let hasSlow = sources.contains { $0.source.networkHost == host && $0.source.isSlow }
+            let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, max(1, hostCap / 4) - hSlow)) : 0
+            for job in queue.start(now: now, upTo: hostFree, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { !self.isLocalJob($0) && self.sources[$0.source].source.networkHost == host }) {
+                start(job, isLocal: false)
+            }
+        }
+
         retry?.cancel()
         retry = nil
         if let at = queue.nextTry {
@@ -183,92 +282,153 @@ final class TileFeed {
         }
     }
 
-    /// - Parameter jobs: all that waited for it
-    private func finished(_ jobs: [TileQueue.Job], _ out: Loaded) {
-        let outcome: TileQueue.Outcome, blob: TileBlob?
-        switch out {
-        case let .tile(b, decoded):
-            if decoded { counts.network += 1; counts.decoded += 1 } else { counts.disk += 1 }
-            counts.bytes += b.bytes
-            (outcome, blob) = (.tile, b)
-        case .empty:
-            counts.empty += 1
-            (outcome, blob) = (.empty, nil)
-        case .failed:
-            counts.failed += 1
-            (outcome, blob) = (.failed, nil)
-        case let .busy(seconds):
-            counts.failed += 1
-            (outcome, blob) = (.busy(seconds), nil)
+    private func start(_ job: TileQueue.Job, isLocal: Bool) {
+        let (shelf, source, _) = sources[job.source]
+        let what = Load(shelf: shelf.name, key: job.key)
+        if loads[what] != nil {
+            loads[what]?.jobs.append(job)
+            return
         }
-        for job in jobs where queue.finish(job, outcome, now: clock()) { ready.append((job, blob)); arrived() }
-        pump()
-        // (what waited for this one goes on without it, also on a map that stands still)
-        if !isBusy { arrived() }
+        let rank = queue.rank(of: job) ?? 1e6
+        let isSlow = source.isSlow, host = source.networkHost
+        if isLocal {
+            localRunning += 1
+            if isSlow { localSlowRunning += 1 }
+        } else {
+            netRunning += 1
+            if isSlow { netSlowRunning += 1 }
+            hostRunning[host, default: 0] += 1
+            if isSlow { hostSlowRunning[host, default: 0] += 1 }
+        }
+        let fetch = self.fetch, decoderGate = isSlow ? slow : decoders
+        let task = Task { [network, proofs] in
+            await Self.load(job.key, rank, shelf, source, fetch, network, decoderGate, proofs)
+        }
+        loads[what] = (task, [job], isLocal, isSlow, host)
+        Task { [weak self] in
+            let out = await task.value
+            // (given up in the meantime, and perhaps begun anew)
+            guard let self, let load = loads[what], load.task == task else { return }
+            loads[what] = nil
+            releaseLane(isLocal: load.isLocal, isSlow: load.isSlow, host: load.host)
+            finished(load.jobs, out)
+        }
     }
 
-    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool), empty, failed, busy(Double) }
+    /// - Parameter jobs: all that waited for it
+    private func finished(_ jobs: [TileQueue.Job], _ out: Loaded) {
+        let outcome: TileQueue.Outcome, blob: TileBlob?, fromNetwork: Bool
+        // (something else can come in its place: that is asked for in a frame, and others may be on their way for long. Not after each further try.)
+        var isNews = false
+        switch out {
+        case let .tile(b, decoded, net):
+            if decoded { counts.network += 1; counts.decoded += 1 } else { counts.disk += 1 }
+            counts.bytes += b.bytes
+            (outcome, blob, fromNetwork) = (.tile, b, net)
+        case let .empty(net):
+            counts.empty += 1
+            (outcome, blob, fromNetwork) = (.empty, nil, net)
+        case .failed, .unavailable, .busy:
+            counts.failed += 1
+            isNews = jobs.contains { !queue.hasFailed($0) }
+            (blob, fromNetwork) = (nil, true)
+            outcome = switch out { case .unavailable: .unavailable; case let .busy(seconds): .busy(seconds); default: .failed }
+        }
+        let now = clock()
+        var notify = false
+        for job in jobs {
+            let rank = queue.rank(of: job) ?? 1e6
+            if queue.finish(job, outcome, now: now, fromNetwork: fromNetwork) {
+                ready.append((job, blob, rank))
+                notify = true
+            }
+        }
+        if notify { arrived() }
+        pump()
+        // (what waited for this one goes on without it, also on a map that stands still)
+        if isNews || !isBusy { arrived() }
+    }
 
-    @concurrent private nonisolated static func load(_ key: TileKey, _ shelf: TileShelf, _ source: any TileSource, _ fetch: Fetch, _ network: TileGate, _ decoders: TileGate, _ proofs: TileProofs) async -> Loaded {
+    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool, fromNetwork: Bool), empty(fromNetwork: Bool), failed, unavailable, busy(Double) }
+
+    @concurrent private nonisolated static func load(
+        _ key: TileKey, _ rank: Float, _ shelf: TileShelf, _ source: any TileSource,
+        _ fetch: @escaping Fetch, _ network: HostNetworkGate, _ decoders: PriorityGate, _ proofs: TileProofs
+    ) async -> Loaded {
         switch shelf.read(key, isMapped: source.isMapped) {
-        case let .tile(blob): return .tile(blob, decoded: false)
-        case .empty, .broken: return .empty
+        case let .tile(blob): return .tile(blob, decoded: false, fromNetwork: false)
+        case .empty, .broken: return .empty(fromNetwork: false)
         case nil: break
         }
         do {
             if let data = source.inside(key) {
-                return try await keep(decoders.run { try source.decode(data, key) }, key, shelf, isMapped: source.isMapped)
+                let blob = try await decoders.run(rank: rank) { try source.decode(data, key) }
+                return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: false)
             }
-            guard let url = try await source.url(key) else { return .empty }
-            let (data, status) = try await network.run { try await fetch(url) }
+            guard let url = try await source.url(key) else { return .empty(fromNetwork: false) }
+            let host = url.host ?? ""
+            let (data, status) = try await network.run(host: host, rank: rank, isSlow: source.isSlow) { try await fetch(url) }
             if source.empty.contains(status) {
                 guard await proofs.holds(source.proof(key), fetch) else { source.refused(key); return .failed }
-                shelf.write(key, nil)
-                return .empty
+                shelf.writeAsync(key, nil)
+                return .empty(fromNetwork: true)
             }
+            if status == 503 { return .unavailable }
             guard status == 200, data.count <= largest else { return .failed }
             // (once it is here it is decoded and kept, wanted or not)
             let blob: TileBlob?
-            do { blob = try await decoders.run(always: true) { try source.decode(data, key) } } catch let e where !(e is CancellationError) {
+            do { blob = try await decoders.run(rank: rank, always: true) { try source.decode(data, key) } } catch let e where !(e is CancellationError) {
                 // (a tile that cannot be read is the same one again in a minute: it is left out for a day, not loaded over and over)
-                shelf.write(key, nil, isBroken: true)
-                return .empty
+                shelf.writeAsync(key, nil, isBroken: true)
+                return .empty(fromNetwork: true)
             }
-            return keep(blob, key, shelf, isMapped: source.isMapped)
+            return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: true)
         } catch let e as Busy { return .busy(e.seconds) } catch { return .failed }
     }
 
-    /// Writes it, and goes on with the file where that may be read from: what is mapped from the disk the system can take back at any time, what was just decoded it cannot.
-    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool) -> Loaded {
-        shelf.write(key, blob)
-        guard let blob else { return .empty }
-        if isMapped, case let .tile(kept) = shelf.read(key, isMapped: true) { return .tile(kept, decoded: true) }
-        return .tile(blob, decoded: true)
+    /// Writes it, and for mapped sources (`land`) goes on with the mapped file so the system can purge it;
+    /// for non-mapped sources writes asynchronously so delivery never waits on atomic disk writes.
+    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool, fromNetwork: Bool) -> Loaded {
+        if isMapped {
+            shelf.write(key, blob)
+            guard let blob else { return .empty(fromNetwork: fromNetwork) }
+            if case let .tile(kept) = shelf.read(key, isMapped: true) { return .tile(kept, decoded: true, fromNetwork: fromNetwork) }
+            return .tile(blob, decoded: true, fromNetwork: fromNetwork)
+        }
+        shelf.writeAsync(key, blob)
+        return blob.map { .tile($0, decoded: true, fromNetwork: fromNetwork) } ?? .empty(fromNetwork: fromNetwork)
     }
 }
 
-/// Whether a service answers at all, asked every few minutes.
+/// Whether a service answers at all, asked every few minutes. Coalesces concurrent checks for the same URL.
 actor TileProofs {
     private var known: [URL: (holds: Bool, until: Date)] = [:]
+    private var inFlight: [URL: Task<Bool, Never>] = [:]
 
-    func holds(_ url: URL?, _ fetch: TileFeed.Fetch) async -> Bool {
+    func holds(_ url: URL?, _ fetch: @escaping TileFeed.Fetch) async -> Bool {
         guard let url else { return true }
         if let k = known[url], k.until > Date() { return k.holds }
-        let holds = (try? await fetch(url))?.1 == 200
+        if let task = inFlight[url] { return await task.value }
+        let task = Task { (try? await fetch(url))?.1 == 200 }
+        inFlight[url] = task
+        let holds = await task.value
+        inFlight[url] = nil
         known[url] = (holds, Date().addingTimeInterval(holds ? 300 : 20))
         return holds
     }
 }
 
-/// Lets a few through at a time, in the order they came.
-actor TileGate {
+/// Priority-ordered concurrency gate with cancellation-safe wakeups.
+actor PriorityGate {
     private var free: Int
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-    init(_ n: Int) { free = n }
+    private var nextID: UInt64 = 0
+    private var waiting: [(id: UInt64, rank: Float, cont: CheckedContinuation<Bool, Never>)] = []
+    init(_ n: Int) { free = max(1, n) }
 
     /// - Parameter always: also for a task that is cancelled by now
-    nonisolated func run<T: Sendable>(always: Bool = false, _ work: @Sendable () async throws -> T) async throws -> T {
-        await enter()
+    nonisolated func run<T: Sendable>(rank: Float, always: Bool = false, _ work: @Sendable () async throws -> T) async throws -> T {
+        let ok = await enter(rank: rank, always: always)
+        guard ok else { throw CancellationError() }
         do {
             if !always { try Task.checkCancellation() }
             let out = try await work()
@@ -280,20 +440,251 @@ actor TileGate {
         }
     }
 
-    private func enter() async {
-        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
+    private func enter(rank: Float, always: Bool) async -> Bool {
+        if !always, Task.isCancelled { return false }
+        if free > 0 { free -= 1; return true }
+        let id = nextID
+        nextID &+= 1
+        if always {
+            return await withCheckedContinuation { cont in
+                if free > 0 { free -= 1; cont.resume(returning: true) } else { waiting.append((id, rank, cont)) }
+            }
+        }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
+                if Task.isCancelled {
+                    cont.resume(returning: false)
+                } else if free > 0 {
+                    free -= 1
+                    cont.resume(returning: true)
+                } else {
+                    waiting.append((id, rank, cont))
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
     }
-    private func leave() { if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() } }
+
+    private func cancel(_ id: UInt64) {
+        if let i = waiting.firstIndex(where: { $0.id == id }) {
+            let w = waiting.remove(at: i)
+            w.cont.resume(returning: false)
+        }
+    }
+
+    private func leave() {
+        if let best = waiting.indices.min(by: { (waiting[$0].rank, waiting[$0].id) < (waiting[$1].rank, waiting[$1].id) }) {
+            let w = waiting.remove(at: best)
+            w.cont.resume(returning: true)
+        } else {
+            free += 1
+        }
+    }
+}
+
+/// Priority-ordered network gate respecting global and per-host HTTP/2 caps while reserving half of every host for fast (non-`isSlow`) tiles.
+actor HostNetworkGate {
+    private var totalLimit: Int
+    private var activeTotal = 0, activeSlowTotal = 0
+    private var activeHost: [String: Int] = [:], activeSlowHost: [String: Int] = [:]
+    private var nextID: UInt64 = 0
+    private var waiting: [(id: UInt64, host: String, rank: Float, isSlow: Bool, cont: CheckedContinuation<Bool, Never>)] = []
+
+    init(total: Int) { totalLimit = max(1, total) }
+
+    func setLimit(_ limit: Int) {
+        totalLimit = max(1, limit)
+        drain()
+    }
+
+    private func cap(for host: String) -> Int {
+        let perHost = host == "3d.geo.admin.ch" ? 16 : 8
+        return min(totalLimit, perHost)
+    }
+
+    private func canRun(host: String, isSlow: Bool) -> Bool {
+        let hostCap = cap(for: host)
+        guard activeTotal < totalLimit, (activeHost[host] ?? 0) < hostCap else { return false }
+        if isSlow {
+            guard activeSlowTotal < max(1, totalLimit / 2), (activeSlowHost[host] ?? 0) < max(1, hostCap / 2) else { return false }
+        }
+        return true
+    }
+
+    private func take(host: String, isSlow: Bool) {
+        activeTotal += 1
+        activeHost[host, default: 0] += 1
+        if isSlow {
+            activeSlowTotal += 1
+            activeSlowHost[host, default: 0] += 1
+        }
+    }
+
+    nonisolated func run<T: Sendable>(host: String, rank: Float, isSlow: Bool, _ work: @Sendable () async throws -> T) async throws -> T {
+        let ok = await enter(host: host, rank: rank, isSlow: isSlow)
+        guard ok else { throw CancellationError() }
+        do {
+            try Task.checkCancellation()
+            let out = try await work()
+            await leave(host: host, isSlow: isSlow)
+            return out
+        } catch {
+            await leave(host: host, isSlow: isSlow)
+            throw error
+        }
+    }
+
+    private func enter(host: String, rank: Float, isSlow: Bool) async -> Bool {
+        if Task.isCancelled { return false }
+        if canRun(host: host, isSlow: isSlow) {
+            take(host: host, isSlow: isSlow)
+            return true
+        }
+        let id = nextID
+        nextID &+= 1
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
+                if Task.isCancelled {
+                    cont.resume(returning: false)
+                } else if canRun(host: host, isSlow: isSlow) {
+                    take(host: host, isSlow: isSlow)
+                    cont.resume(returning: true)
+                } else {
+                    waiting.append((id, host, rank, isSlow, cont))
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    private func cancel(_ id: UInt64) {
+        if let i = waiting.firstIndex(where: { $0.id == id }) {
+            let w = waiting.remove(at: i)
+            w.cont.resume(returning: false)
+        }
+    }
+
+    private func leave(host: String, isSlow: Bool) {
+        activeTotal = max(0, activeTotal - 1)
+        let n = (activeHost[host] ?? 1) - 1
+        activeHost[host] = n <= 0 ? nil : n
+        if isSlow {
+            activeSlowTotal = max(0, activeSlowTotal - 1)
+            let s = (activeSlowHost[host] ?? 1) - 1
+            activeSlowHost[host] = s <= 0 ? nil : s
+        }
+        drain()
+    }
+
+    private func drain() {
+        while activeTotal < totalLimit {
+            var bestIdx: Int?
+            for i in waiting.indices where canRun(host: waiting[i].host, isSlow: waiting[i].isSlow) {
+                if let b = bestIdx {
+                    if (waiting[i].rank, waiting[i].id) < (waiting[b].rank, waiting[b].id) { bestIdx = i }
+                } else {
+                    bestIdx = i
+                }
+            }
+            guard let i = bestIdx else { break }
+            let w = waiting.remove(at: i)
+            take(host: w.host, isSlow: w.isSlow)
+            w.cont.resume(returning: true)
+        }
+    }
+}
+
+/// Shared background write journal per cache folder so async disk writes never block delivery yet are immediately visible across `TileShelf` instances.
+private nonisolated final class ShelfJournal: Sendable {
+    private static let journals = OSAllocatedUnfairLock(initialState: [String: ShelfJournal]())
+
+    static func forFolder(_ folder: URL) -> ShelfJournal {
+        let key = folder.path
+        return journals.withLock { map in
+            if let existing = map[key] { return existing }
+            let created = ShelfJournal()
+            map[key] = created
+            return created
+        }
+    }
+
+    private struct State {
+        var pending: [TileKey: (gen: UInt64, kept: TileShelf.Kept)] = [:]
+        var latest: [TileKey: UInt64] = [:]
+        var written: Set<TileKey> = []
+        var gen: UInt64 = 0
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    /// Serializes disk mutations (write, remove, tidy) per folder so overlapping writes or remove-during-write never land out of order.
+    private let ioQueue = DispatchQueue(label: "santiago.shelf.io", qos: .utility)
+
+    func read(_ k: TileKey) -> TileShelf.Kept? { state.withLock { $0.pending[k]?.kept } }
+    func has(_ k: TileKey) -> Bool { state.withLock { $0.pending[k] != nil || $0.written.contains(k) } }
+    func isCurrent(_ k: TileKey, gen: UInt64) -> Bool { state.withLock { $0.latest[k] == gen } }
+
+    func stage(_ k: TileKey, _ kept: TileShelf.Kept) -> UInt64 {
+        state.withLock { s in
+            s.gen &+= 1
+            s.latest[k] = s.gen
+            s.pending[k] = (s.gen, kept)
+            s.written.insert(k)
+            return s.gen
+        }
+    }
+
+    func complete(_ k: TileKey, gen: UInt64) {
+        state.withLock { s in
+            if s.pending[k]?.gen == gen { s.pending[k] = nil }
+        }
+    }
+
+    @discardableResult func forget(_ k: TileKey) -> UInt64 {
+        state.withLock { s in
+            s.gen &+= 1
+            s.latest[k] = s.gen
+            s.pending[k] = nil
+            _ = s.written.remove(k)
+            return s.gen
+        }
+    }
+
+    var currentGen: UInt64 { state.withLock { $0.gen } }
+
+    /// Atomically forgets `k` only if no write is pending and `k` was not touched after `scanGen`; returns the new generation if claimed for eviction, else nil.
+    func claimEviction(_ k: TileKey, before scanGen: UInt64) -> UInt64? {
+        state.withLock { s in
+            guard s.pending[k] == nil, (s.latest[k] ?? 0) <= scanGen else { return nil }
+            s.gen &+= 1
+            s.latest[k] = s.gen
+            _ = s.written.remove(k)
+            return s.gen
+        }
+    }
+
+    func asyncIO(_ work: @escaping @Sendable () -> Void) { ioQueue.async(execute: work) }
+    func syncIO(_ work: () -> Void) { ioQueue.sync(execute: work) }
 }
 
 /// The decoded tiles of one source on the disk. An empty file: there is nothing there; one of a single byte: it could not be read.
 nonisolated final class TileShelf: Sendable {
-    enum Kept { case tile(TileBlob), empty, broken }
+    enum Kept: Sendable { case tile(TileBlob), empty, broken }
+
+    private struct State {
+        var index: Set<TileKey> = []
+        var indexReady = false
+        var dirReady = false
+        var isTidying = false
+        /// Starts high so the very first write in any session triggers `tidy()` asynchronously, trimming existing oversized folders and enforcing limits across small sessions.
+        var written = Int.max / 2
+    }
 
     /// Of its folder: the source's, with the version.
     let name: String
     private let folder: URL, limit: Int
-    private let written = OSAllocatedUnfairLock(initialState: Int.max / 2)
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let journal: ShelfJournal
     /// How long "there is nothing" is believed, seconds: a service sometimes says so in passing.
     private static let emptyFor = 14 * 86400.0, brokenFor = 86400.0
 
@@ -301,8 +692,27 @@ nonisolated final class TileShelf: Sendable {
         self.name = "\(name)-\(version)"
         self.folder = folder.appending(path: self.name, directoryHint: .isDirectory)
         self.limit = limit
+        self.journal = ShelfJournal.forFolder(self.folder)
+        let myFolder = self.folder
+        let mine = myFolder.lastPathComponent
+        // Never touch the filesystem on the calling (main) thread: scan asynchronously in the background.
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var found: Set<TileKey> = []
+            let exists: Bool
+            if let names = try? FileManager.default.contentsOfDirectory(atPath: myFolder.path) {
+                exists = true
+                found.reserveCapacity(names.count)
+                for n in names { if let k = Self.parseKey(n) { found.insert(k) } }
+            } else {
+                exists = false
+            }
+            let scanned = found
+            self?.state.withLock { s in
+                if exists { s.index.formUnion(scanned); s.dirReady = true }
+                s.indexReady = true
+            }
+        }
         // (what an older version of the app wrote goes, not in the frame that asks for this)
-        let mine = self.folder.lastPathComponent
         Task.detached(priority: .utility) {
             for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
                 where old.lastPathComponent.hasPrefix(name + "-") && old.lastPathComponent != mine && Int(old.lastPathComponent.dropFirst(name.count + 1)) != nil {
@@ -311,18 +721,39 @@ nonisolated final class TileShelf: Sendable {
         }
     }
 
+    private static func parseKey(_ name: String) -> TileKey? {
+        var parts = name.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, let l = Int(parts.removeFirst()), let x = Int(parts.removeFirst()), let y = Int(parts.removeFirst()) else { return nil }
+        return TileKey(l, x, y)
+    }
+
     private func file(_ k: TileKey) -> URL { folder.appending(path: "\(k.level)-\(k.x)-\(k.y)", directoryHint: .notDirectory) }
 
+    /// Fast O(1) presence hint: true = known on disk or staged, false = known absent, nil = initial scan still running.
+    func isOnDisk(_ k: TileKey) -> Bool? {
+        if journal.has(k) { return true }
+        return state.withLock { s in s.indexReady ? s.index.contains(k) : nil }
+    }
+
     func read(_ k: TileKey, isMapped: Bool = false) -> Kept? {
+        if let staged = journal.read(k) { return staged }
+        let skip = !journal.has(k) && state.withLock { s in s.indexReady && !s.index.contains(k) }
+        if skip { return nil }
         let file = file(k)
         // (mapped, the disk would be read where the bytes are first looked at: on the main thread, in a frame)
-        guard let data = try? Data(contentsOf: file, options: isMapped ? .alwaysMapped : []) else { return nil }
+        guard let data = try? Data(contentsOf: file, options: isMapped ? .alwaysMapped : []) else {
+            journal.forget(k)
+            _ = state.withLock { $0.index.remove(k) }
+            return nil
+        }
         let at = (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? .distantPast
         if data.count < 2 {
             return Date().timeIntervalSince(at) < (data.isEmpty ? Self.emptyFor : Self.brokenFor) ? (data.isEmpty ? .empty : .broken) : nil
         }
         guard let blob = try? TileBlob(data) else {
             try? FileManager.default.removeItem(at: file)
+            journal.forget(k)
+            _ = state.withLock { $0.index.remove(k) }
             return nil
         }
         // (the date says when it was last of use: the oldest go first)
@@ -330,20 +761,66 @@ nonisolated final class TileShelf: Sendable {
         return .tile(blob)
     }
 
-    func write(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool = false) {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? (blob?.data ?? Data(count: isBroken ? 1 : 0)).write(to: file(k), options: .atomic)
-        let full = written.withLock { n in
-            n += blob?.bytes ?? 0
-            guard n > limit / 10 else { return false }
-            n = 0
-            return true
+    /// Removes a damaged or stale entry from disk, the journal, and the presence index.
+    /// Serializes against pending `writeAsync` tasks and bumps the key generation so stale writes never resurrect it.
+    func remove(_ k: TileKey) {
+        let gen = journal.forget(k)
+        _ = state.withLock { $0.index.remove(k) }
+        journal.syncIO {
+            guard journal.isCurrent(k, gen: gen) else { return }
+            try? FileManager.default.removeItem(at: file(k))
+            _ = state.withLock { $0.index.remove(k) }
         }
-        if full { tidy() }
     }
 
-    /// Takes the oldest away once there is too much, down to four fifths.
+    /// Synchronous atomic write (used for mapped tiles that immediately reopen via mmap).
+    func write(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool = false) {
+        let kept: Kept = blob.map(Kept.tile) ?? (isBroken ? .broken : .empty)
+        let gen = journal.stage(k, kept)
+        journal.syncIO {
+            self.writeNow(k, blob, isBroken: isBroken, gen: gen)
+            self.journal.complete(k, gen: gen)
+        }
+    }
+
+    /// Non-blocking write: immediately visible via `journal`, persisted atomically on the folder's serial utility queue.
+    func writeAsync(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool = false) {
+        let kept: Kept = blob.map(Kept.tile) ?? (isBroken ? .broken : .empty)
+        let gen = journal.stage(k, kept)
+        _ = state.withLock { $0.index.insert(k) }
+        journal.asyncIO { [self] in
+            self.writeNow(k, blob, isBroken: isBroken, gen: gen)
+            self.journal.complete(k, gen: gen)
+        }
+    }
+
+    private func writeNow(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool, gen: UInt64) {
+        guard journal.isCurrent(k, gen: gen) else { return }
+        let needDir = state.withLock { !$0.dirReady }
+        if needDir {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            state.withLock { $0.dirReady = true }
+        }
+        try? (blob?.data ?? Data(count: isBroken ? 1 : 0)).write(to: file(k), options: .atomic)
+        let stillCurrent = journal.isCurrent(k, gen: gen)
+        let shouldTidy = state.withLock { s -> Bool in
+            if stillCurrent { s.index.insert(k) }
+            s.written += blob?.bytes ?? 0
+            guard s.written > limit / 10, !s.isTidying else { return false }
+            s.written = 0
+            s.isTidying = true
+            return true
+        }
+        // Run directory scan and eviction off the write path so synchronous mapped-tile writes never block behind `tidy()`.
+        if shouldTidy {
+            Task.detached(priority: .background) { [self] in self.tidy() }
+        }
+    }
+
+    /// Takes the oldest away once there is too much, down to four fifths, without blocking concurrent writes or losing freshly staged keys.
     private func tidy() {
+        defer { state.withLock { $0.isTidying = false } }
+        let scanGen = journal.currentGen
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
         let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []).map { url in
             let v = try? url.resourceValues(forKeys: keys)
@@ -352,8 +829,20 @@ nonisolated final class TileShelf: Sendable {
         var total = files.reduce(0) { $0 + $1.size }
         guard total > limit else { return }
         for f in files.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 {
-            try? FileManager.default.removeItem(at: f.url)
-            total -= f.size
+            if let k = Self.parseKey(f.url.lastPathComponent) {
+                guard let gen = journal.claimEviction(k, before: scanGen) else { continue }
+                var evicted = false
+                journal.syncIO {
+                    guard journal.isCurrent(k, gen: gen) else { return }
+                    try? FileManager.default.removeItem(at: f.url)
+                    _ = state.withLock { $0.index.remove(k) }
+                    evicted = true
+                }
+                if evicted { total -= f.size }
+            } else {
+                try? FileManager.default.removeItem(at: f.url)
+                total -= f.size
+            }
         }
     }
 }

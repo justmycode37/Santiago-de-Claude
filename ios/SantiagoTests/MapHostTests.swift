@@ -530,7 +530,9 @@ struct MapHostTests {
         init(_ name: String, most: Double = MapZoom.pitch) { (identifier, highestPitch) = (name, most) }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
         var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
-        func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return sea }
+        /// How high the land is at a place, where it is not the same all over.
+        var slope: ((CLLocationCoordinate2D) -> Double)?
+        func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return slope?(c) ?? sea }
         func up(_ sea: Double) -> Double { sea * blend }
         var isSeen: Bool { blend > 0 }
         var drives = 0.0, takes = false, driven: (coaches: [Traffic.Coach], vehicles: Int, zero: LocalFrame)?

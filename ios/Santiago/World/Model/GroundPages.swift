@@ -261,6 +261,8 @@ nonisolated struct GroundPages: Sendable {
     }
 
     func has(_ k: TileKey) -> Bool { home[k] != nil }
+    /// Pages are missing that can be had, as far as is known.
+    var isWaiting: Bool { wishes.contains { lost[$0.key] == nil } }
 
     /// Writes the table for this frame.
     mutating func fill(_ frame: WorldFrame) {

@@ -20,6 +20,8 @@ final class GroundPicture {
     private var kind: GroundMaker.Kind?
     /// The page this frame copies, and its layer.
     private var coming: (key: TileKey, layer: Int)?
+    /// How many lost frames it knows of (`WorldRing.lost`).
+    private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
     private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
     static let looks = 6
@@ -45,6 +47,11 @@ final class GroundPicture {
         texture = t
     }
 
+    /// Installs style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads style files.
+    func configure(styleHashes: GroundMaker.StyleHashes) { maker.styleHashes = styleHashes }
+    /// Whether off-main style hashes have been installed (exposed for tests).
+    var hasPrecomputedStyleHashes: Bool { maker.styleHashes != nil }
+
     /// - Parameters:
     ///   - store: whose heights say where a page is
     ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
@@ -59,7 +66,7 @@ final class GroundPicture {
             maker.clear(keeping: true)
         }
         let ring = world.gpu.ring
-        for n in ring.lost() { pages.lost(n) }
+        for n in ring.lost(&told) { pages.lost(n) }
         // (the last frame was not drawn after all)
         if let c = coming { pages.leave(c.key); coming = nil }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
@@ -156,6 +163,8 @@ final class GroundPicture {
     var isReady: Bool { pages.wanted > 0 && pages.lacking * 5 <= pages.wanted }
     /// All of them, and each fully shown.
     var isWhole: Bool { pages.wanted > 0 && pages.lacking == 0 && !pages.moving }
+    /// Pages are being made, wait to be copied, still fade in, or are missing and can be had; or it is still being looked up how high the land in them is, which says how many are wanted.
+    var isAtWork: Bool { maker.isAtWork || pages.isWaiting || pages.moving || known == nil }
     /// Somewhere nothing of it is there yet, or only far too coarsely.
     var isBare: Bool { pages.wanted == 0 || pages.bare > 0 }
     var numbers: (wanted: Int, missing: Int, strain: Double) { (pages.wanted, pages.lacking, pages.strain) }
