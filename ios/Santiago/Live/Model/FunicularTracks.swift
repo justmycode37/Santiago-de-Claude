@@ -5,7 +5,8 @@ import Foundation
 /// on the surveyed track (`Data/Map/funiculars.txt`, made by `ios/scripts/make-funiculars.py` from swisstopo's swissTLM3D). Those without a loop, with one car or two tracks, stay as they are.
 nonisolated struct FunicularTracks: Sendable {
     /// From one end to the other by the loop's right track, and by its left one.
-    struct Line: Sendable { var right: [CLLocationCoordinate2D], left: [CLLocationCoordinate2D] }
+    /// `middles`: how many metres along each the middle of the loop is.
+    struct Line: Sendable { var right: [CLLocationCoordinate2D], left: [CLLocationCoordinate2D], middles: (right: Double, left: Double) = (0, 0) }
     let lines: [Line]
 
     /// A line each: up to the loop, its right track, its left one, and on, as encoded polylines (precision 6) with spaces between.
@@ -13,7 +14,8 @@ nonisolated struct FunicularTracks: Sendable {
         lines = text.split(separator: "\n").compactMap { l in
             let p = l.split(separator: " ").map { Polyline.decode(String($0), precision: 6) }
             guard p.count == 4, p.allSatisfy({ $0.count > 1 }) else { return nil }
-            return Line(right: p[0] + p[1].dropFirst() + p[3].dropFirst(), left: p[0] + p[2].dropFirst() + p[3].dropFirst())
+            let m = p.map { LiveGeo.lengthKm($0) * 1000 }
+            return Line(right: p[0] + p[1].dropFirst() + p[3].dropFirst(), left: p[0] + p[2].dropFirst() + p[3].dropFirst(), middles: (m[0] + m[1] / 2, m[0] + m[2] / 2))
         }
     }
 
@@ -28,21 +30,28 @@ nonisolated struct FunicularTracks: Sendable {
     private static let beside = 12.0, beyond = 40.0
 
     /// The way on the track of its own side; as it is where it is none of these.
-    func lay(_ way: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
-        guard let a = way.first, let b = way.last, way.count > 1 else { return way }
+    func lay(_ way: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] { line(way).points }
+
+    /// The same, and where on that track it is.
+    func line(_ way: [CLLocationCoordinate2D]) -> LiveLine {
+        guard let a = way.first, let b = way.last, way.count > 1 else { return LiveLine(way) }
         for l in lines {
             guard abs(l.right[0].latitude - a.latitude) < 0.05, abs(l.right[0].longitude - a.longitude) < 0.07 else { continue }
             let from = Spot(a, l.right), to = Spot(b, l.right)
             guard from.isNear, to.isNear, abs(to.along - from.along) > 20, way.allSatisfy({ let s = Spot($0, l.right); return s.isNear || Spot($0, l.left).isNear }) else { continue }
-            let track = to.along > from.along ? l.right : l.left.reversed(), s = Spot(a, track), e = Spot(b, track)
+            let isUp = to.along > from.along, track = isUp ? l.right : l.left.reversed(), length = LiveGeo.lengthKm(track) * 1000, s = Spot(a, track), e = Spot(b, track)
             var out = s.isBeyond ? [a, s.place] : [s.place]
             out += track[s.next..<max(s.next, e.next)]
             // (a point that is one of the track's own is not there twice)
             if LiveGeo.distM(out[out.count - 1], e.place) > 0.1 { out.append(e.place) }
             if e.isBeyond { out.append(b) }
-            return out
+            var line = LiveLine(out)
+            // (beyond an end it is before the track begins, or after it)
+            func along(_ s: Spot) -> Double { !s.isBeyond ? s.along : s.along < 1 ? -s.away : s.along + s.away }
+            line.loop = LiveLine.Loop(from: along(s), to: along(e), middle: isUp ? l.middles.right : length - l.middles.left, length: length)
+            return line
         }
-        return way
+        return LiveLine(way)
     }
 
     /// The nearest place of a line.

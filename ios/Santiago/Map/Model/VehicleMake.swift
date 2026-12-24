@@ -112,7 +112,8 @@ nonisolated struct VehicleMake: Hashable, Sendable {
         case .tram: return VehicleMake(parts: [9.5, 5.5, 9, 5.5, 9.5], width: 2.4, cabs: 2, gap: 0.5)
         case .metro: return VehicleMake(parts: [20, 20, 20], width: 2.7, cabs: 2, gap: 0.8)
         case .rack: return VehicleMake(parts: [24, 24], width: 2.65, cabs: 2, gap: 0.8)
-        case .funicular: return VehicleMake(parts: [25], width: 2.6, cabs: 2, gap: 0)
+        // (about the Polybahn's; two of them pass each other in loops whose tracks are 2.3 m apart)
+        case .funicular: return VehicleMake(parts: [8.8], width: 2.2, cabs: 2, gap: 0)
         case .cableway: return VehicleMake(parts: [8], width: 3, cabs: 2, gap: 0, rail: false)
         case .boat: return VehicleMake(parts: [50], width: 9, cabs: 1, gap: 0, rail: false)
         case .bus, .onDemand:

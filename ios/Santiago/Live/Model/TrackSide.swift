@@ -50,6 +50,8 @@ nonisolated struct TrackSide: Hashable, Sendable {
         return (d >= island && d < next ? d + edge : d - edge) * (e < 0 ? -1 : 1)
     }
 
+    func line(_ way: [CLLocationCoordinate2D]) -> LiveLine { passes ? FunicularTracks.app.line(way) : LiveLine(lay(way)) }
+
     func lay(_ line: [CLLocationCoordinate2D], on funiculars: @autoclosure () -> FunicularTracks = .app) -> [CLLocationCoordinate2D] {
         if passes { return funiculars().lay(line) }
         guard line.count > 1 else { return line }
