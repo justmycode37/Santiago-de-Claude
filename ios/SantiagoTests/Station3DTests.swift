@@ -84,12 +84,26 @@ final class Station3DTests: XCTestCase {
         XCTAssertNil(Station3DCatalog.viewKey(for: "8599999"))
     }
 
+    /// Read ahead off the main thread, once; whoever only looks whether they are there does not read them.
     func testTheListsAreThereOnceReadAhead() async throws {
-        await Station3DCatalog.warm()
-        let i = try XCTUnwrap(Station3DCatalog.ready)
-        XCTAssertTrue(i === Station3DCatalog.index, "read once")
-        XCTAssertEqual(Station3DCatalog.entry(for: "8507000", in: i)?.name, Station3DCatalog.entry(for: "bern")?.name)
-        XCTAssertNil(Station3DCatalog.entry(for: "8507000", in: .init(.init())))
+        let reads = Reads(), shelf = Station3DCatalog.Shelf {
+            reads.add()
+            return .init(models: [.init(key: "bern", name: "Bern", uic: "8507000")], uics: ["8507000": "bern"], layouts: [])
+        }
+        XCTAssertNil(shelf.ready)
+        XCTAssertEqual(reads.onMain, [])
+        await shelf.warm()
+        let i = try XCTUnwrap(shelf.ready)
+        XCTAssertTrue(i === shelf.index)
+        XCTAssertEqual(reads.onMain, [false])
+        XCTAssertEqual(Station3DCatalog.entry(for: "8507000", in: i)?.name, "Bern")
+        XCTAssertNil(Station3DCatalog.entry(for: "8503000", in: i))
+    }
+    nonisolated private final class Reads: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Bool] = []
+        var onMain: [Bool] { lock.withLock { all } }
+        func add() { lock.withLock { all.append(Thread.isMainThread) } }
     }
 
     func testNewListsAreChecked() throws {
