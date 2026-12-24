@@ -14,6 +14,8 @@ final class FlatSight {
     private var taken: (view: FlatView, frame: Int)?, isNew = false
     /// All of the flat map's tiles were there when it was taken.
     private(set) var isWhole = false
+    /// It has been whole since it was last begun: it is better than pages that are too coarse. Until then it only fills what has none.
+    private(set) var isGood = false
 
     init(_ gpu: WorldGPU) {
         self.gpu = gpu
@@ -50,12 +52,12 @@ final class FlatSight {
     }
 
     /// The frame it was taken in is done: whether the flat map was whole in it.
-    func drawn(whole: Bool) { if taken?.frame == gpu.ring.frame { isWhole = whole } }
+    func drawn(whole: Bool) { if taken?.frame == gpu.ring.frame { (isWhole, isGood) = (whole, isGood || whole) } }
 
     #if DEBUG && targetEnvironment(simulator)
     /// Another map takes it, where the chip cannot (`SightStandIn`).
     var isStoodIn = false
-    func stand(in p: any MTLTexture, _ camera: MapCamera, isWhole: Bool) { (picture, taken, isNew, self.isWhole) = (p, (FlatView(camera), -1), false, isWhole) }
+    func stand(in p: any MTLTexture, _ camera: MapCamera, isWhole: Bool) { (picture, taken, isNew, self.isWhole, isGood) = (p, (FlatView(camera), -1), false, isWhole, isGood || isWhole) }
     #else
     private let isStoodIn = false
     #endif
@@ -69,7 +71,7 @@ final class FlatSight {
     }
 
     /// The ground has pictures of its own everywhere, or the map looks different now.
-    func leave() { (taken, picture, isWhole, isNew) = (nil, nil, false, false) }
+    func leave() { (taken, picture, isWhole, isGood, isNew) = (nil, nil, false, false, false) }
 
     static let source = """
     vertex float4 sightVertex(uint i [[vertex_id]]) { return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1); }

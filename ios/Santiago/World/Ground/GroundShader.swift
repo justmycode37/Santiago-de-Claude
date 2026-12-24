@@ -24,7 +24,7 @@ nonisolated enum GroundShader {
         var most: Int32 = 0
         /// Where the land ends: west, south, east and north, metres from the eye.
         var ends = SIMD4<Float>.zero
-        /// `FlatView.seen`, column by column; the first one's w: 1 where there is a picture of the flat map, else 0.
+        /// `FlatView.seen`, column by column; the first one's w: 1 where there is a picture of the flat map, else 0; the second's: 1 if it is better than coarse pages.
         var sight = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
     }
 
@@ -101,6 +101,7 @@ nonisolated enum GroundShader {
         float4 map = groundBeside(g, p) ? float4(sight.sample(s, flat.xy, gradient2d(fx, fy)).rgb, 0) : float4(g.plain.rgb, 0), c = map, out = map;
         float shown = 0;
         if (groundLook(g, p, e, l, cell, isFine)) {
+            if (g.sight[1].w == 0) flat.z = 0;
             c = out = groundPage(g, pages, e, l, cell, p.xy, dx, dy);
             shown = float(e >> 16) / 255;
             if (shown >= 1 && (isFine || flat.z <= 0)) return c;
@@ -131,7 +132,7 @@ nonisolated enum GroundShader {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
         uint e; int l; int2 cell; bool isFine;
         bool isThere = groundLook(g, p, e, l, cell, isFine);
-        if (!isFine) { float3 flat = groundSight(g, p); if (flat.z > 0) return sight.sample(s, flat.xy, level(soft)).rgb; }
+        if (!isFine && g.sight[1].w > 0) { float3 flat = groundSight(g, p); if (flat.z > 0) return sight.sample(s, flat.xy, level(soft)).rgb; }
         if (!isThere) return groundBeside(g, p) ? sight.sample(s, groundSight(g, p).xy, level(soft)).rgb : g.plain.rgb;
         float2 f = clamp(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale - float2(cell), 0.0, 1.0);
         return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (e & 0xff) - 1, level(soft)).rgb;

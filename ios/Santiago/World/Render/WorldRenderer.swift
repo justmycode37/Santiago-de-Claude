@@ -208,6 +208,8 @@ final class WorldRenderer {
         // (as long as its picture is needed the flat map goes on under the world)
         let pictures = context.ground?.pictures ?? .all, sight = context.sight
         if blend == 1, goal == 1, hides, !covers, pictures != .few || !sight.isPossible { cover(true) }
+        // (far from where one was: until something of the ground is there the flat map comes back under the world)
+        if covers, goal == 1, fades, sight.isPossible, pictures == .few, parts.contains(where: \.isBare) { wait = 2; sight.leave(); cover(false) }
         takesSight = asks && fades && sight.isPossible && !covers && wait == 0 && pictures != .all
         if pictures == .all, sight.view != nil { sight.leave() }
         if takesSight { takes() }

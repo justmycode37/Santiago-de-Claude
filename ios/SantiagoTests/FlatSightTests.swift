@@ -60,7 +60,7 @@ import UniformTypeIdentifiers
     private func world(photos: Double? = nil) async throws -> WorldPicture? {
         let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)) }), gpu = p.renderer.gpu
         for _ in 0..<400 where !p.renderer.context.sight.isPossible { try await Task.sleep(for: .milliseconds(5)) }
-        guard p.renderer.context.sight.isPossible else { return nil }
+        guard p.renderer.context.sight.isPossible else { print("NOT TESTED: this chip cannot read in a pass what is drawn there"); return nil }
         (p.renderer.fades, p.renderer.entry.waits, p.renderer.entry.most, p.renderer.context.look.satellite) = (true, 1000, 1000, true)
         let source = """
         struct Out { float4 at [[position]]; float2 uv; };
@@ -127,23 +127,44 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
+    /// Where there is least of red and of blue on the screen, and how much.
+    private func barest(_ p: WorldPicture) -> (share: Double, at: CGPoint) {
+        var least = (1.0, CGPoint.zero)
+        for x in [0.0, 2, 401] + Array(stride(from: 9.0, to: 402, by: 16)) { for y in [872.0, 873] + Array(stride(from: 61.0, to: 874, by: 16)) {
+            let at = CGPoint(x: x, y: y), c = p.colour(at)
+            if max(c.x, c.z) < least.0 { least = (max(c.x, c.z), at) }
+        } }
+        return least
+    }
+
+    /// All is there and the flat map is hidden; then the camera is somewhere else at once. The flat map comes back under the world, and goes again.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aLeapIsNotBareForLong() async throws {
+        guard let p = try await world(photos: 1.5) else { return }
+        let r = p.renderer, draws = p.flat
+        var shows = true, told: [Bool] = []
+        r.covering = { shows = !$0; told.append($0) }
+        p.flat = { e, c in if shows { draws?(e, c) } }
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: 40) { !shows && r.context.ground?.pictures == .all })
+        var bare: [Int] = [], frames = 0
+        let isDone = await p.rest(p.camera(46.99, 7.46, 16, 55, 80), within: 40) {
+            frames += 1
+            if barest(p).share < 0.42 { bare.append(frames) }
+            return !shows && told.count > 1 && r.context.ground?.pictures == .all
+        }
+        #expect(isDone && told == [true, false, true] && r.blend == 1)
+        #expect(bare.allSatisfy { $0 < 12 }, "bare in \(bare.count) of \(frames), the last \(bare.last ?? 0)")
+        r.context.feed.rest()
+    }
+
     /// The photos come one by one, over the flat map's picture: in no frame is there a place without either, not even faintly. (Red, blue and white, and all
     /// between, have more of red or of blue in them than the ground without a picture has.)
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func nothingIsBareWhileThePhotosCome() async throws {
         guard let p = try await world(photos: 1.5) else { return }
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80), bare = GroundPicture.plain(r.context.look)
-        func darkest() -> (share: Double, at: CGPoint) {
-            var least = (1.0, CGPoint.zero)
-            for x in [0.0, 2, 401] + Array(stride(from: 9.0, to: 402, by: 16)) { for y in [872.0, 873] + Array(stride(from: 61.0, to: 874, by: 16)) {
-                let at = CGPoint(x: x, y: y), c = p.colour(at)
-                if max(c.x, c.z) < least.0 { least = (max(c.x, c.z), at) }
-            } }
-            return least
-        }
         var least: [(share: Double, at: CGPoint)] = [], few = 0
         let isDone = await p.rest(camera, within: 40) {
             guard r.blend > 0, let g = r.context.ground else { return false }
-            least.append(darkest())
+            least.append(barest(p))
             if g.pictures == .few { few += 1 }
             return g.pictures == .all && r.blend == 1 && (r.frame?.rise ?? 0) >= WorldFrame.rise(pitch: 55)
         }
