@@ -31,4 +31,16 @@ struct VehicleApproachTests {
         a.isUnseen = true
         #expect(a.next(at: 60) == .atOnce && a.next(at: 60.25) == .even)
     }
+
+    /// Out of a long tunnel it is somewhere else: not at one pace across the country, but as from a board.
+    @Test func foundAgainItIsComeToAsAtFirst() {
+        var a = VehicleApproach(zoom: 16)
+        _ = a.next(at: 0)
+        #expect(a.next(at: 2) == .even)
+        a.lose()
+        #expect(a.next(at: 300) == .first && a.next(at: 300.25) == nil && a.next(at: 301.5) == .even && a.zoom == 16)
+        a.lose()
+        a.isUnseen = true
+        #expect(a.next(at: 600) == .atOnce)
+    }
 }

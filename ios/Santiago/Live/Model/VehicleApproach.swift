@@ -25,6 +25,9 @@ nonisolated struct VehicleApproach: Sendable {
         if moves != self.moves { (self.moves, zoom, holds) = (moves, nil, now + Self.step) }
     }
 
+    /// Nobody knows any more where it is: found again it is come to as at first.
+    mutating func lose() { ends = nil }
+
     /// The first move is still under way, or the step of a finger.
     func isOnItsWay(at now: Double) -> Bool { now < max(ends ?? 0, holds) }
 

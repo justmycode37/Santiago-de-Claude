@@ -154,11 +154,13 @@ final class LiveVehiclesStore {
     func show(line group: LineSearch.Group?) {
         guard line?.id != group?.id else { return }
         line = group
+        lineAnswered = false
         stop()
         update()
     }
-    /// Those of the line shown: as last heard, else as they were found.
-    var lineVehicles: [Kante_V1_Vehicle] { lastAnswer == nil || line == nil ? line?.vehicles ?? [] : vehicles.compactMap { answers[$0.id] } }
+    /// Those of the line shown: as they were found until its first answer, then as last heard (none after a while without the map: those found may be long gone).
+    var lineVehicles: [Kante_V1_Vehicle] { lineAnswered ? vehicles.compactMap { answers[$0.id] } : line?.vehicles ?? [] }
+    private var lineAnswered = false
 
     private func cancelFetching() {
         streamTask?.cancel()
@@ -243,6 +245,7 @@ final class LiveVehiclesStore {
     private func apply(_ answer: Kante_V1_VehiclesResponse) {
         let now = AppClock.now
         lastAnswer = now
+        if line != nil, !lineAnswered { lineAnswered = true }
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { v in
@@ -414,16 +417,24 @@ final class LiveVehiclesStore {
                 approach.isUnseen = false
             } else if approach.isOnItsWay(at: now) { return }
             cam = .along
-            app.map.goAlong(zoom: approach.zoom, by: self) { [weak self] in self?.followed() }
+            app.map.goAlong(zoom: approach.zoom, by: self) { [weak self] in
+                guard let self, case .along = cam else { return nil }
+                return followed()
+            }
         } else if let p = status(of: key, board: nil, isNew: false).place {
             cam = .glides
             guard let move = approach.next(at: now) else { return }
             app.map.setCamera(center: p, zoom: approach.zoom, duration: move == .atOnce ? 0 : 1, curve: move == .even ? .linear : .smooth, by: self)
-        } else if let t = trip?.trip, let at = VehicleStatus.stand(t, isNew: isNew(key)) {
+        } else if let trip, let t = trip.trip, let at = VehicleStatus.stand(t, age: engineNow() - trip.at, isNew: isNew(key)) {
             if case .stands(let was) = cam, was.isSame(as: at) { return }
             cam = .stands(at)
             app.map.setCamera(center: at, zoom: Self.nearZoom, duration: approach.isUnseen ? 0 : 0.9, by: self)
             approach.isUnseen = false
+        } else {
+            // Nobody knows where it is now (no network, or the last answers are from before the phone was put away): the map stays where it is.
+            if case .stands = cam { return }
+            cam = .none
+            approach.lose()
         }
     }
     /// How near the map goes to one that was chosen in a list.
