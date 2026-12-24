@@ -825,7 +825,8 @@ final class JourneyStore {
         if onboardJourney?.id == id { take(&onboardJourney!) }
     }
 
-    /// Routes the walks again whose platforms or time have changed: inside a 3D station by its model, else by the engine.
+    /// Routes the walks again whose platforms or time have changed: inside a 3D station by its model, else by the engine. The engine stands in
+    /// where the model takes too long, until it comes.
     private func reroute(_ id: String) async {
         guard let t = timelines[id], let due = walks?.due(t), !due.isEmpty else { return }
         let asks = Set(due.compactMap { stationAsk($0, in: t) }), before = liveRound
@@ -847,9 +848,9 @@ final class JourneyStore {
             return out
         }
         guard round == liveRound, var t = timelines[id] else { return }
-        for (i, w) in answers { walks?.answered(i, w, in: &t, speed: Double(options.walkSpeed)) }
-        t.applyLiveTimes(now: now().timeIntervalSince1970)
-        timelines[id] = t
+        // (a station's own way that came meanwhile stays)
+        for (i, w) in answers where !t.steps[i].isStations { walks?.answered(i, w, in: &t, speed: Double(options.walkSpeed)) }
+        settle([], of: id, in: &t)
     }
 
     /// Keeps the journey on show for when there is no signal on coming back; called as the app goes away.

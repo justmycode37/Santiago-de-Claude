@@ -173,6 +173,7 @@ nonisolated struct WalkWatch: Sendable {
             return t.rewalked(i, nil, speed: speed)
         }
         t.rewalked(i, walk, speed: speed)
+        if let walk { t.takeEngineWalk(walk, for: i) }
         // (the way's own ends may lie a little beside the platforms')
         asked[i] = Self.state(t, i)
         routed[i] = asked[i]?.ends
