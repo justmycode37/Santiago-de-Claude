@@ -35,7 +35,7 @@ extension View {
         softEdges()
             .safeAreaBar(edge: .top, spacing: 0, content: head)
             .safeAreaBar(edge: .bottom, spacing: 0, content: foot)
-            .toolbar(.hidden, for: .navigationBar)
+            .ownHeader()
     }
 }
 
