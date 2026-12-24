@@ -35,31 +35,43 @@ struct WrapLayout: Layout {
     }
 }
 
-/// A journey's lines, its longer walks and its via, one after the other.
+/// A journey's lines, its longer walks and its via, one after the other: on one line while they fit, closer together and without the minutes of
+/// the shortest walks where they would not, else on as many lines as it takes.
 struct JourneyChainView: View {
     let chain: JourneyChain
+    private static let gap: CGFloat = 4, narrow: CGFloat = 2
 
     var body: some View {
-        WrapLayout(spacing: 4, lineSpacing: 5) {
-            ForEach(Array(chain.items.enumerated()), id: \.offset) { n, item in
-                HStack(spacing: 4) {
-                    if n > 0 { Image(systemName: "chevron.compact.forward").font(.caption).foregroundStyle(.tertiary) }
-                    part(item)
-                }
-            }
-            if chain.more > 0 { Text(verbatim: SwissTime.shortDelay(chain.more)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+        ViewThatFits(in: .horizontal) {
+            line(Self.gap)
+            line(Self.narrow)
+            line(Self.narrow, quiet: chain.quietWalks(1))
+            line(Self.narrow, quiet: chain.quietWalks(2))
+            WrapLayout(spacing: Self.gap, lineSpacing: 5) { legs(Self.gap) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: chain.spoken))
     }
 
-    @ViewBuilder private func part(_ item: JourneyChain.Item) -> some View {
+    private func line(_ gap: CGFloat, quiet: Set<Int> = []) -> some View { HStack(spacing: gap) { legs(gap, quiet: quiet) }.lineLimit(1).fixedSize() }
+
+    @ViewBuilder private func legs(_ gap: CGFloat, quiet: Set<Int> = []) -> some View {
+        ForEach(Array(chain.items.enumerated()), id: \.offset) { n, item in
+            HStack(spacing: gap) {
+                if n > 0 { Image(systemName: "chevron.compact.forward").font(.caption).foregroundStyle(.tertiary) }
+                part(item, isQuiet: quiet.contains(n))
+            }
+        }
+        if chain.more > 0 { Text(verbatim: SwissTime.shortDelay(chain.more)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+    }
+
+    @ViewBuilder private func part(_ item: JourneyChain.Item, isQuiet: Bool) -> some View {
         switch item {
         case .ride(let line): LineBadge(line)
         case .walk(let minutes, let over):
             HStack(spacing: 1) {
                 Image(systemName: "figure.walk")
-                Text(verbatim: "\(minutes)").monospacedDigit()
+                if !isQuiet { Text(verbatim: "\(minutes)").monospacedDigit() }
             }
             .font(.subheadline.weight(over ? .semibold : .regular))
             .foregroundStyle(over ? Palette.warn : .secondary)
