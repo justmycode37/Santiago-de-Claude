@@ -175,4 +175,18 @@ import Testing
         #expect(s.layers.map(\.name) == ["b"] && s.left.count == 1)
         #expect(abs(s.ground.x - 248 / 255) < 0.001)
     }
+
+    /// Where swisstopo has no photo the ground is the flat map's green, in light and dark: no white town behind the border.
+    @MainActor @Test func whereThereIsNoPhotoItIsGreen() {
+        for l in [WorldLook.light, .dark] {
+            var l = l
+            #expect(GroundPicture.plain(l) != WorldLook.rgb(0x5A6A54))
+            l.satellite = true
+            #expect(GroundPicture.plain(l) == SIMD3(90, 106, 84) / 255)
+        }
+        // Lyon's side of Geneva and Como have photos, Milan's south has none.
+        let b = GroundMaker.Kind.photo.bounds
+        func has(_ lat: Double, _ lon: Double) -> Bool { let x = LocalFrame.x(lon), y = LocalFrame.y(lat); return x > b.west && x < b.east && y > b.north && y < b.south }
+        #expect(has(46.2, 5.0) && has(45.81, 9.08) && has(48.7, 11.5) && !has(45.1, 9.2) && !has(48.8, 9.2))
+    }
 }
