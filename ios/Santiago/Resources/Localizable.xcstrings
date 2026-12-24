@@ -45531,6 +45531,28 @@
         }
       }
     },
+    "The satellite view could not be loaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Satellitenansicht konnte nicht geladen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La vue satellite n’a pas pu être chargée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare la vista satellitare."
+          }
+        }
+      }
+    },
     "The search works again once you’re online.": {
       "localizations": {
         "de": {

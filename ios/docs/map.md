@@ -236,6 +236,7 @@ The map is to look like Santiago's, not like Apple Maps: a pale ground with few 
 
 - The ground is swisstopo's light base map as on the web, in the app's colours (`ground-colours.json`: name, light, dark), without its
   stops, or its satellite pictures with names, where rails are white: red is trouble. Our names are white there too, with the dark edge of swisstopo's. The choice is kept, as the web app's `mapView`.
+  Where no picture has come from the network for six seconds a notice says so, once (`PictureWatch`).
 - A station is a small square, a stop a dot, both in the accent with the name beside them in the same colour.
 - The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
   something found.
@@ -296,7 +297,8 @@ that place is forgotten and the dot goes.
 
 `scripts/dev.sh shot <scene> out.png`: `map-bern`, `map-satellite`, `map-3d`, `map-zurich-stops`, `map-vehicles` (from the engine),
 `map-fleet` (made up, always the same), `map-tiles` (hiking routes), each with a place of your choice:
-`map-bern:47.378,8.540,16,60,30` (latitude, longitude, zoom, pitch, heading).
+`map-bern:47.378,8.540,16,60,30` (latitude, longitude, zoom, pitch, heading). With `-- -santiago.map.offline YES` the map gets no answer from the network;
+what the simulator has kept of a place is still there.
 
 `map-journey:Zürich, ETH>Bern@47.3765,8.5480,16` is a journey with the map alone, where you want to look at it.
 

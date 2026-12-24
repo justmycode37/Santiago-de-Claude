@@ -21,6 +21,12 @@ final class MapCanvasView: UIView {
     init() {
         #if DEBUG
         ShaderTimes.watch()
+        // (`dev.sh shot map-satellite:… … -- -santiago.map.offline YES`: the map's requests go to a port of the phone where nobody answers)
+        if UserDefaults.standard.bool(forKey: "santiago.map.offline") {
+            let none = URLSessionConfiguration.ephemeral
+            none.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 9]
+            MLNNetworkConfiguration.sharedManager.sessionConfiguration = none
+        }
         #endif
         // (it starts with a size, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
         map = GroundMap(frame: CGRect(x: 0, y: 0, width: 402, height: 874), styleJSON: MapStyle.empty)
