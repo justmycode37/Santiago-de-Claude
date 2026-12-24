@@ -256,21 +256,13 @@ private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, S
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) { continuation.finish(throwing: error) }
 }
 
-/// Why a call to the engine failed.
-nonisolated struct KanteError: Error, LocalizedError, Sendable {
+/// Why a call to the engine failed. What is said of it is up to who asked: `message` is for the log, not for a reader.
+nonisolated struct KanteError: Error, Sendable {
     enum Reason: Sendable { case off, down, refused }
     var reason: Reason
     /// The gRPC status code, when the engine answered with one.
     var code: Int?
     var message: String?
-
-    var errorDescription: String? {
-        switch reason {
-        case .off: return String(localized: "The journey engine is switched off.")
-        case .down: return String(localized: "The journey engine can't be reached right now.")
-        case .refused: return message ?? String(localized: "The journey engine couldn't answer that.")
-        }
-    }
 
     /// The day asked for is outside the timetable the engine has.
     var isOutsideTimetable: Bool { reason == .refused && code == Self.outOfRange }

@@ -21606,6 +21606,28 @@
         }
       }
     },
+    "Journeys unavailable right now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindungen sind gerade nicht verfügbar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajets indisponibles pour le moment."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viaggi al momento non disponibili."
+          }
+        }
+      }
+    },
     "Journeys use the types that are on. One of them always stays on.": {
       "localizations": {
         "de": {
@@ -27539,6 +27561,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna connessione. Le partenze si caricano appena si torna online."
+          }
+        }
+      }
+    },
+    "No connection. Journeys load once you're back online.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Internetverbindung. Verbindungen werden geladen, sobald Sie wieder online sind."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de connexion. Les trajets se chargent dès que vous êtes de nouveau en ligne."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione. I viaggi si caricano appena torni online."
           }
         }
       }
@@ -44999,72 +45043,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le città storiche in «Esplora», dall’Inventario federale degli insediamenti svizzeri da proteggere."
-          }
-        }
-      }
-    },
-    "The journey engine can't be reached right now.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Verbindungsdienst ist derzeit nicht erreichbar."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le service de trajets est injoignable pour le moment."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il servizio dei viaggi non è raggiungibile al momento."
-          }
-        }
-      }
-    },
-    "The journey engine couldn't answer that.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Verbindungsdienst konnte darauf nicht antworten."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le service de trajets n’a pas pu répondre à cette demande."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il servizio dei viaggi non ha potuto rispondere."
-          }
-        }
-      }
-    },
-    "The journey engine is switched off.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Verbindungsdienst ist ausgeschaltet."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le service de trajets est désactivé."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il servizio dei viaggi è disattivato."
           }
         }
       }

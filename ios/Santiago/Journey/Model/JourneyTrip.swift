@@ -109,6 +109,8 @@ nonisolated struct JourneyTrip: Sendable {
         static var sameEnds: String { String(localized: "Start and destination can't be the same") }
         static var noWay: String { String(localized: "No public transport connection found for this trip.") }
         static var wrong: String { String(localized: "Something went wrong while looking for connections.") }
+        static var unavailable: String { String(localized: "Journeys unavailable right now.") }
+        static var offline: String { String(localized: "No connection. Journeys load once you're back online.") }
         static var stays: String { String(localized: "Couldn’t replan. Your journey stays as it was.") }
         static func pageFailed(earlier: Bool) -> String {
             earlier ? String(localized: "Earlier journeys could not be loaded.") : String(localized: "Later journeys could not be loaded.")

@@ -547,6 +547,22 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .failed("Start and destination can't be the same"))
     }
 
+    /// No answer: whose fault it is, in words for a traveller.
+    func testNoAnswerIsSaidPlainly() async {
+        engine.plan = { _ in throw KanteError(reason: .down, message: "HTTP 502") }
+        await plan()
+        XCTAssertEqual(store.phase, .failed("Journeys unavailable right now."))
+        XCTAssertTrue(store.canRetry)
+        engine.isOnline = false
+        await plan()
+        XCTAssertEqual(store.phase, .failed("No connection. Journeys load once you're back online."))
+        XCTAssertTrue(store.canRetry, "tried again once the network is back")
+        engine.plan = { _ in throw KanteError(reason: .off) }
+        await plan()
+        XCTAssertEqual(store.phase, .failed("Journeys unavailable right now."))
+        XCTAssertFalse(store.canRetry)
+    }
+
     /// A day outside the timetable is refused with OUT_OF_RANGE: said with the days there are, and not asked again.
     /// Any other refusal is a trip without a journey.
     func testADayOutsideTheTimetable() async {

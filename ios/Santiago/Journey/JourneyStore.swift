@@ -642,7 +642,12 @@ final class JourneyStore {
 
     private func failure(_ error: Error) async -> String {
         guard let e = error as? KanteError else { return JourneyTrip.Message.wrong }
-        guard e.isOutsideTimetable else { return e.errorDescription ?? JourneyTrip.Message.wrong }
+        switch e.reason {
+        case .down: return isOnline ? JourneyTrip.Message.unavailable : JourneyTrip.Message.offline
+        case .off: return JourneyTrip.Message.unavailable
+        case .refused where !e.isOutsideTimetable: return JourneyTrip.Message.wrong
+        case .refused: break
+        }
         let meta = await engine.ready()
         return JourneyListModel.notCovered(asked: query.date ?? now(), validFrom: meta?.validFrom ?? "", validTo: meta?.validTo ?? "", now: now())
     }
