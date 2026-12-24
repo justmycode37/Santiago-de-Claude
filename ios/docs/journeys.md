@@ -84,8 +84,8 @@ The model, by what it answers:
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
   (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now
   counts down to it (`NowOption`), and no reminder to leave is offered. "Start journey" stays in •••, except where a ride is cancelled. A tight change that can be made changes none of this,
-  nor does a journey from on board: following it offers "Replan".
-- Such a journey has "Next at 04:08" in Start's place: of the list what leaves after now and whose rides and changes all work, the first after this one, else the last before it
+  nor does a journey from on board: following it offers "Replan". A change is lost only by what is heard of one of its two trains, never by the timetable alone: the engine offered it.
+- Such a journey has "Next at 04:08" in Start's place, unless it is followed or its first ride has left (`needsAnother`; Start then leads to the trip and its "Replan"): of the list what leaves after now and whose rides and changes all work, the first after this one, else the last before it
   ("Next at 05:12 tomorrow" on another day; what is too late for "arrive by" comes last; `JourneyListModel.next`, nothing is asked for to draw it). Where the list has none it is "Other
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
   without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run

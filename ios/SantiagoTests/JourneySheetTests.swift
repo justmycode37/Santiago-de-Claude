@@ -361,6 +361,23 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(t.firstAction(ctx(12) { $0.onboard = true }).stop, "Olten")
     }
 
+    /// In the late first train the button leads back to the trip, not to a journey from the stop they have left.
+    func testOnTheWayNoOtherJourneyIsOffered() {
+        let late = timeline { $0.legs[1].ride.to.arr = Fx.at(48); $0.legs[1].ride.to.live = true }
+        XCTAssertTrue(late.needsAnother(ctx(9), isFollowed: false))
+        XCTAssertFalse(late.needsAnother(ctx(9), isFollowed: true), "followed already on the way to the stop")
+        XCTAssertFalse(late.needsAnother(ctx(10), isFollowed: false), "it has left")
+        XCTAssertTrue(late.canStart(ctx(10), isFollowed: false))
+        let off = timeline { $0.legs[3].ride.cancelled = true }
+        XCTAssertEqual([9, 10].map { off.canStart(ctx($0), isFollowed: false) }, [false, true], "on the way it is started to be planned again")
+        XCTAssertTrue(off.canStart(ctx(9), isFollowed: true))
+        // a train that never came, or did not stop for them, has not taken them along
+        let none = timeline { $0.legs[1].ride.cancelled = true }, past = timeline { $0.legs[1].ride.from.skipped = true }
+        for t in [none, past] { XCTAssertTrue(t.needsAnother(ctx(20), isFollowed: false)) }
+        XCTAssertFalse(none.canStart(ctx(20), isFollowed: false))
+        XCTAssertFalse(timeline().needsAnother(ctx(0), isFollowed: false))
+    }
+
     /// The train that is left at the via is too late for the one after the stay.
     func testARideAfterTheViaThatIsLostSaysSo() {
         let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 600)

@@ -830,6 +830,7 @@ final class JourneyStore {
         take(answers, for: id, at: now())
     }
     private var followedNow: String? { followedID.map { aliases[$0] ?? $0 } }
+    func isFollowed(_ j: Journey) -> Bool { followedNow == j.id }
 
     // MARK: A reminder to leave
 

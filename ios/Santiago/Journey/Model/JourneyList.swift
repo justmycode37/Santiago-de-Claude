@@ -146,6 +146,18 @@ nonisolated extension JourneyTimeline {
     /// planned again from there.)
     func canBeMade(_ c: SheetContext) -> Bool { c.onboard || (trouble(c) == nil && !isBroken(now: c.now)) }
 
+    /// Its first ride has left, with the traveller on it as far as anyone knows. (One that is cancelled or left their stop out has not.)
+    private func isUnderWay(now: Double) -> Bool {
+        guard let first = rides.first, let dep = first.from.live(arrival: false), dep <= now else { return false }
+        let trouble = first.trouble()
+        return trouble != .cancelled && trouble != .from
+    }
+    /// Whether another journey is offered in Start's place: this one cannot be made, and they have not set out on it. From a train that is late the way on
+    /// is the trip itself with its "Replan", not a journey from the stop they have left.
+    func needsAnother(_ c: SheetContext, isFollowed: Bool) -> Bool { !isFollowed && !isUnderWay(now: c.now) && !canBeMade(c) }
+    /// Whether it can be followed: also on the way, where a later ride is cancelled.
+    func canStart(_ c: SheetContext, isFollowed: Bool) -> Bool { isFollowed || isUnderWay(now: c.now) || !isCancelled(c) }
+
     /// Why a journey whose rides all run cannot be made: "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04".
     private func lostText(_ c: SheetContext) -> String? {
         guard !c.onboard else { return nil }
