@@ -271,13 +271,15 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
 - **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
   is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing
   changes when the map tilts; far away it is a smaller one, with fewer and smaller names, and coarser tiles.
+  Until a tile is there the names of a coarser one of the same place are read, and those that are seen stand until it is known what there is: also without a network.
 - **How it looks**: swisstopo's own letters (`NameGlyphs`, from the font files MapLibre reads too), set by the same rules (`NameWriting`): size, colour, halo, line breaks, side of
   the spot. The spot or the summit's line is in the same picture (`NamePicture`). The typeface is not in the app: it is fetched and kept like a tile.
   It has all of Latin-1 and Latin Extended-A; a letter it lacks is written without its accent.
 - **On the screen** all names lie in one picture (`NameAtlas`, 8 MB), and a frame draws them with one call: the shader puts each upright at its place, so nothing is done per name on the main thread.
+  Pictures of new names are copied into it by the graphics chip between two frames (`NameLoad`), so nothing is written where one on its way reads.
   They are drawn into the map's own pass after the world (`WorldPart.over`): at full sharpness whatever the world is drawn at, and under the map's own signs.
-- **Which are shown** is worked out by an actor (`NameMaker`, `NameBoard`) with a copy of the camera and of the land's heights, at most four times a second and once more at the end of a move. The map tells it where
-  its own signs and their names are (`MapWorld.laidOut`): those go first, then names by the order of the style's layers. The answer is shown in a frame in which no tile arrives, with a fade of 0.2 s.
+- **Which are shown** is worked out by an actor (`NameMaker`, `NameBoard`) with a copy of the camera and of the land's heights, at most four times a second and once more at the end of a move; other colours at once. The map tells it where
+  its own signs and their names are (`MapWorld.laidOut`): those go first, then names by the order of the style's layers. The answer is shown in the next frame in which no tile arrives, after 0.1 s in any, with a fade of 0.2 s.
 - **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
   and keep that place while it is free.
 - **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places.
@@ -290,7 +292,8 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
 
 - **What it costs**: measured in the simulator while the map turns (`world-meter:`, and `world-meter-bare:` without names), the main thread needs 0.004 ms for names in a usual frame and 0.03 to 0.05 ms at 99 %. In
   nine runs each over Zürich and Lauterbrunnen, 1.5 % of the frames were late with names, 1.7 % without: no difference that can be told from the Mac's other work.
-- **Short of memory, or behind another page**: names that are seen stay, with the tiles they are from; out of sight all of it goes, the picture too.
+- **Short of memory, or behind another page**: names that are seen stay, with the tiles they are from; out of sight all of it goes, picture and letters too. The list of names has a small buffer of its own, so that names
+  do not go when the world's big ones are full; and where the picture of all is full, a name stays as it was until there is room for its new look.
 
 Not there: numbers of roads, heights along contour lines, names along glaciers (all lie flat on the ground), and swisstopo's small pictures beside sights and waterfalls (their names are).
 

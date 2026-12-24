@@ -18,6 +18,7 @@ nonisolated struct WorldName: Identifiable, Sendable, Equatable {
 nonisolated enum WorldNames {
     /// swisstopo's finest tiles, and the smallest zoom names are read at.
     static let finest = 14, coarsest = 7.5
+    private static let first = 7
     /// The tiles kept in view at most.
     static let most = 40
 
@@ -29,7 +30,7 @@ nonisolated enum WorldNames {
     /// The tiles whose names are seen, the nearest first.
     static func tiles(_ f: WorldFrame) -> [Wish] {
         var out: [Wish] = [], stack: [TileKey] = []
-        let first = 7, n = Double(1 << first), x = Int(f.anchor.x * n), y = Int(f.anchor.y * n)
+        let n = Double(1 << first), x = Int(f.anchor.x * n), y = Int(f.anchor.y * n)
         for dy in -1...1 { for dx in -1...1 { stack.append(TileKey(first, x + dx, y + dy)) } }
         while let k = stack.popLast() {
             let r = GroundPages.rect(k), m = f.anchor.metre
@@ -42,18 +43,34 @@ nonisolated enum WorldNames {
         return Array(out.sorted { $0.near < $1.near }.prefix(most))
     }
 
+    /// The nearest coarser tile that is there: it stands in for one that is not.
+    static func parent(_ k: TileKey, _ isThere: (TileKey) -> Bool) -> TileKey? {
+        var k = k
+        while k.level > first {
+            k = GroundPages.parent(k)
+            if isThere(k) { return k }
+        }
+        return nil
+    }
+
     /// The names in these tiles, as they are seen in this frame.
-    /// - Parameter land: metres above the sea; nil where it is not known. A summit knows its own.
-    static func names(_ tiles: [(key: TileKey, tile: VectorTile)], _ style: NameStyle, _ f: WorldFrame, land: (CLLocationCoordinate2D) -> Double?) -> [WorldName] {
+    /// - Parameters:
+    ///   - gaps: wished tiles that are not there yet
+    ///   - coarser: what is read for them, each only where a gap is
+    ///   - land: metres above the sea; nil where it is not known. A summit knows its own.
+    static func names(_ tiles: [(key: TileKey, tile: VectorTile)], gaps: [TileKey] = [], coarser: [(key: TileKey, tile: VectorTile)] = [], _ style: NameStyle, _ f: WorldFrame,
+                      land: (CLLocationCoordinate2D) -> Double?) -> [WorldName] {
         // (it is asked anew a few times a second: what comes in meanwhile is there already)
         let room = CGSize(width: f.size.width * 0.3, height: f.size.height * 0.2)
         var out: [WorldName] = [], there: [String: [(at: SIMD3<Double>, apart: Double)]] = [:]
+        let gaps = gaps.map(GroundPages.rect)
         for (order, l) in style.layers.enumerated() {
-            for (key, tile) in tiles {
+            for (i, (key, tile)) in (tiles + coarser).enumerated() {
                 guard let layer = tile.layers[l.from] else { continue }
                 let r = GroundPages.rect(key), unit = r.width / Double(layer.extent)
                 for g in layer.features {
                     guard let spot = spot(g, layer, l) else { continue }
+                    if i >= tiles.count, !gaps.contains(where: { $0.holds(r.west + spot.at.x * unit, r.north + spot.at.y * unit) }) { continue }
                     let at = f.anchor.place(SIMD2(r.west + spot.at.x * unit - f.anchor.x, f.anchor.y - r.north - spot.at.y * unit) / f.anchor.metre)
                     let p = f.metres(at, height: land(at) ?? layer.value(g, "ele").number ?? f.shift)
                     guard let seen = f.point(p), seen.x > -room.width, seen.y > -room.height, seen.x < f.size.width + room.width, seen.y < f.size.height + room.height else { continue }
