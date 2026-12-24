@@ -14644,7 +14644,8 @@
             "value": "Arrivo"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "Enquire at reception Tuesdays 09:00–11:30": {
       "localizations": {

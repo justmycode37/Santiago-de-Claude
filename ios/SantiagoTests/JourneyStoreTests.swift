@@ -219,7 +219,7 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     /// A reminder to leave for `t`, as the bell sets it.
-    private func reminder(_ t: JourneyTimeline) -> TripReminders.Leave { .init(trip: TripReminders.tripID(t), at: t.start, body: "", journey: store.keepable(t), kept: KeptJourney(t)) }
+    private func reminder(_ t: JourneyTimeline) -> TripReminders.Leave { .init(trip: TripReminders.tripID(t), at: t.start, body: "", journey: store.keepable(t), kept: KeptJourney(t, at: engine.now)) }
     /// Its journey is asked for once.
     private func ask(for l: TripReminders.Leave) async {
         store.awaitedPace = 0
@@ -298,6 +298,19 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.trips.count, before + 1)
         store.forgetAwaited()
         XCTAssertNil(store.awaited)
+    }
+
+    /// Nothing is heard live, and the list is planned again: the train is late by the new plan.
+    func testANewPlanMovesTheReminder() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"])
+        await ask(for: reminder(t))
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40, late: 6))
+        await store.refresh()
+        let new = try XCTUnwrap(store.timelines["b"])
+        XCTAssertNotEqual(TripReminders.leaveTime(new), TripReminders.leaveTime(t))
+        XCTAssertEqual(store.awaited.flatMap { TripReminders.leaveTime($0.timeline) }, TripReminders.leaveTime(new))
     }
 
     /// A list planned again knows less of the train than was heard of it since.

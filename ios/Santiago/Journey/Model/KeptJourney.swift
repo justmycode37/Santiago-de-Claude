@@ -53,9 +53,24 @@ nonisolated struct AwaitedJourney: Sendable {
     func isSame(as t: JourneyTimeline) -> Bool { t.destination == timeline.destination && hasRides(of: t) }
 
     mutating func take(_ answers: [JourneyTimeline.LiveAnswer], at: Date) { timeline.take(answers, at: at) }
-    /// The page has it with newer walks or live times. (Not from a new plan alone, which knows less than was heard since.)
+    /// The page has it by a new plan, or with newer walks or live times: its walks and planned times count, and what was heard live since is put on
+    /// them again. (A journey with other rides is not the reminder's.)
     mutating func take(from t: JourneyTimeline) {
-        guard isSame(as: t), zip(t.rides, timeline.rides).allSatisfy({ a, b in zip(a.live, b.live).allSatisfy { $0.at >= $1.at } }) else { return }
-        (timeline, isRebuilt) = (t, false)
+        guard isSame(as: t) else { return }
+        var new = t, isMissing = false
+        for (i, r) in timeline.rides.enumerated() where new.rides.indices.contains(i) {
+            for (n, own) in r.live.enumerated() where new.rides[i].live.indices.contains(n) && own.at > new.rides[i].live[n].at {
+                guard let trip = own.trip else { continue }
+                new.apply(trip, ride: i, leg: n, at: own.at)
+                isMissing = true
+            }
+        }
+        if isMissing {
+            _ = new.requay()
+            new.applyLiveTimes()
+        }
+        // (the page may show the very plan that was kept)
+        isRebuilt = isRebuilt && t.journey.api == timeline.journey.api
+        timeline = new
     }
 }
