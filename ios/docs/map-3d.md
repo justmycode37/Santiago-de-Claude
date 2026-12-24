@@ -38,7 +38,7 @@ The whole world has one look: every shape, height and place is true, and every e
 - **3D comes with the flat map's picture on the land** (`FlatSight`). As soon as there is land, however coarse, and the flat map has drawn a frame with all its tiles, the world is there: it looks as the map just
   did, and rises. The ground's own pictures fade in over it one by one, and the houses grow out of it as they arrive. The picture has no lines, signs or names in it: a layer of ours right above the ground of the
   flat map (`SightLayer`) reads in the map's own pass what is drawn by then, and writes it into a texture. `FlatView` says which place is where in it. Until four fifths of the ground's pictures are there the flat map
-  goes on under the world, and its picture is taken anew in each frame: so it follows the camera. Land that is higher or lower than the flat map comes into view beside it: there its edge goes on, some points wide, until a picture is there. At no moment is a spot bare.
+  goes on under the world, and its picture is taken anew in each frame: so it follows the camera. Land that is higher or lower than the flat map comes into view beside it: there its colours go on, some points wide, turned back at the edge and softer the further out (`groundFlat`), until a picture is there. At no moment is a spot bare.
   There are two such pictures: whether all tiles were there in a frame is known only when it is drawn, and only a whole one comes into use. Against pages that are too coarse it counts fully as long as the camera is
   where it was taken, less with each step away, and half a screen or a zoom level away it is gone; a frame with tiles missing then fills only what has no page at all. It goes too when 3D is left and when the map gets
   another look. Over the photos the layer lies under the flat map's lines: the world draws its own. After a leap to somewhere far away the flat map comes back under the world in the same way, for as long as the ground there has no pictures. It never comes under a finger. The simulator's chip cannot read in a pass
@@ -370,7 +370,14 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
 Not there: what fills an area (the circle of how exact a position is), and overlays of tiles.
 
 ### Names
-MapLibre's names lie under the world. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
+MapLibre's names lie on the flat map. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
+
+- **While 3D comes in** the flat map's own names stay: the world lies under them in the style, over the ground, lines and shapes. They go (`MapHost.showsFlatNames`) once the world is all there and its names stand, every tile
+  and letter known (`WorldPart.hasNames`) or nothing they need on its way for a second, as without a network, and at the latest 2 s after the first answer for this place and these colours (`NameStanding`): the flat ones
+  lie in the wrong places on the land, and a map that follows a train through a tunnel always lacks some. If the names' part cannot be built the flat ones stay. The world's come in
+  all at once then, in 0.2 s, and only after that the flat ones go (`NameShift`). They are the world's until the map
+  lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn, or after half a second: without a network that frame may never come. So there is no moment without names.
+  Behind another page they change at once, and the map does not fall asleep before (`WorldRenderer.isWhole`).
 
 - **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
   is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing

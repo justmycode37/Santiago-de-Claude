@@ -228,10 +228,19 @@ struct WorldDoorTests {
     @Test func whatIsBeingMadeIsWaitedFor() async throws {
         let part = Loads(), ground = GridPart(.init(latitude: 46.6, longitude: 7.9)), p = try await world(part, on: ground), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)
         (part.isReady, r.isBehind, ground.pictures, ground.isAtWork) = (true, true, .most, true)
-        #expect(await p.rest(camera, within: 60) { r.blend == 1 && !r.context.feed.isBusy })
+        // (the names are the world's by then too, and seen: it is the ground alone that is waited for)
+        var isNamed = false
+        r.naming = { isNamed = $0 }
+        #expect(await p.rest(camera, within: 60) { r.blend == 1 && !r.context.feed.isBusy && isNamed })
+        await p.draw(camera)
         #expect(!r.isDone(alone: true))
         ground.isAtWork = false
         #expect(r.isDone(alone: true))
+        // (nor is it whole while finer land is being copied, though all of the ground's pictures are there)
+        (ground.pictures, ground.isAtWork) = (.all, true)
+        #expect(!r.isWhole)
+        ground.isAtWork = false
+        #expect(r.isWhole)
     }
 
     /// Only the coarsest land is there, and without a network it stays so: the world does not come in over that, and nothing is waited for.
