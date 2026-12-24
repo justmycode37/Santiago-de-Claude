@@ -19,7 +19,7 @@ It hands them every location fix, the map's region, which add-ons are on, the jo
 | Place | What | Hook |
 |---|---|---|
 | Map | areas, runs, lifts, places, the way; the hiking network, a hike | `Outdoors.addLayers(_:)` (MapPage) |
-| Map's layers, side menu | the piste map of where you are | `Outdoors.mapHere` (`MapLayersSheet`, `SideMenu`) |
+| Map | a button for the piste map of where you are | `Outdoors.mapHere` (`MapControls`) |
 | Sheet | the cards below | `SheetRoute.outdoor(OutdoorRoute)` |
 | Search | the category "Hikes" while Hiking is on | `SearchStore.offersHikes` |
 | A place's card | "Ski route", "Ski here", "Ski from here" and those for bikes | `PlaceAddons` (Search), filled by `SportPlaceActions` |
@@ -31,11 +31,9 @@ Each hook shows nothing while its add-on is off.
 
 ## The look
 
-As [design.md](design.md) has it: large headings, space in place of lines and boxes, rows of words with no icon where the words say it.
-A card's head and its one filled button ("Ski here", "Directions") stay; what scrolls between them blurs out at the edges (`OutdoorCard`,
-`cardHead`). Colour is information only: the difficulty of runs and trails, the green field of a signed route's number, closed lifts.
-The accent is for what is chosen or can be tapped, for an open lift, and for a hike's trail and heights. Signs on the map are plain
-symbols on a card's ground, as places are; the open one is in the accent.
+The web's: `ski.css`, `mtb.css`, `hiking.css`. A lift or a place on the map has a card that stands on it (`SportSpotScreens`, `Map/MapBubble.swift`), a way a panel at the
+foot of the map over the sheet it came from (`SportWayScreen`, `Design/MapPanel.swift`), hikes and a ski day a sheet made of `Design/CardParts.swift`.
+`OutdoorRoute.spot` says which is which.
 
 ## The map
 
@@ -53,20 +51,18 @@ symbols on a card's ground, as places are; the open one is in the accent.
   The kilometres on the area's card (`SportAreaFigures`; the web has none) leave the roads out by the same rule.
 - `SportWayLayer`: the way chosen, with the others faint: a lift is a whole line, a run or trail without
   a grade dashes, a walk dots, all three grey.
-- `HikeMapLayer`: the network of signed routes while the list is open (its switch is in the list), a hike's trail, its start and end, and
+- `HikeMapLayer`: the network of signed routes while the list is open, a hike's trail, its start and end, and
   the point under the finger on the height profile. That point alone moves (`moveMarkers`), nothing else is drawn again.
 
 ## The cards
 
 - `SportAreaScreen`: season and lift hours, kilometres by difficulty, lifts with the switch "Lift busyness" and how many are open, piste
-  maps, places. `SportLiftScreen`, `SportPlaceScreen`: the way there, a start there. Outside the area "Go there" plans a journey.
+  maps, places. `SportLiftCard`, `SportPlaceCard`: the way there, a start there. Outside the area "Go there" plans a journey.
 - `SportWayScreen`: the quickest way at each difficulty to choose from, your speed, the steps (a tap shows one on the map).
 - `PisteMapScreen`: the lift company's picture, over the whole screen, to zoom, with you on it. A picture whose size changed is not shown,
   as the places marked on it no longer fit. Maps that are PDFs or pages open in the browser.
-- `HikesScreen`: yours, the routes in view or by name, "Import a GPX file". `HikeScreen`: figures, the height profile (Swift Charts; a
-  finger along it, or VoiceOver's adjusting, reads the height and moves the point on the map), "Directions" to the start, "Reverse",
-  "Delete" and "Export as GPX". The curve is a view of its own that holds the profile only; the finger has a small chart
-  over it. (Measured with 60 moves over 300 heights: the curve built 0 times, before 120 times.)
+- `HikesScreen`: yours, the routes in view or by name, "Import GPX". `HikeScreen`: figures, where you are along it, the height profile (a finger along it, or VoiceOver's
+  adjusting, reads the height and moves the point on the map), "Directions" to the start, the other way round, "Delete"; "Export as GPX" is behind a long press.
 
 ## Skis and bikes
 
@@ -174,9 +170,9 @@ On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRou
 
 Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
 
-- Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-way[-full]`, `ski-no-start`,
+- Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-here`, `ski-way[-full]`, `ski-no-start`,
   `piste-map`, `ski-trip`, `ski-trip-down` (in the season and while the lifts run), `ski-settings`
-- Bikes: `mtb-map`, `mtb-area`, `mtb-way`
+- Bikes: `mtb-map`, `mtb-area`, `mtb-lift`, `mtb-way`
 - Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-opened`
 
 `--loc 46.0045,7.7900` stands on the slopes above Zermatt.
