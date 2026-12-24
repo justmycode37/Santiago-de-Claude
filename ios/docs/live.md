@@ -22,8 +22,9 @@ after "Replan" with the new best one, after "Looks like you're on …" with the 
 
 The planner puts the 3D stations' own ways on a journey's walks beside the list ([journeys.md](journeys.md)). A trip followed before they were there asks for them
 itself, and again where a platform moves (`TrackingStore.goThroughStations`, `TripFollower.took`): the way, its time and so the time to leave are the
-station's from then on; where it has none the engine's walk stands. A walk rerouted from where they are stays that one, and so does any that has
-changed since it was asked for.
+station's from then on; where it has none the engine's walk stands. With a moved platform the walk waits 4 s (`TrackingStore.stationS`) for
+the model, which may still have to be downloaded, then it has the engine's until the station's way comes; the live times wait for neither.
+A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
 
 ## On the screen
 

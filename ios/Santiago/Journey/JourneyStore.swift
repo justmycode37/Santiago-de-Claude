@@ -212,6 +212,8 @@ final class JourneyStore {
     @ObservationIgnored private var walks: WalkWatch?
     /// The ways through the 3D stations that are known, and the round that asks for the others.
     @ObservationIgnored private var stationWays: [StationAsk: StationWay] = [:]
+    /// So long a walk with a moved platform waits for the station's own way (s).
+    @ObservationIgnored var stationS = 4.0
     @ObservationIgnored private var stationTask: Task<Void, Never>?
     @ObservationIgnored private let stations: StationWalks
     @ObservationIgnored private var links: [SharedJourney: (url: URL, until: Date)] = [:]
@@ -852,9 +854,18 @@ final class JourneyStore {
         guard let t = timelines[id], let due = walks?.due(t), !due.isEmpty else { return }
         let asks = Set(due.compactMap { stationAsk($0, in: t) }), before = liveRound
         if !asks.isEmpty {
-            let found = await stationWays(asks)
+            // (a model that is not on the phone yet may take minutes: the engine's walk stands until the station's way comes)
+            let coming = Task { [weak self] in await self?.stationWays(asks) ?? [:] }
+            let found = await Within.seconds(stationS) { await coming.value }
             guard before == liveRound else { return }
-            stationWays.merge(found) { _, new in new }
+            if let found { stationWays.merge(found) { _, new in new } } else {
+                Task { [weak self] in
+                    let found = await coming.value
+                    guard let self, before == liveRound else { return }
+                    stationWays.merge(found) { _, new in new }
+                    takeStationWays(id)
+                }
+            }
         }
         // (two platforms can share one spot: the way to the old one goes all the same, and the engine is asked where the model has no way)
         for i in due { timelines[id]?.steps[i].isStations = false }
