@@ -10,16 +10,24 @@ final class WorldLayer: MLNCustomStyleLayer {
     /// Kept outside: a change of style takes the layer with it, and the world stays.
     weak var renderer: WorldRenderer?
     weak var beat: WorldBeat?
+    /// When the world was done with its share of a frame, for `WorldStages`.
+    private var prepared = 0.0
 
     nonisolated override func preDraw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated {
             guard let renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
+            let began = CACurrentMediaTime()
+            defer { WorldStages.took("prepare", since: began); prepared = CACurrentMediaTime() }
             renderer.prepare(MapCamera(context), commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: renderer.isBehind ? 1 / 60 : beat?.due ?? 1 / 60)
         }
     }
 
     nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
-        MainActor.assumeIsolated { if let e = self.renderEncoder { renderer?.compose(e) } }
+        MainActor.assumeIsolated {
+            // (in between MapLibre asks the system for the picture it draws into, and waits for it)
+            if prepared > 0 { WorldStages.took("from prepare to the map's pass", since: prepared); prepared = 0 }
+            if let e = self.renderEncoder { renderer?.compose(e) }
+        }
     }
 }
 
