@@ -97,7 +97,7 @@ final class WorldWatch {
     }
 
     /// Bytes the system counts for the app: what it ends the app for.
-    private static func memory() -> UInt64 {
+    static func memory() -> UInt64 {
         var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
         let ok = withUnsafeMutablePointer(to: &info) { p in
             p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }

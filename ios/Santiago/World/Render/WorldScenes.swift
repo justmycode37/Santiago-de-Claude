@@ -48,8 +48,11 @@ enum WorldScenes {
                 guard now, isThere.insert(what).inserted else { return }
                 came.append("\(what) \(Int((CACurrentMediaTime() - began) * 1000)) ms")
             }
+            // (the most there was while it came: of the app, as the system counts it, and of the graphics chip)
+            var most = (app: 0, graphics: 0)
             while CACurrentMediaTime() - began < 20, isThere.count < 5 {
                 if let r = renderer(app), !app.map.isAway {
+                    most = (max(most.app, Int(WorldWatch.memory() >> 20)), max(most.graphics, r.gpu.device.currentAllocatedSize >> 20))
                     look("built", r.isBuilt)
                     look("3D begins", r.blend > 0)
                     look("3D alone", r.blend == 1)
@@ -60,7 +63,16 @@ enum WorldScenes {
             }
             label(host)
             note.text = "opened after \(wait) s, \(wasAsleep ? "asleep" : "awake")\n" + came.joined(separator: "\n")
-            Logger(subsystem: "app.omniroute.santiago", category: "World").notice("OPENED after \(wait) s, \(wasAsleep ? "asleep" : "awake", privacy: .public): \(came.joined(separator: ", "), privacy: .public)")
+            Logger(subsystem: "app.omniroute.santiago", category: "World").notice("OPENED after \(wait) s, \(wasAsleep ? "asleep" : "awake", privacy: .public): \(came.joined(separator: ", "), privacy: .public); most \(most.app) MB, graphics \(most.graphics) MB")
+        },
+        // Now is scrolled while the world is made behind it, and once more when that is long done: the frames of both, in the log.
+        "world-behind": { app, _ in
+            app.page = .now
+            let first = await NowScroll.run()
+            for _ in 0..<300 where !app.map.isAsleep { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(2))
+            let isMade = renderer(app)?.isBuilt == true, later = await NowScroll.run()
+            Logger(subsystem: "app.omniroute.santiago", category: "World").notice("SCROLLED while made: \(first, privacy: .public); later: \(later, privacy: .public); built \(isMade)")
         },
         "world-meter": { app, at in await meter(app, at) },
         // (the same without the map's names, to see what they cost)
@@ -187,6 +199,39 @@ nonisolated enum TileCount {
     static func text(_ n: [Int: Int]) -> String {
         func of(_ o: MLNTileOperation...) -> Int { o.reduce(0) { $0 + (n[$1.rawValue] ?? 0) } }
         return "asked \(of(.requestedFromCache, .requestedFromNetwork)) loaded \(of(.loadFromCache, .loadFromNetwork)) parsed \(of(.endParse)) cancelled \(of(.cancelled))"
+    }
+}
+
+/// Scrolls the page in front for four seconds as a finger does: UIKit's run loop is in its own mode meanwhile, and what the map hears of it is what it hears then.
+private final class NowScroll: NSObject {
+    private let page: UIScrollView, top: CGFloat
+    private var last: CFTimeInterval?, began = CACurrentMediaTime(), steps: [Double] = [], due = 1 / 60.0
+    private init(_ page: UIScrollView) { (self.page, top) = (page, page.contentOffset.y) }
+
+    /// - Returns: frames, how many came late (half a frame or more), and the longest
+    static func run() async -> String {
+        func all(_ v: UIView) -> [UIScrollView] { v.isHidden ? [] : [v as? UIScrollView].compactMap { $0 } + v.subviews.flatMap(all) }
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        guard let page = window.map(all)?.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { return "no page" }
+        let s = NowScroll(page), link = CADisplayLink(target: s, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        await withCheckedContinuation { done in
+            // (not from within the main queue: it would stand still for as long)
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
+                CFRunLoopRunInMode(CFRunLoopMode(RunLoop.Mode.tracking.rawValue as CFString), 4, false)
+                done.resume()
+            }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+        }
+        link.invalidate()
+        page.contentOffset.y = s.top
+        let late = s.steps.filter { $0 > s.due * 1.5 }.count
+        return "\(s.steps.count) frames, \(late) late, longest \(Int((s.steps.max() ?? 0) * 1000)) ms"
+    }
+    @objc private func tick(_ l: CADisplayLink) {
+        if let last { steps.append(l.timestamp - last) }
+        (last, due) = (l.timestamp, l.duration)
+        page.contentOffset.y = top + 300 * (1 - cos((CACurrentMediaTime() - began) * 2.5))
     }
 }
 #endif
