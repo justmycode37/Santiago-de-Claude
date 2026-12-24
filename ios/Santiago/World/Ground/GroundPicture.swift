@@ -45,6 +45,11 @@ final class GroundPicture {
         texture = t
     }
 
+    /// Installs style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads style files.
+    func configure(styleHashes: GroundMaker.StyleHashes) { maker.styleHashes = styleHashes }
+    /// Whether off-main style hashes have been installed (exposed for tests).
+    var hasPrecomputedStyleHashes: Bool { maker.styleHashes != nil }
+
     /// - Parameters:
     ///   - store: whose heights say where a page is
     ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
