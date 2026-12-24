@@ -229,15 +229,16 @@ private struct RoughPlaceLine: View {
     var body: some View {
         if app.location.isPrecise { line.padding(.vertical, 4) } else {
             Button { app.location.askForPrecise(to: .plan) } label: {
-                FlowRows(spacing: 14) {
+                HStack(spacing: 6) {
                     line
-                    Text("Use exact location").font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk)
+                    Image(systemName: "chevron.forward").font(.caption.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressFade())
             .accessibilityElement(children: .combine)
+            .accessibilityHint("Use exact location")
         }
     }
 }

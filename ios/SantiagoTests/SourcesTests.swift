@@ -89,9 +89,9 @@ struct SourcesTests {
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
-    /// A phone that lies still sends no fixes: a page that plans from `goodFix` asks for them while it is on show (Core/GoodFix.swift).
+    /// A phone that lies still sends no fixes: a page that plans from `goodFix` (or its `HereFinder`) asks for them while it is on show (Core/GoodFix.swift).
     @Test func pagesThatPlanFromHereKeepTheFixGood() {
-        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") } }
+        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") || $0.contains("HereFinder()") } }
         #expect(Set(pages.map(\.name)).isSuperset(of: ["NowPage.swift", "ExplorePage.swift"]))
         for s in pages { #expect(s.lines.contains { $0.contains("await app.location.keepFixGood(for:") }, "\(s.name)") }
     }

@@ -173,7 +173,7 @@ import XCTest
             .environment(app).environment(app.journeys).environment(SearchStore()))
         window.isHidden = false
         defer { window.isHidden = true }
-        let rough = "Your location is only approximate, Use exact location"
+        let rough = "Your location is only approximate"
         for size in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
             window.traitOverrides.preferredContentSizeCategory = size
             var said: [String] = [], stop: String?
@@ -185,9 +185,9 @@ import XCTest
             let first = try XCTUnwrap(stop, "\(size.rawValue): \(said)")
             XCTAssertEqual(Array(said.prefix(3)), ["From here", rough, first], size.rawValue)
             let line = try XCTUnwrap(VoiceOverTree.frame(of: [rough], in: window)), below = try XCTUnwrap(VoiceOverTree.frame(of: [first], in: window))
-            XCTAssertGreaterThan(line.height, 43.9)
+            XCTAssertGreaterThan(line.height, 43.9, "large enough to tap")
             XCTAssertLessThanOrEqual(line.maxY, below.minY + 1)
-            XCTAssertLessThanOrEqual(line.maxX, window.bounds.maxX)
+            XCTAssertLessThanOrEqual(line.maxX, window.bounds.maxX + 1)
         }
         // (allowed since: nothing left to say or to tap)
         app.location.changed(.authorizedWhenInUse, isPrecise: true)

@@ -34,7 +34,8 @@ two minutes old and less than 500 m off, and `keepFixGood` renews it once a minu
 `HereLook` says how it is looked for: every second for half a minute, then every 15 seconds, and a good fix is noticed at once (`LocationService.rest`). After the half minute the
 departures say "No location found" and lead to the search. A rough place, kilometres off perhaps, shows the stops in its circle, without how far they are and with "Your location is
 only approximate"; the cards then say no time to leave, not even an earlier answer's. Without "Precise Location" it is taken at once, else only after the half minute, and not where the
-stops of an exact place are still there (a tunnel).
+stops of an exact place are still there (a tunnel). A tap on that line asks for the exact place until the app is left; the row above the cards leads to Settings, where it is
+switched on for good.
 
 ## What a card says
 

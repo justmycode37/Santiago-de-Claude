@@ -6,6 +6,8 @@ enum NowScenes {
     /// The cards of the scene asked for; nil: the page asks for its own.
     static func stand(_ app: AppModel, _ search: SearchStore) -> NowStore? {
         #if DEBUG
+        // (before the simulator's own place is there)
+        if let scene = DebugScene.requested?.name, let accuracy = ["now-rough": 3000.0, "now-missing": -1][scene] { place(app, accuracy: accuracy, isPrecise: scene != "now-rough") }
         guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder"].contains(scene) else { return nil }
         let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
         let here = LatLon(lat: 46.9490, lon: 7.4390)
@@ -36,8 +38,8 @@ enum NowScenes {
         "now-walk": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-late": { app, _ in SearchScenes.fill(); app.page = .now },
         // "Precise Location" is off; and no place at all, which is said after half a minute
-        "now-rough": { app, _ in SearchScenes.fill(); app.page = .now; place(app, accuracy: 3000, isPrecise: false) },
-        "now-missing": { app, _ in SearchScenes.fill(); app.page = .now; place(app, accuracy: -1) },
+        "now-rough": { app, _ in SearchScenes.fill(); app.page = .now },
+        "now-missing": { app, _ in SearchScenes.fill(); app.page = .now },
         // a reminder set for a trip whose page is closed
         "now-reminder": { app, _ in SearchScenes.fill(); app.page = .now; await LiveScenes.remind() },
     ]
