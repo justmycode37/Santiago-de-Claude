@@ -78,8 +78,8 @@ struct AskCard: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        Button { answer(false) } label: { no.lineLimit(1).frame(maxWidth: .infinity) }.buttonStyle(.wide)
-        Button { answer(true) } label: { yes.lineLimit(1).frame(maxWidth: .infinity) }.mainButton()
+        Button { answer(false) } label: { no.multilineTextAlignment(.center).frame(maxWidth: .infinity) }.buttonStyle(.wide)
+        Button { answer(true) } label: { yes.multilineTextAlignment(.center).frame(maxWidth: .infinity) }.mainButton()
     }
 }
 

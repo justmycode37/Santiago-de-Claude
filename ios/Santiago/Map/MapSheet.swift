@@ -33,15 +33,7 @@ struct MapSheet: View {
         guard isBelowCard else { return true }
         return PresentationDetent.hasHalf(low: isFollowing ? PresentationDetent.now(app.nowHeight) : 76, top: belowCard ?? .infinity, screen: screen)
     }
-    /// Where it rests for the rest of the app's three heights. (Without a half of its own that is the lowest under way, else the top one.)
-    private var resting: PresentationDetent {
-        switch app.detent {
-        case .large: top
-        case .peek: lowest
-        case .half where !hasHalf: isFollowing ? lowest : top
-        default: app.detent
-        }
-    }
+    private var resting: PresentationDetent { .resting(at: app.detent, lowest: lowest, top: top, hasHalf: hasHalf, isFollowing: isFollowing) }
 
     /// The list of places, or the wait for a tap on the map, lies under what is opened from it; else what was opened first is the ground
     /// itself, with nothing to go back to.

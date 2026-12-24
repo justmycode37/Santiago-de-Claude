@@ -26,15 +26,19 @@ enum Haptics {
     private static var impacts: [HapticFeel.Touch: UIImpactFeedbackGenerator] = [:]
 
     /// Not at once but at the end of this turn of the main actor: of several only the one that says most is felt (`HapticGate`).
-    static func play(_ h: Haptic) {
+    /// - Returns: whether it is felt, but for what says more in the same turn
+    @discardableResult
+    static func play(_ h: Haptic, state: UIApplication.State = UIApplication.shared.applicationState) -> Bool {
         if h == .start { prepare(.getOff) } // (a trip begins: its engine is there when it is needed)
-        let state = UIApplication.shared.applicationState // (in the background the system plays nothing: a notification says it there)
-        guard h.plays(isOn: isOn), h.plays(isInFront: state == .active), state != .background, gate.ask(h) else { return }
+        // (in the background the system plays nothing: a notification says it there)
+        guard h.plays(isOn: isOn), h.plays(isInFront: state == .active), state != .background else { return false }
+        guard gate.ask(h) else { return true }
         Task {
             guard let (h, wait) = gate.next(at: ProcessInfo.processInfo.systemUptime) else { return }
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             give(h)
         }
+        return true
     }
 
     private static func give(_ h: Haptic) {

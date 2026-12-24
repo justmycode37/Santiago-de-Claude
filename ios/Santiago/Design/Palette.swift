@@ -6,7 +6,7 @@ import UIKit
 /// colour, without a coloured tile or disc behind them. docs/design.md.
 enum Palette {
     /// Petrol: what can be tapped or is chosen (buttons, links, switches), the way on the map, what is live.
-    static let accent = Color(light: 0x176B87, dark: 0x65B5CE)
+    static let accent = Color(light: 0x176B87, dark: 0x65B5CE, strong: (0x0F4C61, 0x9AD8EB))
     /// The accent as text or outline.
     static let accentInk = accent
     /// Text and symbols on the accent: the light petrol of the dark mode needs dark ones.
@@ -36,9 +36,9 @@ enum Palette {
     static let marker = walk
 
     /// Late, cancelled, not possible.
-    static let alert = Color(light: 0xD70015, dark: 0xFF6961)
+    static let alert = Color(light: 0xD70015, dark: 0xFF6961, strong: (0x9E0010, 0xFFABA6))
     /// A tight change, a notice.
-    static let warn = Color(light: 0xC93400, dark: 0xFFB340)
+    static let warn = Color(light: 0xC93400, dark: 0xFFB340, strong: (0x8A2400, 0xFFC670))
 
     /// Live, open now, works; where the way ends on the map: no colours of their own.
     static let live = accent

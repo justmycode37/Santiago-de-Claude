@@ -3,19 +3,21 @@ import SwiftUI
 /// How the map looks and what is on it: the small sheet behind the layers button.
 struct MapLayersSheet: View {
     @Environment(AppModel.self) private var app
-    /// As tall as what is in it.
-    @State private var height: CGFloat
+    /// As tall as what is in it, once that is there.
+    @State private var height: CGFloat?
+    @State private var first: FirstHeight
 
-    /// - Parameter height: of what is in it, measured before it comes up, so that it does not grow or shrink on its way in
-    init(height: CGFloat) { _height = State(initialValue: height) }
+    /// - Parameter measure: how tall it will be, asked once before it comes up, so that it does not grow or shrink on its way in
+    init(measure: @escaping () -> CGFloat) { _first = State(initialValue: FirstHeight(measure)) }
 
     var body: some View {
         ScrollView {
             MapLayers().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .softEdges()
         .haptic(.select, trigger: app.map.style)
-        .presentationDetents([.height(height)])
+        .presentationDetents([.height(height ?? first.value)])
         .presentationDragIndicator(.visible)
     }
 
@@ -24,6 +26,14 @@ struct MapLayersSheet: View {
         let content = MapLayers().environment(app).environment(addons).environment(outdoors).dynamicTypeSize(size)
         return UIHostingController(rootView: content).sizeThatFits(in: CGSize(width: window?.bounds.width ?? 390, height: .greatestFiniteMagnitude)).height
     }
+}
+
+/// Measured when it is asked for the first time: the sheet itself is made anew with every change of the app under it.
+private final class FirstHeight {
+    private let measure: () -> CGFloat
+    private(set) lazy var value = measure()
+
+    init(_ measure: @escaping () -> CGFloat) { self.measure = measure }
 }
 
 private struct MapLayers: View {

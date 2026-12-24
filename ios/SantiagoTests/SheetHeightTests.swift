@@ -11,4 +11,17 @@ import Testing
         #expect(!PresentationDetent.hasHalf(low: 76, top: PresentationDetent.below(card: 320, screen: 667)!, screen: 667)) // a tall card
         #expect(PresentationDetent.hasHalf(low: 216, top: 0, screen: 0)) // (not known yet)
     }
+
+    @Test func restsOnlyAtAHeightItHas() {
+        let low = PresentationDetent.height(300), top = PresentationDetent.height(560)
+        func rests(_ d: PresentationDetent, hasHalf: Bool = true, isFollowing: Bool = false) -> PresentationDetent {
+            .resting(at: d, lowest: low, top: top, hasHalf: hasHalf, isFollowing: isFollowing)
+        }
+        for isFollowing in [false, true] {
+            #expect(rests(.peek, isFollowing: isFollowing) == low && rests(.half, isFollowing: isFollowing) == .half && rests(.large, isFollowing: isFollowing) == top)
+            #expect(rests(.peek, hasHalf: false, isFollowing: isFollowing) == low && rests(.large, hasHalf: false, isFollowing: isFollowing) == top)
+        }
+        #expect(rests(.half, hasHalf: false) == top)
+        #expect(rests(.half, hasHalf: false, isFollowing: true) == low)
+    }
 }
