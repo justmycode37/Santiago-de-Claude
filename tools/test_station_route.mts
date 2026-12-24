@@ -103,7 +103,7 @@ function mk(nodes: XYL[], links: TestLink[], more: Partial<TestModel> = {}): Sta
       { id: -2, z: -9.6, name: 'Lower hall' }, { id: -1, z: -4.8, name: 'Underpass' },
       { id: 0, z: 0, name: 'Platforms' }, { id: 1, z: 6, name: 'Overpass' },
     ],
-    areas: [], tracks: [], connectors: [], shell: [], stops: [], sectors: [], entrances: [], pois: [], graph: { nodes, edges },
+    areas: [], tracks: [], connectors: [], stops: [], sectors: [], entrances: [], pois: [], graph: { nodes, edges },
   }, more) as StationModel;
 }
 const rtM = (n: XYL[], l: TestLink[], a: number, b: number, p?: StationRoutePrefs, more?: Partial<TestModel>) => rt(mk(n, l, more), nd(a), nd(b), p);

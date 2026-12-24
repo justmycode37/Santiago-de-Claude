@@ -7,7 +7,8 @@
 //   node tools/test_build_launch.mts
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { makeScripts, published } from '../scripts/build.mts';
+import { isDeepStrictEqual } from 'node:util';
+import { makeScripts, published, stationModelFile } from '../scripts/build.mts';
 import { STATION_INDEX } from '../src/sw/names.ts';
 import { check, finish } from './test-util.mts';
 
@@ -42,5 +43,14 @@ for (const [what, release, config] of [['release for GitHub Pages (--no-config)'
   const at = (s: string) => srcs.indexOf(s);
   check(at(LAYOUTS) > -1 && at(LAYOUTS) < at(INDEX) && at(INDEX) < srcs.findIndex((s) => /^main-/.test(s)), 'loaded before main, layouts first');
 }
+
+console.log('station models as published (stations3d/<key>.js)');
+const model = (js: string) => JSON.parse(js.slice(js.indexOf(' = {"key"') + 3).replace(/;\s*$/, '')) as Record<string, unknown>;
+const keys = fs.readdirSync('stations3d').filter((f) => /^[\w-]+\.js$/.test(f) && !/^(_fixture|index|solid-index)\./.test(f));
+const wrong = keys.filter((f) => {
+  const js = fs.readFileSync(`stations3d/${f}`, 'utf8'), { shell, shellMesh, ...rest } = model(js);
+  return !shell || !isDeepStrictEqual(model(stationModelFile(js)), rest);
+});
+check(keys.length > 200 && !wrong.length, `all ${keys.length} are the repo's without shell and shellMesh, every other value kept${wrong.length ? ': not ' + wrong.join(', ') : ''}`);
 
 finish();
