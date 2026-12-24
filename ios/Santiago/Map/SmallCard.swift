@@ -8,7 +8,7 @@ struct SmallCard<Lead: View, Buttons: View>: View {
     @ViewBuilder let buttons: Buttons
     @Environment(\.dynamicTypeSize) private var size
 
-    init(_ title: Text, onClose: (() -> Void)? = nil, @ViewBuilder lead: () -> Lead = { EmptyView() }, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) {
+    init(_ title: Text, @ViewBuilder lead: () -> Lead = { EmptyView() }, onClose: (() -> Void)? = nil, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) {
         (self.title, self.onClose, self.lead, self.buttons) = (title, onClose, lead(), buttons())
     }
 
@@ -82,7 +82,7 @@ private struct SmallPlaceCard: View {
 
     var body: some View {
         let now = search.latest(place)
-        SmallCard(Text(verbatim: now.name), onClose: { app.close(place, now) }) {} buttons: {
+        SmallCard(Text(verbatim: now.name), onClose: { app.close(place, now) }) {
             RoundButton(AppSymbol.directions, label: "Directions", isMain: true) { search.directions(to: now) }
         }
     }
@@ -105,9 +105,9 @@ private struct SmallJourneyCard: View {
     var body: some View {
         if let j = store.journey(id: id), let t = store.timelines[j.id] {
             let c = context(j), isCancelled = t.isCancelled(c)
-            SmallCard(Text(verbatim: t.destination).fontWeight(.regular), onClose: { app.closeTrip() }) {
+            SmallCard(Text(verbatim: t.destination).fontWeight(.regular), lead: {
                 Text(line: t.head(c).times).monospacedDigit().strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary)
-            }
+            }, onClose: { app.closeTrip() })
         } else {
             SmallCard(Text("Journey"), onClose: { app.closeTrip() })
         }
@@ -127,14 +127,14 @@ private struct SmallVehicleCard: View {
     var body: some View {
         let vehicle = vehicles.vehicle(key), trip = vehicles.trip.flatMap { $0.key == key ? $0.trip : nil }
         let headsign = vehicle?.headsign ?? trip?.headsign ?? "", isFollowed = vehicles.followedKey == key
-        SmallCard(Text(verbatim: headsign)) {
+        SmallCard(Text(verbatim: headsign), lead: {
             if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)) }
-        } buttons: {
+        }, buttons: {
             RoundButton("dot.viewfinder", label: isFollowed ? "Stop following" : "Follow", isMain: isFollowed) { // (filled while it is on, as the tall card's chip)
                 Haptics.play(.toggle(!isFollowed))
                 if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
             }
-        }
+        })
     }
 }
 
@@ -181,7 +181,7 @@ private struct SmallOutdoorCard: View {
     }
 
     private func card(_ title: String, main: OutdoorMain? = nil) -> some View {
-        SmallCard(Text(verbatim: title), onClose: { app.close(route) }) {} buttons: {
+        SmallCard(Text(verbatim: title), onClose: { app.close(route) }) {
             if let main { RoundButton(AppSymbol.directions, label: main.title, isMain: true, action: main.run) }
         }
     }
