@@ -707,6 +707,19 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(tracking.camera.isHere)
     }
 
+    /// The first Start of all: the system asks for the position and for notifications, and the app is not active until both are answered. The map does not wait.
+    func testStartGoesToThemUnderAQuestionOfTheSystem() async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: 41, walk: 300)
+        app.location.pretend(fix(Town.at(-5000, 0), ago: 3600))
+        tracking.camera.appState = { .inactive }
+        tracking.start(journeyID: "a")
+        await until("the map is at the first place") { off(Town.at(-300, 0)) < 150 }
+        app.location.pretend(fix(Town.at(-900, 0)), heading: 40)
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-900, 0)) < 150 }
+    }
+
     /// Start on a small iPhone: the sheet stands at half its height and goes down only then. How close the map is comes from what is free in the end.
     func testHowCloseTheMapIsWaitsForTheSheet() async throws {
         let map = mapOnScreen(CGSize(width: 375, height: 667))
@@ -799,8 +812,8 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: "a")
         await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
         try await Task.sleep(for: .seconds(1))
-        var isActive = false
-        tracking.camera.isActive = { isActive }
+        var state = UIApplication.State.background
+        tracking.camera.appState = { state }
         app.map.isBehind = true
         app.location.pretend(fix(Town.at(-3000, 0)), heading: 40)
         try await Task.sleep(for: .milliseconds(400))
@@ -813,7 +826,7 @@ final class LiveSessionTests: XCTestCase {
             let left = LiveGeo.distM(f.center, Town.at(-3000, 0))
             if left > 150, LiveGeo.distM(f.center, Town.at(-300, 0)) > 150 { onTheWay.append(left) }
         }
-        isActive = true
+        state = .inactive
         await until("it is where they are now") { off(Town.at(-3000, 0)) < 150 }
         XCTAssertEqual(onTheWay, [], "in one step")
     }
