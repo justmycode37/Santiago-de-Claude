@@ -18,7 +18,7 @@ import { wrap } from './search.ts';
 import { layoutTop } from './trip-ends.ts';
 type Stop = { id: string; name: string; distance: number; board: BoardDeparture[] | null | undefined; asOf?: number };
 type CloseWatcherCtor = new () => EventTarget & { destroy(): void };
-const HOME_HIDE = '.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open';
+const HOME_HIDE = '.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open,.skiday-open';
 const noTr = <T extends HTMLElement>(el: T) => Object.assign(el, { translate: false });
 const svcBtn = (cls: string, svc: string, fn: () => void, ...kids: Parameters<typeof kBtn>[3][]) =>
   ((b) => ((b.dataset.service = svc), b))(kBtn(cls, null, fn, ...kids));

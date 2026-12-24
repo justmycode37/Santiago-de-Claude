@@ -8,6 +8,7 @@ import * as MTB from '../src/extensions/mtb/route.ts';
 import type { Difficulty, History as MtbHistory, Kept, Kind as MtbKind, MtbArea, Prefs as MtbPrefs, Stretch, Tracker as MtbTracker, Trail } from '../src/extensions/mtb/route.ts';
 import * as SKI from '../src/extensions/ski/route.ts';
 import type { AreaMaps, PisteMap, RadarLift, RadarResort } from '../src/extensions/ski/route.ts';
+import * as DAY from '../src/extensions/ski/day.ts';
 import * as SC from '../src/extensions/sport-core.ts';
 import type { History as SkiHistory, LngLat as ExtLL, SkiArea, SkiLift as Lift, Tracker as SkiTracker } from '../src/extensions/sport-core.ts';
 import { Bikes } from '../src/kante-api.ts';
@@ -585,6 +586,28 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     'z:moved', 'x', 'x', 'x', 'z', 'l', 'x', null, null, 'x', 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
     'A top way', 'B top none', null, 'A your position way', 'A,B/', 'A,B/', 'A/B', 'B/A', 'B/A null', 'A,B/ A top way',
     'A your position way', null, 'A top way', 'A', 'B,A', 'outside', 'on', 'outside', 'on', '-']);
+});
+
+test('Ski day: which valley station, and which journey there', () => {
+  const real = (id: string) => JSON.parse(fs.readFileSync(`ski/${id}.json`, 'utf8')) as SkiArea, names = (id: string, max?: number) => DAY.valleys(real(id), () => null, max).map((v) => v.name);
+  const adel = names('adelboden-lenk', 99), foot = (id: string, re: RegExp) => real(id).lifts.find((l) => re.test(l.n || ''))!.c[0];
+  assert(adel[0] === 'Oey-Bergläger' && !adel.some((n) => /Tschenten/.test(n)) && names('adelboden-lenk').length <= DAY.MAX_PLANS, `Adelboden: ${adel}`);
+  // (a village's walk between two lifts, and a side that reaches 39% of the area, are not cut off)
+  assert(names('flumserberg').some((n) => /Unterterzen/.test(n)) && names('hoch-ybrig').some((n) => /Weglosen/.test(n)), 'stations a short walk from the next lift');
+  const chable = foot('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon', /^Châble/);
+  const v4 = DAY.valleys(real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'), (p) => ({ m: 50, train: SC.distM(p, chable) < 300 }));
+  assert(SC.distM(v4[0].ll, chable) < 300, `4 Vallées: ${v4.map((v) => v.name)}`);
+  eq(DAY.valleys(real('adelboden-lenk'), () => ({ m: DAY.STOP_M + 1, train: false })), []);
+
+  const T = (n: string, km: number, dep: number, arr: number, changes = 0) => ({ v: { lift: 0, name: n, ll: [8, 46] as ExtLL, km, lifts: [] }, trip: { dep: dep * 60_000, arr: arr * 60_000, changes } });
+  const order = (l: ReturnType<typeof T>[], soonest?: boolean) => DAY.rankTrips(l, soonest).map((x) => x.v.name).join();
+  eq([order([T('far', 80, 0, 90), T('near', 80, 60, 90)]), order([T('small', 20, 61, 90), T('big', 80, 60, 90)]), order([T('small', 20, 75, 90), T('big', 80, 60, 90)]),
+    order([T('two', 80, 61, 90, 2), T('one', 80, 60, 90, 1)]), order([T('late', 80, 60, 120), T('soon', 80, 50, 100)], true), order([])],
+  ['near,far', 'big,small', 'small,big', 'one,two', 'soon,late', '']);
+  const j = (dep: number, arr: number) => ({ dep, arr, transfers: 1 }), pick = (...a: Parameters<typeof DAY.pickTrip>) => ((x) => x && [x.trip.dep / 1000, x.trip.arr / 1000, !!x.j])(DAY.pickTrip(...a));
+  eq([pick([j(100, 200), j(150, 260), j(250, 310)], null, 0, 300), pick([j(100, 200)], null, 120, 300), pick([j(100, 200)], 50, 0, 300),
+    pick([j(100, 200), j(150, 190)], null, 0, 0, true), pick([j(100, 200)], 60, 0, 0, true)],
+  [[150, 260, true], null, [250, 300, false], [150, 190, true], [0, 60, false]]);
 });
 
 await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async () => {

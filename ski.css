@@ -177,3 +177,38 @@ body.following .ski-map-btn, body.vehicle-following .ski-map-btn { display: none
 }
 .ski-map-note:empty { display: none; }
 .ski-map-note a { display: inline-block; margin: -14px 0; padding: 14px 2px; color: var(--accent-ink); font-weight: 600; } /* (44 px to tap) */
+
+/* Ski day (day-sheet.ts): the place sheet's look (.kj .psheet, .ps-* in index.html), as tall as what it shows */
+.kj.psheet.sd-sheet { height: auto; max-height: 72vh; max-height: 72dvh; }
+.kj.sd-sheet .ps-top { padding-top: 14px; }
+.kj.psheet.sd-sheet .ps-body { overflow-y: auto; }
+.kj .sd-form { display: grid; gap: 8px; padding: 2px 16px 10px; }
+.kj .sd-search { box-sizing: border-box; width: 100%; height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--tonal); color: var(--ink); font: inherit; font-size: 16px; }
+.kj .sd-search::placeholder { color: var(--ink-3); }
+.kj .sd-form .t-field { margin: 0; flex-wrap: nowrap; }
+.kj .sd-form .t-field > span { flex: none; font-size: 14px; color: var(--ink-2); }
+.kj .sd-form > .t-field input { flex: 1; text-align: right; }
+.kj .sd-form > .t-field input::placeholder { color: var(--bar-text); opacity: 1; }
+.kj .sd-when { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kj .sd-when .t-field { flex-direction: column; align-items: stretch; gap: 4px; padding: 7px 8px 8px; }
+.kj .sd-when .t-field > span { padding-left: 6px; }
+.kj .sd-hits:empty { display: none; }
+.kj .sd-say { padding: 8px 16px 20px; color: var(--ink-2); }
+.kj .sd-card { padding: 6px 16px 0; }
+.kj .sd-card small { color: var(--ink-3); }
+.kj .sd-times { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-top: 6px; font-size: 16px; color: var(--ink-2); }
+.kj .sd-times b { font-size: 20px; color: var(--ink); }
+.kj .sd-ride { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 14px; color: var(--ink-2); }
+.kj .sd-shut { margin-top: 8px; font-weight: 600; color: var(--alarm); }
+.kj.sd-sheet .ps-info small { display: block; color: var(--ink-3); }
+.kj .sd-link { min-height: 32px; padding: 0; color: var(--accent-ink); font-weight: 600; text-align: left; }
+.kj .sd-lifts summary { font-weight: 700; cursor: pointer; }
+.kj .sd-lifts p { margin: 6px 0; }
+.kj .sd-h { margin: 14px 16px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .02em; }
+body.places-open .kj.sd-sheet { display: none; }
+/* (the map's credit rides on the sheet: its copy in it) */
+body.skiday-open:not(.places-open, .journey-mode) > .map-foot { display: none; }
+@media (min-width: 700px) {
+  .kj.psheet.sd-sheet { bottom: auto; max-height: calc(100dvh - var(--top-ui, 70px) - 22px); }
+  body.skiday-open:not(.places-open, .journey-mode) > .map-foot { display: flex; left: 444px; }
+}
