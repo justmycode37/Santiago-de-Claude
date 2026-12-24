@@ -266,8 +266,16 @@ function checkOfflineMarks(page: string, html: string): void {
       + 'write it as <script src="…"> or <link rel="stylesheet" href="…">, in double quotes, without a query');
   }
 }
+// What stands around a station is drawn from its .solid.js: the pages read neither `shell` nor `shellMesh` of the model beside it.
+const STATION_MODEL = /[\\/]stations3d[\\/][\w-]+\.js$/;
+export const stationModelFile = (text: string) =>
+  text.replace(/,"shell":\[.*?\](?=,"tracks":\[)/, '').replace(/,"shellMesh":\[.*\](?=\};?\s*$)/, '');
 function copy(from: string, to: string): void {
   const a = fs.statSync(from), b = fs.statSync(to, { throwIfNoEntry: false });
+  if (STATION_MODEL.test(from)) {
+    if (!b || b.mtimeMs < a.mtimeMs) fs.writeFileSync(to, stationModelFile(fs.readFileSync(from, 'utf8')));
+    return;
+  }
   if (!b || b.size !== a.size || b.mtimeMs < a.mtimeMs) fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
 }
 function copyDir(from: string, to: string): void {
