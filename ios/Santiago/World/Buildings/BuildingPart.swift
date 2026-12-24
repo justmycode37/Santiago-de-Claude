@@ -92,6 +92,8 @@ final class BuildingPart: WorldPart {
             }
             if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
         }
+        // (once more for what is under roofs, `cover`)
+        if world.vehicles > 0 { for d in draws where d.cell.canopies.contains(true) { for (p, has) in zip(d.cell.parts, d.cell.canopies) where has { triangles += Int(d.cell.span(p, d.level).count) / 3 } } }
         world.triangles += triangles
         world.calls += calls
         // (a level that was due during another change comes after it)
@@ -173,7 +175,7 @@ final class BuildingPart: WorldPart {
             if let fading { faces(e, frame, fading, fading: true) }
             if let canopy { canopies(e, frame, canopy, copies: 1) }
         case .decal: if let shadow { canopies(e, frame, shadow, copies: 4) }
-        case .moving: if let cover { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }
+        case .moving: if let cover, world.vehicles > 0 { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }
         case .glass: break
         }
     }
