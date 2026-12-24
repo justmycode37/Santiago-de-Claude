@@ -6,6 +6,8 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const TSCONFIGS = ['tsconfig.json', 'src/pages', 'src/sw', 'scripts', 'tools', 'tools/tsconfig.page.json'];
+// The tests far slower than the others start first, each in this many parts at once (test-util.mts: a part runs every nth test()).
+const SLOW: Record<string, number> = { 'test_station_route.mts': 4, 'test_extensions.mts': 4, 'test_ar.mts': 1 };
 const sec = (t: number) => ((Date.now() - t) / 1000).toFixed(1);
 type Job = { name: string; args: string[]; env?: NodeJS.ProcessEnv };
 function die(msg: string, code: number): never {
@@ -18,9 +20,12 @@ const jobs: Job[] = what === 'check'
   : what === 'test'
     ? fs.readdirSync(path.join(ROOT, 'tools'))
       .filter((f) => /^test_.*\.mts$/.test(f) && (!words.length || words.some((w) => f.includes(w)))).sort()
+      .sort((a, b) => Number(b in SLOW) - Number(a in SLOW))
       .flatMap((f) => {
         const job = { name: `tools/${f}`, args: ['--experimental-test-module-mocks', `tools/${f}`] };
         const ny = { ...job, name: `TZ=America/New_York ${job.name}`, env: { ...process.env, TZ: 'America/New_York' } };
+        if (SLOW[f] > 1) return Array.from({ length: SLOW[f] }, (_, i) => `${i + 1}/${SLOW[f]}`)
+          .map((part) => ({ ...job, name: `${job.name} (part ${part})`, env: { ...process.env, TEST_PART: part } }));
         return ['test_clock.mts', 'test_shared_journey.mts'].includes(f) ? [job, ny] : [job];
       })
     : die('Usage: node scripts/parallel.mts test [word…] | check', 2);
