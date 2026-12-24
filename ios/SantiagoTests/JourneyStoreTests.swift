@@ -142,6 +142,31 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertGreaterThan(OutsideModel.distanceM(one, three), 10, "the way to platform 3")
     }
 
+    /// A model that takes minutes to come: the live times and the engine's walk do not wait for it, and its way is taken once it is there.
+    func testAMovedPlatformDoesNotWaitForTheStationsModel() async throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), gate = Gate()
+        store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
+        store.stationS = 0.05
+        let ride = Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+                           to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60)))
+        answer(Fx.journey("a", [Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), from: .init(latitude: 46.9461, longitude: 7.4391), to: bern), ride]))
+        await plan()
+        let calls = try XCTUnwrap(store.timeline?.rides.first?.legs.first)
+        engine.trip = { r in
+            .with {
+                ($0.tripID, $0.serviceDate, $0.liveInfo.state, $0.calls) = (r.id, r.date, .observed, [calls.from, calls.to])
+                ($0.calls[0].live, $0.calls[0].quay.label, $0.calls[0].quay.pos) = (true, "3", Kante_V1_Coord(CLLocationCoordinate2D(latitude: 46.9487, longitude: 7.4391)))
+            }
+        }
+        await store.poll()
+        XCTAssertEqual(store.timeline?.rides.first?.from.quay.label, "3")
+        XCTAssertEqual(engine.walks, 1, "the engine's walk")
+        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
+        await gate.open()
+        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
+    }
+
     /// "Start" before the station's model has answered: the page keeps the followed trip's walk until that has the way, and takes it from there.
     func testAFollowedTripsWalkDoesNotGoBackAndForth() async throws {
         let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), gate = Gate()
