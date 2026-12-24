@@ -6,7 +6,7 @@ nonisolated final class VehicleMakes {
     private struct Line: Hashable { var mode: Kante_V1_Mode, category: String, owner: String, name: String, regions: Set<String> }
     private var known: [Line: [VehicleMake]] = [:]
     /// What each trip got: it keeps that, also where its line's number means another train.
-    private var given: [String: VehicleMake] = [:]
+    private var given: [String: VehicleMake] = [:], older: [String: VehicleMake] = [:]
     private let roster: () -> VehicleRoster?
 
     /// - Parameter roster: asked for with the first vehicle; the app's own is read in the background until then
@@ -19,13 +19,14 @@ nonisolated final class VehicleMakes {
     ///   - near: where it is: some lines' numbers are given in several regions, each with trains of its own
     ///   - trip: which of a line's vehicles it is, where it has several kinds: the same one gets the same each time
     func of(mode: Kante_V1_Mode, category: String, operator owner: String, name: String, near: CLLocationCoordinate2D? = nil, trip: String = "") -> VehicleMake {
-        if let m = given[trip] { return m }
+        if let m = given[trip] ?? older[trip] { return keep(m, trip) }
         let roster = roster(), line = Line(mode: mode, category: category, owner: owner, name: name, regions: roster?.regions(near) ?? [])
         let all = known[line] ?? {
             let own = roster.map { r in r.names(mode: mode, category: category, operator: owner, name: name, in: line.regions).compactMap(r.make) } ?? []
-            return own.isEmpty ? [VehicleMake.of(mode: mode, category: category, operator: owner, name: name)] : own.map { m in
+            let plain = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
+            return own.isEmpty ? [plain] : own.map { m in
                 var m = m
-                (m.rail, m.road) = (![.bus, .onDemand, .cableway, .boat].contains(mode), [.bus, .onDemand].contains(mode))
+                (m.rail, m.road) = (plain.rail, plain.road)
                 m.facesUp = mode == .funicular && m.parts.count == 1
                 return m
             }
@@ -33,11 +34,14 @@ nonisolated final class VehicleMakes {
         if known.count >= 500 { known = [:] }
         known[line] = all
         // (its own sum: Swift's hash is another one after each start)
-        let make = all[all.count == 1 ? 0 : Int(trip.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 } >> 8) % all.count]
-        if !trip.isEmpty {
-            if given.count >= 3000 { given = [:] }
-            given[trip] = make
-        }
+        return keep(all[all.count == 1 ? 0 : Int(trip.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 } >> 8) % all.count], trip)
+    }
+
+    /// (those that have not been asked for while 3000 others were are forgotten)
+    private func keep(_ make: VehicleMake, _ trip: String) -> VehicleMake {
+        guard !trip.isEmpty, given[trip] == nil else { return make }
+        if given.count >= 3000 { (older, given) = (given, [:]) }
+        given[trip] = make
         return make
     }
 }

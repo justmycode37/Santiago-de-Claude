@@ -88,7 +88,7 @@ nonisolated struct VehicleRoster: Sendable {
         case .metro: "metro"
         case .funicular: "funicular"
         case .rack: "rack"
-        case .cableway: "cable"
+        case .cableway, .lift: "cable"
         case .boat: "boat"
         default: "bus"
         }
