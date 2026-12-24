@@ -259,9 +259,9 @@ struct VehicleLayoutTests {
             p = try placed(12, t)
         }
         #expect(strengths.count > 8 && Set(stamps).count == strengths.count + 1, "\(stamps)")
-        #expect(strengths.min()! < 0.1 && zip(strengths, strengths.dropFirst()).allSatisfy { $0 != $1 }, "\(strengths)")
+        #expect((strengths.min() ?? 1) < 0.1 && zip(strengths, strengths.dropFirst()).allSatisfy { $0 != $1 }, "\(strengths)")
         #expect(p.shown.strength == 1 && !stamps.contains(p.stamp))
-        #expect(LiveGeo.distM(p.shown.coordinate, at(0, 12)) < 0.1)
+        #expect(LiveGeo.distM(p.shown.coordinate, at(0, 12)) < 1, "there, as near as a way's five decimals say")
         #expect(try placed(12, t + 0.05).stamp == p.stamp && placed(12, t + 0.1).stamp == p.stamp, "then it rests again")
     }
 
