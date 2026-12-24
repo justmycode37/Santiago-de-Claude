@@ -17,7 +17,7 @@ final class ShellHostTests: XCTestCase {
         }
     }
 
-    /// Over an aerial photo the blurs hold an animation still. UIKit ends the app when one of those is let go as it stands.
+    /// While its radius moves a blur holds an animation still. UIKit ends the app when one of those is let go as it stands.
     func testABlurOverAPhotoCanGoAtAnyTime() async throws {
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.isHidden = false
@@ -54,6 +54,28 @@ final class ShellHostTests: XCTestCase {
         page?.removeFromSuperview()
         page = nil
         try await moment()
+    }
+
+    /// An animation that is held, even one that stands still, keeps the app from counting as at rest: every real tap in a test waits for that.
+    func testABlurHoldsNoAnimationOnceItsRadiusStays() async throws {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func animations(_ l: CALayer) -> Int { (l.animationKeys()?.count ?? 0) + (l.sublayers ?? []).map(animations).reduce(0, +) }
+        func rests(_ blur: HeldBlur) async throws -> Bool {
+            for _ in 0..<150 where animations(blur.layer) > 0 { try await Task.sleep(for: .milliseconds(20)) }
+            return animations(blur.layer) == 0 && blur.effect != nil
+        }
+        let blur = HeldBlur(radius: 6)
+        blur.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
+        window.addSubview(blur)
+        for _ in 0..<150 where blur.effect == nil { try await Task.sleep(for: .milliseconds(20)) }
+        for radius: CGFloat in [16, 4, 9] {
+            blur.radius = radius
+            XCTAssertGreaterThan(animations(blur.layer), 0)
+            let isAtRest = try await rests(blur)
+            XCTAssertTrue(isAtRest, "\(radius)")
+        }
     }
 
     func testTheWhiteClockGoesWithItsPage() throws {
