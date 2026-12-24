@@ -132,7 +132,7 @@ final class TrafficModels {
         return cars[n].page < 0 ? SIMD3(c.width * 0.55, 0.9, 3.0 * up) : SIMD3(m.join.x * c.width / m.size.y, m.join.y * up, m.join.z * up)
     }
 
-    private struct Opened: Sendable { var head: VehicleModel.Head, shapes: [UInt8], places: [[(corners: Int, numbers: Int, count: Int)]], pages: [[UInt8]] }
+    nonisolated private struct Opened: Sendable { var head: VehicleModel.Head, shapes: [UInt8], places: [[(corners: Int, numbers: Int, count: Int)]], pages: [[UInt8]] }
 
     @concurrent private nonisolated static func open(_ file: String, _ files: Files) async -> Opened? {
         guard let data = files(file), let m = try? VehicleModel(data) else { return nil }

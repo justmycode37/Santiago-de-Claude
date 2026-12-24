@@ -188,7 +188,7 @@ struct VehicleRosterTests {
         return out
     }
 
-    /// A yellow bus is grey until its file is there, yellow then, from near and from far away; behind a house it stays as pale as before, in its line's colour.
+    /// A yellow bus is grey until its file is there, yellow then, from near and from far away.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [false, true]) func aPostbusIsYellow(isDark: Bool) async throws {
         let fleet = try #require(Self.fleet), name = try #require(fleet.names(mode: .bus, category: "B", operator: "PostAuto AG", name: "1", in: []).first), make = try #require(fleet.make(name))
         let part = TrafficPart(roster: { Self.fleet }, files: { Self.file($0) }), traffic = Traffic()
