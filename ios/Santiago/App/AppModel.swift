@@ -22,17 +22,19 @@ enum SheetRoute: Hashable {
     case line
     /// The ski, bike and hiking add-ons' screens.
     case outdoor(OutdoorRoute)
-    /// One of the places on the map that was tapped there (the add-on "Places on the map").
-    case mapPlace(MapPlace)
     /// The stations that can be looked at in 3D.
     case stations3D
+    /// One of the places the add-on "Places on the map" shows.
+    case mapPlace(AppPlace)
+    /// What a long press on the map offers for that spot.
+    case pinMenu(AppPlace)
 
     /// Where it opens.
-    enum Spot: Equatable {
+    enum Spot {
         /// The sheet over the map, with the heights the web has for it.
         case sheet(SheetKind)
-        /// A card on its place of the map, whatever else is open (the web's popups; Map/MapBubble.swift).
-        case bubble
+        /// A card that stands there on the map, over whatever else is open (App/Shell/MapCards.swift).
+        case card(CLLocationCoordinate2D)
         /// Only something on the map; no sheet.
         case map
         /// A card at the foot of the map; the sheet it came from waits under it (Design/MapPanel.swift).
@@ -44,15 +46,18 @@ enum SheetRoute: Hashable {
         switch self {
         case .journeys, .tracking: .sheet(.journey(isOne: false))
         case .journeyDetail: .sheet(.journey(isOne: true))
-        case .place, .departures, .vehicle, .line: .sheet(.place)
+        case .place, .vehicle, .line: .sheet(.place)
+        case .departures(let place), .mapPlace(let place), .pinMenu(let place): .card(place.coordinate)
         case .outdoor(let route): route.spot
-        case .mapPlace: .bubble
         case .languageCourses: .map
         case .event, .stations3D, .station3D, .station3DWalk: .page
         }
     }
-    /// The sheet it opens in, if it does.
     var sheet: SheetKind? { if case .sheet(let kind) = spot { kind } else { nil } }
+    var mapCard: CLLocationCoordinate2D? { if case .card(let place) = spot { place } else { nil } }
+    var isPanel: Bool { if case .panel = spot { true } else { false } }
+    var isPage: Bool { if case .page = spot { true } else { false } }
+    var isPinMenu: Bool { if case .pinMenu = self { true } else { false } }
 
     /// The trip's: its journeys, or one of them.
     nonisolated var isTrip: Bool {
@@ -110,6 +115,10 @@ final class AppModel {
     let stops: StopDirectory? = StopStore()
     /// Full-screen pages over the map.
     var showSettings = false { didSet { if showSettings, !oldValue { Haptics.answer(.open) } } }
+    /// How much of Settings a finger on the bottom bar has drawn in, 0 … 1; nil: none has.
+    var settingsPeek: CGFloat?
+    /// The bar at the foot of the map is there in place of the round menu.
+    var hasBar: Bool { settings.settings.alternativeSettings }
     /// Where Settings opens; nil at its top.
     var settingsPlace: SettingsPlace?
     /// "Fare suggestions" lies over everything (Addons/Fares/FareDialog.swift), with this part of it unfolded.
@@ -166,7 +175,8 @@ final class AppModel {
         return needs
     }
 
-    func open(_ route: SheetRoute) {
+    /// - Parameter overCard: the card on the map waits under it, and is there again after it; else it makes way
+    func open(_ route: SheetRoute, overCard: Bool = false) {
         Haptics.answer(.open) // (also where it takes the place of what was open)
         // (a station in 3D is a page of its own over the map, not one of the sheet's)
         switch route {
@@ -174,13 +184,12 @@ final class AppModel {
         case .station3DWalk(let request): return station3D = request
         default: break
         }
-        // (a page lies over everything: what opens on the map or in its sheet is seen only without it)
-        if route.spot != .page {
-            path.removeAll { $0.spot == .page }
-            closeBubble()
+        // (a page lies over everything: what opens in the sheet or on the map is seen only without it)
+        if !route.isPage {
+            if inSheet == nil || detent == .low, route.sheet != nil { detent = .mid }
+            path.removeAll { $0.isPage || ($0.mapCard != nil && !overCard) }
             showSettings = false
             freeMap(ofList: false)
-            if route.sheet != nil, inSheet == nil || detent == .low { detent = .mid }
         }
         if path.last != route { path.append(route) }
         searching = false
@@ -189,24 +198,18 @@ final class AppModel {
 
     /// The pages open over the map, one on the other: the end of the path.
     var pages: [SheetRoute] {
-        get { Array(path.reversed().prefix { $0.spot == .page }.reversed()) }
+        get { Array(path.reversed().prefix(while: \.isPage).reversed()) }
         set { path = path.dropLast(pages.count) + newValue }
     }
     var hasPage: Bool { !pages.isEmpty }
     /// What is open in the sheet, seen or under a page.
     var inSheet: SheetRoute? { path.last { $0.sheet != nil } }
     /// The card at the foot of the map, over the sheet.
-    var panel: SheetRoute? { path.last { $0.sheet != nil || $0.spot == .panel }.flatMap { $0.spot == .panel ? $0 : nil } }
+    var panel: SheetRoute? { path.last { $0.sheet != nil || $0.isPanel }.flatMap { $0.isPanel ? $0 : nil } }
 
-    /// The card that stands on the map, and the place it stands on.
-    var bubble: SheetRoute? { path.last { $0.spot == .bubble } }
-    private(set) var bubblePlace: CLLocationCoordinate2D?
-    /// Something on the map was tapped: its card stands there, in place of the last one.
-    func open(_ route: SheetRoute, at place: CLLocationCoordinate2D) {
-        open(route)
-        bubblePlace = place
-    }
-    func closeBubble() { if bubble != nil { path.removeAll { $0.spot == .bubble } } }
+    /// The card that stands on the map. (One that waits under what was opened from it is not there.)
+    var mapCard: SheetRoute? { path.last { !$0.isPage }.flatMap { $0.mapCard == nil || searching ? nil : $0 } }
+    func closeMapCard() { if let card = mapCard { path.removeAll { $0 == card } } }
 
     /// The search's "Language courses" are what the map shows.
     var showsCourses: Bool { path.contains(.languageCourses) }
@@ -217,7 +220,7 @@ final class AppModel {
     @ObservationIgnored var whenMapIsTaken: ((_ ofList: Bool) -> Void)?
 
     /// Journeys, or one of them, are open: the trip's fields are at the top.
-    var showsTrip: Bool { path.last { $0.spot != .bubble }?.isTrip == true }
+    var showsTrip: Bool { path.last { $0.mapCard == nil }?.isTrip == true }
 
     /// The trip is over, with all that is open; the ski day its journey was looked up for is there again.
     func closeTrip() {
@@ -350,7 +353,7 @@ extension AppModel {
 
     /// From a journey back to the list it is of.
     func showJourneyList() {
-        closeBubble()
+        closeMapCard()
         guard case .journeyDetail = path.last else { return }
         path.removeAll { if case .journeyDetail = $0 { true } else { false } }
         if path.last != .journeys { path.append(.journeys) }

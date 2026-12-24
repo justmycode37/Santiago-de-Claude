@@ -26,38 +26,40 @@ final class HapticTouchTests: XCTestCase {
         XCTAssertEqual(felt, all, what)
     }
 
+    /// What the grip says changes with the sheet's height.
+    private var grip: XCUIElement { app.buttons.matching(NSPredicate(format: "label IN {'Show nearby departures', 'Show more of the map', 'Show more of the list'}")).firstMatch }
+
     /// The sheet's upper edge is pulled to a height of the screen (0 is its top), and all has come to rest.
     @MainActor private func pull(to y: CGFloat) {
-        let grabber = app.buttons["Sheet Grabber"].firstMatch, edge = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let edge = grip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)))
-        rest(of: grabber)
+        rest(of: grip)
     }
 
-    /// A list opened by the app is silent; pulling its sheet is felt once each time.
+    /// The sheet the app begins with is silent; pulling it is felt once each time.
     @MainActor func testASheetIsFeltOncePerPull() throws {
-        try open("hikes")
-        XCTAssertTrue(app.buttons["Import a GPX file"].firstMatch.waitForExistence(timeout: 20))
-        rest(of: app.buttons["Sheet Grabber"].firstMatch)
+        try open("home")
+        XCTAssertTrue(grip.waitForExistence(timeout: 20))
+        rest(of: grip)
         feels([], "opened by the app")
-        pull(to: 0.88) // (the lowest height: pulled below it the sheet closes, by how fast the finger lets go)
+        pull(to: 0.88)
         feels(["snap"])
         pull(to: 0.5)
         feels(["snap", "snap"])
     }
 
-    /// A tab ticks, what opens is felt softly, one each. (Not the side menu: under its blur the app never counts as at rest.)
+    /// What opens is felt softly, what closes ticks, one each.
     @MainActor func testAButtonHasOneAnswer() throws {
-        try open("now")
-        XCTAssertTrue(app.buttons["Menu"].firstMatch.waitForExistence(timeout: 20))
+        try open("home")
+        let menu = app.buttons["Menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 20))
         feels([], "nothing by itself")
-        app.buttons["Explore"].firstMatch.tap()
-        feels(["select"])
-        app.buttons["Where to?"].firstMatch.tap()
-        feels(["select", "open"])
-        let close = app.buttons["Close the search"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 20))
-        close.tap()
-        feels(["select", "open", "select"])
+        menu.tap()
+        feels(["open"])
+        app.buttons["Close"].firstMatch.tap()
+        feels(["open", "select"])
+        app.buttons["Destination"].firstMatch.tap()
+        feels(["open", "select", "open"])
     }
 
     /// While a trip is followed the lowest height grows and shrinks with what to do now: nothing is felt of that.

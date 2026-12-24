@@ -19,7 +19,7 @@ struct MapPage: View {
             .background { MapTraveller() }
             .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sides = $0 }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
-            .onChange(of: app.sheetHeight, initial: true) { was, now in cover(now, moves: was != now) }
+            .onChange(of: max(app.sheetHeight, app.hasBar ? MapBar.space + app.screen.foot : 0), initial: true) { was, now in cover(now, moves: was != now) }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }

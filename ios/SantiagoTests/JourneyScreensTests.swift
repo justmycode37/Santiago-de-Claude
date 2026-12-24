@@ -119,7 +119,6 @@ final class JourneyScreensTests: XCTestCase {
         XCTAssertNil(all.note)
         XCTAssertTrue(all.hasMore)
         XCTAssertFalse(list(board()).hasMore)
-        XCTAssertEqual(DepartureBoard.choices(board()), ["7", "8"])
     }
 
     func testAPlatformListsItsOwnAndThoseMovedAway() {

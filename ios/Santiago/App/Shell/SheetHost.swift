@@ -32,7 +32,7 @@ struct SheetHost: View {
 
     var body: some View {
         @Bindable var app = app
-        let panel = app.panel
+        let panel = app.panel, isFree = wanted == nil && !isHome && panel == nil && !app.searching
         ZStack {
             if isHome {
                 BottomSheet(kind: .home, space: space, detent: $app.homeDetent, gripLabel: { $0 == .full ? "Show more of the map" : "Show nearby departures" },
@@ -59,10 +59,11 @@ struct SheetHost: View {
         }
         .ignoresSafeArea()
         .onChange(of: wanted, initial: true) { _, now in
-            if let now { shown = now } else if !isHome { covers(0) }
+            if let now { shown = now }
         }
-        .onChange(of: isHome) { _, isHome in if !isHome, wanted == nil { covers(0) } }
-        .onChange(of: panel == nil) { _, isGone in if isGone { app.sheetHeight = cover } }
+        // (a card on the map, or nothing at all: all of the map is free)
+        .onChange(of: isFree, initial: true) { _, isFree in if isFree { app.sheetHeight = 0 } }
+        .onChange(of: panel == nil) { _, isGone in if isGone, !isFree { app.sheetHeight = cover } }
         .onChange(of: search.list, initial: true) { _, now in if let now { list = now } }
     }
 
@@ -73,7 +74,7 @@ struct SheetHost: View {
 
     private var space: SheetSpace {
         SheetSpace(screen: app.screen.size, safeTop: app.screen.top, safeBottom: app.screen.foot, topBar: app.topBar, topBarStart: app.screen.top + 12,
-                   menu: app.screen.top + 12 + Fab.size)
+                   menu: app.hasBar ? 0 : app.screen.top + 12 + Fab.size, bar: app.hasBar ? MapBar.space : 0)
     }
 
     /// The list of places stays as it was under what is opened from it.
@@ -115,16 +116,24 @@ struct PageHost: View {
                 .accessibilityAction(.escape) { app.back() }
                 .transition(still ? .opacity : .move(edge: .bottom))
             }
-            if app.showSettings {
+            if app.showSettings || app.settingsPeek != nil {
+                // (with the bottom bar it comes in from the side, over that much of the screen as the finger has gone)
+                let peek = app.settingsPeek
                 SettingsScreen()
+                    .safeAreaPadding(.bottom, app.hasBar ? MapBar.space : 0)
                     .background(Palette.spBg.ignoresSafeArea())
+                    .shadow(color: .black.opacity(app.hasBar ? 0.08 : 0), radius: 12, x: -6)
+                    .offset(x: peek.map { (1 - $0) * app.screen.size.width } ?? 0)
+                    .opacity(peek.map { min(1, $0 * 8) } ?? 1)
+                    .allowsHitTesting(peek == nil)
+                    .accessibilityHidden(peek != nil)
                     .accessibilityAction(.escape) { app.showSettings = false }
-                    .transition(still ? .opacity : .move(edge: .bottom))
+                    .transition(still ? .opacity : .move(edge: app.hasBar ? .trailing : .bottom))
                     .zIndex(1)
             }
             if let part = app.fareDialog { FareDialog(part).zIndex(2).transition(.identity) }
         }
         .animation(WebCurve.spring.animation(0.32), value: first == nil)
-        .animation(WebCurve.spring.animation(0.32), value: app.showSettings)
+        .animation(WebCurve.spring.animation(app.hasBar ? 0.25 : 0.32), value: app.showSettings)
     }
 }

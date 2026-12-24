@@ -14,12 +14,11 @@ struct SportLiftCard: View {
         let store = outdoors.store(sport)
         if let area = store.loaded[areaID], area.lifts.indices.contains(index) {
             let lift = area.lifts[index], kind = sport.liftName(lift.kind)
-            VStack(alignment: .leading, spacing: 0) {
-                BubbleHead(name: Text(verbatim: lift.name ?? kind), line: store.kindLine(lift.name == nil ? nil : kind, in: areaID))
+            SportCard(name: lift.name ?? kind, line: $1) {
                 if store.lifts?.isOn == true { state(store, area).padding(.top, 6) }
                 if lift.unconfirmed { Text("Bikes: check with the operator").type(15).foregroundStyle(Palette.barText).padding(.top, 6) }
                 if let end = store.lift(index, in: areaID) { store.wayThere(end, sport == .ski ? "Ski to this lift" : "Ride to this lift", app, search) }
-                Button("Start at its top") { app.startWay(store, at: SportText.liftTop(lift, sport), lift.top) }.buttonStyle(.bubble(isMain: false))
+                Button("Start at its top") { app.startWay(store, at: SportText.liftTop(lift, sport), lift.top) }.buttonStyle(.mapCardWide(isMain: false))
             }
         }
     }
@@ -50,12 +49,29 @@ struct SportPlaceCard: View {
         let store = outdoors.store(sport)
         if let area = store.loaded[areaID], area.places.indices.contains(index) {
             let place = area.places[index]
-            VStack(alignment: .leading, spacing: 0) {
-                BubbleHead(name: Text(verbatim: place.name), line: store.kindLine(sport.placeName(place.kind), in: areaID))
+            SportCard(name: place.name, line: $1) {
                 if let end = store.place(index, in: areaID) { store.wayThere(end, sport == .ski ? "Ski here" : "Ride here", app, search) }
-                Button("Start here") { app.startWay(store, at: place.name, place.point) }.buttonStyle(.bubble(isMain: false))
+                Button("Start here") { app.startWay(store, at: place.name, place.point) }.buttonStyle(.mapCardWide(isMain: false))
             }
         }
+    }
+}
+
+/// What both look like.
+private struct SportCard<Content: View>: View {
+    let name: String
+    let line: Text?
+    @ViewBuilder let content: Content
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        FittedScroll(most: app.screen.size.height * 0.52) {
+            VStack(alignment: .leading, spacing: 0) {
+                MapCardHead(name: Text(verbatim: name), line: line) {}
+                content
+            }
+        }
+        .mapCardLook()
     }
 }
 
@@ -80,12 +96,12 @@ extension SportStore {
     @ViewBuilder
     func wayThere(_ end: End, _ title: LocalizedStringKey, _ app: AppModel, _ search: SearchStore) -> some View {
         if canStart(for: end, tripStart: app.from.map { SportPoint($0.coordinate) }) {
-            Button(title) { app.openWay(self, to: end) }.buttonStyle(.bubble())
+            Button(title) { app.openWay(self, to: end) }.buttonStyle(.mapCardWide())
         } else {
             Button("Go there") { [sport] in
-                search.plan(to: AppPlace(id: "\(sport.rawValue):\(end.point.lat),\(end.point.lon)", name: end.title, coordinate: end.point.coordinate, kind: .pin, symbol: sport.symbol))
+                search.plan(to: AppPlace(id: "\(sport.rawValue):\(end.point.lat),\(end.point.lon)", name: end.title, coordinate: end.point.coordinate, kind: .pin))
             }
-            .buttonStyle(.bubble())
+            .buttonStyle(.mapCardWide())
         }
     }
 }

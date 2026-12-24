@@ -9,7 +9,7 @@ nonisolated enum SheetKind: Hashable, Sendable {
     case home
     /// src/app/sheet.ts: journeys, one of them, a trip under way. With one of them open (`isOne`) it goes up over the search bar.
     case journey(isOne: Bool)
-    /// src/app/place-sheet.ts: a place, a list, a stop's departures, a vehicle.
+    /// src/app/place-sheet.ts: a place, a list, a vehicle.
     case place
     /// src/extensions/ski/day-sheet.ts
     case skiDay

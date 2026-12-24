@@ -17,6 +17,7 @@ enum SearchScenes {
         "search-place": { app, _ in fill(); type(app, "Migros Marktgasse") },
         "search-category": { app, _ in type(app, "pharmacy") },
         "search-none": { app, _ in type(app, "xqzvkw") },
+        "search-from": { app, _ in fill(); app.open(.journeys); store?.begin(.from) },
         "search-set-home": { app, _ in store?.startAssigning(.home) },
         "search-pick-on-map": { app, _ in store?.startAssigning(.home); store?.pickOnMap(.saved(.home)) },
         // list:restaurants
@@ -42,6 +43,12 @@ enum SearchScenes {
             store?.openCard(r)
         },
         "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
+        // the card with the list it is from behind it: place-of-list:restaurants
+        "place-of-list": { app, key in
+            list(app, key)
+            await until { store?.list?.loading == false }
+            if let r = store?.list?.places.first { store?.select(r) }
+        },
         "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
             var x = MapPlaceDetails()
             (x.a, x.h, x.f, x.pr, x.w, x.tw, x.e, x.c) = ("Bahnhofplatz 10, 3011 Bern", "Mo-Su 05:00-24:00", "mixed", "CHF 1.00", "yes", "yes", 1, 1)
@@ -49,7 +56,7 @@ enum SearchScenes {
             let category = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
             let place = MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category)
             app.map.setCamera(center: place.coordinate, zoom: 16.5, duration: 0)
-            app.open(.mapPlace(place), at: place.coordinate)
+            app.open(.mapPlace(place.appPlace(sources: ["OpenStreetMap"])))
         },
         "place-shop": { app, _ in // one with a name, hours and ways to reach it
             var x = MapPlaceDetails()
@@ -57,16 +64,14 @@ enum SearchScenes {
             let category = MapPlaceCategory(group: "health", glyph: "cross", rank: 1, label: "Pharmacy")
             let place = MapPlace(tile: "scene", index: 1, row: PlaceRow(lon: 7.4448, lat: 46.9480, cat: 0, name: "Rathaus Apotheke", details: x), category: category)
             app.map.setCamera(center: place.coordinate, zoom: 16.5, duration: 0)
-            app.open(.mapPlace(place), at: place.coordinate)
+            app.open(.mapPlace(place.appPlace(sources: ["OpenStreetMap"])))
         },
-        "place-pin": { app, _ in store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) },
-        "saved-bar": { _, _ in fill() },
+        "pin-menu": { app, _ in store?.pressed(at: .init(latitude: 46.9512, longitude: 7.4386)) },
         "saved-undo": { _, _ in
             fill()
             if let s = store?.saved.favs.first { store?.removeSaved(s) }
         },
         "saved-places": { _, _ in fill(); store?.page = .saved },
-        "search-history": { _, _ in fill(); store?.page = .history },
     ]
 
     /// In the scene "search-stand-in" the app's place search: two sights, one station for all else, and no network.
@@ -213,6 +218,5 @@ private struct SearchPreview<Content: View>: View {
     SearchPreview { PlaceSheet(place: SearchScenes.places[0].appPlace) }.dynamicTypeSize(.accessibility3).preferredColorScheme(.dark)
 }
 #Preview("Saved places") { SearchPreview { NavigationStack { SavedPlacesScreen() } } }
-#Preview("Search history") { SearchPreview { NavigationStack { SearchHistoryScreen() } } }
-#Preview("Saved bar") { SearchPreview { SavedPlacesBar() } }
+#Preview("Saved chips") { SearchPreview { SavedChips() } }
 #endif

@@ -1,9 +1,25 @@
 import CoreLocation
 import Foundation
 
-/// How a result is drawn: a plain SF Symbol.
-nonisolated struct SearchIcon: Hashable, Sendable {
-    var symbol: String
+/// The sign of a row or a chip: one of the web's icons on its round disc (Search/SearchRows.swift draws them).
+nonisolated enum SearchIcon: Hashable, Sendable {
+    /// What a result is (the web's KIND).
+    case kind(SearchKind)
+    /// One of the places' glyphs, on one of the web's four colours ("tang") or on that of a group of places ("toilets").
+    case glyph(String, on: String)
+    case home, work, journey, trip, recent, departures, language, hiking, skiing
+    /// A starred place: the star, or the system's symbol you gave it.
+    case star(symbol: String?)
+    /// A symbol of the system's, without a disc.
+    case symbol(String)
+
+    /// "fork tang": how a glyph goes through `AppPlace.info`.
+    var glyph: String? { if case .glyph(let name, let disc) = self { "\(name) \(disc)" } else { nil } }
+    init?(glyph text: String) {
+        let parts = text.split(separator: " ").map(String.init)
+        guard parts.count == 2 else { return nil }
+        self = .glyph(parts[0], on: parts[1])
+    }
 }
 
 /// Which icon a result gets (the web's KIND table in src/app/search.ts); a kind without one is `.other`.
@@ -11,29 +27,7 @@ nonisolated enum SearchKind: String, Codable, Sendable, CaseIterable {
     case address, city, postcode, mountain, water, building, station, nature
     case food, cafe, bar, shop, health, money, toilet, drink, bed, sport, other
 
-    var icon: SearchIcon {
-        switch self {
-        case .address: return .init(symbol: "mappin")
-        case .city: return .init(symbol: "building.2")
-        case .postcode: return .init(symbol: "envelope")
-        case .mountain: return .init(symbol: "mountain.2")
-        case .water: return .init(symbol: "water.waves")
-        case .building: return .init(symbol: "building.columns")
-        case .station: return .init(symbol: "tram")
-        case .nature: return .init(symbol: "leaf")
-        case .food: return .init(symbol: "fork.knife")
-        case .cafe: return .init(symbol: "cup.and.saucer")
-        case .bar: return .init(symbol: "wineglass")
-        case .shop: return .init(symbol: "bag")
-        case .health: return .init(symbol: "cross")
-        case .money: return .init(symbol: "banknote")
-        case .toilet: return .init(symbol: "figure.stand.dress.line.vertical.figure")
-        case .drink: return .init(symbol: "drop")
-        case .bed: return .init(symbol: "bed.double")
-        case .sport: return .init(symbol: "dumbbell")
-        case .other: return .init(symbol: "mappin")
-        }
-    }
+    var icon: SearchIcon { .kind(self) }
 }
 
 /// Where a result comes from: swisstopo's four sources, the engine's search, a place found online, or a dropped pin.
@@ -124,6 +118,6 @@ nonisolated enum PlaceInfo {
     static let facts = "facts", fee = "fee", floor = "floor", about = "about", runBy = "runBy", source = "source"
     /// "1": the place is kept by its name and point only (the history, the saved places).
     static let kept = "kept"
-    /// The result's kind and origin, kept so a saved or recent place gets its icon back.
-    static let kind = "searchKind", origin = "searchOrigin", osmID = "osmID", photoIsLogo = "photoIsLogo"
+    /// The result's kind, glyph and origin, kept so that it gets its icon back.
+    static let kind = "searchKind", glyph = "searchGlyph", origin = "searchOrigin", osmID = "osmID", photoIsLogo = "photoIsLogo"
 }

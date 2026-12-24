@@ -28,11 +28,11 @@ no source still missing can change it: a stop, town or address of the engine at 
 | File | What it does |
 |---|---|
 | `SearchStore` (+`Places`, +`Saved`) | The one store (environment): typing, picking, Enter; lists, pins, "Search this area"; stars, Home and Work |
-| `Now/NowPage`, `App/Shell/Strip` | The first page ([now.md](now.md)), and "Where to?" over the tabs, which is the search's field ([layout.md](layout.md)) |
-| `SearchContent`, `SearchRows`, `CategoryChips` | The search: nothing typed, typing, the rows with their star, swipes and menu |
-| `SavedPlacesBar`, `SavedPlacesScreen`, `SearchHistoryScreen` | Home, Work and stars as chips; edit, order, name and symbol; the history with its switch |
+| `Now/HomeSheet`, `NearbyDeparturesView`, `App/Shell/TripForm` | The sheet the app begins with, and "Where to?", which becomes the search's field ([layout.md](layout.md)) |
+| `SearchContent`, `SearchRows`, `CategoryChips` | The search: nothing typed, typing, the rows with their star, their arrow and a menu |
+| `SavedChips`, `SavedPlacesScreen`, `HistoryOff` | Home, Work and stars as chips; edit, order, name and symbol; what stands in place of the recent searches while they are off |
 | `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
-| `StopCardBoard` | On a stop's card: the stops beside it and its next departures (`DeparturesModel`) |
+| `StopBoard`, `MapPlaceCard` | The cards on the map: a stop's departures (`DeparturesModel`), a place of the add-on "Places on the map" |
 | `SearchNoticeBar`, `SearchWords` | "Home saved", "Undo" (`.searchNotices()` on a screen of its own; page and map sheet: `.notices()` in App/Shell/Notices.swift, those of the journeys above); words known only while the app runs |
 | `Model/PhotoCredit` | Whose photo the card shows: its page on Wikimedia Commons (author, licence), else its website |
 | `Model/PlaceLinks` | The link a place is shared with |
@@ -65,19 +65,17 @@ no source still missing can change it: a stop, town or address of the engine at 
 - **A place on the map** (the add-on's toilets, fountains, benches …) says on its card all the add-on knows: short facts in one line ("Fee CHF 1.00 · Eurokey"),
   rows for fee, floor, about and who runs it, and the source. `MapPlace.appPlace` writes them under the keys of `PlaceInfo`, `PlaceDetails` reads them.
 - **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
-- **Starred places** have an order and a symbol of their own, and what is removed (also a recent search, a card of the Now page, a kept fare trip) can be
+- **Starred places** have an order and a symbol of their own, and what is removed (also a recent search, a kept fare trip) can be
   brought back for six seconds, with VoiceOver or Switch Control for 30 (`Model/NoticeRules`).
 - **Add-ons on a place's card** ("Ski route"): `PlaceAddons` in the environment, the web's slot `place.actions`. An add-on is a `PlaceAddon`
-  that gives its `PlaceAction`s for a place; they stand on the card as chips ([outdoors.md](outdoors.md)).
-- **The arrow that fills a row's name in** is in the row's menu and among VoiceOver's actions, not on every row.
-- **A long press** opens the pin's card (Directions, Start from here) instead of a menu "From here / To here".
+  that gives its `PlaceAction`s for a place; they stand among the card's buttons ([outdoors.md](outdoors.md)).
 
 ## Scenes
 
-For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search-start`, `search-first`, `search-newcomer`,
+For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search-first`, `search-newcomer`,
 `search:<text>`, `search-place`, `search-category`, `search-none`, `search-set-home`, `search-pick-on-map`, `list:<category>`,
-`list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-pin`, `place-map`, `saved-bar`, `saved-undo`,
-`saved-places`, `search-history`.
+`list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-of-list:<category>`, `pin-menu`, `place-map`, `saved-undo`,
+`saved-places`.
 
 ## Words
 

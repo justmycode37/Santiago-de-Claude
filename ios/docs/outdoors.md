@@ -31,7 +31,7 @@ Each hook shows nothing while its add-on is off.
 
 ## The look
 
-The web's: `ski.css`, `mtb.css`, `hiking.css`. A lift or a place on the map has a card that stands on it (`SportSpotScreens`, `Map/MapBubble.swift`), a way a panel at the
+The web's: `ski.css`, `mtb.css`, `hiking.css`. A lift or a place on the map has a card that stands on it (`SportSpotScreens`, `App/Shell/MapCards.swift`), a way a panel at the
 foot of the map over the sheet it came from (`SportWayScreen`, `Design/MapPanel.swift`), hikes and a ski day a sheet made of `Design/CardParts.swift`.
 `OutdoorRoute.spot` says which is which.
 

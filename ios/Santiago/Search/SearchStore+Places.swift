@@ -3,7 +3,7 @@ import MapKit
 import SwiftUI
 
 /// Places shown on the map as a list with pins: a category's best ones, the places a typed search found, one place's card, and
-/// a pin dropped by hand (src/app/categories.ts, search-pins.ts, pins.ts).
+/// a spot pressed on the map (src/app/categories.ts, search-pins.ts, pins.ts).
 extension SearchStore {
     // MARK: The pin of a card
 
@@ -184,7 +184,7 @@ extension SearchStore {
     /// A departure's vehicle: its card, from which the map comes back to where it is now.
     func openVehicle(_ key: String) {
         mapReturn?.keep(for: key)
-        app?.open(.vehicle(key))
+        app?.open(.vehicle(key), overCard: true)
     }
 
     /// Shows the places: the camera takes them all in.
@@ -196,34 +196,33 @@ extension SearchStore {
     static var pinName: String { String(localized: "Dropped pin") }
 
     static func pin(_ at: LatLon, title: String? = nil) -> SearchResult {
-        var r = SearchResult(id: String(format: "pin:%.5f,%.5f", at.lat, at.lon), title: title ?? "", ownName: title == nil ? .pin : nil, kind: .address, origin: .pin, position: at)
-        r.iconOverride = SearchIcon(symbol: "mappin")
-        return r
+        SearchResult(id: String(format: "pin:%.5f,%.5f", at.lat, at.lon), title: title ?? "", ownName: title == nil ? .pin : nil, kind: .address, origin: .pin, position: at)
     }
 
-    /// Long-press on the map: a pin, named by what stands there, with a card to go there from or to.
-    func dropPin(at c: CLLocationCoordinate2D) {
+    /// Long-press on the map: what can be done with that spot.
+    func pressed(at c: CLLocationCoordinate2D) {
         let at = LatLon(c)
-        guard at.inSwitzerland else { flash(Self.onlySwitzerland); return }
-        let r = Self.pin(at)
-        openCard(r)
+        guard at.inSwitzerland, pickingOnMap == nil else { return }
+        app?.open(.pinMenu(Self.pin(at).appPlace))
+    }
+
+    /// The spot is where the trip starts, where it goes, or a stop on the way: at once, and named by what stands there once that is known
+    /// (`dropPin` in src/app/pins.ts).
+    func drop(_ pin: AppPlace, as end: SearchField) {
+        app?.closeMapCard()
+        isMoreVia = end == .via
+        guard set(end, to: pin) else { return }
+        clearPins()
+        if app?.isTripOpen == true { app?.planTripAgain() } else { app?.open(.journeys) }
         Task { [weak self, places] in
-            if let name = try? await places.reverse(at) { self?.rename(r, title: name) }
+            if let name = try? await places.reverse(LatLon(pin.coordinate)) { self?.rename(pin, title: name) }
         }
     }
 
-    private func rename(_ r: SearchResult, title: String) {
-        var named = r
-        named.title = title
-        renamed[r.id] = named.appPlace
-        saved.retitle(r.historyPlace, title) // (kept before its name came)
-        // The card reads the new name through latest(_:); its route in the sheet's path is left as it is, since
-        // replacing it would rebuild that screen and every one above it.
-        pins = pins.map { $0.id == r.id ? named : $0 }
-        if app?.to?.id == r.id { app?.to = named.appPlace }
-        if app?.from?.id == r.id { app?.from = named.appPlace }
+    private func rename(_ pin: AppPlace, title: String) {
+        guard let app else { return }
+        if app.to?.id == pin.id { app.to?.name = title }
+        if app.from?.id == pin.id { app.from?.name = title }
+        if let i = app.journeys.vias.firstIndex(where: { $0.place == JourneyEnd(pin) }) { app.journeys.vias[i].place.title = title }
     }
-
-    /// The card's place with its name once it is known.
-    func latest(_ p: AppPlace) -> AppPlace { renamed[p.id] ?? p }
 }

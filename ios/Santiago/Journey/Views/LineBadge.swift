@@ -48,9 +48,11 @@ struct LineBadge: View {
     var body: some View {
         let color = LineColors.color(for: line), look = size.look, shape = RoundedRectangle(cornerRadius: look.corner)
         HStack(spacing: 3) {
-            if hasIcon { Icon(line.mode.icon, size: size == .large ? 16 : 13) }
-            if !line.label.isEmpty { Text(verbatim: line.label).type(look.type, 700, tracking: look.tracking).monospacedDigit() }
+            if hasIcon { Icon(line.mode.icon, size: size == .board || size == .large ? 16 : 13) }
+            if !line.label.isEmpty { Text(verbatim: line.label) }
         }
+            .type(look.type, 700, tracking: look.tracking)
+            .monospacedDigit()
             .foregroundStyle(color.badgeForeground)
             .lineLimit(1)
             .fixedSize()

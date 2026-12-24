@@ -268,11 +268,17 @@ final class PlacesTests: XCTestCase {
         XCTAssertThrowsError(try PlaceParsing.index(index(version: "index.json", tile: "3-1-2")))
     }
 
-    /// A star saves a place: as the sign of a sight it was taken for that button.
-    func testNoKindOfPlaceIsAStar() {
-        let signs = MapGroup.allCases.map { PlaceGlyph.symbol($0.glyph) } + [PlaceGlyph.symbol("star")] + KanteSearch.engineIcons.values.map(\.symbol) + SearchKind.allCases.map(\.icon.symbol)
-        XCTAssertEqual(signs.filter { $0.hasPrefix("star") }, [])
-        XCTAssertEqual(KanteSearch.engineIcon("sight").icon?.symbol, "binoculars")
+    /// Every place has a glyph of the web's, on a disc in a colour that is known.
+    func testEveryPlaceHasItsGlyph() {
+        for (icon, sign) in KanteSearch.engineIcons {
+            XCTAssertNotNil(WebIcon.Glyph.named[sign.glyph], icon)
+            XCTAssertNotNil(SearchIcon.disc(sign.tone), icon)
+        }
+        for group in MapGroup.allCases {
+            XCTAssertNotNil(WebIcon.Glyph.named[group.glyph], group.rawValue)
+            XCTAssertNotNil(SearchIcon.disc(group.rawValue), group.rawValue)
+        }
+        XCTAssertNil(SearchIcon.disc("blue"))
     }
 
     /// "Events and places" is on and none is there: why, one reason at a time.

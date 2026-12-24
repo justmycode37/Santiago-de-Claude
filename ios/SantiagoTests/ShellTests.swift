@@ -38,22 +38,22 @@ final class ShellTests: XCTestCase {
     }
 
     func testACardOnTheMapStandsOverWhatIsOpen() {
-        let lift = SheetRoute.outdoor(.lift(.ski, "a", 0)), hut = SheetRoute.outdoor(.place(.ski, "a", 0)), at = CLLocationCoordinate2D(latitude: 46, longitude: 7.7)
+        let at = SportPoint(7.7, 46), lift = SheetRoute.outdoor(.lift(.ski, "a", 0, at: at)), hut = SheetRoute.outdoor(.place(.ski, "a", 0, at: at))
         app.path = [.journeys]
         app.detent = .low
-        app.open(lift, at: at)
-        XCTAssertEqual(app.bubble, lift)
-        XCTAssertEqual(app.bubblePlace?.latitude, 46)
+        app.open(lift)
+        XCTAssertEqual(app.mapCard, lift)
+        XCTAssertEqual(app.mapCard?.mapCard?.latitude, 46)
         XCTAssertEqual(app.inSheet, .journeys, "the sheet stays")
         XCTAssertEqual(app.detent, .low)
         XCTAssertTrue(app.showsTrip)
-        app.open(hut, at: at)
+        app.open(hut)
         XCTAssertEqual(app.path, [.journeys, hut], "one at a time")
         app.back()
         XCTAssertEqual(app.path, [.journeys])
-        app.open(hut, at: at)
+        app.open(hut)
         app.open(place)
-        XCTAssertNil(app.bubble, "what opens in the sheet closes it")
+        XCTAssertNil(app.mapCard, "what opens in the sheet closes it")
     }
 
     func testAPanelLiesOverTheSheet() {

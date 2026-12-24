@@ -2,8 +2,8 @@ import SwiftUI
 
 // What the outdoor add-ons put on the app's other screens: a place's card, what is said over everything.
 
-/// "Ski route" / "Bike route" on the card of a place in an area; on the slopes themselves also a start there. Nothing elsewhere, or
-/// while the add-on is off.
+/// "Ski route" / "Bike route" on the card of a place in an area; for a spot pressed on the slopes a start and an end there. Nothing elsewhere,
+/// or while the add-on is off.
 final class SportPlaceActions: PlaceAddon {
     private unowned let app: AppModel
     private let store: SportStore
@@ -16,15 +16,16 @@ final class SportPlaceActions: PlaceAddon {
     func actions(for place: AppPlace) -> [PlaceAction] {
         let at = SportPoint(place.coordinate), sport = store.sport, app = app, store = store
         guard store.isOn, !store.areas(at: at).isEmpty else { return [] }
-        let name = place.name == SearchStore.pinName ? String(localized: "Dropped pin") : place.name
-        func go(_ area: String?) { app.openWay(store, to: .init(title: name, point: at, area: area)) }
-        if place.kind == .pin, let spot = store.press(at, tripStart: app.from.map { SportPoint($0.coordinate) }), !spot.outside {
-            return [
-                PlaceAction(id: "\(sport.rawValue)-here", title: sport == .ski ? "Ski here" : "Ride here", symbol: sport.symbol) { go(spot.area) },
-                PlaceAction(id: "\(sport.rawValue)-from", title: sport == .ski ? "Ski from here" : "Ride from here", symbol: "flag") { app.startWay(store, at: name, at) },
-            ]
-        }
-        return [PlaceAction(id: "\(sport.rawValue)-route", title: sport == .ski ? "Ski route" : "Bike route", symbol: sport.symbol) { go(nil) }]
+        return [PlaceAction(id: "\(sport.rawValue)-route", title: sport == .ski ? "Ski route" : "Bike route", icon: sport.icon) { app.openWay(store, to: .init(title: place.name, point: at)) }]
+    }
+
+    func actions(pressedAt spot: AppPlace) -> [PlaceAction] {
+        let at = SportPoint(spot.coordinate), isSki = store.sport == .ski, id = store.sport.rawValue, app = app, store = store
+        guard store.isOn, let area = store.press(at, tripStart: app.from.map { SportPoint($0.coordinate) }), !area.outside else { return [] }
+        return [
+            PlaceAction(id: "\(id)-from", title: isSki ? "Start here" : "Ride from here", icon: .pin(.from)) { app.startWay(store, at: spot.name, at) },
+            PlaceAction(id: "\(id)-here", title: isSki ? "Ski here" : "Ride here", icon: .pin(.to)) { app.openWay(store, to: .init(title: spot.name, point: at, area: area.area)) },
+        ]
     }
 }
 

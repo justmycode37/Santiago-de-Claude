@@ -67,7 +67,7 @@ final class PlacesMapLayer: MapLayer {
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         if let p = places.shown.first(where: { $0.id == id }) {
-            app.open(.mapPlace(p), at: p.coordinate)
+            app.open(.mapPlace(p.appPlace(sources: places.sources)))
         } else if let v = events.venues.first(where: { "event:" + $0.id == id }) {
             app.open(.event(v.first.id))
         }

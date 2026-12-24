@@ -55,8 +55,6 @@ final class SearchStore {
     var wantsField = 0
     /// The screens opened over the search: the saved places, the search history.
     var page: SearchPage? { didSet { if page != nil, oldValue == nil { Haptics.answer(.open) } } }
-    /// A dropped pin's name once it is known: the card shows this in place of the pin it was opened with.
-    var renamed: [String: AppPlace] = [:]
 
     /// Finds the platforms of a station for "Bern Gleis 7", once the stops that come with the app are read.
     @ObservationIgnored private var platforms: KanteSearch.PlatformFinder?
@@ -559,7 +557,7 @@ struct SearchNotice: Identifiable {
 
 /// The screens over the search.
 enum SearchPage: String, Identifiable {
-    case saved, history
+    case saved
     var id: String { rawValue }
 }
 

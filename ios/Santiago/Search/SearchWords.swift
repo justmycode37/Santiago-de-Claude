@@ -53,18 +53,13 @@ nonisolated enum SearchWords {
 }
 
 /// "Open · Closes 18:30": the state in its colour, the rest as the line it stands in.
-struct OpenText: View {
-    let text: String
-    let isOpen: Bool?
-
+enum OpenText {
     static func text(_ text: String, isOpen: Bool?, stacked: Bool = false) -> Text {
         let parts = SearchWords.parts(text)
         let state = Text(verbatim: parts[0]).fontWeight(.semibold)
-            .foregroundStyle(isOpen.map { $0 ? AnyShapeStyle(Palette.live) : AnyShapeStyle(Palette.alert) } ?? AnyShapeStyle(Color(uiColor: .label)))
+            .foregroundStyle(isOpen.map { $0 ? Palette.open : Palette.alarm } ?? Palette.ink)
         return parts.count == 1 ? state : Text("\(state)\(Text(verbatim: SearchWords.join([""] + parts.dropFirst(), stacked: stacked)))")
     }
-
-    var body: some View { Self.text(text, isOpen: isOpen) }
 }
 
 extension SavedRole {
@@ -79,9 +74,9 @@ extension SavedRole {
 
     var icon: SearchIcon {
         switch self {
-        case .home: SearchIcon(symbol: AppSymbol.house)
-        case .work: SearchIcon(symbol: "briefcase")
-        case .fav: SearchIcon(symbol: SavedIcon.star)
+        case .home: .home
+        case .work: .work
+        case .fav: .star(symbol: nil)
         }
     }
 
@@ -96,7 +91,15 @@ extension SavedRole {
 
 extension SavedPlace {
     /// Home and Work have theirs; a starred place the one you gave it.
-    var searchIcon: SearchIcon { SearchIcon(symbol: role == .fav ? SavedIcon.outline(icon ?? SavedIcon.star) : role.icon.symbol) } // (thin outlines)
+    var searchIcon: SearchIcon { role == .fav ? .star(symbol: icon == SavedIcon.star ? nil : icon.map(SavedIcon.outline)) : role.icon }
+    /// The system's symbol for it, for a widget.
+    var symbol: String {
+        switch role {
+        case .home: AppSymbol.house
+        case .work: "briefcase"
+        case .fav: SavedIcon.outline(icon ?? SavedIcon.star)
+        }
+    }
 
     /// "Home", "Work", or what you call it.
     var title: Text { role == .fav ? Text(verbatim: label) : Text(role.word) }

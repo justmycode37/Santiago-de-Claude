@@ -39,7 +39,7 @@ nonisolated enum SearchCategories {
 
     /// For newcomers: the offices they deal with, and the language courses (the community events).
     static let newcomer: [SearchCategory] = [
-        .init(key: "language", label: "Language courses", icon: .init(symbol: "character.book.closed"), newcomer: true,
+        .init(key: "language", label: "Language courses", icon: .language, newcomer: true,
               opensEvents: true, subtitle: "Show them on the map", words: [
                 "language course", "language courses", "language cafe", "german course", "german courses", "learn german", "learn french",
                 "deutschkurs", "deutschkurse", "sprachkurs", "sprachkurse", "cours de francais", "corso di italiano", "integration course"]),
@@ -47,11 +47,11 @@ nonisolated enum SearchCategories {
     ]
 
     /// The hiking add-on's (src/extensions/hiking/index.ts).
-    static let hikes = SearchCategory(key: "hikes", label: "Hikes", icon: .init(symbol: "figure.hiking"), opensHikes: true, subtitle: "Hiking routes and your GPX tracks",
+    static let hikes = SearchCategory(key: "hikes", label: "Hikes", icon: .hiking, opensHikes: true, subtitle: "Hiking routes and your GPX tracks",
                                       words: ["hike", "hikes", "hiking", "wandern", "wanderung", "wanderweg", "randonnée", "escursione", "trail", "gpx"])
 
     /// The ski add-on's (src/extensions/ski/day-sheet.ts).
-    static let skiDay = SearchCategory(key: "skiday", label: "Ski day", icon: .init(symbol: "figure.skiing.downhill"), opensSkiDay: true, subtitle: "Where to go up, when to leave, the last way home",
+    static let skiDay = SearchCategory(key: "skiday", label: "Ski day", icon: .skiing, opensSkiDay: true, subtitle: "Where to go up, when to leave, the last way home",
                                        words: ["ski", "skiing", "ski day", "ski area", "skigebiet", "skifahren", "skitag", "snowboard", "piste", "domaine skiable", "sciare"])
     private static func ofAddons(hiking: Bool, skiing: Bool) -> [SearchCategory] { (hiking ? [hikes] : []) + (skiing ? [skiDay] : []) }
 
@@ -73,7 +73,7 @@ nonisolated enum SearchCategories {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = SwissTime.zone
         let hour = cal.component(.hour, from: date)
-        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], order(hour: hour).compactMap { byKey($0) } + ofAddons(hiking: hiking, skiing: skiing))
+        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], ofAddons(hiking: hiking, skiing: skiing) + order(hour: hour).compactMap { byKey($0) })
     }
 
     /// What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist").

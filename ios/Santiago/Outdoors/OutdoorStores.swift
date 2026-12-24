@@ -236,7 +236,7 @@ struct OutdoorStores: ViewModifier {
 
     private func isOn(_ r: OutdoorRoute) -> Bool {
         switch r {
-        case .area(let s, _), .lift(let s, _, _), .place(let s, _, _), .way(let s): return addons.isEnabled(s == .ski ? .ski : .mtb)
+        case .area(let s, _), .lift(let s, _, _, _), .place(let s, _, _, _), .way(let s): return addons.isEnabled(s == .ski ? .ski : .mtb)
         case .hikes, .hike: return addons.isEnabled(.hiking)
         case .skiDay: return addons.isEnabled(.ski)
         }

@@ -99,9 +99,11 @@ struct IconDisc: View {
 /// An icon on its tile at the start of a row in the settings (`.set-ic`).
 struct IconTile: View {
     let icon: WebIcon
+    var size: CGFloat = 32
+    var glyph: CGFloat = 20
 
     var body: some View {
-        Icon(icon, size: 20, line: 2.1).foregroundStyle(icon.ink).frame(width: 32, height: 32)
+        Icon(icon, size: glyph, line: 2.1).foregroundStyle(icon.ink).frame(width: size, height: size)
             .background(icon.tile ?? Palette.navy, in: RoundedRectangle(cornerRadius: 9, style: .circular))
     }
 }

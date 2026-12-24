@@ -93,7 +93,8 @@ private struct SportAreaContent: View {
             ForEach(shown) { r in
                 CardRow(Text(verbatim: r.name), line: line(r), isFirst: r.id == shown.first?.id) {
                     let path = area.lifts[r.index].path
-                    look(.lift(sport, area.id, r.index), at: path[path.count / 2])
+                    let at = path[path.count / 2]
+                    look(.lift(sport, area.id, r.index, at: at), at)
                 }
             }
             if !showsAllLifts, rows.count > Self.few { all(rows.count) { showsAllLifts = true } }
@@ -123,10 +124,10 @@ private struct SportAreaContent: View {
     }
 
     /// Its card on the map, over the area's.
-    private func look(_ route: OutdoorRoute, at p: SportPoint) {
+    private func look(_ route: OutdoorRoute, _ p: SportPoint) {
         app.detent = .mid
         app.map.setCamera(center: p.coordinate)
-        app.open(.outdoor(route), at: p.coordinate)
+        app.open(.outdoor(route))
     }
 
     // MARK: Piste maps and places

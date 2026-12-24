@@ -3,9 +3,9 @@ import SwiftUI
 /// The outdoor add-ons' screens in the sheet (`SheetRoute.outdoor`).
 enum OutdoorRoute: Hashable {
     case area(Sport, String)
-    /// An area and the lift's or place's index in its file.
-    case lift(Sport, String, Int)
-    case place(Sport, String, Int)
+    /// An area, the lift's or place's index in its file, and where on the map its card stands.
+    case lift(Sport, String, Int, at: SportPoint)
+    case place(Sport, String, Int, at: SportPoint)
     /// The way asked for, or the add-on's part of a journey (`SportStore.way`).
     case way(Sport)
     case hikes
@@ -18,7 +18,7 @@ enum OutdoorRoute: Hashable {
         case .hikes, .hike: .sheet(.hikes)
         case .skiDay: .sheet(.skiDay)
         case .area: .sheet(.place)
-        case .lift, .place: .bubble
+        case .lift(_, _, _, let at), .place(_, _, _, let at): .card(at.coordinate)
         case .way: .panel
         }
     }
@@ -26,7 +26,7 @@ enum OutdoorRoute: Hashable {
     /// Whose area, lift or place it is the card of.
     var card: Sport? {
         switch self {
-        case .area(let s, _), .lift(let s, _, _), .place(let s, _, _): return s
+        case .area(let s, _), .lift(let s, _, _, _), .place(let s, _, _, _): return s
         case .way, .hikes, .hike, .skiDay: return nil
         }
     }
@@ -34,7 +34,7 @@ enum OutdoorRoute: Hashable {
     /// The area it is the card of, or of a lift or place in it.
     func area(of sport: Sport) -> String? {
         switch self {
-        case .area(sport, let id), .lift(sport, let id, _), .place(sport, let id, _): return id
+        case .area(sport, let id), .lift(sport, let id, _, _), .place(sport, let id, _, _): return id
         default: return nil
         }
     }
@@ -51,8 +51,8 @@ struct OutdoorDestination: View {
     var body: some View {
         switch route {
         case .area(let sport, let id): SportAreaScreen(sport: sport, id: id)
-        case .lift(let sport, let area, let i): SportLiftCard(sport: sport, areaID: area, index: i)
-        case .place(let sport, let area, let i): SportPlaceCard(sport: sport, areaID: area, index: i)
+        case .lift(let sport, let area, let i, _): SportLiftCard(sport: sport, areaID: area, index: i)
+        case .place(let sport, let area, let i, _): SportPlaceCard(sport: sport, areaID: area, index: i)
         case .way(let sport): SportWayScreen(sport: sport)
         case .hikes: HikesScreen()
         case .hike(let id): HikeScreen(id: id)
@@ -67,7 +67,7 @@ extension AppModel {
 
     /// An area's sign on the map was tapped: its card, in place of the last area's.
     func openArea(_ sport: Sport, _ id: String) {
-        closeBubble()
+        closeMapCard()
         if case .outdoor(.area) = path.last { path.removeLast() }
         open(.outdoor(.area(sport, id)))
     }
@@ -82,7 +82,7 @@ extension AppModel {
     func startWay(_ store: SportStore, at title: String, _ p: SportPoint) {
         let hadWay = store.way != nil && store.way?.trip == nil
         store.start(at: title, p)
-        if hadWay, let i = path.lastIndex(of: .outdoor(.way(store.sport))) { path.removeSubrange((i + 1)...) } else if bubble != nil { closeBubble() } else { popToRoot() }
+        if hadWay, let i = path.lastIndex(of: .outdoor(.way(store.sport))) { path.removeSubrange((i + 1)...) } else if mapCard != nil { closeMapCard() } else { popToRoot() }
     }
 
     /// Whether the map's sheet shows a journey: an add-on's part of it is on the map then.

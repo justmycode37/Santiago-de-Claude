@@ -255,12 +255,14 @@ struct SetSwitch: View {
 struct WebSwitch: ToggleStyle {
     /// Without its label, which stands beside it.
     var isAlone = false
+    /// How large it is (`zoom`).
+    var zoom: CGFloat = 1
 
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 14) {
                 if !isAlone { configuration.label.frame(maxWidth: .infinity, alignment: .leading) }
-                SwitchKnob(isOn: configuration.isOn)
+                SwitchKnob(isOn: configuration.isOn).scaleEffect(zoom).frame(width: 51 * zoom, height: 31 * zoom)
             }
             .contentShape(Rectangle().inset(by: isAlone ? -7 : 0))
         }

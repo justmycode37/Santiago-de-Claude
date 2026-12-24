@@ -225,83 +225,99 @@ struct FootBar<Others: View>: View {
     }
 }
 
-/// The large buttons side by side on a card. On its way out: a sheet has one `mainButton()` and pills beside it.
-struct CardAction: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    var prominent = false
-    let action: () -> Void
+/// A button of a card on the map, ink all over (`.pf-go`, `.pf-3d`); its icon is 16 wide.
+struct MapCardButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look()) }
 
-    init(_ title: LocalizedStringKey, symbol: String, prominent: Bool = false, action: @escaping () -> Void) {
-        self.title = title
-        self.symbol = symbol
-        self.prominent = prominent
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) { CardActionLabel(title, symbol: symbol, prominent: prominent) }
-            .buttonStyle(PressFade())
+    private struct Look: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.labelStyle(SignAndWords(spacing: 6))
+                .type(14, 600, line: 18.2)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .frame(minHeight: 44)
+                .foregroundStyle(Palette.barBg)
+                .background(Palette.barText, in: RoundedRectangle(cornerRadius: 22, style: .circular))
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
     }
 }
 
-/// How a `CardAction` looks, for what is not a plain button (a `ShareLink`, a `Menu`).
-struct CardActionLabel: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    var prominent = false
+extension PrimitiveButtonStyle where Self == MapCardButtonStyle {
+    static var mapCard: MapCardButtonStyle { MapCardButtonStyle() }
+}
 
-    init(_ title: LocalizedStringKey, symbol: String, prominent: Bool = false) { (self.title, self.symbol, self.prominent) = (title, symbol, prominent) }
+/// What can be done with the place of a card (`.ps-action`), one beside the other in a `FadingRow`; its icon is 17 wide.
+struct PlaceActionStyle: PrimitiveButtonStyle {
+    /// What the card is mostly opened for.
+    var isMain = false
 
-    var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(height: 22).contentTransition(.symbolEffect(.replace))
-            Text(title).type(12, 700).lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 7)
-        .foregroundStyle(prominent ? Palette.onBrand : Palette.ink)
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .background(prominent ? Palette.brand : Palette.tonal, in: RoundedRectangle(cornerRadius: 16, style: .circular))
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .circular))
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(PlaceActionLook(isMain: isMain)) }
+}
+
+/// How it looks alone, for a `Menu` or a link.
+struct PlaceActionLook: ButtonStyle {
+    var isMain = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.labelStyle(SignAndWords(spacing: 6))
+            .type(14, 600, line: 18.2)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(minHeight: 36)
+            .foregroundStyle(isMain ? .white : Palette.accentInk)
+            .background(isMain ? Palette.userBlue : Palette.tonal, in: RoundedRectangle(cornerRadius: 18, style: .circular))
+            .contentShape(Rectangle().inset(by: -4))
+            .opacity(configuration.isPressed ? 0.7 : 1)
     }
+}
+
+/// An icon and its words, `spacing` apart.
+struct SignAndWords: LabelStyle {
+    let spacing: CGFloat
+    func makeBody(configuration: Configuration) -> some View { HStack(spacing: spacing) { configuration.icon; configuration.title } }
 }
 
 /// A small round button in the head of a sheet: close, back, share, star (`.ps-btn`; 32 instead of 36 in a journey's, `.round-btn`).
 struct RoundButton: View {
     private let sign: AnyView
     private let label: LocalizedStringKey
-    private let size: CGFloat
-    private let ground: Color
-    private let ink: Color
+    private let look: Look
     private let haptic: Haptic?
     private let action: () -> Void
 
+    /// - Parameter floats: over what scrolls under it (`.ps-head.bare`)
     /// - Parameter haptic: nil where what comes of the tap is felt
     init(_ icon: WebIcon, size: CGFloat = 36, glyph: CGFloat = 18, line: CGFloat? = 2.4, ground: Color = Palette.tonal, ink: Color = Palette.ink, haptic: Haptic? = .select,
-         label: LocalizedStringKey, action: @escaping () -> Void) {
-        (sign, self.label, self.size, self.ground, self.ink, self.haptic, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, size, ground, ink, haptic, action)
+         label: LocalizedStringKey, floats: Bool = false, action: @escaping () -> Void) {
+        (sign, self.label, self.size, self.haptic, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, size, haptic, action)
+        look = Look(size: size, ground: floats ? Palette.surface : ground, ink: ink, floats: floats)
     }
     /// With a symbol of the system's, yellow where it is what the card is mostly opened for: for a screen that is not made anew yet.
     init(_ symbol: String, label: LocalizedStringKey, isMain: Bool = false, action: @escaping () -> Void) {
         (sign, self.label, size, haptic, self.action) = (AnyView(Image(systemName: symbol).font(.system(size: 15, weight: .semibold))), label, 36, .select, action)
-        (ground, ink) = isMain ? (Palette.brand, Palette.onBrand) : (Palette.tonal, Palette.ink)
+        look = Look(size: 36, ground: isMain ? Palette.brand : Palette.tonal, ink: isMain ? Palette.onBrand : Palette.ink, floats: false)
     }
 
     var body: some View {
-        Button(action: action) { sign }.buttonStyle(Style(size: size, ground: ground, ink: ink, haptic: haptic)).accessibilityLabel(label)
+        Button(action: action) { sign }.buttonStyle(Style(look: look, haptic: haptic)).accessibilityLabel(label)
     }
 
     private struct Style: PrimitiveButtonStyle {
-        let size: CGFloat, ground: Color, ink: Color, haptic: Haptic?
-        func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(Look(size: size, ground: ground, ink: ink)) }
+        let look: Look, haptic: Haptic?
+        func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(look) }
     }
     private struct Look: ButtonStyle {
-        let size: CGFloat, ground: Color, ink: Color
+        let size: CGFloat, ground: Color, ink: Color, floats: Bool
         @Environment(\.isEnabled) private var isEnabled
         func makeBody(configuration: Configuration) -> some View {
             configuration.label.foregroundStyle(ink).frame(width: size, height: size)
-                .background(configuration.isPressed && ground != Palette.brand ? Palette.tonal2 : ground, in: Circle())
+                .background {
+                    Circle().fill(configuration.isPressed && ground != Palette.brand ? Palette.tonal2 : ground)
+                        .shadow(color: .black.opacity(floats ? 0.3 : 0), radius: 2, y: 1)
+                }
                 .contentShape(Circle().inset(by: (size - 44) / 2))
                 .opacity(isEnabled ? 1 : 0.35)
         }
@@ -311,9 +327,10 @@ struct RoundButton: View {
 /// The round ✕ of a sheet.
 struct CloseButton: View {
     var label: LocalizedStringKey = "Close"
+    var floats = false
     let action: () -> Void
 
-    var body: some View { RoundButton(WebIcon.Card.close, label: label, action: action) }
+    var body: some View { RoundButton(WebIcon.Card.close, label: label, floats: floats, action: action) }
 }
 
 /// A tap dims what is pressed, nothing else.
@@ -350,25 +367,53 @@ extension PrimitiveButtonStyle where Self == WordsButtonStyle {
 struct RowButtonStyle: PrimitiveButtonStyle {
     /// How far the grey goes beyond the row on either side.
     var bleed: CGFloat = 20
-    var ground = Palette.pressed
+    var pressed = Palette.pressed
 
-    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(RowLook(bleed: bleed, ground: ground)) }
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(RowLook(bleed: bleed, pressed: pressed)) }
 }
 
 private struct RowLook: ButtonStyle {
-    let bleed: CGFloat, ground: Color
+    let bleed: CGFloat, pressed: Color
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .background { if configuration.isPressed { ground.padding(.horizontal, -bleed) } }
+            .background { if configuration.isPressed { pressed.padding(.horizontal, -bleed) } }
     }
 }
 
 extension PrimitiveButtonStyle where Self == RowButtonStyle {
     static var row: RowButtonStyle { RowButtonStyle() }
-    static func row(bleed: CGFloat, _ ground: Color = Palette.pressed) -> RowButtonStyle { RowButtonStyle(bleed: bleed, ground: ground) }
+    static func row(bleed: CGFloat, pressed: Color = Palette.pressed) -> RowButtonStyle { RowButtonStyle(bleed: bleed, pressed: pressed) }
+}
+
+// MARK: A row that scrolls sideways
+
+/// Chips or pictures in one row. At an edge with more beyond it it fades out (the web's `edge-fade`).
+struct FadingRow<Content: View>: View {
+    var spacing: CGFloat = 8
+    var insets = EdgeInsets()
+    @ViewBuilder var content: Content
+    /// How far it is scrolled, 0 … 1; nil: all of it is there.
+    @State private var at: CGFloat?
+
+    var body: some View {
+        ScrollView(.horizontal) { HStack(spacing: spacing) { content }.padding(insets) }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onScrollGeometryChange(for: CGFloat?.self) { g in
+                let room = g.contentSize.width - g.containerSize.width
+                return room > 1 ? min(1, max(0, g.contentOffset.x / room)) : nil
+            } action: { _, now in at = now }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: at.map { min(1, $0 / 0.12) * 24 } ?? 0)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: at.map { min(1, (1 - $0) / 0.12) * 24 } ?? 0)
+                }
+            }
+    }
 }
 
 // MARK: Small signs

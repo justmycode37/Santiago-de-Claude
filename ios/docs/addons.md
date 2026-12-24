@@ -33,8 +33,8 @@ update states are gone.
 ## Places on the map
 
 `PlacesStore` loads the web app's `map-places/` tiles for the part of the map in view, keeps them in memory and on disk, and
-`PlaceLayout` thins them by zoom. Groups are switched under "Map layers" on the add-ons page (`settings.mapHidden`). A tap shows `MapPlaceCard` on the place (`Map/MapBubble.swift`); a
-tap on its name opens the place's whole sheet.
+`PlaceLayout` thins them by zoom. Groups are switched under "Map layers" on the add-ons page (`settings.mapHidden`). A tap shows
+`Search/MapPlaceCard.swift` on the place (`App/Shell/MapCards.swift`).
 
 ## Fare optimizer
 

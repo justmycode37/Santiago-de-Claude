@@ -224,6 +224,6 @@ final class OutdoorsScreensTests: XCTestCase {
         XCTAssertFalse(SearchCategories.forYou(newcomer: false).nearby.contains { $0.opensHikes })
         XCTAssertEqual(SearchCategories.forText("Skigebiet", skiing: true)?.key, "skiday")
         XCTAssertNotEqual(SearchCategories.forText("Skigebiet")?.key, "skiday")
-        XCTAssertEqual(SearchCategories.forYou(newcomer: false, hiking: true, skiing: true).nearby.suffix(2).map(\.key), ["hikes", "skiday"])
+        XCTAssertEqual(SearchCategories.forYou(newcomer: false, hiking: true, skiing: true).nearby.prefix(2).map(\.key), ["hikes", "skiday"])
     }
 }

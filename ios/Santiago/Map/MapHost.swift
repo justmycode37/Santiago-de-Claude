@@ -31,7 +31,7 @@ final class MapHost: NSObject {
 
     init(model: MapModel) {
         self.model = model
-        theme = MapTheme(dark: UITraitCollection.current.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: 1)
+        theme = MapTheme(dark: UITraitCollection.current.userInterfaceStyle == .dark, satellite: model.shownStyle == .satellite, textScale: 1)
         frame = MapCameraFrame(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0, metresPerPoint: 1)
         steer = MapSteer(MapEye(Camera(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0), size: .zero))
         ground = MapStyle(theme)
@@ -589,7 +589,7 @@ final class MapHost: NSObject {
 
     private func readTheme() -> MapTheme {
         let scale = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: view.traitCollection) / 100
-        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: MapModel.has3D && view.traitCollection.accessibilityContrast == .high)
+        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.shownStyle == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: MapModel.has3D && view.traitCollection.accessibilityContrast == .high)
     }
 
     private func refreshTheme(comingBack: Bool = false) {

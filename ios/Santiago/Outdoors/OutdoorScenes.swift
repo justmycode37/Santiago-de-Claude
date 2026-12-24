@@ -21,17 +21,17 @@ enum OutdoorScenes {
         "ski-lift": { app, name in on(.ski); await lift(app, .ski, zermattID, name.isEmpty ? "Sunnegga" : name) },
         "ski-place": { app, _ in
             on(.ski)
-            guard let at = await load(.ski, zermattID)?.places.first?.point.coordinate else { return }
-            app.map.setCamera(center: at, zoom: 15, duration: 0)
-            app.open(.outdoor(.place(.ski, zermattID, 0)), at: at)
+            guard let at = await load(.ski, zermattID)?.places.first?.point else { return }
+            app.map.setCamera(center: at.coordinate, zoom: 15, duration: 0)
+            app.open(.outdoor(.place(.ski, zermattID, 0, at: at)))
         },
-        // a spot held on the slopes: the pin's card
+        // a spot pressed on the slopes
         "ski-pin": { app, _ in
             on(.ski)
             _ = await load(.ski, zermattID)
             let at = SportPoint(7.7826, 46.0106).coordinate
             app.map.setCamera(center: at, zoom: 14, duration: 0)
-            app.open(.place(AppPlace(name: "Dropped pin", coordinate: at, kind: .pin)))
+            app.open(.pinMenu(AppPlace(name: SearchStore.pinName, coordinate: at, kind: .pin)))
         },
         "ski-way": { app, _ in on(.ski); await way(app, .ski, zermattID) },
         "ski-way-full": { app, _ in on(.ski); await way(app, .ski, zermattID); app.detent = .full },
@@ -165,7 +165,7 @@ enum OutdoorScenes {
         guard let a = await load(sport, id), let i = a.lifts.firstIndex(where: { $0.name?.contains(name) == true }) ?? a.lifts.indices.first else { return }
         app.map.fit(a.lifts[i].path.map(\.coordinate), maxZoom: 14)
         let path = a.lifts[i].path
-        app.open(.outdoor(.lift(sport, id, i)), at: path[path.count / 2].coordinate)
+        app.open(.outdoor(.lift(sport, id, i, at: path[path.count / 2])))
     }
 
     private static func trip(_ app: AppModel, _ ends: String) async {

@@ -5577,6 +5577,28 @@
         }
       }
     },
+    "Also near:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch in der Nähe:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aussi à proximité :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche vicino:"
+          }
+        }
+      }
+    },
     "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.": {
       "localizations": {
         "de": {
@@ -12690,6 +12712,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Giorni dopo i festivi"
+          }
+        }
+      }
+    },
+    "Day and night": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tag und Nacht"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jour et nuit"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giorno e notte"
           }
         }
       }

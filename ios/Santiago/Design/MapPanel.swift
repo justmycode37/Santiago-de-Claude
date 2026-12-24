@@ -35,7 +35,7 @@ struct FittedScroll<Content: View>: View {
         ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 } }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(height, most))
+            .frame(maxHeight: min(height, most))
     }
 }
 

@@ -100,7 +100,7 @@ final class SportMapLayer: MapLayer {
                 out.append(MapShape(id: "\(a.id)|lifts\(isClosed ? "-closed" : "")", geometry: .lines(lines), stroke: .init(.lift, night: night),
                                     width: .init([(10, 0.8), (15, 2)]), alpha: (isClosed ? 0.3 : 1) * dim, band: .lines, zooms: from, order: 20))
             }
-            if case .lift(sport, a.id, let i) = shown.open, a.lifts.indices.contains(i) {
+            if case .lift(sport, a.id, let i, _) = shown.open, a.lifts.indices.contains(i) {
                 out.append(MapShape(id: "\(a.id)|open", geometry: .line(a.lifts[i].path.map(\.coordinate)), stroke: UIColor(Palette.accent),
                                     width: .init([(10, 2.5), (15, 4)]), band: .lines, order: 21))
             }
@@ -194,8 +194,8 @@ final class SportMapLayer: MapLayer {
         switch p.first {
         case "area" where p.count == 2: app.openArea(sport, p[1])
         case "place" where p.count == 3:
-            if let i = Int(p[2]), let at = store.place(i, in: p[1])?.point.coordinate { app.open(.outdoor(.place(sport, p[1], i)), at: at) }
-        case "lift" where p.count == 3: if let i = Int(p[2]) { app.open(.outdoor(.lift(sport, p[1], i)), at: coordinate) }
+            if let i = Int(p[2]), let at = store.place(i, in: p[1])?.point { app.open(.outdoor(.place(sport, p[1], i, at: at))) }
+        case "lift" where p.count == 3: if let i = Int(p[2]) { app.open(.outdoor(.lift(sport, p[1], i, at: SportPoint(coordinate)))) }
         default: break
         }
     }
