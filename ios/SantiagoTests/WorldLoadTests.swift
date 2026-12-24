@@ -637,10 +637,9 @@ import Testing
         let z15Min = tree.wishes.filter { $0.key.level == 15 }.map(\.rank).min() ?? 0
         #expect(z10Min < z15Min, "coarse levels must rank ahead of finer levels")
 
-        // BFS order check: all coarse predicted levels (z11..z13) appear earlier in `wishes` than deep z16+ tiles.
-        let lastZ12 = tree.wishes.lastIndex { $0.key.level == 12 } ?? -1
-        let firstZ16 = tree.wishes.firstIndex { $0.key.level >= 16 } ?? Int.max
-        #expect(lastZ12 >= 0 && lastZ12 < firstZ16, "BFS must queue coarse predicted levels across the screen before deep z16+ tiles")
+        // BFS invariant: predicted tiles (level >= 11) must be emitted level-by-level (non-decreasing) so coarse z11..z14 tiles across the whole view precede deep z15..z18 tiles.
+        let predictedLevels = tree.wishes.filter { $0.key.level >= 11 }.map { Int($0.key.level) }
+        #expect(!predictedLevels.isEmpty && predictedLevels == predictedLevels.sorted(), "BFS must emit predicted levels in non-decreasing order")
     }
 
     /// Predicted deeper terrain (z11+) ranks strictly behind near buildings in Lauterbrunnen so Alpine terrain prediction never starves first houses.
@@ -1065,7 +1064,7 @@ import Testing
         #expect(maker.build(gpu))
         _ = maker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: pageKey, rank: 10)], frame, ctx, isBusy: false)
         let subsBefore = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        #expect(!subsBefore.contains { $0.hasPrefix("ground-page-") }, "prepare() must not synchronously hash or open page shelves before off-main styleHashes are ready")
+        #expect(maker.openPageShelfCount == 0 && !subsBefore.contains { $0.hasPrefix("ground-page-") }, "prepare() must not synchronously hash or open page shelves before off-main styleHashes are ready")
         maker.clear()
 
         // 2. `BridgeFile.fingerprint` is computed once on `BridgeFile.init` from raw file bytes and changes when bridge bytes change.

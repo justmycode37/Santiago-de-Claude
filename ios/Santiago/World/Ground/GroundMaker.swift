@@ -53,6 +53,8 @@ final class GroundMaker {
     /// Style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads or hashes style JSON.
     var styleHashes: StyleHashes?
     private var warmingStyleHashes = false
+    /// Count of opened page cache shelves (exposed for tests).
+    var openPageShelfCount: Int { pageShelves.count }
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
 
