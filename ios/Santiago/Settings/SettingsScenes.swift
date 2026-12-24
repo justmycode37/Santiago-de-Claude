@@ -9,11 +9,13 @@ extension DebugScene {
     static let settingsScenes: [String: Run] = [
         // settings, settings:speed …
         "settings": { app, at in
+            stores?.pace.closeNotice() // (the last scene's stays, as it should)
             let sections: [String: SettingsPlace] = ["saved": .saved, "access": .access, "speed": .speed, "transport": .transport, "display": .display, "about": .about]
             app.openSettings(at: sections[at])
         },
         // settings-language, settings-language:ar (switches to it once the page is up, as a tap does)
         "settings-language": { app, code in
+            stores?.pace.closeNotice()
             app.openSettings(at: .language)
             guard !code.isEmpty else { return }
             try? await Task.sleep(for: .seconds(1))
