@@ -38,8 +38,8 @@ enum SearchScenes {
         "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
         "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
             var x = MapPlaceDetails()
-            (x.a, x.h, x.f, x.pr, x.w, x.tw, x.e, x.c) = ("Bahnhofplatz 10, 3011 Bern", "Mo-Su 05:00-24:00", "yes", "CHF 1.50", "yes", "yes", 1, 1)
-            (x.ft, x.l, x.d, x.o) = ("Fr. 1.-- oder Eurokey", "-1", "Shown at the middle of the station, the exact spot is not recorded. · À côté des ascenseurs", "SBB")
+            (x.a, x.h, x.f, x.pr, x.w, x.tw, x.e, x.c) = ("Bahnhofplatz 10, 3011 Bern", "Mo-Su 05:00-24:00", "mixed", "CHF 1.00", "yes", "yes", 1, 1)
+            (x.ft, x.l, x.d, x.o) = ("Behinderten-WC Fr. 1.-- oder Eurokey, Multifunktions-WC gratis", "-1", "Shown at the middle of the station, the exact spot is not recorded. · À côté des ascenseurs", "SBB")
             let category = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
             app.open(.place(MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category).appPlace(sources: ["OpenStreetMap"])))
             app.detent = .large

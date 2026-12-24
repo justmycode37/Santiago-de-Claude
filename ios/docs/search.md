@@ -93,6 +93,9 @@ A platform asked for ("Bern Gleis 7") is a "bay" only at a stop with nothing but
 (`QuayText.Kind(stopOf:)`, from the modes of the engine's station); everywhere else it is a "platform".
 Whole sentences about a place on the map are in `Model/PlaceNotes`, where they are the app's own; what a city or a mapper wrote stays as it is, with
 "Translate" under it where it is surely in another language.
+A fee is named once: the price at the top is read from the words of the city or the railway (`tools/build-toilets.mts`), so `PlaceCard` leaves these out
+where they say no more ("Fr. 1.-- oder Eurokey"), and leaves the price at the top out where they say more or another one. Opening hours in the free text go
+when the place has its own that can be read (`PlaceNotes.withoutHours`).
 
 ## Tests
 
