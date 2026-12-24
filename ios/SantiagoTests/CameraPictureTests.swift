@@ -8,16 +8,15 @@ import XCTest
 final class CameraPictureTests: XCTestCase {
     /// What the sensor sees with the phone upright: its long side lies down, the scene's top is at the picture's left.
     func testPicturesStandUpright() throws {
-        XCTAssertEqual([UIInterfaceOrientation.portrait, .landscapeRight, .landscapeLeft, .portraitUpsideDown, .unknown].map { CameraOrientation.of($0) }, [.right, .up, .down, .left, .right])
         // the left tenth of a lying picture is red: that is the top once it stands
         let whole = CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 200, height: 100))
         let sensor = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 20, height: 100)).composited(over: whole)
-        let frame = CameraFrame(picture: sensor.oriented(CameraOrientation.of(.portrait)), at: 0, pose: CameraPose(heading: nil, pitch: 0), field: (40, 60))
+        let frame = CameraFrame(picture: sensor.oriented(ScreenEdge.top.orientation), at: 0, pose: CameraPose(heading: nil, pitch: 0), field: (40, 60))
         XCTAssertEqual(frame.size, CGSize(width: 100, height: 200))
         XCTAssertEqual(frame.picture.extent.origin, .zero)
         XCTAssertTrue(try isRed(frame.picture, x: 50, fromTop: 5))
         XCTAssertFalse(try isRed(frame.picture, x: 50, fromTop: 190))
-        let lying = CameraFrame(picture: sensor.oriented(CameraOrientation.of(.landscapeLeft)), at: 0, pose: CameraPose(heading: nil, pitch: 0), field: (40, 60))
+        let lying = CameraFrame(picture: sensor.oriented(ScreenEdge.left.orientation), at: 0, pose: CameraPose(heading: nil, pitch: 0), field: (40, 60))
         XCTAssertTrue(try isRed(lying.picture, x: 195, fromTop: 50), "turned round")
     }
 

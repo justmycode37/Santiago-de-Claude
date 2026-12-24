@@ -33,7 +33,7 @@ final class ReminderCenter: NSObject {
     init(center: NoticeCenter = SystemNotices(), defaults: UserDefaults = .standard, now: @escaping () -> Double) {
         (self.center, self.defaults, self.now) = (center, defaults, now)
         func kept<V: Decodable>(_ key: String, _: V.Type) -> V? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(V.self, from: $0) } }
-        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { $0.at > now() ? $0 : nil } }
+        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { max($0.at, $0.ends) > now() ? $0 : nil } }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
                               stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
         super.init()
@@ -87,7 +87,7 @@ final class ReminderCenter: NSObject {
     private func book(_ n: TripNotice, info: [String: Any]? = nil) {
         let c = UNMutableNotificationContent()
         (c.title, c.body, c.sound, c.categoryIdentifier, c.threadIdentifier) = (n.title, n.body, .default, n.kind.rawValue, "santiago.trip")
-        if let info { c.userInfo = info } else if n.kind == .leave, let l = rules.leave {
+        if let info { c.userInfo = info } else if n.kind == .leave || n.kind == .off, let l = rules.leave {
             // (all of the journey goes with it: the app may be started for the answer)
             c.userInfo = [Self.tripKey: l.trip]
             if let j = l.journey.flatMap({ try? JSONEncoder().encode($0) }) { c.userInfo[Self.journeyKey] = j }
@@ -108,7 +108,7 @@ final class ReminderCenter: NSObject {
         let replan = button(.replan, String(localized: "Find another way"), opens: true)
         func category(_ k: TripNotice.Kind, _ actions: [UNNotificationAction]) -> UNNotificationCategory { .init(identifier: k.rawValue, actions: actions, intentIdentifiers: []) }
         return [category(.leave, [button(.start, String(localized: "Start"), opens: true), button(.snooze, String(localized: "5 more minutes"), opens: false)]),
-                category(.stop, []), category(.change, [replan]), category(.missed, [replan])]
+                category(.off, []), category(.stop, []), category(.change, [replan]), category(.missed, [replan])]
     }
 
     // MARK: Time to leave
@@ -124,6 +124,11 @@ final class ReminderCenter: NSObject {
     func syncLeave(_ t: JourneyTimeline) {
         guard rules.leave != nil else { return }
         run(rules.syncLeave(t, now: now()))
+    }
+
+    /// Whether a notification says at once that a ride of `t` is off, so that nothing else has to.
+    func saysOff(_ t: JourneyTimeline) -> Bool {
+        !isDenied && rules.leave?.trouble == nil && rules.isLeaveMoving(now: now()) && rules.isLeave(of: t) && TripReminders.offNotice(t) != nil
     }
 
     func takeBack(_ l: TripReminders.Leave) { run(rules.dropLeave(ofTrip: l.trip)) }
@@ -142,11 +147,11 @@ final class ReminderCenter: NSObject {
         acted?(Answer(kind: kind, action: action, trip: trip, journey: journey))
     }
 
-    /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, and so does
-    /// the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
+    /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, that its
+    /// trip cannot be made as well, and so does the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
     func shown(_ id: String, _ category: String) -> UNNotificationPresentationOptions {
         switch TripNotice.Kind(rawValue: category) {
-        case .leave: return [.banner, .sound, .list]
+        case .leave, .off: return [.banner, .sound, .list]
         case .stop where rules.isHeardOnScreen(id):
             heard?()
             return [.banner, .sound]

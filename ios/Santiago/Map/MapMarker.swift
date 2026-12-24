@@ -94,7 +94,7 @@ struct MapNameStyle: Hashable {
     enum Side: Hashable { case below, right, left, above }
     var size: CGFloat = 11.5
     var weight: UIFont.Weight = .medium
-    /// Light and dark ink; nil: the map's own (near black, white).
+    /// Light and dark ink; nil: the map's own (near black, white). On satellite pictures all are white: on dark roofs and woods no colour can be read.
     var ink: UInt32?
     var darkInk: UInt32?
     var maxWidth: CGFloat = 120
@@ -125,13 +125,17 @@ struct MapNameStyle: Hashable {
 
     private static let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
 
+    func color(_ theme: MapTheme) -> UIColor {
+        if theme.satellite { return .white }
+        return theme.dark ? darkInk.map { UIColor(hex: $0) } ?? .white : ink.map { UIColor(hex: $0) } ?? UIColor(hex: 0x151515)
+    }
+
     private func lay(_ text: String, _ theme: MapTheme) -> (base: [NSAttributedString.Key: Any], area: CGRect) {
         let p = NSMutableParagraphStyle()
         p.alignment = sides.first == .right ? .left : sides.first == .left ? .right : .center
         p.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
         let font = UIFont.systemFont(ofSize: size * theme.textScale, weight: weight)
-        let color = theme.night ? darkInk.map { UIColor(hex: $0) } ?? .white : ink.map { UIColor(hex: $0) } ?? UIColor(hex: 0x151515)
-        let base: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: p, .foregroundColor: color]
+        let base: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: p, .foregroundColor: color(theme)]
         let limit = CGSize(width: maxWidth * theme.textScale, height: lines == 1 ? font.lineHeight * 1.2 : font.lineHeight * CGFloat(lines) + 2)
         let box = (text as NSString).boundingRect(with: limit, options: Self.options, attributes: base, context: nil)
         return (base, CGRect(x: Self.halo, y: Self.halo, width: ceil(min(box.width, limit.width)), height: ceil(min(box.height, limit.height))))
@@ -141,7 +145,8 @@ struct MapNameStyle: Hashable {
         let id = "\(text)|\(hashValue)|\(theme.night)|\(theme.satellite)|\(theme.textScale)" as NSString
         if let hit = Self.cache.object(forKey: id) { return hit }
         let (base, area) = lay(text, theme)
-        let halo = theme.satellite ? UIColor(white: 0, alpha: 0.6) : theme.dark ? UIColor(hex: 0x151515).withAlphaComponent(0.85) : UIColor(white: 1, alpha: 0.9)
+        // (on satellite pictures the edge swisstopo's names of streets and places have there)
+        let halo = theme.satellite ? UIColor(hex: 0x303030).withAlphaComponent(0.9) : theme.dark ? UIColor(hex: 0x151515).withAlphaComponent(0.85) : UIColor(white: 1, alpha: 0.9)
         var edge = base
         edge[.foregroundColor] = nil
         edge[.strokeWidth] = 2 * Self.halo / (size * theme.textScale) * 100

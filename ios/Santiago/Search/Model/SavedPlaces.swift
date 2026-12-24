@@ -84,7 +84,7 @@ nonisolated struct SavedLog: Sendable {
         var out: [SavedPlace] = []
         for e in items {
             if ids.contains(e.id) || (e.role != .fav && roles.contains(e.role)) { continue } // one Home, one Work
-            if out.contains(where: { HistoryRules.samePlace($0.p, e.p) }) { continue }       // one place, one entry
+            if out.contains(where: { HistoryRules.sameKept($0.p, e.p) }) { continue }       // one place, one entry
             ids.insert(e.id)
             roles.insert(e.role)
             out.append(e)
@@ -107,7 +107,7 @@ nonisolated struct SavedLog: Sendable {
     }
 
     /// The saved entry of a place (the same place as the search history means it), or nil when it is not saved.
-    func find(_ p: HistoryPlace) -> SavedPlace? { list.first { isOf($0, p) } }
+    func find(_ p: HistoryPlace) -> SavedPlace? { list.first { HistoryRules.sameKept($0.p, p) } ?? list.first { isOf($0, p) } }
 
     /// Saved places whose name, own name or role ("home", "work", and what the app calls them in its language: `roleNames`)
     /// has every typed word at the start of one of its words.
@@ -133,9 +133,9 @@ nonisolated struct SavedLog: Sendable {
     @discardableResult
     mutating func setRole(_ role: SavedRole, _ p: HistoryPlace, now: Double) -> Bool {
         guard role != .fav, let clean = p.rounded.cleaned(origins: Self.origins) else { return false }
-        let all = list, was = all.first { HistoryRules.samePlace($0.p, clean) }
+        let all = list, was = all.first { HistoryRules.sameKept($0.p, clean) } ?? all.first { HistoryRules.samePlace($0.p, clean) }
         let star = was.flatMap { $0.role == .fav ? $0.t : $0.star }
-        var kept = all.filter { !HistoryRules.samePlace($0.p, clean) }.flatMap { $0.role == role ? $0.starOnly : [$0] }
+        var kept = all.filter { $0.id != was?.id && !HistoryRules.sameKept($0.p, clean) }.flatMap { $0.role == role ? $0.starOnly : [$0] }
         kept.append(SavedPlace(id: HistoryRules.newID(now), role: role, p: clean, name: star == nil ? nil : was?.name, t: now, star: star,
                                icon: star == nil ? nil : was?.icon, pos: star == nil ? nil : was?.pos))
         items = kept
@@ -167,7 +167,7 @@ nonisolated struct SavedLog: Sendable {
     @discardableResult
     mutating func retitle(_ p: HistoryPlace, _ title: String) -> Bool {
         var all = list
-        guard let i = all.firstIndex(where: { HistoryRules.samePlace($0.p, p) }) else { return false }
+        guard let i = all.firstIndex(where: { HistoryRules.sameKept($0.p, p) }) ?? all.firstIndex(where: { HistoryRules.samePlace($0.p, p) }) else { return false }
         all[i].p.title = title
         guard all[i].sanitized != nil else { return false }
         items = all
@@ -199,7 +199,7 @@ nonisolated struct SavedLog: Sendable {
     @discardableResult
     mutating func restore(_ e: SavedPlace) -> Bool {
         let rest = list.filter { $0.id != e.id } // (the star that stood in for a Home that went)
-        if rest.contains(where: { HistoryRules.samePlace($0.p, e.p) || (e.role != .fav && $0.role == e.role) }) { return false }
+        if rest.contains(where: { HistoryRules.sameKept($0.p, e.p) || (e.role != .fav && $0.role == e.role) }) { return false }
         if e.role == .fav, rest.count(where: { $0.role == .fav }) >= Self.maxFavs { return false }
         items = rest + [e]
         return true

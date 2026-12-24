@@ -30,6 +30,11 @@ actor VehicleWatch {
         return look(now)
     }
 
+    func turned(_ now: Double) -> Look {
+        session.turned()
+        return look(now)
+    }
+
     func board(_ b: VehicleBoard) -> Look {
         session.setBoard(b)
         return look(b.at)

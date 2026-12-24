@@ -7,7 +7,13 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
     enum Kind: String, Codable, Sendable { case stop, address, poi, pin, currentLocation, event }
 
     var id: String
-    var name: String
+    /// Its own name, else one of the app's words, in the language the app is in now.
+    var name: String {
+        get { ownName?.shown ?? given }
+        set { (given, ownName) = (newValue, nil) }
+    }
+    private var given: String
+    private(set) var ownName: OwnName?
     /// A second line: locality, street, category.
     var subtitle: String?
     var latitude: Double
@@ -27,10 +33,16 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
         set { latitude = newValue.latitude; longitude = newValue.longitude }
     }
 
-    init(id: String = UUID().uuidString, name: String, subtitle: String? = nil, coordinate: CLLocationCoordinate2D,
+    private enum CodingKeys: String, CodingKey {
+        case id, given = "name", ownName, subtitle, latitude, longitude, kind, kanteID, symbol, category, info
+    }
+
+    /// (`ownName`: goes before `name`)
+    init(id: String = UUID().uuidString, name: String = "", ownName: OwnName? = nil, subtitle: String? = nil, coordinate: CLLocationCoordinate2D,
          kind: Kind, kanteID: String? = nil, symbol: String? = nil, category: String? = nil, info: [String: String]? = nil) {
         self.id = id
-        self.name = name
+        given = ownName?.english ?? name
+        self.ownName = ownName
         self.subtitle = subtitle
         self.latitude = coordinate.latitude
         self.longitude = coordinate.longitude

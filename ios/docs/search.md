@@ -85,6 +85,12 @@ Tables (kinds of place, modes, days) stay English in the model, because the sear
 from `KindWord.inSentence`, which keeps German nouns large. What the engine names in English ("Pharmacy", "Italian") is listed in
 `Model/PlaceKindWords`, from where the string catalog has it, and so is what the map calls its places (`scripts/check-strings.mjs` compares
 them with `src/map-layers.ts`); a rare kind that is not there stays in English.
+A name made of the app's words ("Public toilet", "Bern, platform 7", "Zytglogge, bay B", "Dropped pin") is kept as an `OwnName` (`Core/Model`) in `AppPlace`,
+`SearchResult` and `HistoryPlace`: their `name` or `title` looks it up when it is read, so the card, the saved places and the recent searches follow
+the language. Kept with it is the English, for ids and comparisons: a saved place is never taken for another one because both are called the same in
+a language (`HistoryRules.sameKept`).
+A platform asked for ("Bern Gleis 7") is a "bay" only at a stop with nothing but buses and trams and a "pier" only at one with nothing but boats
+(`QuayText.Kind(stopOf:)`, from the modes of the engine's station); everywhere else it is a "platform".
 Whole sentences about a place on the map are in `Model/PlaceNotes`, where they are the app's own; what a city or a mapper wrote stays as it is, with
 "Translate" under it where it is surely in another language.
 

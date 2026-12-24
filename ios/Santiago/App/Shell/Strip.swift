@@ -76,6 +76,7 @@ private struct SearchStrip: View {
         .autocorrectionDisabled()
         .onSubmit { search.submitTyped() }
         .frame(minHeight: 54)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger, half a word would fill it; the results over it grow on)
         .onAppear { isTyping = true }
     }
 

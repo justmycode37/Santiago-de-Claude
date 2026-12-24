@@ -324,6 +324,26 @@ final class OutdoorsWatchTests: XCTestCase {
         XCTAssertEqual(flat.level, .off)
     }
 
+    /// The app opened on the sofa beside a trail; and skis put on at the front door.
+    func testAtHome() {
+        var sofa = SportWatch(), door = SportWatch(), after = SportWatch()
+        sofa.step(isNear: true, isHome: true)
+        XCTAssertEqual(sofa.leftS, 1200, "without a fix too")
+        for m in 0...70 {
+            let way = min(1, max(0, Double(m - 10) / 10))
+            sofa.step(isNear: true, fix: self.after(Double(m)), isInside: true, isHome: true)
+            door.step(isNear: true, fix: self.after(Double(m), north(way * 1500)), isInside: true, isHome: way == 0)
+            after.step(isNear: true, fix: self.after(Double(m)), isInside: true, isHome: true, measured: m == 0)
+            if m == 19 { XCTAssertNotEqual(sofa.level, .off) }
+            if m == 21 { XCTAssertTrue(sofa.level == .off && sofa.isTired) }
+        }
+        XCTAssertNotEqual(door.level, .off, "on the way: the hour runs")
+        XCTAssertNotEqual(after.level, .off, "home for lunch, between two runs")
+        sofa.begin()
+        sofa.step(isNear: true)
+        XCTAssertEqual(sofa.leftS, 3600, "opened elsewhere")
+    }
+
     /// Going about after the last run does not put off the end.
     func testThreeHoursAfterTheLastRun() {
         var w = SportWatch()

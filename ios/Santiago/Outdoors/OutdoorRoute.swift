@@ -26,6 +26,14 @@ enum OutdoorRoute: Hashable {
         case .way, .hikes, .hike: return nil
         }
     }
+
+    /// The area it is the card of, or of a lift or place in it.
+    func area(of sport: Sport) -> String? {
+        switch self {
+        case .area(sport, let id), .lift(sport, let id, _), .place(sport, let id, _): return id
+        default: return nil
+        }
+    }
 }
 
 extension SheetRoute {

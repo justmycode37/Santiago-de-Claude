@@ -98,6 +98,7 @@ struct OutdoorStores: ViewModifier {
     @State private var placeAddons = PlaceAddons()
     @Environment(Addons.self) private var addons
     @Environment(TrackingStore.self) private var tracking: TrackingStore?
+    @Environment(SearchStore.self) private var search: SearchStore?
     @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel) {
@@ -124,7 +125,10 @@ struct OutdoorStores: ViewModifier {
     private func located(_ content: Content) -> some View {
         content
             .onAppear {
-                for s in [outdoors.ski, outdoors.bike] { s.isAboard = { [weak tracking] in tracking?.isAboard == true } }
+                for s in [outdoors.ski, outdoors.bike] {
+                    s.isAboard = { [weak tracking] in tracking?.isAboard == true }
+                    s.home = { [weak search] in search?.saved.get(.home).map { SportPoint($0.p.lon, $0.p.lat) } }
+                }
                 outdoors.listen(app.location)
             }
             .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }

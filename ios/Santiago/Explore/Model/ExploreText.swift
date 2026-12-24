@@ -100,10 +100,10 @@ nonisolated enum ExploreText {
     static func away(_ km: Double) -> String { String(localized: "\(distance(km)) away") }
     static func distance(_ km: Double) -> String { km < 0.995 ? JourneyTimeline.distance(km * 1000) : km < 10 ? "\(km.formatted(.number.precision(.fractionLength(1)).locale(AppText.locale))) km" : "\(Int(km.rounded())) km" }
 
-    /// "42 lifts open", "24 lifts". (The number as text: "%lld lifts" are those of a station, another word in German, French and Italian.)
+    /// "42 lifts open", "24 ski lifts". (Not "24 lifts": those are a station's, another word in most languages.)
     static func lifts(_ n: Int, open: Bool) -> String {
         if open { return n == 1 ? String(localized: "1 lift open") : String(localized: "\(String(n)) lifts open") }
-        return n == 1 ? String(localized: "1 lift") : String(localized: "\(String(n)) lifts")
+        return n == 1 ? String(localized: "1 ski lift") : String(localized: "\(String(n)) ski lifts")
     }
 
     /// The category of the place it opens as: the search's word for it (`PlaceKindWords`), looked up where it is shown.

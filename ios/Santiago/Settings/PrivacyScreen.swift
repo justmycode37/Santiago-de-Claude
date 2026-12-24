@@ -39,7 +39,7 @@ struct PrivacyScreen: View {
                 paragraph("While Explore is open: where you are, to about 100 m, or the middle of the map, and the places it suggests, to say how long it takes to get there.")
                 paragraph("To tell which vehicle you are on, your exact position: when you tap “Already on board?”, and while you follow a journey and seem to be on another vehicle than the planned one.")
                 paragraph("The part of the map you are looking at, for the live vehicles.")
-                paragraph("The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at.")
+                paragraph("The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at. While the app is open, also the trains of a journey you have set a reminder for.")
                 paragraph("From the camera, only which departures to show: the stop Scan recognised, the stop where you board and where you get off, and on board the trip you are on.")
                 paragraph("The stop of a departures widget, also while the app is closed, and the stop you ask Siri about. Your position is not sent with it.")
                 paragraph("A point you tap to drop a pin or to set Home or Work, to find its address.")

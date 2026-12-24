@@ -67,6 +67,7 @@ struct JourneysScreen: View {
             onFoot = store.selected?.isWalkOnly == true
             if isNew { (isNew, store.fitted) = (false, nil) }
             fitSelected()
+            store.listIsBack()
         }
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }

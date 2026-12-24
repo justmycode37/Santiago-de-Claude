@@ -40,6 +40,11 @@ enum Palette {
     /// A tight change, a notice.
     static let warn = Color(light: 0xC93400, dark: 0xFFB340, strong: (0x8A2400, 0xFFC670))
 
+    /// Under words the system writes in white whatever the colour: a swipe's button. (`accent` and `alert` are light at night, for dark words
+    /// or as words themselves.)
+    static let accentGround = Color(light: 0x176B87, dark: 0x176B87, strong: (0x0F4C61, 0x176B87))
+    static let alertGround = Color(light: 0xD70015, dark: 0xD70015, strong: (0x9E0010, 0xD70015))
+
     /// Live, open now, works; where the way ends on the map: no colours of their own.
     static let live = accent
     static let pin = accent

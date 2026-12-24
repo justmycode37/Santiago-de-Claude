@@ -43,11 +43,15 @@ struct LiveStores: ViewModifier {
             .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in live.openTracking() }
             // the time to leave moves with the live times; that of a followed trip is the tracking's. (Closing its page, or planning another trip,
             // leaves it: Now shows it, `LeaveReminders`.)
-            .onChange(of: leaveTimes) { _, _ in if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) } }
+            .onChange(of: leaveTrip.map(TripReminders.LeaveNews.init)) { _, _ in syncLeave() }
+            .task(id: awaitedKey) { if let l = awaited, isMoving { await app.journeys.startAwaiting(l) } }
+            // (they come wherever in the app the traveller is and whatever they have open, with the app in front)
+            .task(id: scenePhase == .active ? awaitedKey : nil) { if let l = awaited { await app.journeys.keepAwaited(l) { isMoving } } }
+            .onChange(of: reminders.rules.leave == nil) { _, isGone in if isGone { app.journeys.forgetAwaited() } }
             .onChange(of: tracking.isTracking) { _, on in if !on { live.hasEnded() } }
             .onChange(of: ReminderCenter.words) { _, _ in
                 tracking.relabel()
-                if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) }
+                syncLeave()
             }
             // (the phone's clock is off, or right again: the widgets go by it too)
             .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in
@@ -69,12 +73,12 @@ struct LiveStores: ViewModifier {
             }
     }
 
-    private struct LeaveTimes: Equatable { var leave: Double?; var ride: Double? }
-    private var leaveTrip: JourneyTimeline? { app.journeys.allOpen.lazy.compactMap { app.journeys.timelines[$0.id] }.first { reminders.rules.isLeave(of: $0) } }
-    private var leaveTimes: LeaveTimes? {
-        guard reminders.rules.leave != nil else { return nil }
-        return leaveTrip.map { LeaveTimes(leave: TripReminders.leaveTime($0), ride: $0.steps.first { $0.kind == .ride }?.t0) }
-    }
+    /// The reminder whose journey is asked for: a followed one has its times from the tracking.
+    private var awaited: TripReminders.Leave? { reminders.rules.leave.flatMap { l in tracking.trip.map(l.isOf) == true ? nil : l } }
+    private var awaitedKey: [String]? { awaited.map { [$0.trip, $0.kept?.rides ?? ""] } }
+    private var isMoving: Bool { reminders.rules.isLeaveMoving(now: AppClock.now.timeIntervalSince1970) }
+    private var leaveTrip: JourneyTimeline? { awaited.flatMap { l in app.journeys.awaited.flatMap { $0.trip == l.trip && $0.isKnown ? $0.timeline : nil } } }
+    private func syncLeave() { if let t = leaveTrip { reminders.syncLeave(t) } }
 }
 
 extension View {

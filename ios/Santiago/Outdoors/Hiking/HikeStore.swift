@@ -230,7 +230,7 @@ final class HikeStore {
 
     /// The start, as a place to go to.
     func start(of hike: Hike) -> AppPlace {
-        AppPlace(id: "hike:\(hike.id)", name: hike.isYours ? String(localized: "Start of hike") : String(localized: "Start of \(hike.name)"), coordinate: hike.start.coordinate, kind: .pin, symbol: "figure.hiking")
+        AppPlace(id: "hike:\(hike.id)", ownName: .start(hike: hike.isYours ? nil : hike.name), coordinate: hike.start.coordinate, kind: .pin, symbol: "figure.hiking")
     }
 
     private func change(_ new: ([Hike]) -> [Hike], of id: String, failing text: String) -> Bool {

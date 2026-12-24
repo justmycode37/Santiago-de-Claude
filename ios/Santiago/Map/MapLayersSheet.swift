@@ -42,6 +42,7 @@ private struct MapLayers: View {
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var app = app
@@ -53,7 +54,7 @@ private struct MapLayers: View {
                 CloseButton { dismiss() }
             }
             .padding(.bottom, 14)
-            HStack(spacing: 10) {
+            (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
                 look("Normal", "map", isOn: map.style == .standard) { map.style = .standard }
                 look("Satellite", "globe.europe.africa", isOn: map.style == .satellite) { map.style = .satellite }
             }

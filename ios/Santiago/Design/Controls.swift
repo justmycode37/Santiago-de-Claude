@@ -83,6 +83,8 @@ extension View {
 /// What a page is mostly opened for, floating at its foot over the blurred edge: one filled capsule, and round buttons beside it for the rest.
 struct FootBar<Others: View>: View {
     var title: LocalizedStringKey?
+    /// For VoiceOver, where the title alone does not say what the button does.
+    var spoken: LocalizedStringKey?
     var isBusy = false
     var action: () -> Void = {}
     @ViewBuilder var others: Others
@@ -96,6 +98,7 @@ struct FootBar<Others: View>: View {
                     }
                     .mainButton()
                     .disabled(isBusy)
+                    .accessibilityLabel(Text(spoken ?? title))
                 }
                 others
             }

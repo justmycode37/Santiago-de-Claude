@@ -3,7 +3,10 @@ name: iOS
 # The native app's tests (ios/), on GitHub's Macs: the same Xcode and iOS as on the developers' ones, several branches at once.
 on:
   push:
-    branches: [native-ios-dev, "ios2/**", "neon/**"]
+    branches: [native-ios-dev]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    branches: [native-ios-dev, main]
     paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 

@@ -90,7 +90,7 @@ struct JourneyStepsView: View {
         case .ladder: return nil
         case .ride(let r):
             let line = leaving ? r.parts.last?.line ?? r.line : r.line
-            return .line(LineColors.color(for: line).stroke)
+            return .line(Rail.ink(line, isCancelled: r.isCancelled))
         }
     }
 }
@@ -353,7 +353,7 @@ private struct LadderStep: View {
     @Binding var open: Set<String>
 
     var body: some View {
-        let a = LineColors.color(for: item.from).stroke, b = LineColors.color(for: item.to).stroke
+        let a = Rail.ink(item.from, isCancelled: item.fromCancelled), b = Rail.ink(item.to, isCancelled: item.toCancelled)
         RailRow(above: .line(a), below: .line(a)) {} mark: {} content: {
             Button { toggle(item.step, $focus) } label: {
                 WrapLayout(spacing: 6, lineSpacing: 4) {
@@ -438,7 +438,8 @@ private struct RideStep: View {
 
     @Environment(AppModel.self) private var app
 
-    private func rail(_ line: ShownLine) -> Rail { .line(LineColors.color(for: line).stroke) }
+    private func ink(_ line: ShownLine) -> Color { Rail.ink(line, isCancelled: item.isCancelled) }
+    private func rail(_ line: ShownLine) -> Rail { .line(ink(line)) }
 
     var body: some View {
         let own = rail(item.line)
@@ -470,8 +471,7 @@ private struct RideStep: View {
     }
 
     private var vehicleMark: some View {
-        let color = LineColors.color(for: item.line)
-        return RailRing(color: color.stroke, symbol: item.line.mode.symbol)
+        RailRing(color: ink(item.line), symbol: item.line.mode.symbol)
             .accessibilityHidden(true)
     }
 
@@ -589,7 +589,7 @@ private struct RideStep: View {
         let before = rail(item.parts[n - 1].line), own = rail(part.line)
         if let t = part.turn {
             RailRow(above: before, below: own) { RailTime(t.time) } mark: {
-                RailRing(color: LineColors.color(for: part.line).stroke, symbol: "arrow.down")
+                RailRing(color: ink(part.line), symbol: "arrow.down")
             } content: {
                 Text("Stay on board").font(.body.weight(.semibold))
                 Text("\(t.text) \(Text(verbatim: t.stop).fontWeight(.semibold))").font(.subheadline).foregroundStyle(.secondary)
@@ -611,7 +611,7 @@ private struct RideStep: View {
         }
         .accessibilityHidden(true)
         RailRow(above: own, below: below, padding: 0) { RailTime(a.time) } mark: {
-            RailRing(color: LineColors.color(for: item.line).stroke).accessibilityHidden(true)
+            RailRing(color: ink(item.line)).accessibilityHidden(true)
         } content: {
             StopLine(name: a.name, platform: a.platform).padding(.bottom, 7)
         }

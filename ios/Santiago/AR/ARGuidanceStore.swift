@@ -70,7 +70,10 @@ final class ARGuidanceStore {
     private(set) var notice: String?
     /// The traveller pointed here (shares of the picture); the sign there is being read.
     private(set) var tapped: CGPoint?
+    /// Of the picture as it stands upright. Everything on it (boxes, tags, shifts) is counted there, not on the app's screen.
     private(set) var pictureSize = CGSize.zero
+    /// The edge of the screen that is up: how the phone is held.
+    private(set) var up = ScreenEdge.top
     /// A photo instead of the camera (Scan).
     private(set) var photo: CameraFrame?
     /// Counts the times the traveller's own vehicle was found and a stop was recognised, for the haptics.
@@ -91,7 +94,9 @@ final class ARGuidanceStore {
     /// The next ride of the journey under way (Scan).
     @ObservationIgnored var nextRide: () -> ARGuidanceContext.Ride? = { nil }
     @ObservationIgnored var developer = false
+    /// The app's screen, always upright on the phone, and the same as whoever holds the phone sees it.
     @ObservationIgnored var screen = CGSize.zero
+    private var view: CGSize { up.upright(screen) }
     #if DEBUG
     /// The live board of a scene (ARScenes).
     @ObservationIgnored var sceneBoard: VehicleBoard?
@@ -248,7 +253,7 @@ final class ARGuidanceStore {
                 if let pos = scan.here { images.load(around: pos.coordinate, metres: ScanSession.radius(pos.accuracy) + 300, now: now) }
             }
             scan.heading = goodHeading(now)
-            scan.fieldOfView = ScanSession.screenField(picture: field.h, size: pictureSize, screen: screen)
+            scan.fieldOfView = ScanSession.screenField(picture: field.h, size: pictureSize, screen: view)
             scan.score(now)
             if let top = scan.candidates.first, isScan || top.uic == wantedStop, scan.departuresDue(top.uic, now) { loadDepartures(top) }
         }
@@ -450,12 +455,23 @@ final class ARGuidanceStore {
     /// A picture from the camera, thirty times a second: moves what is drawn along with it, and hands it on where a reader is free and due.
     func offer(_ frame: CameraFrame) {
         guard photo == nil else { return }
+        if up != frame.up { hold(frame.up) }
         (pose, poseAt, field) = (frame.pose, frame.at, frame.field)
         if pictureSize != frame.size { pictureSize = frame.size }
         let now = Self.now()
         judgeCompass(now)
         moveMarks()
         look(frame, now: now)
+    }
+
+    /// The phone is held another way: the picture stands on another edge, and what was marked on it lies elsewhere until it is read again.
+    private func hold(_ edge: ScreenEdge) {
+        up = edge
+        (vehicles, seen.labels, vehiclePose) = ([], [], nil)
+        (sign, signPose, tapAt, tapped) = (nil, nil, nil, nil)
+        scan.turned()
+        guard let session else { return }
+        Task { [weak self] in let l = await session.turned(Self.now()); self?.took(l, from: session) }
     }
 
     private func look(_ frame: CameraFrame, now: Double) {
@@ -497,7 +513,7 @@ final class ARGuidanceStore {
             }
             self.detectFails = 0
             self.detectMs = (self.detectMs + [(Self.now() - t0) * 1000]).suffix(20)
-            guard session === self.session else { return } // (another ride, or another platform, by now)
+            guard session === self.session, frame.up == self.up else { return } // (another ride, another platform, or the phone turned by now)
             let moved = self.vehiclePose?.shift(to: frame.pose, field: frame.field)
             self.vehiclePose = frame.pose
             self.took(await session.detections(found, at: frame.at, dx: moved?.dx, dy: moved?.dy, pan: moved?.pan, now: Self.now()), from: session)
@@ -518,7 +534,7 @@ final class ARGuidanceStore {
             self.reading = false
             self.nextDisplay = texts == nil ? now + 1 : now + max(Every.display * slower, took * slower)
             self.readMs = (self.readMs + [took * 1000]).suffix(20)
-            guard let texts, session === self.session else { return }
+            guard let texts, session === self.session, frame.up == self.up else { return }
             self.took(await session.words(texts, capturedAt: frame.at, now: now), from: session)
             #if DEBUG
             self.recorder?.words(texts, capturedAt: frame.at, now: now)
@@ -547,7 +563,7 @@ final class ARGuidanceStore {
             // (the boxes are shares of the whole picture already)
             let layout = SignLayout(texts, region: PixelBox(x0: 0, y0: 0, x1: w, y1: h))
             if self.photo == nil, !texts.isEmpty { IndoorNavigator.shared.sign(layout.text) } // (a sign of a station says where in it you are)
-            if tap == nil, let session, session === self.session {
+            if tap == nil, let session, session === self.session, frame.up == self.up {
                 // a display read with the signs is a read of that vehicle too
                 let seen = texts.filter { $0.score >= 0.3 }.map { SeenText(text: $0.text, box: $0.box, score: max(0.5, $0.score)) }
                 self.took(await session.words(seen, capturedAt: frame.at, now: now), from: session)
@@ -556,13 +572,14 @@ final class ARGuidanceStore {
                 #endif
             }
             await self.scan.useText(layout.text, tap: tap != nil, layout: layout, shotHeading: frame.pose.heading, now: now)
-            if self.scan.highlight?.at == now { self.signPose = frame.pose }
+            // (read all the same, but not marked, if the phone was turned meanwhile)
+            if self.photo == nil, frame.up != self.up { self.scan.turned() } else if self.scan.highlight?.at == now { self.signPose = frame.pose }
         }
     }
 
     /// The traveller pointed at a place on the screen: the sign there is read next. Answers false when that is not on the picture.
     func tap(_ p: CGPoint) {
-        guard wantsSigns, let at = ScreenFit(picture: pictureSize, screen: screen)?.share(of: p) else { return }
+        guard wantsSigns, let at = ScreenFit(picture: pictureSize, screen: view)?.share(of: up.upright(p, on: screen)) else { return }
         (tapAt, tapped) = (at, at)
     }
 
@@ -591,7 +608,7 @@ final class ARGuidanceStore {
         scan.reset()
         (sign, signPose, tapAt, tapped, tags) = (nil, nil, nil, nil, [])
         (lastSign, lastPhoto, photoReads, photoLooks) = (0, 0, 0, 0)
-        if let photo { pictureSize = photo.size }
+        if let photo { (pictureSize, up) = (photo.size, photo.up) } // (it lies on the screen as the app does)
     }
 
     // MARK: The stop's departures and the next ride
@@ -716,7 +733,7 @@ final class ARGuidanceStore {
     private func placeTags() {
         let now = Self.now()
         var out: [StopTag] = []
-        if photo == nil, wantsSigns, let pos = scan.here, let look = goodHeading(now)?.degrees, screen.width > 0 {
+        if photo == nil, wantsSigns, let pos = scan.here, let look = goodHeading(now)?.degrees, view.width > 0 {
             let half = scan.fieldOfView / 2, want = wantedStop, ride = boardingRide.flatMap(route)
             let shown = isScan ? Array(scan.candidates.prefix(12)) : scan.candidates.filter { $0.uic == want }.prefix(1).map { $0 }
             for (n, c) in shown.enumerated() {
@@ -727,7 +744,7 @@ final class ARGuidanceStore {
                 let d = GuidanceMath.distance(pos.coordinate, e.coordinate)
                 let x = 0.5 + tan(off * .pi / 180) / tan(half * .pi / 180) * 0.5
                 // far stops hang higher; all of them go up and down with the horizon
-                let y = 0.42 - min(0.2, d / 1000) + max(-0.15, min(0.2, pose.pitch / field.v)) - Double(n % 3) * 34 / max(1, screen.height)
+                let y = 0.42 - min(0.2, d / 1000) + max(-0.15, min(0.2, pose.pitch / field.v)) - Double(n % 3) * 34 / max(1, view.height)
                 out.append(StopTag(id: c.uic, name: SignText.shortName(c.stop.name), mode: c.stop.mode, ref: ref, metres: Int(d.rounded()), x: (x * 500).rounded() / 500,
                                    y: (y * 500).rounded() / 500, recognised: n == 0 && scan.recognised(c, now) != nil))
             }

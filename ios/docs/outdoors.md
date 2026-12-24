@@ -39,12 +39,18 @@ symbols on a card's ground, as places are; the open one is in the accent.
 
 ## The map
 
-- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 (the open area from 8) its
-  runs by difficulty, one shape a colour (`SportMapParts`), the lifts in grey (black is a run), from
-  zoom 13.2 a sign for each place, then the names. While a journey is on the map (`MapModel.showsJourney`) all that is
+- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another:
+  `SportAreas.signs`), from zoom 10 (the open area from 8) its runs by difficulty, one shape a colour
+  (`SportMapParts`), the lifts in grey (black is a run), from zoom 13.2 a sign for each place, then the names. While a journey is on the map (`MapModel.showsJourney`) all that is
   at about a third of its strength and without names, until the journey is closed or a card of the area is open (`SportMapLook`).
   Tapped: an area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of
   the pin.
+- Not as on the web: the roads and tracks of a bike area (`SportWay.isRoad`: no grade, not a path, and no name that says
+  trail) are drawn only while the card of the area, or of a lift or place in it, is open, thin and faint, and never named.
+  The web draws them always. They are two thirds of all the kilometres in the files and there for getting about only: a
+  village such as Lauterbrunnen was full of grey lines on top of streets that the map shows anyway. Ways by bike still
+  lead over them, and are drawn whole. What two areas share is drawn once (`SportMapParts.apart`), on the web twice.
+  The kilometres on the area's card (`SportAreaFigures`; the web has none) leave the roads out by the same rule.
 - `SportWayLayer`: the way chosen, with the others faint: a lift is a whole line, a run or trail without
   a grade dashes, a walk dots, all three grey.
 - `HikeMapLayer`: the network of signed routes while the list is open (its switch is in the list), a hike's trail, its start and end, and
@@ -74,12 +80,14 @@ symbols on a card's ground, as places are; the open one is in the accent.
   followed (iOS lets nothing start in the background), but not on board, nor between 23:00 and 6:00. It ends 2 km from them (and as far again
   as the fix may be off), once two fixes a minute apart say so; one rougher than 500 m says nothing, and one over a minute old is left out.
   After ten minutes in one place only rough fixes are asked for. By itself it ends three hours after the last run, or an hour after the app
-  was opened if that is later; before the first run, 1 km or 100 m up in the area starts the hour again (a mountain railway is no lift of ours).
+  was opened if that is later (20 minutes at the saved Home, where many live beside a trail); before the first run, 1 km or 100 m up in the
+  area starts the hour again (a mountain railway is no lift of ours).
   No fix may come while you stay, so `SportStore` also keeps the time. For its timer iOS must keep the app awake: hence no `distanceFilter`
   at rest (`LocationPlan`). A fix may then come every second for three hours: at rest, and while nothing is measured, one is looked at only
   once you moved 50 m or half a minute has passed (`isNews`), and all that is asked about it comes from one pass over the lines of the areas
   there (`SportAround`). On board of a journey that is followed the ride's own, lighter plan holds. Where you are is known for a minute
-  after the last fix, no longer: an app put away in the resort may be opened at home the next day. It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings ›
+  after the last fix, no longer: an app put away in the resort may be opened at home the next day.
+  It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings ›
   Privacy, and stops it for the day (`SportRecorder.stoppedOn`). These numbers are in the privacy text and in app-store.md too.
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
   an hour each. Requests carry nothing of the traveller.

@@ -12,7 +12,11 @@ struct ExplorePage: View {
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .headline) private var tileWidth = 132.0
+    #if DEBUG
+    @State private var store = ExploreScenes.standIn == nil ? ExploreStore() : ExploreStore { ExploreData() }
+    #else
     @State private var store = ExploreStore()
+    #endif
 
     var body: some View {
         PageFrame("Explore") {
@@ -24,6 +28,7 @@ struct ExplorePage: View {
             }
             .padding(.bottom, 24)
         }
+        .onChange(of: isShown) { if !isShown { store.leave() } }
         .task(id: watch) { await keepUpToDate() }
         .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") } }
     }
@@ -51,8 +56,14 @@ struct ExplorePage: View {
     private func group(_ title: LocalizedStringKey, _ list: [Suggestion]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            ForEach(list) { s in
-                Button { open(s) } label: { SuggestionRow(suggestion: s) }.buttonStyle(.row)
+            // (by its place in the list: another one comes into the same row)
+            ForEach(Array(list.enumerated()), id: \.offset) { _, s in
+                if s.isAsked {
+                    SuggestionRow(suggestion: s).redacted(reason: .placeholder)
+                        .accessibilityLabel("Loading…").accessibilityHidden(s.id != list.first(where: \.isAsked)?.id)
+                } else {
+                    Button { open(s) } label: { SuggestionRow(suggestion: s) }.buttonStyle(.row)
+                }
             }
         }
     }
@@ -191,7 +202,7 @@ private struct SuggestionRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     name
                     Group {
-                        if !facts.isEmpty { Text(verbatim: facts) }
+                        if !facts.isEmpty { PartsText(facts) }
                         Parts([way, leave.map { [$0.word, $0.time].compactMap(\.self).joined(separator: " ") }])
                     }
                     .modifier(Grey())

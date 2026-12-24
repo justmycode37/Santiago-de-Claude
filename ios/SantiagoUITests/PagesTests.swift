@@ -25,6 +25,19 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [said], timeout: 10), .completed, "the timetable was still open, and took the tap")
     }
 
+    /// docs/design.md, "Layout"
+    @MainActor func testStaysUprightWhenTheIPhoneIsTurned() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SANTIAGO_SCENE"] = "timetable-stand-in"
+        app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(app.buttons["Explore"].waitForExistence(timeout: 20))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
+    }
+
     /// How far it was scrolled, what was opened in it and where a trip goes.
     @MainActor func testAPageComesBackWhereItWasLeft() {
         continueAfterFailure = false
@@ -36,15 +49,11 @@ final class PagesTests: XCTestCase {
         XCTAssertTrue(explore.waitForExistence(timeout: 20))
         explore.tap()
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
-        sleep(3) // (what is good for today comes in above it)
+        sleep(1)
         tile.tap()
-        // (whatever is in the list today: a row in its lower half, which the swipe leaves on the screen)
-        let rows = app.collectionViews.buttons.matching(NSPredicate(format: "label MATCHES '.*[0-9].k?m away'"))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
-        sleep(2) // (until all of it is there)
-        let height = app.frame.height, low = rows.allElementsBoundByIndex.first { (height * 0.55...height * 0.75).contains($0.frame.midY) }
-        guard let label = low?.label else { return XCTFail("fewer places than fill half the screen") }
-        let row = rows.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        let row = app.buttons["Place 6"] // (the scene has a list of its own; this one is still on the screen after the swipe)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        sleep(1)
         let top = row.frame.minY
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         var left = top

@@ -3,7 +3,15 @@ import Observation
 
 /// The little a place needs to be shown and opened again (src/search-history.ts HistoryPlace).
 nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
-    var title: String
+    /// Its own name, else one of the app's words, in the language the app is in now.
+    var title: String {
+        get { ownName?.shown ?? given }
+        set { (given, ownName) = (newValue, nil) }
+    }
+    private var given: String
+    private(set) var ownName: OwnName?
+    /// The name as it is kept: the app's words in English.
+    var keptName: String { given }
     /// The grey line, without what changes (distance, rating, open now).
     var sub: String
     /// Which icon (a `SearchKind`'s raw value); an unknown one gets the plain pin.
@@ -14,6 +22,14 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
     var lon: Double
     /// The engine's id ("st:…" a station): a station is planned to as the station.
     var kanteID: String?
+
+    private enum CodingKeys: String, CodingKey { case given = "title", ownName, sub, kind, origin, lat, lon, kanteID }
+
+    /// (`ownName`: goes before `title`)
+    init(title: String = "", ownName: OwnName? = nil, sub: String, kind: String, origin: String, lat: Double, lon: Double, kanteID: String? = nil) {
+        given = ownName?.english ?? title
+        (self.ownName, self.sub, self.kind, self.origin, self.lat, self.lon, self.kanteID) = (ownName, sub, kind, origin, lat, lon, kanteID)
+    }
 
     var position: LatLon { LatLon(lat: lat, lon: lon) }
 
@@ -31,7 +47,7 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
 
     /// The place if it is as a stored place must be, else nil (`origins`: where it may come from).
     func cleaned(origins allowed: [String] = HistoryPlace.origins) -> HistoryPlace? {
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, title.count <= Self.maxText,
+        guard !given.trimmingCharacters(in: .whitespaces).isEmpty, given.count <= Self.maxText, (ownName?.english.count ?? 0) <= Self.maxText,
               !kind.isEmpty, kind.count <= 20, kind.allSatisfy({ $0.isASCII && $0.isLowercase && $0.isLetter }),
               origin.count <= 20, allowed.contains(origin),
               lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180 else { return nil }
@@ -83,7 +99,7 @@ nonisolated enum HistoryItem: Codable, Hashable, Sendable {
     var title: String {
         switch self {
         case .place(let p): return p.title
-        case .category(let c): return c.label
+        case .category(let c): return AppText.string(c.label)
         case .trip(let f, let t): return "\(f.title) → \(t.title)"
         }
     }
@@ -125,9 +141,18 @@ nonisolated struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 /// The rules shared by the search history and the saved places.
 nonisolated enum HistoryRules {
     /// The same place: the same engine id, or (when one of them has none) the same name within 150 m (an address: 30 m).
+    /// Two that are called by the app's words are compared by these: "Memorial" and "Monument" are both "Denkmal" in German.
     static func samePlace(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool {
+        if a.ownName != nil, b.ownName != nil { return sameKept(a, b) }
+        return same(a, b, a.title, b.title)
+    }
+
+    /// The same in every language: for what is taken out of the kept places, so that a change of language never does.
+    static func sameKept(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool { same(a, b, a.keptName, b.keptName) }
+
+    private static func same(_ a: HistoryPlace, _ b: HistoryPlace, _ name: String, _ other: String) -> Bool {
         if let x = a.kanteID, let y = b.kanteID { return x == y }
-        return Folding.fold(a.title) == Folding.fold(b.title)
+        return Folding.fold(name) == Folding.fold(other)
             && a.position.metres(to: b.position) < (a.origin == "address" || b.origin == "address" ? 30 : 150)
     }
 

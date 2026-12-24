@@ -12,8 +12,10 @@ final class JourneyStoreTests: XCTestCase {
         private let lock = NSLock()
         private var _plans: [Kante_V1_PlanRequest] = []
         private var _walks = 0
+        private var _trips: [String] = []
         var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
         var walks: Int { lock.withLock { _walks } }
+        var trips: [String] { lock.withLock { _trips } }
         var meta: Kante_V1_Meta? = .with { $0.features = ["via", "via_place"]; $0.validFrom = "2026-12-01"; $0.validTo = "2026-12-12" }
         var plan: (Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse = { _ in .init() }
         var trip: (Kante_V1_TripRequest) throws -> Kante_V1_Trip = { _ in throw KanteError(reason: .down) }
@@ -36,7 +38,7 @@ final class JourneyStoreTests: XCTestCase {
                               return try answer.get()
                           },
                           walk: { r in self.lock.withLock { self._walks += 1 }; if self.isHeld(r) { await self.walkGate?.wait() }; return .with { $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry } },
-                          trip: { try self.trip($0) }, saveShare: { _ in .with { $0.id = "Ab3dE6fG9h" } }, share: { _ in
+                          trip: { r in self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r) }, saveShare: { _ in .with { $0.id = "Ab3dE6fG9h" } }, share: { _ in
                               await self.gate?.wait()
                               return try self.share()
                           })
@@ -214,6 +216,178 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.journey(id: "a")?.parts[0].walk?.durationS, 240)
         try await trainLeaves(from: "5")
         XCTAssertEqual(engine.walks, 2, "nothing has moved")
+    }
+
+    /// A reminder to leave for `t`, as the bell sets it.
+    private func reminder(_ t: JourneyTimeline) -> TripReminders.Leave { .init(trip: TripReminders.tripID(t), at: t.start, body: "", journey: store.keepable(t), kept: KeptJourney(t, at: engine.now)) }
+    /// Its journey is asked for once.
+    private func ask(for l: TripReminders.Leave) async {
+        store.awaitedPace = 0
+        var isFirst = true, isAsked = false
+        await store.keepAwaited(l) {
+            defer { (isFirst, isAsked) = (false, !isFirst) }
+            return !isAsked
+        }
+    }
+    private var cancelled: (Kante_V1_TripRequest) throws -> Kante_V1_Trip { { r in .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (r.id, r.date, true) } } }
+
+    /// A reminder is set for a journey that is not the chosen one, and other pages are on show.
+    func testAJourneyThatIsWaitedForIsKeptUpToDate() async throws {
+        var b = fromBern
+        b.id = "b"
+        answer(Fx.direct("a", dep: 10), b)
+        await plan()
+        app.path = [.events]
+        store.select(id: "a")
+        let l = reminder(try XCTUnwrap(store.timelines["b"])), ride = try XCTUnwrap(store.timelines["b"]?.rides.first), call = ride.from
+        engine.trip = { r in
+            .with {
+                ($0.tripID, $0.serviceDate, $0.liveInfo.state) = (r.id, r.date, .observed)
+                var from = call
+                (from.live, from.quay.label, from.quay.id) = (true, "3", "ch:1:sloid:7000:0:3")
+                $0.calls = [from, ride.to]
+            }
+        }
+        await ask(for: l)
+        XCTAssertEqual(engine.trips, [ride.legs[0].tripID], "that one alone")
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.from.quay.label, "3")
+        XCTAssertEqual(store.timelines["b"]?.rides.first?.from.quay.label, "3", "on the list as well")
+        XCTAssertEqual(store.selected?.id, "a")
+        XCTAssertEqual(engine.walks, 0)
+        store.select(id: "b")
+        engine.now += 80
+        await store.poll()
+        await store.walked()
+        XCTAssertEqual(engine.walks, 1, "the walk to the platform that moved while it was not chosen")
+        XCTAssertEqual(store.awaited?.timeline.steps[0].walkS, store.timelines["b"]?.steps[0].walkS, "the reminder goes by it")
+        // the chosen one too, with something over it
+        engine.trip = cancelled
+        XCTAssertFalse(store.isOpen)
+        await ask(for: l)
+        XCTAssertEqual(store.timelines["b"]?.rides.first?.trouble(), .cancelled)
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+    }
+
+    /// The trip is over, or another one is planned, or the app was ended: the reminder's journey is asked for all the same.
+    func testAReminderHasItsJourneyWithoutThePage() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"]), l = try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(reminder(t)))
+        engine.trip = { _ in throw KanteError(reason: .down) }
+        await ask(for: l)
+        XCTAssertEqual(store.awaited?.isKnown, true, "it is on the page")
+        store.close()
+        XCTAssertNil(store.timelines["b"])
+        engine.trip = cancelled
+        await ask(for: l)
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+        // the app was ended; its train is not there yet, and then it is
+        store = newStore()
+        engine.trip = { _ in throw KanteError(reason: .down) }
+        await ask(for: l)
+        XCTAssertEqual(store.awaited?.isKnown, false, "nothing is heard of it yet")
+        XCTAssertEqual(store.awaited?.timeline.start, t.start)
+        engine.trip = cancelled
+        await ask(for: l)
+        XCTAssertEqual(store.awaited?.isKnown, true)
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+        // hours before as well, and not once it has gone
+        engine.now = Date(kante: Fx.at(-300))
+        let before = engine.trips.count
+        await ask(for: l)
+        XCTAssertEqual(engine.trips.count, before + 1)
+        store.forgetAwaited()
+        XCTAssertNil(store.awaited)
+    }
+
+    /// Nothing is heard live, and the list is planned again: the train is late by the new plan, and the way to it starts later.
+    func testANewPlanMovesTheReminder() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"])
+        await ask(for: reminder(t))
+        var late = Fx.direct("b", dep: 40, late: 6)
+        late.legs[0].walk.dep = Fx.at(43)
+        late.legs[0].walk.arr = Fx.at(45)
+        answer(Fx.direct("a", dep: 10), late)
+        await store.refresh()
+        let new = try XCTUnwrap(store.timelines["b"])
+        XCTAssertEqual(TripReminders.leaveTime(new), TripReminders.leaveTime(t).map { $0 + 360 })
+        XCTAssertEqual(store.awaited.flatMap { TripReminders.leaveTime($0.timeline) }, TripReminders.leaveTime(new))
+    }
+
+    /// A list planned again knows less of the train than was heard of it since.
+    func testANewListDoesNotUndoWhatTheReminderHasHeard() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        let l = reminder(try XCTUnwrap(store.timelines["b"]))
+        engine.trip = cancelled
+        await ask(for: l)
+        answer(Fx.direct("a", dep: 10))
+        await store.refresh()
+        XCTAssertNil(store.timelines["b"], "the planner has it no more")
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await store.refresh()
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+        engine.trip = { r in .with { ($0.tripID, $0.serviceDate) = (r.id, r.date) } }
+        await ask(for: l)
+        XCTAssertNil(store.awaited?.timeline.rides.first?.trouble(), "it runs after all")
+    }
+
+    /// From the notification after the app was ended: the planner has a cancelled train no more.
+    func testAReminderOpensItsJourneyThoughItIsNotOfferedAnyMore() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        let l = reminder(try XCTUnwrap(store.timelines["b"])), kept = try XCTUnwrap(l.journey)
+        func reopen() async -> String {
+            store = newStore()
+            engine.trip = cancelled
+            await ask(for: l)
+            switch await store.reopen(kept, orShow: l.kept) { case .found(let j): return j.id; case .gone: return "gone"; case .unanswered: return "unanswered" }
+        }
+        answer(Fx.direct("c", dep: 60))
+        var found = await reopen()
+        XCTAssertEqual(found, "b")
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        XCTAssertEqual(store.journeys.map(\.id), ["b", "c"])
+        XCTAssertEqual(store.selected?.id, "b")
+        XCTAssertEqual(store.timeline?.rides.first?.trouble(), .cancelled, "at once")
+        XCTAssertNil(store.notice, "it is there")
+        // no other way at all; no answer
+        engine.plan = { _ in throw KanteError(reason: .refused, code: 5) }
+        found = await reopen()
+        XCTAssertEqual(found, "b")
+        XCTAssertEqual(store.journeys.map(\.id), ["b"])
+        engine.plan = { _ in throw KanteError(reason: .down) }
+        engine.now += 600
+        found = await reopen()
+        XCTAssertEqual(found, "b")
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertNotNil(store.asOf, "the list is as old as the reminder")
+        answer(Fx.direct("c", dep: 60))
+        app.path = [.journeys]
+        await store.findOthers()
+        XCTAssertEqual(store.journeys.map(\.id), ["b", "c"])
+    }
+
+    /// Its screen is made anew (from a notification, or back from "pick on map") with the journey chosen before: the times are asked for at once.
+    func testAJourneysNewScreenAsksForItsLiveTimes() async throws {
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        try await Task.sleep(for: .milliseconds(100)) // (the store's own round has begun, with nothing on show: the next is in half a minute)
+        engine.trip = { r in .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (r.id, r.date, true) } }
+        app.page = .now
+        app.path = [.journeys, .journeyDetail("a")]
+        XCTAssertNil(store.timeline?.rides.first?.trouble())
+        let live = LiveServices(app: app, defaults: defaults), window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: JourneyDetailScreen(journeyID: "a").environment(\.page, .now).environment(\.route, .journeyDetail("a"))
+            .environment(app!).environment(store!).environment(app.settings).environment(SearchStore()).environment(FareStore(defaults: defaults))
+            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.onboard).environment(live.tracking).environment(live.reminders))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for _ in 0..<500 where store.timeline?.rides.first?.trouble() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.timeline?.rides.first?.trouble(), .cancelled)
     }
 
     /// The way through a 3D station comes beside the list, onto the journey the map and the followed trip take, and is there at once after a new plan.
@@ -404,6 +578,32 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.journeys.count, 1)
         XCTAssertFalse(store.canLater)
         XCTAssertEqual(store.timetableEnd, "No later journeys: the timetable ends on today.")
+    }
+
+    /// "Other journeys" of a cancelled one: none of the list runs, later ones are asked for, and an old list is asked for again before.
+    func testLaterJourneysAreLookedForWhereNoneRuns() async {
+        var off = Fx.direct("a", dep: 30)
+        off.legs[1].ride.cancelled = true
+        let first = paged(off), later = paged(Fx.direct("b", dep: 60))
+        engine.plan = { $0.page.isEmpty ? first : later }
+        await plan()
+        app.path = [.journeys]
+        await store.findOthers()
+        XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
+        XCTAssertEqual(engine.plans.count, 2)
+        await plan()
+        engine.now = Date(kante: Fx.at(5))
+        await store.findOthers()
+        XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
+        XCTAssertEqual(engine.plans.count, 5, "the list again, and later ones")
+        // to be there by a time: earlier ones too
+        let early = Fx.direct("e", dep: 20)
+        engine.plan = { r in r.page == "e" ? .with { $0.journeys = [early] } : r.page.isEmpty ? .with { ($0.journeys, $0.earlier) = ([off], "e") } : .init() }
+        store.query = .init(arriveBy: true, date: Date(kante: Fx.at(120)))
+        await plan()
+        XCTAssertEqual(store.deadline, Double(Fx.at(120)))
+        await store.findOthers()
+        XCTAssertEqual(store.journeys.map(\.id), ["e", "a"])
     }
 
     func testAPageForTheTripBeforeIsNotPutOnTheNewOne() async {

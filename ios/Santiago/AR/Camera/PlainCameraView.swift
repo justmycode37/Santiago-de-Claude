@@ -16,7 +16,6 @@ struct PlainCameraView: UIViewRepresentable {
         let view = Preview()
         view.preview.videoGravity = .resizeAspectFill
         view.preview.session = context.coordinator.session
-        context.coordinator.view = view
         context.coordinator.set(runs: runs)
         return view
     }
@@ -39,21 +38,14 @@ struct PlainCameraView: UIViewRepresentable {
             turn()
         }
 
-        /// The sensor lies along the phone's long side.
+        /// The sensor lies along the phone's long side, the app stands upright.
         func turn() {
-            let angle: CGFloat = switch CameraOrientation.of(self) {
-            case .up: 0
-            case .down: 180
-            case .left: 270
-            default: 90
-            }
-            if let c = preview.connection, c.isVideoRotationAngleSupported(angle) { c.videoRotationAngle = angle }
+            if let c = preview.connection, c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
         }
     }
 
     final class Coordinator: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         nonisolated let session = AVCaptureSession()
-        weak var view: UIView?
         var events: CameraEvents
         private let compass = CameraCompass()
         private nonisolated let gate = FrameGate()
@@ -61,6 +53,7 @@ struct PlainCameraView: UIViewRepresentable {
         private var device: AVCaptureDevice?
         private var field = (across: 65.0, down: 40.0)
         private var torch = TorchLight()
+        private var held = HeldPhone()
         private var watchers: [NSObjectProtocol] = []
         private var runs = false
 
@@ -132,11 +125,11 @@ struct PlainCameraView: UIViewRepresentable {
         private func handle(_ picture: CIImage, at: Double) {
             guard runs else { return } // (the last one, after the camera was stopped)
             events.onState(.live)
-            let orientation = CameraOrientation.of(view), portrait = orientation == .right || orientation == .left
+            if let e = compass.edges { held.feel(right: e.right, top: e.top) }
             let look = compass.direction, pose = CameraPose(heading: look?.heading, pitch: look?.pitch ?? 0)
             if torch.keep(device, now: ProcessInfo.processInfo.systemUptime) { events.onTorchOff() }
-            events.onFrame(CameraFrame(picture: picture.oriented(orientation), at: at, pose: pose,
-                                       field: portrait ? (field.down, field.across) : (field.across, field.down)))
+            events.onFrame(CameraFrame(picture: picture.oriented(held.up.orientation), at: at, pose: pose,
+                                       field: held.up.isSideways ? (field.across, field.down) : (field.down, field.across), up: held.up))
         }
     }
 }
