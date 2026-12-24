@@ -62,9 +62,9 @@ struct MapSheet: View {
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { given = $0 }
         .onChange(of: app.mapPath.first, initial: true) { _, now in if let now { first = now } }
         // (the rest of the app knows three heights: peek, half and large. The card and what to do now grow and shrink: any height but the
-        // other two is the top one)
+        // other two is the top one, where a finger has let it go; else it is one that is gone, which iOS gives back as the heights change)
         .presentationDetents(hasHalf ? [lowest, .half, top] : [lowest, top], selection: Binding { resting }
-            set: { if $0 != resting { rest($0 == lowest ? .peek : $0 == .half ? .half : .large) } })
+            set: { if $0 != resting, $0 == lowest || $0 == .half || $0 == top || Haptics.isTouched { rest($0 == lowest ? .peek : $0 == .half ? .half : .large) } })
         .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? top : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
@@ -75,7 +75,7 @@ struct MapSheet: View {
     /// The finger has let it go there.
     private func rest(_ detent: PresentationDetent) {
         guard detent != app.detent else { return }
-        Haptics.play(.snap)
+        Haptics.answer(.snap)
         app.detent = detent
     }
 
