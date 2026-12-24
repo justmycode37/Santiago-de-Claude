@@ -248,8 +248,8 @@ private struct SuggestionRow: View {
     /// The words need the whole width.
     private var isLarge: Bool { typeSize >= .xxLarge }
     private var name: some View { Text(verbatim: ExploreText.name(suggestion)).foregroundStyle(.primary) }
-    private var facts: String { ExploreText.facts(suggestion, now: AppClock.now) }
-    private var way: String? { ExploreText.way(suggestion) }
+    private var facts: String { NumberUnit.tied(ExploreText.facts(suggestion, now: AppClock.now)) }
+    private var way: String? { ExploreText.way(suggestion).map(NumberUnit.tied) }
     private var leave: (word: String, time: String?)? { ExploreText.leave(suggestion, now: AppClock.now) }
 
     /// "Museum · opens 10:00 · 32 min away" on one line; where that has no room each on its own, without a dot at the end.
