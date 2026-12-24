@@ -273,7 +273,8 @@ export const stationModelFile = (text: string) =>
 function copy(from: string, to: string): void {
   const a = fs.statSync(from), b = fs.statSync(to, { throwIfNoEntry: false });
   if (STATION_MODEL.test(from)) {
-    if (!b || b.mtimeMs < a.mtimeMs) fs.writeFileSync(to, stationModelFile(fs.readFileSync(from, 'utf8')));
+    // (ctime: the sizes always differ here, and a file put back from elsewhere may bring an older mtime)
+    if (!b || b.mtimeMs < a.ctimeMs) fs.writeFileSync(to, stationModelFile(fs.readFileSync(from, 'utf8')));
     return;
   }
   if (!b || b.size !== a.size || b.mtimeMs < a.mtimeMs) fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
