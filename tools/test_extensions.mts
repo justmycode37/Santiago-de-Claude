@@ -572,7 +572,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     valley(trip(rPart('B', 'Village')), trip(rPart('FUN', 'Foot'), rPart('IR', 'City'))), valley(trip(wlk), trip(rPart('B', 'Village'), rPart('GB', 'Up'))),
     hm(SC.downAt({ date: '', time: '' }, d13('11:00') + 20_000, 840)), hm(SC.downAt({ date: '', time: '' }, d13('23:50'), 900)),
     hm(SC.downAt({ date: '2026-12-14', time: '09:00' }, d13('23:50'), 600)), hm(SC.downAt({ date: '', time: '08:00' }, d13('11:00'), 600)),
-    pickM(['x', 'z'], [8.012, 46.005]), pickM(['w'], [8.012, 46.005]), pickM(['w'], [7.99, 46.005]), pickM(['x', 'l'], [7.95, 46.005]), pickM(['x'], [9, 47]),
+    pickM(['x', 'z'], [8.012, 46.005]), pickM(['w'], [8.012, 46.005]), pickM(['w'], [8.02, 46.019]), pickM(['x', 'l'], [7.95, 46.005]), pickM(['x'], [9, 47]),
     pickM(['z', 'x'], [9, 47]), pickM(['l', 'x'], [9, 47]), pickM(['l', 'x'], [8, 46.005]), pickM(['y'], [8, 46.005]), pickM(['y', 'l'], [9, 47]), pickM(['y', 'x'], [8, 46.005]),
     at([['big', bigD], ['small', smD]]), at([]), at([['small', smD]]), at([], [8.0105, 46.005], 0.001), at([], [9, 47]), at([], [8.0312, 46.005], 0.001),
     pickA([B, A], [], S, inB), pickA([B, A], [], inB, V), pickA([A], [B], inB, V), pickA([A], [B], null, V),
