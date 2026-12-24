@@ -135,7 +135,7 @@ struct VehicleLayerTests {
             #expect(k.rear.z == 40 && k.front.z == 40 && abs(simd_distance(k.rear, k.front) - Float(coaches[i])) < 0.1)
             #expect(i == driven.coaches.count - 1 ? k.link == 0 : abs(k.link - 0.9) < 0.05)
         }
-        #expect(driven.coaches.first?.flags == Traffic.Coach.cabRear && driven.coaches.last?.flags == Traffic.Coach.cabFront)
+        #expect(driven.coaches.first?.flags == Traffic.Coach.cabRear | Traffic.Coach.tail && driven.coaches.last?.flags == Traffic.Coach.cabFront)
         let middle = driven.zero.place(SIMD2(Double((driven.coaches[0].rear.x + driven.coaches[driven.coaches.count - 1].front.x) / 2), Double(driven.coaches[0].rear.y)))
         #expect(LiveGeo.distM(middle, c) < 0.5)
         // a tap on it
@@ -154,6 +154,60 @@ struct VehicleLayerTests {
         #expect(await until { world.driven?.vehicles == 1 })
         host.world = nil
         #expect(await until { shown() == 1 && !parts(content).isEmpty })
+    }
+
+    /// A funicular's car has its open platform uphill, whichever way it goes: on the flat map, which knows no heights, on the tilted one, and in the world.
+    @Test(arguments: [true, false]) func aFunicularsCarFacesUphill(goesUp: Bool) async throws {
+        let fleet = try #require(VehicleRosterTests.fleet), way = Polyline.decode(goesUp ? FunicularTracksTests.up : FunicularTracksTests.down, precision: Polyline.hopPrecision)
+        let hop = VehicleHop(from: way[0], to: way[way.count - 1], dep: -5e8, arr: 5e8, nextSeq: 1, way: HopWayData(path: Polyline.encode(way, precision: Polyline.hopPrecision)), mode: .funicular)
+        let make = VehicleMakes(roster: { fleet }).of(mode: .funicular, category: "FUN", operator: "Poly-Bahn Zürich", name: "24")
+        try #require(make.facesUp && make.looks.count == 1)
+        source.vehicles = [MapVehicle(id: "a", hop: hop, make: make, line: ShownLine(category: "FUN", number: "24"), headsign: "")]
+        model.setCamera(center: way[way.count / 2], zoom: 18, heading: 0, pitch: 0, duration: 0)
+        model.add(layer)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        #expect(await until { layer.debugArt("a").first.map { $0.isTurned == !goesUp } == true })
+        // in the world by its heights, also where they say otherwise than the survey (a flat map hands it no vehicles)
+        model.setCamera(center: way[way.count / 2], zoom: 18, heading: 0, pitch: 45, duration: 0)
+        let world = MapHostTests.World("world"), low = way[goesUp ? 0 : way.count - 1]
+        (world.landVersion, world.drives) = (1, 1)
+        for sign in [1.0, -1.0] {
+            world.slope = { 420 + sign * 0.2 * LiveGeo.distM($0, low) }
+            world.landVersion += 1
+            host.world = world
+            #expect(await until { host.heightsChanged(); return world.driven?.coaches.first.map { ($0.flags & Traffic.Coach.turned != 0) == (goesUp != (sign > 0)) } == true }, "\(sign)")
+        }
+        // and there it is as long as it is, not as its place on the map drawn up the slope
+        let car = try #require(world.driven?.coaches.first), long = Double(simd_distance(car.rear, car.front))
+        #expect(abs(long - make.length) < 0.05 && abs(car.front.z - car.rear.z) > 1.5, "\(long) of \(make.length)")
+    }
+
+    /// A cabin hangs level over the higher one of its ends, however steep its rope is.
+    @Test func aCabinHangsLevel() async throws {
+        let c = Self.at(0, 0), up = CLLocationCoordinate2D(latitude: c.latitude + 0.01, longitude: c.longitude), make = VehicleMake.of(mode: .cableway, category: "GB", operator: "", name: "")
+        let hop = VehicleHop(from: c, to: up, dep: -5e8, arr: 5e8, nextSeq: 1, way: HopWayData(path: Polyline.encode([c, up], precision: Polyline.hopPrecision)), mode: .cableway)
+        source.vehicles = [MapVehicle(id: "a", hop: hop, make: make, line: ShownLine(category: "GB", number: ""), headsign: "")]
+        model.setCamera(center: CLLocationCoordinate2D(latitude: c.latitude + 0.005, longitude: c.longitude), zoom: 18, heading: 0, pitch: 45, duration: 0)
+        model.add(layer)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        let world = MapHostTests.World("world")
+        (world.landVersion, world.drives, world.slope) = (1, 1, { 420 + 0.8 * LiveGeo.distM($0, c) })
+        host.world = world
+        #expect(await until { host.heightsChanged(); return world.driven?.coaches.isEmpty == false })
+        let car = try #require(world.driven?.coaches.first), long = Double(simd_distance(car.rear, car.front))
+        #expect(car.rear.z == car.front.z && abs(long - make.length) < 0.05, "\(car.rear) \(car.front)")
+    }
+
+    /// The real vehicles' pictures are drawn a few in each frame: until it is its turn a part is a plain one, as long as the real one, and in the end all are real.
+    @Test func theirPicturesComeOneByOne() async throws {
+        let fleet = try #require(VehicleRosterTests.fleet), make = try #require(fleet.make("sbb-ic2000-8")), c = Self.at(0, 0)
+        await start(["a": c], mode: .rail, zoom: 17.3)
+        source.vehicles[0].make = make
+        layer.themeChanged(host.theme)
+        #expect(await until { layer.debugArt("a").count == make.parts.count && layer.debugArt("a").allSatisfy { $0.top != nil } })
+        #expect(zip(layer.debugArt("a"), make.looks).allSatisfy { $0.top == $1.car && $0.isTurned == $1.isTurned } && !layer.isComing)
     }
 
     /// One without live data is as solid in the world as any other: its badge is an outline, and VoiceOver says so. When nothing is heard any more all fade.

@@ -13,7 +13,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapShape.swift` | Lines, areas, circles and tiles on the ground |
 | `MapTiles.swift` | Picture tiles of a web map |
 | `MapGround.swift` | A sheet of the map that a layer draws on by itself, frame by frame |
-| `VehicleArt.swift` | A vehicle's parts and badge |
+| `VehicleArt.swift` | A vehicle's parts and badge; the parts from above are the real ones (`VehicleTops`, [vehicles.md](vehicles.md)) |
 | `MapDraw.swift` | The app's own pins, boards and signs as `MapIcon`s |
 | `MapHost.swift` | The view itself: gestures, camera, diffing, names |
 | `MapCanvas.swift` | The views: MapLibre's, the board with the markers over it, who the map is from |

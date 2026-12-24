@@ -13,10 +13,15 @@ enum VehicleArt {
         var tunnel = false
         /// Points from the rear to each door.
         var doors: [CGFloat] = []
+        /// The real vehicle's car it is (`VehicleRoster.cars`), once its picture is there: drawn instead of the plain shape.
+        var top: Int?, isTurned = false
+        /// Points a metre: what stands out of a car, its mirrors for one, needs room.
+        var metre: CGFloat = 0
+        fileprivate var margin: CGFloat { max(VehicleArt.margin, top == nil ? 0 : (metre * VehicleModel.room).rounded(.up)) }
     }
 
     /// Room round a part for its edge and shadow.
-    static let margin: CGFloat = 3
+    private static let margin: CGFloat = 3
     private static let cache: NSCache<Key, UIImage> = { let c = NSCache<Key, UIImage>(); c.countLimit = 2500; return c }()
     private final class Key: NSObject {
         let car: Car
@@ -25,11 +30,14 @@ enum VehicleArt {
         override func isEqual(_ o: Any?) -> Bool { (o as? Key)?.car == car }
     }
 
+    /// Whether that picture is drawn already.
+    static func has(_ car: Car) -> Bool { cache.object(forKey: Key(car)) != nil }
+
     static func image(_ car: Car) -> UIImage {
         let key = Key(car)
         if let hit = cache.object(forKey: key) { return hit }
-        let image = UIGraphicsImageRenderer(size: CGSize(width: car.length + 2 * margin, height: car.width + 2 * margin)).image { r in
-            r.cgContext.translateBy(x: margin, y: margin)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: car.length + 2 * car.margin, height: car.width + 2 * car.margin)).image { r in
+            r.cgContext.translateBy(x: car.margin, y: car.margin)
             draw(car, r.cgContext)
         }
         cache.setObject(image, forKey: key)
@@ -57,15 +65,24 @@ enum VehicleArt {
             g.fillPath()
         }
         if c.tunnel { return fill(body, c.fill, 0.4) }
+        let picture = c.top.flatMap(VehicleTops.shared.picture)
         g.saveGState()
         g.setShadow(offset: CGSize(width: 0, height: min(0.75, W * 0.05)), blur: min(2.5, W * 0.25), color: UIColor(white: 0, alpha: 0.3).cgColor)
-        fill(body, c.fill)
+        if let picture {
+            // (as long as the way it lies on, and a little wider than it is from further away)
+            let along = c.metre * VehicleModel.room, across = along * W / max(1, c.metre * VehicleTops.shared.width(c.top!))
+            g.interpolationQuality = .high
+            g.translateBy(x: L / 2, y: W / 2)
+            // (Core Graphics draws pictures upside down here)
+            g.scaleBy(x: c.isTurned ? -1 : 1, y: c.isTurned ? 1 : -1)
+            g.draw(picture, in: CGRect(x: -L / 2 - along, y: -W / 2 - across, width: L + 2 * along, height: W + 2 * across))
+        } else { fill(body, c.fill) }
         g.restoreGState()
-        if W >= 6 { // the roof
+        if W >= 6, picture == nil { // the roof
             let x0 = (c.back ? nose : corner) * 0.6 + inset * 0.5, x1 = L - (c.front ? nose + W * 0.32 : corner * 0.6 + inset * 0.5), r = max(0.5, W * 0.1)
             if x1 > x0, W > 2 * inset { fill(outline(CGRect(x: x0, y: inset, width: x1 - x0, height: W - 2 * inset), r, r), VehicleLook.shade(c.fill, 1.12)) }
         }
-        if W >= 7 { // the windscreens
+        if W >= 7, picture == nil { // the windscreens
             for x in [c.front ? L - nose * 0.55 - depth : -1, c.back ? nose * 0.55 : -1] where x >= 0 {
                 fill(outline(CGRect(x: x, y: side, width: depth, height: W - 2 * side), depth * 0.4, depth * 0.4), 0x151515, 0.45)
             }

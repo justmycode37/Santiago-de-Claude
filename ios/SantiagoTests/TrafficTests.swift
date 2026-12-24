@@ -37,6 +37,32 @@ import Testing
         #expect(t.coaches.isEmpty && t.vehicles.isEmpty)
     }
 
+    /// Up a mountain nothing is drawn out: each part and each gap is as long along the slope as it is in the plain, the parts join as before, and the middle one stays where it is.
+    @Test func aSlopeMakesNothingLonger() {
+        // (the slope gets steeper on the way: 0, 20, 45, 100 and 110 in a hundred)
+        for slopes in [[0, 0, 0], [0.45], [1.1], [0, 0.2, 0.45, 1, 1.1], [-0.45, 0.45], [-1, -1, -1, -1]] as [[Float]] {
+            var c = Self.train(slopes.count, east: 0, north: 5, sea: 0), sea: Float = 500
+            for i in c.indices {
+                if i > 0 { sea += (c[i].rear.x - c[i - 1].front.x) * slopes[i] }
+                let rear = SIMD3(c[i].rear.x, 5, sea)
+                sea += 25 * slopes[i]
+                c[i].lies(from: rear, to: SIMD3(c[i].front.x, 5, sea))
+            }
+            let before = c, k = c.count / 2
+            Traffic.closeUp(&c)
+            for i in c.indices {
+                #expect(abs(simd_distance(c[i].rear, c[i].front) - 25) < 0.001 && c[i].width == 3 && c[i].height == 4, "\(slopes) \(i)")
+                #expect(simd_distance(simd_normalize(c[i].front - c[i].rear), simd_normalize(before[i].front - before[i].rear)) < 0.001, "it lies as steep as before")
+                if i > 0 { #expect(abs(simd_distance(c[i - 1].front, c[i].rear) - 0.9) < 0.001, "\(slopes) \(i)") }
+            }
+            #expect(simd_distance(c[k].rear + c[k].front, before[k].rear + before[k].front) < 0.002)
+            if slopes.allSatisfy({ $0 == 0 }) { #expect(zip(c, before).allSatisfy { simd_distance($0.rear, $1.rear) < 0.001 && simd_distance($0.front, $1.front) < 0.001 }) }
+        }
+        var none: [Traffic.Coach] = []
+        Traffic.closeUp(&none)
+        #expect(none.isEmpty)
+    }
+
     /// The world is drawn for them only when there is something new to see.
     @Test func whatStandsStillAsksForNoFrame() {
         let t = Traffic(), part = TrafficPart()

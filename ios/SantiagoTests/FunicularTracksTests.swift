@@ -25,6 +25,19 @@ struct FunicularTracksTests {
         #expect(TrackSide.of(.funicular) == TrackSide(passes: true))
     }
 
+    /// Which way is up, where no heights are known: on the way and on the way back, from end to end and for the few metres a car is long.
+    @Test func theUpperEndIsKnown() throws {
+        let f = try Self.all()
+        #expect(f.ends.count > 85 && FunicularTracks(text: "").ends.isEmpty)
+        for (text, up) in [(Self.up, true), (Self.down, false)] {
+            let l = Self.way(text, f)
+            #expect(f.climbs(from: l.points[0], to: l.points[l.points.count - 1]) == up)
+            for x in stride(from: 5.0, to: l.lengthKm * 1000 - 14, by: 10) { #expect(f.climbs(from: Self.at(l, x), to: Self.at(l, x + 8.8)) == up, "\(x)") }
+        }
+        for l in f.lines { #expect(f.climbs(from: l.right[0], to: l.right[l.right.count - 1]) == f.climbs(from: l.right[l.right.count - 1], to: l.right[0]).map { !$0 }) }
+        #expect(f.climbs(from: CLLocationCoordinate2D(latitude: 47.45, longitude: 8.0), to: CLLocationCoordinate2D(latitude: 47.451, longitude: 8.0)) == nil)
+    }
+
     /// Up and down at once, as they go: beside each other in the loop, on one track before and after it.
     @Test func theCarsPassEachOther() throws {
         let f = try Self.all(), up = Self.way(Self.up, f), down = Self.way(Self.down, f), length = up.lengthKm * 1000
