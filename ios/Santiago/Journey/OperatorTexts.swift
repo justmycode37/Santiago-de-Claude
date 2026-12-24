@@ -62,6 +62,11 @@ final class OperatorTexts {
         }
     }
 
+    #if DEBUG
+    /// As if the iPhone had translated it (scenes: a simulator has no languages to translate with).
+    func pretend(_ text: String, says: String) { known[key(text)] = .translated(says) }
+    #endif
+
     static func onDevice(_ text: String, _ from: Locale.Language, _ to: Locale.Language) async -> String?? {
         switch await LanguageAvailability().status(from: from, to: to) {
         case .installed: return .some(try? await TranslationSession(installedSource: from, target: to).translate(text).targetText)

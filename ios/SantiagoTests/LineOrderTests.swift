@@ -23,6 +23,9 @@ struct LineOrderTests {
         ("IC 1\u{A0}· منصة 7", "^‹IC 1›\u{A0}· ‹منصة 7›"),
         ("حافلة 107 · منصة T", "^‹حافلة 107› · ‹منصة T›"),
         ("120 m · 12:04 – 13:10 · Olten", "^‹120 m› · [12:04 – 13:10] · ‹Olten›"),
+        // from when to when, alone too: the start is at the right; what has words keeps their way
+        ("04:15 – 05:27", "^[04:15 – 05:27]"),
+        ("Bern – Thun", "^‹Bern – Thun›"),
         // a change of platform is read from the old one to the new one
         ("منصة 7 → 5", "^‹منصة ‹7› ← ‹5››"),
         ("IC 1 · منصة T → U", "^‹IC 1› · ‹منصة ‹T› ← ‹U››"),

@@ -90,7 +90,7 @@ struct TimetableRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             JourneyRowPair {
-                Text(verbatim: "\(row.leave) – \(row.arrive)")
+                Text(line: "\(row.leave) – \(row.arrive)")
                     .font(.title3.bold()).monospacedDigit()
                     .strikethrough(row.cancelled)
                     .foregroundStyle(row.cancelled ? .secondary : .primary)

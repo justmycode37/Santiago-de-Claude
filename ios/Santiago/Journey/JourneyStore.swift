@@ -1108,6 +1108,18 @@ final class JourneyStore {
         canRetry = true
         phase = p
     }
+
+    /// Shows an answer as if the engine had given it `ago` seconds before (scenes).
+    func pretend(_ answer: Kante_V1_PlanResponse, ago: Double) async {
+        guard let from = app.origin, let to = app.to,
+              let r = JourneyPlanning.result(answer: answer, extra: nil, request: .init(), lessOutside: false, shelter: shelter) else { return }
+        clear()
+        let lines = await Self.timelines(r.list, to: to.shownName, via: nil, extraMin: 0)
+        (plannedFrom, plannedTo, plannedOwn) = (from, to, (from, to, nil))
+        (answeredAt, planKey) = (now().addingTimeInterval(-ago), wantedKey)
+        show(r, timelines: lines, selected: r.best.id)
+        phase = .loaded
+    }
     #endif
 
     // MARK: Sharing and the fare
