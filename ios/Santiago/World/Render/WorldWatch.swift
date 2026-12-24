@@ -97,7 +97,7 @@ extension WorldDiary {
     private static let key = "santiago.world.diary"
 
     /// Version and build of the app that runs.
-    static let app: String = {
+    nonisolated static let app: String = {
         let i = Bundle.main.infoDictionary ?? [:]
         return "\(i["CFBundleShortVersionString"] as? String ?? "?") (\(i["CFBundleVersion"] as? String ?? "?"))"
     }()
