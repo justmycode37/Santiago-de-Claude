@@ -103,6 +103,7 @@ extension WebIcon {
         static let north = WebIcon(width: 2.4, [.fill("M12 2.5L16 12L8 12Z", color: Color(hex: 0xE5484D)), .fill("M12 21.5L8 12L16 12Z", opacity: 0.45)])
         static let locate = WebIcon(width: 2.3, [.line("M19.5 4.5L4.5 11L11.1 12.9L13 19.5Z")], cap: .butt)
         static let closePage = WebIcon(box: CGRect(x: 0, y: 0, width: 14, height: 14), width: 2.4, [.line("M2.5 2.5L11.5 11.5M11.5 2.5L2.5 11.5")])
+        static let find = WebIcon(width: 2.4, [.line("M4 10.5C4 14.09 6.91 17 10.5 17C14.09 17 17 14.09 17 10.5C17 6.91 14.09 4 10.5 4C6.91 4 4 6.91 4 10.5Z"), .line("M15.5 15.5L20.5 20.5")])
     }
 
     /// index.html: the rows of the settings by their titles, with the colour of their tiles
