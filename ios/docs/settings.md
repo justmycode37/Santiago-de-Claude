@@ -50,6 +50,8 @@ are fetched when chosen. A change shows at once, without a restart.
   `check-strings.mjs` finds a `Text(verbatim:)` that puts such a line together on the spot; one that comes ready from a model it cannot see.
 - A delay ("+3 min"): `SwissTime.delay` or `shortDelay`, in the widgets `SignedNumber`; a floor ("−1"): `QuayText.level`, `StationLabels.signed`. In Arabic and Hebrew they keep the sign with its number;
   for VoiceOver `SignedNumber.spoken` takes the marks out again.
+- The app's page in the iPhone's Settings has a language as well. The later choice counts, wherever it was made (`AppLanguage.sync`, at every start): one made there becomes
+  the app's, one made in the app is told to iOS for what it draws itself. "None" there means the first of the iPhone's languages that is the app's own.
 - `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.
 - **What Google gets**: `Resources/Data/Strings/app-strings.json`, the app's own texts with their gaps as `{1}`, all at once. Never a place, a
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.

@@ -27,6 +27,24 @@ struct LanguageTests {
         #expect(AppLanguage.effective("gone", device: ["de"]).code == "de")
     }
 
+    /// The app's page in the iPhone's Settings has a language too: the later choice counts, wherever it was made.
+    @Test func theIPhonesSettings() {
+        // chosen there first, with nothing chosen in the app; then another one, and back to the iPhone's own
+        #expect(AppLanguage.sync(chosen: nil, system: "de-CH", known: nil) == .take("de"))
+        #expect(AppLanguage.sync(chosen: "de", system: "de-CH", known: "de-CH") == .nothing)
+        #expect(AppLanguage.sync(chosen: "de", system: "en-CH", known: "de-CH") == .take("en"))
+        #expect(AppLanguage.sync(chosen: "de", system: nil, known: "de-CH") == .take(nil))
+        #expect(AppLanguage.sync(chosen: nil, system: nil, known: nil) == .nothing)
+        // chosen in the app: iOS is told, and not again
+        #expect(AppLanguage.sync(chosen: "iw", system: nil, known: nil) == .tell("he") && AppLanguage.sync(chosen: "iw", system: "he", known: "he") == .nothing)
+        #expect(AppLanguage.sync(chosen: "fr", system: "de-CH", known: "de-CH") == .tell("fr"))
+        #expect(AppLanguage.sync(chosen: nil, system: "de", known: "de") == .tell(nil))
+        // the same one again there, then another
+        #expect(AppLanguage.sync(chosen: "de", system: "de-CH", known: "de") == .take("de") && AppLanguage.sync(chosen: "de", system: "it-CH", known: "de-CH") == .take("it"))
+        // one the app has none for
+        #expect(AppLanguage.sync(chosen: nil, system: "tlh", known: nil) == .take(nil) && AppLanguage.sync(chosen: nil, system: "tlh", known: "tlh") == .nothing)
+    }
+
     @Test func suggestions() {
         let ar = AppLanguage.of("ar")!
         #expect(AppLanguage.suggested(current: ar, device: ["pt-PT", "de-CH"]).map(\.code) == ["en", "pt-PT", "de", "ar", "fr", "it"])

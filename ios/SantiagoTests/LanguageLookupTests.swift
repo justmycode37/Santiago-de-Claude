@@ -53,6 +53,23 @@ import Testing
         #expect(LanguageStore.globalLanguages == own && LanguageStore.deviceLanguages == own)
     }
 
+    /// The phone in English, the app set to German on its page in the iPhone's Settings: the app is in German, also with nothing chosen in it before.
+    @Test func theIPhonesChoiceForTheAppCounts() throws {
+        let name = "santiago.tests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name)), settings = SettingsStore(defaults: defaults)
+        defer { defaults.removePersistentDomain(forName: name) }
+        func iPhone(_ list: [String]?) -> String? {
+            defaults.set(list, forKey: "AppleLanguages")
+            LanguageStore.syncSystem(settings, defaults: defaults, domain: name)
+            return settings.settings.language
+        }
+        #expect(iPhone(["de-CH", "en-CH"]) == "de" && iPhone(["en-CH"]) == "en" && iPhone(["de-CH"]) == "de" && iPhone(nil) == nil)
+        // chosen in the app, then changed there
+        settings.settings.language = "fr"
+        LanguageStore.syncSystem(settings, defaults: defaults, domain: name)
+        #expect((defaults.persistentDomain(forName: name)?["AppleLanguages"] as? [String]) == ["fr"])
+        #expect(iPhone(["it-CH"]) == "it")
+    }
+
     /// Answers every text with "‹…›" and remembers what was asked.
     private actor Google {
         var asked: [String] = []

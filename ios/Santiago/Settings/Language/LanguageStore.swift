@@ -149,6 +149,7 @@ final class LanguageStore {
 
     // MARK: The system's part
 
+    /// What iOS has for this app as it was last seen or written here; what iOS has.
     private static let ours = "santiago.language.system", system = "AppleLanguages"
 
     /// The device's languages, whatever the app was told to use.
@@ -162,19 +163,18 @@ final class LanguageStore {
     }
 
     /// Tells the system too, for what it draws in the app itself (the map's labels, its share sheet and calendar): from the
-    /// next start on. When the language was changed for this app in the iPhone's Settings, that is the choice.
-    static func syncSystem(_ settings: SettingsStore, defaults: UserDefaults = .standard) {
-        let chosen = settings.settings.language.flatMap(AppLanguage.of), mine = defaults.string(forKey: ours)
-        let now = (defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?[system] as? [String])?.first
-        if let mine, chosen?.tag == mine, now != mine {
-            settings.settings.language = now.flatMap(AppLanguage.of)?.code
-            defaults.removeObject(forKey: ours)
-        } else if let chosen {
-            defaults.set([chosen.tag], forKey: system)
-            defaults.set(chosen.tag, forKey: ours)
-        } else if mine != nil {
-            defaults.removeObject(forKey: system)
-            defaults.removeObject(forKey: ours)
+    /// next start on. When the language was changed for this app in the iPhone's Settings, that is the choice (`AppLanguage.sync`).
+    /// - Parameter domain: the app's own defaults, without the iPhone's list behind them
+    static func syncSystem(_ settings: SettingsStore, defaults: UserDefaults = .standard, domain: String = Bundle.main.bundleIdentifier ?? "") {
+        let now = (defaults.persistentDomain(forName: domain)?[system] as? [String])?.first
+        switch AppLanguage.sync(chosen: settings.settings.language, system: now, known: defaults.string(forKey: ours)) {
+        case .nothing: break
+        case .take(let code):
+            defaults.set(now, forKey: ours)
+            settings.settings.language = code
+        case .tell(let tag):
+            defaults.set(tag.map { [$0] }, forKey: system)
+            defaults.set(tag, forKey: ours)
         }
     }
 }
