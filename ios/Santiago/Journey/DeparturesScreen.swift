@@ -121,7 +121,7 @@ struct DeparturesScreen: View {
                 head
                 platforms
                 Ticking(every: 5) { list(now: $0) }
-                if let note = model.staleNote { QuietLine(text: Text(verbatim: note), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash").padding(.vertical, 10) }
+                if let note = model.staleNote { QuietLine(text: Text(line: note), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash").padding(.vertical, 10) }
                 if model.edge == nil { alsoNear }
             }
             .padding(.horizontal, 20)

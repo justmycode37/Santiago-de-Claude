@@ -199,7 +199,7 @@ private struct JourneyHead: View {
                     LeaveBell(timeline: timeline, now: context.now)
                 }
             }
-            if let stale { QuietLine(text: Text(verbatim: stale), symbol: offline ? "wifi.slash" : "clock.arrow.circlepath") }
+            if let stale { QuietLine(text: Text(line: stale), symbol: offline ? "wifi.slash" : "clock.arrow.circlepath") }
             if shared != nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
         }
     }
