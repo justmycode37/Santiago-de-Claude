@@ -62,7 +62,7 @@ if [ "$asan" = 1 ]; then
 fi
 while :; do
   for n in 1 2; do
-    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 swift test "${extra[@]}" "$@" > "$log" 2>&1 || ok=$?
+    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 swift test ${extra[@]+"${extra[@]}"} "$@" > "$log" 2>&1 || ok=$?
     [ $ok = 75 ] || break 2
   done
   sleep 3
