@@ -27,7 +27,23 @@ final class SettingsTests: XCTestCase {
     func testWhatCannotBeReadGivesTheDefaults() {
         let d = defaults()
         d.set(Data("{not json".utf8), forKey: SettingsStore.key)
-        XCTAssertEqual(SettingsStore(defaults: d).settings, Settings())
+        let store = SettingsStore(defaults: d), aside = Stored.damaged(SettingsStore.key)
+        XCTAssertEqual(store.settings, Settings())
+        // and is put aside before a change takes its place
+        store.settings.wheelchair = true
+        XCTAssertEqual(d.data(forKey: aside), Data("{not json".utf8))
+        XCTAssertTrue(SettingsStore(defaults: d).settings.wheelchair)
+    }
+
+    func testOneValueThatCannotBeReadLeavesTheOthers() {
+        let d = defaults()
+        d.set(Data(#"{"wheelchair":true,"walkKmh":"fast","modes":["train","rocket"],"language":"de"}"#.utf8), forKey: SettingsStore.key)
+        let s = SettingsStore(defaults: d).settings
+        XCTAssertTrue(s.wheelchair)
+        XCTAssertEqual(s.walkKmh, 4.7)
+        XCTAssertEqual(s.modes, [.train])
+        XCTAssertEqual(s.language, "de")
+        XCTAssertNil(d.data(forKey: Stored.damaged(SettingsStore.key)))
     }
 
     func testUnknownAndMissingFieldsKeepTheirDefaults() throws {
