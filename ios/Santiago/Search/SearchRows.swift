@@ -195,7 +195,7 @@ struct PlaceActions: View {
 
     var body: some View {
         let role = search.role(of: place)
-        Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: place) }
+        Button("Directions", systemImage: AppSymbol.directions) { search.plan(to: place) }
         Button("Start here", systemImage: "location") { search.startHere(place) }
         if place.kind == .stop { Button("Departures", systemImage: "clock") { search.openDepartures(place) } }
         if role == nil {
@@ -219,7 +219,7 @@ struct PlaceSwipes: ViewModifier {
         let role = search.role(of: place)
         content
             .swipeActions(edge: .leading) {
-                if isOn { Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: place) }.tint(Palette.accentGround) }
+                if isOn { Button("Directions", systemImage: AppSymbol.directions) { search.plan(to: place) }.tint(Palette.accentGround) }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if isOn, role == nil || role == .fav {

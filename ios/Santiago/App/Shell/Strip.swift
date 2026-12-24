@@ -52,7 +52,7 @@ private struct SearchStrip: View {
             if !search.query.isEmpty {
                 end("xmark.circle.fill", "Clear the destination") { search.setQuery("") }.foregroundStyle(.secondary)
             } else if search.assigning == nil {
-                end("arrow.turn.up.right", "Choose where the trip starts") {
+                end(AppSymbol.directions, "Choose where the trip starts") {
                     app.searching = false
                     app.open(.journeys)
                 }

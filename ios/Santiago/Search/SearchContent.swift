@@ -156,7 +156,7 @@ struct HistoryRow: View {
                      icon: fills ? Self.clock : SearchCategories.fromHistory(c)?.icon ?? SearchKind.other.icon)
         case .trip(let f, let t):
             RowLabel(title: Text(line: "\(f.title) → \(t.title)"), subtitle: "Trip",
-                     icon: SearchIcon(symbol: "arrow.turn.up.right"))
+                     icon: SearchIcon(symbol: AppSymbol.directions))
         }
     }
 

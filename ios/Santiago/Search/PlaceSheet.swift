@@ -130,7 +130,7 @@ private struct PlaceCardActions: View {
                     if let hp = place.historyPlace, place.kind != .pin { search.history.record(place: hp) }
                     search.plan(to: place)
                 } label: {
-                    Label("Directions", systemImage: "arrow.turn.up.right").fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                    Label("Directions", systemImage: AppSymbol.directions).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
                 }
                 .mainButton()
                 RoundGlassButton("location", label: "Start here") { search.startHere(place) }

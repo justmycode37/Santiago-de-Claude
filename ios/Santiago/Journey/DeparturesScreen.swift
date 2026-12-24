@@ -165,7 +165,7 @@ struct DeparturesScreen: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
-                CardAction("Directions", symbol: "arrow.triangle.turn.up.right.diamond.fill", prominent: true) {
+                CardAction("Directions", symbol: AppSymbol.directions, prominent: true) {
                     if app.isElsewhere { app.beginAnew() }
                     app.to = model.stop?.place() ?? stop
                     app.open(.journeys)

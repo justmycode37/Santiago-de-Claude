@@ -60,13 +60,13 @@ struct TimetableStart: View {
                     switch e.item {
                     case .place(let p): row(Text(verbatim: p.title), p.sub, p.searchResult.icon) { search.fill(start: false, with: p.searchResult.appPlace) }
                     case .trip(let from, let to):
-                        row(Text(verbatim: e.item.title), "", SearchIcon(symbol: "arrow.turn.up.right")) { search.fill(from: from.searchResult.appPlace, to: to.searchResult.appPlace) }
+                        row(Text(verbatim: e.item.title), "", SearchIcon(symbol: AppSymbol.directions)) { search.fill(from: from.searchResult.appPlace, to: to.searchResult.appPlace) }
                     case .category: EmptyView()
                     }
                 }
             }
             if offers.isEmpty, store.saved.list().isEmpty {
-                SheetNote("Where to?", detail: Text("Pick a destination above."), symbol: "arrow.triangle.turn.up.right.diamond")
+                SheetNote("Where to?", detail: Text("Pick a destination above."), symbol: AppSymbol.directions)
             }
             SavedJourneysList()
         }

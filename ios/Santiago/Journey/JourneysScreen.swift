@@ -134,7 +134,7 @@ struct JourneysScreen: View {
         } else if app.to == nil, isPage {
             TimetableStart()
         } else if app.to == nil {
-            SheetNote("Where to?", detail: Text("Pick a destination above, or search for a place and tap Directions."), symbol: "arrow.triangle.turn.up.right.diamond")
+            SheetNote("Where to?", detail: Text("Pick a destination above, or search for a place and tap Directions."), symbol: AppSymbol.directions)
             SavedJourneysList()
         } else if store.join?.needsStart == true {
             SheetNote("Where do you start?", detail: Text("Pick a start above to see where you can get on."), symbol: "person.2")
