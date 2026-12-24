@@ -300,9 +300,9 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
 - **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. For names that is part of the
   same answer; of the stops a few are looked at in each frame (0.06 ms), all of them within about a second, and once more when the map has come to rest. The traveller, the journey's own signs and what is chosen are always seen. Buildings hide nothing.
 
-- **What it costs**: measured in the simulator while the map turns (`world-meter:`, and `world-meter-bare:` without names), the main thread needs 0.004 to 0.005 ms for names in a usual frame, 0.05 to 0.06 ms at 95 % and
-  0.07 to 0.11 ms at 99 % (Bern station, Lauterbrunnen, Zürich station and all of Zürich, on a busy Mac; by the clock the same). What comes from the feed, collecting the map's signs and `laidOut` are in it.
-  The map's own layout of the stops' names, a few times a second, comes on top of that: 0.04 to 0.10 ms a frame on average. In five runs each over Zürich and Lauterbrunnen, just before that layout went on
+- **What it costs**: measured in the simulator while the map turns (`world-meter:`, and `world-meter-bare:` without names), the main thread needs 0.003 ms for names in a usual frame, 0.03 to 0.04 ms at 95 % and
+  0.04 to 0.05 ms at 99 % (Lauterbrunnen and all of Zürich, optimised, on a quiet Mac; by the clock the same). What comes from the feed, collecting the map's signs and `laidOut` are in it.
+  The map's own layout of the stops' names, a few times a second, comes on top of that: 0.05 to 0.06 ms a frame on average. In five runs each over Zürich and Lauterbrunnen, just before that layout went on
   during a move too, 0.50 % of the frames were late with names and 0.53 % without: no difference that can be told from the Mac's other work.
 - **Short of memory, or behind another page**: names that are seen stay, with the tiles they are from; out of sight all of it goes, picture and letters too. The list of names has a small buffer of its own, so that names
   do not go when the world's big ones are full; and where the picture of all is full, a name stays as it was until there is room for its new look.
