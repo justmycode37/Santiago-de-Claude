@@ -423,6 +423,7 @@ final class MapHost: NSObject {
             guard model.isAsleep else { return }
             (map.isHidden, model.isAsleep) = (false, false)
             world?.asleep(false)
+            picturesSeen()
             travellerChanged()
             return
         }
@@ -443,7 +444,10 @@ final class MapHost: NSObject {
     }
 
     @objc private func shortOfMemory() { spare = [] }
-    @objc private func cameBack() { refreshTheme(comingBack: true) }
+    @objc private func cameBack() {
+        refreshTheme(comingBack: true)
+        if !model.isAsleep { picturesSeen() }
+    }
 
     func styleChanged() { refreshTheme() }
 
@@ -1185,18 +1189,26 @@ extension MapHost: MLNMapViewDelegate {
         case .loadFromCache, .loadFromNetwork: pictures.withLock { $0.came(fromNetwork: operation == .loadFromNetwork) }
         case .requestedFromNetwork, .error:
             guard pictures.withLock({ $0.asked(at: CACurrentMediaTime()) }) else { return }
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(PictureWatch.patience + 0.1))
-                self?.missPictures()
-            }
+            Task { @MainActor [weak self] in self?.lookForPictures() }
         default: break
         }
     }
 
-    private func missPictures() {
-        guard ground == .satellite, !model.isAsleep, pictures.withLock({ $0.isDue(at: CACurrentMediaTime()) }) else { return }
-        model.picturesMissed += 1
+    /// In a while: whether one has come.
+    private func lookForPictures() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(PictureWatch.patience + 0.1))
+            guard let self, ground == .satellite else { return }
+            let isSeen = !model.isAsleep && UIApplication.shared.applicationState != .background
+            switch pictures.withLock({ $0.look(at: CACurrentMediaTime(), isSeen: isSeen) }) {
+            case .nothing: break
+            case .say: model.picturesMissed += 1
+            case .lookAgain: lookForPictures()
+            }
+        }
     }
+
+    private func picturesSeen() { if pictures.withLock({ $0.seen(at: CACurrentMediaTime()) }) { lookForPictures() } }
 
     func mapView(_ mapView: MLNMapView, viewFor annotation: any MLNAnnotation) -> MLNAnnotationView? {
         let v = MLNAnnotationView(annotation: annotation, reuseIdentifier: nil)

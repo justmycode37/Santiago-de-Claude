@@ -40,7 +40,8 @@ struct MapPage: View {
             .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
-            .onChange(of: app.map.picturesMissed) { app.journeys.say(String(localized: "The satellite view could not be loaded.")) }
+            // (not on the way: a trip goes through one tunnel after the other)
+            .onChange(of: app.map.picturesMissed) { if !tracking.isTracking { app.journeys.say(String(localized: "The satellite view could not be loaded."), nil) } }
             .onAppear(perform: addLayers)
     }
 
