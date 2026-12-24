@@ -11,6 +11,8 @@ final class AppRouter {
     private(set) var waiting: Waiting?
     /// A link whose add-on is off: carried out once it is switched on, as long as the add-ons are open.
     private(set) var forAddon: AppLink?
+    /// A GPX file opened before the unlock (`BeforeUnlockScreen`): Outdoors takes it as it appears.
+    @ObservationIgnored var file: URL?
     @ObservationIgnored private var count = 0
     @ObservationIgnored private var task: Task<Void, Never>?
 

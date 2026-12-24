@@ -27,7 +27,10 @@ final class BeforeUnlock: NSObject, UNUserNotificationCenterDelegate {
         // (the stores take these over as they are made)
         UNUserNotificationCenter.current().delegate = self
         TripActivityActions.end = {
-            Task { await start.ready().live.tracking.forget() } // (or the trip would be offered again, and its alarms come)
+            Task { await start.ready().live.tracking.forget() } // (or the trip would be offered again)
+            // (its alarms to get off may come before the unlock)
+            let notices = SystemNotices()
+            notices.remove(await notices.pendingIDs().filter { $0.hasPrefix(TripReminders.stopPrefix) })
             await TripActivity.endOrphans()
         }
         TripActivityActions.next = { await TripActivity.markOrphans() }
@@ -52,10 +55,17 @@ final class BeforeUnlock: NSObject, UNUserNotificationCenterDelegate {
             Task { await start.ready().live.reminders.answer(content, id) }
             return
         }
-        // ("5 more minutes" cannot wait for the unlock: the same reminder again, with all that it carries)
+        // ("5 more minutes" cannot wait for the unlock: the same reminder again, with all that it carries; under the name that no other trip's has)
         guard let again = content.mutableCopy() as? UNMutableNotificationContent else { return }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: TripReminders.leaveID, content: again,
-                                                                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: TripReminders.snoozeS, repeats: false)))
+        let notices = SystemNotices(), pressed = ContinuousClock.now
+        notices.add(UNNotificationRequest(identifier: TripReminders.snoozedID, content: again, trigger: UNTimeIntervalNotificationTrigger(timeInterval: TripReminders.snoozeS, repeats: false)))
+        Task {
+            let reminders = await start.ready().live.reminders, ago = (ContinuousClock.now - pressed) / Duration.seconds(1)
+            guard ago < TripReminders.snoozeS - 1 else { return } // (it has come)
+            // (from here on the app knows of it: it can be seen and taken back)
+            notices.remove([TripReminders.snoozedID])
+            reminders.answer(content, id, ago: ago)
+        }
     }
 }
 
@@ -75,7 +85,9 @@ struct BeforeUnlockScreen: View {
         }
         .onChange(of: phase, initial: true) { _, _ in start.look() }
         // (what they tapped to come here is not lost)
-        .onOpenURL { if let link = AppLink($0) { AppRouter.shared.open(link) } }
+        .onOpenURL { url in
+            if url.isFileURL { AppRouter.shared.file = url } else if let link = AppLink(url) { AppRouter.shared.open(link) }
+        }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let link = $0.webpageURL.flatMap(AppLink.init) { AppRouter.shared.open(link) } }
         .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in Task { await start.ready().live.openTracking() } }
     }

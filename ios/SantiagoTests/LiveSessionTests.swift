@@ -601,6 +601,16 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(notices.pending[TripReminders.leaveID])
     }
 
+    /// "5 more minutes" pressed before the first unlock: only the time that is left is waited.
+    func testAnAnswerHeardLateCountsFromWhenItWasGiven() async throws {
+        list("a", in: 4)
+        let t = try XCTUnwrap(app.journeys.timelines["a"])
+        _ = await reminders.toggleLeave(t, journey: app.journeys.keepable(t))
+        reminders.answer(try XCTUnwrap(notices.pending[TripReminders.leaveID]).content, ReminderCenter.Action.snooze.rawValue, ago: 100)
+        XCTAssertEqual(try XCTUnwrap(notices.pending[TripReminders.leaveID]?.trigger as? UNTimeIntervalNotificationTrigger).timeInterval, 200, accuracy: 2)
+        XCTAssertEqual(try XCTUnwrap(reminders.rules.leave).at, AppClock.now.timeIntervalSince1970 + 200, accuracy: 3)
+    }
+
     func testOnePutOffBesideAnotherIsKnownAfterARestart() async throws {
         list("a", in: 4)
         let a = try XCTUnwrap(app.journeys.timelines["a"])

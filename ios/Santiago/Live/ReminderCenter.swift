@@ -136,13 +136,14 @@ final class ReminderCenter: NSObject {
     func open(_ l: TripReminders.Leave) { acted?(Answer(kind: .leave, action: nil, trip: l.trip, journey: l.journey)) }
 
     /// What the traveller answered to a notification.
-    func answer(_ content: UNNotificationContent, _ id: String) {
+    /// - Parameter ago: so many seconds ago, where the app could not hear it at once
+    func answer(_ content: UNNotificationContent, _ id: String, ago: Double = 0) {
         guard let kind = TripNotice.Kind(rawValue: content.categoryIdentifier) else { return }
         let info = content.userInfo, action = Action(rawValue: id), trip = info[Self.tripKey] as? String
         let journey = (info[Self.journeyKey] as? Data).flatMap { try? JSONDecoder().decode(SharedJourney.self, from: $0) }
         if action == .snooze {
             let kept = info.reduce(into: [String: Any]()) { if let k = $1.key as? String { $0[k] = $1.value } }
-            return book(rules.snooze(TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body), trip: trip ?? "", journey: journey, now: now()), info: kept)
+            return book(rules.snooze(TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body), trip: trip ?? "", journey: journey, now: now() - ago), info: kept)
         }
         acted?(Answer(kind: kind, action: action, trip: trip, journey: journey))
     }

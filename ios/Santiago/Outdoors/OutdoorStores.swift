@@ -130,6 +130,10 @@ struct OutdoorStores: ViewModifier {
                     s.home = { [weak search] in search?.saved.get(.home).map { SportPoint($0.p.lon, $0.p.lat) } }
                 }
                 outdoors.listen(app.location)
+                if let url = AppRouter.shared.file {
+                    AppRouter.shared.file = nil
+                    receive(url)
+                }
             }
             .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
             .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
@@ -156,16 +160,18 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
-            .onOpenURL { url in
-                guard url.isFileURL else { return }
-                let isOn = addons.isEnabled(.hiking)
-                Task {
-                    // (its page, or the add-ons, are in the sheet under them; what went wrong is said in an alert)
-                    await app.uncovered()
-                    if !isOn { app.open(.addons) }
-                    await outdoors.hikes.receive(url, isOn: isOn)
-                }
-            }
+            .onOpenURL { if $0.isFileURL { receive($0) } }
+    }
+
+    /// A GPX file from another app.
+    private func receive(_ url: URL) {
+        let isOn = addons.isEnabled(.hiking)
+        Task {
+            // (its page, or the add-ons, are in the sheet under them; what went wrong is said in an alert)
+            await app.uncovered()
+            if !isOn { app.open(.addons) }
+            await outdoors.hikes.receive(url, isOn: isOn)
+        }
     }
 
     // MARK: The sheet and the map in step
