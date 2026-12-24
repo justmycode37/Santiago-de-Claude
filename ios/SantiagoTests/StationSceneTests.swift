@@ -23,6 +23,13 @@ final class StationSceneTests: XCTestCase {
             }
         }
     }
+    /// Which builds there were, and whether on the main thread.
+    nonisolated private final class Made: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Bool] = []
+        var onMain: [Bool] { lock.withLock { all } }
+        func add() { lock.withLock { all.append(Thread.isMainThread) } }
+    }
     private let gate = Gate()
     private let model = try! StationScriptPayload.decode(Station3D.Model.self, from: Data(Station3DFixture.script.utf8))
     private var solid: Station3D.Solid {
@@ -64,6 +71,24 @@ final class StationSceneTests: XCTestCase {
         var t = c.now
         for _ in 0..<4000 where c.playing { t += 0.09; c.tick(t); if let i = c.step { XCTAssertLessThan(i, c.route?.steps.count ?? 0) } }
         XCTAssertFalse(c.playing)
+    }
+
+    /// Opening a station lays it out once, and not on the main actor.
+    func testAStationIsLaidOutOnce() async throws {
+        let c = StationSceneController(model: model, solid: solid, look: StationLook(dark: false)), way = try way(to: "1")
+        XCTAssertTrue(c.plan.solid.slabs.isEmpty, "nothing yet")
+        XCTAssertEqual(c.plan.levels.map(\.id), model.levels.map(\.id).sorted())
+        let made = Made()
+        c.builder = { m, s, w, l in
+            made.add()
+            return await StationSceneController.build(m, s, w, l)
+        }
+        await c.setRoute(way)
+        XCTAssertEqual(made.onMain, [false])
+        XCTAssertEqual(c.plan.solid.slabs.count, solid.slabs.count)
+        XCTAssertEqual(c.route?.steps, way.steps)
+        await c.setLook(StationLook(dark: false))
+        XCTAssertEqual(made.onMain.count, 1, "the same light: nothing is built again")
     }
 
     func testPlayTappedWhileAShorterWayIsBuilt() async throws {
