@@ -30,7 +30,7 @@ final class DemoMap: UIView, MLNMapViewDelegate {
         let track = DemoRoute.track
         stops = [("Hirschengraben", track.at(DemoRoute.rideStart), true), ("Bern, Bahnhof", track.at(DemoRoute.rideEnd), false),
                  (String(localized: "Main entrance"), DemoRoute.walk3.at(DemoRoute.walk3.total), false)]
-            .map { (UIHostingConfiguration { DemoStop(name: $0.0, isLeft: $0.2) }.margins(.all, 0).makeContentView(), DemoRoute.coordinate($0.1)) }
+            .map { name, at, isLeft in (UIHostingConfiguration { DemoStop(name: name, isLeft: isLeft) }.margins(.all, 0).makeContentView(), DemoRoute.coordinate(at)) }
         super.init(frame: size)
         clipsToBounds = true
         isUserInteractionEnabled = false
