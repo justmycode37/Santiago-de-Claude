@@ -71,7 +71,7 @@ final class LiveTripTrackingTests: XCTestCase {
 
     /// However long before the trip: where they are, and which way it goes from there.
     func testTheCameraLongBeforeTheTrip() throws {
-        for ahead in [35 * 60.0, 20 * 3600] {
+        for ahead: Double in [2_100, 72_000] {
             var m = town()
             m.fix(5, 0, NOW - ahead)
             let here = try XCTUnwrap(m.f.here(now: NOW - ahead))
