@@ -213,8 +213,10 @@ final class JourneyStore {
     /// Routes its walks again, beside the live times; and there are newer ones since it looked at them.
     @ObservationIgnored private var walkTask: Task<Void, Never>?
     @ObservationIgnored private var hasMoved = false
-    /// The ways through the 3D stations that are known, and the round that asks for the others.
+    /// The ways through the 3D stations that are known, those being worked out (whoever needs one meanwhile waits for the same), and the
+    /// round that asks for the others.
     @ObservationIgnored private var stationWays: [StationAsk: StationWay] = [:]
+    @ObservationIgnored private var comingWays: [StationAsk: Task<StationWay?, Never>] = [:]
     /// So long a walk with a moved platform waits for the station's own way (s).
     @ObservationIgnored var stationS = 4.0
     @ObservationIgnored private var stationTask: Task<Void, Never>?
@@ -822,29 +824,35 @@ final class JourneyStore {
         guard let t = timelines[id], !isKeptByFollowed(id) else { return }
         let asks = Set(t.steps.indices.compactMap { t.steps[$0].isStations && !again ? nil : stationAsk($0, in: t) }.filter { stationWays[$0] == nil })
         guard !asks.isEmpty else { return }
-        let found = await stationWays(asks)
+        _ = await ways(asks)
         if Task.isCancelled { return }
-        stationWays.merge(found) { _, new in new }
         takeStationWays(id, again: again)
     }
 
-    private func stationWays(_ asks: Set<StationAsk>) async -> [StationAsk: StationWay] {
-        let stations = stations, engine = engine
-        return await withTaskGroup(of: (StationAsk, StationWay?).self) { group in
-            for a in asks { group.addTask { (a, await StationWay.find(a, stations: stations, street: engine.walk)) } }
-            var out: [StationAsk: StationWay] = [:]
-            for await (a, way) in group { out[a] = way }
-            return out
-        }
-    }
-
-    /// The ways for the walks of the trip that is followed (Live/TrackingStore.swift), which keeps its own as it goes: known already, or worked out now.
+    /// The ways for some walks: known already, being worked out, or asked for now. (Also for the trip that is followed, which keeps its own as
+    /// it goes: Live/TrackingStore.swift.)
     func ways(_ asks: Set<StationAsk>) async -> [StationAsk: StationWay] {
-        let known = stationWays.filter { asks.contains($0.key) }, open = asks.subtracting(known.keys)
-        if open.isEmpty { return known }
-        let found = await stationWays(open)
-        stationWays.merge(found) { _, new in new }
-        return known.merging(found) { _, new in new }
+        var out = stationWays.filter { asks.contains($0.key) }
+        // (all of them are under way before the first is waited for)
+        let coming = asks.subtracting(out.keys).map { ($0, way(for: $0)) }
+        for (ask, task) in coming { out[ask] = await task.value }
+        return out
+    }
+    /// One that was not to be had is asked for again the next time.
+    private func way(for ask: StationAsk) -> Task<StationWay?, Never> {
+        if let coming = comingWays[ask] { return coming }
+        let stations = stations, engine = engine
+        let task = Task { [weak self] in
+            let way = await Self.find(ask, stations, engine)
+            self?.comingWays[ask] = nil
+            if let way { self?.stationWays[ask] = way }
+            return way
+        }
+        comingWays[ask] = task
+        return task
+    }
+    @concurrent private nonisolated static func find(_ ask: StationAsk, _ stations: StationWalks, _ engine: JourneyEngine) async -> StationWay? {
+        await StationWay.find(ask, stations: stations, street: engine.walk)
     }
 
     /// Puts the known ways on a journey's walks as they are now: one whose platform has moved since asks for another.
@@ -882,14 +890,13 @@ final class JourneyStore {
         let asks = Set(due.compactMap { stationAsk($0, in: t) }), before = liveRound
         if !asks.isEmpty {
             // (a model that is not on the phone yet may take minutes: the engine's walk stands until the station's way comes)
-            let coming = Task { [weak self] in await self?.stationWays(asks) ?? [:] }
-            let found = await Within.seconds(stationS) { await coming.value }
+            let coming = Task { [weak self] in _ = await self?.ways(asks) }
+            let inTime: Void? = await Within.seconds(stationS) { await coming.value }
             guard before == liveRound else { return }
-            if let found { stationWays.merge(found) { _, new in new } } else {
+            if inTime == nil {
                 Task { [weak self] in
-                    let found = await coming.value
+                    await coming.value
                     guard let self, before == liveRound else { return }
-                    stationWays.merge(found) { _, new in new }
                     takeStationWays(id)
                 }
             }
