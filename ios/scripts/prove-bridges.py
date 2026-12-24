@@ -15,6 +15,7 @@ from swiss_land import crossed, heading, land, metres, strip, surface, things
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
 LED = ROOT / "ios/scripts/bridge-ends.json"
+MARKS = ROOT / "ios/Santiago/Resources/Landmarks/landmarks.json"
 GAPS = ROOT / "ios/scripts/bridge-gaps.json"
 GAP_WORDS = {"245D8010": "the lowest steps of a staircase, which its deck in the tiles lacks"}
 OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's without a deck: looked at on the aerial pictures and beside the survey's lines (24 December 2026)
@@ -25,7 +26,7 @@ OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's w
     "shorter or lower in the survey": (37341059, 209620824, 219079750),
     "three metres of open air between two tunnels": (1191483567,)}.items() for w in ways}
 # Ends led on by more than 7.5 m and high over the land: looked at on swisstopo's aerial pictures (24 December 2026), they lie on their own road or track, or go into their tunnel. Others of that kind have a word in `BY_EYE` (make-bridges.py).
-LOOKED_AT = set("""08824C3C 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
+LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
@@ -250,16 +251,32 @@ def gaps(f, cache):
     print(f"  of {len(known)} decks of rails and roads {(known < 0.3).mean():.1%} are within 0.3 m of the survey's height, {len(wrong)} more than 1.3 m off it; not compared: {np.isnan(off).sum()} paths, stairs and those of another number")
     bad += [f"{f['id'][i]:08X} ({KINDS[f['way'][i]]}) at {lines[i][:, 0].mean():.0f}, {lines[i][:, 1].mean():.0f} is {off[i]:.1f} m off the survey's height" for i in wrong]
     # A funicular's deck ends on the land, if its track gets there: its cars stay on the track.
-    climbs = g.climbing(rail, f["id"], lines, f["joined"])
+    climbs = g.climbing(rail, f["id"], lines, f["joined"], g.CLIMBS + 0.1)
     print(f"  {len(climbs)} ends of funiculars' decks hang over the land though the track is on it within {g.ALONG} m")
     bad += [f"{f['id'][n]:08X} (funicular) ends over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, though the track goes on to it" for n, e, _ in climbs]
     # A bridge goes on to the land where its way does: with a deck no map has, or there is a word why not.
-    # (too long or too short to be led on straight is no reason: a deck along the way is)
-    led = {(i, e) for i, e, *_, w in json.loads(LED.read_text()) if w not in (*KINDS, "long path", "short")}
-    air = [(n, e, o, m) for n, e, o, m in g.in_the_air(rail, road, f["id"], f["way"], lines, f["joined"]) if (f"{f['id'][n]:08X}", e) not in led]
+    # (that it cannot be led on straight is no reason, for a deck along the way can: only a house is, or what was looked at, `BY_EYE`)
+    led = {(i, e) for i, e, _, _, by, w in json.loads(LED.read_text()) if not by and w in ("motorway", "ramp", "bend", "house", "roundabout")}
+    air = [(n, e, o, m) for n, e, o, m, _ in g.in_the_air(rail, road, f["id"], f["way"], f["width"], lines, f["joined"]) if (f"{f['id'][n]:08X}", e) not in led]
     print(f"  {len(air)} ends hang more than {g.CHECKED} m over the land though their way is on it within {g.WIDE} m")
+    # (nor is one that is not drawn, as a landmark stands for it)
+    modelled = {int(i.removeprefix("ID_")[:8], 16) for m in json.loads(MARKS.read_text())["landmarks"] for i in m.get("replaces", [])}
     known = lambda n, e: next((w for v in ("road", "rail") for u, y, long, w in words[v, f"{f['id'][n]:08X}"] if math.hypot(u - lines[n][-e, 0], y - lines[n][-e, 1]) < long + g.WIDE), None)
-    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e)]
+    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e) and int(f["id"][n]) not in modelled]
+    # A deck lies along its way: not across it, though it may be wider than long, and without a hook. (Winding stairs turn back too: where the deck is the survey's line, point by point, it is right.)
+    is_line = lambda l, q: len(l) == len(q) and min(np.hypot(*(l - p)[:, :2].T).max() for p in (q, q[::-1])) < 0.3
+    turned, own = [], [{int(v): i for i, v in enumerate(l.t["id"]) if len(l[i]) > 1} for l in (road, rail)]
+    for n, l in enumerate(lines):
+        rides = int(KINDS[f["way"][n]] in ("rail", "narrow", "tram"))
+        i = own[rides].get(int(f["id"][n]))
+        # (eight digits are not enough to be sure: another thing somewhere else may have them too)
+        if i is not None and not f["cut"][n] and np.hypot(*((q := (road, rail)[rides][i])[:, :2].mean(0) - l[:, :2].mean(0))) < 500 and (g.across(l, q) or g.turns_back(l, 0.5, -0.1) and not g.turns_back(q, 0.1, 0.1) and not is_line(l, q)): turned.append(n)
+    print(f"  {len(turned)} decks lie across their way or have a hook")
+    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) at {lines[n][0, 0]:.0f}, {lines[n][0, 1]:.0f} lies across its way or has a hook" for n in turned]
+    # Two decks that go on into each other meet.
+    joints = g.open_gaps(f["way"], lines, f["joined"], 1.0)
+    print(f"  {len(joints)} open joints between two decks")
+    bad += [f"{f['id'][i]:08X} ({KINDS[f['way'][i]]}) at {lines[i][-e, 0]:.0f}, {lines[i][-e, 1]:.0f} ends {np.hypot(*(p - lines[i][-e])[:2]):.1f} m before the deck that goes on there" for i, e, p in joints]
     # Below a deck the app draws what the maps have as a tunnel as a road or a track on the land: only what is there.
     cuts = np.flatnonzero(f["cut"])
     shallow = g.open_below(rail, road, [lines[i] for i in cuts])
@@ -334,12 +351,11 @@ if __name__ == "__main__":
         print(f"  {name}: {h:.1f} m, {length[i]:.0f} m long, {KINDS[f['way'][i]]}, {STRUCTURES[f['structure'][i]]}, {away[j]:.0f} m from the place asked for{'' if ok else '   <- not as known'}")
         if not ok: bad.append(name)
     ids, wanted = set(f["id"].tolist()), collections.Counter()
-    marks = ROOT / "ios/Santiago/Resources/Landmarks/landmarks.json"
-    if marks.exists():
-        for m in json.loads(marks.read_text())["landmarks"]:
+    if MARKS.exists():
+        for m in json.loads(MARKS.read_text())["landmarks"]:
             there = [u for u in m.get("replaces", []) if int(u.removeprefix("ID_").strip("{}")[:8], 16) in ids]
             if there: print(f"  {m['id']} stands for {len(there)} of them")
-        twice = in_landmarks(f, json.loads(marks.read_text())["landmarks"])
+        twice = in_landmarks(f, json.loads(MARKS.read_text())["landmarks"])
         for w in twice[:20]: print("   ", w)
         if twice: bad.append(f"{len(twice)} decks in a landmark's model")
     if a.ends:
