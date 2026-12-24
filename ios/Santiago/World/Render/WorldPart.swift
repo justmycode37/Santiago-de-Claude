@@ -37,6 +37,8 @@ protocol WorldPart: AnyObject {
     var isReady: Bool { get }
     /// Somewhere in the picture nothing of it is there yet, or only far too coarsely.
     var isBare: Bool { get }
+    /// The names it writes on the map are there, all there are for this view: they may take the place of the flat map's (`NameShift`). Asked after `prepare`.
+    var hasNames: Bool { get }
     /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
     func makeRoom(_ bytes: Int)
 }
@@ -48,11 +50,12 @@ extension WorldPart {
     func shrink() {}
     var isReady: Bool { true }
     var isBare: Bool { false }
+    var hasNames: Bool { true }
     func makeRoom(_ bytes: Int) {}
 }
 
-/// The map's picture, as what is drawn over the world needs it: pixels, pixels a point, and how far the world is there, 0…1.
-struct WorldOver { var pixels: SIMD2<Float>, scale: Float, blend: Float }
+/// The map's picture, as what is drawn over the world needs it: pixels, pixels a point, how far the world is there, and how far its names are, 0…1.
+struct WorldOver { var pixels: SIMD2<Float>, scale: Float, blend: Float, names: Float }
 
 /// How high the land is at a place, metres above the sea; nil where it is not known. For any thread.
 ///

@@ -65,6 +65,10 @@ final class NamePart: WorldPart {
     static var isOff = false
     #endif
 
+    /// Nothing was missing for the last answer; when the last one came for which something was, or something was still on its way.
+    private var isAll = false, heard: Double?
+    private(set) var hasNames = false
+
     /// Every name there is room for is there and has come in. (For pictures and tests.)
     var isSettled: Bool { !isBusy && coming == nil && drawn != nil }
     /// How many there are, without those that go.
@@ -88,7 +92,7 @@ final class NamePart: WorldPart {
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         (self.world, isResting) = (world, false)
         #if DEBUG
-        if Self.isOff { return false }
+        if Self.isOff { hasNames = true; return false }
         NameCost.frame()
         #endif
         return NameCost.time {
@@ -101,8 +105,19 @@ final class NamePart: WorldPart {
                 if let l = c.load { loads.add(l) }
             }
             ask(frame, world)
+            hasNames = stand(frame, world)
             return coming != nil || isOnItsWay || frame.time - (drawn?.at ?? -1) < (drawn?.batch.isMoving == true ? max(NameShader.fade, SignGround.takes) : NameShader.fade)
         }
+    }
+
+    /// What is there is all there is to come. (Without a network some of it never comes: then as soon as nothing has been on its way for a while.)
+    private func stand(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        guard let last = heard, coming == nil else { return false }
+        if isAll { return true }
+        let busy = world.feed.isBusy, left = busy ? WorldEntry.quiet : WorldEntry.quiet - (frame.time - last)
+        if busy { heard = frame.time }
+        if left > 0 { world.soon(left) }
+        return left <= 0
     }
 
     /// The pictures of new names go into the one they are all in, between the frames: nothing is written to where one on its way reads.
@@ -153,6 +168,8 @@ final class NamePart: WorldPart {
                     if let world, !self.isResting { self.want(a, world.feed) }
                     if let b = a.batch { self.coming = (b, a.load, CACurrentMediaTime()) }
                     if a.isShort { self.turn.again() }
+                    if !a.isAll || self.heard == nil { self.heard = CACurrentMediaTime() }
+                    self.isAll = a.isAll
                 }
                 // (it moved meanwhile, or something came: in a frame of its own)
                 world?.feed.arrived()
@@ -188,10 +205,10 @@ final class NamePart: WorldPart {
         #if DEBUG
         if Self.isOff { return }
         #endif
-        guard let program, let d = drawn, !d.batch.names.isEmpty else { return }
+        guard map.names > 0, let program, let d = drawn, !d.batch.names.isEmpty else { return }
         NameCost.time {
             var place = frame.place(d.batch.middle)
-            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.blend, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since))
+            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.names, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since))
             e.setRenderPipelineState(program)
             e.setDepthStencilState(world.gpu.always)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
@@ -220,6 +237,7 @@ final class NamePart: WorldPart {
         (wanted, used, wantedGlyphs) = ([], [], [])
         // (what a frame on its way still reads is kept by that one)
         (drawn, coming, loads) = (nil, nil, NameLoads())
+        (isAll, heard, hasNames) = (false, nil, false)
     }
 }
 
@@ -337,6 +355,8 @@ actor NameMaker {
         var generation: Int
         /// Not all had room in the picture, or there was no memory: to be asked again once others have faded away.
         var isShort = false
+        /// It is known of every tile and every letter what there is.
+        var isAll = false
     }
 
     private let device: any MTLDevice
@@ -430,6 +450,7 @@ actor NameMaker {
             }
             if let p = pictures[key] { names.append((n, p, a.style)) }
         }
+        out.isAll = gaps.isEmpty && out.missing.isEmpty
         settle(f.time, shownAt: a.shownAt)
         let places = NameBoard.place(names.map { n in
             NameBoard.Name(at: n.name.at, sign: n.picture.sign, places: n.picture.places, stays: standing[n.name.id].flatMap { $0.left == nil ? $0.side : nil })

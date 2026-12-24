@@ -313,7 +313,11 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
 Not there: what fills an area (the circle of how exact a position is), and overlays of tiles.
 
 ### Names
-MapLibre's names lie under the world. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
+MapLibre's names lie on the flat map. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
+
+- **While 3D comes in** the flat map's own names stay: the world lies under them in the style, over the ground, lines and shapes. They go (`MapHost.showsFlatNames`) once the world is all there and its names stand, every tile
+  and letter known (`WorldPart.hasNames`) or, without a network, nothing on its way for a second; the world's come in all at once then, in 0.2 s, and only after that the flat ones go (`NameShift`). They are the world's until the map
+  lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn. So there is no moment without names.
 
 - **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
   is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing

@@ -43,6 +43,9 @@ final class WorldRenderer {
     /// The world covers the whole map (true), or the flat one is needed again (false): never called from within a frame.
     var covering: (Bool) -> Void = { _ in }
     private var covers = false
+    /// The world's own names stand (true), or the flat map's are needed (false), over the world: never called from within a frame.
+    var naming: (Bool) -> Void = { _ in }
+    private var names = NameShift(), asksForNames = false
     /// Degrees of tilt the flat map is needed again below, and hidden above.
     private static let hides = 6.0...8.0
     /// Frames the flat map has to come back in before the world fades.
@@ -252,6 +255,11 @@ final class WorldRenderer {
             if blend == 0 { left() }
         }
         reach(isClear: isClear)
+        // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
+        let ours = names.isOurs
+        if names.frame(isWanted: goal == 1 && blend == 1 && hides, hasNames: parts.allSatisfy(\.hasNames), step: fades ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
+        if names.isOurs != ours { name(!ours) }
+        if blend == 0 { names = NameShift() }
         // (as long as its picture is needed the flat map goes on under the world)
         let pictures = context.ground?.pictures ?? .all, sight = context.sight
         if blend == 1, goal == 1, hides, !covers, pictures != .few || !sight.isPossible { cover(true) }
@@ -308,6 +316,7 @@ final class WorldRenderer {
         WorldStages.reach("sight whole", context.sight.isWhole)
         WorldStages.reach("3D begins", blend > 0)
         WorldStages.reach("3D stands", blend == 1 && growing == 1)
+        WorldStages.reach("names", names.isOurs)
         WorldStages.reach("ground 4/5", land.pictures != .few)
         WorldStages.reach("ground all", land.pictures == .all)
         guard let houses = parts.lazy.compactMap({ $0 as? BuildingPart }).first else { return }
@@ -329,6 +338,7 @@ final class WorldRenderer {
     }
     /// The map has drawn a frame. - Parameter whole: with all of its tiles
     func drawn(whole: Bool) {
+        if whole, asksForNames { asksForNames = false; names.flatIsThere(); wantsFrame() }
         guard takesSight else { return }
         context.sight.drawn(whole: whole)
         if whole, blend == 0 { wantsFrame() }
@@ -369,6 +379,14 @@ final class WorldRenderer {
         DispatchQueue.main.async { [covering] in covering(all) }
     }
 
+    private func name(_ ours: Bool) {
+        asksForNames = false
+        DispatchQueue.main.async { [weak self, naming] in
+            naming(ours)
+            if let self, names.isOurs == ours { asksForNames = !ours }
+        }
+    }
+
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
         guard drawn, let compose, let targets, let frame else { return }
@@ -386,7 +404,7 @@ final class WorldRenderer {
         e.setFragmentTexture(targets.away, index: 1)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         e.setVertexBuffer(gpu.ring.buffer, offset: known, index: 0)
-        let map = WorldOver(pixels: size, scale: Float(frame.scale), blend: Float(blend))
+        let map = WorldOver(pixels: size, scale: Float(frame.scale), blend: Float(blend), names: Float(blend * names.share))
         for p in parts { p.over(e, frame, context, map) }
         // (here a frame ends: what is drawn over the picture counts too)
         numbers.add(cpu: cpu + CACurrentMediaTime() - began, gpu: gpu.ring.gpuTime, interval: interval, context)

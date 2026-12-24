@@ -402,7 +402,11 @@ struct MapHostTests {
         world.sight = MLNBackgroundStyleLayer(identifier: "one-sight")
         host.world = world
         let all = (host.view.map.style?.layers ?? []).map(\.identifier), at = try #require(all.firstIndex(of: "one-sight")), first = try #require(all.firstIndex(of: way))
-        #expect(at < first && all.last == "one")
+        #expect(at < first)
+        // (the world over that, and under the flat map's names)
+        let one = try #require(all.firstIndex(of: "one"))
+        #expect(one > first && all[(one + 1)...].count > 5 && one > all.firstIndex(of: MapStyle.shapes) ?? all.count)
+        #expect(host.view.map.style?.layers.enumerated().allSatisfy { ($0.element is MLNSymbolStyleLayer) == ($0.offset > one) } == true)
         #expect(at < (all.firstIndex(of: MapStyle.shapes) ?? all.count))
         host.world = nil
         #expect(host.view.map.style?.layers.contains { $0.identifier == "one-sight" } == false)
@@ -543,6 +547,11 @@ struct MapHostTests {
         let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), before = seen()
         host.world = World("one")
         host.showsFlat = false
+        // (its names are seen until the world has its own)
+        let names = Set((host.view.map.style?.layers ?? []).filter { $0 is MLNSymbolStyleLayer }.map(\.identifier))
+        #expect(names.count > 5 && seen().allSatisfy { $0.key == "one" || ($0.value == MapStyle.never) != names.contains($0.key) })
+        #expect(seen().filter { names.contains($0.key) } == before.filter { names.contains($0.key) })
+        host.showsFlatNames = false
         #expect(seen().allSatisfy { $0.key == "one" || $0.value == MapStyle.never })
         layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }, line("new", .journey)])
         #expect(layer.surface.shapes["new"]?.layers.first?.minimumZoomLevel == MapStyle.never)
@@ -554,7 +563,7 @@ struct MapHostTests {
         #expect(seen()["one"] == nil && seen()["two"] != nil)
         layer.surface.setShapes([])
         host.world = nil
-        #expect(host.showsFlat && seen() == before.filter { $0.key != way })
+        #expect(host.showsFlat && host.showsFlatNames && seen() == before.filter { $0.key != way })
     }
 
     /// Under the world in 3D the way behind a traveller goes on every second: the flat map gets it when it is seen again.

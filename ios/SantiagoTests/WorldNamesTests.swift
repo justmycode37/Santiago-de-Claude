@@ -573,14 +573,23 @@ struct WorldNamesTests {
 
     // MARK: On the screen
 
+    /// What is held back until a test lets it go.
+    private nonisolated final class Door: Sendable {
+        let isOpen = Mutex(false)
+        func pass() async throws { while !isOpen.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) } }
+    }
     /// Tiles with these things in the one round the valley, and letters.
-    @MainActor private static func feed(_ things: [Thing]) -> TileFeed {
+    /// - Parameters:
+    ///   - letters: they wait there
+    ///   - isOffline: tiles beside the one that is there cannot be had
+    @MainActor private static func feed(_ things: [Thing], letters door: Door? = nil, isOffline: Bool = false) -> TileFeed {
         GroundDrawing.folder = folder
         let tile = packed(things), font = letters(), here = "/14/\(key.x)/\(key.y).pbf"
         return TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "names-\(UUID())"), fetch: { url in
             let path = url.path
             if path.hasSuffix("tiles.json") { return (Data("{}".utf8), 200) }
-            if path.contains("/fonts/") { return path.hasSuffix("/0-255.pbf") ? (font, 200) : (Data(), 404) }
+            if path.contains("/fonts/") { try await door?.pass(); return path.hasSuffix("/0-255.pbf") ? (font, 200) : (Data(), 404) }
+            if isOffline, !path.hasSuffix(here) { throw URLError(.notConnectedToInternet) }
             return path.hasSuffix(here) ? (tile, 200) : (Data(), 404)
         })
     }
@@ -624,6 +633,50 @@ struct WorldNamesTests {
         part.shrink()
         #expect(part.count == 0)
         #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 })
+    }
+
+    /// The flat map's names stay until the world's own stand, whatever that waits for, and are there again before the world goes.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: [false, true]) func theFlatMapsNamesStayUntilOursStand(isOffline: Bool) async throws {
+        let door = Door(), part = NamePart()
+        let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)], letters: door, isOffline: isOffline)) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made), r = p.renderer, camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        var told: [Bool] = []
+        r.naming = { told.append($0) }
+        #expect(await p.rest(camera) { r.blend == 1 })
+        for _ in 0..<60 {
+            await p.draw(camera)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(told.isEmpty && !part.hasNames, "its letters are not there")
+        door.isOpen.withLock { $0 = true }
+        #expect(await p.rest(camera) { !told.isEmpty })
+        #expect(told == [true] && Self.letters(p, at: 0) > 0.4)
+        // (somewhere else in 3D they are the world's still)
+        for _ in 0..<3 { await p.draw(p.camera(Self.valley.latitude + 0.05, Self.valley.longitude, 15, 50)) }
+        #expect(told == [true])
+        // Hardly tilted any more they are asked for, and ours stay until those are there.
+        let low = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 4)
+        #expect(await p.rest(low) { told == [true, false] })
+        #expect(await p.rest(low) { Self.letters(p, at: 0) > 0.4 })
+        r.drawn(whole: true)
+        await p.draw(low)
+        #expect(r.blend == 1 && Self.letters(p, at: 0) < 0.1)
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 0)) { r.blend == 0 })
+        #expect(told == [true, false])
+    }
+
+    /// Coming, both are seen only while ours fade in; going, ours stay until the flat map has drawn its own again.
+    @Test func oneTakesTheOthersPlace() {
+        var n = NameShift()
+        #expect(!n.frame(isWanted: true, hasNames: false, step: 0.5) && n.share == 0 && !n.isOurs)
+        #expect(n.frame(isWanted: true, hasNames: true, step: 0.5) && n.share == 0.5 && !n.isOurs)
+        // (the map has moved on, and new ones are on their way: they come in all the same)
+        #expect(!n.frame(isWanted: true, hasNames: false, step: 0.5) && n.share == 1 && n.isOurs)
+        n.flatIsThere()
+        #expect(!n.frame(isWanted: false, hasNames: true, step: 0.5) && n.share == 1 && !n.isOurs, "the flat map's are asked for")
+        n.flatIsThere()
+        #expect(n.frame(isWanted: false, hasNames: true, step: 0.5) && n.share == 0.5)
+        #expect(!n.frame(isWanted: false, hasNames: true, step: 0.5) && n.share == 0)
     }
 
     /// The world's big buffers are full: names do not need them, and one that is seen does not go. A frame that asks just as all of it goes gets nothing old, and names come again after that.

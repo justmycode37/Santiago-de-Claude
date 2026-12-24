@@ -99,7 +99,7 @@ enum WorldScenes {
                 return "hiding \(TileCount.text(gone))\nshowing \(TileCount.text(TileCount.now.withLock { $0 }))"
             }
             let first = TileCount.text(TileCount.now.withLock { $0 })
-            let byZoom = await tried { host.showsFlat = !$0 }
+            let byZoom = await tried { (host.showsFlat, host.showsFlatNames) = (!$0, !$0) }
             let layers = host.view.map.style?.layers ?? [], were = layers.map(\.isVisible)
             let bySight = await tried { hides in
                 for (l, was) in zip(layers, were) { l.isVisible = was && !hides }
