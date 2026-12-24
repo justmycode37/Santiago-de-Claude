@@ -56,11 +56,77 @@ import Testing
             let empty = Self.places(f).count { p.look($0.x, $0.y, level: GroundPages.last) == nil }
             if empty == 0 { covered = true }
             #expect(!covered || empty == 0)
+            // (asked before the page of this round comes: nothing bare, nothing empty)
+            #expect(p.bare > 0 || empty == 0)
             if n == 12 { #expect(covered) }
             guard let w = p.wishes.first else { break }
             if p.take(w.key, count: n) != nil { p.made(w.key, at: 0) }
         }
-        #expect(covered)
+        #expect(covered && p.bare == 0)
+    }
+
+    /// Bern, some points to the east.
+    private nonisolated static func view(_ points: Double = 0, zoom: Double = 15, bearing: Double = 0) -> MapCamera {
+        MapCamera(middle: .init(latitude: 46.948, longitude: 7.447 + points / (512 * pow(2, zoom)) * 360), zoom: zoom, pitch: 50, bearing: bearing, size: CGSize(width: 402, height: 874))
+    }
+    /// The seconds after which the world comes, asked ten times in each; nil: not within a minute.
+    private static func comes(_ camera: (Double) -> MapCamera = { _ in view() }, isReady: (Double) -> Bool = { _ in false }, isBare: (Double) -> Bool = { _ in false },
+                              isLoading: (Double) -> Bool = { _ in true }) -> Double? {
+        var e = WorldEntry()
+        return (0...600).lazy.map { Double($0) / 10 }.first { e.isTime(100 + $0, camera($0), isReady: isReady($0), isBare: isBare($0), isLoading: isLoading($0)) }
+    }
+
+    /// The photos of the flat map are whole when the world takes its place: it waits until it has at least a coarse picture everywhere, but not for what
+    /// does not come.
+    @Test func theWorldDoesNotComeBare() throws {
+        #expect(Self.comes(isReady: { $0 >= 0.5 }) == 0.5)
+        #expect(try abs(#require(Self.comes()) - 5) < 0.2, "coarse everywhere")
+        #expect(Self.comes(isBare: { $0 < 12 }) == 12)
+        #expect(try abs(#require(Self.comes(isBare: { _ in true })) - 20) < 0.2, "not for ever")
+        #expect(try abs(#require(Self.comes(isBare: { _ in true }, isLoading: { _ in false })) - 5) < 0.2, "without a network")
+        #expect(Self.comes(isBare: { $0 < 8 }, isLoading: { Int($0 * 10) % 8 == 0 }) == 8, "between a tile and the page made of it nothing is loaded")
+    }
+
+    /// Who moves the flat map on meanwhile gets the world with the pictures of where they are then.
+    @Test func theWorldWaitsForTheViewAsItIsNow() throws {
+        let bare: (Double) -> Bool = { _ in true }
+        for there in [Self.view(300), Self.view(zoom: 16.5), Self.view(zoom: 13.5), Self.view(bearing: 90)] {
+            #expect(try abs(#require(Self.comes({ $0 < 19 ? Self.view() : there }, isBare: bare)) - 39) < 0.2, "not a second after the move")
+            #expect(Self.comes({ $0 < 19 ? Self.view() : there }, isBare: { $0 < 22 }) == 22)
+            // (in the first frame there nothing is asked for yet)
+            #expect(Self.comes({ $0 < 8 ? Self.view() : there }, isBare: { $0 < 10 }, isLoading: { !(8..<8.5 ~= $0) }) == 10)
+        }
+        // (a hand that trembles, and north is north on both sides)
+        #expect(try abs(#require(Self.comes({ Self.view(($0 * 10).truncatingRemainder(dividingBy: 2) * 40) }, isBare: bare)) - 20) < 0.2)
+        #expect(try abs(#require(Self.comes({ Self.view(bearing: $0 < 9 ? 359 : 1) }, isBare: bare)) - 20) < 0.2)
+        // Along with a train, all the time somewhere else: with a coarse picture everywhere it comes as ever.
+        #expect(try abs(#require(Self.comes({ Self.view($0 * 100) })) - 5) < 0.2)
+    }
+
+    /// The map is laid over, more is wanted than there is room for, and all becomes coarser at once. A page takes a moment to make: the finer ones that are seen until then stay,
+    /// and nothing that was a picture a frame ago is a blur now.
+    @Test(arguments: [(24, 16.0), (30, 17.0), (34, 17.0)]) func whatIsSeenStays(_ layers: Int, _ zoom: Double) {
+        var p = GroundPages(count: layers), making: [(key: TileKey, ready: Int)] = [], seen: [(x: Double, y: Double, away: Double, level: Int)] = [], lost = 0
+        for n in 1...600 {
+            let f = Self.frame(zoom, pitch: min(60, max(0, Double(n - 300))), bearing: 80, time: 100 + Double(n) / 60)
+            p.choose(f, sharp: 2, count: n, bounds: Self.swiss) { _ in (0, 50) }
+            if let i = making.firstIndex(where: { $0.ready <= n }) {
+                let k = making.remove(at: i).key
+                if p.wishes.contains(where: { $0.key == k }), p.take(k, count: n) != nil { p.made(k, at: f.time, count: n) }
+            }
+            for w in p.wishes where making.count < 6 && !p.has(w.key) && !making.contains(where: { $0.key == w.key }) { making.append((w.key, n + 6)) }
+            p.fill(f)
+            guard n > 330, n < 400 else { continue }
+            func level(_ x: Double, _ y: Double, _ away: Double) -> (is: Int, wanted: Int) {
+                let wanted = min(GroundPages.last, Int(log2(p.near / away).rounded(.up)))
+                return (p.look(x, y, level: wanted + 1).map { Int($0.key.level) } ?? 0, wanted)
+            }
+            lost += seen.count { let l = level($0.x, $0.y, $0.away); return l.is < l.wanted - 3 && l.is < $0.level }
+            seen = Self.places(f).enumerated().filter { $0.offset % 3 == 0 }.map { ($1.x, $1.y, $1.away, level($1.x, $1.y, $1.away).is) }
+        }
+        #expect(lost == 0)
+        #expect(p.strain > 1, "there was too much")
+        #expect(p.wishes.isEmpty && p.lacking == 0, "in the end all is there")
     }
 
     /// The pool never grows. When more is wanted than fits, all of it gets a little less sharp until it does, and no page on the screen is thrown out.

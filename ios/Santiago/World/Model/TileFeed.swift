@@ -11,6 +11,8 @@ nonisolated protocol TileSource: Sendable {
     /// What is read from the disk stays there and is only read when it is looked at: for tiles that are kept as they are, and looked at away
     /// from the main thread first.
     var isMapped: Bool { get }
+    /// A tile takes long to decode: it is not to keep the others waiting.
+    var isSlow: Bool { get }
     /// Answers that mean "there is nothing here".
     var empty: Set<Int> { get }
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
@@ -29,6 +31,7 @@ nonisolated protocol TileSource: Sendable {
 nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
     var isMapped: Bool { false }
+    var isSlow: Bool { false }
     var empty: Set<Int> { [204, 403, 404] }
     func proof(_ key: TileKey) -> URL? { nil }
     func refused(_ key: TileKey) {}
@@ -60,7 +63,7 @@ final class TileFeed {
     private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job])] = [:]
     private var ready: [(job: TileQueue.Job, blob: TileBlob?)] = []
     private var retry: Task<Void, Never>?, isPumping = false
-    private let network = TileGate(6), decoders = TileGate(2), proofs = TileProofs()
+    private let network = TileGate(6), decoders = TileGate(2), slow = TileGate(2), proofs = TileProofs()
     private(set) var counts = Counts()
     /// Something is ready: the world wants a frame.
     var arrived: () -> Void = {}
@@ -95,6 +98,7 @@ final class TileFeed {
     /// - Returns: the number to wish with
     func add(_ source: any TileSource, take: @escaping Take) -> Int {
         sources.append((TileShelf(folder: folder, name: source.name, version: source.version, limit: source.limit), source, take))
+        if source.isSlow { queue.slow.insert(sources.count - 1) }
         return sources.count - 1
     }
 
@@ -154,9 +158,9 @@ final class TileFeed {
 
     private func pump() {
         for job in queue.start(now: clock()) {
-            let (shelf, source, _) = sources[job.source], what = Load(shelf: shelf.name, key: job.key), fetch = self.fetch
+            let (shelf, source, _) = sources[job.source], what = Load(shelf: shelf.name, key: job.key), fetch = self.fetch, decoders = source.isSlow ? slow : decoders
             if loads[what] != nil { loads[what]?.jobs.append(job); continue }
-            let task = Task { [network, decoders, proofs] in await Self.load(job.key, shelf, source, fetch, network, decoders, proofs) }
+            let task = Task { [network, proofs] in await Self.load(job.key, shelf, source, fetch, network, decoders, proofs) }
             loads[what] = (task, [job])
             Task { [weak self] in
                 let out = await task.value

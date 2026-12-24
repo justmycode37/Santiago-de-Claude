@@ -1451,26 +1451,40 @@ extension MapHost: MLNMapViewDelegate {
         TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
         #endif
         guard sourceID == MapStyle.pictures else { return }
-        switch operation {
-        case .loadFromCache, .loadFromNetwork: pictures.withLock { $0.came(fromNetwork: operation == .loadFromNetwork) }
-        case .requestedFromNetwork, .error:
-            guard pictures.withLock({ $0.asked(at: CACurrentMediaTime()) }) else { return }
-            Task { @MainActor [weak self] in self?.lookForPictures() }
-        default: break
+        let tile = PictureWatch.Tile(x: x, y: y, z: z), now = CACurrentMediaTime()
+        let isToLook = pictures.withLock { w in
+            switch operation {
+            case .loadFromCache, .loadFromNetwork:
+                w.came(tile, at: now, fromNetwork: operation == .loadFromNetwork)
+                return false
+            case .requestedFromNetwork: return w.asked(tile, at: now)
+            case .error: return w.failed(tile, at: now)
+            default: return false
+            }
         }
+        if isToLook { Task { @MainActor [weak self] in self?.lookForPictures() } }
     }
 
     /// In a while: whether one has come.
-    private func lookForPictures() {
+    private func lookForPictures(after s: Double = PictureWatch.patience) {
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(PictureWatch.patience + 0.1))
+            try? await Task.sleep(for: .seconds(s + 0.1))
             guard let self, ground == .satellite else { return }
-            let isSeen = !model.isAsleep && UIApplication.shared.applicationState != .background
-            switch pictures.withLock({ $0.look(at: CACurrentMediaTime(), isSeen: isSeen) }) {
+            let isSeen = !model.isAsleep && UIApplication.shared.applicationState != .background, screen = isSeen ? placesSeen() : []
+            switch pictures.withLock({ $0.look(at: CACurrentMediaTime(), isSeen: isSeen, screen: screen) }) {
             case .nothing: break
             case .say: model.picturesMissed += 1
-            case .lookAgain: lookForPictures()
+            case .lookAgain(let s): lookForPictures(after: s)
             }
+        }
+    }
+
+    /// Places all over the part of the map that nothing covers, 0…1 from the west and from the north.
+    private func placesSeen() -> [SIMD2<Double>] {
+        let free = map.bounds.inset(by: model.insets), box = free.width > 50 && free.height > 50 ? free : map.bounds
+        return (0..<40).map { k in
+            let c = map.convert(CGPoint(x: box.minX + box.width * (Double(k % 5) + 0.5) / 5, y: box.minY + box.height * (Double(k / 5) + 0.5) / 8), toCoordinateFrom: map)
+            return SIMD2((c.longitude + 180) / 360, MapFit.mercatorY(c.latitude))
         }
     }
 

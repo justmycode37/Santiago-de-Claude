@@ -111,7 +111,7 @@ struct WorldDiaryTests {
 
     /// Something that is not there at once: houses on their way.
     @MainActor private final class Slow: WorldPart {
-        var isReady = false
+        var isReady = false, isBare = false
         func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
         func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
     }
@@ -139,9 +139,52 @@ struct WorldDiaryTests {
         // Nobody waits for ever.
         let never = Slow(), other = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(never) }
         let o = try #require(other)
-        (o.renderer.fades, o.renderer.waits) = (true, 0.2)
+        (o.renderer.fades, o.renderer.entry.waits) = (true, 0.2)
         let came = await o.rest(camera) { o.renderer.blend == 1 }
         #expect(came)
+    }
+
+    /// While the photos are on their way the flat map is all there is, and can be moved. The world comes with those of where the map is then, flat, and grows.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theMapMovesWhileTheWorldWaits() async throws {
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"), fetch: { _ in try await Task.sleep(for: .seconds(600)); return (Data(), 404) })
+        let slow = Slow(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(slow) }
+        let p = try #require(made), r = p.renderer, photos = feed.add(PhotoSource()) { _, _ in }
+        var covered: [Bool] = []
+        (r.fades, r.entry.waits, r.covering, slow.isBare) = (true, 0.1, { covered.append($0) }, true)
+        feed.want(photos, [.init(key: TileKey(7, 66, 45), rank: 0)])
+        #expect(await p.rest(p.camera(46.6, 7.9, 15, 50), within: 5) { feed.isBusy })
+        // (more than the second after which nothing would be waited for)
+        for i in 0..<100 {
+            await p.draw(p.camera(46.6, 7.9 + Double(i) * 0.0005, 15 + Double(i) / 200, 50))
+            try #require(r.blend == 0, "the flat map is what is seen, and what a finger finds")
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        #expect(covered.isEmpty)
+        slow.isBare = false
+        let there = p.camera(46.6, 7.95, 15.5, 50), full = WorldFrame.rise(pitch: 50)
+        var rises: [Double] = []
+        for _ in 0..<400 where rises.last ?? 0 < full {
+            await p.draw(there)
+            if r.blend > 0 { rises.append(r.frame?.rise ?? 0) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(r.blend == 1 && rises.last == full && rises.first ?? 1 < 0.1 && rises == rises.sorted() && rises.count > 5)
+        #expect(await p.rest(there, within: 5) { covered == [true] })
+        feed.rest()
+    }
+
+    /// The pictures of the ground come while the flat map is seen still, so the world does not have to wait for its last second.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func thePhotosComeBeforeTheWorldDoes() async throws {
+        // (the service answers, but has no picture of this place: a page of nothing is one, too)
+        let known = PhotoSource().proof(TileKey(7, 66, 45))
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"), fetch: { $0 == known ? (Data([0xff, 0xd8]), 200) : (Data(), 404) })
+        let land = LandPart(), made = await WorldPicture(feed: feed) { $0.add(land); $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
+        let p = try #require(made), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 30)
+        r.context.look.satellite = true
+        (r.fades, r.entry.waits, r.entry.most) = (true, 1000, 1000)
+        await p.draw(camera)
+        #expect(r.blend == 0 && land.isBare)
+        #expect(await p.rest(camera, within: 10) { r.blend == 1 }, "it is there because its pictures are: both limits are far away")
     }
 
     /// What takes the most memory is made before anything is seen: the app may go then, too, and must not begin in 3D again and again.
