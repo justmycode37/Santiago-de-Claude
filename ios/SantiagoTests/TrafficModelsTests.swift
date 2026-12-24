@@ -3,6 +3,7 @@ import CoreLocation
 import Foundation
 import Metal
 import simd
+import Synchronization
 import Testing
 @testable import Santiago
 
@@ -240,6 +241,32 @@ import Testing
         func blue(_ c: [SIMD3<Double>]) -> Double { c.map { $0.z - $0.x }.reduce(0, +) / Double(c.count) }
         let plain = blue(try s.side())
         #expect(abs(blue(waiting)) < 0.05 && plain > 0.12, "\(blue(waiting)) \(plain)")
+    }
+
+    /// What could not be read once is read again after a while, also when nobody leaves the map; meanwhile its cars stay in their line's colour. A file of something else is not asked for again.
+    @MainActor @Test func aBrokenFileIsTriedAgain() async throws {
+        final class Disk: Sendable { let gives = Mutex<String?>(nil) }
+        let disk = Disk(), s = try await Scene(files: { name in disk.gives.withLock { $0 }.flatMap { VehicleRosterTests.file($0.isEmpty ? name : $0) } })
+        s.show([try s.coaches(Self.bus)])
+        let file = try #require(s.fleet.make(Self.bus)).looks.map { s.fleet.cars[$0.car].file }[0], kind = try #require(s.models.kinds.first { $0.file == file })
+        func blue() throws -> Double { let c = try s.side(); return c.map { $0.z - $0.x }.reduce(0, +) / Double(c.count) }
+        #expect(await s.picture.rest(s.camera()) { kind.state == .broken })
+        for _ in 0..<3 { await s.picture.draw(s.camera()) }
+        #expect(kind.state == .broken && kind.reads == 1, "not in each frame")
+        s.models.again = 0
+        s.picture.renderer.gpu.arena.pause = 0
+        var least = Double.infinity
+        #expect(try await s.picture.rest(s.camera()) { least = min(least, try blue()); return kind.reads > 4 })
+        #expect(least > 0.12, "never grey between two tries: \(least)")
+        disk.gives.withLock { $0 = "" }
+        await s.comes([file])
+        // (another's file under this name)
+        let other = try await Scene(files: { _ in VehicleRosterTests.file("vbz-cobra") })
+        other.models.again = 0
+        other.show([try other.coaches(Self.bus)])
+        #expect(await other.picture.rest(other.camera()) { other.state(file) == .broken })
+        for _ in 0..<5 { await other.picture.draw(other.camera()) }
+        #expect(other.models.kinds.first { $0.file == file }?.reads == 1)
     }
 
     // MARK: Behind something, and between two shapes
