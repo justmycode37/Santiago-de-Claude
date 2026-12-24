@@ -136,8 +136,9 @@ final class NamePart: WorldPart {
         // (what it holds is let go where it is answered, not on the main thread)
         blobs.ask()
         glyphs.ask()
+        let heights = world.ground?.heights
         let question = NameQuestion(NameMaker.Ask(frame: frame, style: style, tiles: blobs.there, nothing: blobs.none, letters: glyphs.there, noLetters: glyphs.none,
-                                                                                signs: signs, labels: labels, reserved: reserved, land: world.ground?.heights ?? { @Sendable _ in nil }, shownAt: drawn?.at ?? frame.time,
+                                                                                signs: signs, labels: labels, reserved: reserved, land: { heights?($0) }, shownAt: drawn?.at ?? frame.time,
                                                                                 generation: generation))
         let work = Task.detached(priority: .medium) { await question.take(to: maker) }
         Task { [weak self, weak world] in

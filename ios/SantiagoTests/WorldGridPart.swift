@@ -9,11 +9,11 @@ final class GridPart: WorldPart, WorldGround {
     private var plane: (any MTLRenderPipelineState)?, post: (any MTLRenderPipelineState)?
     private let middle: LocalFrame, level: Double
     /// The land's heights as they are told away from the main thread.
-    let heights: @Sendable (CLLocationCoordinate2D) -> Double?
+    let heights: WorldHeights
     var isThere: Bool { true }
 
     init(_ middle: CLLocationCoordinate2D, height: Double = 0, heights: (@Sendable (CLLocationCoordinate2D) -> Double?)? = nil) {
-        (self.middle, level, self.heights) = (LocalFrame(middle), height, heights ?? { _ in height })
+        (self.middle, level, self.heights) = (LocalFrame(middle), height, WorldHeights(heights ?? { _ in height }))
     }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { level }

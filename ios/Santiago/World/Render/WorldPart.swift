@@ -48,6 +48,16 @@ extension WorldPart {
 /// The map's picture, as what is drawn over the world needs it: pixels, pixels a point, and how far the world is there, 0…1.
 struct WorldOver { var pixels: SIMD2<Float>, scale: Float, blend: Float }
 
+/// How high the land is at a place, metres above the sea; nil where it is not known. For any thread.
+///
+/// A type of its own, not a plain closure: of a protocol's property that is one, the compiler (Swift 6.3) forgets that it is `@Sendable` when files are compiled together.
+/// It then took the extension's default for the land's own answer, and names stood on no land.
+nonisolated struct WorldHeights: Sendable {
+    private let height: @Sendable (CLLocationCoordinate2D) -> Double?
+    init(_ height: @escaping @Sendable (CLLocationCoordinate2D) -> Double?) { self.height = height }
+    func callAsFunction(_ p: CLLocationCoordinate2D) -> Double? { height(p) }
+}
+
 /// The land, for the other parts.
 protocol WorldGround: AnyObject {
     /// Metres above the sea, as finely as it is known now; nil where it is not. Called often: a look into a table.
@@ -55,7 +65,7 @@ protocol WorldGround: AnyObject {
     /// Another number whenever a height may have become another.
     var version: Int { get }
     /// The same heights as they are now, to look at many of them away from the main thread.
-    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { get }
+    var heights: WorldHeights { get }
     /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
@@ -65,7 +75,6 @@ protocol WorldGround: AnyObject {
 }
 
 extension WorldGround {
-    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { _ in nil } }
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
 }
 
