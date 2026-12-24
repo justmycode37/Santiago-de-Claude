@@ -86,8 +86,8 @@ const J_KEY = storedList('saved-journeys-v1', cleanJourney);
 const near = (a: LngLat, b: LngLat) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
 const station = (v: { kanteId?: string }) => (v.kanteId?.startsWith('st:') ? v.kanteId : null);
 const sameStart = (a: SharedJourney['from'], b: SharedJourney['from']) => (!!station(a) && a.kanteId === b.kanteId) || near(a.lngLat, b.lngLat);
-const sameVia = (a: SharedJourney['via'], b: SharedJourney['via']) =>
-  (!a || !b ? !a && !b : a.stayS === b.stayS && station(a) === station(b) && (!!station(a) || near(a.lngLat, b.lngLat)));
+const sameVia = (a: SharedJourney['via'], b: SharedJourney['via']): boolean =>
+  (!a || !b ? !a && !b : a.stayS === b.stayS && station(a) === station(b) && (!!station(a) || near(a.lngLat, b.lngLat)) && sameVia(a.next, b.next));
 const sameJourney = (a: SharedJourney, b: SharedJourney) => a.rides === b.rides && sameStart(a.from, b.from) && near(a.to.lngLat, b.to.lngLat) && sameVia(a.via, b.via);
 const newJourneyId = () => [...crypto.getRandomValues(new Uint32Array(2))].map((n) => n.toString(36)).join('');
 export const gone = (e: Pick<SavedJourney, 'arr'>, now: number) => e.arr + KEEP_AFTER_S <= now / 1000;

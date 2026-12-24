@@ -7,7 +7,7 @@ import {
 } from './kante-api.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
-import { makesRides, sameRides } from './shared-journey.ts';
+import { makesRides, sameRides, viasOf, type JourneyVia } from './shared-journey.ts';
 import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
@@ -200,15 +200,18 @@ function prune(list: Journey[]) {
     && (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers) && (!less || outside(b).cost <= outside(a).cost + 30)));
 }
 type TimeQuery = KanteTimeQuery & { at?: number };
-type ViaAsk = { lngLat: LngLat; kanteId?: string; stayS: number } | null | undefined;
+type ViaAsk = JourneyVia | null | undefined;
 const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof PlaceRefSchema> =>
   ({ pos: coord(p.lngLat), ...(p.kanteId?.startsWith('st:') ? { id: p.kanteId } : {}) });
 const viaAtEnd = (e: unknown) => /a via station or place is an end of the journey/.test((e as Error | null)?.message || '');
+/** Why the engine plans nothing through several vias, in words. (A single one too close to an end is left out instead, see ask().) */
+export const viaRefusal = (e: unknown) => (viaAtEnd(e) ? 'A via stop is too close to the start or destination. Remove it, or choose one further away.'
+  : /two via places in a row/.test((e as Error | null)?.message || '') ? 'Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both.' : null);
 export function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null, routing?: RoutingOptions, via?: ViaAsk) {
   if (!fromLL || !dest?.lngLat) return null;
   const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to: placeRef({ lngLat: dest.lngLat, kanteId: dest.kanteId }), options: routing || options() };
-  if (via) body.via = [KANTE && (KANTE.has('via_place') || !KANTE.ok()) ? { place: placeRef(via), stayS: via.stayS } : { station: via.kanteId || '', stayS: via.stayS }];
+  if (via) body.via = viasOf(via).map((v) => (KANTE && (KANTE.has('via_place') || !KANTE.ok()) ? { place: placeRef(v), stayS: v.stayS } : { station: v.kanteId || '', stayS: v.stayS }));
   const { mode, date, time, at: atMs } = query || {};
   if (date || time) {
     const now = swissParts(nowMs()), t = fromSwiss(date || now.date, time || now.time, atMs);
@@ -222,13 +225,13 @@ export async function ask(body: KanteAsk<typeof PlanRequestSchema>): Promise<Pla
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try { return await KANTE.plan(body); }
   catch (e) {
-    if (body.via?.length && viaAtEnd(e)) {
+    if (body.via?.length === 1 && viaAtEnd(e)) {
       delete body.via;
       const res = await ask(body);
       for (const j of res ? [...res.journeys, res.walkOnly] : []) if (j) (j as Journey).viaLeftOut = true;
       return res;
     }
-    if (KANTE.failure(e) === 'refused' && !noTimetable(e)) return null;
+    if (KANTE.failure(e) === 'refused' && !noTimetable(e) && !viaRefusal(e)) return null;
     throw e;
   }
 }

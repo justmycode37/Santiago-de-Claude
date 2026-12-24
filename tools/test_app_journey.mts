@@ -7,6 +7,7 @@ import { Mode } from '../src/kante-api.ts';
 import { packPlatforms } from '../src/platform-pack.ts';
 import { STALL_MS, steadyFetch } from '../src/steady-fetch.ts';
 import { fromSwiss } from '../src/swiss-time.ts';
+import { viasOf } from '../src/shared-journey.ts';
 import {
   APP_URL, SRC_URL, anyProxy, assert, defer, eq, fakeClassList, fakeEl, finish, group, nothing,
   stubExports, testAsync, tick, withGlobals, withMocks, type FakeEl, type MockSpec,
@@ -752,7 +753,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ['tracking.ts', stub(['journeyProgress'])], ['follow-cam.ts', stub(['followCam', 'pauseFollowCam'])], ['vehicle-follow.ts', stub(['stopFollowing'])],
       ['sheet.ts', stub(['h', 'kIcon', 'setDetent', 'sheetDetent'])], ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
       ['pill.ts', stub(['fitCoords', 'fitJourney', 'goToStep', 'mapPadding'])], ['geo.ts', stub(['lengthKm']), SRC_URL],
-      ['shared-journey.ts', stub(['linkPage', 'namedForAll', 'shareRecord', 'sharedJourneyUrl', 'shortShareUrl']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
+      ['shared-journey.ts', stub(['linkPage', 'namedForAll', 'shareRecord', 'sharedJourneyUrl', 'shortShareUrl'], { viasOf }), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
       ['pricing-history.ts', stub(['PRICING_HISTORY']), SRC_URL], ['extensions/slots.ts', stub(['SLOTS']), SRC_URL],
       ['engine-journey.ts', stub(['KanteJourney', 'ridesOf']), SRC_URL], ['journey-nav.ts', stub(['followOpened', 'stepLayer'])], ['announce.ts', stub(['focusOn']), SRC_URL],
     ], async () => {
@@ -1004,22 +1005,22 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
   await withGlobals({ document: any, window: any, HTMLElement: class {}, ResizeObserver: any }, () =>
     withMocks([
       ['map.ts', stub(['map'])], ['theme.ts', stub(['root']), SRC_URL], ['overlays.ts', stub(['setMenu'])], ['location.ts', { userLngLat: null, hereNow: () => null, hereLately: () => null, fixTime: () => 0, onceHere: (go: () => void) => go() }],
-      ['search.ts', stub(['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarker', 'wrap'], {
+      ['search.ts', stub(['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarkers', 'wrap'], {
         FIELDS: ['from', 'via', 'to'], form, inputs: { from: any, via: any, to: { value: 'cafe federal', blur: nothing, addEventListener: nothing } },
         isPlaceResult: (r: { origin?: string }) => r.origin === 'place',
       })],
       ['search-places.ts', stub(['search', 'searchKept', 'typeAhead', 'typeAheadOff'])],
       ['search-pins.ts', stub(['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'], { loadPlaceSheet: () => new Promise((r) => { sheet = r; }) })],
       ['pins.ts', stub(['armPin', 'pinMenu'])], ['platforms.ts', stub(['closeBoard'])], ['categories.ts', stub(['enterCategory'], { categoryForText: () => null })],
-      ['map-places.ts', stub(['loadPlaces'])], ['sheet.ts', stub(['nameSpan', 'overSearch', 'placeSheet', 'sheetDetent'])],
+      ['map-places.ts', stub(['loadPlaces'])], ['sheet.ts', stub(['h', 'nameSpan', 'overSearch', 'placeSheet', 'sheetDetent'])],
       ['sheet-content.ts', stub(['renderFoot', 'renderHead', 'renderSheet'])], ['pill.ts', stub(['replanVia', 'startJourney'])], ['routing.ts', stub(['endJourney'])],
       ['follow-cam.ts', stub(['stopFollowCam'])], ['search-history-ui.ts', stub(['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false })],
       ['saved-places-ui.ts', stub(['endSetting', 'saveChoice'], { settingRole: () => null })], ['state.ts', stub(['keptOrigin', 'placeView', 'planOrigin'], { journey: {}, searchState })],
-      ['shared-journey.ts', stub(['sharedQuery'], { sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId }), SRC_URL],
+      ['shared-journey.ts', stub(['sharedQuery', 'chainVias', 'viasKept'], { MAX_VIAS: 3, viasOf, sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId }), SRC_URL],
       ['layers.ts', { LAYERS: { kind: (name: string, spec: { close: () => void }) => ((back[name] = spec.close), any) } }, SRC_URL],
       ['journey-nav.ts', stub(['followLayer', 'planLayer', 'viaDropped'])], ['toast.ts', stub(['showToast']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
       ['journey-actions.ts', stub(['planChanged'])], ['trip-reminders.ts', stub(['cancelReminders', 'startedFollowing'])], ['journey-notes.ts', stub(['kDur'])],
-      ['journey-steps.ts', stub(['dayLabel'])], ['now.ts', stub(['nowMs']), SRC_URL], ['store.ts', stub(['defineKey']), SRC_URL],
+      ['journey-steps.ts', stub(['dayLabel', 'icon'])], ['now.ts', stub(['nowMs']), SRC_URL], ['store.ts', stub(['defineKey']), SRC_URL],
       ['swiss-time.ts', stub(['fromSwiss', 'swissDate', 'swissHm']), SRC_URL], ['settings.ts', stub(['SETTINGS']), SRC_URL],
     ], async () => {
       const ends = await import(new URL('trip-ends.ts?p2', APP_URL).href);
@@ -1073,9 +1074,9 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
       ['overlays.ts', { setMenu: nothing }], ['toast.ts', { showToast: nothing }, SRC_URL], ['location.ts', { inSwitzerland: () => true }],
       ['search.ts', { PIN_ART: () => '', destMarker: {}, form: fakeEl(), inputs: {}, startMarker: {}, toks: {} }],
       ['search-pins.ts', { pins: {} }], ['platforms.ts', { platformPopup: new Popup() }], ['journey-map.ts', { journeyEl: fakeEl() }],
-      ['trip-ends.ts', stub(['blurSearch', 'closeEmptyVia', 'closeSearch', 'pointOf', 'setField', 'setPlanOpen', 'setStart', 'setVia', 'showDestinationJourney'])],
+      ['trip-ends.ts', stub(['blurSearch', 'closeEmptyVia', 'closeSearch', 'pointOf', 'setField', 'setPlanOpen', 'setStart', 'putVia', 'showDestinationJourney', 'showVias'])],
       ['sheet.ts', { setDetent: nothing, sheetDetent: 'mid' }], ['sheet-content.ts', { renderSheet: nothing }],
-      ['state.ts', { journey, searchState: {} }], ['engine.ts', { KANTE: { has: (f: string) => f === 'via_place' } }, SRC_URL],
+      ['state.ts', { journey, searchState: {} }], ['journey-steps.ts', { viasAt: () => [] }], ['engine.ts', { KANTE: { has: (f: string) => f === 'via_place' } }, SRC_URL],
       ['places.ts', { PlaceSearch: null }, SRC_URL], ['dom.ts', { mk: fakeEl }, SRC_URL],
       ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) }, popupLayer: nothing }, SRC_URL],
       ['extensions/slots.ts', {
@@ -1098,6 +1099,13 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
         addons = list;
         eq(labels(), want);
       }
+      const v = { title: 'V', lngLat: [8, 46], stayS: 0 };
+      addons = [];
+      for (const [next, want] of [[undefined, 'From here · Via here · To here'], [{ ...v, next: { ...v, next: v } }, 'From here · To here']] as const) {
+        Object.assign(journey, { via: next });
+        eq(labels(), want, 'three vias at most');
+      }
+      Object.assign(journey, { via: null });
       journey.dest = null;
       addons = [ski];
       eq(labels(), 'From here · To here · Start here · Ski here');

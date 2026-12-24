@@ -15,6 +15,7 @@ import type { Fix } from '../gps-filter.ts';
 import { hillStart, type HillCue, type StreetSegment } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
 import { journey, searchState, tracking, type JourneyVia } from './state.ts';
+import { viasOf } from '../shared-journey.ts';
 import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
@@ -308,17 +309,23 @@ export const gotOffAt = (now = nowMs()): StopCall | null =>
   (gpsOn() ? null : journey.steps.findLast((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 <= now)?.s.to) ?? null;
 export const sayViaLeftOut = () =>
   void (journey.via && showToast([{ asIs: journey.via.title }, 'is too close to the start or destination to route through it. Planned without it this time.'], 6000));
-export function viaDone(onBoard = false): boolean {
-  const v = journey.via, { t, p, here } = gpsPlace(), s = v && t ? viaNow(journey.steps, v.kanteId, v.stayS, p, nowMs(), here) : null;
+/** `nth`: of several vias, from the first. */
+export function viaDone(onBoard = false, nth = 0): boolean {
+  const v = viasOf(journey.via)[nth], { t, p, here } = gpsPlace(), s = v && t ? viaNow(journey.steps, v.kanteId, v.stayS, p, nowMs(), here, viasOf(v).length) : null;
   return !!s && (s.behind || (onBoard && !v!.kanteId?.startsWith('st:') && s.at != null));
 }
-export function askViaDone(via: JourneyVia, still: () => boolean, then: (gone: boolean | null) => void) {
+function askViaDone(via: JourneyVia, still: () => boolean, then: (gone: boolean | null) => void) {
   const id = ++tracking.viaAsk, say = (gone: boolean | null) => {
     if (id !== tracking.viaAsk) return;
     tracking.viaAsk++;
     if (still()) then(gone);
   };
   showToast(['Have you been to', { asIs: `${via.title}?` }], ASK_MS, [{ label: 'Yes', run: () => say(true) }, { label: 'No', run: () => say(false) }], () => say(null));
+}
+/** Asks about each via you look done with, from the first, up to one you have not been to; `then` gets how many you have. */
+export function askViasDone(onBoard: boolean, still: () => boolean, then: (been: number) => void, been = 0): void {
+  if (!viaDone(onBoard, been)) return then(been);
+  askViaDone(viasOf(journey.via)[been], still, (gone) => (gone ? askViasDone(onBoard, still, then, been + 1) : then(been)));
 }
 export const gpsPlace = () =>
   ((t) => ({ t, p: !t ? null : t.off || t.offCount ? t.lastOn ?? { i: 0, kmIn: 0 } : t, here: t ? userLngLat : null }))(userLngLat && gpsOn() ? tracking.track : null);

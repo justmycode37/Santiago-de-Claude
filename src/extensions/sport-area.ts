@@ -19,6 +19,7 @@ import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
 import type { JourneyEnd, JourneyTrip } from './slots.ts';
 import { LAYERS, type Layer } from '../layers.ts';
 import { planLayer } from '../app/journey-nav.ts';
+import { chainVias, viasKept, viasOf } from '../shared-journey.ts';
 import type { Fix } from '../gps-filter.ts';
 import {
   askedAt, distM, downAt, inBox, lastStop, loadedThere, pickArea, quayKey, REACH_M, startOn, upMin, valleyStop, viaOnLifts, viaPastStop, viaToTop, type Box, type LngLat as LL,
@@ -189,7 +190,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     return tapped && !list.includes(tapped) ? [tapped, ...list] : list;
   };
   const sameQ = (q: string) => JSON.stringify(journey.query) === q;
-  const viaKept = (was: JourneyVia | null) => !journey.via || journey.via === was || sameEnds(journey.via, was);
+  const viaKept = (was: JourneyVia | null) => viasKept(journey.via, was);
   const downOn = () => !!s.downTrip && journey.dest === s.downTrip.to && journey.origin?.ll === s.downTrip.valley.ll && sameQ(s.downTrip.query) && viaKept(s.downTrip.on);
   const thereOn = () => !!s.thereTrip && journey.dest?.lngLat === s.thereTrip.pos
     && sameQ(s.thereTrip.query) && sameOrigin(journey.origin, s.thereTrip.origin) && viaKept(s.thereTrip.on);
@@ -490,7 +491,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   const canOffer = (q: JourneyTrip['query']) => !cfg.offSeason(q) && q.mode !== 'arr';
   function planDown({ origin, dest: to, query, options: o }: JourneyTrip) {
     const c = nearAreas(origin.ll), stop = valleyStop(o), pos = stop?.quay ? ll(stop.quay.pos) : null;
-    if (!c.length || c.some((a) => inBox(to.lngLat, a.b, MARGIN)) || viaOnLifts(o, journey.via)) return void s.downs.set(o, null);
+    if (!c.length || c.some((a) => inBox(to.lngLat, a.b, MARGIN)) || viasOf(journey.via).some((v) => viaOnLifts(o, v))) return void s.downs.set(o, null);
     if (!stop || !pos || loadMissing(c, o, s.downs)) return;
     const sp = curSpeed();
     const hit = c.map((a) => [a.id, cfg.routeOptions(loaded.get(a.id)!, origin.ll, pos, true, a.id, sp).at(-1)] as const)
@@ -544,9 +545,9 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       if (isGone() || !tops.length) return void (!isGone() && m.set(o, null));
       t.tops = tops.sort((a, b) => a.s - b.s).slice(0, 3).map((x) => ({ ll: x.ll, area: x.area }));
       await Promise.all(t.tops.map(async (x) => {
-        const v = viaToTop(journey.via, x.ll);
-        [x.stayS, x.dropped] = [v.stayS, !!journey.via && !v.via];
-        const on = await KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, v.via).catch(() => null), seen = new Set<string>();
+        const vias = viasOf(journey.via), last = vias.at(-1) ?? null, v = viaToTop(last, x.ll); // (the last via is the top itself: stayed at there)
+        [x.stayS, x.dropped] = [v.stayS, !!last && !v.via];
+        const on = await KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, x.dropped ? chainVias(vias.slice(0, -1)) : journey.via).catch(() => null), seen = new Set<string>();
         x.from = new Map();
         for (const j of on ? [...on.list, ...(on.walk ? [on.walk] : [])] : []) {
           const stop = lastStop(j), q = stop?.quay;
@@ -555,7 +556,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
           if (seen.has(k)) continue;
           seen.add(k);
           if (isGone()) return;
-          const thru = viaPastStop(journey.via, !!x.dropped, pos)
+          const thru = viaPastStop(last, !!x.dropped, pos)
             ? await KanteJourney.plans(origin.ll, { lngLat: pos }, query, undefined, journey.via).catch(() => null) : undefined;
           if (isGone() || thru === null) continue;
           const sec = cfg.timeFromStop(loaded.get(x.area)!, x.area, pos, to.lngLat, sp);

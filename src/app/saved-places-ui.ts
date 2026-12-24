@@ -14,7 +14,7 @@ import { nowMs } from '../now.ts';
 import { PlaceSearch } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { MAX_FAVS, MAX_JOURNEYS, SAVED_JOURNEYS, SAVED_PLACES, label, type SavedJourney, type SavedPlace, type SavedRole } from '../saved-places.ts';
-import type { SharedJourney } from '../shared-journey.ts';
+import { viasOf, type SharedJourney } from '../shared-journey.ts';
 import type { HistoryPlace } from '../search-history.ts';
 import { ll } from '../kante-api.ts';
 import { mk } from '../dom.ts';
@@ -183,7 +183,7 @@ export const openShortcut = (role: Role) => ((e) => (e ? (startHere(), use(e, 't
 function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos)), id = first?.s.from.quay?.stationId;
-  const v = s.via && viaStep(journey.steps, s.via.kanteId), before = !!v?.walk && v.i < journey.steps.indexOf(first!);
+  const v = s.via && viaStep(journey.steps, s.via.kanteId, viasOf(s.via).length), before = !!v?.walk && v.i < journey.steps.indexOf(first!);
   const viaFirst = !!s.via && ((!!s.via.kanteId && s.via.kanteId === id) || before);
   const station = first && ll0 && ll0.every(Number.isFinite) && !viaFirst && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const dep = station ? first.t0! : journeyStart(), { via, ...rest } = s, description = journeyDescription().replace(/^\S+/, fmtTime(dep));
@@ -220,9 +220,9 @@ export function saveButton(): HTMLButtonElement | null {
 }
 export const refreshSave = () => { if (saveBtn?.isConnected) paintSave(saveBtn); };
 function journeyRow(e: SavedJourney) {
-  const day = words(dayLabel(e.dep * 1000)), rest = name(` · ${e.j.description!.split('\n')[0]}`), via = e.j.via;
-  return listRow(JOURNEY_ICON, [`${e.j.from.title} → ${via ? `${via.title} → ` : ''}${e.j.to.title}`],
-    [day, ...(via?.stayS ? [' · ', words(`Stay ${kDur(via.stayS)}`)] : []), rest],
+  const day = words(dayLabel(e.dep * 1000)), rest = name(` · ${e.j.description!.split('\n')[0]}`), vias = viasOf(e.j.via);
+  return listRow(JOURNEY_ICON, [[e.j.from, ...vias, e.j.to].map((x) => x.title).join(' → ')],
+    [day, ...vias.flatMap((v) => (v.stayS ? [' · ', words(`Stay ${kDur(v.stayS)}`)] : [])), rest],
     () => (SAVED_JOURNEYS.list(nowMs()).some((x) => x.id === e.id) ? openSaved(e.j) : render()),
     () => (!SAVED_JOURNEYS.remove(e.id, nowMs()) && showToast(CANT_J), render()), 'Remove from saved journeys');
 }

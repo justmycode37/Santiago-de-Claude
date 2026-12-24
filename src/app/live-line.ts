@@ -4,9 +4,9 @@ import { busExit, continuingStraight, type HillCue } from '../walk-start.ts';
 import { PLATFORMS } from './platforms.ts';
 import { gpsOn, recentFixList, takenFix, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { endAt, fmtTime, hasForecast, lateMin, liveMs, movedOff, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt,
+import { endAt, fmtTime, hasForecast, lateMin, liveMs, movedOff, spareOf, stopName, stopUic, viaAhead, viaArrival, viaOnward, viaSpareOf, viasAt, viaStayAt,
   type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
-import { askViaDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, viaDone, walkingGrade } from './tracking.ts';
+import { askViasDone, gpsPlace, journeyProgress, rideGone, stopKms, tripLayout, walkingGrade } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
@@ -14,6 +14,7 @@ import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
 import { keepShown, leaveFromHere, startJourney, updateProgress } from './pill.ts';
 import { journey, tracking } from './state.ts';
+import { viasOf } from '../shared-journey.ts';
 import { dropVia } from './trip-ends.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
@@ -43,12 +44,12 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
     if (i < from) continue;
     if (st.type === 'change') {
       const arr = liveMs(st.prev.to, 'arr'), dep = liveMs(st.next.from, 'dep'), stayS = viaStayAt(st);
-      const a = stayS ? viaArrival(journey.steps, journey.via!.kanteId, stayS) : null, stayEnd = (a?.i === i ? a.t : arr ?? 0) + stayS * 1000;
+      const v = stayS ? viasAt(st).at(-1)! : null, a = v && viaArrival(journey.steps, v.kanteId, stayS, undefined, undefined, viasOf(v).length), stayEnd = (a?.i === i ? a.t : arr ?? 0) + stayS * 1000;
       if ((hasForecast(st.prev.to, 'arr') || hasForecast(st.next.from, 'dep')) && arr != null && dep != null
         && (now < dep || now < arr || now < stayEnd) && spareOf(st).s < 0) return st;
     } else if (st.type === 'walk' && viaSpareOf(journey.steps, i)?.level === 'missed') {
       const r = viaOnward(journey.steps, i)!, there = st.via === 'to' ? endAt(st) : journey.steps[i - 1] && endAt(journey.steps[i - 1]);
-      if (now < (r.t0 ?? 0) || now < (there ?? 0) + (journey.via?.stayS || 0) * 1000) return { next: r.s };
+      if (now < (r.t0 ?? 0) || now < (there ?? 0) + (viasAt(st)[0]?.stayS || 0) * 1000) return { next: r.s };
     }
   }
 }
@@ -95,8 +96,8 @@ export function liveParts(now: number, following = false): LiveLine | null {
     return what === 'cancelled' ? off(kBadge(st.s.line), ' is cancelled') : off(kBadge(st.s.line), ' no longer stops at ', place(stopName(st.s[what])));
   }
   const walking = !!t && !t.arrived && steps[t.i].type !== 'ride' && !steps[t.i].final && !!steps[t.i].nextRide;
-  const via = walking && journey.via ? viaArrival(steps, journey.via.kanteId, journey.via.stayS) : null;
-  const g = gpsPlace(), stayS = via && via.i <= t!.i ? viaAhead(g.p, now, g.here)?.stayS ?? 0 : 0;
+  const g = gpsPlace(), ahead = walking ? viaAhead(g.p, now, g.here) : null, n = viasOf(ahead).length, v = ahead && viasOf(journey.via).at(-n)!;
+  const via = v && viaArrival(steps, v.kanteId, v.stayS, undefined, undefined, n), stayS = via && via.i <= t!.i ? ahead!.stayS : 0;
   const broken = brokenChange(now, t ? t.i + (walking && !stayS ? 1 : 0) : 0);
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!, gone = dep <= now && rideGone(broken.next) === 'measured';
@@ -139,15 +140,14 @@ export function liveParts(now: number, following = false): LiveLine | null {
 export const renderLive = () => void renderHead();
 export function replan() {
   if (!journey.dest) return;
-  const { via: v, req, conn } = journey, go = (gone: boolean) => {
-    if (gone) dropVia(false);
+  const { req, conn } = journey;
+  askViasDone(false, () => journey.req === req && journey.conn === conn && !journey.list, (been) => {
+    if (been) dropVia(false, been);
     const back = keepShown();
     journey.join = null; // (another way for you, not onto your friend's trip again)
     leaveFromHere();
     void startJourney(journey.dest!, true, undefined, undefined, undefined, back);
-  };
-  if (!v || !viaDone()) return go(false);
-  askViaDone(v, () => journey.req === req && journey.conn === conn && !journey.list, (gone) => go(!!gone));
+  });
 }
 let progressQueued = false;
 export function scheduleProgress() {
