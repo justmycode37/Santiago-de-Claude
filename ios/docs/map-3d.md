@@ -292,11 +292,23 @@ frame where each part of each vehicle is (`Traffic`, handed over with `MapWorld.
 - **Heights**: each part stands at both its ends on the one line of its ride (below); until that is made, where `MapWorld.stand(at:toward:_:under:)` says: on a station's rails, a bridge, in a tunnel, else on the land. It counts as being nearer to the eye by what the land may be off there (`WorldContext.before`), and by twice what the drawn land lies over its line.
 - **When 3D comes and goes** both draw, each by its share (`MapWorld.drives`, the world's `blend`). Below 8° of tilt the map's own layers are kept up to date unseen, so that they are there when the world goes.
 - **How often**: with the map while it moves; at rest as often as the fastest *in the picture* goes half a point, 30 times a second at most, for each time is a frame of the whole world, and none where nothing has changed; 60 with one that is followed; four times a second where all are slow.
-- **What has not moved is left alone**: one that has gone less than a quarter of a point on the resting map lies as it did (`VehicleLayout.Placed.stamp`), and its layers are not touched. While the camera pans, heights and coaches are kept and only their places on the screen are worked out. Mountains are looked for once a second at rest, room for the badges ten times a second at most.
-  One out of the picture is not handed to the world and asks for no frame. With none in it the roofs are not gone through a second time either.
-- **A station's name goes before a badge** (`MapMarker.isStation`): a badge that would touch it is not shown meanwhile, but for the one that is open or followed.
+- **What has not moved is left alone**: one that has gone less than a quarter of a point on the resting map lies as it did (`VehicleLayout.Placed.stamp`), and its layers are not touched. While the camera pans, heights and coaches are kept and only their places on the screen are worked out. Each is asked once a second whether a mountain is before it, room for the badges is made ten times a second at most, but frame by frame while one goes along its vehicle.
+  One out of the picture is not handed to the world, asks for no frame, moves no badge, and is not laid out again before it can be there (`VehicleLook.away`); a fast one counts as being in it a quarter of a second early, so that it does not come up inside it. With none in it the roofs are not gone through a second time either.
+- **A railway station's name goes before a badge** (`MapMarker.isStation`, `MapHost.stationNames`): a badge that would touch it goes along its vehicle to where there is room, or is not shown meanwhile, but for the one that is open or followed. Nothing else on the map has that right, not the traveller's own dot nor an open stop: who stands at the stop is to read which tram comes.
 
 *What is to come:* the world draws them flat, too, and moves them on the graphics chip between two places with their times.
+
+*Open: more frames at rest than are asked for.* With vehicles in the picture and the map at rest more than half of the world's frames are MapLibre's own: it goes on drawing for a moment after each `setNeedsDisplay` of the world's layer (Zürich HB in 3D, 80 vehicles, simulator, frames a second):
+
+| | asked for | not asked for |
+| --- | --- | --- |
+| Vehicles as they are | 24 | 29 |
+| Without fading (`MLNStyle.transition` 0) | 14 | 34 |
+| Handed to the world 10 times a second at most | 8 | 38 |
+| Both | 8 | 41 |
+| Not handed to the world | 0 | 0 |
+
+All that are asked for are the vehicles' (`WorldMap.drive`). So it is not that fading, and to ask less often helps little, as the gaps are filled. What it would save is not measured. To try first: `MLNStyle.performsPlacementTransitions = false`, for it may be the placing of the names, which goes on after each frame apart from `transition`.
 
 ### How high a ride is
 One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `RideHeights`): from the open track down the ramp, through the tunnel to the platform and up again. Until it is made, each part asks for its own place, as above.
