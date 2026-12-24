@@ -3,7 +3,7 @@ import SwiftUI
 import Translation
 
 /// A place's card in the sheet, laid out as Santiago's on the web (src/app/place-sheet.ts `renderCard`, src/app/platforms.ts): its
-/// symbol, name and kind; a stop's neighbours and next departures, else hours, photo, address and the rest; at the bottom one filled
+/// name, and its kind with a small symbol; a stop's neighbours and next departures, else hours, photo, address and the rest; at the bottom one filled
 /// button, "Directions", and the other ways on as round ones beside it.
 struct PlaceSheet: View {
     let place: AppPlace
@@ -70,10 +70,16 @@ struct PlaceSheet: View {
 
     private var head: some View {
         HStack(alignment: .top, spacing: 12) {
-            RoundSymbol(symbol: current.searchIcon.symbol.replacingOccurrences(of: ".fill", with: ""))
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: current.name).font(.title2.bold()).tracking(-0.3).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                if let kindLine { kindLine.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let kindLine {
+                    // (small and plain in the grey line: on a disc or in a ring it would look like a button)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(symbol: current.searchIcon.symbol.replacingOccurrences(of: ".fill", with: "")).font(.footnote).accessibilityHidden(true)
+                        kindLine.fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary)
+                }
                 if let open = details.open { OpenText.text(open.text, isOpen: open.open, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -103,17 +109,6 @@ struct PlaceSheet: View {
     }
 
     private func close() { app.path.removeAll { $0 == .place(place) || $0 == .place(current) } }
-}
-
-/// A place's symbol in a thin ring, at the head of its card.
-struct RoundSymbol: View {
-    let symbol: String
-
-    var body: some View {
-        Image(symbol: symbol).font(.system(size: 20)).frame(width: 44, height: 44)
-            .overlay { Circle().strokeBorder(.separator, lineWidth: 1) }
-            .accessibilityHidden(true)
-    }
 }
 
 /// The ways on, floating at the foot of the card as on every page (`FootBar`): "Directions" filled, the others round beside it.
