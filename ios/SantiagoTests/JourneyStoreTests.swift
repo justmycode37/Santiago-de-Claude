@@ -475,12 +475,12 @@ final class JourneyStoreTests: XCTestCase {
         engine.plan = { $0.page.isEmpty ? first : later }
         await plan()
         app.path = [.journeys]
-        await store.findLater()
+        await store.findOthers()
         XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
         XCTAssertEqual(engine.plans.count, 2)
         await plan()
         engine.now = Date(kante: Fx.at(5))
-        await store.findLater()
+        await store.findOthers()
         XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
         XCTAssertEqual(engine.plans.count, 5, "the list again, and later ones")
     }

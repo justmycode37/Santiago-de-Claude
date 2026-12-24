@@ -681,8 +681,9 @@ final class JourneyStore {
 
     // MARK: Earlier and later
 
-    /// None of the list can be made: later ones are asked for, after the list itself where it is old.
-    func findLater() async {
+    /// None of the list can be made: later ones are asked for, after the list itself where it is old. (Who has to be there by a time is there too
+    /// late with those: earlier ones first.)
+    func findOthers() async {
         refreshIfOld()
         await settled()
         await loadMore(earlier: false)
@@ -693,8 +694,11 @@ final class JourneyStore {
         guard phase == .loaded, !loadingMore, let old = result, earlier ? canEarlier : canLater else { return }
         page += 1
         loadingMore = true
+        if plannedArriveBy { await loadMore(earlier: true) }
         let mine = page, settings = app.settings.settings
         defer { if mine == page { loadingMore = false } }
+    /// When they have to be there.
+    var deadline: Double? { plannedArriveBy ? result.flatMap { $0.request.hasTime ? Double($0.request.time) : nil } : nil }
         do {
             let planner = JourneyPlanner(plan: engine.plan, shelter: shelter)
             guard let (r, moved) = try await planner.more(old, earlier: earlier, chosen: selected, lessOutside: settings.lessOutside) else { return }
