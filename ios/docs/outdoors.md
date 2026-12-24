@@ -76,7 +76,10 @@ symbols on a card's ground, as places are; the open one is in the accent.
   After ten minutes in one place only rough fixes are asked for. By itself it ends three hours after the last run, or an hour after the app
   was opened if that is later; before the first run, 1 km or 100 m up in the area starts the hour again (a mountain railway is no lift of ours).
   No fix may come while you stay, so `SportStore` also keeps the time. For its timer iOS must keep the app awake: hence no `distanceFilter`
-  at rest (`LocationPlan`). It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings ›
+  at rest (`LocationPlan`). A fix may then come every second for three hours: at rest, and while nothing is measured, one is looked at only
+  once you moved 50 m or half a minute has passed (`isNews`), and all that is asked about it comes from one pass over the lines of the areas
+  there (`SportAround`). On board of a journey that is followed the ride's own, lighter plan holds. Where you are is known for a minute
+  after the last fix, no longer: an app put away in the resort may be opened at home the next day. It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings ›
   Privacy, and stops it for the day (`SportRecorder.stoppedOn`). These numbers are in the privacy text and in app-store.md too.
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
   an hour each. Requests carry nothing of the traveller.
