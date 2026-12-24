@@ -90,8 +90,9 @@ import UniformTypeIdentifiers
     /// A flat map of red and blue fields.
     private static func isRed(_ p: SIMD2<Double>) -> Bool { (Int((p.x / side).rounded(.down)) + Int((p.y / side).rounded(.down))) & 1 == 0 }
 
+    /// - Parameter side: metres of a field
     /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
-    private func world(photos: Gate? = nil) async throws -> WorldPicture? {
+    private func world(photos: Gate? = nil, side: Double = side) async throws -> WorldPicture? {
         let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)) }), gpu = p.renderer.gpu
         await p.renderer.context.sight.build()
         guard p.renderer.context.sight.isPossible else {
@@ -106,7 +107,7 @@ import UniformTypeIdentifiers
         vertex Out fieldsVertex(uint i [[vertex_id]]) { float2 p = float2(i == 1 ? 3 : -1, i == 2 ? 3 : -1); return { float4(p, 0, 1), float2(p.x + 1, 1 - p.y) / 2 }; }
         fragment float4 fieldsFragment(Out in [[stage_in]], constant float3x3& to [[buffer(0)]], constant float2& eye [[buffer(1)]]) {
             float3 q = to * float3(in.uv, 1);
-            int2 f = int2(floor((q.xy / q.z + eye) / \(Self.side)));
+            int2 f = int2(floor((q.xy / q.z + eye) / \(side)));
             return ((f.x + f.y) & 1) == 0 ? float4(0.8, 0.1, 0.1, 1) : float4(0.1, 0.1, 0.8, 1);
         }
         """
@@ -254,6 +255,34 @@ import UniformTypeIdentifiers
         for _ in 0..<6 { await p.draw(camera) }
         // (the land is as coarse as it was at first: a few places are a little beside theirs)
         #expect(try right(p) > 0.9)
+        r.context.feed.rest()
+    }
+
+    /// What comes into view beside the picture has its colours, one after the other as in it, and softer the further out: no point of its edge is drawn out into a line, and
+    /// no field stands there that would be another place's.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func besideThePictureNothingIsDrawnOut() async throws {
+        guard let p = try await world(side: 7) else { return }
+        let r = p.renderer
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 45), within: Self.long) { r.blend == 1 && (r.frame?.rise ?? 0) >= WorldFrame.rise(pitch: 45) })
+        // (the map goes on without a whole picture, so the last one stays: a little further to the east its edge lies on the screen)
+        p.flatIsWhole = false
+        let there = p.camera(46.948, 7.4494, 16, 45)
+        for _ in 0..<4 { await p.draw(there) }
+        #expect(r.context.sight.counts > 0)
+        let from = 402 - 0.0004 / 360 * 512 * pow(2, 16.0)
+        /// How much the colour changes from one point to the next, so far beside the edge.
+        func change(_ past: ClosedRange<Double>) -> Double {
+            var all: [Double] = []
+            for y in stride(from: 380.0, through: 500, by: 3) { for x in stride(from: from + past.lowerBound, to: from + past.upperBound, by: 1) {
+                let a = p.colour(CGPoint(x: x, y: y)), b = p.colour(CGPoint(x: x + 1, y: y))
+                all.append(abs(a.x - a.z - b.x + b.z))
+            } }
+            return all.reduce(0, +) / Double(max(1, all.count))
+        }
+        let inside = change(-40 ... -5), near = change(3...12), far = change(26...35)
+        #expect(inside > 0.05, "\(inside)")
+        #expect(near > inside * 0.25, "\(near) of \(inside)")
+        #expect(far < near / 2, "\(far) of \(near)")
         r.context.feed.rest()
     }
 

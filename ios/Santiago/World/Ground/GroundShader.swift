@@ -85,8 +85,26 @@ nonisolated enum GroundShader {
         float2 at = q.xy / max(q.z, 1e-3), in = min(at, 1 - at);
         return float3(at, g.sight[0].w > 0 && q.z > 0 ? smoothstep(0.0, 0.02, min(in.x, in.y)) : 0);
     }
-    // Whether the place lies before that camera: beside the picture its edge goes on, for land that is higher or lower than the flat map comes from there into view.
+    // Whether the place lies before that camera: beside the picture its colours go on (`groundFlat`), for land that is higher or lower than the flat map comes from there into view.
     inline bool groundBeside(const device Ground& g, float3 p) { return g.sight[0].w > 0 && dot(float3(g.sight[0].z, g.sight[1].z, g.sight[2].z), float3(p.xy, 1)) > 0; }
+
+    // The flat map's picture at a place of it, or beside it: there it is turned back at the edge, and softer the further out, so that its colours go on without a seam and nothing
+    // looks like a place it is not. (Held at the edge, each of its points would be drawn out into a line.)
+    inline float groundPast(texture2d<float> sight, float2 at) {
+        float2 past = abs(at - saturate(at)) * float2(sight.get_width(), sight.get_height());
+        return max(past.x, past.y) * 0.35;
+    }
+    inline float3 groundFlat(texture2d<float> sight, float2 at, float2 dx, float2 dy) {
+        constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(4), address::mirrored_repeat);
+        float2 size = float2(sight.get_width(), sight.get_height());
+        float wide = groundPast(sight, at);
+        if (wide > max(length(dx * size), length(dy * size))) { dx = float2(wide / size.x, 0); dy = float2(0, wide / size.y); }
+        return sight.sample(s, at, gradient2d(dx, dy)).rgb;
+    }
+    inline float3 groundFlat(texture2d<float> sight, float2 at, float soft) {
+        constexpr sampler s(filter::linear, mip_filter::linear, address::mirrored_repeat);
+        return sight.sample(s, at, level(max(soft, log2(max(1.0, groundPast(sight, at)))))).rgb;
+    }
 
     // The ground's picture at a point, metres round the eye; w: how much of it is water. Only in a fragment shader.
     // sight: what the flat map shows, wherever there is no picture yet that is fine enough.
@@ -97,8 +115,7 @@ nonisolated enum GroundShader {
         float3 flat = groundSight(g, p);
         float2 fx = dfdx(flat.xy) * soft, fy = dfdy(flat.xy) * soft;
         uint e; int l; int2 cell; bool isFine;
-        constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(4), address::clamp_to_edge);
-        float4 map = groundBeside(g, p) ? float4(sight.sample(s, flat.xy, gradient2d(fx, fy)).rgb, 0) : float4(g.plain.rgb, 0), c = map, out = map;
+        float4 map = groundBeside(g, p) ? float4(groundFlat(sight, flat.xy, fx, fy), 0) : float4(g.plain.rgb, 0), c = map, out = map;
         float shown = 0;
         if (groundLook(g, p, e, l, cell, isFine)) {
             flat.z *= g.sight[1].w;
@@ -133,11 +150,11 @@ nonisolated enum GroundShader {
         uint e; int l; int2 cell; bool isFine;
         bool isThere = groundLook(g, p, e, l, cell, isFine);
         float3 flat = groundSight(g, p);
-        if (!isThere) return groundBeside(g, p) ? sight.sample(s, flat.xy, level(soft)).rgb : g.plain.rgb;
+        if (!isThere) return groundBeside(g, p) ? groundFlat(sight, flat.xy, soft) : g.plain.rgb;
         float2 f = clamp(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale - float2(cell), 0.0, 1.0);
         float3 c = pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (e & 0xff) - 1, level(soft)).rgb;
         flat.z *= g.sight[1].w;
-        return isFine || flat.z <= 0 ? c : mix(c, sight.sample(s, flat.xy, level(soft)).rgb, flat.z);
+        return isFine || flat.z <= 0 ? c : mix(c, groundFlat(sight, flat.xy, soft), flat.z);
     }
     """
 }
