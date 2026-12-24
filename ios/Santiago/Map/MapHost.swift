@@ -673,7 +673,7 @@ final class MapHost: NSObject {
         hidden = []
         for p in shapes { enter(p) }
         room.again(in: s)
-        if let world { s.addLayer(world.layer()) }
+        if let world { enter(world, s) }
         if !showsFlat { hideFlat() }
     }
 
@@ -681,10 +681,20 @@ final class MapHost: NSObject {
     var world: MapWorld? {
         didSet {
             guard world !== oldValue else { return }
-            if let style, let old = oldValue.flatMap({ style.layer(withIdentifier: $0.identifier) }) { style.removeLayer(old) }
-            if let style, let world { style.addLayer(world.layer()) }
+            if let style { for l in worldLayers { style.removeLayer(l) } }
+            worldLayers = []
+            if let style, let world { enter(world, style) }
             if world == nil { showsFlat = true; hideBehindLand(for: 0) } else { namesSoon() }
         }
+    }
+
+    private var worldLayers: [MLNStyleLayer] = []
+    /// Over everything of the map's own; what looks at the ground lies right on it, under the shapes.
+    private func enter(_ world: MapWorld, _ s: MLNStyle) {
+        let top = world.layer(), ours = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [MapStyle.shapes])
+        s.addLayer(top)
+        worldLayers = [top]
+        if let first = s.layers.first(where: { ours.contains($0.identifier) }), let ground = world.ground() { s.insertLayer(ground, below: first); worldLayers.append(ground) }
     }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
@@ -1173,7 +1183,7 @@ final class MapHost: NSObject {
         model.moveListeners.send(frame)
         // (as the map begins to tilt the world hears where the signs are. In the world names stand upright: as it turns they come to lie on each other, and
         // the world's own would take the room of what comes into view)
-        if world != nil, frame.pitch > 0, before.pitch == 0 || !showsFlat { namesSoon() }
+        if let world, frame.pitch > 0, before.pitch == 0 || world.isSeen { namesSoon() }
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
 
@@ -1436,8 +1446,10 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { styleLoaded(style) }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
+        world?.drawn(whole: fullyRendered)
         guard fullyRendered else { return }
         isDrawn = true
+        WorldStages.reach("map whole")
         view.lift()
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }

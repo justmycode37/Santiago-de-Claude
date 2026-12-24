@@ -14,18 +14,35 @@ final class WorldLayer: MLNCustomStyleLayer {
     nonisolated override func preDraw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated {
             guard let renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
-            let m = context.projectionMatrix
-            // (tilt and field of view come in radians, whatever MapLibre 7.1.0's header says; the direction in degrees)
-            let degrees = 180 / Double.pi
-            let camera = MapCamera(
-                middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch * degrees, bearing: context.direction, fieldOfView: context.fieldOfView * degrees, size: context.size,
-                projection: simd_double4x4(SIMD4(m.m00, m.m01, m.m02, m.m03), SIMD4(m.m10, m.m11, m.m12, m.m13), SIMD4(m.m20, m.m21, m.m22, m.m23), SIMD4(m.m30, m.m31, m.m32, m.m33)))
-            renderer.prepare(camera, commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: beat?.due ?? 1 / 60)
+            renderer.prepare(MapCamera(context), commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: beat?.due ?? 1 / 60)
         }
     }
 
     nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated { if let e = self.renderEncoder { renderer?.compose(e) } }
+    }
+}
+
+extension MapCamera {
+    init(_ context: MLNStyleLayerDrawingContext) {
+        let m = context.projectionMatrix
+        // (tilt and field of view come in radians, whatever MapLibre 7.1.0's header says; the direction in degrees)
+        let degrees = 180 / Double.pi
+        self.init(
+            middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch * degrees, bearing: context.direction, fieldOfView: context.fieldOfView * degrees, size: context.size,
+            projection: simd_double4x4(SIMD4(m.m00, m.m01, m.m02, m.m03), SIMD4(m.m10, m.m11, m.m12, m.m13), SIMD4(m.m20, m.m21, m.m22, m.m23), SIMD4(m.m30, m.m31, m.m32, m.m33)))
+    }
+}
+
+/// Right above the ground of the flat map: the world takes a picture of it there (`FlatSight`).
+final class SightLayer: MLNCustomStyleLayer {
+    weak var renderer: WorldRenderer?
+
+    nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
+        MainActor.assumeIsolated {
+            guard let renderer, let e = self.renderEncoder, let size = mapView.backendResource().mtkView?.drawableSize else { return }
+            renderer.take(e, pixels: SIMD2(Int(size.width), Int(size.height)))
+        }
     }
 }
 
@@ -168,6 +185,23 @@ final class WorldMap: MapWorld {
         layerNow = l
         return l
     }
+
+    func ground() -> MLNStyleLayer? {
+        let l = SightLayer(identifier: identifier + "-sight")
+        l.renderer = renderer
+        // (another style: what was seen of the one before is not what the map shows now)
+        renderer.context.sight.leave()
+        #if DEBUG && targetEnvironment(simulator)
+        if let host { standIn = SightStandIn(beside: host.view.map, style: MapStyle(host.theme).json, sight: renderer.context.sight) { [weak renderer] in renderer?.wantsFrame() } }
+        renderer.takes = { [weak self] in self?.standIn?.follow() }
+        #endif
+        return l
+    }
+    #if DEBUG && targetEnvironment(simulator)
+    private var standIn: SightStandIn?
+    #endif
+    func drawn(whole: Bool) { renderer.drawn(whole: whole) }
+    var isSeen: Bool { renderer.blend > 0 }
 
     func land(at c: CLLocationCoordinate2D) -> Double? { renderer.context.height(at: c) }
     var landVersion: Int { renderer.context.ground?.version ?? 0 }

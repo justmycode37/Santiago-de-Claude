@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
 /// Draws the world without a map, into a picture, as the map's layer does: for the tests and for looking at it on the Mac.
 @MainActor final class WorldPicture {
     let renderer: WorldRenderer, size: CGSize, scale: Int
+    /// Draws the flat map, before the world is put over it; and whether all of its tiles are there.
+    var flat: ((any MTLRenderCommandEncoder, MapCamera) -> Void)?, flatIsWhole = true
     private let queue: any MTLCommandQueue, picture: any MTLTexture, depth: any MTLTexture
 
     init?(size: CGSize = CGSize(width: 402, height: 874), scale: Int = 2, feed: TileFeed, _ parts: (WorldRenderer) -> Void) async {
@@ -48,11 +50,16 @@ import UniformTypeIdentifiers
         d.colorAttachments[0].loadAction = .clear
         d.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1)
         (d.depthAttachment.texture, d.stencilAttachment.texture) = (depth, depth)
-        if let e = c.makeRenderCommandEncoder(descriptor: d) { renderer.compose(e); e.endEncoding() }
+        if let e = c.makeRenderCommandEncoder(descriptor: d) {
+            if let flat { flat(e, camera); renderer.take(e, pixels: SIMD2(picture.width, picture.height)) }
+            renderer.compose(e)
+            e.endEncoding()
+        }
         await withCheckedContinuation { done in
             c.addCompletedHandler { _ in done.resume() }
             c.commit()
         }
+        if flat != nil { renderer.drawn(whole: flatIsWhole) }
         return (c.gpuEndTime - c.gpuStartTime, c.error)
     }
 

@@ -66,6 +66,8 @@ final class WorldRenderer {
         self.gpu = gpu
         context = WorldContext(gpu: gpu, feed: feed)
         feed.arrived = { [weak self] in self?.wantsFrame() }
+        WorldStages.reach("world made")
+        Task { await context.sight.build(); WorldStages.reach("sight built") }
         Task { await build() }
     }
 
@@ -104,6 +106,7 @@ final class WorldRenderer {
             c.isBlendingEnabled = true
             (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
             compose = try await gpu.device.makeRenderPipelineState(descriptor: d)
+            WorldStages.reach("compose built")
             await buildParts()
         } catch {
             giveUp("no world: \(error)")
@@ -126,6 +129,7 @@ final class WorldRenderer {
             do {
                 try await part.build(gpu)
                 parts.append(part)
+                WorldStages.reach("built \(type(of: part))")
                 wantsFrame()
             } catch { giveUp("without \(type(of: part)): \(error)") }
         }
@@ -149,7 +153,7 @@ final class WorldRenderer {
         // (before anything big is made: a phone that has no room for it is to know so the next time)
         if wanted || asks && isLoading { watch?.wanted(began) }
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
-            (last, isComing) = (0, false)
+            (last, isComing, takesSight) = (0, false, false)
             entry.ends()
             if blend == 0, !wanted, !isLoading { watch?.close() }
             return
@@ -182,7 +186,8 @@ final class WorldRenderer {
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
-        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear && (isComing || comes(began, camera))), goal = isShown ? 1.0 : 0.0
+        // (with the flat map's picture on the land it is there as soon as there is land, however coarse: finer land and the ground's own pictures come in then)
+        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
             // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
             if isShown, !isComing { growing = fades && isTilted && !context.isCalm ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
@@ -199,7 +204,14 @@ final class WorldRenderer {
             again = again || blend != goal
             if blend == 0 { left() }
         }
-        if blend == 1, goal == 1, hides, !covers { cover(true) }
+        reach(isClear: isClear)
+        // (as long as its picture is needed the flat map goes on under the world)
+        let pictures = context.ground?.pictures ?? .all, sight = context.sight
+        if blend == 1, goal == 1, hides, !covers, pictures != .few || !sight.isPossible { cover(true) }
+        takesSight = asks && fades && sight.isPossible && !covers && wait == 0 && pictures != .all
+        if pictures == .all, sight.view != nil { sight.leave() }
+        if takesSight { takes() }
+        sight.before(commands)
         // (also while the flat map waits for them: only what is copied is there, and without that the wait would always be the longest)
         for p in parts { p.before(commands, frame, context) }
         guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
@@ -237,6 +249,39 @@ final class WorldRenderer {
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
         (cpu, interval) = (CACurrentMediaTime() - began, step)
+    }
+
+    private func reach(isClear: Bool) {
+        #if DEBUG
+        guard let land = context.ground, land.isThere else { return }
+        WorldStages.reach("land")
+        WorldStages.reach("land clear", isClear)
+        WorldStages.reach("sight whole", context.sight.isWhole)
+        WorldStages.reach("3D begins", blend > 0)
+        WorldStages.reach("3D stands", blend == 1 && growing == 1)
+        WorldStages.reach("ground 4/5", land.pictures != .few)
+        WorldStages.reach("ground all", land.pictures == .all)
+        guard let houses = parts.lazy.compactMap({ $0 as? BuildingPart }).first else { return }
+        WorldStages.reach("first houses", houses.numbers.drawn > 0)
+        WorldStages.reach("houses near", houses.numbers.drawn > 0 && houses.isReady)
+        #endif
+    }
+
+    /// The flat map's picture is wanted in this frame.
+    private var takesSight = false
+    /// Called in each frame that is so.
+    var takes: () -> Void = {}
+    /// There is one of all that is seen, and nobody holds the map: nothing grows under a finger.
+    private var hasSight: Bool { fades && context.sight.isWhole && !(isTilted && isHeld()) }
+    /// In the map's pass, above its ground and under its lines and names.
+    func take(_ e: any MTLRenderCommandEncoder, pixels: SIMD2<Int>) {
+        if takesSight, let camera { context.sight.take(e, camera, pixels: pixels) }
+    }
+    /// The map has drawn a frame. - Parameter whole: with all of its tiles
+    func drawn(whole: Bool) {
+        guard takesSight else { return }
+        context.sight.drawn(whole: whole)
+        if whole, blend == 0 { wantsFrame() }
     }
 
     /// The map lies tilted: what comes in now does not grow with the tilt.
@@ -333,6 +378,7 @@ final class WorldRenderer {
         parts.forEach { $0.shrink() }
         gpu.arena.pause = WorldArena.soonest
         targets = nil
+        if blend == 0 { context.sight.leave() }
         free()
         // (what the frames on their way still read is free only after the last of them)
         let last = gpu.ring.frame

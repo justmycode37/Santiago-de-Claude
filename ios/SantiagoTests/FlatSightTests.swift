@@ -1,0 +1,156 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import ImageIO
+import Metal
+import simd
+import Testing
+import UniformTypeIdentifiers
+@testable import Santiago
+
+/// 3D comes with the picture of the flat map laid on the land, before it has any of its own.
+@MainActor struct FlatSightTests {
+    /// Each place of the ground is where that camera had it, also for one that has moved on meanwhile.
+    @Test(arguments: [(16.0, 60.0, 80.0), (14.2, 45, 200), (17.5, 0, 0), (9, 30, 340)]) func everyPlaceIsWhereItWas(_ zoom: Double, _ pitch: Double, _ bearing: Double) {
+        func camera(_ east: Double, _ zoom: Double, _ turn: Double) -> MapCamera {
+            MapCamera(middle: .init(latitude: 46.948, longitude: 7.449 + east), zoom: zoom, pitch: pitch, bearing: bearing + turn, size: CGSize(width: 402, height: 874))
+        }
+        let was = camera(0, zoom, 0), at = LocalFrame(was.middle), view = FlatView(was), old = WorldFrame(was, anchor: at, shift: 0, rise: 1)
+        for now in [was, camera(0.001, zoom + 0.4, 20)] {
+            let f = WorldFrame(now, anchor: at, shift: 500, raised: 30, rise: 1), m = view.seen(from: f)
+            for x in stride(from: 10.0, to: 402, by: 60) { for y in stride(from: 10.0, to: 874, by: 80) {
+                guard let hit = old.meet(CGPoint(x: x, y: y), reach: 1e6, land: { _ in 0 }) else { continue }
+                let p = at.metres(hit.place), q = m * SIMD3(Float(p.x - f.eye.x), Float(p.y - f.eye.y), 1)
+                #expect(abs(Double(q.x / q.z) * 402 - x) < 0.3 && abs(Double(q.y / q.z) * 874 - y) < 0.3)
+            } }
+        }
+    }
+
+    /// A photo from above that is white all over.
+    private nonisolated static let white: Data = {
+        let out = NSMutableData(), n = 256
+        let g = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        g.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        g.fill(CGRect(x: 0, y: 0, width: n, height: n))
+        let to = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(to, g.makeImage()!, nil)
+        CGImageDestinationFinalize(to)
+        return out as Data
+    }()
+
+    /// The land that is in the app, and nothing else ever comes; or the photos too, one after the other within so many seconds.
+    private static func feed(photos: Double? = nil) throws -> TileFeed {
+        let land = try LandTests.overview()
+        return TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "sight-\(UUID())"), fetch: { url in
+            let n = url.path.split(separator: "/").suffix(3).compactMap { Int($0.prefix { $0.isNumber }) }
+            if url.path.contains("terrain"), n.count == 3, let d = land.tile(TileKey(n[0], n[1], n[2])) { return (d, 200) }
+            if let photos, url.path.contains("swissimage"), n.count == 3 {
+                try await Task.sleep(for: .seconds(photos * Double((n[1] * 7 + n[2] * 13) % 20) / 20))
+                return (white, 200)
+            }
+            try await Task.sleep(for: .seconds(600))
+            return (Data(), 404)
+        })
+    }
+    private static let bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.449), side = 120.0
+    /// A flat map of red and blue fields.
+    private static func isRed(_ p: SIMD2<Double>) -> Bool { (Int((p.x / side).rounded(.down)) + Int((p.y / side).rounded(.down))) & 1 == 0 }
+
+    /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
+    private func world(photos: Double? = nil) async throws -> WorldPicture? {
+        let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)) }), gpu = p.renderer.gpu
+        for _ in 0..<400 where !p.renderer.context.sight.isPossible { try await Task.sleep(for: .milliseconds(5)) }
+        guard p.renderer.context.sight.isPossible else { return nil }
+        (p.renderer.fades, p.renderer.entry.waits, p.renderer.entry.most, p.renderer.context.look.satellite) = (true, 1000, 1000, true)
+        let source = """
+        struct Out { float4 at [[position]]; float2 uv; };
+        vertex Out fieldsVertex(uint i [[vertex_id]]) { float2 p = float2(i == 1 ? 3 : -1, i == 2 ? 3 : -1); return { float4(p, 0, 1), float2(p.x + 1, 1 - p.y) / 2 }; }
+        fragment float4 fieldsFragment(Out in [[stage_in]], constant float3x3& to [[buffer(0)]], constant float2& eye [[buffer(1)]]) {
+            float3 q = to * float3(in.uv, 1);
+            int2 f = int2(floor((q.xy / q.z + eye) / \(Self.side)));
+            return ((f.x + f.y) & 1) == 0 ? float4(0.8, 0.1, 0.1, 1) : float4(0.1, 0.1, 0.8, 1);
+        }
+        """
+        let fields = try await gpu.pipeline(try await gpu.library(source), "fieldsVertex", "fieldsFragment", into: .map), at = LocalFrame(Self.bern)
+        p.flat = { e, c in
+            let f = WorldFrame(c, anchor: at, shift: 0)
+            var to = FlatView(c).seen(from: f).inverse, eye = SIMD2<Float>(Float(f.eye.x), Float(f.eye.y))
+            e.setRenderPipelineState(fields)
+            e.setFragmentBytes(&to, length: MemoryLayout<simd_float3x3>.stride, index: 0)
+            e.setFragmentBytes(&eye, length: 8, index: 1)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
+        return p
+    }
+    /// The share of the places on the screen that have the colour of their field. (Not near its edge: the land is only roughly known.)
+    private func right(_ p: WorldPicture) throws -> Double {
+        let f = try #require(p.renderer.frame), at = LocalFrame(Self.bern), world = p.renderer.context
+        var all = 0, good = 0
+        for x in stride(from: 21.0, to: 402, by: 24) { for y in stride(from: 61.0, to: 874, by: 24) {
+            guard let hit = f.meet(CGPoint(x: x, y: y), land: { world.height(at: $0) }) else { continue }
+            let q = at.metres(hit.place)
+            let isRed = Self.isRed(q), round: [SIMD2<Double>] = [SIMD2(-15, -15), SIMD2(15, -15), SIMD2(-15, 15), SIMD2(15, 15)]
+            guard round.allSatisfy({ Self.isRed(q + $0) == isRed }) else { continue }
+            let c = p.colour(CGPoint(x: x, y: y))
+            all += 1
+            if (c.x > c.z + 0.1) == isRed, abs(c.x - c.z) > 0.1 { good += 1 }
+        } }
+        return all > 100 ? Double(good) / Double(all) : 0
+    }
+
+    /// Nothing of the ground, no fine land, no network: it comes as soon as the flat map is whole, flat, grows, and every place has the colour it had.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theWorldComesWithTheFlatMapsPicture() async throws {
+        guard let p = try await world() else { return }
+        let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
+        var covered: [Bool] = []
+        (r.covering, p.flatIsWhole) = ({ covered.append($0) }, false)
+        #expect(await !p.rest(camera, within: 1.5) { r.blend > 0 }, "the flat map is not whole itself")
+        #expect(r.context.ground?.isThere == true)
+        p.flatIsWhole = true
+        await p.draw(camera)
+        var rises: [Double] = [], frames = 0
+        while rises.last ?? 0 < WorldFrame.rise(pitch: 55), frames < 400 {
+            frames += 1
+            await p.draw(camera)
+            if r.blend > 0 { rises.append(r.frame?.rise ?? 0) }
+            if frames == 3 { #expect(r.blend > 0, "in the next frames") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(rises.first ?? 1 < 0.1 && rises == rises.sorted() && r.blend == 1)
+        // (what is compared are the heights as they are known: land that has just come in is still on its way there)
+        #expect(try await p.rest(camera, within: 20) { try right(p) > 0.97 })
+        #expect(covered.isEmpty, "the flat map goes on under it")
+        // Half a screen further, and nearer: the picture has gone along.
+        let there = p.camera(46.9495, 7.4515, 16.4, 55, 100)
+        for _ in 0..<4 { await p.draw(there) }
+        #expect(try await p.rest(there, within: 20) { try right(p) > 0.97 })
+        r.context.feed.rest()
+    }
+
+    /// The photos come one by one, over the flat map's picture: in no frame is there a place without either, not even faintly. (Red, blue and white, and all
+    /// between, have more of red or of blue in them than the ground without a picture has.)
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func nothingIsBareWhileThePhotosCome() async throws {
+        guard let p = try await world(photos: 1.5) else { return }
+        let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80), bare = GroundPicture.plain(r.context.look)
+        func darkest() -> (share: Double, at: CGPoint) {
+            var least = (1.0, CGPoint.zero)
+            for x in [0.0, 2, 401] + Array(stride(from: 9.0, to: 402, by: 16)) { for y in [872.0, 873] + Array(stride(from: 61.0, to: 874, by: 16)) {
+                let at = CGPoint(x: x, y: y), c = p.colour(at)
+                if max(c.x, c.z) < least.0 { least = (max(c.x, c.z), at) }
+            } }
+            return least
+        }
+        var least: [(share: Double, at: CGPoint)] = [], few = 0
+        let isDone = await p.rest(camera, within: 40) {
+            guard r.blend > 0, let g = r.context.ground else { return false }
+            least.append(darkest())
+            if g.pictures == .few { few += 1 }
+            return g.pictures == .all && r.blend == 1 && (r.frame?.rise ?? 0) >= WorldFrame.rise(pitch: 55)
+        }
+        #expect(isDone && few > 5, "it was there before its photos")
+        let worst = try #require(least.enumerated().min { $0.element.share < $1.element.share })
+        #expect(Double(max(bare.x, bare.z)) < 0.36)
+        #expect(worst.element.share > 0.42, "in frame \(worst.offset) of \(least.count), at \(worst.element.at)")
+        r.context.feed.rest()
+    }
+}
