@@ -10,7 +10,6 @@ enum SheetRoute: Hashable {
     case journeyDetail(String)
     case tracking(String)
     case departures(AppPlace)
-    case events
     /// The community events that teach a language (the search's "Language courses").
     case languageCourses
     case event(String)
@@ -23,19 +22,37 @@ enum SheetRoute: Hashable {
     case line
     /// The ski, bike and hiking add-ons' screens.
     case outdoor(OutdoorRoute)
+    /// One of the places on the map that was tapped there (the add-on "Places on the map").
+    case mapPlace(MapPlace)
     /// The stations that can be looked at in 3D.
     case stations3D
 
-    /// The sheet it opens in, with the heights the web has for it; nil: a page over the whole screen.
-    var sheet: SheetKind? {
+    /// Where it opens.
+    enum Spot: Equatable {
+        /// The sheet over the map, with the heights the web has for it.
+        case sheet(SheetKind)
+        /// A card on its place of the map, whatever else is open (the web's popups; Map/MapBubble.swift).
+        case bubble
+        /// Only something on the map; no sheet.
+        case map
+        /// A card at the foot of the map; the sheet it came from waits under it (Design/MapPanel.swift).
+        case panel
+        /// The whole screen.
+        case page
+    }
+    var spot: Spot {
         switch self {
-        case .journeys, .tracking: .journey(isOne: false)
-        case .journeyDetail: .journey(isOne: true)
-        case .place, .departures, .vehicle, .line: .place
-        case .outdoor(let route): route.sheet
-        case .events, .languageCourses, .event, .stations3D, .station3D, .station3DWalk: nil
+        case .journeys, .tracking: .sheet(.journey(isOne: false))
+        case .journeyDetail: .sheet(.journey(isOne: true))
+        case .place, .departures, .vehicle, .line: .sheet(.place)
+        case .outdoor(let route): route.spot
+        case .mapPlace: .bubble
+        case .languageCourses: .map
+        case .event, .stations3D, .station3D, .station3DWalk: .page
         }
     }
+    /// The sheet it opens in, if it does.
+    var sheet: SheetKind? { if case .sheet(let kind) = spot { kind } else { nil } }
 
     /// The trip's: its journeys, or one of them.
     nonisolated var isTrip: Bool {
@@ -95,6 +112,8 @@ final class AppModel {
     var showSettings = false { didSet { if showSettings, !oldValue { Haptics.answer(.open) } } }
     /// Where Settings opens; nil at its top.
     var settingsPlace: SettingsPlace?
+    /// "Fare suggestions" lies over everything (Addons/Fares/FareDialog.swift), with this part of it unfolded.
+    var fareDialog: FareDialog.Part? { didSet { if fareDialog != nil, oldValue == nil { Haptics.answer(.open) } } }
     var showOnboarding = false
     var showAR = false { didSet { if showAR, !oldValue { Haptics.answer(.open) } } }
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
@@ -155,12 +174,13 @@ final class AppModel {
         case .station3DWalk(let request): return station3D = request
         default: break
         }
-        // (a page lies over everything: what opens in the sheet is seen only without it)
-        if route.sheet != nil {
-            path.removeAll { $0.sheet == nil }
+        // (a page lies over everything: what opens on the map or in its sheet is seen only without it)
+        if route.spot != .page {
+            path.removeAll { $0.spot == .page }
+            closeBubble()
             showSettings = false
             freeMap(ofList: false)
-            if path.isEmpty || detent == .low { detent = .mid }
+            if route.sheet != nil, inSheet == nil || detent == .low { detent = .mid }
         }
         if path.last != route { path.append(route) }
         searching = false
@@ -169,12 +189,27 @@ final class AppModel {
 
     /// The pages open over the map, one on the other: the end of the path.
     var pages: [SheetRoute] {
-        get { Array(path.reversed().prefix { $0.sheet == nil }.reversed()) }
+        get { Array(path.reversed().prefix { $0.spot == .page }.reversed()) }
         set { path = path.dropLast(pages.count) + newValue }
     }
     var hasPage: Bool { !pages.isEmpty }
     /// What is open in the sheet, seen or under a page.
     var inSheet: SheetRoute? { path.last { $0.sheet != nil } }
+    /// The card at the foot of the map, over the sheet.
+    var panel: SheetRoute? { path.last { $0.sheet != nil || $0.spot == .panel }.flatMap { $0.spot == .panel ? $0 : nil } }
+
+    /// The card that stands on the map, and the place it stands on.
+    var bubble: SheetRoute? { path.last { $0.spot == .bubble } }
+    private(set) var bubblePlace: CLLocationCoordinate2D?
+    /// Something on the map was tapped: its card stands there, in place of the last one.
+    func open(_ route: SheetRoute, at place: CLLocationCoordinate2D) {
+        open(route)
+        bubblePlace = place
+    }
+    func closeBubble() { if bubble != nil { path.removeAll { $0.spot == .bubble } } }
+
+    /// The search's "Language courses" are what the map shows.
+    var showsCourses: Bool { path.contains(.languageCourses) }
 
     /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
     func freeMap(ofList: Bool) { whenMapIsTaken?(ofList) }
@@ -182,7 +217,7 @@ final class AppModel {
     @ObservationIgnored var whenMapIsTaken: ((_ ofList: Bool) -> Void)?
 
     /// Journeys, or one of them, are open: the trip's fields are at the top.
-    var showsTrip: Bool { path.last?.isTrip == true }
+    var showsTrip: Bool { path.last { $0.spot != .bubble }?.isTrip == true }
 
     /// The trip is over, with all that is open; the ski day its journey was looked up for is there again.
     func closeTrip() {
@@ -201,9 +236,9 @@ final class AppModel {
     /// Closes the top one of what is open, as the web's Back does (docs/back.md): says whether there was anything.
     @discardableResult
     func back() -> Bool {
-        if showSettings { showSettings = false } else if menu != .closed { menu = menu == .views ? .open : .closed }
+        if fareDialog != nil { fareDialog = nil } else if showSettings { showSettings = false } else if menu != .closed { menu = menu == .views ? .open : .closed }
         else if searching { leaveSearch() }
-        else if !path.isEmpty, !hasPage, detent == .full { detent = .mid }
+        else if path.last?.sheet != nil, detent == .full { detent = .mid }
         else if path.last == .journeys { closeTrip() }
         else if !path.isEmpty { path.removeLast() }
         else if homeDetent != .low { homeDetent = .low } else { return false }
@@ -290,6 +325,7 @@ extension AppModel {
 
     /// From a journey back to the list it is of.
     func showJourneyList() {
+        closeBubble()
         guard case .journeyDetail = path.last else { return }
         path.removeAll { if case .journeyDetail = $0 { true } else { false } }
         if path.last != .journeys { path.append(.journeys) }

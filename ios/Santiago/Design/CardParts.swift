@@ -167,6 +167,36 @@ struct CardFacts<Content: View>: View {
     }
 }
 
+/// Figures side by side, "12.3 km" over "Distance" (`.hk-stats`); below each other where they do not fit.
+struct CardFigures: View {
+    let all: [(value: String, label: LocalizedStringKey)]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                ForEach(all.indices, id: \.self) { i in
+                    if i > 0 { Spacer(minLength: 8) }
+                    figure(all[i])
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) { ForEach(all.indices, id: \.self) { figure(all[$0]) } }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
+    }
+
+    private func figure(_ f: (value: String, label: LocalizedStringKey)) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: f.value).type(17, 700, line: 22).foregroundStyle(Palette.ink)
+            Text(f.label).type(12, line: 16).foregroundStyle(Palette.ink3)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A field on a sheet (`.hk-search`, `.sd-search`): grey, 44 high, the keyboard's button searches.
 struct CardField: View {
     let prompt: LocalizedStringKey

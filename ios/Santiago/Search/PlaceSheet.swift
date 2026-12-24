@@ -236,7 +236,7 @@ private struct PlaceCardInfo: View {
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone; Haptics.play(.success) } }
             }
             if let web = ContactText.webURL(details.website) {
-                row("Website", symbol: "globe") { Link(Self.host(web), destination: web) }
+                row("Website", symbol: "globe") { Link(ContactText.host(web), destination: web) }
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.url = web; Haptics.play(.success) }
                         ShareLink(item: web)
@@ -255,11 +255,6 @@ private struct PlaceCardInfo: View {
 
     @ViewBuilder private func fact(_ label: LocalizedStringKey, _ value: String, symbol: String) -> some View {
         if !value.isEmpty { row(label, symbol: symbol) { PartsText(value) } }
-    }
-
-    private static func host(_ url: URL) -> String {
-        let h = url.host() ?? url.absoluteString
-        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
 
     private var coordinates: String { String(format: "%.5f, %.5f", place.latitude, place.longitude) }
@@ -332,9 +327,7 @@ private struct HoursLine: View {
     let isToday: Bool
 
     var body: some View {
-        let parts = line.split(separator: ": ", maxSplits: 1).map(String.init)
-        let day = Text(verbatim: SearchWords.string(parts[0]))
-        let times = Text(verbatim: parts.count > 1 ? parts[1].components(separatedBy: ", ").map(SearchWords.string).joined(separator: ", ") : "").monospacedDigit()
+        let words = SearchWords.hours(line), day = Text(verbatim: words.day), times = Text(verbatim: words.times).monospacedDigit()
         ViewThatFits(in: .horizontal) {
             HStack { day; Spacer(minLength: 12); times }
             VStack(alignment: .leading) { day; times }

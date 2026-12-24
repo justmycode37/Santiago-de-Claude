@@ -13,14 +13,13 @@ struct SheetDestination: View {
         case .journeyDetail(let id): JourneyDetailScreen(journeyID: id).id(id) // (the next one instead of one that is cancelled: from its top)
         case .tracking(let id): TrackingScreen(journeyID: id)
         case .departures(let stop): DeparturesScreen(stop: stop)
-        case .events: EventsScreen()
-        case .languageCourses: EventsScreen(topic: .language)
         case .event(let id): EventDetailScreen(eventID: id)
-        case .station3D, .station3DWalk: EmptyView() // (over the whole screen: AppModel.open)
+        case .station3D, .station3DWalk, .languageCourses: EmptyView() // (over the whole screen: AppModel.open; on the map: AddonStores)
         case .vehicle(let key): VehicleCardScreen(key: key)
         case .stations3D: StationsScreen()
         case .line: LineCardScreen()
         case .outdoor(let route): OutdoorDestination(route: route)
+        case .mapPlace(let place): MapPlaceCard(place: place)
         }
     }
 }

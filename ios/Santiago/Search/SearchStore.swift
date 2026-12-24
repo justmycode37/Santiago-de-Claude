@@ -229,6 +229,9 @@ final class SearchStore {
         switch end {
         case .from: _ = set(.from, to: nil); app.planTripAgain()
         case .via: _ = set(.via, to: nil); app.planTripAgain()
+        case .to where app.showsCourses:
+            app.path.removeAll { $0 == .languageCourses }
+            begin(.to)
         case .to:
             app.to = nil
             app.showJourneyList()

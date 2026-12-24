@@ -16,6 +16,7 @@ struct RootView: View {
         ZStack {
             ZStack {
                 MapPage()
+                MapBubbles()
                 MapControls()
                 if app.searching || app.menu != .closed { OutsideTap() }
                 SheetHost()

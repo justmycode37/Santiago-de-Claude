@@ -20,6 +20,12 @@ nonisolated enum ContactText {
         return url
     }
 
+    /// "sbb.ch", as a link to it reads.
+    static func host(_ url: URL) -> String {
+        let h = url.host() ?? url.absoluteString
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
+
     static func withScheme(_ u: String) -> String {
         u.isEmpty ? "" : u.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil ? u : "https://" + u
     }

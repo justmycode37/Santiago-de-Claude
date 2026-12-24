@@ -47,8 +47,17 @@ enum SearchScenes {
             (x.a, x.h, x.f, x.pr, x.w, x.tw, x.e, x.c) = ("Bahnhofplatz 10, 3011 Bern", "Mo-Su 05:00-24:00", "mixed", "CHF 1.00", "yes", "yes", 1, 1)
             (x.ft, x.l, x.d, x.o) = ("Behinderten-WC Fr. 1.-- oder Eurokey, Multifunktions-WC gratis", "-1", "Shown at the middle of the station, the exact spot is not recorded. · À côté des ascenseurs", "SBB")
             let category = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
-            app.open(.place(MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category).appPlace(sources: ["OpenStreetMap"])))
-            app.detent = .full
+            let place = MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category)
+            app.map.setCamera(center: place.coordinate, zoom: 16.5, duration: 0)
+            app.open(.mapPlace(place), at: place.coordinate)
+        },
+        "place-shop": { app, _ in // one with a name, hours and ways to reach it
+            var x = MapPlaceDetails()
+            (x.a, x.h, x.p, x.u, x.w) = ("Marktgasse 40, 3011 Bern", "Mo-Fr 08:00-18:30; Sa 08:00-17:00", "+41 31 311 00 00", "https://www.example.ch/bern", "yes")
+            let category = MapPlaceCategory(group: "health", glyph: "cross", rank: 1, label: "Pharmacy")
+            let place = MapPlace(tile: "scene", index: 1, row: PlaceRow(lon: 7.4448, lat: 46.9480, cat: 0, name: "Rathaus Apotheke", details: x), category: category)
+            app.map.setCamera(center: place.coordinate, zoom: 16.5, duration: 0)
+            app.open(.mapPlace(place), at: place.coordinate)
         },
         "place-pin": { app, _ in store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) },
         "saved-bar": { _, _ in fill() },

@@ -61,7 +61,7 @@ struct TripForm: View {
     private var height: CGFloat { isHome ? 54 : 46 }
 
     private func name(_ end: SearchField) -> String? {
-        guard isPlan else { return nil }
+        guard isPlan else { return end == .to && !isHome && app.showsCourses ? String(localized: "Language courses") : nil }
         switch end {
         case .from: return app.from?.shownName
         case .via: return store.vias.first?.place.title
@@ -92,7 +92,7 @@ struct TripForm: View {
         Group {
             if isHome { text.type(21, 720).foregroundStyle(Palette.barText) } else {
                 // ("Your location" stands for a place)
-                text.type(17, end == .to && name != nil ? 650 : 400)
+                text.type(17, end == .to && isPlan && name != nil ? 650 : 400)
                     .foregroundStyle(end == .from && name != nil || end != .from && name == nil ? Palette.barSecondary : Palette.barText)
             }
         }

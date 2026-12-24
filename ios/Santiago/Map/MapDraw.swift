@@ -143,8 +143,8 @@ extension MapIcon {
         MapIcon(key: "pl|\(glyph)|\(group)", size: CGSize(width: 26, height: 26), bleed: 4) { g, r, theme in
             let c = CGPoint(x: r.midX, y: r.midY)
             MapDraw.shadow(g) { MapDraw.disc(g, c, 13, .white) }
-            MapDraw.disc(g, c, 11.25, theme.tone(group.tile))
-            if let icon = WebIcon.Glyph.named[glyph] { MapDraw.icon(g, icon, at: c, 2.5, group.tile == Palette.sun ? UIColor(hex: 0x344D77) : .white) }
+            MapDraw.disc(g, c, 11.25, theme.tone(group.color))
+            if let icon = WebIcon.Glyph.named[glyph] { MapDraw.icon(g, icon, at: c, 2.5, group.color == Palette.sun ? UIColor(hex: 0x344D77) : .white) }
         }
     }
 

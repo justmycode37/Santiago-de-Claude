@@ -75,5 +75,5 @@ extension AppModel {
     /// One of them lies over the whole app, or is asked for.
     func hasCover(_ search: SearchStore) -> Bool { Covers.Cover.allCases.contains { wants($0, search) } }
     /// So does it, or a page or Settings do.
-    func isCovered(_ search: SearchStore) -> Bool { showSettings || hasPage || hasCover(search) }
+    func isCovered(_ search: SearchStore) -> Bool { showSettings || hasPage || hasCover(search) || fareDialog != nil }
 }

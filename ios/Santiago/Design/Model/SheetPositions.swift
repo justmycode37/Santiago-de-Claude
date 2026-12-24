@@ -80,7 +80,7 @@ nonisolated struct SheetPositions: Hashable, Sendable {
             let full = max(260, height - s.topBar - 10), peek = min(full, 168 + s.bar)
             self.init(full: height - full, mid: max(height - full, min(height - peek, (height * 0.4).rounded())), low: height - peek, hides: max(176, s.topBar + 56))
         case .hikes:
-            let full = max(260, height - s.topBar - 10), all = min(full, height * 0.6, kind.grip + s.head + s.content + s.bar + s.safeBottom)
+            let full = max(260, height - s.topBar - 10), all = min(full, height * 0.6, s.content > 0 ? kind.grip + s.head + s.content + s.bar + s.safeBottom : .infinity)
             self.init(full: height - full, mid: height - all, low: height - min(all, 168 + s.bar), hides: max(176, s.topBar + 56))
         }
     }

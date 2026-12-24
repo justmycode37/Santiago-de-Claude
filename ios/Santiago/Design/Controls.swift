@@ -269,11 +269,13 @@ struct RoundButton: View {
     private let sign: AnyView
     private let label: LocalizedStringKey
     private let isMain: Bool
+    private var ground = Palette.tonal, ink = Palette.ink
     private let size: CGFloat
     private let action: () -> Void
 
-    init(_ icon: WebIcon, size: CGFloat = 36, glyph: CGFloat = 18, line: CGFloat? = 2.4, label: LocalizedStringKey, action: @escaping () -> Void) {
+    init(_ icon: WebIcon, size: CGFloat = 36, glyph: CGFloat = 18, line: CGFloat? = 2.4, ground: Color = Palette.tonal, ink: Color = Palette.ink, label: LocalizedStringKey, action: @escaping () -> Void) {
         (sign, self.label, isMain, self.size, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, false, size, action)
+        (self.ground, self.ink) = (ground, ink)
     }
     /// With a symbol of the system's, yellow where it is what the card is mostly opened for: for a screen that is not made anew yet.
     init(_ symbol: String, label: LocalizedStringKey, isMain: Bool = false, action: @escaping () -> Void) {
@@ -281,18 +283,18 @@ struct RoundButton: View {
     }
 
     var body: some View {
-        Button(action: action) { sign }.buttonStyle(Style(size: size, isMain: isMain)).accessibilityLabel(label)
+        Button(action: action) { sign }.buttonStyle(Style(size: size, isMain: isMain, ground: ground, ink: ink)).accessibilityLabel(label)
     }
 
     private struct Style: PrimitiveButtonStyle {
-        let size: CGFloat, isMain: Bool
-        func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look(size: size, isMain: isMain)) }
+        let size: CGFloat, isMain: Bool, ground: Color, ink: Color
+        func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look(size: size, isMain: isMain, ground: ground, ink: ink)) }
     }
     private struct Look: ButtonStyle {
-        let size: CGFloat, isMain: Bool
+        let size: CGFloat, isMain: Bool, ground: Color, ink: Color
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label.foregroundStyle(isMain ? Palette.onBrand : Palette.ink).frame(width: size, height: size)
-                .background(isMain ? Palette.brand : configuration.isPressed ? Palette.tonal2 : Palette.tonal, in: Circle())
+            configuration.label.foregroundStyle(isMain ? Palette.onBrand : ink).frame(width: size, height: size)
+                .background(isMain ? Palette.brand : configuration.isPressed ? Palette.tonal2 : ground, in: Circle())
                 .contentShape(Circle().inset(by: (size - 44) / 2))
         }
     }

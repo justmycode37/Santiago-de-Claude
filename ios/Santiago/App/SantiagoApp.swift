@@ -35,7 +35,7 @@ struct SantiagoApp: App {
             .environment(app.journeys)
             .outdoorStores(app)
             .environment(search) // (after the add-ons: they ask it for Home)
-            .addonStores(app)
+            .addonStores(app, search)
             .liveStores(live)
             .modifier(AppLanguageRoot(settings: app.settings))
             .onChange(of: app.settings.settings.haptics, initial: true) { Haptics.isOn = $1 }
