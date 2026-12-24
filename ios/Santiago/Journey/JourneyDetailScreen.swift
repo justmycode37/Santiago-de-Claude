@@ -261,7 +261,7 @@ private struct JourneyActions: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if focus != nil { wholeJourney } else { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
+            if focus != nil { wholeJourney } else { FarePrice(journey: journey, quote: store.fares[journey.ridesKey], isOpen: $showFares) }
             switch instead {
             case .next(let id, let clock): FootBar(title: "Next at \(clock)", spoken: "Next at \(clock): opens the next journey that runs", stacks: true) { open(id) } others: { others }
             case .others: FootBar(title: "Other journeys", spoken: "Other journeys: back to the list", stacks: true) { showOthers() } others: { others }

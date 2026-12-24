@@ -17,7 +17,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare. Beside a longer name than Start ("Next at 12:34", "Join this trip") and on a screen 320 points wide sharing and saving are in ••• too; from the largest ordinary text size on the filled button has a line of its own |
 | `Views/JourneyHeader.swift` | The head of both: the name, the round arrow, the round ✕; `ownHeader()` takes the navigation bar away and keeps the swipe back |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
-| `Views/FareMenu.swift` | What the trip costs, over the buttons of a journey (`FarePrice`, as soon as it is certain), its details, and the sheet to keep what was paid (`fareSheet`) |
+| `Views/FareMenu.swift` | What the trip costs, over the buttons of a journey (`FarePrice`, as soon as it is certain; with trip history on and no live fare, in grey the price of the last trip on this way), its details, and the sheet to keep what was paid (`fareSheet`) |
 | `OperatorTexts.swift` | Disruption texts in the language of the app |
 | `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
