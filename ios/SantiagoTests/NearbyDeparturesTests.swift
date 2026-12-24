@@ -7,7 +7,9 @@ import XCTest
 @MainActor final class NearbyDeparturesTests: XCTestCase {
     private final class Stops: StopDirectory {
         var names = ["a"], metres: [String: Double] = [:]
-        func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] { names.map { NearbyStop(id: $0, name: $0, coordinate: c, distance: metres[$0] ?? 10) } }
+        func nearestStops(to c: CLLocationCoordinate2D, count: Int, within: Double) async -> [NearbyStop] {
+            names.map { NearbyStop(id: $0, name: $0, coordinate: c, distance: metres[$0] ?? 10) }.filter { $0.distance <= within }
+        }
     }
     /// Answers when it is told to.
     private actor Boards {
@@ -108,54 +110,112 @@ import XCTest
         l.changed(.authorizedWhenInUse, isPrecise: isPrecise)
         return l
     }
-    private func fix(_ l: LocationService, accuracy: Double) {
-        l.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: .now))
+    private func fix(_ l: LocationService, accuracy: Double, at: Double = Date().timeIntervalSince1970, in place: CLLocationCoordinate2D? = nil) {
+        l.pretend(CLLocation(coordinate: place ?? bern, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: Date(timeIntervalSince1970: at)))
     }
 
     /// "Precise Location" is off: the stops of the circle are there at once, and it is said that it is no more than that.
     func testARoughPlaceShowsTheStopsInItsCircle() async {
         let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(isPrecise: false), finder = HereFinder()
-        (stops.names, stops.metres) = (["a", "b"], ["a": 900, "b": 5000])
+        (stops.names, stops.metres) = (["a", "b", "c"], ["a": 900, "b": 3500, "c": 4500])
         fix(l, accuracy: 4000)
         var rests: [Double] = []
         let page = Task { await m.run(finder, l, directory: { self.stops }) { rests.append($0); if rests.count == 5 { withUnsafeCurrentTask { $0?.cancel() } } } }
         await page.value
-        XCTAssertEqual(m.stops.map(\.id), ["a"], "b lies outside of it")
+        XCTAssertEqual(m.stops.map(\.id), ["a", "b"], "c lies outside of it")
         XCTAssertEqual(shown(m), "live")
         XCTAssertTrue(m.isRough)
-        XCTAssertEqual(rests, Array(repeating: NearbyDepartures.every, count: 5), "nobody looks every second")
+        XCTAssertEqual(rests.count, 5)
+        for r in rests { XCTAssertEqual(r, NearbyDepartures.every, accuracy: 1, "nobody looks every second") }
         // and exactly, once that is allowed
         l.changed(.authorizedWhenInUse, isPrecise: true)
         fix(l, accuracy: 10)
         await m.refresh(finder, l, directory: stops)
-        XCTAssertEqual(m.stops.map(\.id), ["a", "b"])
+        XCTAssertEqual(m.stops.map(\.id), ["a"], "within a kilometre")
         XCTAssertFalse(m.isRough)
+        // (a circle as wide as a canton: not all the stops of it)
+        l.changed(.authorizedWhenInUse, isPrecise: false)
+        stops.metres = ["a": 4900, "b": 5100, "c": 9000]
+        fix(l, accuracy: 20_000)
+        await m.refresh(finder, l, directory: stops)
+        XCTAssertEqual(m.stops.map(\.id), ["a"])
+    }
+
+    /// Opened again inside a building in another town, where only a rough place comes: the stops are that town's, not those of before.
+    func testTheStopsOfAnotherTownGo() async {
+        var clock = Date().timeIntervalSince1970
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder(now: { clock })
+        fix(l, accuracy: 10)
+        await m.refresh(finder, l, directory: stops)
+        XCTAssertEqual(m.stops.map(\.id), ["a"])
+        stops.names = ["z"]
+        fix(l, accuracy: 800, in: CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5403))
+        finder.begin(l)
+        clock += 31
+        await m.refresh(finder, l, directory: stops)
+        XCTAssertEqual(m.stops.map(\.id), ["z"])
+        XCTAssertTrue(m.isRough)
+    }
+
+    /// The page was left while the stops of a new place were looked up: "Try again" at a stop of before works all the same, and nothing stays grey.
+    func testLeftWhileStopsAreLookedUpNothingStaysGrey() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await boards.fail(true)
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "unavailable")
+        let left = Task { withUnsafeCurrentTask { $0?.cancel() }; await m.refresh(near: away, within: 800, directory: stops) }
+        await left.value
+        XCTAssertTrue(m.isStarted)
+        XCTAssertEqual(shown(m), "unavailable")
+        await boards.fail(false)
+        await m.again(m.stops[0], directory: nil)
+        XCTAssertEqual(shown(m), "unavailable", "nobody can look, so it does not say that somebody does")
+        await m.again(m.stops[0], directory: stops)
+        XCTAssertEqual(shown(m), "live")
+        XCTAssertFalse(m.isRough, "around the exact place of before")
+    }
+
+    /// A good place that comes just before the next question ends the rest: the next one is only as long as what was left, so no board gets twice as old.
+    func testTheRestIsWhatIsLeftSinceTheLastAnswers() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder()
+        fix(l, accuracy: 10)
+        var rests: [Double] = []
+        let page = Task {
+            await m.run(finder, l, directory: { self.stops }) {
+                rests.append($0)
+                if rests.count == 1 { try? await Task.sleep(for: .seconds(2)) } else { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await page.value
+        XCTAssertEqual(rests.count, 2)
+        XCTAssertEqual(rests[0], NearbyDepartures.every, accuracy: 0.5)
+        XCTAssertEqual(rests[1], NearbyDepartures.every - 2, accuracy: 0.9)
     }
 
     /// In a cellar: every second for half a minute, then it is said and looked for less often. A good place is taken at once.
     func testWithoutAnyPlaceItSaysSoAfterHalfAMinute() async {
-        var clock = 1000.0, rests: [Double] = [], said: Double?
+        let start = Date().timeIntervalSince1970
+        var clock = start, rests: [Double] = [], said: Double?
         let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder(now: { clock })
         let page = Task {
             await m.run(finder, l, directory: { self.stops }) {
                 rests.append($0)
                 clock += $0
-                if finder.place == .missing, said == nil { said = clock - $0 - 1000 }
-                if clock > 1100 { self.fix(l, accuracy: 10) }
+                if finder.place == .missing, said == nil { said = clock - $0 - start }
+                if clock > start + 100 { self.fix(l, accuracy: 10, at: clock) }
                 if m.isStarted { withUnsafeCurrentTask { $0?.cancel() } }
             }
         }
         await page.value
-        XCTAssertEqual(said, 30)
+        XCTAssertEqual(said ?? 0, 30, accuracy: 0.001)
         XCTAssertEqual(rests.prefix { $0 == 1 }.count, 30)
         XCTAssertEqual(rests.dropFirst(30).prefix { $0 == 15 }.count, 5)
         XCTAssertEqual(finder.place, .exact)
         XCTAssertEqual(shown(m), "live")
         // lost again on the way, with a rough one after a while: the stops of before are nearer than that
-        fix(l, accuracy: 4000)
-        clock += 100
+        fix(l, accuracy: 4000, at: clock)
         finder.update(l)
-        clock += 100
+        clock += 35
         await m.refresh(finder, l, directory: stops, force: true)
         XCTAssertTrue(finder.place.isRough)
         XCTAssertFalse(m.isRough)

@@ -151,8 +151,8 @@ final class NowModelTests: XCTestCase {
 
     // MARK: What a card says
 
-    private func shown(asked: Double? = 0, from: LatLon? = nil, failed: Bool = false, here: LatLon?? = nil, place: HereLook.Place = .looking, isOnline: Bool = true, now: Double = 60, none: Bool = false) -> NowShown {
-        NowShown.of(none ? [] : [option(1000, 1900)], asked: asked, from: from ?? bern, failed: failed, here: here ?? bern, place: place, isOnline: isOnline, now: now)
+    private func shown(asked: Double? = 0, from: LatLon? = nil, failed: Bool = false, here: LatLon?? = nil, place: HereLook.Place = .looking, isPrecise: Bool = true, isOnline: Bool = true, now: Double = 60, none: Bool = false) -> NowShown {
+        NowShown.of(none ? [] : [option(1000, 1900)], asked: asked, from: from ?? bern, failed: failed, here: here ?? bern, place: place, isPrecise: isPrecise, isOnline: isOnline, now: now)
     }
     private var bus: NowOption { option(1000, 1900) }
 
@@ -170,13 +170,23 @@ final class NowModelTests: XCTestCase {
         XCTAssertEqual(shown(from: LatLon(lat: 47.3779, lon: 8.5403), isOnline: false), .noInternet)
     }
 
-    /// Kilometres off perhaps, nobody knows when to leave: not from an answer of a minute ago either, nor without a network.
+    /// Without "Precise Location" nobody knows when to leave: not from an answer of a minute ago either, nor without a network.
     func testFromARoughPlaceNoMinutesArePromised() {
         let rough = HereLook.Place.rough(bern, within: 4000)
-        XCTAssertEqual(shown(here: .some(nil), place: rough), .rough)
-        XCTAssertEqual(shown(here: .some(nil), place: rough, isOnline: false), .rough)
+        XCTAssertEqual(shown(here: .some(nil), place: rough, isPrecise: false), .rough)
+        XCTAssertEqual(shown(here: .some(nil), place: rough, isPrecise: false, isOnline: false), .rough)
+        XCTAssertEqual(shown(here: .some(nil), place: .looking, isPrecise: false), .finding)
+        XCTAssertEqual(shown(here: .some(nil), place: .missing, isPrecise: false), .notFound)
         XCTAssertEqual(shown(asked: nil, here: .some(nil), place: rough, none: true), .rough)
         XCTAssertEqual(shown(place: rough), .option(bus, note: nil, isDim: false), "known exactly after all")
+    }
+
+    /// The exact place was lost in a station's hall: the answer from there stays, pale and with its age, while they can still be where it was asked.
+    func testAnAnswerStaysWhileTheCircleHoldsWhereItWasAsked() {
+        let zurich = LatLon(lat: 47.3779, lon: 8.5403), pale = NowShown.option(bus, note: .init(why: .old, asked: 0), isDim: true)
+        XCTAssertEqual(shown(here: .some(nil), place: .rough(bern, within: 800)), pale)
+        XCTAssertEqual(shown(here: .some(nil), place: .rough(zurich, within: 800)), .rough, "from another town")
+        XCTAssertEqual(shown(here: .some(nil), place: .rough(bern, within: 800), none: true), .rough)
     }
 
     func testWithoutAnAnswer() {

@@ -58,8 +58,8 @@ struct NowPage: View {
                     QuietRow(symbol: "location", title: Text("Your exact location is needed"), detail: Text("The app only knows roughly where you are. To say when to leave it needs “Precise Location”.")) {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
-                } else if store.here == nil, finder.place == .looking, store.isOnline {
-                    QuietLine(text: Text("Finding where you are…"), symbol: "location").padding(.bottom, 4)
+                } else if let note = HereNote.of(isKnown: store.here != nil, finder.place, stopsAreRough: nearby.isRough, stopsAreSought: nearby.phase == .loading, isOnline: store.isOnline) {
+                    QuietLine(text: note.text, symbol: note == .missing ? "location.slash" : "location").padding(.bottom, 4)
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
             }
@@ -285,6 +285,16 @@ struct QuietRow: View {
             }
         }
         .padding(.horizontal, 18)
+    }
+}
+
+private extension HereNote {
+    var text: Text {
+        switch self {
+        case .finding: Text("Finding where you are…")
+        case .rough: Text("Your location is only approximate")
+        case .missing: Text("No location found")
+        }
     }
 }
 

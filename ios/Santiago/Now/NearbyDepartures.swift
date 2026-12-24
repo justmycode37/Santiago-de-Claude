@@ -23,7 +23,12 @@ nonisolated struct NearbyStop: Identifiable, Hashable, Sendable {
 
 /// Knows where the stops are (Map/ brings the timetable's stops with their edges).
 protocol StopDirectory: AnyObject {
-    func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop]
+    /// - Parameter metres: none further than this
+    func nearestStops(to c: CLLocationCoordinate2D, count: Int, within metres: Double) async -> [NearbyStop]
+}
+
+extension StopDirectory {
+    func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] { await nearestStops(to: c, count: count, within: NearbyDepartures.nearM) }
 }
 
 /// The departures of the three stops nearest to you (src/app/home.ts): the next vehicle of each line and direction, four a stop, asked
@@ -57,6 +62,10 @@ final class NearbyDepartures {
     private var changes = 0
     @ObservationIgnored private var version = 0
 
+    /// How far from an exact place stops are near it, in metres (the web's NEAREST_M).
+    static let nearM = 1000.0
+    /// So far from the middle of a rough place stops are looked for, however wide it is: that middle can be on a lake.
+    private static let farthestM = 5000.0
     /// Moving by less than this keeps the stops.
     private static let moved = 65.0
     /// Seconds between two questions.
@@ -77,6 +86,7 @@ final class NearbyDepartures {
 
     /// "Try again" at a stop without departures: it is shown as looked for until the answer is there.
     func again(_ s: Stop, near c: CLLocationCoordinate2D? = nil, directory: StopDirectory?) async {
+        guard directory != nil, c != nil || isStarted else { return }
         if let i = stops.firstIndex(where: { $0.id == s.id }) { stops[i].failed = false }
         await refresh(near: c, directory: directory, force: true)
     }
@@ -94,15 +104,19 @@ final class NearbyDepartures {
         while !Task.isCancelled {
             await refresh(finder, location, directory: directory(), after: after)
             after = Self.every
-            await rest(isStarted ? after : HereLook.pauseS(finder.place))
+            await rest(isStarted ? left(of: after) : HereLook.pauseS(finder.place))
         }
     }
 
+    /// What is left of so many seconds since the last answers (a good place may have ended the rest just before).
+    private func left(of seconds: Double) -> Double { refreshed.map { min(seconds, max(1, seconds - $0.duration(to: .now) / .seconds(1))) } ?? seconds }
+
     /// For the stops near the traveller, or those in the circle they are in. (Where the place is lost on the way, in a tunnel, those of before stay:
-    /// they are nearer than such a circle says.)
+    /// they are nearer than such a circle says. But not where they lie outside of it: that is another town.)
     func refresh(_ finder: HereFinder, _ location: LocationService, directory: StopDirectory?, after: Double = NearbyBoard.everyS, force: Bool = false) async {
         finder.update(location)
-        if case .rough(let at, let within) = finder.place, isRough || !isStarted || !location.isPrecise {
+        if case .rough(let at, let within) = finder.place,
+           isRough || !location.isPrecise || anchor.map({ LatLon($0).metres(to: at) > within }) ?? true {
             await refresh(near: at.coordinate, within: within, directory: directory, after: after, force: force)
         } else { await refresh(near: location.goodFix?.coordinate, directory: directory, after: after, force: force) }
     }
@@ -123,11 +137,15 @@ final class NearbyDepartures {
         if !hasMoved, !force, let refreshed, refreshed.duration(to: .now) < .seconds(after) { return }
         version += 1
         let request = version
+        let was = (anchor, circle)
         (anchor, circle) = (c, within)
         if stops.isEmpty, phase != .loading, hasMoved { phase = .loading }
-        let near = await directory.nearestStops(to: c, count: 3).filter { $0.distance <= within ?? .infinity }
+        let near = await directory.nearestStops(to: c, count: 3, within: within.map { min($0, Self.farthestM) } ?? Self.nearM)
         guard request == version else { return }
-        guard !Task.isCancelled else { return anchor = nil } // (left while it was looked up: anew when the page is back)
+        guard !Task.isCancelled else { // (left while it was looked up: anew when the page is back)
+            ((anchor, circle), refreshed) = (was, nil)
+            return
+        }
         if isRough != (within != nil) { isRough = within != nil }
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         if !near.elementsEqual(stops, by: { $0.looksLike($1.stop) }) {
@@ -233,6 +251,7 @@ private struct RoughPlaceLine: View {
                     line
                     Image(systemName: "chevron.forward").font(.caption.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
+                .multilineTextAlignment(.leading)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }

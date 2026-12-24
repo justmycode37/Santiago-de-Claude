@@ -43,6 +43,22 @@ struct HereLookTests {
         #expect(looks.count == 20, "and nobody looks every second for a better one")
     }
 
+    /// The rough place is too old one day, or "Precise Location" is switched on: it is looked for first, before it is said that there is none.
+    @Test func afterARoughPlaceTheHalfMinuteBeginsAnew() {
+        for isPrecise in [false, true] {
+            var look = HereLook()
+            for t in stride(from: 0.0, through: 1200, by: 15) { #expect(look.look(isGood: false, fix(4000, age: 0), isPrecise: false, now: t).isRough) }
+            #expect(look.look(isGood: false, nil, isPrecise: isPrecise, now: 1215) == .looking)
+            #expect(look.look(isGood: false, nil, isPrecise: isPrecise, now: 1245) == .missing)
+        }
+    }
+
+    /// "Precise Location" was only just switched off: the exact place of a moment ago is one to look for stops around, not within ten metres of.
+    @Test func theLastExactPlaceIsARoughOneThen() {
+        var look = HereLook()
+        #expect(look.look(isGood: false, fix(10, age: 20), isPrecise: false, now: 0) == .rough(bern, within: 1000))
+    }
+
     @Test func withItABetterOneIsWaitedForFirst() {
         let looks = watch(60) { _ in (false, fix(1500)) }
         #expect(looks.first?.place == .looking)
@@ -56,5 +72,21 @@ struct HereLookTests {
             #expect(look.look(isGood: false, f, isPrecise: false, now: 0) == .looking)
             #expect(look.look(isGood: false, f, isPrecise: false, now: 30) == .missing)
         }
+    }
+
+    /// Cards without a time never stand there without a reason: it is said above them, or at "From here" below, never twice.
+    @Test func whatIsMissingIsSaidOnce() {
+        func note(_ place: HereLook.Place, isKnown: Bool = false, rough: Bool = false, sought: Bool = false, isOnline: Bool = true) -> HereNote? {
+            .of(isKnown: isKnown, place, stopsAreRough: rough, stopsAreSought: sought, isOnline: isOnline)
+        }
+        let circle = HereLook.Place.rough(bern, within: 800)
+        #expect(note(circle) == .rough, "the stops are still those of the exact place before")
+        #expect(note(circle, rough: true) == nil)
+        #expect(note(.missing) == .missing)
+        #expect(note(.missing, sought: true) == nil)
+        #expect(note(.looking, sought: true) == .finding)
+        #expect(note(.looking, isOnline: false) == nil)
+        #expect(note(circle, isKnown: true) == nil)
+        #expect(note(.exact) == nil)
     }
 }

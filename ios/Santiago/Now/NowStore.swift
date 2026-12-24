@@ -86,7 +86,7 @@ final class NowStore {
 
     /// What the card says now.
     func shown(_ c: Card, now: Double) -> NowShown {
-        .of(c.options, asked: c.asked, from: c.from, failed: c.failed, here: here, place: finder.place, isOnline: isOnline, now: now)
+        .of(c.options, asked: c.asked, from: c.from, failed: c.failed, here: here, place: finder.place, isPrecise: !isRough, isOnline: isOnline, now: now)
     }
 
     /// When a connection can be reached no more, after `now`: another one takes its place.

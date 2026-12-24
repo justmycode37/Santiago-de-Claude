@@ -17,7 +17,7 @@ final class HereFinder {
     }
 
     func update(_ location: LocationService) {
-        let fix = location.location.map { HereLook.Fix(at: LatLon($0.coordinate), accuracy: $0.horizontalAccuracy, age: location.fixAge ?? 0) }
+        let fix = location.location.map { HereLook.Fix(at: LatLon($0.coordinate), accuracy: $0.horizontalAccuracy, age: now() - $0.timestamp.timeIntervalSince1970) }
         let found = look.look(isGood: location.goodFix != nil, fix, isPrecise: location.isPrecise, now: now())
         if found != place { place = found }
     }

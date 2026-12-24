@@ -40,6 +40,8 @@ enum NowScenes {
         // "Precise Location" is off; and no place at all, which is said after half a minute
         "now-rough": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-missing": { app, _ in SearchScenes.fill(); app.page = .now },
+        // the exact place is lost, as in a station's hall (what that changes is there after 45 s)
+        "now-lost": { app, _ in SearchScenes.fill(); app.page = .now; try? await Task.sleep(for: .seconds(6)); place(app, accuracy: 800) },
         // a reminder set for a trip whose page is closed
         "now-reminder": { app, _ in SearchScenes.fill(); app.page = .now; await LiveScenes.remind() },
     ]
