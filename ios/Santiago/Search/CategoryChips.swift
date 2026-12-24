@@ -8,7 +8,7 @@ struct CategoryChips: View {
     @Environment(Addons.self) private var addons
 
     var body: some View {
-        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer, events: addons.isEnabled(.events), hiking: search.offersHikes)
+        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer, events: addons.isEnabled(.events), hiking: search.offersHikes, skiing: search.openSkiDay != nil)
         if !groups.newcomer.isEmpty { section("New to Switzerland") { chips(groups.newcomer) } }
         section("Nearby") {
             Button { search.openNearestDepartures() } label: { IconChip(icon: .departures, title: Text("Departures")) }

@@ -175,6 +175,28 @@ extension WebIcon {
         static let health = WebIcon(width: 2, [.line("M12 5L12 19M5 12L19 12")], tile: Color(hex: 0xFF7241))
     }
 
+    /// src/extensions/events: the rows of an event's page
+    enum EventPage {
+        static let time = WebIcon(width: 2.4, [.line("M6.5 5L17.5 5C19.157 5 20.5 6.343 20.5 8L20.5 17.5C20.5 19.157 19.157 20.5 17.5 20.5L6.5 20.5C4.843 20.5 3.5 19.157 3.5 17.5L3.5 8C3.5 6.343 4.843 5 6.5 5Z"), .line("M3.5 10L20.5 10M8 3L8 7M16 3L16 7")])
+        static let place = WebIcon(width: 2.4, [.line("M12 21C12 21 5.5 15 5.5 10C5.5 6.41 8.41 3.5 12 3.5C15.59 3.5 18.5 6.41 18.5 10C18.5 15 12 21 12 21Z"), .line("M9.7 10C9.7 11.27 10.73 12.3 12 12.3C13.27 12.3 14.3 11.27 14.3 10C14.3 8.73 13.27 7.7 12 7.7C10.73 7.7 9.7 8.73 9.7 10Z")])
+        static let cost = WebIcon(width: 2.4, [.line("M4 7C4 5.895 4.895 5 6 5L18 5C19.105 5 20 5.895 20 7L20 9.5C18.619 9.5 17.5 10.619 17.5 12C17.5 13.381 18.619 14.5 20 14.5L20 17C20 18.105 19.105 19 18 19L6 19C4.895 19 4 18.105 4 17L4 14.5C5.381 14.5 6.5 13.381 6.5 12C6.5 10.619 5.381 9.5 4 9.5ZM14 6.5L14 8M14 11.25L14 12.75M14 16L14 17.5")])
+    }
+
+    /// src/extensions/hiking: a hike's card, beside those of a place's
+    enum Hike {
+        static let file = WebIcon(width: 2.2, [.line("M14 3L7 3C5.895 3 5 3.895 5 5L5 19C5 20.105 5.895 21 7 21L17 21C18.105 21 19 20.105 19 19L19 8ZM14 3L14 8L19 8M12 18L12 12M9 15L12 18L15 15")])
+        static let swap = WebIcon(width: 2.2, [.line("M7 4L7 20M4 7L7 4L10 7M17 20L17 4M14 17L17 20L20 17")])
+        static let trash = WebIcon(width: 2.2, [.line("M4 7L20 7M9 7L9 4L15 4L15 7M6 7L7 20L17 20L18 7")])
+    }
+
+    /// src/extensions/ski and mtb: on the slopes and the trails
+    enum Sport {
+        static let ski = WebIcon(width: 2, [.line("M3 20L9.5 10L13 15L15.5 11.5L21 20ZM3 7L21 3")])
+        static let bike = WebIcon(width: 2, [.line("M2 16C2 17.933 3.567 19.5 5.5 19.5C7.433 19.5 9 17.933 9 16C9 14.067 7.433 12.5 5.5 12.5C3.567 12.5 2 14.067 2 16M15 16C15 17.933 16.567 19.5 18.5 19.5C20.433 19.5 22 17.933 22 16C22 14.067 20.433 12.5 18.5 12.5C16.567 12.5 15 14.067 15 16M5.5 16L9.5 8.5L15.5 8.5L18.5 16M9.5 8.5L12 16L5.5 16M12 16L15.5 8.5")])
+        static let map = WebIcon(width: 2.3, [.line("M3 6.5L9 4L15 6.5L21 4L21 17.5L15 20L9 17.5L3 20ZM9 4L9 17.5M15 6.5L15 20")])
+        static let close = WebIcon(width: 2.8, [.line("M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5")])
+    }
+
     /// src/app/place-sheet.ts: a place's sheet
     enum Card {
         static let back = WebIcon(width: 2.2, [.line("M15 5L8 12L15 19")])

@@ -173,15 +173,16 @@ extension SearchStore {
             case .saved(let role): assign(role, place)
             case .trip(let end):
                 // (both ends at one spot: that was said, and the map waits for another tap)
+                if end == .via { stopPicking() } // (it is put on the trip that waited)
                 guard set(end, to: place) else { return isNamingSpot = false }
                 stopPicking()
-                if app?.isTripOpen == true { app?.planTripAgain() } else { app?.open(.journeys) }
+                if app?.isTripOpen != true { app?.open(.journeys) } else if end != .via { app?.planTripAgain() }
             }
             app?.detent = .mid
         }
     }
 
-    /// A place of the trip that was picked; nil is where you are, and no stop on the way. False, and said so, where both ends would be
+    /// A place of the trip that was picked; nil is where you are, and no stop on the way (with another stop it is planned at once). False, and said so, where both ends would be
     /// one spot.
     func set(_ end: SearchField, to place: AppPlace?) -> Bool {
         guard let app else { return false }
@@ -190,7 +191,7 @@ extension SearchStore {
             if let place { guard fill(start: true, with: place) else { return false } } else { app.from = nil }
             app.journeys.startPicked()
         case .to: guard let place, fill(start: false, with: place) else { return false }
-        case .via: if let place { app.journeys.vias.put(JourneyEnd(place), isMore: isMoreVia) } else { app.journeys.vias = [] }
+        case .via: if let place { app.put(via: JourneyEnd(place), isMore: isMoreVia) } else { app.change(vias: []) }
         }
         return true
     }

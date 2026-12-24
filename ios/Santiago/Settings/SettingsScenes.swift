@@ -46,14 +46,15 @@ extension DebugScene {
         "tour-demo": { app, _ in OnboardingScreen.firstPage = .demo; app.showOnboarding = true },
         "tour-speed": { app, _ in OnboardingScreen.firstPage = .speed; app.showOnboarding = true },
         "tour-access": { app, _ in OnboardingScreen.firstPage = .access; app.showOnboarding = true },
-        "events": { app, _ in app.open(.events); app.detent = .full },
-        "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)); app.detent = .full },
-        "language-courses": { app, _ in app.open(.languageCourses); app.detent = .full },
+        "events": { app, _ in app.openSettings(at: .events) },
+        "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)) },
+        "language-courses": { app, _ in app.open(.languageCourses) },
         // fares, fares:trips (four weeks of dummy trips), fares:history, fares:profile
         "fares": { app, which in
             stores?.fares.setDummy(false)
             if !which.isEmpty { app.settings.settings.fareTracking = true; stores?.fares.setDummy(true) }
-            app.openSettings(at: which == "history" ? .tripHistory : which == "profile" ? .travelProfile : .fares)
+            app.openSettings(at: .addon(.fares))
+            app.fareDialog = which == "history" ? .history : which == "profile" ? .profile : .suggestions
         },
         "pace-notice": { app, _ in stores?.pace.showSample(current: app.settings.settings.walkKmh) },
     ]

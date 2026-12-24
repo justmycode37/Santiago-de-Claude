@@ -125,7 +125,7 @@ struct NearbyDepartureRow: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
-                    LineBadge(departure.line, size: .board, icon: departure.line.showsVehicle)
+                    LineBadge(departure.line, size: .board, hasIcon: departure.line.needsIcon)
                     if isLarge { Spacer(minLength: 0) } else { boarding }
                     HStack(spacing: 6) {
                         if departure.api.live, !departure.cancelled, !stale { LiveDot() }

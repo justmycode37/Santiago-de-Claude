@@ -23,6 +23,8 @@ enum JourneyScenes {
     /// What the timeline has unfolded from the start, and the step the map looks at.
     static var unfolded: Set<String> = []
     static var step: StepFocus?
+    /// What else can be done with the journey is open.
+    static var showsMore = false
     /// An add-on that offers a way and covers the start, for the scenes "journeys-offer" and "journey-offer".
     static var addons: [any TripAddon] { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.contains("-offer") == true ? [SceneAddon()] : [] }
 
@@ -51,14 +53,6 @@ enum JourneyScenes {
         "journeys-pick": { app, text in await list(app, ""); pick(.to, text) },
         "journeys-pick-from": { app, text in await list(app, ""); pick(.from, text) },
         "journeys-pick-on-map": { app, trip in await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },
-        "journeys-saved": { app, trip in
-            await list(app, trip)
-            if !app.journeys.isSaved { app.journeys.toggleSaved() }
-            try? await Task.sleep(for: .seconds(1))
-            app.journeys.end()
-            (app.from, app.to) = (nil, nil)
-            app.detent = .full
-        },
         "journeys-back": { app, stop in // the list, asked for on a stop's board
             await all["board"]!(app, stop)
             app.from = await DebugScene.place("Bern", app)
@@ -98,6 +92,13 @@ enum JourneyScenes {
             await one(app, trip)
         },
         "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .mid },
+        "journey-more": { app, trip in showsMore = true; await one(app, trip) },
+        "journey-fare": { app, trip in // with trip history on, unfolded
+            app.settings.settings.fareTracking = true
+            (showsMore, unfolded) = (true, ["fare"])
+            await one(app, trip)
+        },
+        "journey-direction": { app, trip in step = StepFocus(step: 0, direction: 1); await one(app, trip); app.detent = .mid },
         "journey-half": { app, trip in await one(app, trip); app.detent = .mid },
         "journey-shared": { app, trip in
             await shared(app, trip)
@@ -203,11 +204,11 @@ private enum SceneTrip {
 private final class SceneAddon: TripAddon {
     func offers(now: Date) -> [TripOffer] {
         let line = ShownLine(category: "IC", number: "8", operator: "SBB")
-        return [TripOffer(id: "ski-down", title: "Ski down to Furi", symbol: "figure.skiing.downhill", before: "About 18 min on skis, then ", lines: [line], after: " · arrive 14:05") {}]
+        return [TripOffer(id: "ski-down", title: "Ski down to Furi", sport: .ski, before: "About 18 min on skis, then ", lines: [line], after: " · arrive 14:05") {}]
     }
     func time(_ side: TripSide, of journey: Journey) -> Date? { side == .start ? journey.departure - 1080 : nil }
     func part(_ side: TripSide, of journey: Journey) -> TripPart? {
-        side == .end ? nil : TripPart(id: "ski", symbol: "figure.skiing.downhill", title: "Ski down to Furi", detail: "With red · 1 lift", duration: "18 min", steps: [
+        side == .end ? nil : TripPart(id: "ski", sport: .ski, title: "Ski down to Furi", detail: "With red · 1 lift", duration: "18 min", steps: [
             .init(id: 0, kind: .lift, title: "Rothorn", what: "Gondola", detail: "6 min"),
             .init(id: 1, kind: .way, grade: 2, title: "Riffelalp", what: "Red run", detail: "12 min"),
         ], place: (journey.departure - 1080, "Gornergrat")) {}

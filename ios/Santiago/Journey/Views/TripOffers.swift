@@ -7,12 +7,7 @@ struct TripOffers: View {
 
     var body: some View {
         if let addons, !addons.list.isEmpty {
-            Ticking(every: 10) { now in
-                let offers = addons.offers(now: now)
-                if !offers.isEmpty {
-                    VStack(spacing: 8) { ForEach(offers) { TripOfferCard(offer: $0) } }.padding(.vertical, 8)
-                }
-            }
+            Ticking(every: 10) { now in ForEach(addons.offers(now: now)) { TripOfferCard(offer: $0) } }
         }
     }
 }
@@ -22,36 +17,31 @@ private struct TripOfferCard: View {
 
     var body: some View {
         Button { offer.take() } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: offer.symbol)
-                    .font(.system(size: 20))
-                    .foregroundStyle(Palette.accentInk)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: offer.title).font(.headline).multilineTextAlignment(.leading)
-                    WrapLayout(spacing: 5, lineSpacing: 4) {
-                        words(offer.before)
-                        if offer.lines.isEmpty { Text("on foot") }
-                        ForEach(Array(offer.lines.enumerated()), id: \.offset) { LineBadge($1, compact: true) }
-                        words(offer.after)
+            JourneyCardRow {
+                Icon(offer.sport.icon, size: 20)
+            } text: {
+                Text(verbatim: offer.title).sheetType(16, 700)
+                // (as one line of text with the badges in it: it breaks between any two words)
+                WrapLayout(spacing: 0, lineSpacing: 0) {
+                    words(offer.before)
+                    if offer.lines.isEmpty { words(String(localized: "on foot")) }
+                    ForEach(Array(offer.lines.enumerated()), id: \.offset) { n, line in
+                        LineBadge(line, size: .small, hasIcon: line.needsIcon).padding(.trailing, n == offer.lines.count - 1 ? 4 : 0)
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    words(offer.after)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .sheetType(14)
+                .foregroundStyle(Palette.ink2)
             }
-            .padding(12)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(JourneyCardStyle())
+        .journeyCard()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(offer.title). \(offer.text)"))
         .accessibilityAddTraits(.isButton)
     }
 
-    @ViewBuilder private func words(_ s: String) -> some View {
-        let text = s.trimmingCharacters(in: .whitespaces)
-        if !text.isEmpty { Text(verbatim: text) }
+    private func words(_ text: String) -> some View {
+        ForEach(Array(text.split(separator: " ").enumerated()), id: \.offset) { Text(verbatim: String($1)).padding(.trailing, 4) }
     }
 }

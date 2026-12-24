@@ -122,9 +122,12 @@ final class EventsTests: XCTestCase {
     }
 
     func testTheCurrentYearIsLeftOutOfTheShortDate() {
-        XCTAssertEqual(EventDates.short("21 Nov 2026 · 13:00", now: now), "21 Nov · 13:00")
-        XCTAssertEqual(EventDates.short("05 Dec 2025 – 31 Dec 2026 · x", now: now), "05 Dec 2025 – 31 Dec 2026 · x")
-        XCTAssertEqual(EventDates.short("Tuesdays", now: now), "Tuesdays")
+        func text(_ when: String) -> String { EventDates.text(when, locale: Locale(identifier: "en_GB"), now: now) }
+        XCTAssertEqual(text("21 Nov 2026 · 13:00"), "21 Nov · 13:00")
+        XCTAssertEqual(text("21 Jan 2027 · 13:00"), "21 Jan 2027 · 13:00")
+        XCTAssertEqual(text("21 Nov 2026 · 14 - 19 Uhr"), "21 Nov · 14 - 19 Uhr")
+        XCTAssertEqual(text("05 Dec 2025 – 31 Dec 2026 · x"), "05 Dec 2025 – 31 Dec 2026 · x")
+        XCTAssertEqual(text("Tuesdays"), "Tuesdays")
     }
 
     func testVenuesGroupEventsAtOnePointAndSortThem() {

@@ -35,6 +35,19 @@ final class SearchStoreTests: XCTestCase {
         return all
     }
 
+    /// Every place has a glyph of the web's, on a disc in a colour that is known.
+    func testEveryPlaceHasItsGlyph() {
+        for (icon, sign) in KanteSearch.engineIcons {
+            XCTAssertNotNil(WebIcon.Glyph.named[sign.glyph], icon)
+            XCTAssertNotNil(SearchIcon.disc(sign.tone), icon)
+        }
+        for group in MapGroup.allCases {
+            XCTAssertNotNil(WebIcon.Glyph.named[group.glyph], group.rawValue)
+            XCTAssertNotNil(SearchIcon.disc(group.rawValue), group.rawValue)
+        }
+        XCTAssertNil(SearchIcon.disc("blue"))
+    }
+
     /// What opens the app from outside is not left behind a screen that covers everything.
     func testEverythingOverTheSheetIsClosed() {
         _ = store

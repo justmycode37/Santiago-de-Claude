@@ -158,13 +158,15 @@ struct PillStyle: PrimitiveButtonStyle {
     }
     var kind = Kind.plain
     var haptic: Haptic? = .select
+    var ground = Palette.tonal
 
-    func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(PillLook(kind: kind)) }
+    func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(PillLook(kind: kind, ground: ground)) }
 }
 
 /// How it looks alone, for a `Menu` or a link.
 struct PillLook: ButtonStyle {
     var kind = PillStyle.Kind.plain
+    var ground = Palette.tonal
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -175,7 +177,7 @@ struct PillLook: ButtonStyle {
             .padding(.horizontal, isStart ? 20 : isSmall ? 12 : 16)
             .frame(minHeight: isSmall ? 32 : 44)
             .foregroundStyle(isStart ? Palette.onBrand : Palette.ink)
-            .background(isStart ? Palette.brand : Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .circular))
+            .background(isStart ? Palette.brand : ground, in: RoundedRectangle(cornerRadius: 22, style: .circular))
             .contentShape(Rectangle().inset(by: isSmall ? -6 : 0))
             .colorMultiply(Color(white: configuration.isPressed ? 0.94 : 1))
             .opacity(isEnabled ? 1 : 0.5)
@@ -184,7 +186,8 @@ struct PillLook: ButtonStyle {
 
 extension PrimitiveButtonStyle where Self == PillStyle {
     static var pill: PillStyle { PillStyle() }
-    static func pill(_ kind: PillStyle.Kind, haptic: Haptic? = .select) -> PillStyle { PillStyle(kind: kind, haptic: haptic) }
+    /// - Parameter ground: `card` in a journey's sheet
+    static func pill(_ kind: PillStyle.Kind = .plain, haptic: Haptic? = .select, ground: Color = Palette.tonal) -> PillStyle { PillStyle(kind: kind, haptic: haptic, ground: ground) }
 }
 
 extension View {
@@ -281,37 +284,42 @@ struct SignAndWords: LabelStyle {
 struct RoundButton: View {
     private let sign: AnyView
     private let label: LocalizedStringKey
-    private let isMain: Bool, floats: Bool
-    private let size: CGFloat
+    private let look: Look
+    private let haptic: Haptic?
     private let action: () -> Void
 
     /// - Parameter floats: over what scrolls under it (`.ps-head.bare`)
-    init(_ icon: WebIcon, size: CGFloat = 36, glyph: CGFloat = 18, line: CGFloat? = 2.4, label: LocalizedStringKey, floats: Bool = false, action: @escaping () -> Void) {
-        (sign, self.label, isMain, self.floats, self.size, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, false, floats, size, action)
+    /// - Parameter haptic: nil where what comes of the tap is felt
+    init(_ icon: WebIcon, size: CGFloat = 36, glyph: CGFloat = 18, line: CGFloat? = 2.4, ground: Color = Palette.tonal, ink: Color = Palette.ink, haptic: Haptic? = .select,
+         label: LocalizedStringKey, floats: Bool = false, action: @escaping () -> Void) {
+        (sign, self.label, self.haptic, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, haptic, action)
+        look = Look(size: size, ground: floats ? Palette.surface : ground, ink: ink, floats: floats)
     }
     /// With a symbol of the system's, yellow where it is what the card is mostly opened for: for a screen that is not made anew yet.
     init(_ symbol: String, label: LocalizedStringKey, isMain: Bool = false, action: @escaping () -> Void) {
-        (sign, self.label, self.isMain, size, self.action) = (AnyView(Image(systemName: symbol).font(.system(size: 15, weight: .semibold))), label, isMain, 36, action)
-        floats = false
+        (sign, self.label, haptic, self.action) = (AnyView(Image(systemName: symbol).font(.system(size: 15, weight: .semibold))), label, .select, action)
+        look = Look(size: 36, ground: isMain ? Palette.brand : Palette.tonal, ink: isMain ? Palette.onBrand : Palette.ink, floats: false)
     }
 
     var body: some View {
-        Button(action: action) { sign }.buttonStyle(Style(size: size, isMain: isMain, floats: floats)).accessibilityLabel(label)
+        Button(action: action) { sign }.buttonStyle(Style(look: look, haptic: haptic)).accessibilityLabel(label)
     }
 
     private struct Style: PrimitiveButtonStyle {
-        let size: CGFloat, isMain: Bool, floats: Bool
-        func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look(size: size, isMain: isMain, floats: floats)) }
+        let look: Look, haptic: Haptic?
+        func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(look) }
     }
     private struct Look: ButtonStyle {
-        let size: CGFloat, isMain: Bool, floats: Bool
+        let size: CGFloat, ground: Color, ink: Color, floats: Bool
+        @Environment(\.isEnabled) private var isEnabled
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label.foregroundStyle(isMain ? Palette.onBrand : Palette.ink).frame(width: size, height: size)
+            configuration.label.foregroundStyle(ink).frame(width: size, height: size)
                 .background {
-                    Circle().fill(isMain ? Palette.brand : configuration.isPressed ? Palette.tonal2 : floats ? Palette.surface : Palette.tonal)
+                    Circle().fill(configuration.isPressed && ground != Palette.brand ? Palette.tonal2 : ground)
                         .shadow(color: .black.opacity(floats ? 0.3 : 0), radius: 2, y: 1)
                 }
                 .contentShape(Circle().inset(by: (size - 44) / 2))
+                .opacity(isEnabled ? 1 : 0.35)
         }
     }
 }

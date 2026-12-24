@@ -38,9 +38,9 @@ struct StationStepButton: View {
 
     var body: some View {
         if addons.isEnabled(.station3D), app.plannedStationViews.offers(step: step) {
-            Button { if let r = app.stationViews.request(forStep: step) { app.open(.station3DWalk(r)) } } label: { Label("3D view", systemImage: "cube.transparent") }
-                .buttonStyle(.chip())
-                .padding(.vertical, 3)
+            Button { if let r = app.stationViews.request(forStep: step) { app.open(.station3DWalk(r)) } } label: { HStack(spacing: 6) { Icon(WebIcon.K.cube, size: 16); Text("3D view") } }
+                .buttonStyle(.pill)
+                .padding(.top, 8).padding(.bottom, 2)
                 .accessibilityLabel("Show this walk in 3D, inside the station")
         }
     }

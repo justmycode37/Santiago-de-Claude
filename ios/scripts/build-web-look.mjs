@@ -151,6 +151,13 @@ const GROUPS = [
     tripHistory: preference("fares/index.ts", "'Trip history'"), lifts: preference("ski/index.ts", "'Lift busyness'"), speed: preference("sport-area.ts", "title: tr.title"),
   }],
   ["Event", "src/extensions/events: the kinds of events", 2, events],
+  ["EventPage", "src/extensions/events: the rows of an event's page", 2.4, Object.fromEntries([...read("src/extensions/events/index.ts").matchAll(/evRow\('([^']+)'/g)]
+    .map(([, svg], i) => [["time", "place", "cost"][i], `<svg viewBox="0 0 24 24">${svg}</svg>`]))],
+  ["Hike", "src/extensions/hiking: a hike's card, beside those of a place's", 2.2, (({ file, swap, trash }) => ({ file, swap, trash }))(constant("src/extensions/hiking/index.ts", "ICON", { svg: path, GLYPH: "" }))],
+  ["Sport", "src/extensions/ski and mtb: on the slopes and the trails", 2, {
+    ski: constant("src/extensions/ski/index.ts", "SKIER"), bike: constant("src/extensions/mtb/index.ts", "BIKE"), map: constant("src/extensions/ski/index.ts", "MAP_ICON"),
+    close: constant("src/extensions/sport-area.ts", "CLOSE_ICON"),
+  }],
   ["Card", "src/app/place-sheet.ts: a place's sheet", 2.2, constant("src/app/place-sheet.ts", "ICON", { svg: (inner) => inner })],
   ["Glyph", "src/map-layers.ts and src/app/search-places.ts: places on the map", 2, paths({ ...constant("src/map-layers.ts", "GLYPHS"), ...constant("src/app/search-places.ts", "ICON_PATH") })],
   ["Step", "src/app/journey-steps.ts: the steps of a followed journey", 2, constant("src/app/journey-steps.ts", "MODE_ICON")],

@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 @testable import Santiago
 
@@ -8,9 +9,9 @@ final class ShellTests: XCTestCase {
 
     func testPagesLieOverTheSheet() {
         app.open(place)
-        app.open(.events)
+        app.open(.stations3D)
         app.open(.event("a"))
-        XCTAssertEqual(app.pages, [.events, .event("a")])
+        XCTAssertEqual(app.pages, [.stations3D, .event("a")])
         XCTAssertEqual(app.inSheet, place, "still there under them")
         app.open(.line)
         XCTAssertEqual(app.path, [place, .line], "what opens in the sheet is seen")
@@ -34,6 +35,40 @@ final class ShellTests: XCTestCase {
         app.detent = .low
         app.open(place)
         XCTAssertEqual(app.detent, .mid)
+    }
+
+    func testACardOnTheMapStandsOverWhatIsOpen() {
+        let at = SportPoint(7.7, 46), lift = SheetRoute.outdoor(.lift(.ski, "a", 0, at: at)), hut = SheetRoute.outdoor(.place(.ski, "a", 0, at: at))
+        app.path = [.journeys]
+        app.detent = .low
+        app.open(lift)
+        XCTAssertEqual(app.mapCard, lift)
+        XCTAssertEqual(app.mapCard?.mapCard?.latitude, 46)
+        XCTAssertEqual(app.inSheet, .journeys, "the sheet stays")
+        XCTAssertEqual(app.detent, .low)
+        XCTAssertTrue(app.showsTrip)
+        app.open(hut)
+        XCTAssertEqual(app.path, [.journeys, hut], "one at a time")
+        app.back()
+        XCTAssertEqual(app.path, [.journeys])
+        app.open(hut)
+        app.open(place)
+        XCTAssertNil(app.mapCard, "what opens in the sheet closes it")
+    }
+
+    func testAPanelLiesOverTheSheet() {
+        let way = SheetRoute.outdoor(.way(.ski))
+        app.open(place)
+        app.detent = .full
+        app.open(way)
+        XCTAssertEqual(app.panel, way)
+        XCTAssertEqual(app.inSheet, place, "it waits")
+        app.back()
+        XCTAssertNil(app.panel)
+        XCTAssertEqual(app.path, [place])
+        app.open(way)
+        app.open(.line)
+        XCTAssertNil(app.panel, "the sheet is over it again")
     }
 
     func testBackClosesOneAtATime() {

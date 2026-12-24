@@ -61,6 +61,34 @@ extension SetPage where Top == EmptyView {
     }
 }
 
+/// The search at the top of a page with a long list (`.lang-find`), for `SetPage`'s `top`.
+struct SetFind: View {
+    let prompt: LocalizedStringKey
+    @Binding var text: String
+    @FocusState private var isTyping: Bool
+
+    init(_ prompt: LocalizedStringKey, text: Binding<String>) { (self.prompt, _text) = (prompt, text) }
+
+    var body: some View {
+        TextField(text: $text, prompt: Text(prompt).foregroundStyle(Palette.barSecondary)) { Text(prompt) }
+            .type(17).foregroundStyle(Palette.barText)
+            .focused($isTyping)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .submitLabel(.search)
+            .padding(EdgeInsets(top: 0, leading: 38, bottom: 0, trailing: 12))
+            .frame(minHeight: 44)
+            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+            .overlay { if isTyping { RoundedRectangle(cornerRadius: 12, style: .circular).inset(by: -1).stroke(Palette.userBlue, lineWidth: 2) } }
+            .overlay(alignment: .leading) { Icon(WebIcon.Bar.find, size: 18, line: 2.4).foregroundStyle(Palette.barSecondary).padding(.leading, 10) }
+            .contentShape(Rectangle())
+            .onTapGesture { isTyping = true }
+            .padding(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            .background(Palette.spBg)
+            .padding(.horizontal, -16)
+    }
+}
+
 /// The words over a group (`.set-head`), with something to do at their end (`.set-headrow`).
 struct SetHead<Link: View>: View {
     let title: Text

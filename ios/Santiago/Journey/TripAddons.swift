@@ -9,8 +9,7 @@ import Observation
 struct TripOffer: Identifiable {
     var id: String
     var title: String
-    /// SF Symbol.
-    var symbol: String
+    var sport: Sport
     /// Around the lines' badges: "About 12 min on skis, then " … " · arrive 14:05". No lines: "on foot" stands for them.
     var before: String
     var lines: [ShownLine]
@@ -26,7 +25,7 @@ enum TripSide: Sendable { case start, end }
 /// An add-on's part before the journey's first leg or after its last.
 struct TripPart: Identifiable {
     var id: String
-    var symbol: String
+    var sport: Sport
     /// "Ski down to Furi", or "No way on skis right now".
     var title: String
     /// "With red · 2 lifts"
@@ -37,8 +36,8 @@ struct TripPart: Identifiable {
     var steps: [SportText.Step] = []
     /// The trip's own end: before the part at the start, after it at the end.
     var place: (time: Date, name: String)?
-    /// Shows the way on the map.
-    var open: () -> Void
+    /// Shows the way on the map; nil: there is none.
+    var open: (() -> Void)?
 }
 
 protocol TripAddon: AnyObject {

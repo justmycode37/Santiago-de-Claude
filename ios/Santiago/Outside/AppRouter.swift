@@ -67,9 +67,10 @@ final class AppRouter {
         case .event(let id): app.open(.event(id))
         case .hikes: app.open(.outdoor(.hikes))
         case .hike(let id):
-            // (one of somebody else's own hikes is not here: the list, as on the web. A hike opens on the map: no list is left behind on this page)
+            // (one of somebody else's own hikes is not here: the list, as on the web, where a hike opens over the list too)
             let isHere = id.hasPrefix("s:") || hikes.mine.contains { $0.id == id }
-            app.open(.outdoor(isHere ? .hike(id) : .hikes))
+            app.open(.outdoor(.hikes))
+            if isHere { hikes.open(id) }
         case .go, .share, .journey: break
         }
     }

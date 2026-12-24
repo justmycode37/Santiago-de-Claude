@@ -38,6 +38,18 @@ struct SheetPositionsTests {
         #expect(p.hides == 176)
     }
 
+    @Test func theHikes() {
+        var s = space
+        s.head = 48
+        #expect(SheetPositions(.hikes, in: s).mid == 874 - 874 * 0.6, "until it is known how much there is")
+        s.content = 240
+        let p = SheetPositions(.hikes, in: s)
+        #expect([p.full, p.mid, p.low] == [10, 874 - 348, 706], "as high as what it shows")
+        #expect(SheetDetent.allCases.map { p.tapped(.hikes, at: $0) } == [.full, .full, .mid])
+        s.content = 60
+        #expect(SheetPositions(.hikes, in: s).low == 706, "and no lower than that")
+    }
+
     @Test func aTapOnTheGrip() {
         let p = SheetPositions(full: 100, mid: 400, low: 700, hides: 150), two = SheetPositions(full: 100, mid: 700, low: 700, hides: 150)
         #expect(SheetDetent.allCases.map { p.tapped(.home, at: $0) } == [.mid, .full, .low])

@@ -675,7 +675,7 @@ final class JourneyStore {
         restoring = nil
         // (left before the answer came: nothing opens again)
         guard !isRefresh, trip.wanted != nil, app.path.contains(.journeys) else { return }
-        if let found = r.shared { app.path = [.journeys, .journeyDetail(found.id)] } else if saved, !hasKept { say(SharedJourney.Message.gone, felt(.warning)) }
+        if let found = r.shared { app.path = app.underTrip + [.journeys, .journeyDetail(found.id)] } else if saved, !hasKept { say(SharedJourney.Message.gone, felt(.warning)) }
     }
 
     private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil) {
@@ -820,7 +820,7 @@ final class JourneyStore {
             walkThroughStations()
             startLive()
             let count = r.list.count - old.list.count
-            tell(count > 0 ? JourneyListModel.added(count) : earlier ? nil : timetableEnd)
+            if count > 0 { tell(JourneyListModel.added(count)) } else if !earlier, let timetableEnd { say(timetableEnd, nil) }
         } catch {
             // the page stays asked for: tapping again tries again
             if mine == page { say(JourneyTrip.Message.pageFailed(earlier: earlier)) }
@@ -1158,15 +1158,16 @@ final class JourneyStore {
 
     /// Opens a saved journey: its exact rides, or the others of its trip where they are not offered any more.
     func open(saved e: SavedJourney) { open(kept: e.j, exactly: true) }
-    private func open(kept j: SharedJourney, exactly: Bool) {
+    /// The same for one that is known by its rides; without any its trip is planned.
+    func open(kept j: SharedJourney, exactly: Bool) {
         forgetLink()
         trip(j)
-        restoring = j
+        restoring = j.rides.isEmpty ? nil : j
         // (exactly its rides: no other bus to the same train)
         restoring?.core = nil
         if exactly { restoring?.rides = SharedJourney.ridesKey(j.rides) }
         linkKey = tripKey
-        app.path = [.journeys]
+        app.path = app.underTrip + [.journeys]
         plan()
     }
 

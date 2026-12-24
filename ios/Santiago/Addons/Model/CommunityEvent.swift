@@ -84,9 +84,6 @@ nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
 
     func isOver(at now: Date) -> Bool { end.map { $0 < now } ?? false }
 
-    /// "21 Nov 2026 · 13:00" → "21 Nov · 13:00" in the current year; a range across years keeps both.
-    func shortWhen(now: Date = AppClock.now) -> String { EventDates.short(when, now: now) }
-
     /// Where the picture is: the site's own copy, or an address.
     var imageURL: URL? {
         guard let image else { return nil }

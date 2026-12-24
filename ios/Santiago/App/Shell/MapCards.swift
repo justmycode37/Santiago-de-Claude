@@ -8,7 +8,7 @@ struct MapCardHost: View {
 
     var body: some View {
         if let route = app.mapCard, let place = route.mapCard {
-            MapCard(at: place.coordinate, gap: route.isPinMenu ? 10 : 16, foot: route.isPinMenu ? 8 : 30) { SheetDestination(route: route) }.id(route)
+            MapCard(at: place, gap: route.isPinMenu ? 10 : 16, foot: route.isPinMenu ? 8 : 30) { SheetDestination(route: route) }.id(route)
         }
     }
 }
@@ -122,51 +122,88 @@ private struct MapCardLook: ViewModifier {
             .padding(padding)
             .frame(width: width.map { min($0 * unit, app.screen.size.width - 32) })
             .foregroundStyle(Palette.barText)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .surface(in: RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
+            .surface(in: RoundedRectangle(cornerRadius: 16, style: .circular))
     }
 }
 
-/// What scrolls in a card of the map where it is higher than there is room.
-struct MapCardScroll<Content: View>: View {
-    /// The most it is high.
-    let most: CGFloat
-    @ViewBuilder let content: Content
-    @State private var height: CGFloat = 0
+/// The head of a card of the map (`.pf-head`): a sign, its name, a line under it.
+struct MapCardHead<Sign: View>: View {
+    let name: Text
+    var line: Text?
+    @ViewBuilder let sign: Sign
 
     var body: some View {
-        ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 } }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.hidden)
-            .frame(maxHeight: min(most, height))
+        HStack(spacing: 10) {
+            sign
+            VStack(alignment: .leading, spacing: 0) {
+                name.type(15, 600)
+                if let line { line.type(13).foregroundStyle(Palette.barSecondary) }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// What a long press on the map offers (`openPinMenu` in src/app/pins.ts): to start there, to go there, or by way of it.
+/// A button across such a card (`.pl-go`): the blue one it is mostly opened for, or a grey one under it (`.ski-alt`, `.mtb-alt`).
+struct MapCardWideButtonStyle: PrimitiveButtonStyle {
+    let isMain: Bool
+
+    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look(isMain: isMain)) }
+
+    private struct Look: ButtonStyle {
+        let isMain: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.type(15, 600).padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(isMain ? .white : Palette.barText)
+                .background(isMain ? Palette.userBlue : configuration.isPressed ? Palette.pressed : Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+                .overlay { if isMain, configuration.isPressed { RoundedRectangle(cornerRadius: 12, style: .circular).fill(.black.opacity(0.18)) } }
+                .contentShape(Rectangle())
+                .padding(.top, 10)
+        }
+    }
+}
+
+extension PrimitiveButtonStyle where Self == MapCardWideButtonStyle {
+    static func mapCardWide(isMain: Bool = true) -> MapCardWideButtonStyle { MapCardWideButtonStyle(isMain: isMain) }
+}
+
+/// What a long press on the map offers (`openPinMenu` in src/app/pins.ts): to start there, to go there,
+/// or by way of it, and what add-ons have for that spot.
 struct PinMenu: View {
     let place: AppPlace
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
 
-    private var ends: [(SearchField, LocalizedStringKey)] {
+    @Environment(PlaceAddons.self) private var addons: PlaceAddons?
+
+    private var items: [PlaceAction] {
         let hasVia = app.to != nil && app.journeys.features.contains("via_place") && app.journeys.vias.count < JourneyVia.most
-        return [(.from, "From here")] + (hasVia ? [(.via, "Via here")] : []) + [(.to, "To here")]
+        return [end(.from, "From here")] + (hasVia ? [end(.via, "Via here")] : []) + [end(.to, "To here")] + (addons?.actions(pressedAt: place) ?? [])
+    }
+    private func end(_ end: SearchField, _ title: LocalizedStringKey) -> PlaceAction {
+        PlaceAction(id: "\(end)", title: title, icon: .pin(end)) { search.drop(place, as: end) }
     }
 
     var body: some View {
+        let items = items
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 0) {
-            ForEach(0..<(ends.count + 1) / 2, id: \.self) { row in
-                GridRow { ForEach(ends[(row * 2)..<min(ends.count, row * 2 + 2)], id: \.0) { end, title in button(end, title) } }
+            ForEach(0..<(items.count + 1) / 2, id: \.self) { row in
+                GridRow { ForEach(items[(row * 2)..<min(items.count, row * 2 + 2)], content: button) }
             }
         }
         .mapCardLook(width: nil, padding: EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5))
     }
 
-    private func button(_ end: SearchField, _ title: LocalizedStringKey) -> some View {
-        Button { search.drop(place, as: end) } label: {
+    private func button(_ item: PlaceAction) -> some View {
+        Button(action: item.run) {
             HStack(spacing: 7) {
-                Icon(.pin(end), size: 18).frame(width: 14)
-                Text(title).type(14.5, 600).lineLimit(1).fixedSize()
+                Icon(item.icon, size: 18).frame(width: 14)
+                Text(item.title).type(14.5, 600).lineLimit(1).fixedSize()
             }
             .padding(.leading, 9)
             .padding(.trailing, 12)
@@ -180,7 +217,7 @@ struct PinMenu: View {
     }
     private struct Look: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label.background(configuration.isPressed ? Palette.pressed : .clear, in: RoundedRectangle(cornerRadius: 11)).contentShape(Rectangle())
+            configuration.label.background(configuration.isPressed ? Palette.pressed : .clear, in: RoundedRectangle(cornerRadius: 11, style: .circular)).contentShape(Rectangle())
         }
     }
 }

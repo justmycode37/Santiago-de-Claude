@@ -117,6 +117,11 @@ final class ShellHostTests: XCTestCase {
             cover.take()
             XCTAssertTrue(app.isLookedAt(nil, search), "after \(name)")
         }
+        app.fareDialog = .suggestions
+        XCTAssertTrue(app.isCovered(search))
+        XCTAssertFalse(app.isLookedAt(nil, search))
+        XCTAssertTrue(app.back(), "closes it first")
+        XCTAssertNil(app.fareDialog)
         app.showSettings = true
         XCTAssertTrue(app.isCovered(search))
         XCTAssertFalse(app.isLookedAt(nil, search))
@@ -124,7 +129,7 @@ final class ShellHostTests: XCTestCase {
         app.searching = true
         XCTAssertFalse(app.isLookedAt(nil, search), "under the search")
         app.searching = false
-        app.open(.events)
+        app.open(.stations3D)
         XCTAssertTrue(app.isCovered(search), "a page")
         XCTAssertFalse(app.isLookedAt(nil, search), "with something opened over it")
         // a new cover belongs into `hasCover`, and here: all that the shell presents

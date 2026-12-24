@@ -100,7 +100,7 @@ final class SportMapLayer: MapLayer {
                 out.append(MapShape(id: "\(a.id)|lifts\(isClosed ? "-closed" : "")", geometry: .lines(lines), stroke: .init(.lift, night: night),
                                     width: .init([(10, 0.8), (15, 2)]), alpha: (isClosed ? 0.3 : 1) * dim, band: .lines, zooms: from, order: 20))
             }
-            if case .lift(sport, a.id, let i) = shown.open, a.lifts.indices.contains(i) {
+            if case .lift(sport, a.id, let i, _) = shown.open, a.lifts.indices.contains(i) {
                 out.append(MapShape(id: "\(a.id)|open", geometry: .line(a.lifts[i].path.map(\.coordinate)), stroke: UIColor(Palette.accent),
                                     width: .init([(10, 2.5), (15, 4)]), band: .lines, order: 21))
             }
@@ -135,7 +135,7 @@ final class SportMapLayer: MapLayer {
         let near = z >= Self.places - 0.5, named = z >= Self.names
         for (a, parts) in zip(shown.areas, shown.parts) {
             for (i, p) in a.places.enumerated() where box.contains(p.point) {
-                let isOpen = shown.open == .place(sport, a.id, i)
+                let isOpen = shown.open == .place(sport, a.id, i, at: p.point)
                 guard near || isOpen else { continue }
                 var m = MapMarker(id: "place|\(a.id)|\(i)", coordinate: p.point.coordinate,
                                   icon: .sport(sport.placeSymbol(p.kind), isOpen: isOpen, size: 22))
@@ -192,9 +192,10 @@ final class SportMapLayer: MapLayer {
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         let p = id.split(separator: "|").map(String.init)
         switch p.first {
-        case "area" where p.count == 2: app.openCard(.area(sport, p[1]))
-        case "place" where p.count == 3: if let i = Int(p[2]) { app.openCard(.place(sport, p[1], i)) }
-        case "lift" where p.count == 3: if let i = Int(p[2]) { app.openCard(.lift(sport, p[1], i)) }
+        case "area" where p.count == 2: app.openArea(sport, p[1])
+        case "place" where p.count == 3:
+            if let i = Int(p[2]), let at = store.place(i, in: p[1])?.point { app.open(.outdoor(.place(sport, p[1], i, at: at))) }
+        case "lift" where p.count == 3: if let i = Int(p[2]) { app.open(.outdoor(.lift(sport, p[1], i, at: SportPoint(coordinate)))) }
         default: break
         }
     }
@@ -231,7 +232,11 @@ final class SportWayLayer: MapLayer {
         if !store.isShown { fitted = nil }
         if let way, own, way.route != nil, fitted != way.fit {
             fitted = way.fit
-            app.map.fit(way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }, maxZoom: 16, padding: Outdoors.mapPadding)
+            let all = way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }
+            Task { [app] in
+                try? await Task.sleep(for: .milliseconds(50)) // (its card is as high as it will be then)
+                app.map.fit(all, maxZoom: 16, padding: Outdoors.mapPadding)
+            }
         }
     }
 
@@ -306,10 +311,10 @@ extension MapIcon {
 
     /// The start of a hike (a ring in the accent) and its end (the other way round).
     static func hikeEnd(start: Bool) -> MapIcon {
-        MapIcon(key: "hike-\(start)", size: CGSize(width: 18, height: 18), bleed: 4) { g, r, _ in
-            let c = CGPoint(x: r.midX, y: r.midY), accent = UIColor(Palette.accent), ground = UIColor(Palette.onAccent)
-            MapDraw.shadow(g) { MapDraw.disc(g, c, 9, start ? accent : ground) }
-            MapDraw.disc(g, c, 6.5, start ? ground : accent)
+        MapIcon(key: "hike-\(start)", size: CGSize(width: 20, height: 20), bleed: 4) { g, r, _ in
+            let c = CGPoint(x: r.midX, y: r.midY), ink = UIColor(hex: HikeMapLayer.ink)
+            MapDraw.disc(g, c, 10, start ? ink : .white)
+            MapDraw.disc(g, c, 7, start ? .white : ink)
         }
     }
 
@@ -317,6 +322,6 @@ extension MapIcon {
     static let hikePoint = MapIcon(key: "hike-point", size: CGSize(width: 22, height: 22), bleed: 5) { g, r, _ in
         let c = CGPoint(x: r.midX, y: r.midY)
         MapDraw.shadow(g, blur: 4) { MapDraw.disc(g, c, 11, UIColor(Palette.onAccent)) }
-        MapDraw.disc(g, c, 8, UIColor(Palette.accent))
+        MapDraw.disc(g, c, 8, UIColor(hex: HikeMapLayer.ink))
     }
 }

@@ -11,7 +11,7 @@ struct TopBar: View {
     enum Shown { case nothing, form, trip }
     private var shown: Shown {
         if app.askingLocation || app.isHomeOpen(search), !tracking.isTracking { return .nothing }
-        if app.searching { return .form }
+        if app.searching || app.editsVia { return .form }
         if app.isGuiding(tracking) { return app.detent == .full ? .trip : .nothing }
         // (the trip under way is a tap away from everywhere)
         return tracking.isTracking ? .trip : .form
@@ -48,6 +48,9 @@ struct TopBar: View {
         .padding(.horizontal, 12)
         .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // (a tap elsewhere: the stop stays as it is)
+        .background { if app.editsVia { Color.clear.contentShape(Rectangle()).onTapGesture { app.editsVia = false }.accessibilityHidden(true) } }
+        .onChange(of: app.inSheet) { _, _ in app.editsVia = false }
         .animation(WebCurve.spring.animation(0.2), value: app.searching)
         .animation(WebCurve.spring.animation(0.32), value: shown)
         .onChange(of: shown, initial: true) { _, now in if now == .nothing { app.topBar = 0 } }
@@ -88,8 +91,8 @@ private struct TripAsks: ViewModifier {
 }
 
 extension AppModel {
-    /// The home sheet is up: nothing else is in the sheet, and nothing is typed or picked.
-    func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && !searching && search.list == nil && search.pickingOnMap == nil && !askingLocation }
+    /// The home sheet is up: nothing else is in the sheet or stands on the map, and nothing is typed or picked.
+    func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && panel == nil && mapCard?.isPinMenu != false && !showsCourses && !searching && search.list == nil && search.pickingOnMap == nil && !askingLocation }
     /// The guide of the trip under way is what the sheet shows.
     func isGuiding(_ tracking: TrackingStore) -> Bool { if case .tracking = inSheet { tracking.isTracking } else { false } }
 }

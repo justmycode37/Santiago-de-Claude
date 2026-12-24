@@ -96,29 +96,6 @@ extension Settings {
     nonisolated mutating func showPlaces(_ on: Bool) { for group in MapGroup.placeGroups { show(group, on) } }
 }
 
-/// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols. (Its star, for sights, is none here: a star saves a place.)
-nonisolated enum PlaceGlyph {
-    static func symbol(_ glyph: String) -> String {
-        table[glyph] ?? "mappin"
-    }
-
-    private static let table: [String: String] = [
-        "calendar": "calendar", "wc": "toilet.fill", "drop": "drop.fill", "cross": "cross.fill", "hospital": "cross.case.fill",
-        "aed": "bolt.heart.fill", "tooth": "mouth.fill", "phone": "phone.fill", "shield": "shield.fill", "info": "info",
-        "people": "person.2.fill", "heart": "heart.fill", "building": "building.columns.fill", "book": "book.fill",
-        "wifi": "wifi", "mail": "envelope.fill", "plug": "powerplug.fill", "lock": "lock.fill", "fork": "fork.knife",
-        "cup": "cup.and.saucer.fill", "glass": "wineglass.fill", "icecream": "birthday.cake.fill", "bag": "bag.fill",
-        "cart": "cart.fill", "stall": "storefront.fill", "cash": "banknote.fill", "bench": "chair.lounge.fill",
-        "shelter": "house.lodge.fill", "wheelchair": "figure.roll", "elevator": "arrow.up.arrow.down",
-        "tactile": "square.grid.3x3.fill", "sound": "speaker.wave.2.fill", "ticket": "ticket.fill", "bus": "bus.fill",
-        "train": "tram.fill", "sign": "signpost.right.fill", "bike": "bicycle", "wrench": "wrench.fill", "car": "car.fill",
-        "parking": "parkingsign", "bolt": "bolt.fill", "swing": "figure.and.child.holdinghands", "child": "figure.child",
-        "school": "graduationcap.fill", "ball": "sportscourt.fill", "tree": "tree.fill", "swim": "figure.pool.swim",
-        "star": "binoculars.fill", "brush": "paintbrush.fill", "bed": "bed.double.fill", "worship": "building.fill",
-        "bin": "trash.fill", "briefcase": "briefcase.fill",
-    ]
-}
-
 /// Why "Events and places" is on and the map shows none, in this order (src/app/overlays.ts `toggleOverlays`).
 nonisolated enum OverlayHint: Equatable {
     /// A trip is on show, which has the map to itself.
