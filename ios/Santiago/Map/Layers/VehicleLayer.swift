@@ -762,6 +762,10 @@ final class VehicleGlyph {
         sign.add(fade, forKey: "come")
     }
 
+    /// How much is seen of a train's front, sides and joints under the ground: less than of its roof, which is see-through there (`VehicleArt`), or they
+    /// would stand on the street alone.
+    private static let deep: Float = 0.25
+
     /// Lays each part along its stretch of the way; returns the middle of the vehicle on the screen, or of what is in front of
     /// the camera of it.
     private func draw(_ parts: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], seen: Range<Int>, under: [Bool], _ v: MapVehicle, W: CGFloat, fill: UInt32, doors: Bool, _ s: VehicleLayer.Scene) -> CGPoint? {
@@ -801,10 +805,12 @@ final class VehicleGlyph {
                 Self.stand(sides[i], VehicleArt.side(fill), from: CGPoint(x: p.x + side.dx * near, y: p.y + side.dy * near), CGVector(dx: dx * on, dy: dy * on), lift)
                 // its rear or its front, whichever looks this way
                 if sides[i].isHidden == isSeen { sides[i].isHidden = !isSeen }
+                sides[i].opacity = isUnder ? Self.deep : 1
                 if i == (dy >= 0 ? seen.upperBound - 1 : seen.lowerBound) {
                     let l = end ?? wall(), c = dy >= 0 ? q : p
                     end = l
                     Self.stand(l, VehicleArt.end(fill), from: CGPoint(x: c.x - side.dx / 2, y: c.y - side.dy / 2), side, lift)
+                    l.opacity = isUnder ? Self.deep : 1
                 }
                 p.y -= lift
                 q.y -= lift
@@ -840,6 +846,7 @@ final class VehicleGlyph {
             guard let a = spans[i - 1]?.1, let b = spans[i]?.0 else { j.isHidden = true; continue }
             if j.isHidden { j.isHidden = false }
             j.backgroundColor = UIColor(hex: VehicleLook.shade(fill, 0.6)).cgColor
+            j.opacity = i < under.count && (under[i] || under[i - 1]) ? Self.deep : 1
             j.bounds = CGRect(x: 0, y: 0, width: hypot(b.x - a.x, b.y - a.y) + 1, height: W * 0.74)
             j.position = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
             j.setAffineTransform(CGAffineTransform(rotationAngle: atan2(b.y - a.y, b.x - a.x)))
