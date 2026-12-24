@@ -50,13 +50,12 @@ nonisolated enum EventDates {
         return finish(when) ?? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start))
     }
 
-    /// The text for the screen: a date with a time in the language's own way ("Mon, 23 Nov · 14:00–16:00"), else as written.
-    /// The year only where the day could be meant of another one: when it is past, or most of a year away.
+    /// The text for the screen: a date with a time in the language's own way ("23 Nov · 14:00–16:00"), else as written. The year only where it is
+    /// another one (`shortWhen` in src/extensions/events/index.ts).
     static func text(_ when: String, locale: Locale, now: Date = AppClock.now) -> String {
         guard let start = start(when), over(when) != nil else { return short(when, now: now) }
-        var day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: zone).weekday(.abbreviated).day().month(.abbreviated)
-        let away = start.timeIntervalSince(now) / 86400
-        if calendar.component(.year, from: start) != calendar.component(.year, from: now), !(0...300).contains(away) { day = day.year() }
+        var day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: zone).day().month(.abbreviated)
+        if calendar.component(.year, from: start) != calendar.component(.year, from: now) { day = day.year() }
         let clock = Date.FormatStyle(locale: Locale(identifier: "de_CH"), calendar: calendar, timeZone: zone).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
         return "\(start.formatted(day)) · \(start.formatted(clock))" + (finish(when).map { "–\($0.formatted(clock))" } ?? "")
     }
@@ -111,5 +110,16 @@ nonisolated enum EventDates {
         if let end = event.end, end > last { last = end }
         let endOfLast = calendar.date(byAdding: .day, value: 1, to: last) ?? last
         return s.start < to && endOfLast > from
+    }
+
+    private static func short(_ when: String, now: Date = AppClock.now) -> String {
+        let year = calendar.component(.year, from: now)
+        let ns = when as NSString
+        let whole = NSRange(location: 0, length: ns.length)
+        guard let yearRe = try? NSRegularExpression(pattern: #"\b(?:19|20)\d\d\b"#),
+              let dateRe = try? NSRegularExpression(pattern: #"(\d{1,2}\.? [^\s\d·–-]+) \d{4}\b"#) else { return when }
+        let years = yearRe.matches(in: when, range: whole).compactMap { Int(ns.substring(with: $0.range)) }
+        if years.contains(where: { $0 != year }) { return when }
+        return dateRe.stringByReplacingMatches(in: when, range: whole, withTemplate: "$1")
     }
 }
