@@ -118,7 +118,7 @@ import XCTest
         await m.refresh(near: bern, directory: stops)
         await boards.fail(false)
         await boards.hold(true)
-        let again = Task { await m.again(m.stops[0], near: nil, directory: stops) }
+        let again = Task { await m.again(near: nil, directory: stops) }
         while await boards.count == 0 { await Task.yield() }
         XCTAssertEqual(shown(m), "loading")
         await boards.answer()
@@ -128,7 +128,7 @@ import XCTest
         await boards.fail(true)
         time += 3600 * 5
         await m.refresh(near: nil, directory: stops, force: true)
-        await m.again(m.stops[0], near: nil, directory: stops)
+        await m.again(near: nil, directory: stops)
         XCTAssertEqual(shown(m), "unavailable", "no answer again")
     }
 

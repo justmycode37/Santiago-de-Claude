@@ -234,7 +234,7 @@ enum VoiceOverTree {
         return Set(Part.allCases.filter {
             switch $0 {
             case .map: has("© swisstopo · © OpenStreetMap")
-            case .home: has("From here", .header)
+            case .home: has("Nearby departures", .header)
             case .card: has("Zytglogge", .header)
             case .page: has("Stations in 3D", .header)
             case .menu: has("Views")
