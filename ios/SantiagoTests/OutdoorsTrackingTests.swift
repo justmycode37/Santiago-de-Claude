@@ -250,3 +250,117 @@ final class OutdoorsBikeTrackingTests: XCTestCase {
         XCTAssertEqual(history(["up0:+10": [600, 10000, 1000]]).climb(at: 16), 2000)
     }
 }
+
+/// When a day is measured with the phone in a pocket, and when that ends.
+final class OutdoorsWatchTests: XCTestCase {
+    private let hut = Out.p(8, 46)
+    private func after(_ minutes: Double, _ p: SportPoint? = nil, accuracy: Double = 10) -> LiveFix { Out.fix(p ?? hut, seconds: minutes * 60, accuracy: accuracy) }
+    private func north(_ m: Double) -> SportPoint { Out.p(8, 46 + m * Out.degree) }
+
+    func testLunch() {
+        var w = SportWatch()
+        w.step(isNear: true, fix: after(0), measured: true)
+        XCTAssertEqual(w.level, .measure)
+        w.step(isNear: true, fix: after(9))
+        XCTAssertEqual(w.level, .measure)
+        w.step(isNear: true, fix: after(11, north(100)))
+        XCTAssertEqual(w.level, .rest)
+        w.step(isNear: true, fix: after(40, north(400), accuracy: 900))
+        XCTAssertEqual(w.level, .rest, "a rough fix is no way gone")
+        w.step(isNear: true)
+        XCTAssertEqual(w.level, .rest, "nothing new")
+        w.step(isNear: true, fix: after(60, north(400)))
+        XCTAssertEqual(w.level, .measure, "on you go")
+    }
+
+    func testItEndsByItself() {
+        var w = SportWatch()
+        // up and down the village street for hours, with one run in between
+        for m in stride(from: 0.0, through: 180, by: 5) { w.step(isNear: true, fix: after(m, north(m.truncatingRemainder(dividingBy: 10) * 100)), measured: m == 5) }
+        XCTAssertEqual(w.level, .measure, "less than three hours since the run")
+        w.step(isNear: true, fix: after(186))
+        XCTAssertEqual(w.level, .off)
+        w.step(isNear: true)
+        w.step(isNear: true, fix: after(190, north(900)))
+        XCTAssertEqual(w.level, .off, "until the app is opened")
+        w.begin()
+        w.step(isNear: true)
+        XCTAssertEqual(w.level, .measure)
+        w.step(isNear: true, fix: after(300))
+        XCTAssertEqual(w.level, .measure)
+    }
+
+    /// You live beside a trail, and only looked something up.
+    func testWithoutAFirstRunItEndsSoon() {
+        var w = SportWatch()
+        for m in 0...20 { w.step(isNear: true, fix: after(Double(m), north(Double(m % 2) * 400))) }
+        XCTAssertEqual(w.level, .measure)
+        w.step(isNear: true, fix: after(21))
+        XCTAssertEqual(w.level, .off)
+        w.step(isNear: true, fix: after(22, north(400)), measured: true)
+        XCTAssertEqual(w.level, .measure, "a run after all")
+    }
+
+    /// Up a long lift the first run is still to come; under it, at home, it is not.
+    func testTheLiftBeforeTheFirstRun() {
+        var up = SportWatch(), home = SportWatch()
+        for m in 0...50 {
+            up.step(isNear: true, fix: after(Double(m), north(Double(m) * 200)), onLift: m > 0 && m < 35)
+            home.step(isNear: true, fix: after(Double(m)), onLift: true)
+        }
+        XCTAssertEqual(up.level, .measure)
+        XCTAssertEqual(home.level, .off)
+        let a = Out.area(lifts: [Out.lift("L", "gondola", [hut, north(1000)])])
+        XCTAssertTrue(a.isOnLift(north(500)) && !a.isOnLift(north(100)) && !a.isOnLift(north(950)) && !a.isOnLift(Out.p(8.001, 46.0045)))
+    }
+
+    /// Asleep in the hotel no fix comes: it is known when it ends, whoever keeps the time ends it.
+    func testTheNightWithoutAFix() {
+        var w = SportWatch()
+        XCTAssertNil(w.leftS)
+        w.step(isNear: true)
+        XCTAssertEqual(w.leftS, 1200, "not even a first fix")
+        w.step(isNear: true, fix: after(0), measured: true)
+        XCTAssertEqual(w.leftS, 10800)
+        w.step(isNear: true, fix: after(11))
+        XCTAssertEqual(w.level, .rest)
+        XCTAssertEqual(w.leftS, 10800 - 660)
+        w.end()
+        XCTAssertEqual(w.level, .off)
+        XCTAssertNil(w.leftS)
+        w.step(isNear: true)
+        w.step(isNear: true, fix: after(600))
+        XCTAssertEqual(w.level, .off, "until the app is opened")
+    }
+
+    /// In a hut the phone may only know its mast, kilometres off.
+    func testARoughFixDoesNotEndTheDay() {
+        var w = SportWatch()
+        XCTAssertNil(w.reachM(accuracy: 900))
+        XCTAssertEqual(w.reachM(accuracy: 300), SportWatch.nearM, "it begins no further away")
+        w.step(isNear: nil, fix: after(0, accuracy: 900))
+        XCTAssertEqual(w.level, .off)
+        w.step(isNear: true, fix: after(1), measured: true)
+        XCTAssertEqual(w.reachM(accuracy: 300), SportWatch.leaveM + 300)
+        XCTAssertNil(w.reachM(accuracy: 900))
+        w.step(isNear: nil, fix: after(20, north(5000), accuracy: 900))
+        XCTAssertNotEqual(w.level, .off)
+    }
+
+    func testLeaving() {
+        var w = SportWatch()
+        XCTAssertEqual(w.reachM(), SportWatch.nearM)
+        w.step(isNear: true, fix: after(0))
+        XCTAssertEqual(w.reachM(), SportWatch.leaveM)
+        w.step(isNear: false, fix: after(1))
+        XCTAssertEqual(w.level, .off)
+        w.step(isNear: true, fix: after(500))
+        XCTAssertEqual(w.level, .measure, "the hours away do not count")
+    }
+
+    func testNearARunOrLift() {
+        let a = Out.area(lifts: [Out.lift("L", "gondola", [hut, north(1000)])], ways: [Out.run("R", .easy, [Out.p(8.1, 46.01), Out.p(8.1, 46)])])
+        XCTAssertTrue(a.isNear(north(-900), within: 1000) && !a.isNear(north(-1100), within: 1000))
+        XCTAssertTrue(a.isNear(Out.p(8.105, 46.005), within: 1000) && !a.isNear(Out.p(8.05, 46.005), within: 1000))
+    }
+}

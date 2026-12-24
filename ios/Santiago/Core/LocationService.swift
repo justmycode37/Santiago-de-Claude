@@ -24,6 +24,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
     @ObservationIgnored var onFix: ((CLLocation) -> Void)?
+    /// The same for others, by who listens. (Not from a view: SwiftUI tells it nothing while the app is in the background.)
+    @ObservationIgnored private var listeners: [String: (CLLocation) -> Void] = [:]
+    /// Those of the last minutes first, then each as it comes.
+    func listen(_ who: String, _ body: @escaping (CLLocation) -> Void) {
+        listeners[who] = body
+        recentFixes.forEach(body)
+    }
     /// The fixes of the last two and a half minutes, oldest first: "Already on board?" tells which vehicle you are on from them.
     @ObservationIgnored private(set) var recentFixes: [CLLocation] = []
 
@@ -87,19 +94,25 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     // MARK: How closely
 
-    /// Following a trip (Live/TrackingStore.swift): fixes keep coming with the screen off and the app in the background, where the blue
-    /// indicator says so, as closely as the trip needs. They never pause: iOS would not start them again in the background.
+    /// Following a trip (Live/TrackingStore.swift), as closely as it needs, also with the screen off and the app in the background.
     func setTracking(_ mode: GpsMode) {
         guard mode != tracking else { return }
         tracking = mode
-        let on = mode != .off
+        adjust()
+    }
+    @ObservationIgnored private var tracking = GpsMode.off
+
+    /// In the background fixes keep coming only while there is a reason to (`LocationPlan.goesOnUnseen`), where the blue indicator says so.
+    /// They never pause then: iOS would not start them again.
+    private func goOnUnseen(_ on: Bool) {
+        guard on != goesOnUnseen else { return }
+        goesOnUnseen = on
         manager.activityType = on ? .otherNavigation : .other
         manager.pausesLocationUpdatesAutomatically = !on
         manager.showsBackgroundLocationIndicator = on
         manager.allowsBackgroundLocationUpdates = on
-        adjust()
     }
-    @ObservationIgnored private var tracking = GpsMode.off
+    @ObservationIgnored private(set) var goesOnUnseen = false
 
     /// What wants the position and the compass, by who says so.
     func want(_ needs: Set<LocationNeed>, for who: String) {
@@ -109,7 +122,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
     @ObservationIgnored private var needs: [String: Set<LocationNeed>] = [:]
 
-    /// The app is in sight, or in the background: there only a journey that is followed asks for anything.
+    /// The app is in sight, or in the background: there only a journey that is followed, or a day that is measured, asks for anything.
     func setInFront(_ on: Bool) {
         guard on != isInFront else { return }
         isInFront = on
@@ -127,8 +140,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private func unsettle() { (isSettled, unsettledAt) = (false, .now) }
 
     private func adjust() {
+        let needs = needs.values.reduce(into: Set<LocationNeed>()) { $0.formUnion($1) }
+        goOnUnseen(LocationPlan.goesOnUnseen(tracking: tracking, needs: needs))
         guard isStarted else { return }
-        let next = LocationPlan.of(tracking: tracking, needs: needs.values.reduce(into: []) { $0.formUnion($1) }, isInFront: isInFront, isSettled: isSettled)
+        let next = LocationPlan.of(tracking: tracking, needs: needs, isInFront: isInFront, isSettled: isSettled)
         guard next != plan else { return }
         let was = plan
         plan = next
@@ -168,7 +183,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
             adjust()
         }
         recentFixes = (recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
-        for l in locations { onFix?(l) }
+        for l in locations {
+            onFix?(l)
+            for tell in listeners.values { tell(l) }
+        }
     }
 
     /// A position that is not the phone's (Settings › Testing tools): the app is there until the next real fix.

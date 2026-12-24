@@ -5307,6 +5307,28 @@
         }
       }
     },
+    "Also with your iPhone locked, until you leave the area. Kept only on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch bei gesperrtem iPhone, bis Sie das Gebiet verlassen. Nur auf diesem Gerät gespeichert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Même iPhone verrouillé, jusqu’à ce que vous quittiez le domaine. Conservé uniquement sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche con l’iPhone bloccato, finché non lasci il comprensorio. Conservato solo su questo dispositivo."
+          }
+        }
+      }
+    },
     "American": {
       "extractionState": "manual",
       "localizations": {
@@ -20167,6 +20189,28 @@
         }
       }
     },
+    "If you switch on speed tracking in the Ski areas or Mountain biking add-on, your position is also read with the screen locked while you are in such an area. That ends when you leave it, when nothing was measured for a while, or when you stop it on the area’s card or here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Sie im Add-on «Skigebiete» oder «Mountainbike» die Tempomessung einschalten, wird Ihre Position auch bei gesperrtem Bildschirm gelesen, solange Sie in einem solchen Gebiet sind. Das endet, wenn Sie es verlassen, wenn eine Weile nichts gemessen wurde oder wenn Sie es auf der Infokarte des Gebiets oder hier beenden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous activez la mesure de la vitesse dans l’extension « Domaines skiables » ou « VTT », votre position est aussi lue lorsque l’écran est verrouillé tant que vous êtes dans un tel domaine. Cela prend fin quand vous le quittez, quand rien n’a été mesuré pendant un moment, ou quand vous l’arrêtez sur la fiche du domaine ou ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se attivi la misurazione della velocità nell’estensione «Comprensori sciistici» o «Mountain bike», la tua posizione viene letta anche a schermo bloccato finché sei in un comprensorio di questo tipo. Finisce quando lo lasci, quando per un po’ non è stato misurato nulla, o quando la interrompi sulla scheda del comprensorio o qui."
+          }
+        }
+      }
+    },
     "Import a GPX file": {
       "localizations": {
         "de": {
@@ -20255,46 +20299,46 @@
         }
       }
     },
-    "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb. Kept only on this device.": {
+    "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb, also with your iPhone locked if you open Santiago as you start. Kept only on this device.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In einem Bikegebiet misst Ihr Standort, wie schnell Sie auf Trails jeder Schwierigkeit hinunterfahren und wie schnell Sie steigen. Nur auf diesem Gerät gespeichert."
+            "value": "In einem Bikegebiet misst Ihr Standort, wie schnell Sie auf Trails jeder Schwierigkeit hinunterfahren und wie schnell Sie steigen, auch bei gesperrtem iPhone, wenn Sie Santiago beim Start öffnen. Nur auf diesem Gerät gespeichert."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans un domaine VTT, votre position mesure à quelle vitesse vous descendez chaque niveau de sentier et grimpez. Conservé uniquement sur cet appareil."
+            "value": "Dans un domaine VTT, votre position mesure à quelle vitesse vous descendez chaque niveau de sentier et grimpez, même iPhone verrouillé, si vous ouvrez Santiago au départ. Conservé uniquement sur cet appareil."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In un comprensorio bike la tua posizione misura quanto scendi veloce su ogni grado di sentiero e quanto sali. Conservato solo su questo dispositivo."
+            "value": "In un comprensorio bike la tua posizione misura quanto scendi veloce su ogni grado di sentiero e quanto sali, anche con l’iPhone bloccato, se apri Santiago alla partenza. Conservato solo su questo dispositivo."
           }
         }
       }
     },
-    "In a ski area, your location measures how fast you ski on each kind of run. Kept only on this device.": {
+    "In a ski area, your location measures how fast you ski on each kind of run, also with your iPhone locked if you open Santiago as you start. Kept only on this device.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In einem Skigebiet misst Ihr Standort, wie schnell Sie auf jeder Art Piste fahren. Nur auf diesem Gerät gespeichert."
+            "value": "In einem Skigebiet misst Ihr Standort, wie schnell Sie auf jeder Art Piste fahren, auch bei gesperrtem iPhone, wenn Sie Santiago beim Start öffnen. Nur auf diesem Gerät gespeichert."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans un domaine skiable, votre position mesure à quelle vitesse vous skiez sur chaque type de piste. Conservé uniquement sur cet appareil."
+            "value": "Dans un domaine skiable, votre position mesure à quelle vitesse vous skiez sur chaque type de piste, même iPhone verrouillé, si vous ouvrez Santiago au départ. Conservé uniquement sur cet appareil."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In un comprensorio sciistico la tua posizione misura quanto vai veloce su ogni tipo di pista. Conservato solo su questo dispositivo."
+            "value": "In un comprensorio sciistico la tua posizione misura quanto vai veloce su ogni tipo di pista, anche con l’iPhone bloccato, se apri Santiago alla partenza. Conservato solo su questo dispositivo."
           }
         }
       }
@@ -24482,6 +24526,28 @@
         }
       }
     },
+    "Measure again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wieder messen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesurer à nouveau"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Misura di nuovo"
+          }
+        }
+      }
+    },
     "Measures your pace and sets the speed for you. Stays on this device.": {
       "localizations": {
         "de": {
@@ -24500,6 +24566,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Misura il tuo passo e imposta la velocità per te. Resta su questo dispositivo."
+          }
+        }
+      }
+    },
+    "Measuring your riding speed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Tempo beim Biken wird gemessen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre vitesse à vélo est mesurée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua velocità in bici viene misurata"
+          }
+        }
+      }
+    },
+    "Measuring your skiing speed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Tempo beim Skifahren wird gemessen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre vitesse à skis est mesurée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua velocità con gli sci viene misurata"
           }
         }
       }
@@ -41409,6 +41519,28 @@
         }
       }
     },
+    "Stop measuring": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messung beenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter la mesure"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi la misurazione"
+          }
+        }
+      }
+    },
     "Stop skipped": {
       "localizations": {
         "de": {
@@ -52449,6 +52581,50 @@
         }
       }
     },
+    "You stopped it. It starts again tomorrow in a bike area.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie haben die Messung beendet. Morgen beginnt sie in einem Bikegebiet wieder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez arrêté la mesure. Elle reprend demain dans un domaine VTT."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai interrotto la misurazione. Riprende domani in un comprensorio bike."
+          }
+        }
+      }
+    },
+    "You stopped it. It starts again tomorrow in a ski area.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie haben die Messung beendet. Morgen beginnt sie in einem Skigebiet wieder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez arrêté la mesure. Elle reprend demain dans un domaine skiable."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai interrotto la misurazione. Riprende domani in un comprensorio sciistico."
+          }
+        }
+      }
+    },
     "You will still be told before your stop.": {
       "localizations": {
         "de": {
@@ -53347,6 +53523,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "La tua velocità"
+          }
+        }
+      }
+    },
+    "Your speed is not measured today": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Tempo wird heute nicht gemessen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre vitesse n’est pas mesurée aujourd’hui"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oggi la tua velocità non viene misurata"
           }
         }
       }
