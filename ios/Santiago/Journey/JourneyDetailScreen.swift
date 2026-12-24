@@ -251,20 +251,25 @@ private struct JourneyActions: View {
     @State private var share: JourneySharing.Share?
     @State private var event: JourneyEvent?
     @State private var showFares = false
+    /// An iPhone that shows everything larger: 320 points across.
+    @State private var isNarrow = false
 
     /// A friend's trip that can be joined: that is what the journey was opened for.
     private var joins: Bool { store.shared != nil && canJoin && instead == nil }
+    /// Beside a longer name than "Start" there is no room for sharing and saving: they are in the menu.
+    private var keepsInMenu: Bool { joins || instead != nil || isNarrow }
 
     var body: some View {
         VStack(spacing: 2) {
             if focus != nil { wholeJourney } else { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
             switch instead {
-            case .next(let id, let clock): FootBar(title: "Next at \(clock)", spoken: "Next at \(clock): opens the next journey that runs") { open(id) } others: { others }
-            case .others: FootBar(title: "Other journeys", spoken: "Other journeys: back to the list") { showOthers() } others: { others }
-            case nil: FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
+            case .next(let id, let clock): FootBar(title: "Next at \(clock)", spoken: "Next at \(clock): opens the next journey that runs", stacks: true) { open(id) } others: { others }
+            case .others: FootBar(title: "Other journeys", spoken: "Other journeys: back to the list", stacks: true) { showOthers() } others: { others }
+            case nil: FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil, stacks: true) { if joins { join() } else { start() } } others: { others }
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 360 } action: { isNarrow = $0 }
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
         .fareSheet(isPresented: $showFares, journey: journey, quote: store.fares[journey.ridesKey])
@@ -275,8 +280,7 @@ private struct JourneyActions: View {
         if let ticket = TicketLink.url(for: journey) {
             RoundGlassButton("ticket", label: "Get a ticket for this journey on sbb.ch") { openURL(ticket) }
         }
-        // (beside the longer "Join this trip" there is no room for these two: they are in the menu)
-        if !joins {
+        if !keepsInMenu {
             RoundGlassButton("square.and.arrow.up", label: "Share journey", action: shareIt).disabled(share != nil)
             if store.draft != nil {
                 RoundGlassButton(store.isSaved ? "bookmark.fill" : "bookmark", label: store.isSaved ? "Remove from saved journeys" : "Save journey", isOn: store.isSaved) { store.toggleSaved() }
@@ -288,10 +292,8 @@ private struct JourneyActions: View {
     }
 
     @ViewBuilder private var more: some View {
-        if joins {
-            if canStart { Button("Start journey", systemImage: "location") { start() } }
-            JourneyKeepItems(journey: journey, share: $share)
-        }
+        if joins, canStart { Button("Start journey", systemImage: "location") { start() } }
+        if keepsInMenu { JourneyKeepItems(journey: journey, share: $share) }
         if canJoin, store.shared == nil { Button("Join this trip", systemImage: "person.2") { join() } }
         Button("Add to calendar", systemImage: "calendar.badge.plus") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }
         if addons.isEnabled(.ar) {
