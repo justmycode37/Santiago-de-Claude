@@ -51,21 +51,21 @@ final class BeforeUnlock: NSObject, UNUserNotificationCenterDelegate {
 
     /// (iOS may put the app to sleep as soon as this is done)
     private func answer(_ content: UNNotificationContent, _ id: String) async {
-        guard start.value == nil, id == ReminderCenter.Action.snooze.rawValue else {
+        if let parts = start.value { return await parts.live.reminders.answer(content, id) }
+        guard id == ReminderCenter.Action.snooze.rawValue else {
             Task { await start.ready().live.reminders.answer(content, id) }
             return
         }
         // ("5 more minutes" cannot wait for the unlock: the same reminder again, with all that it carries; under the name that no other trip's has)
         guard let again = content.mutableCopy() as? UNMutableNotificationContent else { return }
         let notices = SystemNotices(), pressed = ContinuousClock.now
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: TripReminders.snoozedID, content: again,
-                                                                                trigger: UNTimeIntervalNotificationTrigger(timeInterval: TripReminders.snoozeS, repeats: false)))
+        await notices.book(UNNotificationRequest(identifier: TripReminders.snoozedID, content: again, trigger: UNTimeIntervalNotificationTrigger(timeInterval: TripReminders.snoozeS, repeats: false)))
         Task {
             let reminders = await start.ready().live.reminders, ago = (ContinuousClock.now - pressed) / Duration.seconds(1)
             guard ago < TripReminders.snoozeS - 1 else { return } // (it has come)
             // (from here on the app knows of it: it can be seen and taken back)
             notices.remove([TripReminders.snoozedID])
-            reminders.answer(content, id, ago: ago)
+            await reminders.answer(content, id, ago: ago)
         }
     }
 }

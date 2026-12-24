@@ -70,7 +70,7 @@ final class ReminderCenter: NSObject {
     func run(_ orders: [NoticeOrder]) {
         for o in orders {
             switch o {
-            case .book(let n): book(n)
+            case .book(let n): center.add(request(n))
             case .cancel(let id): center.remove([id])
             }
         }
@@ -84,7 +84,7 @@ final class ReminderCenter: NSObject {
     }
 
     private nonisolated static let tripKey = "trip", journeyKey = "journey"
-    private func book(_ n: TripNotice, info: [String: Any]? = nil) {
+    private func request(_ n: TripNotice, info: [String: Any]? = nil) -> UNNotificationRequest {
         let c = UNMutableNotificationContent()
         (c.title, c.body, c.sound, c.categoryIdentifier, c.threadIdentifier) = (n.title, n.body, .default, n.kind.rawValue, "santiago.trip")
         if let info { c.userInfo = info } else if n.kind == .leave || n.kind == .off, let l = rules.leave {
@@ -95,7 +95,7 @@ final class ReminderCenter: NSObject {
         // (breaks through a Focus: each is of use now or not at all)
         c.interruptionLevel = .timeSensitive
         let wait = n.at.map { $0 - now() } ?? 0
-        center.add(UNNotificationRequest(identifier: n.id, content: c, trigger: wait >= 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil))
+        return UNNotificationRequest(identifier: n.id, content: c, trigger: wait >= 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil)
     }
 
     /// The app's language was changed.
@@ -135,15 +135,16 @@ final class ReminderCenter: NSObject {
     /// To the journey it is about, as with a tap on its notification.
     func open(_ l: TripReminders.Leave) { acted?(Answer(kind: .leave, action: nil, trip: l.trip, journey: l.journey)) }
 
-    /// What the traveller answered to a notification.
+    /// What the traveller answered to a notification. ("5 more minutes" is mostly pressed on a locked iPhone: iOS may put the app to sleep as soon as this is done.)
     /// - Parameter ago: so many seconds ago, where the app could not hear it at once
-    func answer(_ content: UNNotificationContent, _ id: String, ago: Double = 0) {
+    func answer(_ content: UNNotificationContent, _ id: String, ago: Double = 0) async {
         guard let kind = TripNotice.Kind(rawValue: content.categoryIdentifier) else { return }
         let info = content.userInfo, action = Action(rawValue: id), trip = info[Self.tripKey] as? String
         let journey = (info[Self.journeyKey] as? Data).flatMap { try? JSONDecoder().decode(SharedJourney.self, from: $0) }
         if action == .snooze {
             let kept = info.reduce(into: [String: Any]()) { if let k = $1.key as? String { $0[k] = $1.value } }
-            return book(rules.snooze(TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body), trip: trip ?? "", journey: journey, now: now() - ago), info: kept)
+            let again = rules.snooze(TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body), trip: trip ?? "", journey: journey, now: now() - ago)
+            return await center.book(request(again, info: kept))
         }
         acted?(Answer(kind: kind, action: action, trip: trip, journey: journey))
     }
@@ -170,6 +171,6 @@ extension ReminderCenter: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
         nonisolated(unsafe) let content = r.notification.request.content
         let id = r.actionIdentifier
-        await MainActor.run { self.answer(content, id) }
+        await answer(content, id)
     }
 }
