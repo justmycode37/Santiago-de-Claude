@@ -67,7 +67,7 @@ final class WorldRenderer {
         context = WorldContext(gpu: gpu, feed: feed)
         feed.arrived = { [weak self] in self?.wantsFrame() }
         WorldStages.reach("world made")
-        Task { await context.sight.build(); WorldStages.reach("sight built") }
+        Task { [weak self, context] in await context.sight.build(); WorldStages.reach("sight built"); self?.wantsFrame() }
         Task { await build() }
     }
 
@@ -154,6 +154,7 @@ final class WorldRenderer {
         if wanted || asks && isLoading { watch?.wanted(began) }
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
             (last, isComing, takesSight) = (0, false, false)
+            context.sight.leave()
             entry.ends()
             if blend == 0, !wanted, !isLoading { watch?.close() }
             return
@@ -184,6 +185,7 @@ final class WorldRenderer {
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
+        context.sight.frame(camera, ground: context.look.ground)
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
         // (with the flat map's picture on the land it is there as soon as there is land, however coarse: finer land and the ground's own pictures come in then)
@@ -209,9 +211,9 @@ final class WorldRenderer {
         let pictures = context.ground?.pictures ?? .all, sight = context.sight
         if blend == 1, goal == 1, hides, !covers, pictures != .few || !sight.isPossible { cover(true) }
         // (far from where one was: until something of the ground is there the flat map comes back under the world)
-        if covers, goal == 1, fades, sight.isPossible, pictures == .few, parts.contains(where: \.isBare) { wait = 2; sight.leave(); cover(false) }
+        if covers, goal == 1, fades, sight.isPossible, pictures == .few, parts.contains(where: \.isBare) { wait = 2; sight.end(); cover(false) }
         takesSight = asks && fades && sight.isPossible && !covers && wait == 0 && pictures != .all
-        if pictures == .all, sight.view != nil { sight.leave() }
+        if pictures == .all, sight.view != nil { sight.end(); again = true }
         if takesSight { takes() }
         sight.before(commands)
         // (also while the flat map waits for them: only what is copied is there, and without that the wait would always be the longest)
@@ -274,10 +276,11 @@ final class WorldRenderer {
     /// Called in each frame that is so.
     var takes: () -> Void = {}
     /// There is one of all that is seen, and nobody holds the map: nothing grows under a finger.
-    private var hasSight: Bool { fades && context.sight.isWhole && !(isTilted && isHeld()) }
+    private var hasSight: Bool { fades && context.sight.counts > 0.5 && !(isTilted && isHeld()) }
     /// In the map's pass, above its ground and under its lines and names.
-    func take(_ e: any MTLRenderCommandEncoder, pixels: SIMD2<Int>) {
-        if takesSight, let camera { context.sight.take(e, camera, pixels: pixels) }
+    /// - Parameter ground: which ground the map shows. (After a change of the look it is the old one, until the new style is there.)
+    func take(_ e: any MTLRenderCommandEncoder, pixels: SIMD2<Int>, ground: Int) {
+        if takesSight, ground == context.look.ground, let camera { context.sight.take(e, camera, pixels: pixels, ground: ground) }
     }
     /// The map has drawn a frame. - Parameter whole: with all of its tiles
     func drawn(whole: Bool) {
@@ -414,6 +417,8 @@ final class WorldRenderer {
     private func left() {
         watch?.close()
         context.feed.rest()
+        // (whoever comes back may be somewhere else by then)
+        context.sight.leave()
         resting?.cancel()
         resting = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.restsAfter))

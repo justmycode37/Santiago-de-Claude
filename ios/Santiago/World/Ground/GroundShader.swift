@@ -101,7 +101,7 @@ nonisolated enum GroundShader {
         float4 map = groundBeside(g, p) ? float4(sight.sample(s, flat.xy, gradient2d(fx, fy)).rgb, 0) : float4(g.plain.rgb, 0), c = map, out = map;
         float shown = 0;
         if (groundLook(g, p, e, l, cell, isFine)) {
-            if (g.sight[1].w == 0) flat.z = 0;
+            flat.z *= g.sight[1].w;
             c = out = groundPage(g, pages, e, l, cell, p.xy, dx, dy);
             shown = float(e >> 16) / 255;
             if (shown >= 1 && (isFine || flat.z <= 0)) return c;
@@ -132,10 +132,12 @@ nonisolated enum GroundShader {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
         uint e; int l; int2 cell; bool isFine;
         bool isThere = groundLook(g, p, e, l, cell, isFine);
-        if (!isFine && g.sight[1].w > 0) { float3 flat = groundSight(g, p); if (flat.z > 0) return sight.sample(s, flat.xy, level(soft)).rgb; }
-        if (!isThere) return groundBeside(g, p) ? sight.sample(s, groundSight(g, p).xy, level(soft)).rgb : g.plain.rgb;
+        float3 flat = groundSight(g, p);
+        if (!isThere) return groundBeside(g, p) ? sight.sample(s, flat.xy, level(soft)).rgb : g.plain.rgb;
         float2 f = clamp(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale - float2(cell), 0.0, 1.0);
-        return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (e & 0xff) - 1, level(soft)).rgb;
+        float3 c = pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (e & 0xff) - 1, level(soft)).rgb;
+        flat.z *= g.sight[1].w;
+        return isFine || flat.z <= 0 ? c : mix(c, sight.sample(s, flat.xy, level(soft)).rgb, flat.z);
     }
     """
 }

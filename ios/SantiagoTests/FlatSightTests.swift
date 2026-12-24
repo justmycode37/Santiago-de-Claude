@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import Metal
 import simd
+import Synchronization
 import Testing
 import UniformTypeIdentifiers
 @testable import Santiago
@@ -38,31 +39,67 @@ import UniformTypeIdentifiers
         return out as Data
     }()
 
-    /// The land that is in the app, and nothing else ever comes; or the photos too, one after the other within so many seconds.
-    private static func feed(photos: Double? = nil) throws -> TileFeed {
+    /// The photos come when a test lets them, not after some time: on a busy Mac that would be all at once.
+    private nonisolated final class Gate: Sendable {
+        private struct State { var open = 0, waiting: [CheckedContinuation<Void, Never>] = [] }
+        private let state = Mutex(State())
+        /// All come at once, but for the finest ones of the place in the middle: those cannot be had, and one page is lacking for good.
+        let lacksOne: Bool
+        init(lacksOne: Bool = false) { self.lacksOne = lacksOne }
+        func pass(_ level: Int, _ x: Int, _ y: Int) async throws {
+            if lacksOne {
+                let at = LocalFrame(FlatSightTests.bern), n = Double(1 << level)
+                if level >= 17, x == Int(at.x * n), y == Int(at.y * n) { throw URLError(.notConnectedToInternet) }
+                return
+            }
+            await withCheckedContinuation { c in
+                let goes = state.withLock { s -> Bool in
+                    if s.open > 0 { s.open -= 1; return true }
+                    s.waiting.append(c)
+                    return false
+                }
+                if goes { c.resume() }
+            }
+        }
+        /// One more comes; if nobody waits for one, the next that is asked for.
+        func letOne() {
+            state.withLock { s -> CheckedContinuation<Void, Never>? in
+                if s.waiting.isEmpty { s.open = 1; return nil }
+                return s.waiting.removeFirst()
+            }?.resume()
+        }
+    }
+
+    /// The land that is in the app, and nothing else ever comes; or the photos too, as they are let.
+    private static func feed(photos: Gate? = nil) throws -> TileFeed {
         let land = try LandTests.overview()
         return TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "sight-\(UUID())"), fetch: { url in
             let n = url.path.split(separator: "/").suffix(3).compactMap { Int($0.prefix { $0.isNumber }) }
             if url.path.contains("terrain"), n.count == 3, let d = land.tile(TileKey(n[0], n[1], n[2])) { return (d, 200) }
-            if let photos, url.path.contains("swissimage"), n.count == 3 {
-                try await Task.sleep(for: .seconds(photos * Double((n[1] * 7 + n[2] * 13) % 20) / 20))
-                return (white, 200)
-            }
-            try await Task.sleep(for: .seconds(600))
-            return (Data(), 404)
+            // (what does not come is answered at once: only so many are loaded at a time, and the rest would never be asked for)
+            guard url.path.contains("swissimage"), n.count == 3 else { return (Data(), 404) }
+            guard let photos else { throw URLError(.notConnectedToInternet) }
+            try await photos.pass(n[0], n[1], n[2])
+            return (white, 200)
         })
     }
     /// Seconds that are only used up when something does not come at all: on a busy Mac all takes many times longer.
     private static let long = 300.0
-    private static let bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.449), side = 120.0
+    private nonisolated static let bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.449)
+    private static let side = 120.0
     /// A flat map of red and blue fields.
     private static func isRed(_ p: SIMD2<Double>) -> Bool { (Int((p.x / side).rounded(.down)) + Int((p.y / side).rounded(.down))) & 1 == 0 }
 
     /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
-    private func world(photos: Double? = nil) async throws -> WorldPicture? {
+    private func world(photos: Gate? = nil) async throws -> WorldPicture? {
         let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)) }), gpu = p.renderer.gpu
-        for _ in 0..<2000 where !p.renderer.context.sight.isPossible { try await Task.sleep(for: .milliseconds(5)) }
-        guard p.renderer.context.sight.isPossible else { print("NOT TESTED: this chip cannot read in a pass what is drawn there"); return nil }
+        await p.renderer.context.sight.build()
+        guard p.renderer.context.sight.isPossible else {
+            // (every phone's can: there a mistake in the program must not pass for a chip without it)
+            #expect(!gpu.device.supportsFamily(.apple4), "the program for the picture cannot be built")
+            print("NOT TESTED: this chip cannot read in a pass what is drawn there")
+            return nil
+        }
         (p.renderer.fades, p.renderer.entry.waits, p.renderer.entry.most, p.renderer.context.look.satellite) = (true, 1000, 1000, true)
         let source = """
         struct Out { float4 at [[position]]; float2 uv; };
@@ -142,14 +179,22 @@ import UniformTypeIdentifiers
 
     /// All is there and the flat map is hidden; then the camera is somewhere else at once. The flat map comes back under the world, and goes again.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aLeapIsNotBareForLong() async throws {
-        guard let p = try await world(photos: 1.5) else { return }
+        let gate = Gate()
+        guard let p = try await world(photos: gate) else { return }
         let r = p.renderer, draws = p.flat
         var shows = true, told: [Bool] = []
         r.covering = { shows = !$0; told.append($0) }
         p.flat = { e, c in if shows { draws?(e, c) } }
-        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) { !shows && r.context.ground?.pictures == .all })
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) { gate.letOne(); return !shows && r.context.ground?.pictures == .all })
         var bare: [Int] = [], frames = 0
-        let isDone = await p.rest(p.camera(46.99, 7.46, 16, 55, 80), within: Self.long) {
+        let there = p.camera(46.99, 7.46, 16, 55, 80)
+        for _ in 0..<40 {
+            await p.draw(there)
+            frames += 1
+            if barest(p).share < 0.42 { bare.append(frames) }
+        }
+        let isDone = await p.rest(there, within: Self.long) {
+            gate.letOne()
             frames += 1
             if barest(p).share < 0.42 { bare.append(frames) }
             return !shows && told.count > 1 && r.context.ground?.pictures == .all
@@ -159,16 +204,95 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
+    /// How much of the screen has the flat map's colours and not the white of the photos; and the places without either.
+    private func shown(_ p: WorldPicture) -> (flat: Double, bare: Int) {
+        var all = 0, flat = 0, bare = 0
+        for x in stride(from: 9.0, to: 402, by: 16) { for y in stride(from: 61.0, to: 874, by: 16) {
+            let c = p.colour(CGPoint(x: x, y: y))
+            all += 1
+            if abs(c.x - c.z) > 0.2 { flat += 1 }
+            if max(c.x, c.z) < 0.42 { bare += 1 }
+        } }
+        return (Double(flat) / Double(all), bare)
+    }
+
+    /// Who goes nearer right after 3D has come sees the ground's own pages, however coarse, and not the picture of where they were before, drawn out over the land.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func thePictureOfBeforeIsNotDrawnOut() async throws {
+        guard let p = try await world(photos: Gate(lacksOne: true)) else { return }
+        let r = p.renderer, draws = p.flat, first = p.camera(46.948, 7.449, 15.5, 55, 80)
+        var shows = true
+        r.covering = { shows = !$0 }
+        p.flat = { e, c in if shows { draws?(e, c) } }
+        #expect(await p.rest(first, within: Self.long) { !shows && r.blend == 1 })
+        let land = try #require(r.context.ground as? LandPart)
+        #expect(r.context.sight.view != nil && land.pictures == .most, "\(land.pictures)")
+        // (in steps, as under two fingers)
+        for i in 1...4 { await p.draw(p.camera(46.948, 7.449, 15.5 + Double(i) * 0.1, 55, 80)) }
+        #expect(!shows && !land.isBare && land.pictures != .all && r.context.sight.view != nil)
+        #expect(shown(p) == (0, 0))
+        // A zoom level away nothing is left of it.
+        await p.draw(p.camera(46.948, 7.449, 16.6, 55, 80))
+        #expect(shows || r.context.sight.view == nil)
+        r.context.feed.rest()
+    }
+
+    /// A frame of the flat map with tiles missing in it does not come into the place of a whole one.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aTornFlatMapIsNotLaidOnTheLand() async throws {
+        guard let p = try await world() else { return }
+        let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
+        #expect(await p.rest(camera, within: Self.long) { r.blend == 1 && (r.frame?.rise ?? 0) >= WorldFrame.rise(pitch: 55) })
+        // (nothing is drawn: all of it is missing)
+        (p.flat, p.flatIsWhole) = ({ _, _ in }, false)
+        for _ in 0..<6 { await p.draw(camera) }
+        // (the land is as coarse as it was at first: a few places are a little beside theirs)
+        #expect(try right(p) > 0.9)
+        r.context.feed.rest()
+    }
+
+    /// Another look: the old one's picture is not laid on the new one's land, nor is what the map still shows of the old one.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func anotherLookHasAnotherPicture() async throws {
+        guard let p = try await world() else { return }
+        let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
+        #expect(await p.rest(camera, within: Self.long) { r.blend == 1 })
+        #expect(r.context.sight.view != nil)
+        (p.flatGround, r.context.look) = (r.context.look.ground, .dark)
+        for _ in 0..<4 {
+            await p.draw(camera)
+            #expect(r.context.sight.view == nil)
+        }
+        p.flatGround = nil
+        await p.draw(camera)
+        #expect(r.context.sight.view != nil, "the new style is there")
+        r.context.feed.rest()
+    }
+
+    /// To the flat map and back: 3D waits for a new picture, and does not take the one of the time before.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func whoComesBackSeesNoOldPicture() async throws {
+        guard let p = try await world() else { return }
+        let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
+        #expect(await p.rest(camera, within: Self.long) { r.blend == 1 })
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 0, 80), within: Self.long) { r.blend == 0 })
+        #expect(r.context.sight.view == nil)
+        p.flatIsWhole = false
+        for _ in 0..<20 { await p.draw(camera) }
+        #expect(r.blend == 0, "the flat map is not whole yet")
+        p.flatIsWhole = true
+        #expect(await p.rest(camera, within: Self.long) { r.blend == 1 })
+        r.context.feed.rest()
+    }
+
     /// The photos come one by one, over the flat map's picture: in no frame is there a place without either, not even faintly. (Red, blue and white, and all
     /// between, have more of red or of blue in them than the ground without a picture has.)
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func nothingIsBareWhileThePhotosCome() async throws {
-        guard let p = try await world(photos: 1.5) else { return }
+        let gate = Gate()
+        guard let p = try await world(photos: gate) else { return }
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80), bare = GroundPicture.plain(r.context.look)
         var least: [(share: Double, at: CGPoint)] = [], few = 0
         let isDone = await p.rest(camera, within: Self.long) {
             guard r.blend > 0, let g = r.context.ground else { return false }
             least.append(barest(p))
             if g.pictures == .few { few += 1 }
+            gate.letOne()
             return g.pictures == .all && r.blend == 1 && (r.frame?.rise ?? 0) >= WorldFrame.rise(pitch: 55)
         }
         #expect(isDone && few > 5, "it was there before its photos")

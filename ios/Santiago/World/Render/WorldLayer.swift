@@ -34,14 +34,23 @@ extension MapCamera {
     }
 }
 
+extension WorldLook {
+    init(_ t: MapTheme) {
+        self = t.dark ? .dark : .light
+        (satellite, strong) = (t.satellite, t.strong)
+    }
+}
+
 /// Right above the ground of the flat map: the world takes a picture of it there (`FlatSight`).
 final class SightLayer: MLNCustomStyleLayer {
     weak var renderer: WorldRenderer?
+    /// What it lies on (`WorldLook.ground`).
+    var ground = 0
 
     nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated {
             guard let renderer, let e = self.renderEncoder, let size = mapView.backendResource().mtkView?.drawableSize else { return }
-            renderer.take(e, pixels: SIMD2(Int(size.width), Int(size.height)))
+            renderer.take(e, pixels: SIMD2(Int(size.width), Int(size.height)), ground: ground)
         }
     }
 }
@@ -189,10 +198,9 @@ final class WorldMap: MapWorld {
     func ground() -> MLNStyleLayer? {
         let l = SightLayer(identifier: identifier + "-sight")
         l.renderer = renderer
-        // (another style: what was seen of the one before is not what the map shows now)
-        renderer.context.sight.leave()
+        if let host { l.ground = WorldLook(host.theme).ground }
         #if DEBUG && targetEnvironment(simulator)
-        if let host { standIn = SightStandIn(beside: host.view.map, style: MapStyle(host.theme).json, sight: renderer.context.sight) { [weak renderer] in renderer?.wantsFrame() } }
+        if let host { standIn = SightStandIn(beside: host.view.map, style: MapStyle(host.theme).json, ground: l.ground, sight: renderer.context.sight) { [weak renderer] in renderer?.wantsFrame() } }
         renderer.takes = { [weak self] in self?.standIn?.follow() }
         #endif
         return l
@@ -247,9 +255,7 @@ final class WorldMap: MapWorld {
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
 
     func themeChanged(_ t: MapTheme) {
-        var look = t.dark ? WorldLook.dark : .light
-        (look.satellite, look.strong) = (t.satellite, t.strong)
-        renderer.context.look = look
+        renderer.context.look = WorldLook(t)
         draw(t)
     }
 
