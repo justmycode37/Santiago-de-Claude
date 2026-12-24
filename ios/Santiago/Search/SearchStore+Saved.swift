@@ -33,13 +33,25 @@ extension SearchStore {
         }
     }
 
-    /// Forgets a saved place, with a way back.
-    func removeSaved(_ s: SavedPlace) {
+    /// Forgets a saved place, with a way back. `isBack`: told once it is there again.
+    func removeSaved(_ s: SavedPlace, isBack: @escaping () -> Void = {}) {
         saved.remove(s.id)
         flash(String(localized: "“\(s.label)” removed"), .done) { [weak self] in
-            guard let self, !saved.restore(s) else { return }
-            flash(Self.cannotChange)
+            guard let self else { return }
+            if saved.restore(s) { isBack() } else { flash(Self.cannotChange) }
         }
+    }
+
+    /// Takes a recent search out of the history, with a way back.
+    func removeRecent(_ e: HistoryEntry) {
+        let gone = history.remove(e.id)
+        flash(String(localized: "“\(e.item.title)” removed"), .done) { [history] in history.restore(gone) }
+    }
+
+    /// Takes a place out of the history with every trip from and to it, with a way back.
+    func removeRecent(place: HistoryPlace, isBack: @escaping () -> Void = {}) {
+        let gone = history.remove(place: place)
+        flash(String(localized: "“\(place.title)” removed"), .done) { [history] in history.restore(gone); isBack() }
     }
 
     func openTrip(_ t: SavedTrips.Trip) {
@@ -51,11 +63,15 @@ extension SearchStore {
         savedTrips?.open(t.id)
     }
 
-    func removeTrip(_ t: SavedTrips.Trip) {
+    /// Forgets a saved journey, with a way back. `place`: what the history has of it goes too, and comes back with the journey.
+    func removeTrip(_ t: SavedTrips.Trip, andRecent place: HistoryPlace? = nil, isBack: @escaping () -> Void = {}) {
         guard let source = savedTrips else { return }
-        let back = source.remove(t.id)
+        let back = source.remove(t.id), gone = place.map { history.remove(place: $0) } ?? []
         flash(String(localized: "“\(t.title)” removed"), .done, undo: back.map { back in
-            { [weak self] in if !back() { self?.flash(SavedJourneyLog.Message.failed) } }
+            { [weak self] in
+                self?.history.restore(gone)
+                if back() { isBack() } else { self?.flash(SavedJourneyLog.Message.failed) }
+            }
         })
     }
 

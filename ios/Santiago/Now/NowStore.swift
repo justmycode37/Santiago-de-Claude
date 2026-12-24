@@ -163,9 +163,15 @@ final class NowStore {
 
     /// Removed by hand: nothing of it stays here either.
     func forget(_ id: String) {
-        kept.answers[id] = nil
+        (kept.answers[id], tried[id]) = (nil, nil)
         cards.removeAll { $0.id == id }
         kept.write(defaults, now: now().timeIntervalSince1970)
+    }
+
+    /// "Undo": its card is there at once, not with the next turn of `run`, and asked for again.
+    func cameBack() {
+        update()
+        Task { await refresh() }
     }
 
     #if DEBUG

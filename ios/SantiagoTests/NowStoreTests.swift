@@ -289,6 +289,35 @@ final class NowStoreTests: XCTestCase {
         XCTAssertFalse(String(decoding: defaults.data(forKey: NowKept.key) ?? Data(), as: UTF8.self).contains("home"))
     }
 
+    func testUndoBringsTheCardBackAtOnce() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        search.removeSaved(search.saved.list[0]) { s.cameBack() }
+        s.forget("home")
+        XCTAssertEqual(s.cards.map(\.id), ["work"])
+        search.undo()
+        XCTAssertEqual(Set(s.cards.map(\.id)), ["home", "work"])
+        await eventually { self.answers.asked.count == 3 && s.cards.allSatisfy { !$0.options.isEmpty } }
+    }
+
+    func testAPlaceOfTheHistoryComesBackWithItsTrips() {
+        let bern = place("Kramgasse 1", 46.948, 7.45), thun = place("Hauptgasse 1", 46.757, 7.63)
+        search.history.record(place: thun)
+        search.history.record(.trip(from: bern, to: thun))
+        let before = search.history.log.list
+        search.removeRecent(place: thun)
+        XCTAssertTrue(search.history.log.list.isEmpty)
+        XCTAssertNotNil(search.notice?.undo)
+        search.undo()
+        XCTAssertEqual(search.history.log.list, before)
+        XCTAssertNil(search.notice)
+        search.removeRecent(before[0])
+        XCTAssertEqual(search.history.log.list, [before[1]])
+        search.undo()
+        XCTAssertEqual(search.history.log.list, before)
+    }
+
     // MARK: Where you are
 
     func testAGoodFixIsRecentAndClose() {

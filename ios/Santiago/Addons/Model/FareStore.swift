@@ -94,7 +94,21 @@ final class FareStore {
         return true
     }
 
-    func remove(id: String) { trips.removeAll { $0.id == id }; saveTrips() }
+    /// The trip taken out and where it stood, for `restore`.
+    @discardableResult
+    func remove(id: String) -> (trip: FareTrip, at: Int)? {
+        guard let i = trips.firstIndex(where: { $0.id == id }) else { return nil }
+        defer { saveTrips() }
+        return (trips.remove(at: i), i)
+    }
+
+    /// "Undo". A trip that was kept again meanwhile stays as it is.
+    func restore(_ gone: (trip: FareTrip, at: Int)) {
+        if trips.contains(where: { $0.id == gone.trip.id }) { return }
+        trips.insert(gone.trip, at: min(gone.at, trips.count))
+        saveTrips()
+    }
+
     func clear() { trips = []; saveTrips() }
 
     /// What the suggestions say for the trips kept.

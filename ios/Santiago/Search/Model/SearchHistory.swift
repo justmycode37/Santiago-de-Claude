@@ -293,18 +293,33 @@ nonisolated struct HistoryLog: Sendable {
             }.prefix(n))
     }
 
-    mutating func remove(_ id: String) { entries.removeAll { $0.id == id } }
+    /// What was taken out, for `restore`.
+    @discardableResult
+    mutating func remove(_ id: String) -> [HistoryEntry] { take { $0.id == id } }
 
-    /// Every entry that names the place, the trips from and to it too.
-    mutating func remove(place: HistoryPlace) {
+    /// Every entry that names the place, the trips from and to it too. What was taken out, for `restore`.
+    @discardableResult
+    mutating func remove(place: HistoryPlace) -> [HistoryEntry] {
         func isIt(_ p: HistoryPlace) -> Bool { NowTargets.isSame(p, place) }
-        entries.removeAll { e in
+        return take { e in
             switch e.item {
             case .place(let p): isIt(p)
             case .trip(let f, let t): isIt(f) || isIt(t)
             case .category: false
             }
         }
+    }
+
+    private mutating func take(_ isGone: Filter) -> [HistoryEntry] {
+        let gone = entries.filter(isGone)
+        entries.removeAll(where: isGone)
+        return gone
+    }
+
+    /// Puts back what was taken out, at its old time and with its uses. What was looked for since stays, and is not there twice.
+    mutating func restore(_ gone: [HistoryEntry]) {
+        let back = gone.filter { e in !entries.contains { $0.id == e.id || Self.same($0.item, e.item) } }
+        entries += back
     }
 }
 
@@ -347,8 +362,13 @@ final class SearchHistory {
         isOn() ? log.matching(typed, n, filter: filter, now: now) : []
     }
 
-    func remove(_ id: String) { log.remove(id); save() }
-    func remove(place: HistoryPlace) { log.remove(place: place); save() }
+    /// Both say what was taken out, for `restore`.
+    @discardableResult
+    func remove(_ id: String) -> [HistoryEntry] { defer { save() }; return log.remove(id) }
+    @discardableResult
+    func remove(place: HistoryPlace) -> [HistoryEntry] { defer { save() }; return log.remove(place: place) }
+    /// "Undo"
+    func restore(_ gone: [HistoryEntry]) { log.restore(gone); save() }
 
     /// Forgets everything.
     func clear() {

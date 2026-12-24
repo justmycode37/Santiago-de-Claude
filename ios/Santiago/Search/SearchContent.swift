@@ -177,7 +177,7 @@ struct HistoryRow: View {
     }
 
     private var remove: some View {
-        Button("Remove from history", systemImage: "trash", role: .destructive) { withAnimation { search.history.remove(entry.id) } }
+        Button("Remove from history", systemImage: "trash", role: .destructive) { withAnimation { search.removeRecent(entry) } }
     }
 }
 

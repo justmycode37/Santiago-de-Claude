@@ -313,6 +313,7 @@ struct FareProfileScreen: View {
 /// The trips kept: a tap corrects the prices of one, a swipe removes it.
 struct TripHistoryScreen: View {
     @Environment(FareStore.self) private var fares
+    @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing: FareTrip?
     @State private var clearAll = false
@@ -345,6 +346,7 @@ struct TripHistoryScreen: View {
         }
         .navigationTitle(Text("Trip history"))
         .navigationBarTitleDisplayMode(.inline)
+        .searchNotices()
         .sheet(item: $editing) { TripFareEditor(trip: $0) }
     }
 
@@ -386,8 +388,8 @@ struct TripHistoryScreen: View {
         .accessibilityHint("Edits the prices")
         .swipeActions {
             Button("Remove", role: .destructive) {
-                withAnimation { fares.remove(id: trip.id) }
-                AccessibilityNotification.Announcement(String(localized: "Trip removed.")).post()
+                guard let gone = withAnimation({ fares.remove(id: trip.id) }) else { return }
+                search.flash(String(localized: "Trip removed."), .done) { [fares] in fares.restore(gone) }
             }
             .tint(Palette.alertGround)
         }
