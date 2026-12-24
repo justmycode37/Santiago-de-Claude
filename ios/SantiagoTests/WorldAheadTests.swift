@@ -196,12 +196,24 @@ struct WorldDoorTests {
         r.isBehind = true
         #expect(await p.rest(camera, within: 60) { r.context.ground?.isThere == true && r.isBuilt && !r.context.feed.isBusy })
         await p.draw(camera)
-        #expect(r.blend == 0 && r.hasWhatThereIs && !r.hasComeIn, "it waits for the houses still")
+        #expect(r.blend == 0 && r.hasWhatThereIs && !r.isDone(alone: true), "it waits for the houses still")
         r.entry.waits = 0
-        #expect(await p.rest(camera, within: 60) { r.hasWhatThereIs && r.hasComeIn })
-        #expect(r.blend == 1 && !r.isWhole)
-        await p.draw(p.camera(46.6, 7.9, 15, 0))
-        #expect(r.hasComeIn, "a flat map waits for nothing")
+        #expect(await p.rest(camera, within: 60) { r.isDone(alone: true) })
+        #expect(r.blend == 1 && !r.isWhole && !r.isDone(alone: false))
+    }
+
+    /// Only the coarsest land is there, and without a network it stays so: the world does not come in over that, and nothing is waited for.
+    @Test func whereTheLandIsMissingItSleepsAtOnce() async throws {
+        let part = Loads(), ground = GridPart(.init(latitude: 46.6, longitude: 7.9)), p = try await world(part, on: ground), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)
+        ground.isOff = { _ in 1000 }
+        (part.isReady, r.isBehind, r.entry.waits) = (true, true, 0)
+        #expect(await p.rest(camera, within: 60) { r.isBuilt && r.hasWhatThereIs })
+        await p.draw(camera)
+        #expect(r.blend == 0 && r.isDone(alone: true) && !r.isDone(alone: false))
+        // The network is back, the land comes, and the world with it.
+        ground.isOff = nil
+        #expect(await p.rest(camera, within: 60) { r.isWhole })
+        #expect(r.blend == 1)
     }
 
     /// Opened and left before it had come in: what has come so far is not thrown away.

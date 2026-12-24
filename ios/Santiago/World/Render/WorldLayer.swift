@@ -312,7 +312,7 @@ final class WorldMap: MapWorld {
         mayFetch()
         asksForFrame(always: true)
     }
-    var isWhole: Bool { renderer.isWhole || (isOffline || !door.isOpen) && renderer.hasWhatThereIs && renderer.hasComeIn }
+    var isWhole: Bool { renderer.isDone(alone: isOffline || !door.isOpen) }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
