@@ -673,11 +673,12 @@ impl App {
         doubts.dedup();
         let index0: Vec<usize> = (0..end.joins.len()).filter(|&k| end.joins[k].doubt == doubts[0]).collect();
         let src0: Vec<_> = index0.iter().map(|&k| (end.joins[k].snap, end.joins[k].extra_m, end.joins[k].pen_s)).collect();
-        let raw0_far = walk.many_to_many_raw(&src0, &targets_far, profile, far as f32);
-        let raw0_short: Vec<_> = short_in_far.iter().map(|&k| raw0_far[k]).collect();
+        let limit = |max_s: Secs| (max_s - ACCESS_BUFFER_S).max(0) as f32;
+        let (quick_far, raw0_far) = ends::quick_then_preferred(walk, &src0, &targets_far, profile, far as f32, limit(far));
+        let (quick_short, raw0_short): (Vec<_>, Vec<_>) = short_in_far.iter().map(|&k| (quick_far[k], raw0_far[k])).unzip();
         let (costs_short, costs_far) = rayon::join(
-            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &targets_short, &raw0_short, profile, reach as f32, (reach - ACCESS_BUFFER_S).max(0) as f32),
-            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &targets_far, &raw0_far, profile, far as f32, (far - ACCESS_BUFFER_S).max(0) as f32),
+            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &targets_short, &quick_short, &raw0_short, profile, reach as f32, limit(reach)),
+            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &targets_far, &quick_far, &raw0_far, profile, far as f32, limit(far)),
         );
         (
             self.finish_reach(ep, profile, best.clone(), &near_short, end, &idx_short, costs_short, reach),
@@ -721,7 +722,7 @@ impl App {
 #[allow(clippy::too_many_arguments)]
 fn finish_reach_from_raw0(
     walk: &WalkRouter, end: &End, doubts: &[u8], index0: &[usize], src0: &[(Snap, f32, f32)], targets: &[Snap],
-    raw0: &[Option<(usize, WalkCost, f32)>], profile: &WalkProfile, max_s: f32, limit_s: f32,
+    quick: &[Option<(usize, WalkCost)>], raw0: &[Option<(usize, WalkCost, f32)>], profile: &WalkProfile, max_s: f32, limit_s: f32,
 ) -> Vec<Option<(WalkCost, usize)>> {
     use rayon::prelude::*;
     const PREFER_AT_MOST: usize = 8;
@@ -738,11 +739,10 @@ fn finish_reach_from_raw0(
     }
     let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
     if !left.is_empty() {
-        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
-        let quick: Vec<_> = walk.quickest_many(src0, &sub, profile, limit_s).into_iter().enumerate().filter_map(|(j, r)| {
-            let (k, c) = r?;
-            let c = with_target(c, &sub[j]);
-            within(c).then_some((left[j], c, k))
+        let quick: Vec<_> = left.into_iter().filter_map(|i| {
+            let (k, c) = quick[i]?;
+            let c = with_target(c, &targets[i]);
+            within(c).then_some((i, c, k))
         }).collect();
         let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| won_by[i].is_some()).collect();
         let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];

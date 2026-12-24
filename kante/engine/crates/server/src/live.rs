@@ -135,6 +135,7 @@ fn publish(app: &App, feeds: &Feeds) {
     }
     let (trips, snap) = (b.len() as u32, b.build_indexed(tt));
     let (extras, view) = (snap.extras().len() as u32, live_view_of(snap));
+    if let Some((v, _)) = &view { app.router.prepare_live(&**v); }
     let mut live = app.live.write();
     live.meta = match &view {
         Some((_, t)) => meta_of(feeds, Some(wire::ts(*t)), Some(trips), Some(extras)),
@@ -980,6 +981,7 @@ mod tests {
         let matcher = Matcher::new(&app.tt);
         ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now_unix(), 300).as_bytes());
         assert_eq!(delay(&app), Some(300));
+        app.live_view().unwrap().derived().unwrap().get_or_init(|| unreachable!("prepared before plans see the view"));
         for body in ["", r#"{"error":"backend"}"#, "<html><body>Down</body></html>"] {
             ingest(&app, &matcher, FeedKind::SiriEt, body.as_bytes());
             let f = app.live.read().meta.feeds[0].clone();

@@ -64,6 +64,8 @@ impl Router {
 
     pub fn set_target_bounds(&self, on: bool) { self.target_bounds.store(on, Ordering::Relaxed); }
     pub fn prepare_footpaths(&self, fp: &Footpaths) { self.lb_graph.prepare(fp); }
+    /// Builds what the bounds derive from a live view before plans ask it: the first of them would, the others waiting.
+    pub fn prepare_live(&self, live: &dyn LiveView) { lower_bounds::LiveFold::prepare(&self.tt, &self.lb_graph, live); }
     pub fn target_bounds_bytes(&self) -> usize { self.lb_graph.heap_bytes() }
     pub fn timetable(&self) -> &Arc<Timetable> { &self.tt }
 

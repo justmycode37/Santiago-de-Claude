@@ -158,6 +158,10 @@ impl LiveFold {
         Some(LiveFold { id: g.id, csr: Csr::build(g.nodes(), &edges) })
     }
 
+    pub(crate) fn prepare(tt: &Timetable, g: &Graph, lv: &dyn LiveView) {
+        if lv.derived().is_some() { LiveFold::get(tt, g, lv); }
+    }
+
     fn get<'l>(tt: &Timetable, g: &Graph, lv: &'l dyn LiveView) -> Option<Cow<'l, LiveFold>> {
         if let Some(slot) = lv.derived() {
             match slot.get_or_init(|| Box::new(LiveFold::new(tt, g, lv))).downcast_ref::<Option<LiveFold>>() {

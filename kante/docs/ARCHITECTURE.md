@@ -109,7 +109,8 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
   trips of that pattern or stop need, and plans without live data where a
   query's dates have none. `LiveView::for_each_trip` lists the live trips and
   `LiveView::derived` / `Footpaths::derived` hold what the router derives from
-  a snapshot or a footpath set, once per snapshot or set.
+  a snapshot or a footpath set, once per snapshot or set, before the first
+  plan sees it (`Router::prepare_live`, `Router::prepare_footpaths`).
 - **Target pruning** (`raptor::lower_bounds`): a label at stop `s` at time `t`
   is dropped once `t + lb(s)` reaches the best arrival found with that many
   rides. `lb` is the distance to the destination in a minimum-travel-time

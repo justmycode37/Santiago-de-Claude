@@ -5,6 +5,7 @@ use crate::state::App;
 use crate::{pb, wire};
 use kante_core::geo::{polyline, BBox, LatLon};
 use kante_core::{time::{self, Date}, *};
+use rayon::prelude::*;
 use std::sync::Arc;
 
 pub const VEHICLE_WAY_PAD_M: f32 = 1500.0;
@@ -53,16 +54,17 @@ impl Run {
     pub fn of_trip(app: &App, trip: TripIdx, date: Date, tl: Option<&TripLive>) -> Run {
         let (tt, pat) = (&app.tt, app.tt.trips[trip as usize].pattern);
         let (stops, flags) = (tt.pattern_stops(pat), tt.pattern_flags(pat));
-        let n = stops.len();
+        let (n, day) = (stops.len(), time::to_unix(date, 0));
+        let at = |secs: time::Secs| day + i64::from(secs);
         let calls = (0..n).map(|p| {
             let changed = tl.map(|l| l.quay_at(p)).filter(|&q| q != NONE && q != stops[p]);
             RunCall {
                 stop: changed.unwrap_or(stops[p]),
-                arr: (p > 0).then(|| time::to_unix(date, tt.arr(trip, p) + tl.map_or(0, |l| l.arr_delay_at(p)))),
-                dep: (p + 1 < n).then(|| time::to_unix(date, tt.dep(trip, p) + tl.map_or(0, |l| l.dep_delay_at(p)))),
+                arr: (p > 0).then(|| at(tt.arr(trip, p) + tl.map_or(0, |l| l.arr_delay_at(p)))),
+                dep: (p + 1 < n).then(|| at(tt.dep(trip, p) + tl.map_or(0, |l| l.dep_delay_at(p)))),
                 skipped: tl.is_some_and(|l| l.is_skipped(p)), planned: changed.map(|_| stops[p]), live: tl.is_some_and(|l| l.is_live_at(p)),
-                aimed_arr: (p > 0).then(|| time::to_unix(date, tt.arr(trip, p))),
-                aimed_dep: (p + 1 < n).then(|| time::to_unix(date, tt.dep(trip, p))),
+                aimed_arr: (p > 0).then(|| at(tt.arr(trip, p))),
+                aimed_dep: (p + 1 < n).then(|| at(tt.dep(trip, p))),
                 pickup: p + 1 < n && flags.get(p).is_none_or(|f| f & FLAG_NO_PICKUP == 0),
                 dropoff: p > 0 && flags.get(p).is_none_or(|f| f & FLAG_NO_DROPOFF == 0),
             }
@@ -385,9 +387,9 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> pb::DueRe
     all.sort_unstable();
     all.dedup();
     let events = app.router.departures(&all, date, secs, DEPARTURE_SCAN, live);
-    let mut capped = events.len() >= DEPARTURE_SCAN;
+    let (mut capped, day) = (events.len() >= DEPARTURE_SCAN, time::to_unix(date, 0));
     for e in events {
-        if time::to_unix(date, e.live_dep) > q.t + q.after + PROFILE_MARGIN_S {
+        if day + i64::from(e.live_dep) > q.t + q.after + PROFILE_MARGIN_S {
             capped = false;
             break;
         }
@@ -656,13 +658,16 @@ pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) 
     let ((date, secs), tt, ages, mut out) = (time::from_unix(t), &app.tt, feed_age(app), Vec::new());
     let mut under_way = app.router.vehicles(bbox, date, secs, live);
     if under_way.len() > MAX { spread(&mut under_way); }
-    for v in under_way {
+    for part in under_way.chunks(MAX) {
         if out.len() >= MAX { break; }
-        let tl = live.and_then(|l| l.trip(v.date, v.trip));
-        if tl.is_some_and(|l| l.cancelled) { continue; }
-        let head = tt.str(tt.trips[v.trip as usize].headsign).to_string();
-        out.extend(vehicle_of(app, &Run::of_trip(app, v.trip, v.date, tl), app.line_badge(v.trip), head, App::live_state_pb(tl), ages, t, bbox, true));
+        out.par_extend(part.par_iter().filter_map(|v| {
+            let tl = live.and_then(|l| l.trip(v.date, v.trip));
+            if tl.is_some_and(|l| l.cancelled) { return None; }
+            let head = tt.str(tt.trips[v.trip as usize].headsign).to_string();
+            vehicle_of(app, &Run::of_trip(app, v.trip, v.date, tl), app.line_badge(v.trip), head, App::live_state_pb(tl), ages, t, bbox, true)
+        }));
     }
+    out.truncate(MAX);
     if let Some(l) = live {
         for x in l.extras().iter().filter(|x| !x.cancelled) {
             if out.len() >= MAX { break; }

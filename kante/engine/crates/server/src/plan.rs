@@ -1565,6 +1565,14 @@ mod tests {
         tt.service_bits = vec![0b1, 0b1].into();
         (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
         let app = App::bare(tt);
+        // A trip's times over both clock changes, the last arrival late past midnight into the day of the change.
+        let live = TripLive::from_delays(&[0, 60, 17 * H], &[30, 90, 0]);
+        for day in [sat, sat + 1, sat + 217, sat + 218] {
+            let at = |min: Secs, late: Secs| Some(time::to_unix(day, min * M + late));
+            let run = crate::liveapi::Run::of_trip(&app, 0, day, Some(&live));
+            let got: Vec<_> = run.calls.iter().map(|c| (c.arr, c.dep, c.aimed_arr, c.aimed_dep)).collect();
+            assert_eq!(got, [(None, at(590, 30), None, at(590, 0)), (at(600, 60), at(600, 90), at(600, 0), at(600, 0)), (at(610, 17 * H), None, at(610, 0), None)]);
+        }
         let end = |name: &str, p: LatLon| WalkEnd { name: name.into(), pos: p, stop: None, end: End::exact(p, None) };
         let vias1 = [ViaEnd { to: end("q", pos), from: end("q", pos), station: Some(0), stay: 300 }];
         let from_via = |on: Secs| -> Vec<(u32, u32)> {

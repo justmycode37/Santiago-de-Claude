@@ -996,20 +996,33 @@ pub mod ends {
         k.sort_by(|&x, &y| doubt[x].cmp(&doubt[y]).then(src[x].1.total_cmp(&src[y].1)).then(x.cmp(&y)));
         dedup(k.chunk_by(|&x, &y| doubt[x] == doubt[y]).flat_map(|lv| lv.iter().take(PREFER_AT_MOST).copied()).collect())
     }
+    /// The quickest walks within `limit_s`, then the preferred ones to the targets those reach: no preferred walk is
+    /// quicker, and one target out of reach would send the preferred search all the way to its bound. A second more is
+    /// searched, so that no walk is lost to rounding right at the limit.
+    #[allow(clippy::type_complexity)]
+    pub fn quick_then_preferred(
+        router: &WalkRouter, src: &[(Snap, f32, f32)], targets: &[Snap], profile: &WalkProfile, max_s: f32, limit_s: f32,
+    ) -> (Vec<Option<(usize, WalkCost)>>, Vec<Option<(usize, WalkCost, f32)>>) {
+        let (quick, mut raw) = (router.quickest_many(src, targets, profile, limit_s + 1.0), vec![None; targets.len()]);
+        let near: Vec<usize> = (0..targets.len()).filter(|&i| quick[i].is_some()).collect();
+        let sub: Vec<Snap> = near.iter().map(|&i| targets[i]).collect();
+        for (i, r) in near.into_iter().zip(router.many_to_many_raw(src, &sub, profile, max_s)) { raw[i] = r; }
+        (quick, raw)
+    }
     fn reach_from(router: &WalkRouter, src: &[(Snap, f32, f32)], targets: &[Snap], profile: &WalkProfile, max_s: f32, limit_s: f32) -> Vec<Option<(WalkCost, usize)>> {
         let (speed, mut out, mut won_by) = (profile.speed_mps.max(0.05), vec![None; targets.len()], vec![None; targets.len()]);
         let with_target = |c: WalkCost, t: &Snap| WalkCost { var_m: c.var_m + t.dist_m, fix_s: c.fix_s };
         let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
-        for (i, (k, c, _)) in router.many_to_many_raw(src, targets, profile, max_s).into_iter().enumerate().filter_map(|(i, r)| r.map(|r| (i, r))) {
+        let (quick, raw) = quick_then_preferred(router, src, targets, profile, max_s, limit_s);
+        for (i, (k, c, _)) in raw.into_iter().enumerate().filter_map(|(i, r)| r.map(|r| (i, r))) {
             won_by[i] = Some(k);
             let c = with_target(c, &targets[i]);
             if within(c) { out[i] = Some((c, k)); }
         }
         let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
         if left.is_empty() { return out; }
-        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
-        let quick: Vec<(usize, WalkCost, usize)> = router.quickest_many(src, &sub, profile, limit_s).into_iter().enumerate()
-            .filter_map(|(j, r)| r.and_then(|(k, c)| Some(with_target(c, &sub[j])).filter(|&c| within(c)).map(|c| (left[j], c, k)))).collect();
+        let quick: Vec<(usize, WalkCost, usize)> = left.into_iter()
+            .filter_map(|i| quick[i].and_then(|(k, c)| Some(with_target(c, &targets[i])).filter(|&c| within(c)).map(|c| (i, c, k)))).collect();
         let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| won_by[i].is_some()).collect();
         let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
         if !pref.is_empty() && src.len() > 1 {
@@ -1601,6 +1614,13 @@ mod tests {
         for p in [NORMAL, STEP_FREE] {
             let (here, targets, mut before) = (e.place(0., 0., &p), [e.snap(250., 15., &p), e.snap(20., -30., &p)], [false; 2]);
             for limit in [30., 60., 120., 300., 600., 1200.] {
+                let src: Vec<_> = here.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
+                let bits = |r: Option<(usize, WalkCost, f32)>| r.map(|(k, c, gen)| (k, c.var_m.to_bits(), c.fix_s.to_bits(), gen.to_bits()));
+                let ((quick, raw), all) = (quick_then_preferred(&e.r, &src, &targets, &p, limit, limit), e.r.many_to_many_raw(&src, &targets, &p, limit));
+                for i in 0..2 {
+                    let too_far = all[i].is_none_or(|(_, c, _)| walk_secs(c.var_m, c.fix_s, p.speed_mps).ceil() > limit);
+                    assert!(if quick[i].is_some() { bits(raw[i]) == bits(all[i]) } else { raw[i].is_none() && too_far });
+                }
                 let c = reach_costs(&e.r, &here, &targets, &p, limit, limit);
                 for (i, x) in c.iter().enumerate() {
                     assert!(x.is_some() || !before[i]);
