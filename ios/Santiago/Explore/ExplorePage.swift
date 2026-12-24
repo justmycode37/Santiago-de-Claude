@@ -12,7 +12,11 @@ struct ExplorePage: View {
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .headline) private var tileWidth = 132.0
+    #if DEBUG
+    @State private var store = ExploreScenes.standIn == nil ? ExploreStore() : ExploreStore { ExploreData() }
+    #else
     @State private var store = ExploreStore()
+    #endif
 
     var body: some View {
         PageFrame("Explore") {

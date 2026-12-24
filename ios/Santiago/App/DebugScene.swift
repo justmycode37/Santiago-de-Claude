@@ -47,6 +47,9 @@ enum DebugScene {
     static func run(_ app: AppModel) async {
         guard let requested else { return }
         noteWhetherCovered()
+        if UserDefaults.standard.bool(forKey: "santiago.sideways") { // (dev.sh shot --sideways)
+            for case let s as UIWindowScene in UIApplication.shared.connectedScenes { s.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
+        }
         // as --lang says, whatever an earlier picture chose; one that is not the app's own has to be chosen
         app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
         try? await Task.sleep(for: .milliseconds(700)) // the pages are up

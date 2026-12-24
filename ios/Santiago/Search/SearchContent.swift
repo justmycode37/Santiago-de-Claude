@@ -103,7 +103,7 @@ struct SavedTripRow: View {
         }
         .buttonStyle(.row)
         .sheetRow()
-        .swipeActions { remove }
+        .swipeActions { remove.tint(Palette.alertGround) }
         .contextMenu { remove }
     }
 
@@ -144,7 +144,7 @@ struct HistoryRow: View {
         Button { search.pick(history: entry) } label: { label }
             .buttonStyle(.row)
             .accessibilityActions { actions }
-            .swipeActions { remove }
+            .swipeActions { remove.tint(Palette.alertGround) }
             .contextMenu { actions }
     }
 
@@ -261,7 +261,7 @@ private struct SavedRow: View {
             SavedPlaceActions(place: place)
             Button("Fill in the search box", systemImage: "arrow.up.left") { search.fill(place.p.searchResult) }
         }
-        .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(place) } }
+        .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(place) }.tint(Palette.alertGround) }
     }
 }
 

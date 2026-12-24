@@ -63,13 +63,17 @@ private struct SideMenuList: View {
             }
             .padding(.horizontal, 26)
             .padding(.top, 38)
-            .padding(.bottom, foot + 30)
+            .padding(.bottom, Self.clear + 30)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .softEdges()
+        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: max(1, foot - Self.clear)) } // (what floats at the foot)
     }
+
+    /// The effect goes a little beyond its bar.
+    private static let clear: CGFloat = 14
 
     /// (what the phone cannot do is not in the menu; the simulator shows it for the pictures)
     private static let hasCamera: Bool = {
@@ -109,7 +113,9 @@ struct MenuRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                Image(symbol: symbol).font(isLarge ? .title3.weight(.medium) : .body).frame(width: 28 * scale).accessibilityHidden(true)
+                // (from a certain size on only the word grows: it needs the width)
+                Image(symbol: symbol).font(isLarge ? .title3.weight(.medium) : .body).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .frame(width: min(28 * scale, 42)).accessibilityHidden(true)
                 Text(title).font(isLarge ? .title3.weight(.semibold) : .body)
             }
             .frame(maxWidth: .infinity, minHeight: (isLarge ? 50 : 44) * max(1, scale * 0.8), alignment: .leading)
@@ -139,7 +145,7 @@ private struct SideMenuFoot: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, 20)
-        .padding(.bottom, 4)
+        .padding(.bottom, app.footInset > 0 ? 4 : 16) // (an iPhone with a home button keeps nothing free there)
     }
 
     private var newTrip: some View {

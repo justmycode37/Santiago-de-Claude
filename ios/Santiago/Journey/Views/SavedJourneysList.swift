@@ -22,7 +22,7 @@ struct SavedJourneysList: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                         .listRowBackground(Color.clear)
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 36 }
-                        .swipeActions { remove(saved) }
+                        .swipeActions { remove(saved).tint(Palette.alertGround) }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
