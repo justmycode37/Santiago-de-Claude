@@ -147,6 +147,7 @@ final class AppModel {
         self.kante = kante
         let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
         if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
+        map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
         if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
@@ -232,6 +233,10 @@ final class AppModel {
         paths = now
         page = back
     }
+
+    /// The trip may move the map: its list or one of its journeys is on top of the map's sheet. What is opened over them (the guide, a vehicle, a
+    /// board, a place) has the map to itself, however they change below it.
+    var tripHasMap: Bool { page == .map && showsTrip }
 
     /// (a trip that was open there is over with it, unless it is being followed: `journeyLinks`)
     func popToRoot() { path.removeAll() }

@@ -340,7 +340,7 @@ struct JourneysScreen: View {
     private func aim() {
         guard store.phase == .loading, let ends = store.asked else { return }
         store.aimed = nil
-        guard app.page == .map else { return }
+        guard app.tripHasMap else { return }
         JourneyMapLayer.fit(ends: ends, app: app)
         store.aimed = app.map.moves
     }
@@ -349,6 +349,7 @@ struct JourneysScreen: View {
     /// and not while a step has the camera; back from one it is shown whole again. A new trip's ends are seen already: it moves once more only where
     /// the way goes out of sight, and not once the traveller has moved it.
     private func fitSelected() {
+        guard app.page != .map || app.tripHasMap else { return }
         let looksAtStep = store.focusedPart != nil && app.path.last != .journeys
         guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep), let j = store.selected else { return }
         let aimed = store.aimed

@@ -86,7 +86,7 @@ enum JourneyScenes {
             app.detent = .large
         },
         // the timetable's page (App/Shell/ShellScenes.swift has "timetable", "timetable-start" and "timetable-journey")
-        "timetable-stand-in": { app, _ in SearchScenes.fill(); app.page = .now }, // (for SantiagoUITests)
+        "timetable-stand-in": { app, _ in SearchScenes.fill(); app.settings.settings.liveVehicles = false; app.page = .now }, // (for SantiagoUITests)
         "timetable-none": { app, trip in app.page = .now; await pretend(app, trip, .noRoute) },
         "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
         "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },

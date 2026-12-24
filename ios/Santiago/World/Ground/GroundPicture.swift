@@ -49,7 +49,7 @@ final class GroundPicture {
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
-        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil)
+        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
         if self.kind != kind {
             self.kind = kind
             // (what is there stays until the new picture has come, page by page)
@@ -79,12 +79,17 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        var again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
+        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
         // (its layer is taken before the table is written, so that this frame does not look for another page in it)
         if let next = maker.next(pages.wishes), let layer = pages.take(next.key, count: ring.frame) { (coming, again) = ((next.key, layer), true) }
         pages.fill(frame)
         write(frame, world)
         return again
+    }
+
+    /// The pages that can be made now: until it is known which bridges stand for themselves, only those that look the same with and without them. (Each would be drawn twice.)
+    static func due(_ wishes: [GroundPages.Wish], _ kind: GroundMaker.Kind, awaitsDecks: Bool) -> [GroundPages.Wish] {
+        awaitsDecks && kind != .photo ? wishes.filter { $0.key.level < BridgePart.level } : wishes
     }
 
     /// Copies what is ready into its layers.
@@ -114,6 +119,8 @@ final class GroundPicture {
         h.near = Float(pages.near / Double(1 << GroundPages.first))
         h.finest = Int32(pages.finest)
         h.high = Float(frame.eye.z + frame.shift * frame.rise)
+        h.most = Int32((kind?.last ?? GroundPages.last) - GroundPages.first)
+        if let v = world.sight.view?.seen(from: frame) { h.sight = (SIMD4(v.columns.0, 1), SIMD4(v.columns.1, world.sight.counts), SIMD4(v.columns.2, 0)) }
         // (the land and its pictures end some way beyond the border: there it goes over into the air)
         let ends = kind.map { $0.bounds.common(LandGrid.ends) } ?? LandGrid.ends, a = frame.anchor
         h.ends = SIMD4<Float>(SIMD4((ends.west - a.x) / a.metre - frame.eye.x, (a.y - ends.south) / a.metre - frame.eye.y, (ends.east - a.x) / a.metre - frame.eye.x, (a.y - ends.north) / a.metre - frame.eye.y))
@@ -127,9 +134,12 @@ final class GroundPicture {
         pages.table.withUnsafeBytes { (to + head + levels).copyMemory(from: $0.baseAddress!, byteCount: table) }
     }
 
-    func bind(_ e: any MTLRenderCommandEncoder, _ gpu: WorldGPU) {
+    func bind(_ e: any MTLRenderCommandEncoder, _ world: WorldContext) {
+        let gpu = world.gpu, sight = world.sight.texture
         e.setFragmentTexture(texture, index: 0)
         e.setVertexTexture(texture, index: 0)
+        e.setFragmentTexture(sight, index: 1)
+        e.setVertexTexture(sight, index: 1)
         e.setVertexBuffer(gpu.ring.buffer, offset: offset, index: 1)
         e.setFragmentBuffer(gpu.ring.buffer, offset: offset, index: 1)
     }
@@ -141,6 +151,8 @@ final class GroundPicture {
     var took: [Double] { maker.took }
     /// Nearly all pages of this frame are there.
     var isReady: Bool { pages.wanted > 0 && pages.lacking * 5 <= pages.wanted }
+    /// All of them, and each fully shown.
+    var isWhole: Bool { pages.wanted > 0 && pages.lacking == 0 && !pages.moving }
     /// Somewhere nothing of it is there yet, or only far too coarsely.
     var isBare: Bool { pages.wanted == 0 || pages.bare > 0 }
     var numbers: (wanted: Int, missing: Int, strain: Double) { (pages.wanted, pages.lacking, pages.strain) }

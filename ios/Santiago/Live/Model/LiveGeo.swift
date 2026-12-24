@@ -126,6 +126,9 @@ nonisolated enum LiveGeo {
 nonisolated struct LiveLine: Sendable {
     var points: [CLLocationCoordinate2D]
     var cum: [Double]
+    /// Of a funicular's: where it begins and ends on its track, and where the middle of the loop is, metres along that track of `length`.
+    struct Loop: Sendable { var from: Double, to: Double, middle: Double, length: Double }
+    var loop: Loop?
 
     init(_ points: [CLLocationCoordinate2D]) {
         self.points = points

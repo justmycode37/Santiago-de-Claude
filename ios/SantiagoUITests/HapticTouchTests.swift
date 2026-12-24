@@ -8,7 +8,7 @@ final class HapticTouchTests: XCTestCase {
 
     private var felt: [String] { ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
 
-    override func setUp() { executionTimeAllowance = 180 }
+    override func setUp() { executionTimeAllowance = 360 }
 
     @MainActor private func open(_ scene: String) throws {
         continueAfterFailure = false

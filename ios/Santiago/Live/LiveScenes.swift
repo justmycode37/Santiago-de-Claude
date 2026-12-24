@@ -59,6 +59,12 @@ enum LiveScenes {
         },
         "vehicle-trace": { app, _ in if let vehicles { await VehicleTrace.run(app, vehicles) } },
         "vehicle-full": { app, _ in await all["vehicle"]!(app, ""); app.detent = .large },
+        // opened from a list of places, which it lies over
+        "vehicle-list": { app, _ in
+            await SearchScenes.all["list"]!(app, "")
+            for _ in 0..<40 where SearchScenes.store?.list?.places.isEmpty != false { try? await Task.sleep(for: .milliseconds(250)) }
+            await all["vehicle-full"]!(app, "")
+        },
         "line": { app, text in
             app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 14, animated: false)
             let from = LatLon(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420))
