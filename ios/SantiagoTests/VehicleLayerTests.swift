@@ -208,6 +208,14 @@ struct VehicleLayerTests {
         layer.themeChanged(host.theme)
         #expect(await until { layer.debugArt("a").count == make.parts.count && layer.debugArt("a").allSatisfy { $0.top != nil } })
         #expect(zip(layer.debugArt("a"), make.looks).allSatisfy { $0.top == $1.car && $0.isTurned == $1.isTurned } && !layer.isComing)
+        // one that stands asks for them no more, so they may go: what is drawn of them stays, also when it is laid anew
+        let tops = VehicleTops.shared, car = make.looks[0].car, other = try #require(fleet.cars.indices.first { fleet.cars[$0].file != fleet.cars[car].file })
+        try await Task.sleep(for: .seconds(1.2))
+        _ = tops.has(other)
+        tops.keep(0)
+        try #require(tops.picture(car) == nil)
+        layer.themeChanged(host.theme)
+        #expect(layer.debugArt("a").count == make.parts.count && layer.debugArt("a").allSatisfy { $0.top != nil })
     }
 
     /// One without live data is as solid in the world as any other: its badge is an outline, and VoiceOver says so. When nothing is heard any more all fade.

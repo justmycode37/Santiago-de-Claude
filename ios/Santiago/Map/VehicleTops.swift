@@ -60,7 +60,7 @@ final class VehicleTops {
     func width(_ car: Int) -> Double { VehicleRoster.shared?.cars[car].width ?? 2.8 }
 
     /// Those not seen the longest go until so many bytes are left; those of the last picture stay.
-    private func keep(_ most: Int) {
+    func keep(_ most: Int) {
         let last = (used.values.max() ?? 0) - 1
         for (file, at) in used.sorted(by: { $0.value < $1.value }) where bytes > most && at < last {
             guard case .there(_, let size) = all[file] else { continue }

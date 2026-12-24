@@ -1138,9 +1138,13 @@ final class VehicleGlyph {
             let artL = max(1, (CGFloat(length * artMetre) * 2).rounded() / 2)
             var picture = VehicleArt.Car(fill: isUnder ? fill : own, length: artL, width: artW, front: i == seen.upperBound - 1, back: i == seen.lowerBound && make.cabs == 2,
                                      tunnel: isUnder, doors: doors ? make.doors.filter { $0 >= start && $0 <= start + length }.map { CGFloat(($0 - start) / length) * artL } : [],
-                                     top: look.flatMap { VehicleTops.shared.has($0.car) ? $0.car : nil }, isTurned: look?.isTurned == true, metre: look == nil ? 0 : artL / CGFloat(max(1, length)))
-            if picture.top == nil, let look, VehicleTops.shared.isComing(look.car) { isComing = true }
+                                     top: look?.car, isTurned: look?.isTurned == true, metre: look == nil ? 0 : artL / CGFloat(max(1, length)))
             if i >= cars.count { cars.append((part(), nil)) }
+            // (what is drawn already needs its model's picture no more: that may have gone while the vehicle stood still)
+            if let look, !VehicleTops.shared.has(look.car), cars[i].art != picture, !VehicleArt.has(picture) {
+                picture.top = nil
+                if VehicleTops.shared.isComing(look.car) { isComing = true }
+            }
             if cars[i].art != picture {
                 // (until it is this one's turn it stays what it was, or is a plain one)
                 let waits = picture.top != nil && !VehicleArt.has(picture) && !s.art.next()
