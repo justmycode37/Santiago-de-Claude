@@ -32264,6 +32264,28 @@
         }
       }
     },
+    "Photo: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto: %@"
+          }
+        }
+      }
+    },
     "Photos of places and stops. The page of each photo there names its author and licence.": {
       "localizations": {
         "de": {
@@ -32883,28 +32905,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Luoghi © contributori di OpenStreetMap"
-          }
-        }
-      }
-    },
-    "Places © OpenStreetMap contributors · Photo: Wikimedia Commons": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Orte © OpenStreetMap-Mitwirkende · Foto: Wikimedia Commons"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lieux © contributeurs OpenStreetMap · Photo : Wikimedia Commons"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Luoghi © contributori OpenStreetMap · Foto: Wikimedia Commons"
           }
         }
       }

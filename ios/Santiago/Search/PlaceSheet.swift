@@ -97,9 +97,9 @@ struct PlaceSheet: View {
     }
 
     @ViewBuilder private var attribution: some View {
-        let commons = details.photo?.contains("wikimedia") == true
+        let photo = details.photo.flatMap(PhotoSource.init(photo:)) // (OpenStreetMap or Wikidata name it)
         if !details.source.isEmpty { Text("Source: \(details.source)").font(.caption).foregroundStyle(.secondary) }
-        if commons || current.info?[PlaceInfo.osmID] != nil || current.kanteID?.hasPrefix("poi:") == true { PlaceAttribution(commons: commons) }
+        if photo != nil || current.info?[PlaceInfo.osmID] != nil || current.kanteID?.hasPrefix("poi:") == true { PlaceAttribution(photo: photo) }
     }
 
     private func close() { app.path.removeAll { $0 == .place(place) || $0 == .place(current) } }

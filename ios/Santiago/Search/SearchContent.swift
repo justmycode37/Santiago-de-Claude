@@ -267,13 +267,20 @@ private struct SavedRow: View {
 
 /// Where the places come from.
 struct PlaceAttribution: View {
-    var commons = false
+    /// Whose photo is shown with them.
+    var photo: PhotoSource?
 
     var body: some View {
-        Group {
-            if commons { Text("Places © OpenStreetMap contributors · Photo: Wikimedia Commons") } else { Text("Places © OpenStreetMap contributors") }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Places © OpenStreetMap contributors").foregroundStyle(.secondary).padding(.vertical, 10)
+            if let photo {
+                Link(destination: photo.page) {
+                    Text("Photo: \(photo.name)").multilineTextAlignment(.leading).frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                }
+                .foregroundStyle(Palette.accentInk)
+            }
         }
-        .font(.caption).foregroundStyle(.secondary).padding(.vertical, 10)
+        .font(.caption)
     }
 }
 
