@@ -1,7 +1,8 @@
 import Foundation
 
 /// Loads station models, their 3D companions and the layouts of stations without a model: memory first, then the disk
-/// cache, then the web app. A file on disk is used at once and fetched again in the background once it is a week old.
+/// cache, then the web app. A file on disk is used at once and fetched again in the background once it is a week old; the oldest go once there is
+/// too much of it (one that is still used is never much older than a week).
 nonisolated final class Station3DLoader: Sendable {
     static let shared = Station3DLoader()
 
@@ -44,9 +45,12 @@ nonisolated final class Station3DLoader: Sendable {
     private let session: URLSession
     private let directory: URL
     private let maxAge: TimeInterval = 7 * 24 * 3600
+    /// Bytes on disk.
+    private let limit: Int
 
-    init(session: URLSession = .shared, directory: URL? = nil) {
+    init(session: URLSession = .shared, directory: URL? = nil, limit: Int = 100 << 20) {
         self.session = session
+        self.limit = limit
         self.directory = directory ?? Self.defaultDirectory
     }
 
@@ -117,6 +121,23 @@ nonisolated final class Station3DLoader: Sendable {
         guard let value = try? decode(data) else { throw LoadError.offline }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
+        tidy(but: file)
         return value
+    }
+
+    /// Takes the oldest away once there is too much, down to four fifths; never the one that has just come.
+    private func tidy(but new: URL) {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let files = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []).map { url in
+            let v = try? url.resourceValues(forKeys: keys)
+            return (url: url, size: v?.fileSize ?? 0, at: v?.contentModificationDate ?? .distantPast)
+        }
+        var total = files.reduce(0) { $0 + $1.size }
+        guard total > limit else { return }
+        for f in files.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 && f.url.lastPathComponent != new.lastPathComponent {
+            // (another download may have taken it away already)
+            try? FileManager.default.removeItem(at: f.url)
+            total -= f.size
+        }
     }
 }

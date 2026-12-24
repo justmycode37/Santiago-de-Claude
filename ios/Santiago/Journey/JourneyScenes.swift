@@ -49,7 +49,7 @@ enum JourneyScenes {
         "journeys-start": { app, _ in (app.from, app.to) = (nil, nil); app.open(.journeys); app.detent = .large },
         "journeys-loading": { app, trip in await pretend(app, trip, .loading) },
         "journeys-none": { app, trip in await pretend(app, trip, .noRoute) },
-        "journeys-busy": { app, trip in await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
+        "journeys-busy": { app, trip in await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
         "journeys-time": { app, trip in sheet = .time; await list(app, trip) },
         "journeys-options": { app, trip in sheet = .options; await all["journeys-via"]!(app, trip) },
         "journeys-pick": { app, text in sheet = .pick(.to, text); await list(app, "") },
@@ -88,7 +88,7 @@ enum JourneyScenes {
         // the timetable's page (App/Shell/ShellScenes.swift has "timetable", "timetable-start" and "timetable-journey")
         "timetable-stand-in": { app, _ in SearchScenes.fill(); app.page = .now }, // (for SantiagoUITests)
         "timetable-none": { app, trip in app.page = .now; await pretend(app, trip, .noRoute) },
-        "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
+        "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
         "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },
         "timetable-via": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip) },
         "timetable-pick-on-map": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },

@@ -93,13 +93,19 @@ nonisolated enum LineColors {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: LineColor] = [:]
+    /// So many lines are remembered (each with where it goes): a board and a map have a few hundred.
+    private static let cached = 2000
 
     /// The colour a line is known by: its own by operator and number, else the one of its kind.
     static func color(for line: ShownLine) -> LineColor {
         let key = "\(line.operator)|\(line.category)|\(line.number)|\(line.to)"
         if let c = lock.withLock({ cache[key] }) { return c }
         let c = color(for: line, table: bundled)
-        lock.withLock { cache[key] = c }
+        lock.withLock {
+            // (worked out again as they are met: quicker than keeping count of which is the oldest)
+            if cache.count >= cached { cache.removeAll(keepingCapacity: true) }
+            cache[key] = c
+        }
         return c
     }
 

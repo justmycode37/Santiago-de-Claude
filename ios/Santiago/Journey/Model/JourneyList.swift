@@ -64,7 +64,8 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
 
 /// "Leave in 5 min": what to do first, on the sheet's head.
 nonisolated struct FirstAction: Sendable {
-    enum State: Sendable { case plain, onTime, late, gone, cancelled }
+    /// `lost`: the journey runs, and cannot be made any more.
+    enum State: Sendable { case plain, onTime, late, gone, cancelled, lost }
     var text: String
     /// The stop after "On board · get off at".
     var stop: String?
@@ -112,8 +113,19 @@ nonisolated extension JourneyTimeline {
             return ChangeSpare(seconds: Int(s.seconds.rounded(.down)), level: s.level, short: s.short)
         }
     }
+    /// The first ride ahead that cannot be reached in time, by its change or after the via (`TripFollower.brokenChange` while the trip is followed).
+    func lostChange(now: Double) -> Int? {
+        for i in steps.indices {
+            let isChange = steps[i].kind == .change
+            guard let n = isChange ? steps[i].next : viaOnward(i), let s = isChange ? spare(at: i, now: now) : viaSpare(at: i, now: now), s.level == .missed else { continue }
+            // (behind the traveller, however they went on)
+            let before = n > 0 ? rides[n - 1].to.live(arrival: true) : nil
+            if now < max(rides[n].from.live(arrival: false) ?? 0, before ?? 0) { return n }
+        }
+        return nil
+    }
     /// A change of it cannot be made any more.
-    func isBroken(now: Double) -> Bool { rowSpares(now: now).contains { $0.seconds < 0 } }
+    func isBroken(now: Double) -> Bool { lostChange(now: now) != nil }
 
     /// The first ride that does not run any more or leaves out the traveller's stop, and what of it (on board, the rest of the trip still counts).
     private func trouble(_ c: SheetContext) -> (ride: JourneyRide, what: RideTrouble)? {
@@ -128,19 +140,34 @@ nonisolated extension JourneyTimeline {
     }
     /// A ride of it does not run: it is not to be set out on.
     func isCancelled(_ c: SheetContext) -> Bool { trouble(c)?.what == .cancelled }
-    /// Every ride of it runs and stops where it is to, and every change can be made.
-    func canBeMade(_ c: SheetContext) -> Bool { trouble(c) == nil && !isBroken(now: c.now) }
+    /// Every ride of it runs and stops where it is to, and every change can be made. (On board the rest of the trip still counts: it is followed, and
+    /// planned again from there.)
+    func canBeMade(_ c: SheetContext) -> Bool { c.onboard || (trouble(c) == nil && !isBroken(now: c.now)) }
+
+    /// Why a journey whose rides all run cannot be made: "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04".
+    private func lostText(_ c: SheetContext) -> String? {
+        guard !c.onboard else { return nil }
+        if let t = trouble(c) {
+            return t.what == .cancelled ? nil : String(localized: "\(LiveNews.name(t.ride.line)) no longer stops at \((t.what == .from ? t.ride.from : t.ride.to).stopName)")
+        }
+        guard let n = lostChange(now: c.now), case let r = rides[n] else { return nil }
+        let text = String(localized: "Not enough time to change at \(r.from.stopName)")
+        guard let dep = r.from.live(arrival: false), dep > c.now else { return text }
+        return "\(text) · \(String(localized: "\(LiveNews.name(r.line)) leaves at \(SwissTime.clock(UInt32(dep)))"))"
+    }
 
     func row(_ c: SheetContext) -> JourneyRowModel {
         let first = rides.first, t0 = c.span.start ?? start, t1 = max(c.span.end ?? end, t0 + 60), onFoot = c.span.start != nil || steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
         let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(journey, extraMin: extraMin, shown: rowSpares(now: c.now))
         let trouble = self.trouble(c), cancelled = trouble?.what == .cancelled
+        // (nobody is to set out on it: when it leaves, and in red why it does not work)
+        let isLost = !cancelled && secs >= -45 && !canBeMade(c), clock = SwissTime.clock(UInt32(max(0, t0)))
         let late = first?.from.lateMinutes(arrival: false) ?? 0, phrase = c.onboard ? String(localized: "On board") : Self.leavePhrase(secs, onFoot: onFoot)
         var board: JourneyRowModel.Board?
         if let first, let dep, !c.onboard, !cancelled { board = .init(clock: SwissTime.clock(UInt32(dep)), late: late >= 2 ? late : 0, platform: QuayInfo(first, arrival: false)) }
         return JourneyRowModel(
-            id: journey.id, title: cancelled ? String(localized: "Cancelled") : phrase.isEmpty ? SwissTime.clock(UInt32(max(0, t0))) : phrase,
-            leave: SwissTime.clock(UInt32(max(0, t0))), soon: !cancelled && (c.onboard || (-45..<900).contains(secs)), cancelled: cancelled,
+            id: journey.id, title: cancelled ? String(localized: "Cancelled") : phrase.isEmpty || isLost ? clock : phrase,
+            leave: clock, soon: !cancelled && !isLost && (c.onboard || (-45..<900).contains(secs)), cancelled: cancelled,
             gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(UInt32(max(0, c.span.end ?? end))), chain: chain(showLong: true),
             duration: SwissTime.shortDuration(from: t0, to: t1), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
             skipped: cancelled ? nil : trouble.map { $0.ride.words($0.what) },
@@ -148,13 +175,14 @@ nonisolated extension JourneyTimeline {
             outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting, crowd: c.onboard ? nil : Crowding.row(rides))
     }
 
-    /// "Leave in 5 min" and the platform of the first ride.
+    /// "Leave in 5 min" and the platform of the first ride; for a journey that cannot be made, why.
     func firstAction(_ c: SheetContext) -> FirstAction {
         let i = steps.firstIndex { $0.kind == .ride }, ride = i.map { rides[steps[$0].ride!] }, platform = ride.map { QuayInfo($0, arrival: false) }
         if c.onboard, let i, let t1 = steps[i].t1, c.now <= t1 + 60 {
             return FirstAction(text: String(localized: "On board · get off at"), stop: ride!.to.stopName, state: .plain, late: 0)
         }
         if isCancelled(c) { return FirstAction(text: String(localized: "Cancelled"), state: .cancelled, late: 0) }
+        if let lost = lostText(c) { return FirstAction(text: lost, state: .lost, late: 0) }
         let onFoot = c.span.start != nil || steps.first?.kind == .walk
         guard let when = c.span.start ?? (onFoot ? steps[0].t0 : i.flatMap({ steps[$0].t0 })) else { return FirstAction(text: "", state: .plain, late: 0, platform: platform) }
         let s = when - c.now, late = ride?.from.lateMinutes(arrival: false) ?? 0, forecast = ride?.from.hasForecast(arrival: false) ?? false
@@ -199,7 +227,7 @@ nonisolated enum JourneyListModel {
         return (rows, list.count - shown.count)
     }
 
-    /// What to take instead of the journey `id` that does not run, and when it leaves: of the list what leaves after now and can be made, the first
+    /// What to take instead of the journey `id` that cannot be made, and when it leaves: of the list what leaves after now and can be made, the first
     /// after that journey; where there is none, the last before it. "05:12 tomorrow" where that is not today.
     /// - Parameter deadline: when they want to be there; one that is later than that comes last
     static func next(_ list: [JourneyTimeline], insteadOf id: String, spans: [String: TripSpan] = [:], by deadline: Double? = nil, _ c: SheetContext) -> (id: String, clock: String)? {
@@ -212,9 +240,22 @@ nonisolated enum JourneyListModel {
         }.sorted { leaves($0) < leaves($1) }
         let inTime = ways.filter { t in deadline.map { (spans[t.journey.id]?.end ?? t.end) <= $0 } ?? true }
         guard let t = inTime.first(where: { leaves($0) >= was }) ?? inTime.last ?? ways.first(where: { leaves($0) >= was }) ?? ways.last else { return nil }
-        let at = Date(timeIntervalSince1970: leaves(t)), now = Date(timeIntervalSince1970: c.now), clock = SwissTime.clock(at.kanteSeconds)
-        return (t.journey.id, SwissTime.calendar.isDate(at, inSameDayAs: now) ? clock : "\(clock) \(SwissTime.dayLabel(at, now: now, inSentence: true))")
+        return (t.journey.id, clock(leaves(t), now: c.now))
     }
+    /// "05:12", and "05:12 tomorrow" on another day than now.
+    private static func clock(_ t: Double, now: Double) -> String {
+        let at = Date(timeIntervalSince1970: t), now = Date(timeIntervalSince1970: now), clock = SwissTime.clock(at.kanteSeconds)
+        return SwissTime.calendar.isDate(at, inSameDayAs: now) ? clock : "\(clock) \(SwissTime.dayLabel(at, now: now, inSentence: true))"
+    }
+
+    /// What VoiceOver says once they are there: "5 journeys found, the first at 12:04", the first being one that can still be made. nil: there is none.
+    static func found(_ list: [JourneyTimeline], _ c: SheetContext) -> String? {
+        guard let first = list.first(where: { $0.start > c.now - 45 && $0.canBeMade(c) }) ?? list.first else { return nil }
+        let at = clock(first.start, now: c.now)
+        return list.count == 1 ? String(localized: "1 journey found, at \(at)") : String(localized: "\(list.count) journeys found, the first at \(at)")
+    }
+    /// The same of a page of earlier or later ones.
+    static func added(_ count: Int) -> String { count == 1 ? String(localized: "1 more journey") : String(localized: "\(count) more journeys") }
 
     /// Set where nothing later came since the timetable ends: "No later journeys: the timetable ends on Sat 12 Dec."
     static func timetableEnd(last: Date, validTo: String, now: Date = AppClock.now) -> String? {

@@ -547,6 +547,80 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .failed("Start and destination can't be the same"))
     }
 
+    /// No answer: whose fault it is, in words for a traveller.
+    func testNoAnswerIsSaidPlainly() async {
+        engine.plan = { _ in throw KanteError(reason: .down, message: "HTTP 502") }
+        await plan()
+        XCTAssertEqual(store.phase, .failed("Journeys unavailable right now."))
+        XCTAssertTrue(store.canRetry)
+        engine.isOnline = false
+        await plan()
+        XCTAssertEqual(store.phase, .failed("No connection. Journeys load once you're back online."))
+        XCTAssertTrue(store.canRetry, "tried again once the network is back")
+        engine.plan = { _ in throw KanteError(reason: .off) }
+        await plan()
+        XCTAssertEqual(store.phase, .failed("Journeys unavailable right now."))
+        XCTAssertFalse(store.canRetry)
+    }
+
+    /// VoiceOver is told what came of a search the traveller asked for, and nothing of what the app asks by itself.
+    func testVoiceOverIsToldHowASearchCameOut() async {
+        var said: [String] = []
+        store.announce = { said.append($0) }
+        app.path = [.journeys]
+        let first = Kante_V1_PlanResponse.with { $0.journeys = [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)]; $0.later = "p" }
+        engine.plan = { $0.page.isEmpty ? first : .with { $0.journeys = [Fx.direct("c", dep: 70)] } }
+        await plan()
+        XCTAssertEqual(said.count, 1)
+        XCTAssertTrue(said[0].hasPrefix("2 journeys found, the first at 12:"), said[0])
+        await store.loadMore(earlier: false)
+        XCTAssertEqual(said.dropFirst(), ["1 more journey"])
+
+        // an old list is asked for again by the app: without a word
+        said = []
+        await plan()
+        said = []
+        engine.now += JourneyStore.oldS + 1
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(said, [])
+
+        // no answer, and then, once the network is back, one
+        engine.plan = { _ in throw KanteError(reason: .down) }
+        await plan()
+        XCTAssertEqual(said, ["Journeys unavailable right now."])
+        engine.plan = { _ in first }
+        await store.cameOnline()
+        await store.settled()
+        XCTAssertEqual(said.count, 2, "they waited for it")
+        engine.plan = { _ in .init() }
+        await plan()
+        XCTAssertEqual(said.last, "No public transport connection found for this trip.")
+
+        // another page lies over the list
+        app.path = [.journeys, .journeyDetail("a")]
+        said = []
+        await plan()
+        XCTAssertEqual(said, [])
+    }
+
+    /// "Arrive by": the recommended journey is below the earlier ones, and a new list goes to it, once.
+    func testAnArriveByListGoesToTheRecommendedJourneyOnce() async {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 30))
+        await plan()
+        XCTAssertNil(store.bestToShow(), "leaving now it is where the list begins")
+        store.query = .init(arriveBy: true, date: Date(kante: Fx.at(100)))
+        await plan()
+        XCTAssertEqual(store.bestID, "b")
+        XCTAssertEqual(store.selected?.id, "b", "and it is the one that is marked")
+        XCTAssertEqual(store.bestToShow(), "b")
+        XCTAssertNil(store.bestToShow(), "not back to it from one of its journeys")
+        await store.refresh()
+        XCTAssertNil(store.bestToShow(), "nor after a refresh")
+        await plan()
+        XCTAssertEqual(store.bestToShow(), "b", "a new list")
+    }
+
     /// A day outside the timetable is refused with OUT_OF_RANGE: said with the days there are, and not asked again.
     /// Any other refusal is a trip without a journey.
     func testADayOutsideTheTimetable() async {
@@ -666,6 +740,29 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         await store.loadFare(store.selected!)
         XCTAssertEqual(engine.fetched, once * 2)
+    }
+
+    /// The page is closed before the price has come: it is there when the page is opened again.
+    func testAFareComesAlsoAfterAQuickLook() async throws {
+        let gate = Gate(), answers = engine!
+        let connection = """
+        {"connections":[{"sections":[{"journey":{"category":"IC"},"departure":{"station":{"id":"8507000"},"departure":"2026-12-08T12:10:00+0100"},
+        "arrival":{"station":{"id":"8503000"},"arrival":"2026-12-08T13:06:00+0100"}}]}]}
+        """
+        store = JourneyStore(app: app, shelter: .empty, engine: answers.engine, stations: StationWalks { _ in throw KanteError(reason: .off) }, defaults: defaults, now: { answers.now }, online: { true }) { r in
+            await gate.wait()
+            try Task.checkCancellation() // (as the network does)
+            return Data((r.httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# : connection).utf8)
+        }
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        let j = try XCTUnwrap(store.selected), store = store!, look = Task { await store.loadFare(j) }
+        await turns()
+        look.cancel()
+        await gate.open()
+        await look.value
+        await store.loadFare(j)
+        XCTAssertEqual(store.fares[j.ridesKey], FareQuote(full: 51, halfFare: 25.5))
     }
 
     // MARK: The via

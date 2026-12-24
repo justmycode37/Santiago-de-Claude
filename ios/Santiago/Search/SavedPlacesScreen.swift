@@ -80,7 +80,7 @@ struct SavedPlacesScreen: View {
         Button { edited = s } label: {
             HStack(spacing: 8) {
                 RowLabel(title: s.title, subtitle: s.detail, icon: s.searchIcon)
-                Image(systemName: "pencil").font(.subheadline).foregroundStyle(.tertiary).accessibilityHidden(true)
+                Image(systemName: "pencil").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
             }
         }
         .buttonStyle(.row)

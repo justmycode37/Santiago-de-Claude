@@ -30,7 +30,7 @@ final class NowStore {
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let search: SearchStore
     @ObservationIgnored private let engine: JourneyEngine
-    @ObservationIgnored private let shelter: Shelter
+    @ObservationIgnored private let shelter: @Sendable () -> Shelter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let savedJourneys: SavedJourneyStore?
     @ObservationIgnored private let now: () -> Date
@@ -46,7 +46,7 @@ final class NowStore {
     @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?
     @ObservationIgnored private var askedLess = false
 
-    init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
+    init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
          now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil) {
         (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
         self.savedJourneys = savedJourneys
@@ -139,7 +139,7 @@ final class NowStore {
                 let id = c.id
                 group.addTask { [engine, shelter] in
                     do {
-                        let r = try await trip.plan(engine, shelter: shelter).result
+                        let r = try await trip.plan(engine, shelter: shelter()).result
                         return (id, .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? [])).compactMap { NowOption(JourneyTimeline($0, destination: "")) }))
                     } catch { return (id, .failure(error)) }
                 }

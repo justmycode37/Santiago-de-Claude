@@ -52,15 +52,22 @@ struct JourneyRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
-        .background { if isSelected { mark.padding(.horizontal, -12) } }
+        .background { if isSelected { ChosenMark(marks: marks) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
         .accessibilityInputLabels([row.leave, row.title])
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+}
 
-    /// The chosen one: a quiet grey, with the accent at its leading edge.
-    @ViewBuilder private var mark: some View {
+/// Behind the chosen journey of a list, which is the recommended one until another is chosen: a quiet grey, with the accent at its leading edge.
+struct ChosenMark: View {
+    /// Where it slides from one row to the other.
+    var marks: Namespace.ID?
+
+    var body: some View { drawn.padding(.horizontal, -12) }
+
+    @ViewBuilder private var drawn: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let drawn = shape.fill(.fill.quaternary).overlay {
             shape.strokeBorder(Palette.accent, lineWidth: 3).mask(alignment: .leading) {

@@ -62,7 +62,7 @@ struct TripEditor: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
-            row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil)
+            row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.originID == nil)
             line
             if let via = store.via {
                 row(.via, name: via.place.title, isPlaceholder: false, clear: { Haptics.play(.select); store.via = nil; app.planTripAgain() })
@@ -110,7 +110,7 @@ struct TripEditor: View {
             .accessibilityAddTraits(.isButton)
             if let clear {
                 Button(action: clear) {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.tertiary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(PressFade())
                 .accessibilityLabel(end == .via ? "Remove the via stop" : "Clear the destination")
@@ -232,7 +232,7 @@ struct TripSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             // (asked again once the network is back or the engine answers, while it has not said)
-            .task(id: "\(store.isOnline)|\(store.features.isEmpty ? store.answers : 0)") { await store.askFeatures() }
+            .task(id: "\(store.isOnline)|\(store.answers)") { await store.askFeatures() }
             .sheet(item: Bindable(app).tripSheet.only(isOn), onDismiss: {
                 if wantsSettings { wantsSettings = false; app.openSettings(at: .access) }
                 gone()

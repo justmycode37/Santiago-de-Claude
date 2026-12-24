@@ -85,22 +85,27 @@ struct FootBar<Others: View>: View {
     var title: LocalizedStringKey?
     /// For VoiceOver, where the title alone does not say what the button does.
     var spoken: LocalizedStringKey?
+    /// With very large text the filled button has a line of its own, over the round ones.
+    var stacks = false
     var isBusy = false
     var action: () -> Void = {}
     @ViewBuilder var others: Others
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
+        let isTall = stacks && title != nil && size >= .xxxLarge
+        let layout = isTall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
+            layout {
                 if let title {
                     Button(action: action) {
-                        Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                        Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
                     }
                     .mainButton()
                     .disabled(isBusy)
                     .accessibilityLabel(Text(spoken ?? title))
                 }
-                others
+                if isTall { HStack(spacing: 10) { others } } else { others }
             }
         }
         .frame(maxWidth: .infinity)

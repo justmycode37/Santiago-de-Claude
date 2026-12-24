@@ -159,8 +159,11 @@ final class AppModel {
         return nil
     }
 
+    /// What `origin` goes by; nil where there is none. For a view: it stays as it is while the traveller moves.
+    var originID: String? { from?.id ?? (location.isKnown ? AppPlace.hereID : nil) }
+
     /// The trip starts where the traveller is, and that is known only roughly: the way to the first stop may be another one.
-    var isStartRough: Bool { from == nil && location.location != nil && location.isRough }
+    var isStartRough: Bool { from == nil && location.isKnown && location.isRough }
 
     /// What wants to know where the traveller is, by what is on the screen.
     var locationNeeds: Set<LocationNeed> {

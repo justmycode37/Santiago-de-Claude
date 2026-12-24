@@ -126,12 +126,12 @@ struct JourneyDetailScreen: View {
     /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
         Ticking(every: 10) { _ in
-            let c = context(j), isOver = t.hasEnded(now: c.now, c.span), isCancelled = t.isCancelled(c)
-            JourneyActions(journey: j, timeline: t, canStart: !isOver && !isCancelled, canJoin: store.canJoin, instead: isCancelled && !isOver ? instead(of: j, c) : nil, focus: $focus)
+            let c = context(j), isOver = t.hasEnded(now: c.now, c.span)
+            JourneyActions(journey: j, timeline: t, canStart: !isOver && !t.isCancelled(c), canJoin: store.canJoin, instead: isOver || t.canBeMade(c) ? nil : instead(of: j, c), focus: $focus)
         }
     }
 
-    /// Where to go from a journey that does not run: the next one of the list that does.
+    /// Where to go from a journey that cannot be made: the next one of the list that can.
     private func instead(of j: Journey, _ c: SheetContext) -> JourneyActions.Instead {
         let list = store.journeys.filter { store.join?.meetings[$0.id]?.offered != false }
         let spans = Dictionary(list.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } }, uniquingKeysWith: { a, _ in a })
@@ -209,7 +209,7 @@ private struct JourneyHead: View {
     private var isCancelled: Bool { timeline.isCancelled(context) }
     private func summary(_ s: String) -> some View { Text(line: s).font(.subheadline).foregroundStyle(.secondary) }
 
-    /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late.
+    /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late or cannot be made.
     @ViewBuilder private func first(_ a: FirstAction) -> some View {
         if !a.text.isEmpty || a.platform?.label.isEmpty == false {
             let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -217,7 +217,7 @@ private struct JourneyHead: View {
                 if !a.text.isEmpty {
                     Text("\(a.text)\(a.stop.map { " \($0)" } ?? "")")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(a.state == .cancelled ? AnyShapeStyle(Palette.alert) : a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .foregroundStyle(a.state == .cancelled || a.state == .lost ? AnyShapeStyle(Palette.alert) : a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 DelayText(minutes: a.late)
@@ -233,7 +233,7 @@ private struct JourneyHead: View {
 
 /// What stays at the bottom while the steps scroll under it: Start, round buttons for the ticket, sharing and saving, and ••• with the rest.
 private struct JourneyActions: View {
-    /// In Start's place where the journey does not run.
+    /// In Start's place where the journey cannot be made: a ride is cancelled or leaves out a stop, or a change is lost.
     enum Instead { case next(String, at: String), others }
 
     let journey: Journey
@@ -251,20 +251,25 @@ private struct JourneyActions: View {
     @State private var share: JourneySharing.Share?
     @State private var event: JourneyEvent?
     @State private var showFares = false
+    /// An iPhone that shows everything larger: 320 points across.
+    @State private var isNarrow = false
 
     /// A friend's trip that can be joined: that is what the journey was opened for.
     private var joins: Bool { store.shared != nil && canJoin && instead == nil }
+    /// Beside a longer name than "Start" there is no room for sharing and saving: they are in the menu.
+    private var keepsInMenu: Bool { joins || instead != nil || isNarrow }
 
     var body: some View {
         VStack(spacing: 2) {
-            if focus != nil { wholeJourney } else { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
+            if focus != nil { wholeJourney } else { FarePrice(journey: journey, quote: store.fares[journey.ridesKey], isOpen: $showFares) }
             switch instead {
-            case .next(let id, let clock): FootBar(title: "Next at \(clock)", spoken: "Next at \(clock): opens the next journey that runs") { open(id) } others: { others }
-            case .others: FootBar(title: "Other journeys", spoken: "Other journeys: back to the list") { showOthers() } others: { others }
-            case nil: FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
+            case .next(let id, let clock): FootBar(title: "Next at \(clock)", spoken: "Next at \(clock): opens the next journey that runs", stacks: true) { open(id) } others: { others }
+            case .others: FootBar(title: "Other journeys", spoken: "Other journeys: back to the list", stacks: true) { showOthers() } others: { others }
+            case nil: FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil, stacks: true) { if joins { join() } else { start() } } others: { others }
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 360 } action: { isNarrow = $0 }
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
         .fareSheet(isPresented: $showFares, journey: journey, quote: store.fares[journey.ridesKey])
@@ -275,8 +280,7 @@ private struct JourneyActions: View {
         if let ticket = TicketLink.url(for: journey) {
             RoundGlassButton("ticket", label: "Get a ticket for this journey on sbb.ch") { openURL(ticket) }
         }
-        // (beside the longer "Join this trip" there is no room for these two: they are in the menu)
-        if !joins {
+        if !keepsInMenu {
             RoundGlassButton("square.and.arrow.up", label: "Share journey", action: shareIt).disabled(share != nil)
             if store.draft != nil {
                 RoundGlassButton(store.isSaved ? "bookmark.fill" : "bookmark", label: store.isSaved ? "Remove from saved journeys" : "Save journey", isOn: store.isSaved) { store.toggleSaved() }
@@ -288,11 +292,9 @@ private struct JourneyActions: View {
     }
 
     @ViewBuilder private var more: some View {
-        if joins {
-            if canStart { Button("Start journey", systemImage: "location") { start() } }
-            JourneyKeepItems(journey: journey, share: $share)
-        }
-        if canJoin, store.shared == nil { Button("Join this trip", systemImage: "person.2") { join() } }
+        if canStart, joins || instead != nil { Button("Start journey", systemImage: "location") { start() } }
+        if keepsInMenu { JourneyKeepItems(journey: journey, share: $share) }
+        if canJoin, !joins, store.shared == nil || canStart { Button("Join this trip", systemImage: "person.2") { join() } }
         Button("Add to calendar", systemImage: "calendar.badge.plus") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }
         if addons.isEnabled(.ar) {
             Button("AR camera", systemImage: "camera.viewfinder") {

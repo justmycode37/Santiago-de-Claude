@@ -8,6 +8,9 @@ struct SantiagoApp: App {
     @State private var search = SearchStore()
 
     init() {
+        // (read beside the main thread; whoever needs one of them before waits for it)
+        Task.detached(priority: .userInitiated) { _ = LineColors.bundled }
+        Task.detached(priority: .userInitiated) { _ = Shelter.bundled }
         let app = AppModel()
         _app = State(initialValue: app)
         // (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)

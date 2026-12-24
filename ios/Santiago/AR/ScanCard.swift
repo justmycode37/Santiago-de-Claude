@@ -168,7 +168,7 @@ struct ScanCard: View {
                         .accessibilityHidden(true)
                 }
                 Text(photo.credit).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                if linked { Image(systemName: "arrow.up.forward").font(.caption.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true) }
+                if linked { Image(systemName: "arrow.up.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true) }
             }
             .frame(minHeight: 44)
         }
