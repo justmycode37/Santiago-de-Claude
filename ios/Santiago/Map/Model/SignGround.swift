@@ -19,6 +19,8 @@ nonisolated struct SignGround: Sendable {
 
     /// The land has another height here. `softly`: the sign is seen, and may move.
     mutating func set(sea new: Double?, softly: Bool, at now: Double) {
+        // (more land has come in, but not here: what is on its way goes on)
+        guard new != sea else { return }
         let was = seen(at: now)
         (sea, off) = (new, 0)
         guard softly, let was, let new, abs(was - new) > Self.least else { return }
