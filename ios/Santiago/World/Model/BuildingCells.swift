@@ -76,17 +76,77 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
 
     /// The same, only their columns and rows.
     func each(in corners: [CLLocationCoordinate2D], _ found: (_ x: Int, _ y: Int) -> Void) {
-        let p = corners.map { SIMD2(($0.longitude - west) / width, ($0.latitude - south) / height) }, last = Double(count)
-        guard p.count > 2, let low = p.map(\.y).min(), let high = p.map(\.y).max(), high > 0, low < last else { return }
+        let n = corners.count
+        guard n > 2 else { return }
+        let invW = 1.0 / width, invH = 1.0 / height, w0 = west, s0 = south, last = Double(count)
+        // Fast stack path for the common 4-corner frustum quadrilateral (zero heap allocation).
+        var low = Double.infinity, high = -Double.infinity
+        if n == 4 {
+            let p0 = SIMD2((corners[0].longitude - w0) * invW, (corners[0].latitude - s0) * invH)
+            let p1 = SIMD2((corners[1].longitude - w0) * invW, (corners[1].latitude - s0) * invH)
+            let p2 = SIMD2((corners[2].longitude - w0) * invW, (corners[2].latitude - s0) * invH)
+            let p3 = SIMD2((corners[3].longitude - w0) * invW, (corners[3].latitude - s0) * invH)
+            low = min(min(p0.y, p1.y), min(p2.y, p3.y))
+            high = max(max(p0.y, p1.y), max(p2.y, p3.y))
+            guard high > 0, low < last else { return }
+            let yStart = Int(max(0, low)), yEnd = Int(min(last - 1, high))
+            @inline(__always) func edge(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ y0: Double, _ y1: Double, _ from: inout Double, _ to: inout Double) {
+                if a.y >= y0 && a.y <= y1 {
+                    if a.x < from { from = a.x }
+                    if a.x > to { to = a.x }
+                }
+                let dy = b.y - a.y
+                if (a.y - y0) * (b.y - y0) < 0 {
+                    let x = a.x + (b.x - a.x) * (y0 - a.y) / dy
+                    if x < from { from = x }
+                    if x > to { to = x }
+                }
+                if (a.y - y1) * (b.y - y1) < 0 {
+                    let x = a.x + (b.x - a.x) * (y1 - a.y) / dy
+                    if x < from { from = x }
+                    if x > to { to = x }
+                }
+            }
+            for y in yStart...yEnd {
+                let y0 = Double(y), y1 = Double(y + 1)
+                var from = Double.infinity, to = -Double.infinity
+                edge(p0, p1, y0, y1, &from, &to)
+                edge(p1, p2, y0, y1, &from, &to)
+                edge(p2, p3, y0, y1, &from, &to)
+                edge(p3, p0, y0, y1, &from, &to)
+                guard to >= 0, from < last, from <= to else { continue }
+                for x in Int(max(0, from))...Int(min(last - 1, to)) { found(x, y) }
+            }
+            return
+        }
+        var p = [SIMD2<Double>]()
+        p.reserveCapacity(n)
+        for c in corners {
+            let v = SIMD2((c.longitude - w0) * invW, (c.latitude - s0) * invH)
+            if v.y < low { low = v.y }
+            if v.y > high { high = v.y }
+            p.append(v)
+        }
+        guard high > 0, low < last else { return }
         for y in Int(max(0, low))...Int(min(last - 1, high)) {
-            // Where the area is within this row: its corners there, and where its edges cross the row's two borders.
+            let y0 = Double(y), y1 = Double(y + 1)
             var from = Double.infinity, to = -Double.infinity
-            for i in p.indices {
-                let a = p[i], b = p[(i + 1) % p.count]
-                if a.y >= Double(y), a.y <= Double(y + 1) { (from, to) = (min(from, a.x), max(to, a.x)) }
-                for border in [Double(y), Double(y + 1)] where (a.y - border) * (b.y - border) < 0 {
-                    let x = a.x + (b.x - a.x) * (border - a.y) / (b.y - a.y)
-                    (from, to) = (min(from, x), max(to, x))
+            for i in 0..<n {
+                let a = p[i], b = p[i + 1 < n ? i + 1 : 0]
+                if a.y >= y0 && a.y <= y1 {
+                    if a.x < from { from = a.x }
+                    if a.x > to { to = a.x }
+                }
+                let dy = b.y - a.y
+                if (a.y - y0) * (b.y - y0) < 0 {
+                    let x = a.x + (b.x - a.x) * (y0 - a.y) / dy
+                    if x < from { from = x }
+                    if x > to { to = x }
+                }
+                if (a.y - y1) * (b.y - y1) < 0 {
+                    let x = a.x + (b.x - a.x) * (y1 - a.y) / dy
+                    if x < from { from = x }
+                    if x > to { to = x }
                 }
             }
             guard to >= 0, from < last, from <= to else { continue }
