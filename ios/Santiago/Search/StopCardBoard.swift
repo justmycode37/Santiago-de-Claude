@@ -1,12 +1,13 @@
 import SwiftUI
 
 /// What a stop's card has in its middle, as on the web (src/app/platforms.ts): the stops beside it and the next departures as a table,
-/// asked again every half minute while the card is open.
+/// asked again every half minute while the card is looked at.
 struct StopCardBoard: View {
     let stop: AppPlace
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.scenePhase) private var scene
+    @Environment(\.page) private var page
     /// Made once the card is on the screen: the card is drawn again at every fix, and a default would be made anew each time.
     @State private var model: DeparturesModel?
     @State private var limit = DepartureBoard.few
@@ -16,10 +17,10 @@ struct StopCardBoard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !near.isEmpty { alsoNear }
-            TimelineView(.periodic(from: .now, by: 5)) { _ in board(now: AppClock.now) }
+            Ticking(every: 5) { board(now: $0) }
         }
-        .task(id: "\(stop.id)|\(round)|\(scene == .background)|\(model?.isOnline ?? true)") {
-            guard scene != .background else { return }
+        .task(id: turn) {
+            guard turn.asks else { return }
             let model = model ?? DeparturesModel()
             self.model = model
             await model.open(stop, stops: app.stops as? StopStore)
@@ -33,6 +34,10 @@ struct StopCardBoard: View {
             let own = stop.kanteID.flatMap(pack.stop(id:)) ?? pack.stop(id: stop.id)
             near = pack.stops(near: stop.coordinate, within: 1000).filter { $0.stop.uic != own?.uic && $0.stop.name != stop.name }.prefix(3).map(\.stop)
         }
+    }
+
+    private var turn: BoardTurn {
+        BoardTurn(stop: stop.id, round: round, isOnline: model?.isOnline ?? true, isLookedAt: app.isLookedAt(page), isInBackground: scene == .background)
     }
 
     private var alsoNear: some View {

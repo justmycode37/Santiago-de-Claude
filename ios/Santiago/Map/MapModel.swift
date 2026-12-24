@@ -91,8 +91,17 @@ final class MapModel {
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
     var isCovered = false
+    /// Nothing of the map can be seen: another page is on show, or the camera, a station or a piste map lies over the whole screen. The
+    /// shell sets it.
+    var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
+    /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
+    var isAsleep = false
     /// Whether there is a world in 3D to look across: until then the map opens flat, and "3D" only tilts it.
+    #if DEBUG
+    static let has3D = UserDefaults.standard.bool(forKey: "santiago.world") // `dev.sh shot … -- -santiago.world YES`
+    #else
     static let has3D = false
+    #endif
     /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
     var in3D = MapModel.has3D { didSet { if in3D != oldValue { host?.tiltChanged() } } }
     /// Settings › Map and display: two fingers turn the map.

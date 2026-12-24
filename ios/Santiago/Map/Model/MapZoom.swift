@@ -9,6 +9,8 @@ nonisolated enum MapZoom {
     static let tile = 512.0
     /// The web map's limits.
     static let min = 6.0, max = 20.0
+    /// The most the map tilts, degrees.
+    static let pitch = 60.0
     /// The camera is taken to see 30° of the map's height, so a point of the screen is `distance · viewPerDistance / height` metres.
     static let viewPerDistance = 2 * tan(15 * Double.pi / 180)
 

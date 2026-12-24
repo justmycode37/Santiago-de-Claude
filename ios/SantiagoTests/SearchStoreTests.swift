@@ -164,6 +164,21 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.detent, .half)
     }
 
+    /// "Show on the map", and a stop on the way picked there: ✕ still goes back to the page, with the trip.
+    func testATripFromAPageStillGoesBackThereAfterThePick() {
+        app.page = .now
+        app.open(.journeys)
+        app.showOnMap()
+        store.pickOnMap(.trip(.via))
+        XCTAssertFalse(app.showsTrip)
+        store.leavePicking()
+        XCTAssertTrue(app.showsTrip)
+        app.closeTrip()
+        XCTAssertEqual(app.page, .now)
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertTrue(app.mapPath.isEmpty)
+    }
+
     /// Another page, the search, or something opened over the map: the map waits for nothing any more, and nobody is pulled back.
     func testLeavingAnotherWayEndsThePick() {
         app.page = .now
@@ -248,26 +263,36 @@ final class SearchStoreTests: XCTestCase {
 
     // MARK: A tab chosen once more
 
-    func testTheTabEndsTheTripItCloses() {
+    func testTheTabClosesTheTripsPage() {
         app.page = .now
         app.to = .currentLocation(spot)
         app.open(.journeys)
         app.show(.now)
         XCTAssertTrue(app.path.isEmpty)
+        XCTAssertNotNil(app.to, "the page is not emptied on its way out: JourneyLinks ends the trip after it")
+    }
+
+    func testTheMapsTabEndsTheTripItCloses() {
+        app.page = .map
+        app.to = .currentLocation(spot)
+        app.open(.journeys)
+        app.show(.map)
+        XCTAssertTrue(app.path.isEmpty)
         XCTAssertNil(app.to, "the strip's arrow starts anew")
     }
 
     func testTheTabLeavesATripAloneThatIsFollowedOrOpenElsewhere() {
-        app.page = .now
+        app.page = .map
         app.to = .currentLocation(spot)
         app.open(.journeys)
         app.journeys.followedID = "1"
-        app.show(.now)
+        app.show(.map)
         XCTAssertNotNil(app.to)
         app.journeys.followedID = nil
         app.open(.journeys)
-        app.paths[.map] = [.journeys]
-        app.show(.now)
+        app.paths[.now] = [.journeys]
+        app.show(.map)
+        XCTAssertTrue(app.path.isEmpty)
         XCTAssertNotNil(app.to)
     }
 

@@ -150,6 +150,14 @@ nonisolated extension DepartureBoard {
     }
 }
 
+/// When a board that is open asks: another turn begins with each change, and asks at once. A stop left open on a page that is not looked at
+/// asks for nothing, nor does it in the background; back in front its turn is a new one.
+nonisolated struct BoardTurn: Equatable {
+    var stop: String, round = 0
+    var isOnline = true, isLookedAt = true, isInBackground = false
+    var asks: Bool { isLookedAt && !isInBackground }
+}
+
 /// Loads a stop's board and keeps it a minute (src/engine-departures.ts). The call is handed in, so the tests answer it.
 actor DepartureBoardLoader {
     private let ask: @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse

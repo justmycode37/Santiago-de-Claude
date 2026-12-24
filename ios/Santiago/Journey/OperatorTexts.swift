@@ -27,8 +27,9 @@ final class OperatorTexts {
         return r.dominantLanguage
     }
 
-    private static var target: Locale.Language { AppText.locale.language }
-    private func key(_ text: String) -> Key { Key(text: text, to: Self.target.languageCode?.identifier ?? "en") }
+    /// (by its whole tag: Chinese is written in two ways)
+    private static var target: Locale.Language { Locale.Language(identifier: AppText.language.tag) }
+    private func key(_ text: String) -> Key { Key(text: text, to: AppText.language.tag) }
 
     /// The translation once there is one, else as it was written.
     func shown(_ text: String) -> String { if case .translated(let t) = known[key(text)] { t } else { text } }
@@ -42,7 +43,7 @@ final class OperatorTexts {
         case .translated, .asWritten: return
         default: break
         }
-        guard let from = Self.language(of: text), from.rawValue != key.to else { return known[key] = .asWritten }
+        guard let from = Self.language(of: text), from.rawValue != to.languageCode?.identifier else { return known[key] = .asWritten }
         switch await translator(text, Locale.Language(identifier: from.rawValue), to) {
         case .some(.some(let t)): known[key] = .translated(t)
         case .some(.none): known[key] = .needsLanguages

@@ -120,6 +120,31 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.timeline?.steps[0].isStations, true)
         XCTAssertEqual(store.timeline?.steps[0].walkS, seconds)
         XCTAssertEqual(engine.walks, walks)
+
+        // the train goes from another platform, which the timetable has at the very same spot
+        func leaves(from label: String) async throws {
+            let ride = try XCTUnwrap(store.timeline?.rides.first), call = ride.from
+            engine.trip = { r in
+                .with {
+                    ($0.tripID, $0.serviceDate, $0.liveInfo.state) = (r.id, r.date, .observed)
+                    var from = call
+                    (from.live, from.quay.label, from.quay.id) = (true, label, "ch:1:sloid:7000:0:\(label)")
+                    $0.calls = [from, ride.to]
+                }
+            }
+            engine.now += 80
+            await store.poll()
+        }
+        let one = try XCTUnwrap(store.timeline?.steps[0].lines.last?.last)
+        try await leaves(from: "3")
+        let three = try XCTUnwrap(store.timeline?.steps[0].lines.last?.last)
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
+        XCTAssertGreaterThan(OutsideModel.distanceM(one, three), 10, "the way to platform 3")
+        // one the model does not know: the engine's walk, not the way to the old one
+        let asked = engine.walks
+        try await leaves(from: "9")
+        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
+        XCTAssertGreaterThan(engine.walks, asked)
     }
 
     /// "Start" before the station's model has answered: the page keeps the followed trip's walk until that has the way, and takes it from there.
@@ -416,6 +441,19 @@ final class JourneyStoreTests: XCTestCase {
         model.choose(nil)
         await model.open(place, stops: nil)
         XCTAssertNil(model.edge)
+    }
+
+    /// All three pages are always there: what is open on one that is not in front, or under the search, neither asks nor counts.
+    func testOnlyThePageInFrontIsLookedAt() {
+        app.page = .now
+        app.open(.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)))
+        XCTAssertTrue(app.isLookedAt(.now))
+        app.page = .explore
+        XCTAssertFalse(app.isLookedAt(.now))
+        app.page = .now
+        XCTAssertTrue(app.isLookedAt(.now))
+        app.searching = true
+        XCTAssertFalse(app.isLookedAt(.now))
     }
 
     /// Online, and the engine does not answer: the board that stays says so too.

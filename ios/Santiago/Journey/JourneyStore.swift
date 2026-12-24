@@ -769,28 +769,32 @@ final class JourneyStore {
 
     /// Gives the walks of every journey the way of the stations' models (StationWay.swift): at once where it is known, so that a new plan
     /// does not go back and forth; the rest is worked out beside the list, the chosen journey first.
-    private func walkThroughStations() {
+    /// - Parameter again: also where a way is taken already, for its words.
+    private func walkThroughStations(again: Bool = false) {
         stationTask?.cancel()
         let ids = Array(timelines.keys)
-        for id in ids { takeStationWays(id) }
+        for id in ids { takeStationWays(id, again: again) }
         let first = selected?.id, order = ids.filter { $0 == first } + all.map(\.id).filter { $0 != first && timelines[$0] != nil }
         stationTask = Task { [weak self] in
             for id in order {
-                await self?.askStationWays(id)
+                await self?.askStationWays(id, again: again)
                 if Task.isCancelled { return }
             }
         }
     }
 
+    /// The directions through a station are written once, in the language of then.
+    func languageChanged() { walkThroughStations(again: true) }
+
     /// The ways of one journey's walks that are not known yet, and then on it.
-    private func askStationWays(_ id: String) async {
+    private func askStationWays(_ id: String, again: Bool) async {
         guard let t = timelines[id], !isKeptByFollowed(id) else { return }
-        let asks = Set(t.steps.indices.compactMap { t.steps[$0].isStations ? nil : stationAsk($0, in: t) }.filter { stationWays[$0] == nil })
+        let asks = Set(t.steps.indices.compactMap { t.steps[$0].isStations && !again ? nil : stationAsk($0, in: t) }.filter { stationWays[$0] == nil })
         guard !asks.isEmpty else { return }
         let found = await stationWays(asks)
         if Task.isCancelled { return }
         stationWays.merge(found) { _, new in new }
-        takeStationWays(id)
+        takeStationWays(id, again: again)
     }
 
     private func stationWays(_ asks: Set<StationAsk>) async -> [StationAsk: StationWay] {
@@ -813,10 +817,10 @@ final class JourneyStore {
     }
 
     /// Puts the known ways on a journey's walks as they are now: one whose platform has moved since asks for another.
-    private func takeStationWays(_ id: String) {
+    private func takeStationWays(_ id: String, again: Bool = false) {
         guard var t = timelines[id], !isKeptByFollowed(id) else { return }
         var taken: [Int] = []
-        for i in t.steps.indices where t.steps[i].isFoot && !t.steps[i].isStations {
+        for i in t.steps.indices where t.steps[i].isFoot && (again || !t.steps[i].isStations) {
             guard let ask = stationAsk(i, in: t), let way = stationWays[ask] else { continue }
             t.takeStationWay(way, for: i, speed: Double(walkOptions.walkSpeed))
             taken.append(i)
@@ -843,13 +847,15 @@ final class JourneyStore {
     /// Routes the walks again whose platforms or time have changed: inside a 3D station by its model, else by the engine.
     private func reroute(_ id: String) async {
         guard let t = timelines[id], let due = walks?.due(t), !due.isEmpty else { return }
-        let asks = due.compactMap { i in stationAsk(i, in: t).map { (i, $0) } }, before = liveRound
+        let asks = Set(due.compactMap { stationAsk($0, in: t) }), before = liveRound
         if !asks.isEmpty {
-            let found = await stationWays(Set(asks.map(\.1)))
+            let found = await stationWays(asks)
             guard before == liveRound else { return }
             stationWays.merge(found) { _, new in new }
-            takeStationWays(id)
         }
+        // (two platforms can share one spot: the way to the old one goes all the same, and the engine is asked where the model knows none)
+        for i in due { timelines[id]?.steps[i].isStations = false }
+        takeStationWays(id)
         let rest = due.filter { timelines[id]?.steps[$0].isStations != true }
         guard !rest.isEmpty, let t = timelines[id] else { return }
         let options = walkOptions, engine = engine, round = liveRound

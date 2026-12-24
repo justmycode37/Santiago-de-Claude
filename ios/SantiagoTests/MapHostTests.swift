@@ -67,6 +67,28 @@ struct MapHostTests {
         #expect(abs(model.zoom - 15) < 0.05)
     }
 
+    @Test func aMapNobodySeesSleepsAndIsThereAtOnceAgain() async {
+        host.dozes = .milliseconds(20)
+        #expect(!model.isAsleep)
+        model.isAway = true
+        #expect(!host.view.map.isHidden, "what comes over it still slides in")
+        #expect(await until { host.view.map.isHidden && model.isAsleep })
+        layer.surface.setMarkers([marker("a")])
+        layer.surface.setMarkers([marker("a", Self.c(8.541, 47.378))], moving: 1)
+        #expect(layer.surface.markers["a"]?.seenAt.longitude == 8.541, "nothing glides on it")
+        model.isAway = false
+        #expect(!host.view.map.isHidden && !model.isAsleep)
+    }
+
+    @Test func aShortLookElsewhereDoesNotPutTheMapToSleep() async {
+        host.dozes = .milliseconds(200)
+        model.isAway = true
+        try? await Task.sleep(for: .milliseconds(20))
+        model.isAway = false
+        try? await Task.sleep(for: .seconds(2))
+        #expect(!host.view.map.isHidden && !model.isAsleep)
+    }
+
     @Test func onlyWhatChangedIsChanged() async {
         layer.surface.setMarkers([marker("a"), marker("b"), marker("c")])
         let a = layer.surface.markers["a"], b = layer.surface.markers["b"]
@@ -126,11 +148,15 @@ struct MapHostTests {
     }
 
     private final class World: MapWorld {
-        let identifier: String
-        init(_ name: String) { identifier = name }
+        let identifier: String, highestPitch: Double
+        init(_ name: String, most: Double = MapZoom.pitch) { (identifier, highestPitch) = (name, most) }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
         func height(at c: CLLocationCoordinate2D) -> Double { 0 }
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
+        func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
+        func fly(to c: CLLocationCoordinate2D, takes: Double) {}
+        func stop() {}
+        func themeChanged(_ t: MapTheme) {}
         func shapesChanged() {}
     }
 
@@ -154,6 +180,17 @@ struct MapHostTests {
         layer.surface.setShapes([])
         host.world = nil
         #expect(host.showsFlat && seen() == before.filter { $0.key != way })
+    }
+
+    /// A mountain is in the way of the eye while the map is on its way somewhere: it arrives, and only then the tilt gives way.
+    @Test func theLandDoesNotEndAMove() async {
+        #expect(await until { layer.settled > 0 })
+        host.world = World("one", most: 40)
+        let to = Self.c(8.5480, 47.3820)
+        model.setCamera(center: to, zoom: 16, pitch: 55, duration: 0.6)
+        #expect(await until { abs(host.view.map.centerCoordinate.latitude - to.latitude) < 1e-5 && abs(host.view.map.centerCoordinate.longitude - to.longitude) < 1e-5 && abs(host.view.map.zoomLevel - 16) < 0.01 })
+        #expect(await until { host.view.map.camera.pitch < 41 })
+        host.world = nil
     }
 
     @Test func aShapeLooksAsItWasAskedTo() async throws {

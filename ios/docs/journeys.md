@@ -24,7 +24,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
 | `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and `.journeyNotices()` (`notice` at the foot of the sheet) |
 | `Views/PlacePicker.swift` | One end of the trip, with a `SearchStore.makeSession` of its own, or by a tap on the map (`SearchStore.pickOnMap(.trip(…))`) |
-| `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s |
+| `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s while its page is looked at (`BoardTurn`; clocks: `Ticking` in App/Shell/WhileShown.swift) |
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
 

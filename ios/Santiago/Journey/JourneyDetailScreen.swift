@@ -17,6 +17,7 @@ struct JourneyDetailScreen: View {
     @State private var focus: StepFocus?
     /// The step the list goes to: the map opened at it, and half a sheet would show the first ones.
     @State private var sought: Int?
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         Group {
@@ -24,7 +25,7 @@ struct JourneyDetailScreen: View {
                 ScrollViewReader { scroll in
                     ScrollView {
                         // (the minutes to the departure count down by themselves; the times are the store's)
-                        TimelineView(.periodic(from: .now, by: 10)) { _ in content(j, t, context(j)) }
+                        Ticking(every: 10) { _ in content(j, t, context(j)) }
                             .padding(.horizontal, 20)
                             .padding(.top, 2)
                             .padding(.bottom, 24)
@@ -32,7 +33,7 @@ struct JourneyDetailScreen: View {
                     .task(id: sought) {
                         // (once the sheet has its height)
                         guard let step = sought, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
-                        withAnimation(.snappy) { scroll.scrollTo(StepAnchor(step: step), anchor: .top) }
+                        withAnimation(still ? nil : .snappy) { scroll.scrollTo(StepAnchor(step: step), anchor: .top) }
                         sought = nil
                     }
                 }
@@ -68,6 +69,8 @@ struct JourneyDetailScreen: View {
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] { show(focus, j, t) }
         }
         .onChange(of: store.stepWanted) { _, _ in takeStep() }
+        // (its live times stand still meanwhile)
+        .onChange(of: app.isLookedAt(page)) { _, isBack in if isBack { Task { await store.poll() } } }
         .onDisappear { if !isPage { store.focusedPart = nil } }
     }
 
@@ -118,7 +121,7 @@ struct JourneyDetailScreen: View {
 
     /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
-        TimelineView(.periodic(from: .now, by: 10)) { _ in
+        Ticking(every: 10) { _ in
             let c = context(j)
             JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span) && !t.isCancelled(c), canJoin: store.canJoin, focus: $focus)
         }
@@ -239,7 +242,7 @@ private struct JourneyActions: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if focus != nil { wholeJourney } else if !joins { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
+            if focus != nil { wholeJourney } else { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
             FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)

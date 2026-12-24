@@ -44,6 +44,9 @@ struct JourneysScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
+            // (what is listed, not the page: found while the sheet still comes up, the journeys would animate its safe area too, and the
+            // head would stay as far down as the sheet was just then)
+            .animation(.snappy(duration: 0.25), value: store.phase)
         }
         .sceneScroll()
         .softEdges()
@@ -69,7 +72,6 @@ struct JourneysScreen: View {
         .onChange(of: fitKey) { _, _ in fitSelected() }
         .onChange(of: app.path.last) { _, last in if last == .journeys { store.listIsBack(); fitSelected() } }
         .onChange(of: app.page) { _, _ in if app.path.last == .journeys { store.listIsBack() } }
-        .animation(.snappy(duration: 0.25), value: store.phase)
     }
 
     @ViewBuilder private var header: some View {
@@ -195,10 +197,10 @@ struct JourneysScreen: View {
         } else {
             TripOffers()
             above(earlier: store.canEarlier)
-            TimelineView(.periodic(from: .now, by: 10)) { _ in
+            Ticking(every: 10) { now in
                 VStack(alignment: .leading, spacing: 0) {
                     if let clock = store.asOf { QuietLine(text: Text("As of \(clock)"), symbol: "clock.arrow.circlepath").padding(.vertical, 6) }
-                    list(now: AppClock.now)
+                    list(now: now)
                 }
             }
             if store.canLater { more(earlier: false) }

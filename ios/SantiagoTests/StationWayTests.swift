@@ -16,10 +16,10 @@ final class StationWayTests: XCTestCase {
     private var options: Kante_V1_PlanOptions { .with { $0.walkSpeed = 1.3 } }
 
     /// Ten minutes on foot to Bern platform 1, from 300 m south, and a train at 12:10.
-    private func timeline() -> JourneyTimeline {
+    private func timeline(platform: String = "1") -> JourneyTimeline {
         JourneyTimeline(Journey(Fx.journey("a", [
             Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), metres: 340, geometry: Polyline.encode([south(300), bern]), from: south(300), to: bern),
-            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: platform, dep: Fx.at(10), pos: bern),
                     to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60), pos: south(-90_000))),
         ])), destination: "Work")
     }
@@ -87,6 +87,24 @@ final class StationWayTests: XCTestCase {
         XCTAssertEqual(parts.approxTo, 1)
         XCTAssertFalse(parts.approximate)
         XCTAssertFalse(parts.floors.isEmpty)
+    }
+
+    /// The timetable can have two platforms at one spot: they are two questions, and one the model does not have has no answer.
+    func testAnotherPlatformIsAnotherWay() async throws {
+        let one = timeline(), three = timeline(platform: "3")
+        XCTAssertNotEqual(try ask(one), try ask(three))
+        let a = try await way(one), b = try await way(three), nine = try await way(timeline(platform: "9"))
+        XCTAssertGreaterThan(OutsideModel.distanceM(try XCTUnwrap(a?.inside.coordinates.last), try XCTUnwrap(b?.inside.coordinates.last)), 10)
+        XCTAssertNil(nine)
+    }
+
+    /// In another language the directions are asked for again.
+    func testItsWordsBelongToTheQuestion() throws {
+        let now = try ask(timeline())
+        var other = now
+        other.words = "/fr.lproj"
+        XCTAssertEqual(now, try ask(timeline()))
+        XCTAssertNotEqual(now, other)
     }
 
     func testAStationWithoutAModel() async throws {

@@ -19,10 +19,14 @@ nonisolated enum StartPosition {
     /// Whether a trip planned from the old position is planned again from the new one.
     static func plansAgain(from old: CLLocation, at new: CLLocation) -> Bool { new.distance(from: old) >= movedM }
 
-    /// Waits until `isCurrent` says so, or the time is up; whether it does then.
+    /// Waits until `isCurrent` says so, or the time is up; whether it does then. Looks every 100 ms and counts the looks, not the clock:
+    /// while the app is busy (just opened, say) a position that has come could otherwise be too late before anybody has looked.
     @MainActor static func wait(_ seconds: Double = waitS, until isCurrent: () -> Bool) async -> Bool {
-        let end = ContinuousClock.now + .seconds(seconds)
-        while !isCurrent(), ContinuousClock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        var looks = Int((seconds * 10).rounded(.up))
+        while !isCurrent(), looks > 0, !Task.isCancelled {
+            looks -= 1
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         return isCurrent()
     }
 }
