@@ -8,8 +8,9 @@ work="${TMPDIR:-/tmp}/santiago-stations-$(echo "$here" | shasum | cut -c1-8)"; W
 # Nothing changed since the last build: only draw. (A release build compiles everything in one, minutes on a busy Mac.)
 skip=""; [ -f "$work/built" ] && [ -z "$(find -L "$here/Santiago/World" "$here/SantiagoTests" "${BASH_SOURCE[0]}" -name '*.s[wh]*' -newer "$work/built" -print -quit)" ] && skip=--skip-build
 if [ -z "$skip" ]; then
-rm -rf "$W" "$T"; mkdir -p "$W" "$T"
-ln -s "$here/Santiago/World/Model" "$W/Model"
+rm -rf "$W" "$T"; mkdir -p "$W/Model" "$T"
+# (without the tunnels' heights: they need the timetable's types, which the world itself does not)
+for f in "$here"/Santiago/World/Model/*; do case "$f" in */TunnelHeights.swift) ;; *) ln -s "$f" "$W/Model/" ;; esac; done
 for f in "$here"/Santiago/World/*/*.swift; do case "$f" in */Model/*|*/WorldLayer.swift|*/WorldScenes.swift) ;; *) ln -s "$f" "$W/" ;; esac; done
 for f in StationTests WorldPicture RepoFiles; do ln -s "$here/SantiagoTests/$f.swift" "$T/"; done
 cat > "$work/Package.swift" <<'PKG'
