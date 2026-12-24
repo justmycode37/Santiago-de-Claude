@@ -173,6 +173,18 @@ struct WorldDiaryTests {
         feed.rest()
     }
 
+    /// The pictures of the ground come while the flat map is seen still, so the world does not have to wait for its last second.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func thePhotosComeBeforeTheWorldDoes() async throws {
+        let land = LandPart(pictures: 24 << 20), made = await WorldPicture(feed: feed) { $0.add(land); $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
+        let p = try #require(made), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)
+        r.context.look.satellite = true
+        (r.fades, r.entry.waits, r.entry.most) = (true, 1000, 1000)
+        await p.draw(camera)
+        #expect(r.blend == 0 && land.isBare)
+        #expect(await p.rest(camera) { r.blend == 1 })
+        #expect(land.isReady && !land.isBare)
+    }
+
     /// What takes the most memory is made before anything is seen: the app may go then, too, and must not begin in 3D again and again.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theNetIsThereWhileTheWorldLoads() async throws {
         let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(Slow()) }
