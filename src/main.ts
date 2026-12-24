@@ -31,6 +31,7 @@ import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyActions from './app/journey-actions.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
+import * as lastWayHome from './app/last-way-home.ts';
 import { root } from './theme.ts';
 import { reloadAction, showToast } from './toast.ts';
 import { buildOf, updateWatcher } from './app-update.ts';
@@ -189,7 +190,7 @@ overlays.startMapView();
 [overlays, location, searchPins, tripEnds, pins, platforms, liveEngine, liveVehicles, sheet, sheetContent, tripReminders, journeyActions].forEach((m) => m.start());
 addEventListener('app:stop-following', () => { if (journeyNav.followLayer.isOpen()) journeyNav.followLayer.close(); });
 [() => pill.start(), keepResultsAboveKeyboard, cacheMap, () => [followCam, terrain, vehicleFollow, journeyNav].forEach((m) => m.start()),
-  () => searchPins.startLineSearch(), startMapControls, () => savedPlaces.start(), startRecentShortcuts, () => addonsPage.start()].forEach((fn) => fn());
+  () => searchPins.startLineSearch(), startMapControls, () => savedPlaces.start(), () => lastWayHome.start(), startRecentShortcuts, () => addonsPage.start()].forEach((fn) => fn());
 startExtensions(overlays.firstView);
 overlays.firstView.then(() => {
   KANTE.load();

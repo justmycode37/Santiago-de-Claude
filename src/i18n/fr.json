@@ -2656,5 +2656,12 @@
 "The {1} at {2} from {3} no longer stops at {4}. Open the app for another way.": "{1} de {2}, départ {3} : ne s’arrête plus à {4}. Ouvrez l’application pour une autre solution.",
 "The {1} at {2} from {3} leaves from Platform {4}, not {5}.": "{1} de {2}, départ {3} : part de la voie {4}, pas {5}.",
 "The {1} at {2} from {3} leaves from Pier {4}, not {5}.": "{1} de {2}, départ {3} : part de l’embarcadère {4}, pas {5}.",
-"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} de {2}, départ {3} : part du quai {4}, pas {5}."
+"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} de {2}, départ {3} : part du quai {4}, pas {5}.",
+"Last way home": "Dernier retour",
+"Last way home from there": "Dernier retour depuis là-bas",
+"Leave by {1}": "Partir avant {1}",
+"Left at {1}": "Parti à {1}",
+"Last way home: leave by {1}": "Dernier retour : partir avant {1}",
+"You arrive after the last way home from there ({1}).": "Vous arrivez après le dernier retour possible depuis là-bas ({1}).",
+"Show": "Afficher"
 }

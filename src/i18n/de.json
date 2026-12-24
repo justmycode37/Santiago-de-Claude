@@ -2719,5 +2719,12 @@
 "The {1} at {2} from {3} no longer stops at {4}. Open the app for another way.": "{1} um {2} ab {3} hält nicht mehr in {4}. Öffnen Sie die App für eine andere Verbindung.",
 "The {1} at {2} from {3} leaves from Platform {4}, not {5}.": "{1} um {2} ab {3} fährt ab Gleis {4}, nicht {5}.",
 "The {1} at {2} from {3} leaves from Pier {4}, not {5}.": "{1} um {2} ab {3} fährt ab Steg {4}, nicht {5}.",
-"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} um {2} ab {3} fährt ab Kante {4}, nicht {5}."
+"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} um {2} ab {3} fährt ab Kante {4}, nicht {5}.",
+"Last way home": "Letzter Heimweg",
+"Last way home from there": "Letzter Heimweg von dort",
+"Leave by {1}": "Losgehen bis {1}",
+"Left at {1}": "Um {1} abgefahren",
+"Last way home: leave by {1}": "Letzter Heimweg: bis {1} losgehen",
+"You arrive after the last way home from there ({1}).": "Sie kommen erst nach dem letzten Heimweg von dort an ({1}).",
+"Show": "Anzeigen"
 }

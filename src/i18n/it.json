@@ -2892,5 +2892,11 @@
 "The {1} at {2} from {3} no longer stops at {4}. Open the app for another way.": "{1} delle {2} da {3}: non ferma più a {4}. Aprire l’app per un’altra soluzione.",
 "The {1} at {2} from {3} leaves from Platform {4}, not {5}.": "{1} delle {2} da {3}: parte dal binario {4}, non {5}.",
 "The {1} at {2} from {3} leaves from Pier {4}, not {5}.": "{1} delle {2} da {3}: parte dall’imbarcadero {4}, non {5}.",
-"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} delle {2} da {3}: parte dalla corsia {4}, non {5}."
+"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} delle {2} da {3}: parte dalla corsia {4}, non {5}.",
+"Last way home": "Ultimo rientro",
+"Last way home from there": "Ultimo rientro da lì",
+"Leave by {1}": "Partire entro le {1}",
+"Left at {1}": "Partito alle {1}",
+"Last way home: leave by {1}": "Ultimo rientro: partire entro le {1}",
+"You arrive after the last way home from there ({1}).": "L’arrivo è dopo l’ultimo rientro da lì ({1})."
 }
