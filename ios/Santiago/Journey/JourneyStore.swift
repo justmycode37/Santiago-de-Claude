@@ -1336,7 +1336,10 @@ final class JourneyStore {
         if fareTasks[key] == nil, fareless.insert(key).inserted {
             fareTasks[key] = Task { [weak self, fetch] in
                 do {
-                    if let fare = try await FareQuote.ask(journey, fetch: fetch) { self?.fares[key] = fare }
+                    if let fare = try await FareQuote.ask(journey, fetch: fetch) {
+                        self?.fares[key] = fare
+                        self?.fareless.remove(key) // (`fares` has room for so many: one that had to go is asked for again)
+                    }
                 } catch { self?.fareless.remove(key) }
                 self?.fareTasks[key] = nil
             }
