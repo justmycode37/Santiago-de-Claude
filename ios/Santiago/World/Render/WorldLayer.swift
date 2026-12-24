@@ -87,12 +87,15 @@ final class WorldMap: MapWorld {
             // (not from within a frame: the map would take it as part of this one)
             DispatchQueue.main.async { if let self, !self.isCovered { self.layerNow?.setNeedsDisplay() } }
         }
+        r.isHeld = { [weak host] in host?.isHeld ?? false }
         r.covering = { [weak host] all in host?.showsFlat = !all }
         r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
         r.middleMoved = { [weak host] in DispatchQueue.main.async { host?.middleMoved() } }
         let center = NotificationCenter.default
         watching = [
-            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.shrink() } },
+            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.warned(); r?.shrink() } },
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.isAway = true } },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.isAway = false } },
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.shrink() } },
             center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
             center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
@@ -104,6 +107,16 @@ final class WorldMap: MapWorld {
         }
         path.start(queue: .global(qos: .utility))
         strain()
+        // (as much as it could the last time, and at first what any phone can)
+        r.start(room: WorldDiary.last()?.room ?? Budget.light.calls)
+        let watch = WorldWatch()
+        r.watch = watch
+        watch.tooMuch = { [weak host] in
+            #if DEBUG
+            if DebugScene.requested != nil { return } // (pictures are taken on a Mac that has other things to do)
+            #endif
+            DispatchQueue.main.async { host?.model.giveUp3D() }
+        }
         WorldParts.add(to: r)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
         r.add(lines)

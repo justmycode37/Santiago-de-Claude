@@ -1,0 +1,140 @@
+// LOGIC_TEST
+import Foundation
+import Metal
+import Testing
+@testable import Santiago
+
+/// What the map in 3D did on this iPhone, and when it goes flat by itself.
+struct WorldDiaryTests {
+    private func defaults() -> UserDefaults { UserDefaults(suiteName: "world-diary-\(UUID())")! }
+    private var feed: TileFeed { TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"), fetch: { _ in (Data(), 404) }) }
+
+    /// The app goes while 3D is on the screen: the next start knows it, once.
+    @MainActor @Test func aFallIsKnownAtTheNextStartOnce() {
+        let d = defaults(), watch = WorldWatch(d)
+        #expect(!WorldDiary.fell(in: d), "there was no 3D yet")
+        watch.frame(10, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: false)
+        #expect(WorldDiary.last(in: d)?.isOpen == true, "from the first frame on")
+        #expect(WorldDiary.fell(in: d))
+        #expect(!WorldDiary.fell(in: d))
+        #expect(WorldDiary.last(in: d)?.line.contains("ended unexpectedly") == true)
+    }
+
+    /// Flat again, on another page or in the background: nothing has happened when the app goes then.
+    @MainActor @Test func whoeverLeavesHasNotFallen() {
+        let d = defaults(), watch = WorldWatch(d)
+        watch.frame(10, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
+        watch.close()
+        #expect(!WorldDiary.fell(in: d))
+        #expect(WorldDiary.last(in: d)?.line.contains("ended") == false)
+        watch.isAway = true
+        watch.frame(15, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
+        #expect(!WorldDiary.fell(in: d), "swiped away in the app switcher, where the map goes on moving")
+        watch.isAway = false
+        // …and back in it, it may fall again
+        watch.frame(20, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
+        #expect(WorldDiary.fell(in: d))
+    }
+
+    /// An update ends the app, too.
+    @MainActor @Test func anUpdateIsNoFall() {
+        let d = defaults(), watch = WorldWatch(d)
+        watch.frame(10, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
+        #expect(!WorldDiary.fell(in: d, build: "9.9 (999)"))
+        #expect(!WorldDiary.fell(in: d), "nor later")
+    }
+
+    /// The first picture is there once nothing is on its way; what was left before is not counted.
+    @MainActor @Test func theFirstPictureIsTimed() async throws {
+        let d = defaults(), watch = WorldWatch(d), feed = feed
+        watch.wanted(100)
+        watch.frame(102, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: false)
+        watch.frame(103, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
+        for _ in 0..<500 where watch.diary.loaded == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(watch.diary.loaded == 3 && watch.diary.came == 3)
+        let other = WorldWatch(defaults())
+        other.wanted(100)
+        other.frame(103, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
+        other.close()
+        try await Task.sleep(for: .seconds(1))
+        #expect(other.diary.loaded == nil)
+    }
+
+    @MainActor @Test func theNumbersAreThePhones() {
+        let d = defaults(), watch = WorldWatch(d)
+        for i in 0..<100 { watch.frame(10 + Double(i) / 60, interval: i % 10 == 0 ? 0.05 : 1 / 60, due: 1 / 60, budget: Budget(), lost: 2, feed: feed, isWhole: true) }
+        watch.warned()
+        watch.close()
+        let n = watch.diary
+        #expect(n.frames == 100 && n.late == 10 && n.longest == 0.05 && n.lost == 2 && n.warnings == 1)
+        #expect(n.memory > 1_000_000 && WorldDiary.last(in: d) == n)
+        #expect(n.line.contains("10.0 % of 100 frames late · longest 50 ms"))
+    }
+
+    /// Late with the least detail, for long: only then.
+    @Test func thePhoneIsGivenTime() {
+        func run(_ seconds: Double, late: Int, isLeast: Bool) -> Bool {
+            var p = WorldPatience(), isEnough = false, t = 0.0, i = 0
+            while t < seconds {
+                let interval = i % 10 < late ? 0.04 : 1 / 60
+                isEnough = p.frame(interval: interval, due: 1 / 60, isLeast: isLeast) || isEnough
+                t += interval
+                i += 1
+            }
+            return isEnough
+        }
+        #expect(!run(60, late: 10, isLeast: false), "detail goes first")
+        #expect(!run(9, late: 10, isLeast: true))
+        #expect(run(11, late: 4, isLeast: true))
+        #expect(!run(60, late: 2, isLeast: true), "one in five late is seen, but is no reason")
+    }
+
+    /// Something that is not there at once: houses on their way.
+    @MainActor private final class Slow: WorldPart {
+        var isReady = false
+        func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+        func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+    }
+
+    /// The flat map stays until the houses are there, too; then all of it grows out of it.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theWorldComesWhenItIsReady() async throws {
+        let slow = Slow(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(slow) }
+        let p = try #require(made), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50), full = WorldFrame.rise(pitch: 50)
+        var isHeld = true
+        (r.fades, r.isHeld) = (true, { isHeld })
+        for _ in 0..<5 { await p.draw(camera) }
+        #expect(r.blend == 0)
+        slow.isReady = true
+        await p.draw(camera)
+        #expect(r.blend == 0, "not under a finger")
+        isHeld = false
+        var rises: [Double] = []
+        for _ in 0..<400 where rises.last ?? 0 < full {
+            await p.draw(camera)
+            if r.blend > 0 { rises.append(r.frame?.rise ?? 0) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(r.blend == 1 && rises.last == full)
+        #expect(rises.first ?? 1 < 0.1 && rises == rises.sorted() && rises.count > 5)
+        // Nobody waits for ever.
+        let never = Slow(), other = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(never) }
+        let o = try #require(other)
+        o.renderer.fades = true
+        let came = await o.rest(camera, within: 12) { o.renderer.blend == 1 }
+        #expect(came)
+    }
+
+    /// The renderer itself opens and closes it.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theWorldKeepsIt() async throws {
+        let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
+        let p = try #require(made)
+        p.renderer.watch = WorldWatch(d)
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        #expect(WorldDiary.last(in: d)?.isOpen == true)
+        for _ in 0..<8 { await p.draw(p.camera(46.6, 7.9, 15, 0)) }
+        #expect(WorldDiary.last(in: d)?.isOpen == false, "the map is flat")
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        p.renderer.sleep()
+        #expect(WorldDiary.last(in: d)?.isOpen == false, "another page lies over it")
+    }
+}

@@ -52,6 +52,8 @@ final class WorldRenderer {
     var wantsFrame: () -> Void = {}
     /// Seconds the last frame took of the main thread.
     private(set) var cpu = 0.0
+    /// Keeps the numbers of this iPhone, and says when it is too much for it.
+    var watch: WorldWatch?
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
     /// Seconds between the last two frames.
@@ -73,6 +75,14 @@ final class WorldRenderer {
     var keepsUp = true
     /// Seconds the flat map takes to give way, and to come back.
     private static let fade = 0.18
+    /// Seconds the flat map waits at most for the pictures of the ground and the houses, once the land is there; and those in which all of it then grows
+    /// out of a map that lies tilted.
+    private static let waits = 5.0, grows = 0.7
+    private var clearAt: Double?, isComing = false, growing = 1.0
+    /// A finger is on the map: nothing grows out of it under that.
+    var isHeld: () -> Bool = { false }
+    /// What the phone may draw in a frame: what it could the last time.
+    func start(room: Int) { let s = budget.strain; budget = Budget(room: room); budget.strain = s }
 
     func add(_ part: any WorldPart) {
         waiting.append(part)
@@ -128,14 +138,15 @@ final class WorldRenderer {
         self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
         let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
-        guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { last = 0; return }
+        guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { (last, clearAt, isComing) = (0, nil, false); return }
         let began = CACurrentMediaTime(), mark = signposts.beginInterval("prepare")
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
+        if wanted { watch?.wanted(began) }
         // (a frame that had time says nothing about whether the phone keeps up, nor does the first second, when all is made new)
         if keepsUp, step > 0 {
-            if hadTime { if isStill { budget.rest(min(step, 1)) } } else if blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, loads: context.feed.delivered > 0) }
+            if hadTime { if isStill { budget.rest(min(step, 1)) } } else if blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, draws: context.calls, loads: context.feed.delivered > 0) }
         }
         if blend == 0 || step == 0 { cameAt = began }
         if gpu.ring.overflowed { gpu.ring.forgetOverflow(); overflowedAt = began; budget.lost() }
@@ -149,13 +160,21 @@ final class WorldRenderer {
         // How many points the land in the middle may still be off: what is drawn there would move that much.
         let points = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) / MapCamera.away(camera)
         let isClear = context.ground?.off(at: camera.middle).map { $0 * points < Self.clear } ?? false
+        if growing < 1, blend > 0 { growing = min(1, growing + min(step, 0.05) / Self.grows) }
+        anchor.grown = growing * growing * (3 - 2 * growing)
         let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { self.context.height(at: $0) }
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
-        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
+        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear && (isComing || comes(began))), goal = isShown ? 1.0 : 0.0
+        if blend == 0 {
+            // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
+            if isShown, !isComing { growing = fades && isTilted ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
+            isComing = isShown
+        }
+        again = again || isShown && growing < 1
         // The flat map is back under the world a few degrees before it is seen: it reads a part of its tiles again (6 of 27, measured).
         let hides = camera.pitch > (covers ? Self.hides.lowerBound : Self.hides.upperBound)
         if goal == 0, covers { wait = 3 }
@@ -198,9 +217,22 @@ final class WorldRenderer {
         }
         e.endEncoding()
         drawn = true
+        // (as the budget counts them; a frame that took in tiles is late for the traveller all the same)
+        watch?.frame(began, interval: step > 0 && !hadTime && blend == 1 && began - cameAt > 1 ? step : nil, due: due, budget: budget, lost: gpu.ring.failures, feed: context.feed, isWhole: blend == 1)
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
         (cpu, interval) = (CACurrentMediaTime() - began, step)
+    }
+
+    /// The map lies tilted: what comes in now does not grow with the tilt.
+    private var isTilted: Bool { camera.map { WorldFrame.rise(pitch: $0.pitch) > 0.3 } ?? false }
+    /// Whether the flat map gives way now: nobody is to look at an empty town.
+    private func comes(_ now: Double) -> Bool {
+        let from = clearAt ?? now
+        clearAt = from
+        if !fades || (now - from > Self.waits || parts.allSatisfy(\.isReady)) && !(isTilted && isHeld()) { clearAt = nil; return true }
+        context.soon(0.2)
+        return false
     }
 
     /// The land and the buildings keep what they can have again up to limits of their own, together all there is: whoever comes later finds
@@ -309,6 +341,7 @@ final class WorldRenderer {
     /// Another page lies over the map and it draws no more frames: nothing is loaded, and what can be had again goes. What is in the picture
     /// stays, so that it is there again in the first frame, all of it.
     func sleep() {
+        watch?.close()
         context.feed.rest()
         pausing?.cancel()
         last = 0
@@ -317,6 +350,7 @@ final class WorldRenderer {
 
     /// The map is flat: nothing more is loaded, and after a while what can be had again goes.
     private func left() {
+        watch?.close()
         context.feed.rest()
         resting?.cancel()
         resting = Task { [weak self] in
