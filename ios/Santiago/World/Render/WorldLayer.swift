@@ -188,7 +188,11 @@ final class WorldMap: MapWorld {
         draw(t)
     }
 
-    func shapesChanged() { if let host { draw(host.theme) } }
+    func shapesChanged() {
+        // (a map that stands still and has no room asks for it less and less often: something new does not wait for that)
+        renderer.gpu.arena.pause = WorldArena.soonest
+        if let host { draw(host.theme) }
+    }
 
     /// The map's lines and the edges of its areas. (Not in the world: what fills an area, and tiles.)
     private func draw(_ t: MapTheme) {

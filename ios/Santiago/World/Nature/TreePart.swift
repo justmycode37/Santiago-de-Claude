@@ -57,6 +57,8 @@ final class TreePart: WorldPart {
     /// Less while there are too many trees: first they are coarser from nearer on, then they are seen from less far.
     private(set) var fine = 1.0, thin = 1.0
     var limit = 24 << 20
+    /// Tiles that are kept, whether they are seen or not: above it those not in the picture go.
+    var most = 700
     /// For the tests: placing a tile's trees takes until this returns.
     var slowly: (() async -> Void)?
 
@@ -275,8 +277,13 @@ final class TreePart: WorldPart {
         guard groves[key] == nil, head.count == 4, !trees.isEmpty else { nothing.insert(key); return }
         while bytes + trees.count * MemoryLayout<TreeStand>.stride > limit, let old = groves.min(by: { $0.value.used < $1.value.used }), old.value.used < gpu.ring.frame - 8 { drop(old.key, gpu) }
         groves[key] = Grove(trees, head, TreeGrid.rect(key), used: gpu.ring.frame, asked: ProcessInfo.processInfo.systemUptime)
-        if groves.count > 700 { shrink() }
+        if groves.count > most { dropUnused(gpu) }
         if houses.count > 60 { houses.removeAll() }
+    }
+
+    /// Those that were not in the picture in the last frames.
+    private func dropUnused(_ gpu: WorldGPU) {
+        for (k, g) in groves where g.used < gpu.ring.frame - 8 && !g.isPlacing { drop(k, gpu) }
     }
 
     private func drop(_ key: TileKey, _ gpu: WorldGPU) {
@@ -300,7 +307,7 @@ final class TreePart: WorldPart {
             (houses, seen, draws) = ([:], [], [])
             return
         }
-        for (k, g) in groves where g.used < gpu.ring.frame - 8 && !g.isPlacing { drop(k, gpu) }
+        dropUnused(gpu)
     }
 }
 

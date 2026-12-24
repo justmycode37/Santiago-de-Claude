@@ -26,7 +26,7 @@ final class WorldRenderer {
     private var building = 0
     private var targets: Targets?
     /// 0 while the flat map is seen, 1 once the world is all there is.
-    private(set) var blend = 0.0
+    private(set) var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
     /// The share of the targets this frame is drawn into.
     private var part = SIMD2<Float>(1, 1)
     private var drawn = false
@@ -278,7 +278,6 @@ final class WorldRenderer {
 
     /// The system is short of memory.
     func shrink() {
-        context.isSeen = blend > 0
         parts.forEach { $0.shrink() }
         gpu.arena.pause = WorldArena.soonest
         targets = nil
