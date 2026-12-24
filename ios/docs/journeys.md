@@ -61,7 +61,8 @@ The model, by what it answers:
   that change when live times move still resolve, see `aliases` in the store).
 - `app.journeys.timeline` / `timelines[id]`: the journey as steps with the times, platforms and walks as they are now. The store asks
   `GetTrip` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
-  and the app is active (`isOpen`; a trip that is followed goes on asking, [live.md](live.md)), and routes a walk again
+  and the app is active (`isOpen`; a trip that is followed goes on asking, and so does one with a reminder to leave, `keepAwaited`, [live.md](live.md)),
+  at once where a journey's screen or the list is made anew, and routes a walk again
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
   `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
@@ -74,6 +75,9 @@ The model, by what it answers:
   they were where no answer comes, and says so in `notice`.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
+- **A cancelled journey** has "Next at 04:08" in Start's place: the first of the list that leaves after now and whose rides and changes all work (`JourneyListModel.next`; nothing
+  is asked for to draw it). Where the list has none it is "Other journeys": back to the list, which asks for later ones (`findLater`). The line of a ride that does not run
+  is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stay at the via, Less outside and the way to the walking settings.
 - Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the

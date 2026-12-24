@@ -26881,6 +26881,50 @@
         }
       }
     },
+    "Next at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste um %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prochain à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossimo alle %@"
+          }
+        }
+      }
+    },
+    "Next at %@: opens the next journey that runs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste um %@: öffnet die nächste Verbindung, die fährt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prochain à %@ : ouvre le prochain trajet assuré"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossimo alle %@: apre il prossimo viaggio non soppresso"
+          }
+        }
+      }
+    },
     "Next departures": {
       "localizations": {
         "de": {
@@ -31406,6 +31450,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Altre date"
+          }
+        }
+      }
+    },
+    "Other journeys": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere Verbindungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autres trajets"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altri viaggi"
+          }
+        }
+      }
+    },
+    "Other journeys: back to the list": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere Verbindungen: zurück zur Liste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autres trajets : retour à la liste"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altri viaggi: torna all’elenco"
           }
         }
       }

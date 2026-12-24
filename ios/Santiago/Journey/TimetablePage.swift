@@ -86,35 +86,45 @@ struct TimetableRow: View {
     /// The time scale of the ways to meet, shared by the rows.
     var scale: JoinScale?
     @Environment(\.dynamicTypeSize) private var size
+    private var pale: Double { row.gone ? JourneyRowModel.pale : 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            JourneyRowPair {
-                Text(line: "\(row.leave) – \(row.arrive)")
-                    .font(.title3.bold()).monospacedDigit()
-                    .strikethrough(row.cancelled)
-                    .foregroundStyle(row.cancelled ? .secondary : .primary)
-                    .contentTransition(.numericText())
-            } trailing: {
-                Text(verbatim: row.duration).foregroundStyle(.secondary)
+            Group {
+                JourneyRowPair {
+                    Text(line: "\(row.leave) – \(row.arrive)")
+                        .font(.title3.bold()).monospacedDigit()
+                        .strikethrough(row.cancelled)
+                        .foregroundStyle(row.cancelled ? .secondary : .primary)
+                        .contentTransition(.numericText())
+                } trailing: {
+                    Text(verbatim: row.duration).foregroundStyle(.secondary)
+                }
+                JourneyRowPair {
+                    JourneyChainView(chain: row.chain)
+                } trailing: {
+                    if let b = row.board, !b.platform.label.isEmpty { PlatformSign(platform: b.platform, full: true).font(.subheadline) }
+                }
             }
-            JourneyRowPair {
-                JourneyChainView(chain: row.chain)
-            } trailing: {
-                if let b = row.board, !b.platform.label.isEmpty { PlatformSign(platform: b.platform, full: true).font(.subheadline) }
-            }
+            .opacity(pale)
             WrapLayout(spacing: 10, lineSpacing: 4) {
+                // (the one word that must be read: never pale)
                 if row.cancelled { Text(verbatim: row.title).fontWeight(.semibold).foregroundStyle(Palette.alert) }
-                words
-                if let b = row.board { DelayText(minutes: b.late) }
-                JourneyRowFlags(row: row)
+                Group {
+                    words
+                    if let b = row.board { DelayText(minutes: b.late) }
+                    JourneyRowFlags(row: row)
+                }
+                .opacity(pale)
             }
             .font(.subheadline)
-            if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
-            JourneyRowNotes(row: row)
+            Group {
+                if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
+                JourneyRowNotes(row: row)
+            }
+            .opacity(pale)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .opacity(row.gone ? 0.55 : 1)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)

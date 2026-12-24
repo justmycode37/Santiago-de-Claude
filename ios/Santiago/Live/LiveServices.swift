@@ -68,7 +68,7 @@ final class LiveServices {
     /// A notification was tapped, or one of its buttons: to the journey it is about.
     private func acted(_ a: ReminderCenter.Answer) {
         makeRoom()
-        guard a.kind == .leave else {
+        guard a.kind == .leave || a.kind == .off else {
             // (the app was ended meanwhile: they want it back)
             guard tracking.isTracking else { return tracking.resume(findsAnotherWay: a.action == .replan) }
             openTracking()

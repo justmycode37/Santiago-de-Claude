@@ -11,6 +11,7 @@ struct JourneyRow: View {
     var scale: JoinScale?
 
     @Environment(\.dynamicTypeSize) private var size
+    private var pale: Double { row.gone ? JourneyRowModel.pale : 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -19,32 +20,36 @@ struct JourneyRow: View {
                     .font(.title3.bold())
                     .foregroundStyle(row.cancelled ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.primary))
                     .contentTransition(.numericText())
+                    .opacity(row.cancelled ? 1 : pale) // (the one word that must be read)
             } trailing: {
                 Text("\(Text("Arrive").font(.subheadline).foregroundStyle(.secondary)) \(Text(verbatim: row.arrive).font(.title3.bold()).monospacedDigit())")
+                    .opacity(pale)
             }
-            JourneyRowPair {
-                JourneyChainView(chain: row.chain)
-            } trailing: {
-                Text(line: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 3 : 1)
-            }
-            if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
-            if row.board != nil || row.flag != nil || row.skipped != nil || row.crowd != nil {
-                WrapLayout(spacing: 12, lineSpacing: 4) {
-                    if let b = row.board {
-                        HStack(spacing: 5) {
-                            Text("Board \(b.clock)").monospacedDigit().foregroundStyle(.secondary)
-                            DelayText(minutes: b.late)
-                            PlatformSign(platform: b.platform)
-                        }
-                    }
-                    JourneyRowFlags(row: row)
+            Group {
+                JourneyRowPair {
+                    JourneyChainView(chain: row.chain)
+                } trailing: {
+                    Text(line: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 3 : 1)
                 }
-                .font(.subheadline)
+                if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
+                if row.board != nil || row.flag != nil || row.skipped != nil || row.crowd != nil {
+                    WrapLayout(spacing: 12, lineSpacing: 4) {
+                        if let b = row.board {
+                            HStack(spacing: 5) {
+                                Text("Board \(b.clock)").monospacedDigit().foregroundStyle(.secondary)
+                                DelayText(minutes: b.late)
+                                PlatformSign(platform: b.platform)
+                            }
+                        }
+                        JourneyRowFlags(row: row)
+                    }
+                    .font(.subheadline)
+                }
+                JourneyRowNotes(row: row)
             }
-            JourneyRowNotes(row: row)
+            .opacity(pale)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .opacity(row.gone ? 0.55 : 1)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
         .background { if isSelected { mark.padding(.horizontal, -12) } }

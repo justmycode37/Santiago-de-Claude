@@ -63,6 +63,8 @@ struct JourneyDetailScreen: View {
         .ownHeader()
         .onAppear {
             store.select(id: journeyID)
+            // (a screen made anew: its times may be of a while ago, and the store's next round half a minute away)
+            Task { await store.poll() }
             #if DEBUG
             if focus == nil { focus = JourneyScenes.step }
             #endif
@@ -124,9 +126,16 @@ struct JourneyDetailScreen: View {
     /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
         Ticking(every: 10) { _ in
-            let c = context(j)
-            JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span) && !t.isCancelled(c), canJoin: store.canJoin, focus: $focus)
+            let c = context(j), isOver = t.hasEnded(now: c.now, c.span), isCancelled = t.isCancelled(c)
+            JourneyActions(journey: j, timeline: t, canStart: !isOver && !isCancelled, canJoin: store.canJoin, instead: isCancelled && !isOver ? instead(of: j, c) : nil, focus: $focus)
         }
+    }
+
+    /// Where to go from a journey that does not run: the next one of the list that does.
+    private func instead(of j: Journey, _ c: SheetContext) -> JourneyActions.Instead {
+        let list = store.journeys.filter { store.join?.meetings[$0.id]?.offered != false }
+        let spans = Dictionary(list.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } }, uniquingKeysWith: { a, _ in a })
+        return JourneyListModel.next(list.compactMap { store.timelines[$0.id] }, insteadOf: j.id, spans: spans, c).map { .next($0.id, at: $0.clock) } ?? .others
     }
 
     // MARK: The map
@@ -224,10 +233,14 @@ private struct JourneyHead: View {
 
 /// What stays at the bottom while the steps scroll under it: Start, round buttons for the ticket, sharing and saving, and ••• with the rest.
 private struct JourneyActions: View {
+    /// In Start's place where the journey does not run.
+    enum Instead { case next(String, at: String), others }
+
     let journey: Journey
     let timeline: JourneyTimeline
     let canStart: Bool
     let canJoin: Bool
+    let instead: Instead?
     @Binding var focus: StepFocus?
 
     @Environment(AppModel.self) private var app
@@ -240,12 +253,16 @@ private struct JourneyActions: View {
     @State private var showFares = false
 
     /// A friend's trip that can be joined: that is what the journey was opened for.
-    private var joins: Bool { store.shared != nil && canJoin }
+    private var joins: Bool { store.shared != nil && canJoin && instead == nil }
 
     var body: some View {
         VStack(spacing: 2) {
             if focus != nil { wholeJourney } else { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
-            FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
+            switch instead {
+            case .next(let id, let clock): FootBar(title: "Next at \(clock)", spoken: "Next at \(clock): opens the next journey that runs") { open(id) } others: { others }
+            case .others: FootBar(title: "Other journeys", spoken: "Other journeys: back to the list") { showOthers() } others: { others }
+            case nil: FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
+            }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sharesJourney($share)
@@ -297,6 +314,17 @@ private struct JourneyActions: View {
 
     private func shareIt() { share = .init { await store.share(journey) } }
     private func start() { app.open(.tracking(journey.id)) }
+    private func open(_ id: String) {
+        guard case .journeyDetail = app.path.last else { return }
+        Haptics.play(.select)
+        store.select(id: id)
+        app.path[app.path.count - 1] = .journeyDetail(id)
+    }
+    private func showOthers() {
+        Haptics.play(.select)
+        app.showJourneyList()
+        Task { await store.findLater() }
+    }
     private func join() { store.joinTrip(); app.showJourneyList() }
 }
 

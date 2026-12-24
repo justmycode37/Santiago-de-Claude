@@ -6,7 +6,7 @@ import Foundation
 // again, and where the traveller is on the via's stay.
 
 /// What live data takes from a ride since it was planned: the ride itself, or your stop on it.
-nonisolated enum RideTrouble: Sendable { case cancelled, from, to }
+nonisolated enum RideTrouble: String, Codable, Sendable { case cancelled, from, to }
 
 nonisolated extension JourneyRide {
     /// Your stop on it that is left out now: where you get on (not once you are on board), else where you get off.
