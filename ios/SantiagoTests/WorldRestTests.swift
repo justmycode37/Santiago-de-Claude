@@ -16,7 +16,7 @@ import Testing
     /// Without a connection the land that is in the app is drawn, and then the map rests, although nearly all of its tiles are missing.
     @Test func offlineTheMapRests() async throws {
         guard Self.hasLand else { return }
-        let folder = Self.folder(), feed = TileFeed(folder: folder) { _ in throw URLError(.notConnectedToInternet) }, land = LandPart(pictures: 24 << 20)
+        let folder = Self.folder(), feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }), land = LandPart(pictures: 24 << 20)
         defer { try? FileManager.default.removeItem(at: folder) }
         let made = await WorldPicture(feed: feed) { $0.add(land); $0.add(TreePart()) }, p = try #require(made)
         #expect(p.renderer.troubles == [])
@@ -35,12 +35,12 @@ import Testing
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let folder = Self.folder(), asked = OSAllocatedUnfairLock(initialState: 0), at = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let feed = TileFeed(folder: folder) { url in
+        let feed = TileFeed(folder: folder, fetch: { url in
             guard url.path.contains("swissbuildings3d"), !url.path.hasSuffix(".json") else { return (Data(), 200) }
             asked.withLock { $0 += 1 }
             try await Task.sleep(for: .seconds(60))
             return (Data(), 200)
-        }
+        })
         let made = await WorldPicture(feed: feed) { $0.add(GridPart(at, height: 540)); $0.add(BuildingPart(sets: .built)) }, p = try #require(made), c = p.camera(at.latitude, at.longitude, 16, 60)
         let isAsked = await p.rest(c) { asked.withLock { $0 } > 0 }
         #expect(isAsked)
@@ -60,10 +60,10 @@ import Testing
         // Hills, with a tile on every level down to the 12th. (The app's overview alone is too coarse here for the world to be shown.)
         let hills = LandTests.tile(8, low: 500, high: 900) { x, y in 500 + 400 * sin(.pi * x) * sin(.pi * y) }, folder = Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let feed = TileFeed(folder: folder) { url in
+        let feed = TileFeed(folder: folder, fetch: { url in
             guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
             return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (hills, 200) : (Data(), 403)
-        }
+        })
         // (a level grid at the height of the land in the middle: half of the picture is land, which without a map drawn on it has one colour)
         let land = LandPart(pictures: 24 << 20), made = await WorldPicture(feed: feed) { $0.add(GridPart(CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091), height: 545)); $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
         // Every 5th byte: all four of a pixel in turn.
@@ -94,11 +94,11 @@ import Testing
         let line = BridgeTests.across.line, file = try BridgeTests.file([BridgeTests.across, BridgeTests.Piece(way: 3, id: 2, line: line.map { $0 + SIMD3(3000, 0, 0) })])
         let land = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }, folder = Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let feed = TileFeed(folder: folder) { url in
+        let feed = TileFeed(folder: folder, fetch: { url in
             // (a tile that is missing is only believed when the file that is always there is)
             guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
             return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (land, 200) : (Data(), 403)
-        }
+        })
         let bridges = BridgePart { BridgeFile(file) }, made = await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)); $0.add(bridges) }, p = try #require(made)
         #expect(p.renderer.troubles == [])
         // (from above the first to the west, from above the second to the east: the other one is behind)
@@ -146,12 +146,12 @@ import Testing
             return ("/\(k.level)/\(k.x)/\(k.y).i3dm", TreeFileTests.both([TreeFileTests.file([(p.0, p.1, 540, 20), (p.0 + 0.0002, p.1, 543, 12)])]))
         })
         let second = TreeGrid.key(CLLocationCoordinate2D(latitude: places[1].0, longitude: places[1].1)), comes = OSAllocatedUnfairLock(initialState: false)
-        let feed = TileFeed(folder: folder) { url in
+        let feed = TileFeed(folder: folder, fetch: { url in
             if url.path.hasSuffix(".terrain") { throw URLError(.notConnectedToInternet) }
             if url.path.hasSuffix("/\(second.level)/\(second.x)/\(second.y).i3dm") { while !comes.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) } }
             if url.path.hasSuffix(".i3dm") { return files.first { url.path.hasSuffix($0.key) }.map { ($0.value, 200) } ?? (Data(), 403) }
             return (Data(), 200)
-        }
+        })
         let trees = TreePart(), made = await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)); $0.add(trees) }, p = try #require(made)
         // The first tile's trees are placed for as long as the test wants.
         var isHeld = false, goesOn = false, isDone = false

@@ -195,7 +195,8 @@ struct WorldLineTests {
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
         let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
         func isBlue(_ north: Double, up: Double = 0) throws -> Bool {
-            let f = try #require(p.renderer.frame), spot = f.point(f.metres(Self.at(-60, north), height: 540 + up))
+            let f = try #require(p.renderer.frame)
+            let spot = f.point(f.metres(Self.at(-60, north), height: 540 + up))
             let c = p.colour(try #require(spot))
             return c.z > 0.9 && c.x < 0.1
         }

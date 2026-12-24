@@ -232,11 +232,11 @@ import Testing
         let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
         let ground = LandTests.tile(4, low: 200, high: 340) { _, _ in 300 }, folder = FileManager.default.temporaryDirectory.appending(path: "room-\(UUID())")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let feed = TileFeed(folder: folder) { url in
+        let feed = TileFeed(folder: folder, fetch: { url in
             if url.path.hasSuffix(".terrain") { return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (ground, 200) : (Data(), 403) }
             if url.path.hasSuffix("/1320/1630.b3dm") { return (houses, 200) }
             return url.path.hasSuffix(".b3dm") ? (Data(), 404) : (Data(), 200)
-        }
+        })
         let hoard = Hoard(), land = LandPart(pictures: 24 << 20), buildings = BuildingPart(sets: .built)
         let made = await WorldPicture(feed: feed) { $0.add(hoard); $0.add(land); $0.add(buildings) }, p = try #require(made)
         #expect(p.renderer.troubles == [])
