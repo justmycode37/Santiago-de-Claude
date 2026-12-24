@@ -24,6 +24,7 @@ struct ExplorePage: View {
             }
             .padding(.bottom, 24)
         }
+        .onChange(of: isShown) { if !isShown { store.leave() } }
         .task(id: watch) { await keepUpToDate() }
         .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") } }
     }

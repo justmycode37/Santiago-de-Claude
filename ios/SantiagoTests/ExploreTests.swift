@@ -251,6 +251,48 @@ final class ExploreTests: XCTestCase {
         XCTAssertTrue((store.today + store.later).allSatisfy { !$0.isAsked })
     }
 
+    /// A poor network: what waits can be read after a while, and no late answer takes it away while the page is in front.
+    func testALateAnswerLeavesTheRow() async {
+        let store = ExploreStore(patience: .milliseconds(50)) { [data] in data }
+        var before: [String] = [], isGrey = false
+        let ask: ExploreStore.Ask = { s, _, _ in
+            isGrey = isGrey || store.today.contains(where: \.isAsked)
+            while store.today.contains(where: \.isAsked) { try await Task.sleep(for: .milliseconds(5)) }
+            if before.isEmpty { before = store.today.map(\.id) }
+            return s.id == "ski:a" ? .none : .takes(minutes: s.id == "ski:b" ? 300 : 40, arrival: self.sunday + 2400, by: .train)
+        }
+        await store.update(circumstances(), now: sunday, ask: ask)
+        XCTAssertTrue(isGrey, "grey at first")
+        XCTAssertEqual(before.count, 3)
+        XCTAssertTrue(before.contains("ski:a") && before.contains("ski:b"), "\(before)")
+        XCTAssertEqual(store.today.map(\.id), before, "no way there, and too long a way: the rows stay")
+        XCTAssertEqual(store.today.filter { $0.travel == nil }.map(\.id).sorted(), ["ski:a", "ski:b"], "without a time")
+        XCTAssertEqual(store.today.first { $0.id == "trip:t" }?.travel?.minutes, 40, "the time is added")
+        // a minute later too, without being asked again
+        await store.update(circumstances(), now: sunday + 60) { s, _, _ in XCTFail(s.id); return .none }
+        XCTAssertEqual(store.today.map(\.id), before)
+        // when one comes back to the page they are gone
+        store.leave()
+        await store.update(circumstances(), now: sunday + 120, ask: ask)
+        XCTAssertFalse(store.today.contains { ["ski:a", "ski:b"].contains($0.id) })
+        XCTAssertTrue(store.today.contains { $0.id == "ski:c" })
+    }
+
+    func testClosedLiftsHeardOfLateLeaveTheRow() async {
+        let store = ExploreStore(patience: .milliseconds(50)) { [data] in data }
+        let ask: ExploreStore.Ask = { _, _, q in .takes(minutes: 40, arrival: (q.date ?? self.winter) + 2400, by: .train) }
+        let lifts: (String) async -> Int? = { _ in
+            while store.today.contains(where: \.isAsked) { try? await Task.sleep(for: .milliseconds(5)) }
+            return 0
+        }
+        await store.update(circumstances(kinds: [.ski]), now: winter, openLifts: lifts, ask: ask)
+        XCTAssertEqual(store.today.count, 3)
+        XCTAssertTrue(store.today.allSatisfy { if case .lifts(open: nil, _) = $0.why { true } else { false } }, "nothing says they are open")
+        store.leave()
+        await store.update(circumstances(kinds: [.ski]), now: winter + 60, openLifts: lifts, ask: ask)
+        XCTAssertEqual(store.today, [])
+    }
+
     func testRowsKeepTheirPlace() {
         func s(_ id: String) -> Suggestion { .init(id: id, kind: .trip, name: id, why: .sight(kind: "town"), at: bern, km: 1) }
         func rows(_ list: [String], _ before: [String]) -> [String] { ExploreStore.inPlace(list.map(s), before).map(\.id) }
@@ -351,6 +393,7 @@ final class ExploreTests: XCTestCase {
         await store.update(circumstances(kinds: [.ski]), now: at("2027-01-14T08:45"), openLifts: lifts, ask: ask)
         XCTAssertEqual(asked, [])
         XCTAssertEqual(store.today.count, 4, "closed for the night is not closed for the day")
+        store.leave() // (what can be read stays while the page is in front)
         await store.update(circumstances(kinds: [.ski]), now: at("2027-01-14T09:05"), openLifts: lifts, ask: ask)
         XCTAssertEqual(asked.count, ExploreStore.mostAreas, "\(asked)")
         XCTAssertEqual(Set(store.today.map(\.key)).intersection(asked), [])
