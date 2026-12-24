@@ -1,5 +1,6 @@
 // Live journey polling from Kante GetTrip, staleness reporting, and screen-reader change announcements.
 import { applyLiveTimes, fmtTime, isRide, lateMin, lineLabel, liveMs, modeOf, stopName, syncEnds, viaStep } from './journey-steps.ts';
+import { viasOf } from '../shared-journey.ts';
 import { tripLive } from './tracking.ts';
 import { platformOf, platformWord, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, renderHead, renderSheet } from './sheet-content.ts';
@@ -67,7 +68,7 @@ export function sayTripState(conn: Journey, state: 'alight' | 'off' | null, key 
 const liveSig = () => rides().map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay?.id, s.to.quay?.id,
   s.stops.map((c) => (c.skipped ? 1 : 0)).join(''),
   s.legs.map((_, n) => (rideTrip(s, n, true)?.cancelled ? 1 : 0)).join('')].join()).join(';')
-  + (journey.via ? `|${JSON.stringify(viaStep(journey.steps, journey.via.kanteId))}` : '');
+  + viasOf(journey.via).map((v) => `|${JSON.stringify(viaStep(journey.steps, v.kanteId, viasOf(v).length))}`).join('');
 export const platSig = () => rides().map((s) => `${platformOf(s.from)},${platformOf(s.to)}`).join(';');
 function kanteConnect(force?: boolean) {
   if (!KANTE?.base) return;
