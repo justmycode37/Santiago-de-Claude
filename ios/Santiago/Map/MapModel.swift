@@ -207,13 +207,18 @@ final class MapModel {
     @ObservationIgnored private(set) var wasLookedAt = false
     /// In this start, or in the one before.
     var usesMap: Bool { wasLookedAt || hasBegun && ahead.wasUsed }
-    /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who uses the map.
+    /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who has looked at the map,
+    /// or who uses it when the background came before it was done: not at each return.
     func mayMake3DAhead() -> Bool {
         let isFirst = begins(), p = ProcessInfo.processInfo
-        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical) && (isFirst || usesMap)
+        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
     }
     func makes3DAhead(_ now: Bool) { if ahead.making(now) { ahead.keep(in: defaults) } }
-    func made3DAhead() { if ahead.made() { ahead.keep(in: defaults) } }
+    func made3DAhead() {
+        wasMadeAhead = true
+        if ahead.made() { ahead.keep(in: defaults) }
+    }
+    @ObservationIgnored private var wasMadeAhead = false
     func looksAtMap() {
         begins()
         wasLookedAt = true

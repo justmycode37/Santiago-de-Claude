@@ -187,13 +187,15 @@ struct MapHostTests {
     private struct Start {
         let model: MapModel, host: MapHost, screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), defaults: UserDefaults
         var ahead: WorldAhead { WorldAhead.last(in: defaults) }
-        init(_ name: String, used: Bool = false, dozes: Duration = .milliseconds(20), _ away: MapModel.Away = .page, make: @escaping () -> World) {
+        /// - Parameter fell: the app went over the world being made the last time
+        init(_ name: String, used: Bool = false, fell: Bool = false, dozes: Duration = .milliseconds(20), _ away: MapModel.Away = .page, make: @escaping () -> World) {
             defaults = UserDefaults(suiteName: "map-host-tests-\(name)")!
             defaults.removePersistentDomain(forName: "map-host-tests-\(name)")
-            if used {
+            if used || fell {
                 var a = WorldAhead()
                 a.start(build: WorldDiary.app)
-                _ = a.looked()
+                if used { _ = a.looked() }
+                if fell { _ = a.making(true) }
                 a.keep(in: defaults)
             }
             model = MapModel(defaults: defaults)
@@ -237,12 +239,27 @@ struct MapHostTests {
         #expect(s.ahead.isMaking)
     }
 
+    /// The start after one the app did not outlive leaves it. That the map falls asleep in it all the same says nothing: the count stays.
+    @Test func theStartThatLeavesItForgetsNothing() async {
+        var made = 0
+        let s = Start("fell", fell: true) { made += 1; return World("w") }
+        #expect(await until { s.model.isAsleep && s.ahead.falls > 0 })
+        try? await Task.sleep(for: .milliseconds(600))
+        #expect(s.ahead.falls == 1 && made == 0)
+        // One that comes to its end behind the page is another thing.
+        let t = Start("made", fell: false) { World("w") }
+        #expect(await until { t.model.isAsleep && t.host.world != nil && !t.ahead.isMaking })
+        #expect(t.ahead.falls == 0)
+    }
+
     /// Short of memory, with nobody who has looked at the map: the world goes at once, and does not come back by itself.
     @Test func aMapNobodyLookedAtGivesItsMemoryBack() async {
         var made = 0
         let s = Start("memory", used: true) { made += 1; let w = World("w\(made)"); w.whole = false; return w }
         #expect(await until { s.host.world != nil })
+        let first = s.host.world as? World
         s.host.shortOfMemory()
+        #expect(first?.sleeps.last == true, "nothing is fetched for it any more")
         #expect(s.host.world == nil && s.model.isAsleep && s.host.view.map.isHidden && !s.ahead.isMaking)
         s.host.cameBack()
         try? await Task.sleep(for: .milliseconds(600))
@@ -256,21 +273,44 @@ struct MapHostTests {
         #expect(world?.sleeps.last == true && s.model.isAsleep && made == 2)
     }
 
-    /// The app goes to the background from another page. On the way back the world is made again for who uses the map, and only for them.
+    /// The app goes to the background from another page. On the way back the world is made again for who uses the map, and only for them; and only when it had not been done yet.
     @Test(arguments: [true, false]) func anAppInTheBackgroundKeepsNoWorldNobodySaw(used: Bool) async {
         var made = 0
-        let s = Start("background-\(used)", used: used) { made += 1; return World("w\(made)") }
+        let s = Start("background-\(used)", used: used, dozes: .seconds(60)) { made += 1; return World("w\(made)") }
         #expect(await until { s.host.world != nil })
+        let first = s.host.world as? World
         s.host.wentBehind()
-        #expect(s.host.world == nil)
+        #expect(s.host.world == nil && first?.sleeps.last == true, "nothing is fetched for it any more")
+        s.host.dozes = .milliseconds(20)
         s.host.cameBack()
         if used { #expect(await until { s.host.world != nil }) } else { try? await Task.sleep(for: .milliseconds(600)) }
         #expect((s.host.world != nil) == used && made == (used ? 2 : 1))
+        // It was there, and nobody came to look: not once more at each return.
+        #expect(await until { s.model.isAsleep })
+        s.host.wentBehind()
+        s.host.cameBack()
+        try? await Task.sleep(for: .milliseconds(600))
+        #expect(s.host.world == nil && made == (used ? 2 : 1))
         s.model.isAway = false
         s.model.isAway = true
         let world = s.host.world
         s.host.wentBehind()
         #expect(world != nil && s.host.world === world, "somebody has looked at it")
+    }
+
+    /// The real one, over a map that is open, with the phone in the pocket: whatever comes, no frame is asked for.
+    @Test func theWorldAsksForNoFrameInTheBackground() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let world = try #require(WorldMap(host, device: device))
+        func all() -> [Int] {
+            let steps: [() -> Void] = [{ world.shapesChanged() }, { world.behind(false) }, { world.asleep(false) }, { world.themeChanged(MapTheme(dark: true, satellite: false, textScale: 1, strong: false)) }]
+            return steps.map { let was = world.asks; $0(); return world.asks - was }
+        }
+        #expect(all() == [1, 1, 1, 1])
+        model.isBehind = true
+        #expect(all() == [0, 0, 0, 0])
+        model.isBehind = false
+        #expect(all() == [1, 1, 1, 1])
     }
 
     /// The phone is locked while the map is drawn behind another page (a followed trip may keep the app going): that ends at once, a place that comes then draws nothing
@@ -474,7 +514,8 @@ struct MapHostTests {
         func ground() -> MLNStyleLayer? { sight ?? (hasSight ? MLNBackgroundStyleLayer(identifier: identifier + "-sight") : nil) }
         func stop() {}
         func themeChanged(_ t: MapTheme) {}
-        func shapesChanged() {}
+        var shapes = 0
+        func shapesChanged() { shapes += 1 }
     }
 
     /// The world takes its picture of the flat map over the ground and under all that is ours; over photos also under the map's own lines, which the world's photos lack.

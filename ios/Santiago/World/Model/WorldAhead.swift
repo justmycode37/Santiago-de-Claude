@@ -40,8 +40,10 @@ nonisolated struct WorldAhead: Codable, Equatable, Sendable {
         return now != isMaking
     }
 
-    /// It came to its end, and the app is still there. - Returns: whether anything is new
+    /// It came to its end, and the app is still there. (A start that leaves it says nothing about it, nor does what somebody then has made by opening the map.)
+    /// - Returns: whether anything is new
     mutating func made() -> Bool {
+        guard isMaking, !hasFallen, falls < Self.most else { return false }
         defer { falls = 0 }
         return falls != 0
     }

@@ -134,15 +134,15 @@ ever be too slow: a library made with the app, or a binary archive.
 ### Before the map is opened
 The app opens on Now. 0.4 s after that page is there the world is made behind it, and the map draws its first picture to the end, so that opening it shows 3D in the first frame (`MapHost.makeWorldAhead`).
 It is left until the map is opened in Low Power Mode, on a hot phone, and for who has not looked at the map in the last five starts (only starts that somebody sees count). Went the app meanwhile, the next start leaves it, and after
-two such falls in a row this build does not try again (`WorldAhead`). The diary below is not open for it: 3D is not on the screen.
+two such falls in a row this build does not try again (`WorldAhead`); only a world made ahead that came to its end lies between two falls, not the start that leaves it. The diary below is not open for it: 3D is not on the screen.
 
 - **It has time until somebody asks.** What is built runs at low priority; is the map opened meanwhile, all of it is lifted (`WorldRenderer.hurry`). While the page in front is scrolled the map draws nothing.
 - **It costs no data that somebody pays for** (`WorldDoor`). As long as nobody looks at the map, Low Data Mode and, unless the map was looked at in this start or the last, mobile data mean: only what is in the app and on the disk. As
   the map is opened the rest is asked for at once.
 - **It ends with the app out of sight.** Nothing is begun unless the app is in front. In the background the map is hidden, nothing is loaded and no frame asked for (a followed trip keeps the app going there, and iOS ends one whose
-  graphics chip works); it goes on as the app comes back (`MapHost.wentBehind`, `cameBack`).
+  graphics chip works, also with the map open: `WorldMap.asksForFrame` is the one door); it goes on as the app comes back (`MapHost.wentBehind`, `cameBack`).
 - **It gives way.** On a memory warning behind another page the map goes to sleep at once. Has nobody looked at it since the app was started, the world goes, and is not made ahead again in this start; the same when the app goes to the
-  background, and then it is made again on the way back for who used the map the last time.
+  background. On the way back it is then made again for who used the map the last time, but only if it had not been done yet: not at each return. What goes ends what it has begun (`WorldRenderer.end`).
 - **Under the camera (AR), a station in 3D or a piste map** nothing is waited for: they need the phone, and the map sleeps after 2 s, whole or not (`MapModel.Away`).
 
 ### The land

@@ -549,6 +549,8 @@ final class MapHost: NSObject {
     private func letGo() {
         ahead?.cancel()
         ahead = nil
+        // (what is on its way to it ends, too)
+        world?.asleep(true)
         world = nil
     }
     /// The system was short of memory: nothing is made ahead any more in this start.
@@ -736,8 +738,9 @@ final class MapHost: NSObject {
                 if whole > 1 { break }
             }
             guard let self, !Task.isCancelled, !isClosed else { return }
-            sleep()
+            // (before `sleep`, which takes the mark back)
             if model.away != .under { model.made3DAhead() }
+            sleep()
         }
     }
     private func sleep() {

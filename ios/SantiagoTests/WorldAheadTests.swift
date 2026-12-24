@@ -23,7 +23,14 @@ struct WorldAheadTests {
         var a = WorldAhead(), tries = 0
         for _ in 0..<12 {
             a.start(build: "1")
-            if a.may(isSparing: false) { tries += 1; _ = a.making(true) } else { _ = a.looked() }
+            if a.may(isSparing: false) { tries += 1; _ = a.making(true); continue }
+            // The start that leaves it: the map falls asleep behind the page without a world, …
+            #expect(!a.made())
+            // … or is opened, and what was made for that comes to its end behind the page.
+            _ = a.looked()
+            _ = a.making(true)
+            #expect(!a.made(), "that is no world made ahead")
+            _ = a.making(false)
         }
         #expect(tries == WorldAhead.most)
         a.start(build: "2")
@@ -34,6 +41,7 @@ struct WorldAheadTests {
         a.start(build: "2")
         let news = [a.making(true), a.made(), a.made(), a.making(false)]
         #expect(news == [true, true, false, true])
+        #expect(!a.made(), "nothing was being made")
         _ = a.making(true)
         a.start(build: "2")
         a.start(build: "2")
@@ -175,7 +183,7 @@ struct WorldDoorTests {
         #expect(!part.has, "nobody is to see it")
     }
 
-    /// Opened while it is being built, one second after the start: all that is under way is lifted, also what a part has begun for itself.
+    /// Opened while it is being built, one second after the start: all that is under way is lifted, also what a part has begun for itself. Not when the map only falls asleep.
     @Test func anEarlyLookLiftsWhatIsUnderWay() async throws {
         final class Slow: WorldPart {
             var saw: [TaskPriority] = [], mayEnd = false
@@ -201,9 +209,38 @@ struct WorldDoorTests {
         for _ in 0..<5000 where slow.saw.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
         try #require(slow.saw == [.utility])
         r.isBehind = false
+        r.sleep()
+        for _ in 0..<50 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(slow.saw == [.utility], "nobody has asked for the map")
+        r.hurry()
         for _ in 0..<5000 where slow.saw.count < 2 { try await Task.sleep(for: .milliseconds(2)) }
         #expect(slow.saw.count == 2 && slow.saw.last ?? .background >= .userInitiated)
         slow.mayEnd = true
+    }
+
+    /// The map needs it no more, but its parts are being built still: that ends, and nothing of it stays.
+    @Test func aWorldNobodyNeedsDoesNotStay() async throws {
+        final class Steps: WorldPart {
+            static var begun = 0, stops = false
+            func build(_ gpu: WorldGPU) async throws {
+                Self.begun += 1
+                // (one program after another)
+                while !Self.stops { _ = try await gpu.library(WorldShaders.compose); try? await Task.sleep(for: .milliseconds(2)) }
+            }
+            func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        weak var gone: WorldRenderer?
+        do {
+            let device = try #require(MTLCreateSystemDefaultDevice()), r = try #require(WorldRenderer(device: device, feed: feed))
+            gone = r
+            r.add(Steps())
+            for _ in 0..<5000 where Steps.begun == 0 { try await Task.sleep(for: .milliseconds(2)) }
+            r.end()
+        }
+        for _ in 0..<5000 where gone != nil { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(gone == nil && Steps.begun == 1)
+        Steps.stops = true
     }
 
     /// One part cannot be built, another is on its way still: that is not all of it.
