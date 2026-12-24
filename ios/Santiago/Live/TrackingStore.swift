@@ -87,6 +87,8 @@ final class TrackingStore {
     @ObservationIgnored private let stationWays: (Set<StationAsk>) async -> [StationAsk: StationWay]
     /// So long a walk with a moved platform waits for the station's own way (s); then it has the engine's until that comes.
     @ObservationIgnored var stationS = 4.0
+    /// Those that wait for a station's way after that.
+    @ObservationIgnored private var lateWays: [Task<Void, Never>] = []
     /// Live times have come that the walks have not been looked at for.
     @ObservationIgnored private var hasMoved = false
     @ObservationIgnored private var asked = 0
@@ -169,7 +171,8 @@ final class TrackingStore {
         app.journeys.followedID = id
         (drawnVersion, nextPoll, tripAt) = (nil, nil, 0)
         round += 1
-        for name in ["trips", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
+        for name in ["trips", "walk", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
+        dropLateWays()
         ride.replanned()
         trip = f.trip
         kept = KeptTrip(journey: app.journeys.keepable(f.trip, of: own), end: f.trip.end, trip: own)
@@ -227,6 +230,7 @@ final class TrackingStore {
         session += 1
         loop?.cancel()
         tasks.cancelAll()
+        dropLateWays()
         (loop, follower, planned, watch, own, near) = (nil, nil, nil, nil, nil, [:])
         (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
         (journeyID, trip, guidance, place, offer, question) = (nil, nil, nil, nil, nil, nil)
@@ -357,16 +361,16 @@ final class TrackingStore {
         reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, now: now))
         // (the directions through a station are written once, in the language of then; a walk from where they stood is the engine's)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].reroute == nil }
-        tasks.cancel("stations") // (still in the language of then)
-        run("stations") { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
+        dropLateWays() // (in the language of then, as those under way)
+        run("stations", isLater: true) { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
     }
 
     // MARK: Live times
 
     /// Runs `work` for this journey, one of each name at a time.
-    private func run(_ name: String, _ work: @escaping (_ isMine: @escaping () -> Bool) async -> Void) {
+    private func run(_ name: String, isLater: Bool = false, _ work: @escaping (_ isMine: @escaping () -> Bool) async -> Void) {
         let mine = (session: session, round: round)
-        tasks.run(name) { [weak self] in
+        tasks.run(name, isLater: isLater) { [weak self] in
             await work { [weak self] in self?.session == mine.session && self?.round == mine.round && !Task.isCancelled }
         }
     }
@@ -427,14 +431,21 @@ final class TrackingStore {
         guard let f = follower else { return [] }
         let asks = steps.compactMap { i in f.stationAsk(i, prefs: stationPrefs).map { (step: i, ask: $0) } }
         guard !asks.isEmpty else { return [] }
-        let stationWays = stationWays, asking = Task { await stationWays(Set(asks.map(\.ask))) }
-        guard let limit else { return await take(asking.value, for: asks, isMine) }
-        if let ways = await Within.seconds(limit, { await asking.value }) { return await take(ways, for: asks, within: limit, isMine) }
-        Task { [weak self] in
-            let ways = await asking.value
+        let wanted = Set(asks.map(\.ask)), stationWays = stationWays
+        guard let limit else { return await take(stationWays(wanted), for: asks, isMine) }
+        // (a task of its own, as the answer is wanted after the limit too: it is ended by hand)
+        let asking = Task { await stationWays(wanted) }, ways = await Within.seconds(limit) { await asking.value }
+        guard isMine() else { asking.cancel(); return [] }
+        if let ways { return await take(ways, for: asks, within: limit, isMine) }
+        lateWays.append(Task { [weak self] in
+            let ways = await withTaskCancellationHandler { await asking.value } onCancel: { asking.cancel() }
             await self?.take(ways, for: asks, isMine)
-        }
+        })
         return []
+    }
+    private func dropLateWays() {
+        lateWays.forEach { $0.cancel() }
+        lateWays = []
     }
     private var stationPrefs: (_ day: String?) -> StationRouter.Prefs {
         let settings = settings
@@ -458,11 +469,11 @@ final class TrackingStore {
 
     /// The walk from where they are, off the way.
     private func walk(_ ask: WalkAsk) {
-        let mine = (session, round), engine = engine
-        Task { [weak self] in
+        let engine = engine
+        run("walk", isLater: true) { [weak self] isMine in
             var walk: Kante_V1_Walk?, refused = false
             do { walk = try await engine.walk(ask.request) } catch { refused = (error as? KanteError)?.reason == .refused }
-            guard let self, (session, round) == mine, follower != nil else { return }
+            guard isMine(), let self, follower != nil else { return }
             if follower!.answered(ask, walk: walk, refused: refused, now: now) {
                 watch?.took(ask.step, in: follower!.trip)
                 feel.rerouted()
