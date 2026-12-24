@@ -346,6 +346,12 @@ final class MapModel {
         for m in moves { m(host) }
     }
 
+    #if DEBUG
+    /// The place in the middle of the free part and where a place is on the screen, in the frame drawn last (`VehicleTrace`).
+    var debugMiddle: CLLocationCoordinate2D { host.map { $0.view.coordinate(at: CGPoint(x: $0.freeRect.midX, y: $0.freeRect.midY)) } ?? center }
+    func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? { host?.projection()?.point(c) }
+    #endif
+
     func settled(_ v: MapViewport) { viewport = v }
     func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }
 

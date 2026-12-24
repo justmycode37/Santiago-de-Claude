@@ -335,6 +335,12 @@ final class VehicleLayer: MapLayer {
         let there = surface.point(for: c)
         return hypot(at.x + p.x - there.x, at.y + p.y - there.y)
     }
+    /// Where on the screen a vehicle's last part is drawn, or its badge.
+    func debugPlace(_ id: String) -> CGPoint? {
+        guard let ground, let at = ground.seenAt, let g = glyphs[id] else { return nil }
+        let p = (g.debugMiddle ?? CGPoint(x: g.box.midX, y: g.box.midY)).applying(ground.content.affineTransform())
+        return CGPoint(x: at.x + p.x, y: at.y + p.y)
+    }
     /// Those that say where they go.
     var signed: [String] { glyphs.filter(\.value.isSigned).keys.sorted() }
     func isElement(_ e: UIAccessibilityElement, of id: String) -> Bool { spokenOnes[id] === e }
