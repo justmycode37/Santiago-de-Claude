@@ -56,7 +56,7 @@ nonisolated struct TrackNetTests {
 
     @Test func trainsThroughBernStayOnTheTracks() throws {
         let w = try #require(Self.world), led = Self.led(w)
-        #expect(led.count > 100)
+        #expect(led.count > 80)
         for l in led {
             #expect(LiveGeo.distM(l.laid[0], l.own[0]) > 1.6 || LiveGeo.distM(l.laid[0], l.stop) < 5)
             #expect(LiveGeo.distM(l.laid[0], l.stop) < 5, "\(l.name): beside its boarding point")

@@ -231,6 +231,8 @@ nonisolated struct TrackNet: Sendable {
         for i in way.points.indices where (a == nil || way.cum[i] > low + 0.05) && (b == nil || way.cum[i] < high - 0.05) { points.append(way.points[i]); cum.append(way.cum[i]) }
         if let b { add(b.points.reversed(), from: high, b.metres) }
         guard points.count > 1 else { return nil }
-        return LiveLine(points.map { plane.back($0) }, cum: cum.map { $0 / 1000 })
+        // (the plane is a little off over a long way: it is as long as it was measured on the globe)
+        let scale = LiveGeo.lengthKm(line) / total
+        return LiveLine(points.map { plane.back($0) }, cum: cum.map { $0 * scale })
     }
 }
