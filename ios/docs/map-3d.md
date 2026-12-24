@@ -124,6 +124,10 @@ that fails is left out), adds its `TileSource` to the feed, and draws in the pas
 Shaders are text in Swift, made into programs as the app starts: the Mac needs no Metal toolchain to build the app. `WorldRenderTests` makes all of them on the Mac, so a
 mistake in one fails a test and is not first seen on a phone. All parts are built at once, and what two of them share (stations and stops) is made once.
 
+Metal keeps what it has compiled: from the second start on all nine texts together took 5–16 ms (24 December 2026, on a Mac that was very busy, so rather too much). Only the first start after an install or an update compiles them: on the
+same Mac with little else to do the whole world then took 0.55–0.68 s to build, behind Now for most. (Once a second start compiled again, seconds after the first. An iPhone has not been measured.) A later step, should that first start
+ever be too slow: a library made with the app, or a binary archive.
+
 ### Before the map is opened
 The app opens on Now. 0.4 s after that page is there the world is made behind it, and the map draws its first picture to the end, so that opening it shows 3D in the first frame (`MapHost.makeWorldAhead`).
 It is left until the map is opened in Low Power Mode, on a hot phone, and for who has not looked at the map in the last five starts (only starts that somebody sees count). Went the app meanwhile, the next start leaves it, and after
