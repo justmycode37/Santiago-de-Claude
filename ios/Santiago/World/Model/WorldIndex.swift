@@ -62,10 +62,14 @@ nonisolated final class WorldIndex: Sendable {
     }
 
     private struct Cache {
-        var bitmaps: [Kind: [UInt8]] = [:]
+        var bitmaps: [Kind: [UInt8]?] = [:]
         var land: LandTable?
         var landLoaded = false
+        var warming = false
     }
+
+    /// Exact terrain `layer.json` version stamped into `world-index.bin`; any newer terrain version bypasses the index.
+    static let landVersion = "1.43646.0"
 
     private let data: Data
     private let sections: [Kind: Section]
@@ -90,6 +94,40 @@ nonisolated final class WorldIndex: Sendable {
         (self.data, self.sections) = (data, map)
     }
 
+    /// Inflates all bundled availability sections off the main thread so the first frame never decompresses on the main thread.
+    @concurrent func warm() async {
+        for (kind, section) in sections {
+            if kind == .land {
+                let already = cache.withLock { $0.landLoaded }
+                if !already {
+                    let loaded = inflate(section).flatMap(LandTable.init)
+                    cache.withLock { c in
+                        if !c.landLoaded { c.land = loaded; c.landLoaded = true }
+                    }
+                }
+            } else {
+                let already = cache.withLock { $0.bitmaps[kind] != nil }
+                if !already {
+                    let side = 1 << section.level
+                    let raw = inflate(section).flatMap { $0.count == side * side / 8 ? $0 : nil }
+                    cache.withLock { c in
+                        if c.bitmaps[kind] == nil { c.bitmaps[kind] = raw }
+                    }
+                }
+            }
+        }
+    }
+
+    private func warmInBackground() {
+        let shouldStart = cache.withLock { c -> Bool in
+            guard !c.warming else { return false }
+            c.warming = true
+            return true
+        }
+        guard shouldStart else { return }
+        Task.detached(priority: .userInitiated) { [self] in await self.warm() }
+    }
+
     private func inflate(_ s: Section) -> [UInt8]? {
         var out = [UInt8](repeating: 0, count: s.rawSize)
         let decoded = data.withUnsafeBytes { all in
@@ -104,10 +142,16 @@ nonisolated final class WorldIndex: Sendable {
     private func bitmap(_ kind: Kind, expectedTag: Int) -> ([UInt8], side: Int)? {
         guard let s = sections[kind], s.tag == expectedTag else { return nil }
         let side = 1 << s.level
-        if let hit = cache.withLock({ $0.bitmaps[kind] }) { return (hit, side) }
-        guard let raw = inflate(s), raw.count == side * side / 8 else { return nil }
-        cache.withLock { $0.bitmaps[kind] = raw }
-        return (raw, side)
+        if let entry = cache.withLock({ $0.bitmaps[kind] }) {
+            return entry.map { ($0, side) }
+        }
+        if Thread.isMainThread {
+            warmInBackground()
+            return nil
+        }
+        let raw = inflate(s).flatMap { $0.count == side * side / 8 ? $0 : nil }
+        cache.withLock { c in if c.bitmaps[kind] == nil { c.bitmaps[kind] = raw } }
+        return raw.map { ($0, side) }
     }
 
     /// Whether a building cell exists in the bundled index for `day`; nil when the index does not cover `day` or `set`.
@@ -132,14 +176,15 @@ nonisolated final class WorldIndex: Sendable {
         return bits[idx >> 3] & (1 << (idx & 7)) != 0
     }
 
-    /// Whether a terrain tile at levels 10…18 exists in the bundled index; nil outside those levels or if tag differs.
-    func hasLand(_ k: TileKey, day: Int = 20250101) -> Bool? {
-        guard k.level >= 10, k.level <= 18, let s = sections[.land], s.tag == day else { return nil }
-        let table: LandTable? = cache.withLock { c in
-            if c.landLoaded { return c.land }
+    /// Whether a terrain tile at levels 10…18 exists in the bundled index; nil outside those levels or if `day` or `version` differs.
+    func hasLand(_ k: TileKey, day: Int = 20250101, version: String = landVersion) -> Bool? {
+        guard k.level >= 10, k.level <= 18, version == Self.landVersion, let s = sections[.land], s.tag == day else { return nil }
+        let loadedState: (loaded: Bool, table: LandTable?) = cache.withLock { ($0.landLoaded, $0.land) }
+        if loadedState.loaded { return loadedState.table?.contains(k) }
+        if Thread.isMainThread {
+            warmInBackground()
             return nil
         }
-        if let table { return table.contains(k) }
         let loaded = inflate(s).flatMap(LandTable.init)
         cache.withLock { c in
             if !c.landLoaded { c.land = loaded; c.landLoaded = true }
@@ -147,9 +192,13 @@ nonisolated final class WorldIndex: Sendable {
         return loaded?.contains(k)
     }
 
-    /// The app's bundled index, mapped into memory; nil when not present.
-    static let app: WorldIndex? = (Bundle.main.url(forResource: "world-index", withExtension: "bin", subdirectory: "Data/Map")
-        ?? Bundle.main.url(forResource: "world-index", withExtension: "bin")
-        ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/world-index.bin") })
-        .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(WorldIndex.init)
+    /// The app's bundled index, mapped into memory and warmed off the main thread; nil when not present.
+    static let app: WorldIndex? = {
+        let idx = (Bundle.main.url(forResource: "world-index", withExtension: "bin", subdirectory: "Data/Map")
+            ?? Bundle.main.url(forResource: "world-index", withExtension: "bin")
+            ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/world-index.bin") })
+            .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(WorldIndex.init)
+        idx?.warmInBackground()
+        return idx
+    }()
 }

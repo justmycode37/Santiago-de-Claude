@@ -365,12 +365,12 @@ final class LandStore {
 
     /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.
     func off(at p: CLLocationCoordinate2D) -> Double? {
-        let landDay = DatedSet.land.now.day
+        let land = DatedSet.land.now
         var k = LandGrid.key(LandTree.last, p), finer: TileKey?
         while k.level >= LandTree.first {
             if slots[k] != nil {
                 return finer.map { f in
-                    let absent = empty.contains(f) || WorldIndex.app?.hasLand(f, day: landDay) == false
+                    let absent = empty.contains(f) || WorldIndex.app?.hasLand(f, day: land.day, version: land.version) == false
                     return absent ? 0 : LandGrid.nominal(Int(k.level)) * LandTree.share
                 } ?? 0
             }
@@ -393,7 +393,7 @@ nonisolated struct LandSource: TileSource {
     func url(_ k: TileKey) -> URL? {
         guard LandGrid.exists(k) else { return nil }
         let at = dated.now
-        if WorldIndex.app?.hasLand(k, day: at.day) == false { return nil }
+        if WorldIndex.app?.hasLand(k, day: at.day, version: at.version) == false { return nil }
         return URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/\(at.day)/\(k.level)/\(k.x)/\(k.y).terrain?v=\(at.version)")
     }
     /// The finest level that is in the app.

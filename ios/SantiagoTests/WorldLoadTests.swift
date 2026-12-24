@@ -420,6 +420,91 @@ import Testing
         #expect(tSrc.url(TreeGrid.key(CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))) != nil)
     }
 
+    /// When swisstopo publishes a new dated release (or a new terrain version within the same day), `WorldIndex` degrades to nil so tiles absent from the bundled bitmap are requested normally and never stay permanent holes.
+    @Test func newSwisstopoReleaseBypassesWorldIndex() async throws {
+        let idx = try #require(WorldIndex.app)
+        await idx.warm()
+        let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+
+        // 1. Buildings: find a cell marked absent in the bundled 20261116 index, then switch to a newer swisstopo release day.
+        let builtSB3 = BuildingSets.built.sets[0]
+        var absentBuilding: TileKey?
+        builtSB3.each(round: lauter, radius: 5000) { x, y in
+            if absentBuilding == nil, idx.hasBuilding(set: builtSB3.name, day: builtSB3.day, x: x, y: y) == false {
+                absentBuilding = TileKey(builtSB3.level, x, y)
+            }
+        }
+        let missingCell = try #require(absentBuilding)
+        #expect(BuildingSource(sets: .built).url(missingCell) == nil)
+        let newerSets = BuildingSets(sets: BuildingSets.built.sets.map { s in
+            var copy = s
+            copy.base = s.base.replacingOccurrences(of: "/\(s.day)/", with: "/20270301/")
+            return copy
+        })
+        #expect(BuildingSource(sets: newerSets).url(missingCell) != nil)
+        let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1)
+        let builtWishes = Set(BuildingChoice.wishes(f, BuildingSets.built.sets, .init(most: .max), reach: BuildingChoice.reach, land: 800) { _ in false }.map(\.key))
+        let newerWishes = Set(BuildingChoice.wishes(f, newerSets.sets, .init(most: .max), reach: BuildingChoice.reach, land: 800) { _ in false }.map(\.key))
+        #expect(newerWishes.count > builtWishes.count * 2, "new building release must bypass bundled bitmap and ask for all seen cells")
+
+        // 2. Trees: grid corner (0,0) is absent in bundled 20250728 index, but asked for once swisstopo moves to a new release day.
+        let absentTree = TileKey(TreeGrid.level, 0, 0)
+        #expect(TreeSource().url(absentTree) == nil)
+        let treeDefaults = try #require(UserDefaults(suiteName: "load-index-trees-\(UUID().uuidString)"))
+        let treeSet = DatedSet.trees { treeDefaults }
+        await treeSet.ask { url in
+            if url.path.hasSuffix(".i3dm") { return (Data(), url.path.contains("/20250728/") ? 403 : 200) }
+            return (Data(#"{"uri":"20260901/10/220/816.i3dm"}"#.utf8), 200)
+        }
+        #expect(treeSet.now.day == 20260901)
+        #expect(TreeSource(dated: treeSet).url(absentTree) != nil)
+
+        // 3. Terrain: a tile absent in bundled (20250101, v1.43646.0) is asked for on EITHER a new version within 20250101 OR a new day.
+        let b10 = LandGrid.bounds(10)
+        var absentLand: TileKey?
+        for y in b10.y where absentLand == nil {
+            for x in b10.x where absentLand == nil {
+                let k = TileKey(10, x, y)
+                if idx.hasLand(k, day: 20250101, version: WorldIndex.landVersion) == false { absentLand = k }
+            }
+        }
+        let missingLand = try #require(absentLand)
+        #expect(LandSource().url(missingLand) == nil)
+        let landDefaults = try #require(UserDefaults(suiteName: "load-index-land-\(UUID().uuidString)"))
+        let landSet = DatedSet.land { landDefaults }
+        await landSet.ask { url in
+            if url.path.contains("/20250101/layer.json") { return (Data(), 200) }
+            return (Data(#"{"tiles":["20250101/{z}/{x}/{y}.terrain?v={version}"],"version":"1.44000.0"}"#.utf8), 200)
+        }
+        let nextStartLand = DatedSet.land { landDefaults }
+        #expect(nextStartLand.now.day == 20250101 && nextStartLand.now.version == "1.44000.0")
+        #expect(LandSource(dated: nextStartLand).url(missingLand) != nil)
+        #expect(idx.hasLand(missingLand, day: 20250101, version: "1.44000.0") == nil)
+        #expect(idx.hasLand(missingLand, day: 20260101, version: WorldIndex.landVersion) == nil)
+
+        let landDefaults2 = try #require(UserDefaults(suiteName: "load-index-land2-\(UUID().uuidString)"))
+        let landSet2 = DatedSet.land { landDefaults2 }
+        await landSet2.ask { url in
+            if url.path.contains("/20250101/layer.json") { return (Data(), 403) }
+            if url.path.contains("/20260601/layer.json") { return (Data(), 200) }
+            return (Data(#"{"tiles":["20260601/{z}/{x}/{y}.terrain?v={version}"],"version":"1.50000.0"}"#.utf8), 200)
+        }
+        #expect(landSet2.now.day == 20260601)
+        #expect(LandSource(dated: landSet2).url(missingLand) != nil)
+
+        // 4. Damaged land section in a synthetic SNWI file returns nil immediately without crashing or re-unpacking, and warming off-main makes main-thread queries O(1).
+        var bad = Data("SNWI".utf8)
+        func appendU32(_ v: UInt32) { var le = v.littleEndian; withUnsafeBytes(of: &le) { bad.append(contentsOf: $0) } }
+        let garbage = Data([0xde, 0xad, 0xbe, 0xef, 0x00, 0x01, 0x02, 0x03])
+        appendU32(1); appendU32(1); appendU32(0) // version=1, count=1, reserved=0
+        appendU32(4); appendU32(20250101); appendU32(10); appendU32(64); appendU32(40); appendU32(UInt32(garbage.count))
+        bad.append(garbage)
+        let damaged = try #require(WorldIndex(bad))
+        #expect(damaged.hasLand(missingLand, day: 20250101) == nil)
+        #expect(damaged.hasLand(missingLand, day: 20250101) == nil)
+    }
+
     // MARK: Piece 3 — Parallel multi-level terrain descent + GPU-layout disk cache
 
     /// `LandTree.choose` predicts missing descendant levels in a single pass so terrain loads in parallel instead of level-by-level.

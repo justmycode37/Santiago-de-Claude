@@ -30,6 +30,7 @@ final class LandPart: WorldPart, WorldGround {
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
+        await WorldIndex.app?.warm()
         try picture.build(gpu)
         pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
     }

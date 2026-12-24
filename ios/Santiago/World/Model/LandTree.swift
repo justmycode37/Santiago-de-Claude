@@ -165,7 +165,7 @@ nonisolated struct LandTree: Sendable {
         let fine: Float = isLight ? 0 : 1
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor, rise = frame.rise
-        let index = WorldIndex.app, landDay = DatedSet.land.now.day
+        let index = WorldIndex.app, land = DatedSet.land.now
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {
             let k = TileKey(Self.first, x, y)
@@ -203,7 +203,7 @@ nonisolated struct LandTree: Sendable {
                 }
                 let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : slot.waist, x == 0 ? 0.5 : 1, y == 0 ? slot.waist : 1, low, high), d = b.away(eye)
                 guard b.isSeen(frame, d) else { continue }
-                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child), index?.hasLand(child, day: landDay) != false {
+                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child), index?.hasLand(child, day: land.day, version: land.version) != false {
                     if there != nil { stack.append(child); continue }
                     wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame)))
                     if level + 1 < Self.last {
@@ -247,7 +247,7 @@ nonisolated struct LandTree: Sendable {
                 let square = Square(west: (rect.west - anchor.x) / anchor.metre, north: (anchor.y - rect.north) / anchor.metre, wide: rect.width / anchor.metre, tall: rect.height / anchor.metre)
                 for q in 0..<4 {
                     let child = LandGrid.child(key, q)
-                    guard slots[child] == nil, !empty.contains(child), LandGrid.exists(child), index?.hasLand(child, day: landDay) != false else { continue }
+                    guard slots[child] == nil, !empty.contains(child), LandGrid.exists(child), index?.hasLand(child, day: land.day, version: land.version) != false else { continue }
                     let (x, y) = (q & 1, q >> 1)
                     let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : waist, x == 0 ? 0.5 : 1, y == 0 ? waist : 1, item.low, item.high)
                     let d = b.away(eye)

@@ -23,6 +23,7 @@ import gzip
 import json
 import pathlib
 import struct
+import time
 import urllib.error
 import urllib.request
 import zlib
@@ -35,18 +36,41 @@ TREES_DAY = 20250728
 TERRAIN_DAY = 20250101
 
 
-def fetch_bytes(url):
+def _http_get(url):
     req = urllib.request.Request(url, headers=HEADERS)
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
-        if e.code in (204, 403, 404):
-            return e.code, b""
-        raise
+        return e.code, b""
+
+
+def fetch_bytes(url, proof_url=None, retries=4):
+    """Fetches a swisstopo tile/manifest, verifying a proof URL on HTTP 403 and retrying transient errors so a temporary block is never recorded as 'absent'."""
+    for attempt in range(retries):
+        try:
+            st, body = _http_get(url)
+            if st == 200:
+                return st, body
+            if st in (204, 404):
+                return st, b""
+            if st == 403:
+                if proof_url is None:
+                    return st, b""
+                pst, _ = _http_get(proof_url)
+                if pst == 200:
+                    return st, b""
+                # Proof failed too -> transient refusal / throttling; retry after backoff.
+            # 429, 503, or failed 403 proof: back off and retry.
+        except urllib.error.URLError:
+            pass
+        if attempt + 1 < retries:
+            time.sleep(1.5 * (2 ** attempt))
+    raise RuntimeError(f"Failed to fetch {url} reliably after {retries} attempts (proof={proof_url})")
 
 
 def crawl_tileset(base, ext, level):
+    proof = base + "tileset.json"
     seen = {"tileset.json"}
     queue = ["tileset.json"]
     side = 1 << level
@@ -54,7 +78,7 @@ def crawl_tileset(base, ext, level):
     count = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
         while queue:
-            futs = {ex.submit(fetch_bytes, base + u): u for u in queue}
+            futs = {ex.submit(fetch_bytes, base + u, proof): u for u in queue}
             queue = []
             for f in concurrent.futures.as_completed(futs):
                 st, raw = f.result()
@@ -129,10 +153,12 @@ def fetch_terrain_index():
     flags = [0] * (w * h)
     bucket_rects = [[[] for _ in range(8)] for _ in range(w * h)]
 
+    proof = f"{TERRAIN_BASE}/layer.json"
+
     def one(xy):
         x, y = xy
         url = f"{TERRAIN_BASE}/10/{x}/{y}.terrain?v={TERRAIN_VER}"
-        st, raw = fetch_bytes(url)
+        st, raw = fetch_bytes(url, proof_url=proof)
         if st != 200 or not raw:
             return x, y, False, [[] for _ in range(8)]
         return x, y, True, parse_terrain_availability(raw)

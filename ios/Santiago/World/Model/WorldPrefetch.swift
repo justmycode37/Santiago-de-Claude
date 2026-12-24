@@ -132,7 +132,7 @@ final class WorldPrefetch {
         }
         guard !unique.isEmpty else { return Plan() }
 
-        let landDay = DatedSet.land.now.day
+        let land = DatedSet.land.now
         var landRanks: [TileKey: Float] = [:]
         var baseRanks: [TileKey: Float] = [:]
         var reliefRanks: [TileKey: Float] = [:]
@@ -143,7 +143,7 @@ final class WorldPrefetch {
             // 1. Terrain pyramid z10..z16 right at the place so height & fine ground are ready immediately.
             for lvl in 10...16 {
                 let k = LandGrid.key(lvl, place)
-                guard LandGrid.exists(k), index?.hasLand(k, day: landDay) != false else { continue }
+                guard LandGrid.exists(k), index?.hasLand(k, day: land.day, version: land.version) != false else { continue }
                 let r = groupBase + Float(lvl - 10) * 40
                 landRanks[k] = min(landRanks[k] ?? .infinity, r)
             }
