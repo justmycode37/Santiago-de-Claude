@@ -15,7 +15,8 @@ final class OwnNameTests: XCTestCase {
         let german = folder.appending(path: "de.lproj"), english = folder.appending(path: "en.lproj")
         for f in [german, english] { try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
         let words = ["Public toilet": "Öffentliches WC", "Pharmacy": "Apotheke", "Dropped pin": "Gesetzte Nadel", "%@, platform %@": "%1$@, Gleis %2$@", "%@, bay %@": "%1$@, Kante %2$@", "%@, pier %@": "%1$@, Steg %2$@",
-                     "Start of hike": "Start der Wanderung", "Start of %@": "Start von %@", "Supermarkets": "Supermärkte"]
+                     "Start of hike": "Start der Wanderung", "Start of %@": "Start von %@", "Supermarkets": "Supermärkte",
+                     "Memorial": "Denkmal", "Monument": "Denkmal"]
         try words.map { "\"\($0)\" = \"\($1)\";" }.joined(separator: "\n").write(to: german.appending(path: "Localizable.strings"), atomically: true, encoding: .utf8)
         try "".write(to: english.appending(path: "Localizable.strings"), atomically: true, encoding: .utf8)
         use("en")
@@ -79,6 +80,43 @@ final class OwnNameTests: XCTestCase {
         XCTAssertEqual(again.favs[0].label, "By the lake")
         XCTAssertTrue(again.rename(again.favs[0].id, ""))
         XCTAssertEqual(again.favs[0].label, "Public toilet")
+    }
+
+    /// "Memorial" and "Monument" are both "Denkmal" in German, and a third place beside them has that for its own name: a change of language, and what is
+    /// done with the places in it, takes none away.
+    func testALanguageThatCallsTwoPlacesTheSameTakesNoneAway() throws {
+        let store = UserDefaults(suiteName: "santiago.tests.own-names-two")!
+        store.removePersistentDomain(forName: "santiago.tests.own-names-two")
+        func place(_ name: OwnName?, _ title: String = "", at lat: Double) -> HistoryPlace {
+            HistoryPlace(title: title, ownName: name, sub: "", kind: "other", origin: "place", lat: lat, lon: 7.44)
+        }
+        let memorial = place(.kind(word: "Memorial"), at: 46.95), monument = place(.kind(word: "Monument"), at: 46.9505), named = place(nil, "Denkmal", at: 46.9502)
+        let zoo = place(nil, "Zoo", at: 46.96), saved = SavedPlaces(defaults: store)
+        for p in [memorial, monument, named] { XCTAssertTrue(saved.addFav(p)) }
+        let ids = saved.favs.map(\.id)
+        XCTAssertEqual(ids.count, 3)
+
+        use("de")
+        XCTAssertEqual(saved.favs.map(\.label), ["Denkmal", "Denkmal", "Denkmal"])
+        XCTAssertEqual([memorial, monument, named].map { saved.find($0)?.id }, ids)
+        XCTAssertTrue(saved.addFav(zoo), "a change keeps the whole list")
+        let again = SavedPlaces(defaults: store)
+        XCTAssertEqual(again.favs.map(\.id).prefix(3), ids[...])
+        XCTAssertTrue(again.setRole(.home, named))
+        XCTAssertEqual(again.get(.home)?.p.keptName, "Denkmal")
+        XCTAssertEqual(again.favs.map(\.p.keptName), ["Memorial", "Monument", "Zoo"])
+        let gone = again.favs[1]
+        again.remove(gone.id)
+        XCTAssertTrue(again.restore(gone))
+
+        use("en")
+        XCTAssertEqual(SavedPlaces(defaults: store).favs.map(\.label), ["Memorial", "Monument", "Zoo"])
+        XCTAssertEqual(SavedPlaces(defaults: store).get(.home)?.p.title, "Denkmal")
+
+        var log = HistoryLog()
+        use("de")
+        for p in [memorial, monument] { log.record(.place(p), now: 1_795_000_000_000) }
+        XCTAssertEqual(log.list.count, 2)
     }
 
     func testAPlacesOwnNameStays() throws {
