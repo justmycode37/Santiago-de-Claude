@@ -343,6 +343,13 @@ def beds(ts, plats, houses, reach=2.6):
 
 
 BRIDGE = ('Bruecke', 'Gedeckte Bruecke')
+# Metres over the ground from which on stairs that are only guessed (`spare.py`) are left out: beside a bridge there is air, and in a house nothing of them is seen.
+AIR = 2.5
+
+def over_ground(c, xyz):
+    """How high most of a line hangs over the ground."""
+    d = xyz[:, 2] - rasters.sample(c, 'ground', xyz[:, 0], xyz[:, 1]); return float(np.median(d[np.isfinite(d)])) if np.isfinite(d).any() else 0.
+
 
 def supports(c, plats, ts, gap=17.):
     """Nothing floats: says how deep each platform's outer walls go (`deep`), and gives the piers of bridges and of platforms on them: [(x, y, foot, height, direction, breadth across)]."""
