@@ -128,6 +128,7 @@ final class TrackingStore {
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
         camera.here = { [weak self] in self?.cameraHere }
+        camera.place = { [weak self] in self?.cameraPlace }
         camera.course = { [weak self] in self.flatMap { s in s.follower?.course.fresh(now: s.now * 1000) } }
     }
 
@@ -674,13 +675,33 @@ final class TrackingStore {
 
     private var cameraHere: FollowCamera.Here? {
         let now = now
-        guard let f = follower, f.isLive(now: now), f.hasPosition(now: now), let p = f.shownPosition(now: now) else { return nil }
+        guard let f = follower, let p = f.shownPosition(now: now), (f.taken?.accuracy ?? f.accuracy) < TrackTuning.usableAcc else { return nil }
         var here = FollowCamera.Here(position: p)
-        guard let h = f.heading(now: now), let t = f.track else { return here }
+        guard f.hasPosition(now: now) else {
+            // (a phone that lies still tells no new place; a train in a tunnel goes on)
+            guard f.track.map({ f.trip.steps[$0.i].isFoot }) ?? true else { return nil }
+            here.isOld = true
+            here.bearing = f.wayFrom(p)?.bearing
+            return here
+        }
+        guard let h = f.heading(now: now), let t = f.track else {
+            // (long before the trip too: Start goes to where they are)
+            if let way = f.wayFrom(p) { (here.bearing, here.bend) = way }
+            return here
+        }
         (here.onRide, here.bearing) = (h.onRide, h.bearing)
         let st = f.trip.steps[t.i]
+        if st.isFoot { here.bend = FollowCam.bend(f.layout.steps[t.i].line, fromKm: t.kmIn) }
         if h.onRide, let a = st.depAt?.coordinate, let b = st.arrAt?.coordinate { here.span = (LiveGeo.distM(a, b), st.stopAt.count) }
         return here
+    }
+
+    /// Where the trip begins, or by the clock has come to, and which way it goes there.
+    private var cameraPlace: FollowCamera.Here? {
+        guard let f = follower else { return nil }
+        let at = f.timeProgress(now: now) ?? (i: 0, kmIn: 0, ended: false)
+        guard f.layout.steps.indices.contains(at.i), case let line = f.layout.steps[at.i].line, let p = line.point(atKm: at.kmIn) else { return nil }
+        return .init(position: p, bearing: FollowCam.lineBearing(line, atKm: at.kmIn), bend: f.trip.steps[at.i].isFoot ? FollowCam.bend(line, fromKm: at.kmIn) : nil)
     }
 
     /// The vehicles of the ride under way and the next, at any zoom; the one they are on is ringed.

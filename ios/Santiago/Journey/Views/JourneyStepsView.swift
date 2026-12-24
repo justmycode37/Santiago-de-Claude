@@ -22,12 +22,18 @@ struct JourneyStepsView: View {
     @Binding var focus: StepFocus?
     /// The step the traveller is on, while the journey is followed: those before it are behind them.
     var current: Int?
+    /// Only this step of it; nil: all.
+    var only: Int?
+    /// What is behind them is there without asking.
+    var showsPassed = false
 
     /// What is unfolded: "stops-2-0", "board-2", "ways-2", "walk-1", "change-1".
     @State private var open: Set<String> = []
 
-    init(timeline: JourneyTimeline, context: SheetContext, before: TripPart? = nil, after: TripPart? = nil, focus: Binding<StepFocus?>, current: Int? = nil) {
+    init(timeline: JourneyTimeline, context: SheetContext, before: TripPart? = nil, after: TripPart? = nil, focus: Binding<StepFocus?>, current: Int? = nil,
+         only: Int? = nil, showsPassed: Bool = false) {
         (self.timeline, self.context, self.before, self.after, self.current) = (timeline, context, before, after, current)
+        (self.only, self.showsPassed) = (only, showsPassed)
         _focus = focus
         #if DEBUG
         _open = State(initialValue: JourneyScenes.unfolded)
@@ -37,14 +43,14 @@ struct JourneyStepsView: View {
     var body: some View {
         let ladders = Set(timeline.steps.indices.filter { open.contains("change-\($0)") }), items = timeline.items(context, open: ladders)
         VStack(alignment: .leading, spacing: 0) {
-            let passed = items.firstIndex { step($0).map { $0 >= current ?? 0 } ?? false } ?? items.count, shown = open.contains("passed") ? 0 : current == nil ? 0 : min(passed, items.count - 1)
-            if let current, current > 0, passed > 0 {
+            let passed = items.firstIndex { step($0).map { $0 >= current ?? 0 } ?? false } ?? items.count, shown = open.contains("passed") || showsPassed || only != nil ? 0 : current == nil ? 0 : min(passed, items.count - 1)
+            if let current, current > 0, passed > 0, !showsPassed, only == nil {
                 Expander(key: "passed", text: Text(open.contains("passed") ? "Hide what is behind you" : "Show what is behind you"), open: $open).padding(.bottom, 6)
             }
-            if let before, shown == 0 { TripPartRows(part: before, side: .start) }
-            ForEach(Array(items.enumerated().dropFirst(shown)), id: \.offset) { n, item in
+            if let before, shown == 0, only == nil { TripPartRows(part: before, side: .start) }
+            ForEach(Array(items.enumerated().dropFirst(shown)).filter { only == nil || step($0.element) == only }, id: \.offset) { n, item in
                 // (what is behind them is not shown: the line begins at the first row's mark)
-                let above = n > shown ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
+                let above = n > shown && only == nil ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count && only == nil ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {
                     case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
@@ -57,7 +63,7 @@ struct JourneyStepsView: View {
                 .background(alignment: .top) { if let a = anchor(n, in: items) { Color.clear.frame(height: 1).id(a) } } // (behind it: an id of its own would make the row anew)
                 .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
-            if let after { TripPartRows(part: after, side: .end) }
+            if let after, only == nil { TripPartRows(part: after, side: .end) }
         }
         .animation(.snappy(duration: 0.25), value: open)
     }
@@ -70,6 +76,7 @@ struct JourneyStepsView: View {
 
     private func isAside(_ item: SheetItem) -> Bool {
         let i = step(item)
+        if only != nil { return false }
         if let focus { return i != focus.step }
         guard let current else { return false }
         return i.map { $0 < current } ?? (item.isStart && current > 0)

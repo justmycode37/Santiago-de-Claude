@@ -380,6 +380,18 @@ nonisolated struct TripFollower: Sendable {
         return (trip.steps[t.i].kind == .ride && t.missed == nil && t.kmIn > 0, bearing)
     }
 
+    /// Which way the trip goes for somebody at `p` who is not on it yet: along its first walk where they stand at it, else towards it.
+    func wayFrom(_ p: CLLocationCoordinate2D) -> (bearing: Double?, bend: Double?)? {
+        guard track == nil, let first = trip.steps.indices.first else { return nil }
+        let line = layout.steps[first].line
+        guard let on = line.project(p) else { return nil }
+        guard on.d > Self.atWayM else {
+            return (FollowCam.lineBearing(line, atKm: on.km), trip.steps[first].isFoot ? FollowCam.bend(line, fromKm: on.km) : nil)
+        }
+        return line.point(atKm: 0).map { (LiveGeo.bearing(p, $0), nil) }
+    }
+    private static let atWayM = 60.0
+
     // MARK: The via
 
     /// Where GPS last had them surely on the way.

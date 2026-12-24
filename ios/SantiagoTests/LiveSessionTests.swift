@@ -673,6 +673,54 @@ final class LiveSessionTests: XCTestCase {
         vehicles.close(key)
     }
 
+    /// The map of the app on a screen, as Start finds it: far out, over the whole journey.
+    private func mapOnScreen() -> (host: MapHost, screen: UIView) {
+        let host = app.map.hostView(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(10_000, 0), zoom: 10, heading: 0, pitch: 0, duration: 0)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        return (host, screen)
+    }
+    private func fix(_ p: CLLocationCoordinate2D, ago: Double = 0) -> CLLocation {
+        CLLocation(coordinate: p, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -ago))
+    }
+    private func off(_ p: CLLocationCoordinate2D) -> Double { LiveGeo.distM(app.map.viewport?.center ?? Town.at(90_000, 0), p) }
+
+    /// However long before the trip Start is: the map goes to where they are at once, turned the way the phone points.
+    func testStartGoesToWhereTheyAreHalfAnHourBeforeTheTrip() async throws { try await startGoesToThem(minutesAhead: 35) }
+    func testStartGoesToWhereTheyAreTheDayBeforeTheTrip() async throws { try await startGoesToThem(minutesAhead: 20 * 60) }
+    private func startGoesToThem(minutesAhead: Double) async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: minutesAhead, walk: 300)
+        app.location.pretend(fix(Town.at(-300, 0)), heading: 40)
+        tracking.start(journeyID: "a")
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 && abs(app.map.zoom - 17.6) < 0.2 }
+        XCTAssertEqual(try XCTUnwrap(app.map.viewport).heading, 40, accuracy: 2)
+        XCTAssertEqual(app.map.pitch, 45, accuracy: 2)
+        // (a move by hand ends it, the location button brings it back)
+        tracking.camera.pause()
+        XCTAssertFalse(tracking.camera.isHere)
+        tracking.camera.start()
+        XCTAssertTrue(tracking.camera.isHere)
+    }
+
+    /// Nobody knows yet where they are: the map waits at the trip's first place, never over the whole of it, and goes once a position comes.
+    func testStartWaitsForThePositionAtTheFirstPlace() async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: 35, walk: 300)
+        // (the phone points elsewhere, and its last place is an hour old)
+        app.location.pretend(fix(Town.at(-5000, 0), ago: 3600), heading: 200)
+        tracking.start(journeyID: "a")
+        XCTAssertFalse(tracking.camera.isHere, "the button does not say that the map is where they are")
+        await until("the map is at the first place") { off(Town.at(-300, 0)) < 150 && abs(app.map.zoom - 17.6) < 0.2 }
+        XCTAssertEqual(try XCTUnwrap(app.map.viewport).heading, 90, accuracy: 2, "the way there")
+        app.location.pretend(fix(Town.at(-900, 0)))
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-900, 0)) < 150 }
+    }
+
     /// A line's card after a while on another page: the nearest to follow is not one of those the search once found.
     func testALinesCardForgetsWhatTheSearchFound() async {
         let line = Fx.line("6", category: "T", mode: .tram)

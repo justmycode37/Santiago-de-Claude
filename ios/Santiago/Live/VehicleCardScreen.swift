@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A vehicle (src/app/live-vehicles.ts popup, vehicle-follow.ts): its line and where it goes, what is known of where it is, how late and
 /// how full it is, and the stops it still calls at. The camera goes along with it at once; once a finger has moved the map, "Follow" brings it
-/// back. Which one it is stays at the top, whatever is scrolled.
+/// back. Which one it is stays at the top, whatever is scrolled, with the arrow that leaves it.
 struct VehicleCardScreen: View {
     let key: String
 
@@ -25,7 +25,7 @@ struct VehicleCardScreen: View {
         }
         .sceneScroll()
         .softEdges()
-        .modifier(HeadOnTop(isFirst: app.mapPath.first == .vehicle(key), head: head))
+        .modifier(HeadOnTop(isFirst: isFirst, head: head))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             vehicles.open(key)
@@ -39,32 +39,51 @@ struct VehicleCardScreen: View {
         .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
     }
 
+    /// Nothing lies under it in the sheet: it has the way out itself, where a further card has the system's.
+    private var isFirst: Bool { app.mapPath.first == .vehicle(key) }
+
     /// Its line and where it goes, and whether the map goes along with it.
     private var head: some View {
-        let isFollowed = vehicles.followedKey == key
-        return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)).font(.title3) }
-                Text(verbatim: headsign).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        VStack(alignment: .leading, spacing: 12) {
+            if isFirst {
+                HStack(spacing: 12) {
+                    RoundGlassButton("arrow.backward", label: vehicles.followedKey == key ? "Stop following" : "Back") { app.leave(vehicle: key, vehicles) }
+                    Spacer(minLength: 0)
+                    follow
+                }
+                .padding(.horizontal, ShellSize.side)
+                name.padding(.horizontal, 24)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 12) { name; follow }.padding(.horizontal, 24)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            Button(isFollowed ? "Following" : "Follow") {
-                Haptics.play(.toggle(!isFollowed))
-                if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
-            }
-            .buttonStyle(.chip(on: isFollowed))
-            .lineLimit(1)
-            .layoutPriority(1)
-            // (beside where it goes, which needs the room more in the largest sizes)
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityShowsLargeContentViewer()
-            .accessibilityLabel("Follow")
-            .accessibilityAddTraits(isFollowed ? .isSelected : [])
         }
-        .padding(.horizontal, 24)
         .padding(.bottom, 10)
+    }
+
+    private var name: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)).font(.title3) }
+            Text(verbatim: headsign).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var follow: some View {
+        let isFollowed = vehicles.followedKey == key
+        return Button(isFollowed ? "Following" : "Follow") {
+            Haptics.play(.toggle(!isFollowed))
+            if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
+        }
+        .buttonStyle(.chip(on: isFollowed))
+        .lineLimit(1)
+        .layoutPriority(1)
+        // (beside where it goes, which needs the room more in the largest sizes)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityShowsLargeContentViewer()
+        .accessibilityLabel("Follow")
+        .accessibilityAddTraits(isFollowed ? .isSelected : [])
     }
 
     private var content: some View {
@@ -175,12 +194,20 @@ struct VehicleCardScreen: View {
     }
 }
 
+extension AppModel {
+    /// Out of a vehicle's card: the map stays where it is, with the search and the tabs over it again, or what the card was opened from.
+    func leave(vehicle key: String, _ vehicles: LiveVehiclesStore) {
+        if vehicles.followedKey == key { vehicles.stopFollowing() }
+        paths[.map].removeAll { $0 == .vehicle(key) }
+    }
+}
+
 /// The head over what scrolls: the first card in the sheet has none of the system's bars above it, a further one has the way back there.
 private struct HeadOnTop<Head: View>: ViewModifier {
     let isFirst: Bool
     let head: Head
 
     func body(content: Content) -> some View {
-        if isFirst { content.cardHead { head.padding(.top, 24) } } else { content.safeAreaBar(edge: .top, spacing: 0) { head } }
+        if isFirst { content.cardHead { head.padding(.top, 20) } } else { content.safeAreaBar(edge: .top, spacing: 0) { head } }
     }
 }
