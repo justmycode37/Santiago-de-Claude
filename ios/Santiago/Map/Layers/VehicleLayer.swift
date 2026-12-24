@@ -280,7 +280,9 @@ final class VehicleLayer: MapLayer {
                 fastest = max(fastest, s.speed * perMetre)
                 seen.insert(v.id)
                 if behind.contains(v.id), !scene.isMarked(v.id) { glyph(v.id).hide(); continue }
-                glyph(v.id).badge(v, at: p, scene)
+                let g = glyph(v.id)
+                g.badge(v, at: p, there: s.strength, scene)
+                isComing = isComing || s.change != nil
             }
         } else {
             let perMetre = 1 / camera.metresPerPoint
@@ -332,7 +334,7 @@ final class VehicleLayer: MapLayer {
                         s.paints = false
                         g.body(p, s)
                     } else if !scene.isAside(p.vehicle.id), let at = project.point(p.shown.coordinate, height: scene.height(p, scene.heights(p))) {
-                        g.badge(p.vehicle, at: at, scene)
+                        g.badge(p.vehicle, at: at, there: p.shown.strength, scene)
                     }
                     isComing = isComing || g.isComing
                     // (who is out of the picture neither asks for a frame nor changes one)
@@ -823,7 +825,8 @@ final class VehicleGlyph {
 
     // MARK: From further away
 
-    func badge(_ v: MapVehicle, at p: CGPoint, _ s: VehicleLayer.Scene) {
+    /// - Parameter there: how much of it is there, less while it changes its track
+    func badge(_ v: MapVehicle, at p: CGPoint, there: Double = 1, _ s: VehicleLayer.Scene) {
         if !body.isHidden { body.isHidden = true }
         coaches.removeAll(keepingCapacity: true)
         (laidAs, stood) = (nil, nil)
@@ -844,11 +847,11 @@ final class VehicleGlyph {
         setSigned(false)
         (along, wanted) = (0, 0)
         settle(0, 0)
-        top.opacity = Float(s.alpha(v, faded: 0.45))
+        top.opacity = Float(s.alpha(v, faded: 0.45) * there)
         top.zPosition = marked ? 1 : 0
         (spans, laid) = ([], nil)
         box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
-        setRing(marked ? size.width / 2 + 8 : nil, at: c, fill)
+        setRing(marked ? size.width / 2 + 8 : nil, at: c, fill, there)
     }
 
     private var far: (line: ShownLine, live: Bool, theme: MapTheme, size: CGSize, image: UIImage)?
@@ -859,10 +862,11 @@ final class VehicleGlyph {
         return (icon.size, image)
     }
 
-    private func setRing(_ radius: CGFloat?, at c: CGPoint, _ color: UInt32) {
+    private func setRing(_ radius: CGFloat?, at c: CGPoint, _ color: UInt32, _ there: Double = 1) {
         guard let radius else { ring?.removeFromSuperlayer(); ring = nil; return }
         let l = ring ?? { let l = StillLayer(); rings?.addSublayer(l); ring = l; return l }()
         l.backgroundColor = UIColor(hex: color).withAlphaComponent(0.22).cgColor
+        l.opacity = Float(there)
         l.bounds = CGRect(x: 0, y: 0, width: 2 * radius, height: 2 * radius)
         l.cornerRadius = radius
         l.position = c
@@ -875,9 +879,10 @@ final class VehicleGlyph {
         let W = CGFloat(VehicleLook.width(make, zoom: zoom, pointsPerMetre: perMetre)), words = words(v, signed: zoom >= VehicleLook.signZoom, s), fill = words.fill
         let marked = s.focus == v.id || s.open == v.id
         let heights = s.heights(p), height = s.height(p, heights), pose = Pose(p.shown.coordinate, height: height, s)
-        isComing = false
+        let there = p.shown.strength
+        isComing = p.shown.change != nil
         laidAs = (p.stamp, heights?.version)
-        if let turn = s.turn, turn % Self.turns != slot, !marked, !body.isHidden, let pose, let laid, laid.tilted == s.tilted, cars.count == p.cars?.count ?? 0 {
+        if !isComing, let turn = s.turn, turn % Self.turns != slot, !marked, !body.isHidden, let pose, let laid, laid.tilted == s.tilted, cars.count == p.cars?.count ?? 0 {
             let t = pose.turned(from: laid.pose), m = laid.middle.applying(t)
             body.position = pose.at
             body.setAffineTransform(t)
@@ -891,7 +896,7 @@ final class VehicleGlyph {
         s.origin.y += zero.y
         body.position = zero
         body.setAffineTransform(.identity)
-        body.opacity = Float(s.alpha(v, faded: 0.55))
+        body.opacity = Float(s.alpha(v, faded: 0.55) * there)
         var middle = s.point(p.shown.coordinate, height: height), lift = W / 2
         if let parts = p.cars {
             if s.paints, dot != nil || cars.count != parts.count { clearBody() }
@@ -922,9 +927,9 @@ final class VehicleGlyph {
             setRing(nil, at: .zero, fill)
             return
         }
-        setRing(marked ? max(16, W * 1.6) : nil, at: centre, fill)
+        setRing(marked ? max(16, W * 1.6) : nil, at: centre, fill, there)
         top.isHidden = s.isAside(v.id)
-        top.opacity = s.stale ? 0.7 : 1
+        top.opacity = Float((s.stale ? 0.7 : 1) * there)
         top.zPosition = marked ? 1 : 0
         label(words, above: CGPoint(x: centre.x, y: centre.y - lift), s)
     }
@@ -1011,12 +1016,12 @@ final class VehicleGlyph {
     /// Metres: as high as it is, and more from further away, as it is wider there.
     private static func high(_ v: MapVehicle, _ widthM: Double) -> Double { (v.make.road ? 3.1 : v.hop.mode == .tram ? 3.4 : 4.1) * min(2, widthM / v.make.width) }
 
-    /// How much of it is there in the world, less in the moment in which it comes.
-    private func there(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> Double {
+    /// How much of it is there in the world, less in the moment in which it comes or changes its track.
+    private func there(_ p: VehicleLayout.Placed, _ s: VehicleLayer.Scene) -> Double {
         guard s.fills else { return 1 }
         let come = min(1, (CACurrentMediaTime() - born) / Self.comes)
         if come < 1 { isComing = true }
-        return VehicleLook.inWorld(v, isAside: s.isAside(v.id), isStale: s.stale).share * come
+        return VehicleLook.inWorld(p.vehicle, isAside: s.isAside(p.vehicle.id), isStale: s.stale).share * come * p.shown.strength
     }
 
     /// Whether it steps back from another one, or nothing is heard of any: hidden, that is all the same but for the first.
@@ -1041,12 +1046,12 @@ final class VehicleGlyph {
         let d = LiveGeo.xy(p.shown.hop.to, from: p.shown.hop.from)
         guard s.fills, let zero = s.zero, let on = s.world?.stand(at: at, toward: SIMD2(d.x, d.y), p.vehicle.hop.mode, under: false) else { return }
         let m = SIMD3(zero.metres(at), on.sea), e = SIMD3(r, 0, 0)
-        coaches.append(Traffic.Coach(rear: SIMD3(m - e), width: Float(2 * r), front: SIMD3(m + e), height: Float(Self.high(p.vehicle, p.vehicle.make.width)), colour: Traffic.colour(fill, there(p.vehicle, s)), flags: Traffic.Coach.disc | self.flags(p.vehicle, s), before: on.before))
+        coaches.append(Traffic.Coach(rear: SIMD3(m - e), width: Float(2 * r), front: SIMD3(m + e), height: Float(Self.high(p.vehicle, p.vehicle.make.width)), colour: Traffic.colour(fill, there(p, s)), flags: Traffic.Coach.disc | self.flags(p.vehicle, s), before: on.before))
     }
 
     /// How high its parts stand, and those the world gets: made anew when the vehicle has moved, stands on something else or looks otherwise, not when only the camera has.
     private func stand(_ parts: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], _ lies: VehicleLayout.Placed, _ v: MapVehicle, _ heights: RideHeights?, W: CGFloat, fill: UInt32, doors: Bool, _ s: VehicleLayer.Scene) {
-        let make = v.make, n = parts.count, seen = lies.seen, now = CACurrentMediaTime(), colour = Traffic.colour(fill, there(v, s)), widthM = Double(W) * s.camera.metresPerPoint, high = Self.high(v, widthM)
+        let make = v.make, n = parts.count, seen = lies.seen, now = CACurrentMediaTime(), colour = Traffic.colour(fill, there(lies, s)), widthM = Double(W) * s.camera.metresPerPoint, high = Self.high(v, widthM)
         // (other heights have come and are glided to)
         if let heights, heights.settles > now { isComing = true }
         // (as wide as before, give or take a hundredth: a metre is not quite as long on the map everywhere)

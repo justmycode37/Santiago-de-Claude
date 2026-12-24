@@ -50,6 +50,8 @@ enum DebugScene {
         // as --lang says, whatever an earlier picture chose; one that is not the app's own has to be chosen
         app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
         try? await Task.sleep(for: .milliseconds(700)) // the pages are up
+        // (at another time than now: `-- -santiago.at 2026-12-24T19:57`)
+        if let time = UserDefaults.standard.string(forKey: "santiago.at").flatMap(AppClock.parse) { AppClock.shared.start(at: time) }
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
         if ShellScenes.all[requested.name] == nil, !["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(requested.name) { app.page = .map } // (those of the shell choose their page)
         await scene(app, requested.argument)

@@ -990,6 +990,39 @@ final class LiveSessionTests: XCTestCase {
         vehicles.show(line: nil)
     }
 
+    /// A train waits for the way over the points to its platform, a tram for nothing; and what was still being laid when another view or none is looked at is dropped.
+    func testATrainWaitsForItsTracks() async throws {
+        func vehicle(_ id: String, _ mode: Kante_V1_Mode) -> Kante_V1_Vehicle {
+            .with {
+                ($0.tripID, $0.serviceDate, $0.line, $0.from, $0.to) = (id, "2026-12-08", Fx.line("6", category: "S", mode: mode), Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0)))
+                $0.way.path = Polyline.encode([Town.at(0, 0), Town.at(500, 0)], precision: Polyline.hopPrecision)
+            }
+        }
+        defer { Wire.vehicles = nil }
+        wire()
+        let p = Town.at(0, 0), trips: Set = ["tram|2026-12-08", "train|2026-12-08"]
+        func box(_ east: Double) -> LiveBox { LiveBox(south: p.latitude - 0.02, west: p.longitude + east - 0.02, north: p.latitude + 0.02, east: p.longitude + east + 0.02) }
+        /// What is done while the train's way is looked for, and what is on the map after that.
+        func shown(_ meanwhile: (LiveVehiclesStore) -> Void) async -> [String] {
+            Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram), vehicle("train", .rail)] }
+            let (opened, open) = AsyncStream.makeStream(of: Void.self)
+            let vehicles = LiveVehiclesStore(app: app, kante: wired, ways: TrackWays { for await _ in opened { break }; return nil })
+            vehicles.watch(trips: trips, view: box(0))
+            await until("the tram is there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
+            meanwhile(vehicles)
+            open.yield()
+            for _ in 0..<30 where vehicles.vehicles.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+            defer { vehicles.watch(trips: nil); vehicles.stop() }
+            return vehicles.vehicles.map(\.id).sorted()
+        }
+        let both = await shown { _ in }
+        XCTAssertEqual(both, trips.sorted())
+        let none = await shown { $0.stop() }
+        XCTAssertEqual(none, [])
+        let other = await shown { Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram)] }; $0.watch(trips: trips, view: box(1)) }
+        XCTAssertEqual(other, ["tram|2026-12-08"])
+    }
+
     /// Nobody has chosen them: a map near enough shows them, and asks the app's engine for them (in a test never the real one).
     func testTheMapsVehiclesAreOnAndComeFromTheAppsEngine() async {
         defer { Wire.vehicles = nil }
