@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -187,6 +187,8 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
 - Tilted, the bodies have sides and windows: pictures laid over each side, not paths.
+- VoiceOver goes through those on the free part of the map, the nearest its middle first. Sorted once when the map was moved and
+  has come to rest: until then each keeps its place, a new one comes last (`SpokenOrder`).
 - While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
   parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
   On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one.
