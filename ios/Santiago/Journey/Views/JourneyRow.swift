@@ -1,50 +1,47 @@
 import SwiftUI
 
-/// One journey of the list (`optionRow` of src/app/sheet-content.ts): when to leave and when it arrives, its lines and how long it
-/// takes, where the first ride is boarded, and what is worth knowing at a glance.
+/// One journey of the list (`optionRow` of src/app/sheet-content.ts), the same on the timetable's page and in the sheet over the map: from when to
+/// when and how long, its lines and the platform, and in grey what else is worth knowing.
 struct JourneyRow: View {
     let row: JourneyRowModel
-    var isSelected = false
-    /// Where the mark of the chosen one slides.
-    var marks: Namespace.ID?
+    /// It is the one on the map above the list.
+    var isOnMap = false
     /// The time scale of the ways to meet, shared by the rows.
     var scale: JoinScale?
-
-    @Environment(\.dynamicTypeSize) private var size
     private var pale: Double { row.gone ? JourneyRowModel.pale : 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            JourneyRowPair {
-                Text(verbatim: row.title)
-                    .font(.title3.bold())
-                    .foregroundStyle(row.cancelled ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.primary))
-                    .contentTransition(.numericText())
-                    .opacity(row.cancelled ? 1 : pale) // (the one word that must be read)
-            } trailing: {
-                Text("\(Text("Arrive").font(.subheadline).foregroundStyle(.secondary)) \(Text(verbatim: row.arrive).font(.title3.bold()).monospacedDigit())")
-                    .opacity(pale)
-            }
             Group {
+                JourneyRowPair {
+                    Text(line: "\(row.leave) – \(row.arrive)")
+                        .font(.title3.bold()).monospacedDigit()
+                        .strikethrough(row.cancelled)
+                        .foregroundStyle(row.cancelled ? .secondary : .primary)
+                        .contentTransition(.numericText())
+                } trailing: {
+                    Text(verbatim: row.duration).foregroundStyle(.secondary)
+                }
                 JourneyRowPair {
                     JourneyChainView(chain: row.chain)
                 } trailing: {
-                    Text(line: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 3 : 1)
+                    if let b = row.board, !b.platform.label.isEmpty { PlatformSign(platform: b.platform, full: true).font(.subheadline) }
                 }
+            }
+            .opacity(pale)
+            WrapLayout(spacing: 10, lineSpacing: 4) {
+                // (the one word that must be read: never pale)
+                if row.cancelled { Text(verbatim: row.title).fontWeight(.semibold).foregroundStyle(Palette.alert) }
+                Group {
+                    words
+                    if let b = row.board { DelayText(minutes: b.late) }
+                    JourneyRowFlags(row: row)
+                }
+                .opacity(pale)
+            }
+            .font(.subheadline)
+            Group {
                 if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
-                if row.board != nil || row.flag != nil || row.skipped != nil || row.crowd != nil {
-                    WrapLayout(spacing: 12, lineSpacing: 4) {
-                        if let b = row.board {
-                            HStack(spacing: 5) {
-                                Text("Board \(b.clock)").monospacedDigit().foregroundStyle(.secondary)
-                                DelayText(minutes: b.late)
-                                PlatformSign(platform: b.platform)
-                            }
-                        }
-                        JourneyRowFlags(row: row)
-                    }
-                    .font(.subheadline)
-                }
                 JourneyRowNotes(row: row)
             }
             .opacity(pale)
@@ -52,29 +49,21 @@ struct JourneyRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
-        .background { if isSelected { ChosenMark(marks: marks) } }
+        // as a row that is pressed (`RowButtonStyle`)
+        .background { if isOnMap { Rectangle().fill(.fill.quaternary).padding(.horizontal, -20) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
         .accessibilityInputLabels([row.leave, row.title])
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits(isOnMap ? .isSelected : [])
     }
-}
 
-/// Behind the chosen journey of a list, which is the recommended one until another is chosen: a quiet grey, with the accent at its leading edge.
-struct ChosenMark: View {
-    /// Where it slides from one row to the other.
-    var marks: Namespace.ID?
-
-    var body: some View { drawn.padding(.horizontal, -12) }
-
-    @ViewBuilder private var drawn: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let drawn = shape.fill(.fill.quaternary).overlay {
-            shape.strokeBorder(Palette.accent, lineWidth: 3).mask(alignment: .leading) {
-                LinearGradient(colors: [.black, .black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14)
-            }
-        }
-        if let marks { drawn.matchedGeometryEffect(id: "chosen", in: marks) } else { drawn }
+    /// "Leave in 5 min · Direct · Board 19:07": what is to be done first, strong once it is time.
+    private var words: some View {
+        var rest = [row.changes]
+        if let clock = row.boards { rest.append(String(localized: "Board \(clock)")) }
+        let grey = Text(line: (row.state == nil ? "" : " · ") + rest.joined(separator: " · ")).foregroundStyle(.secondary)
+        let state = Text(verbatim: row.state ?? "").fontWeight(row.soon ? .semibold : .regular).foregroundStyle(row.soon ? .primary : .secondary)
+        return Text("\(state)\(grey)").monospacedDigit().fixedSize(horizontal: false, vertical: true)
     }
 }
 
