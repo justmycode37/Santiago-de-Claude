@@ -12,14 +12,14 @@ export function lastSensible(list: readonly Journey[], from: number, until: numb
   return going.filter((j) => rides(j) >= from && rides(j) < until && takes(j) <= quickest + LONGER_S)
     .reduce<Journey | null>((a, b) => (!a || b.dep > a.dep || (b.dep === a.dep && b.transfers < a.transfers) ? b : a), null);
 }
-/** On the evening of the Swiss day `date` ("2027-01-15"), which goes on to 04:00. One request, seldom two. Throws as KanteJourney.plans(). */
+/** On the evening of the Swiss day `date` ("2027-01-15"), which goes on to 04:00. One request, seldom more. Throws as KanteJourney.plans(). */
 export async function lastConnection(from: LngLat, to: { lngLat: LngLat; kanteId?: string }, date: string): Promise<LastConnection> {
   const [start, end] = [date, nextDay(date, 1)].map((d) => fromSwiss(d, DAY_ENDS) / 1000);
   const o = await KanteJourney.plans(from, to, { mode: 'arr', date: nextDay(date, 1), time: HOME_BY });
   if (!o) return { last: null, walk: null };
   let last = lastSensible(o.list, start, end);
-  // (only cancelled ones or the first ones of the next morning: the page before them)
-  if (!last && o.earlier && o.list.some((j) => rides(j) >= start) && await KanteJourney.more(o, 'earlier')) last = lastSensible(o.list, start, end);
+  // (only cancelled ones or the first ones of the next morning: the pages before them)
+  for (let page = 0; !last && page < 3 && o.earlier && o.list.some((j) => rides(j) >= start) && await KanteJourney.more(o, 'earlier'); page++) last = lastSensible(o.list, start, end);
   return { last, walk: o.walk };
 }
 /** The day whose evening it is: from 17:00 on to 04:00 the next morning; else null. */

@@ -44,9 +44,10 @@
 .home-saved .saved-chips { padding: 8px 16px 4px; gap: 14px; }
 .home-saved .saved-chip { background: transparent; box-shadow: none; padding: 0 6px 0 0; color: var(--bar-text); font-weight: 600; }
 .home-saved .cat-icon { background: var(--pressed) !important; color: var(--bar-text); }
-.home-last { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 18px 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--ink-2); text-align: start; cursor: pointer; }
+.home-last { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 18px 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--bar-secondary); text-align: start; cursor: pointer; }
 .home-last[hidden] { display: none; }
-.home-last:active { background: var(--tonal); }
+.home-last:active { background: var(--pressed); }
+.home-last:focus-visible { outline: 2px solid var(--user-blue); outline-offset: -2px; }
 .home-last .icon { flex: none; }
 .home-last span { flex: 1; min-width: 0; }
 .home-last b { color: var(--bar-text); font-variant-numeric: tabular-nums; }

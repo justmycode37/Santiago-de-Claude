@@ -12,12 +12,13 @@ import { swissParts } from '../swiss-time.ts';
 import { showToast } from '../toast.ts';
 import { fmtTime, journeyEnd } from './journey-steps.ts';
 import { hereLately, recentFixList, whenLocated } from './location.ts';
+import { closeBoard } from './platforms.ts';
 import { kIcon } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
 import { journey } from './state.ts';
 import { showDestinationJourney, startHere } from './trip-ends.ts';
 interface Asked { from: LngLat; key: string; at: number; down: boolean; last: Journey | null }
-const TICK_MS = 10_000, AGAIN_MS = 10 * 60_000, SOON_MS = 60_000, WARN_MS = 30 * 60_000, NEAR_M = 500, RIDING_MPS = 5, SOONER_MS = 5 * 60_000;
+const TICK_MS = 10_000, AGAIN_MS = 10 * 60_000, SOON_MS = 60_000, WARN_MS = 30 * 60_000, NEAR_M = 500, RIDING_MPS = 5, SOONER_MS = 5 * 60_000, FRESH_MS = 90_000;
 const S = { here: null as Asked | null, there: null as Asked | null, told: 0, soughtAt: 0, shown: '' };
 const nearHome = (at: LngLat, home: SavedPlace) => distM(at, home.p.ll) < NEAR_M;
 /** The home sheet's line; hidden while there is nothing to say. */
@@ -28,11 +29,11 @@ function lastFrom(slot: 'here' | 'there', from: LngLat, date: string, home: Save
   const was = S[slot], key = JSON.stringify([date, home.id, KanteJourney.options()]), same = was?.key === key && distM(was.from, from) < NEAR_M;
   const soon = !!was && (was.down || (!!was.last && Math.abs(rideAt(was.last) - nowMs()) < WARN_MS));
   if (same && Date.now() - was.at < (soon ? SOON_MS : AGAIN_MS)) return was.last;
-  const now: Asked = S[slot] = { from, key, at: Date.now(), down: false, last: same ? was.last : null };
+  const known = same ? was.last : null, now: Asked = S[slot] = { from, key, at: Date.now(), down: false, last: known };
   void lastConnection(from, { lngLat: home.p.ll, kanteId: home.p.kanteId }, date).then(
     ({ last, walk }) => { now.last = walk && walk.durationS <= SETTINGS.prefs().maxWalkMin * 60 ? null : last; },
     (e) => { now.down = KANTE.failure(e) === 'down'; },
-  ).then(() => S[slot] === now && then());
+  ).then(() => S[slot] === now && now.last?.t0 !== known?.t0 && then());
   return now.last;
 }
 /** From the destination of the journey on show, if it gets there in the evening; `late`: that one has left by then. */
@@ -48,7 +49,7 @@ function fromHere(now: number): Journey | null {
     S.soughtAt = Date.now();
     void whenLocated().then(tick);
   }
-  if (!here || nearHome(here, home) || (speedOf(recentFixList()) ?? 0) > RIDING_MPS) return null;
+  if (!here || nearHome(here, home) || (speedOf(recentFixList().filter((f) => Date.now() - f.t < FRESH_MS)) ?? 0) > RIDING_MPS) return null;
   const { dest } = journey, following = document.body.classList.contains('following');
   if (dest && (nearHome(dest.lngLat, home) || (following && journey.conn && now <= journeyEnd()))) return null; // (on the way: home, or to where it is asked from)
   return lastFrom('here', here, date, home, tick);
@@ -68,16 +69,20 @@ function tick() {
   showToast(`Last way home: leave by ${fmtTime(last.t0)}`, 10_000, { label: 'Show', run: open });
 }
 function open() {
-  const home = SAVED_PLACES.get('home'), t = S.here?.last?.t0 ?? 0, { date, time } = swissParts(t);
+  const home = SAVED_PLACES.get('home'), here = hereLately(), known = S.here;
   if (!home) return;
+  SETTINGS.close();
+  closeBoard();
   startHere();
   const { title, sub, ll, kanteId } = home.p;
+  // (a few streets further on since: that much earlier, at a slow 1 m/s, or it would be missed)
+  const at = known?.last ? known.last.t0 - (here ? distM(known.from, here) * 1000 : 0) : 0, { date, time } = swissParts(at);
   showDestinationJourney({ title, subtitle: sub, lngLat: ll, kanteId }, true, undefined,
-    { query: t > nowMs() ? { mode: 'dep', date, time, at: t } : { mode: 'dep', date: '', time: '' } });
+    { query: at > nowMs() ? { mode: 'dep', date, time, at } : { mode: 'dep', date: '', time: '' } });
 }
 export function start() {
   lastWay.addEventListener('click', open);
-  SAVED_PLACES.KEY.onChange(tick);
+  SAVED_PLACES.KEY.onChange(() => { tick(); queueSheet(); });
   document.addEventListener('visibilitychange', () => { S.soughtAt = 0; tick(); });
   setInterval(tick, TICK_MS);
   tick();
