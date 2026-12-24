@@ -338,6 +338,24 @@ struct MapHostTests {
         #expect(host.showsFlat && world.flights.last?.to.longitude == 8.55, "the world knows where it is to come")
     }
 
+    /// Finer land comes in for the coarse one, 40 m lower: the sign seen goes down to it, it does not jump.
+    @Test func aSignGoesSoftlyToTheFinerLand() async throws {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("stop")])
+        let stop = try #require(layer.surface.markers["stop"]), world = World("one")
+        (world.sea, world.landVersion) = (100, 1)
+        host.world = world
+        model.setCamera(zoom: 16, pitch: 50, duration: 0)
+        #expect(await until { stop.view != nil && host.frame.pitch > 49 && host.isAtRest })
+        let coarse = try #require(stop.view).center.y
+        (world.sea, world.landVersion) = (60, 2)
+        host.heightsChanged()
+        #expect(abs(try #require(stop.view).center.y - coarse) < 2)
+        #expect(await until { stop.land?.ground.isMoving(at: CACurrentMediaTime()) == false })
+        #expect(await until { (stop.view?.center.y ?? coarse) > coarse + 10 })
+        #expect(stop.land?.ground.seen(at: CACurrentMediaTime()) == 60)
+    }
+
     /// The world draws the ground's names: it is told where the map's own signs and their names are, seen from their places, from when the map begins to tilt.
     @Test func theWorldKnowsTheMapsSigns() async throws {
         #expect(await until { layer.settled > 0 })
