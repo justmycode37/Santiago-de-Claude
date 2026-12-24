@@ -53,6 +53,10 @@ enum DebugScene {
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
         if ShellScenes.all[requested.name] == nil { app.page = .map } // (those of the shell choose their page)
         await scene(app, requested.argument)
+        // (the sheet at its lowest, whatever is in it: `-- -santiago.low YES`)
+        guard UserDefaults.standard.bool(forKey: "santiago.low") else { return }
+        try? await Task.sleep(for: .seconds(1.5))
+        app.detent = .peek
     }
 
     /// Keeps the file "covered" in the app's tmp while a question of the system lies over it (the app is not active then), for
