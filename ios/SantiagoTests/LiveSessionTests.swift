@@ -47,6 +47,7 @@ final class LiveSessionTests: XCTestCase {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
         nonisolated(unsafe) static var vehicles: Kante_V1_VehiclesResponse?
+        nonisolated(unsafe) static var vehiclesFailed = 0 // (so many questions for them)
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -59,6 +60,7 @@ final class LiveSessionTests: XCTestCase {
             default: nil
             }
             guard let answer else {
+                if request.url?.lastPathComponent == "Vehicles" { Self.vehiclesFailed += 1 }
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
@@ -953,6 +955,27 @@ final class LiveSessionTests: XCTestCase {
         app.settings.settings.liveVehicles = false
         vehicles.update()
         XCTAssertTrue(vehicles.vehicles.isEmpty, "turned off")
+    }
+
+    /// The first question gets lost, as in a tunnel, and the map does not move: they are there a moment later, not with the next turn (15 s).
+    func testAFirstQuestionThatGotLostIsSoonAskedAgain() async {
+        defer { Wire.vehicles = nil }
+        (Wire.vehicles, Wire.vehiclesFailed) = (nil, 0)
+        wire()
+        let host = app.map.hostView(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        let vehicles = LiveVehiclesStore(app: app, kante: wired)
+        await until("it is lost") {
+            vehicles.update()
+            return Wire.vehiclesFailed == 1
+        }
+        XCTAssertTrue(vehicles.vehicles.isEmpty)
+        Wire.vehicles = .with { $0.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = ("tram", "2026-12-08", Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0))) }] }
+        await until("they are there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
+        vehicles.stop()
     }
 
     /// The app starts on Now, and the map makes its picture behind it: no vehicles are asked for until somebody opens the map. A short look at another
