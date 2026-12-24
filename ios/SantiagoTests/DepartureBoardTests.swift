@@ -62,6 +62,29 @@ final class DepartureBoardTests: XCTestCase {
         XCTAssertNotEqual(open, BoardTurn(stop: "st:8507000", isOnline: false), "back online it asks at once")
     }
 
+    /// The asking itself: at once, again after every pause, and no more once its task is cancelled, as SwiftUI does with a turn that is over.
+    func testATurnAsksUntilItIsOver() async {
+        var asked = 0, pauses: [Double] = []
+        await BoardTurn(stop: "b", isLookedAt: false).run(pause: { _ in }) { asked += 1 }
+        XCTAssertEqual(asked, 0, "nobody looks")
+        await BoardTurn(stop: "b", isInBackground: true).run(pause: { _ in }) { asked += 1 }
+        XCTAssertEqual(asked, 0)
+        for turn in 1...2 {
+            (asked, pauses) = (0, [])
+            let task = Task {
+                await BoardTurn(stop: "b").run(pause: { s in
+                    XCTAssertEqual(asked, pauses.count + 1, "asked before it waits")
+                    pauses.append(s)
+                    if pauses.count == 3 { withUnsafeCurrentTask { $0?.cancel() } }
+                    precondition(pauses.count < 4, "a turn that is over goes on asking")
+                }) { asked += 1 }
+            }
+            await task.value
+            XCTAssertEqual(asked, 3, "turn \(turn)")
+            XCTAssertEqual(pauses, [30, 30, 30])
+        }
+    }
+
     func testTheLastMinuteIsKeptAndABoardingPointToppedUp() async throws {
         let quays = [quay("qA", "A", a), quay("qB", "B", b)], stop = stop, clock = Clock(Date(kante: Fx.noon))
         let first = [departure("qA", 1, 5), departure("qB", 2, 7)], more = departure("qA", 3, 30), off = departure("qB", 4, 9, cancelled: true, planned: "A")

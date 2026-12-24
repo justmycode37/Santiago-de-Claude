@@ -19,16 +19,11 @@ struct StopCardBoard: View {
             if !near.isEmpty { alsoNear }
             Ticking(every: 5) { board(now: $0) }
         }
-        .task(id: turn) {
-            guard turn.asks else { return }
+        .boardTurns(turn) {
             let model = model ?? DeparturesModel()
             self.model = model
             await model.open(stop, stops: app.stops as? StopStore)
-            while !Task.isCancelled {
-                await model.load(stop)
-                try? await Task.sleep(for: .seconds(30))
-            }
-        }
+        } ask: { await model?.load(stop) }
         .task(id: stop.id) {
             guard let pack = await (app.stops as? StopStore)?.load()?.pack else { return }
             let own = stop.kanteID.flatMap(pack.stop(id:)) ?? pack.stop(id: stop.id)
@@ -37,7 +32,7 @@ struct StopCardBoard: View {
     }
 
     private var turn: BoardTurn {
-        BoardTurn(stop: stop.id, round: round, isOnline: model?.isOnline ?? true, isLookedAt: app.isLookedAt(page), isInBackground: scene == .background)
+        BoardTurn(stop: stop.id, round: round, isOnline: model?.isOnline ?? true, isLookedAt: app.isLookedAt(page, search), isInBackground: scene == .background)
     }
 
     private var alsoNear: some View {

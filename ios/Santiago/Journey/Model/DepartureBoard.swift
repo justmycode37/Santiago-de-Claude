@@ -156,6 +156,15 @@ nonisolated struct BoardTurn: Equatable {
     var stop: String, round = 0
     var isOnline = true, isLookedAt = true, isInBackground = false
     var asks: Bool { isLookedAt && !isInBackground }
+
+    /// Asks at once and every half minute until the turn is over: its task is cancelled then. Not at all where nobody looks.
+    func run(every seconds: Double = 30, pause: (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }, _ ask: () async -> Void) async {
+        guard asks else { return }
+        while !Task.isCancelled {
+            await ask()
+            try? await pause(seconds)
+        }
+    }
 }
 
 /// Loads a stop's board and keeps it a minute (src/engine-departures.ts). The call is handed in, so the tests answer it.
