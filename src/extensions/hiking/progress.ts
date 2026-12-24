@@ -45,7 +45,7 @@ function nearby({ pts, cum }: Line, ll: LngLat, tol: number): { km: number; d: n
 /** There and back by the same way: walked from either end it is the same walk. */
 const thereAndBack = (line: Line) => {
   const at = (share: number) => pointAtKm(line.pts, line.cum, share * total(line));
-  return [.1, .2, .3, .4].every((s) => distM(at(s), at(1 - s)) < 40);
+  return Array.from({ length: 50 }, (_, i) => i / 100).every((s) => distM(at(s), at(1 - s)) < 40);
 };
 /** As far from where each is going; halfway along, not for the two ways from one place, which differ in all else. */
 const sameLeft = (line: Line, a: Place, b: Place) =>
@@ -63,7 +63,7 @@ export function follow(line: Line, walk: Walk | null, fix: Fix): Walk | null {
     const off = walk && distM(fix.ll, pointAtKm(line.pts, line.cum, cheapest(walk.places)!.km));
     return walk && { ...walk, seen: fix.t, off: off!, unseen: walk.unseen + (gap > UNSEEN_MS ? gap : 0) };
   }
-  const dt = walk ? (fix.t - walk.at.t) / 1000 : 0, atStart = found.some((f) => f.km < END_KM), loop = atStart && !thereAndBack(line);
+  const dt = walk ? (fix.t - walk.at.t) / 1000 : 0, start = found.find((f) => f.km < END_KM), atStart = !!start, loop = atStart && !thereAndBack(line);
   // As far as you may have come: on foot while unseen, and off the trail (seen) not much farther than straight across.
   const reach = .03 + fix.acc / 1000 + (walk ? WALK_KMS * (walk.unseen + gap) / 1000 + (walk.off == null ? 0 : distM(walk.at.ll, fix.ll) / 500) : 0);
   const places = found.flatMap(({ km, d }) => ([1, -1] as const).map((dir): Place => {
@@ -74,8 +74,9 @@ export function follow(line: Line, walk: Walk | null, fix: Fix): Walk | null {
       const moved = km - p.km, tooFast = Math.max(0, Math.abs(moved) - reach) / FAST_KM;
       cost = Math.min(cost, p.cost + (p.dir === dir || leftOf(line, p) < END_KM ? 0 : TURN) + Math.max(0, -moved * dir) / Math.max(BACK_KM, fix.acc / 1000) + tooFast);
     }
-    // (fixes a second apart are off by the same: they count together as one; no single one is enough to be sure)
-    return { km, dir, cost: cost + (walk ? Math.min(1, dt / 10) : 1) * Math.min(2, (d / Math.max(10, fix.acc)) ** 2 / 2) };
+    // (fixes a second apart are off by the same: they count together as one; no single one is enough to be sure; a loop's end may be some metres from its start)
+    const far = back && loop ? Math.min(d, start!.d) : d;
+    return { km, dir, cost: cost + (walk ? Math.min(1, dt / 10) : 1) * Math.min(2, (far / Math.max(10, fix.acc)) ** 2 / 2) };
   }));
   const least = cheapest(places)!.cost, kept = places.map((p) => ({ ...p, cost: p.cost - least })).filter((p) => p.cost < PRUNE);
   // The way you go: once clear, and then until the other way is clearer still; not carried over to another part of the trail, nor back from its end.

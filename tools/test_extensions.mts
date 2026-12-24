@@ -919,7 +919,7 @@ const hikeLine = (...xy: [number, number][]): HP.Line => {
 };
 /** Walks `kms` one after the other at 4 km/h, a fix every 10 s and a few metres off; `gapS`: how long the phone was away before. */
 const hikeWalk = (line: HP.Line, kms: [from: number, to: number, gapS?: number][], walk: HP.Walk | null = null) => {
-  let t = walk?.t ?? 1e12, i = 0;
+  let t = walk?.seen ?? 1e12, i = 0;
   const seen: (HP.Progress | null)[] = [];
   for (const [from, to, gapS = 10] of kms) {
     t += (gapS - 10) * 1000;
@@ -981,10 +981,14 @@ test('a hike: the phone back out of the pocket, breaks, and off the trail', () =
   eq([hut, seenOff, later].map((w) => w.unseen > 0), [true, false, true]);
   // A quarter of an hour beside the trail, seen all along, then back on it 90 m earlier: not on the way back.
   const beside = Array.from({ length: 90 }).reduce<HP.Walk>((w) => HP.follow(BACK, w, { ll: offset(hutUp.at.ll, 0, 70), acc: 10, t: w.seen + 10_000 })!, hutUp);
-  assert(hikeWalk(BACK, [[3.41, 3.6]], beside).seen.every((p) => !p || p.left > 4.2) && beside.off! > 60);
+  const again = hikeWalk(BACK, [[3.41, 3.6]], beside);
+  assert(beside.off! > 60 && again.walk.off == null && hikeSays(again.last) === '4.4 left, to the end' && again.seen.every((p) => !p || p.left > 4.2));
   // Opened at a loop's start, then in the pocket: walked the other way, or fast the signed way? Not said until you walk on.
   eq([hikeWalk(LOOP, [[0, 0], [5, 5, 3600]]), hikeWalk(LOOP, [[0, 0], [5, 4.8, 3600]]), hikeWalk(LOOP, [[0, 0], [3, 3.2, 3600]])].map((r) => hikeSays(r.last)),
     ['unsure', '4.8 left, to the start', '4.8 left, to the end']);
+  // ... also where the loop ends 20 m from its start, or is a small one at the far end.
+  const open = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0.02]), summit = hikeLine([0, 0], [4, 0], [4.3, 0.3], [4.6, 0], [4.3, -0.3], [4, 0], [0, 0]);
+  eq([hikeWalk(open, [[0, 0], [5, 5, 3600]]), hikeWalk(summit, [[0, 0], [5, 5, 3600]])].map((r) => hikeSays(r.last)), ['unsure', 'unsure']);
   // Too coarse to use, or never on the trail: nothing.
   eq([HP.follow(LOOP, walk, { ll: at(5, 0), acc: 200, t: walk.t + 10_000 }) === walk, HP.follow(LOOP, null, { ll: at(3, 900), acc: 5, t: 1 })], [true, null]);
 });
