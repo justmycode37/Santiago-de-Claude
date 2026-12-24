@@ -451,8 +451,8 @@ import Testing
         // 2. Trees: grid corner (0,0) is absent in bundled 20250728 index, but asked for once swisstopo moves to a new release day.
         let absentTree = TileKey(TreeGrid.level, 0, 0)
         #expect(TreeSource().url(absentTree) == nil)
-        let treeDefaults = try #require(UserDefaults(suiteName: "load-index-trees-\(UUID().uuidString)"))
-        let treeSet = DatedSet.trees { treeDefaults }
+        let treeSuite = "load-index-trees-\(UUID().uuidString)"
+        let treeSet = DatedSet.trees { UserDefaults(suiteName: treeSuite)! }
         await treeSet.ask { url in
             if url.path.hasSuffix(".i3dm") { return (Data(), url.path.contains("/20250728/") ? 403 : 200) }
             return (Data(#"{"uri":"20260901/10/220/816.i3dm"}"#.utf8), 200)
@@ -471,20 +471,20 @@ import Testing
         }
         let missingLand = try #require(absentLand)
         #expect(LandSource().url(missingLand) == nil)
-        let landDefaults = try #require(UserDefaults(suiteName: "load-index-land-\(UUID().uuidString)"))
-        let landSet = DatedSet.land { landDefaults }
+        let landSuite = "load-index-land-\(UUID().uuidString)"
+        let landSet = DatedSet.land { UserDefaults(suiteName: landSuite)! }
         await landSet.ask { url in
             if url.path.contains("/20250101/layer.json") { return (Data(), 200) }
             return (Data(#"{"tiles":["20250101/{z}/{x}/{y}.terrain?v={version}"],"version":"1.44000.0"}"#.utf8), 200)
         }
-        let nextStartLand = DatedSet.land { landDefaults }
+        let nextStartLand = DatedSet.land { UserDefaults(suiteName: landSuite)! }
         #expect(nextStartLand.now.day == 20250101 && nextStartLand.now.version == "1.44000.0")
         #expect(LandSource(dated: nextStartLand).url(missingLand) != nil)
         #expect(idx.hasLand(missingLand, day: 20250101, version: "1.44000.0") == nil)
         #expect(idx.hasLand(missingLand, day: 20260101, version: WorldIndex.landVersion) == nil)
 
-        let landDefaults2 = try #require(UserDefaults(suiteName: "load-index-land2-\(UUID().uuidString)"))
-        let landSet2 = DatedSet.land { landDefaults2 }
+        let landSuite2 = "load-index-land2-\(UUID().uuidString)"
+        let landSet2 = DatedSet.land { UserDefaults(suiteName: landSuite2)! }
         await landSet2.ask { url in
             if url.path.contains("/20250101/layer.json") { return (Data(), 403) }
             if url.path.contains("/20260601/layer.json") { return (Data(), 200) }
@@ -508,7 +508,8 @@ import Testing
     // MARK: Piece 3 — Parallel multi-level terrain descent + GPU-layout disk cache
 
     /// `LandTree.choose` predicts missing descendant levels in a single pass so terrain loads in parallel instead of level-by-level.
-    @Test @MainActor func landTreePredictsDescendantsInOnePass() throws {
+    @Test @MainActor func landTreePredictsDescendantsInOnePass() async throws {
+        await WorldIndex.app?.warm()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
         let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
@@ -548,7 +549,8 @@ import Testing
     }
 
     /// Predicted deeper terrain (z11+) ranks strictly behind near buildings in Lauterbrunnen so Alpine terrain prediction never starves first houses.
-    @Test @MainActor func predictedTerrainRanksBehindNearBuildings() throws {
+    @Test @MainActor func predictedTerrainRanksBehindNearBuildings() async throws {
+        await WorldIndex.app?.warm()
         let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
         let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
         let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1, time: 10)
@@ -849,6 +851,7 @@ import Testing
 
     /// `WorldPrefetch` deduplicates nearby places, skips non-Swiss locations, keeps ranks strictly behind visible tiles (>= 50_000), and disables completely in Low Data Mode.
     @Test @MainActor func prefetchPlansSwissPlacesAndStopsInLowDataMode() async throws {
+        await WorldIndex.app?.warm()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let bernNearby = CLLocationCoordinate2D(latitude: 46.9495, longitude: 7.4395) // ~75 m away -> deduplicated
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)

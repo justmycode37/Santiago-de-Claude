@@ -52,7 +52,7 @@ final class GroundMaker {
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
 
-    private static let pageCacheFormat = 2
+    private nonisolated static let pageCacheFormat = 2
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
 
     /// Deterministic FNV-1a cache version hashing format, look, style files, bridge data, and app build so any update invalidates stale cached pages.
