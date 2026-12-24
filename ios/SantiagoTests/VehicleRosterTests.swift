@@ -134,7 +134,7 @@ struct VehicleRosterTests {
             var c = Traffic.Coach(rear: SIMD3(Float(x), Float(north), Float(sea)), width: Float(l.width), front: SIMD3(Float(x + make.parts[i]), Float(north), Float(sea)), height: Float(l.height),
                                   colour: Traffic.colour(0x2D327D, there), flags: Traffic.Coach.model(l), before: 0.7)
             if i == make.looks.count - 1 { c.flags |= Traffic.Coach.cabFront } else { c.link = Float(make.gap) }
-            if i == 0, make.cabs == 2 { c.flags |= Traffic.Coach.cabRear }
+            if i == 0 { c.flags |= make.cabs == 2 ? Traffic.Coach.cabRear | Traffic.Coach.tail : Traffic.Coach.tail }
             out.append(c)
             x += make.parts[i] + make.gap
         }

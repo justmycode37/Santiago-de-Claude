@@ -65,7 +65,7 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
             var o = Coach(rear: SIMD4(c.x, c.y, 0, k.size.y), front: SIMD4(c.x + k.size.x, c.y, 0, k.size.z), colour: 0xffe3000f, flags: UInt32(n + 1) << 16 | (c.turned ? 32 : 0))
             let next = i + 1 < job.coaches.count && job.coaches[i + 1].y == c.y ? job.coaches[i + 1] : nil, before = i > 0 && job.coaches[i - 1].y == c.y
             if let next { o.link = next.x - c.x - k.size.x } else { o.flags |= 1 }
-            if !before, job.cabRear { o.flags |= 2 }
+            if !before { o.flags |= job.cabRear ? 130 : 128 }
             coaches.append(o); ofCar.append(n)
         }
         let real = coaches.count

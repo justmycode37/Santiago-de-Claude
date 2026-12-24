@@ -948,7 +948,7 @@ final class VehicleGlyph {
                     (c.width, c.height, c.flags) = (Float(look.width * wider), Float(look.height * min(2, wider)), flags | Traffic.Coach.model(look))
                 }
                 if i == seen.upperBound - 1 { c.flags |= Traffic.Coach.cabFront } else { c.link = Float(simd_length(zero.metres(parts[i + 1].0) - q)) }
-                if i == seen.lowerBound, make.cabs == 2 { c.flags |= Traffic.Coach.cabRear }
+                if i == seen.lowerBound { c.flags |= make.cabs == 2 ? Traffic.Coach.cabRear | Traffic.Coach.tail : Traffic.Coach.tail }
                 if doors { for (k, d) in make.doors.filter({ $0 >= start && $0 <= start + length }).prefix(4).enumerated() { c.doors[k] = Float(d - start) } }
                 coaches.append(c)
             }

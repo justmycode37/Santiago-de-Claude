@@ -30,8 +30,8 @@ nonisolated final class Traffic {
             (self.colour, self.flags, self.before, self.link, self.doors) = (colour, flags, before, link, doors)
         }
 
-        /// `turned`: its model's rear is ahead. `joint`: not a part but the rubber between two. The upper 16 bits: which model it is, counted from 1 (`VehicleRoster.cars`), 0: none.
-        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, aside: UInt32 = 8, faded: UInt32 = 16, turned: UInt32 = 32, joint: UInt32 = 64
+        /// `turned`: its model's rear is ahead. `joint`: not a part but the rubber between two. `tail`: the last part, also of one that only goes one way: its red lamps are lit. The upper 16 bits: which model it is, counted from 1 (`VehicleRoster.cars`), 0: none.
+        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, aside: UInt32 = 8, faded: UInt32 = 16, turned: UInt32 = 32, joint: UInt32 = 64, tail: UInt32 = 128
         static func model(_ look: VehicleMake.Look) -> UInt32 { UInt32(look.car + 1) << 16 | (look.isTurned ? turned : 0) }
         /// Which model it is; nil: none.
         var model: Int? { flags >> 16 == 0 ? nil : Int(flags >> 16) - 1 }

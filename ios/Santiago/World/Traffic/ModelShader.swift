@@ -3,7 +3,7 @@ enum ModelShader {
     /// Before `TrafficShader`'s own text.
     static let common = """
     struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
-    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16, kTurned = 32, kJoint = 64;
+    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16, kTurned = 32, kJoint = 64, kTail = 128;
     /// `TrafficModels.Car`
     struct Car { float4 side, left, front, rear, roof, size, join; float page, born, a, b; };
     constexpr sampler paints(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
@@ -65,7 +65,7 @@ enum ModelShader {
         o.plain = float3(q.u & 255, q.u >> 8, q.v & 255) / 255;
         if (q.material >= 2) {
             bool isAhead = (q.material == 2) == (turn > 0);
-            o.plain = lamp(c.flags & (isAhead ? kCabFront : kCabRear) || (q.material == 3 && !isAhead && !(c.flags & kCabRear) && c.link == 0), isAhead);
+            o.plain = lamp(c.flags & (isAhead ? kCabFront : kTail), isAhead);
             o.gloss = 2;
         }
         o.there = float(c.colour >> 24) / 255;

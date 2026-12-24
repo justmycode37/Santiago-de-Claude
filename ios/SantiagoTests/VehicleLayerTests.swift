@@ -135,7 +135,7 @@ struct VehicleLayerTests {
             #expect(k.rear.z == 40 && k.front.z == 40 && abs(simd_distance(k.rear, k.front) - Float(coaches[i])) < 0.1)
             #expect(i == driven.coaches.count - 1 ? k.link == 0 : abs(k.link - 0.9) < 0.05)
         }
-        #expect(driven.coaches.first?.flags == Traffic.Coach.cabRear && driven.coaches.last?.flags == Traffic.Coach.cabFront)
+        #expect(driven.coaches.first?.flags == Traffic.Coach.cabRear | Traffic.Coach.tail && driven.coaches.last?.flags == Traffic.Coach.cabFront)
         let middle = driven.zero.place(SIMD2(Double((driven.coaches[0].rear.x + driven.coaches[driven.coaches.count - 1].front.x) / 2), Double(driven.coaches[0].rear.y)))
         #expect(LiveGeo.distM(middle, c) < 0.5)
         // a tap on it
