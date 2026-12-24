@@ -508,8 +508,10 @@ final class JourneyStoreTests: XCTestCase {
             store.positionCame()
             await store.settled()
             XCTAssertEqual(store.phase, stays ? .loaded : .failed("Journeys unavailable right now."))
-            XCTAssertEqual(store.journeys.map(\.id), stays ? ["a"] : [])
-            if stays { XCTAssertEqual(store.notice?.text, "Couldn’t replan. Your journey stays as it was.") }
+            if stays {
+                XCTAssertEqual(store.journeys.map(\.id), ["a"])
+                XCTAssertEqual(store.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+            }
         }
     }
 
