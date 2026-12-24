@@ -57,7 +57,7 @@ final class WorldRenderer {
     /// Keeps the numbers of this iPhone, and says when it is too much for it.
     var watch: WorldWatch? { didSet { watch?.isBehind = isBehind } }
     /// Another page lies over the map, and what is missing is still being got. Such frames are few on purpose: they say nothing about the phone, and the diary is not open.
-    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0 } } }
+    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0; if isBehind { growing = 1 } } } }
     /// Nothing of the picture is on its way: the world has taken the flat map's place, whole, or the map lies flat. (With the flat map's picture on the land it may be
     /// shown, but is not whole: some of the ground's own is still to come.)
     var isWhole: Bool {
@@ -70,6 +70,11 @@ final class WorldRenderer {
     var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy }
     /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.
     private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
+    /// The world is not on its way in. (Without a network it comes with what it has where there is land, a few seconds later: `WorldEntry.waits`.)
+    var hasComeIn: Bool {
+        guard let camera, camera.pitch > WorldFrame.flat, context.ground?.isThere == true else { return true }
+        return blend == 1 && growing == 1
+    }
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
     /// Seconds between the last two frames.
@@ -236,8 +241,8 @@ final class WorldRenderer {
         // (and all parts are built: without its lines, names and stations the map would lose them for a moment)
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isBuilt) && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
-            // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
-            if isShown, !isComing { growing = fades && isTilted && !context.isCalm ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
+            // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on. Behind another page nobody sees it grow: it stands)
+            if isShown, !isComing { growing = fades && isTilted && !context.isCalm && !isBehind ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
             isComing = isShown
         }
         again = again || isShown && growing < 1
@@ -246,7 +251,7 @@ final class WorldRenderer {
         if goal == 0, covers { wait = 3 }
         if goal == 0 || !hides, covers { cover(false) }
         if wait > 0 { wait -= 1; again = true } else if blend != goal {
-            let by = fades ? min(step, 0.05) / Self.fade : 1
+            let by = fades && !isBehind ? min(step, 0.05) / Self.fade : 1
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
             again = again || blend != goal
             if blend == 0 { left() }
