@@ -100,6 +100,10 @@ final class LandStore {
         dropEarly(under: k)
     }
     func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil || earlySheets[k] != nil }
+    /// Maximum number of tiles buffered waiting for a missing parent.
+    static let maxEarly = 32
+    /// True once `early` is full: callers stop predicting deeper terrain whose parents are missing instead of churning.
+    var isEarlyFull: Bool { early.count >= Self.maxEarly }
     /// Count of buffered tiles awaiting a parent, exposed for tests.
     var earlyCount: Int { early.count + earlySheets.count }
 
@@ -203,7 +207,8 @@ final class LandStore {
         guard slots[key] == nil, !busy.contains(key) else { return }
         let aboveSlot = slots[LandGrid.parent(key)]
         guard key.level == LandTree.first || aboveSlot?.sheet != nil else {
-            if early.count >= 32, let deepest = early.keys.max(by: { $0.level < $1.level }) {
+            if early[key] == nil, early.count >= Self.maxEarly {
+                guard let deepest = early.keys.max(by: { $0.level < $1.level }), key.level < deepest.level else { return }
                 early[deepest] = nil
                 earlySheets[deepest] = nil
             }

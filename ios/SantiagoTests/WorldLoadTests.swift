@@ -1060,6 +1060,34 @@ import Testing
         #expect(store.earlyCount > 0)
         store.pruneEarly(keeping: [parent])
         #expect(store.earlyCount == 0 && !store.isComing(child))
+
+        // Filling `early` to `maxEarly` stops `LandTree.choose` from asking for predicted deeper tiles whose parents are missing, preventing churn.
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let baseKey = LandGrid.key(12, bern)
+        let dummyBlob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), baseKey).blob()
+        for i in 0..<LandStore.maxEarly {
+            store.put(TileKey(12, Int(baseKey.x) + i, Int(baseKey.y)), dummyBlob, gpu, now: { 3 }) {}
+        }
+        #expect(store.isEarlyFull)
+        // A deeper z14 tile arriving while `early` is full of z12 tiles must NOT evict any z12 tile.
+        let deepExtra = TileKey(14, Int(baseKey.x) * 4, Int(baseKey.y) * 4)
+        store.put(deepExtra, dummyBlob, gpu, now: { 3 }) {}
+        #expect(!store.isComing(deepExtra) && store.isComing(TileKey(12, Int(baseKey.x), Int(baseKey.y))))
+
+        var slots: [TileKey: LandSlot] = [:]
+        var k = LandGrid.key(9, bern)
+        var chain: [TileKey] = []
+        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
+        for tileKey in chain.reversed() {
+            let s = try LandTests.sheet(tileKey, 2, low: 500, high: 600) { _, _ in 540 }
+            slots[tileKey] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+        }
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
+        var tree = LandTree()
+        tree.choose(f, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
+        #expect(tree.wishes.contains { $0.key.level == 10 })
+        #expect(tree.wishes.allSatisfy { $0.key.level <= 10 }, "must not predict deeper levels whose parents are missing while early is full")
     }
 
     /// `WorldPrefetch` deduplicates nearby places, skips non-Swiss locations, keeps ranks strictly behind visible tiles (>= 50_000), and disables completely in Low Data Mode.

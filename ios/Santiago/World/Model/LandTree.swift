@@ -155,7 +155,8 @@ nonisolated struct LandTree: Sendable {
     ///   - slots: the tiles that are there
     ///   - empty: tiles that do not exist
     ///   - isLight: fewer triangles, and only the main strokes on rock (`Budget.Quality.isLight`)
-    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>) {
+    ///   - allowPredict: whether to predict deeper levels whose parents are not yet loaded (false when `LandStore.isEarlyFull`)
+    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         visited.removeAll(keepingCapacity: true)
@@ -235,7 +236,7 @@ nonisolated struct LandTree: Sendable {
         }
 
         // Breadth-first virtual descent for missing subtrees so coarse z10..z14 levels across the whole view are queued before deep z15..z18 tiles fill `maxWishes`.
-        if !predictStack.isEmpty {
+        if allowPredict, !predictStack.isEmpty {
             let maxWishes = 192
             var head = 0
             while head < predictStack.count, wishes.count < maxWishes {

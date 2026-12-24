@@ -52,7 +52,8 @@ final class LandPart: WorldPart, WorldGround {
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
-        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty)
+        let predicting = !store.isEarlyFull
+        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting)
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         // (what is wanted changes slowly: asked ten times a second, or when something came; never left out at the end)
@@ -61,7 +62,7 @@ final class LandPart: WorldPart, WorldGround {
             (asked, seen) = (frame.time, store.version)
             let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
             if keys != wanted || frame.time - told > 1 {
-                store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
+                if predicting { store.pruneEarly(keeping: Set(tree.wishes.map(\.key))) }
                 (wanted, told) = (keys, frame.time)
                 feed.want(source, list)
             }
