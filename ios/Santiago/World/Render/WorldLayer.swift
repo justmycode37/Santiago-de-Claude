@@ -98,6 +98,7 @@ final class WorldMap: MapWorld {
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.isAway = false } },
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.shrink() } },
             center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
+            center.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.context.isCalm = UIAccessibility.isReduceMotionEnabled } },
             center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
         ]
         // (out of a tunnel: what failed is asked for at once, not after its pause)
@@ -117,6 +118,10 @@ final class WorldMap: MapWorld {
             #endif
             DispatchQueue.main.async { host?.model.giveUp3D() }
         }
+        // (begun in the background, by a place or a notice, the app is ended without a word)
+        watch.isAway = UIApplication.shared.applicationState == .background
+        if !host.model.isAway, !host.model.isAsleep { watch.wanted(CACurrentMediaTime()) }
+        r.context.isCalm = UIAccessibility.isReduceMotionEnabled
         WorldParts.add(to: r)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
         r.add(lines)

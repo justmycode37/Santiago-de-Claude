@@ -16,8 +16,12 @@ final class WorldWatch {
         if let last = WorldDiary.last(in: defaults), last.build == diary.build { diary.falls = last.falls }
     }
 
-    /// The world is asked for: from here on the first picture is waited for.
-    func wanted(_ now: Double) { if askedAt == nil, diary.loaded == nil { askedAt = now } }
+    /// The world is asked for: from here on the first picture is waited for, and the diary is open. What takes the most memory comes before anything is seen of it.
+    func wanted(_ now: Double) {
+        guard !isAway else { return }
+        if askedAt == nil, diary.loaded == nil { askedAt = now }
+        if !isOpen { open(now) }
+    }
 
     /// The app is not in front: from here on it may be ended at any time, by the system or by hand, and that says nothing.
     var isAway = false { didSet { if isAway { close() } } }

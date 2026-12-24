@@ -143,6 +143,39 @@ struct WorldDiaryTests {
         #expect(came)
     }
 
+    /// What takes the most memory is made before anything is seen: the app may go then, too, and must not begin in 3D again and again.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theNetIsThereWhileTheWorldLoads() async throws {
+        let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(Slow()) }
+        let p = try #require(made), r = p.renderer
+        (r.fades, r.watch) = (true, WorldWatch(d))
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        #expect(r.blend == 0 && WorldDiary.last(in: d)?.isOpen == true)
+        await p.draw(p.camera(46.6, 7.9, 15, 0))
+        #expect(WorldDiary.last(in: d)?.isOpen == false, "the map was laid flat before the world came")
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        r.watch?.isAway = true
+        #expect(WorldDiary.last(in: d)?.isOpen == false, "the app went to the background meanwhile")
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        #expect(WorldDiary.last(in: d)?.isOpen == false)
+        r.watch?.isAway = false
+        await p.draw(p.camera(46.6, 7.9, 15, 50))
+        #expect(WorldDiary.start(in: d) == .flatOnce)
+    }
+
+    /// With Reduce Motion the world fades in as high as it is.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func nothingGrowsWithReduceMotion() async throws {
+        let made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
+        let p = try #require(made), r = p.renderer
+        (r.fades, r.context.isCalm) = (true, true)
+        var rises: Set<Double> = []
+        for _ in 0..<200 where r.blend < 1 {
+            await p.draw(p.camera(46.6, 7.9, 15, 50))
+            if r.blend > 0, let f = r.frame { rises.insert(f.rise) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(r.blend == 1 && rises == [WorldFrame.rise(pitch: 50)])
+    }
+
     /// The renderer itself opens and closes it.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theWorldKeepsIt() async throws {
         let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }

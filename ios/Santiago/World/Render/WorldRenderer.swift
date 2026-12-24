@@ -104,7 +104,10 @@ final class WorldRenderer {
             (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
             compose = try await gpu.device.makeRenderPipelineState(descriptor: d)
             await buildParts()
-        } catch { giveUp("no world: \(error)") }
+        } catch {
+            giveUp("no world: \(error)")
+            watch?.close()
+        }
     }
 
     /// What could not be built, for the tests: on a phone the rest goes on without it.
@@ -125,7 +128,11 @@ final class WorldRenderer {
                 wantsFrame()
             } catch { giveUp("without \(type(of: part)): \(error)") }
         }
+        // (none came: the frame that would close the diary)
+        wantsFrame()
     }
+    /// Programs, textures and packs are being made still.
+    private var isLoading: Bool { troubles.isEmpty && (compose == nil || building > 0 || !waiting.isEmpty) }
 
     // MARK: A frame
 
@@ -137,13 +144,18 @@ final class WorldRenderer {
         let isStill = self.camera == camera
         self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
-        let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
-        guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { (last, clearAt, isComing) = (0, nil, false); return }
-        let began = CACurrentMediaTime(), mark = signposts.beginInterval("prepare")
+        let asks = camera.pitch > WorldFrame.flat, wanted = asks && compose != nil && !parts.isEmpty && context.ground != nil, began = CACurrentMediaTime()
+        // (before anything big is made: a phone that has no room for it is to know so the next time)
+        if wanted || asks && isLoading { watch?.wanted(began) }
+        guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
+            (last, clearAt, isComing) = (0, nil, false)
+            if blend == 0, !wanted, !isLoading { watch?.close() }
+            return
+        }
+        let mark = signposts.beginInterval("prepare")
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
-        if wanted { watch?.wanted(began) }
         // (a frame that had time says nothing about whether the phone keeps up, nor does the first second, when all is made new)
         if keepsUp, step > 0 {
             if hadTime { if isStill { budget.rest(min(step, 1)) } } else if blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, draws: context.calls, loads: context.feed.delivered > 0) }
@@ -171,7 +183,7 @@ final class WorldRenderer {
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear && (isComing || comes(began))), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
             // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
-            if isShown, !isComing { growing = fades && isTilted ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
+            if isShown, !isComing { growing = fades && isTilted && !context.isCalm ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
             isComing = isShown
         }
         again = again || isShown && growing < 1
