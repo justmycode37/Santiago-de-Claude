@@ -23,7 +23,7 @@ Not another maps app and not another timetable form: the app **answers first**. 
   into the page's colour, line by line. At the lower edge of the round buttons and above the strip everything is sharp. On
   what scrolls it is the system's own soft scroll edge (`softEdges()`), by the height of what is in the `safeAreaBar`s; it needs something in them, so room kept free is a
   `BarRoom`, never `Color.clear`. Over the map, where nothing scrolls, `EdgeBlur` draws the same, shorter still (`EdgeReach`).
-  Over the aerial photos a pale colour would be a fog: there the photo itself goes on to the end of the screen, blurred, with only what is bright in it held back,
+  Over the aerial photos a pale colour would be a fog: there the photo itself goes on to the end of the screen, a little blurred and darker (`HeldBlur` held at a small radius, and black over it),
   and what stands on it, the clock too, is white (`OnPhoto`, `WhiteClock`); with Increase Contrast or Reduce Transparency it is the page's solid colour as elsewhere. At the start of a list nothing is to be seen
   of it, nor at its end. The strip is glass with some of the page's colour in it, so that its words stay readable over a badge.
 - **The strip** above it, as wide as the screen but for its margins: "Where to?" with the pin, and the turn arrow, which opens the timetable with both ends.

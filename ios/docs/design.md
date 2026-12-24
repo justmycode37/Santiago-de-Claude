@@ -9,7 +9,7 @@ outline symbols, one filled button at most.
 
 - **Edges get soft, they do not end.** What scrolls under a header, a field or a button at the bottom gets a little blurred and sinks into the page's colour, so gently that
   nobody notices an effect: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)` (the head of a card in a `cardHead`); never a bar with a background, a divider or
-  a hard edge. More: [layout.md](layout.md).
+  a hard edge. Over the aerial photos, where the page's colour would be a fog, the photo itself goes on, softer and darker, under white signs. More: [layout.md](layout.md).
 - **Space in place of lines.** Rows are held apart by room (at least 52 pt high, 20 pt at the sides); separators only in long lists of the same kind
   (departures, stops), thin and in `line`.
 - **Type does the work**: large bold headings, 17 pt text, grey for the second line; no small print under everything, no boxes in boxes.
