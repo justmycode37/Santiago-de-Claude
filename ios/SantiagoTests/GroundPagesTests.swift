@@ -103,6 +103,32 @@ import Testing
         #expect(try abs(#require(Self.comes({ Self.view($0 * 100) })) - 5) < 0.2)
     }
 
+    /// The map is laid over, more is wanted than there is room for, and all becomes coarser at once. A page takes a moment to make: the finer ones that are seen until then stay,
+    /// and nothing that was a picture a frame ago is a blur now.
+    @Test(arguments: [(24, 16.0), (30, 17.0), (34, 17.0)]) func whatIsSeenStays(_ layers: Int, _ zoom: Double) {
+        var p = GroundPages(count: layers), making: [(key: TileKey, ready: Int)] = [], seen: [(x: Double, y: Double, away: Double, level: Int)] = [], lost = 0
+        for n in 1...600 {
+            let f = Self.frame(zoom, pitch: min(60, max(0, Double(n - 300))), bearing: 80, time: 100 + Double(n) / 60)
+            p.choose(f, sharp: 2, count: n, bounds: Self.swiss) { _ in (0, 50) }
+            if let i = making.firstIndex(where: { $0.ready <= n }) {
+                let k = making.remove(at: i).key
+                if p.wishes.contains(where: { $0.key == k }), p.take(k, count: n) != nil { p.made(k, at: f.time, count: n) }
+            }
+            for w in p.wishes where making.count < 6 && !p.has(w.key) && !making.contains(where: { $0.key == w.key }) { making.append((w.key, n + 6)) }
+            p.fill(f)
+            guard n > 330, n < 400 else { continue }
+            func level(_ x: Double, _ y: Double, _ away: Double) -> (is: Int, wanted: Int) {
+                let wanted = min(GroundPages.last, Int(log2(p.near / away).rounded(.up)))
+                return (p.look(x, y, level: wanted + 1).map { Int($0.key.level) } ?? 0, wanted)
+            }
+            lost += seen.count { let l = level($0.x, $0.y, $0.away); return l.is < l.wanted - 3 && l.is < $0.level }
+            seen = Self.places(f).enumerated().filter { $0.offset % 3 == 0 }.map { ($1.x, $1.y, $1.away, level($1.x, $1.y, $1.away).is) }
+        }
+        #expect(lost == 0)
+        #expect(p.strain > 1, "there was too much")
+        #expect(p.wishes.isEmpty && p.lacking == 0, "in the end all is there")
+    }
+
     /// The pool never grows. When more is wanted than fits, all of it gets a little less sharp until it does, and no page on the screen is thrown out.
     @Test func theMemoryIsFixed() {
         var p = GroundPages(count: 24)
