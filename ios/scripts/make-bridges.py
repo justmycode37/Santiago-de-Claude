@@ -25,7 +25,7 @@ from swiss_land import crossed, degrees, heading, land, metres, strip, surface, 
 from build_bridges import BASE, KEEP, TileFetch, deck_line, features, kind, local_proj, match_structure, nearest_on, simplify, structure, tile_leaves, top_surface, trim, width
 
 OUT = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
-VERSION = 1
+VERSION = 2
 BOX = (5.9, 45.8, 10.5, 47.9)
 STRUCTURES = [None, "beam", "arch", "truss", "suspension", "cable-stayed"]
 # What runs on a piece.
@@ -436,6 +436,8 @@ def joins(kinds, widths, lines):
             ahead, side = d @ out[n, :2], np.abs(d[:, 0] * out[n][1] - d[:, 1] * out[n][0])
             if ((ahead > 1) & (side < half[of[near]] + 0.3) & ((np.abs(up := P[near, 2] - ends[n, 2]) < 1.2) | (np.abs(up - out[n, 2] * ahead) < 1.2 * math.hypot(1, out[n, 2])))).any():
                 found[n // 2] |= 1 << (n % 2)
+    free = [(i, e) for i in range(len(lines)) for e in (0, 1) if not found[i] >> e & 1]
+    for (i, e), there in zip(free, bridge_gaps.on_another(widths, lines, free)): found[i] |= int(there) << e
     return found.tolist()
 
 
@@ -635,9 +637,11 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
     out += bridge_gaps.single([m[2] for m in more])
     print(f"{len(more)} ends of funiculars go on along the track to the land, by {np.median([bridge_gaps.run(m[2][3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m")
     named = lambda: ([*ids, *(n[0] for n in out)], [*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)])
+    out += (more := bridge_gaps.linked(road, *(now := named()[1:]), joins(*now)))
+    print(f"{len(more)} roads that ended in the air beside another one on a bridge are joined to it along the survey's link")
     more, no = bridge_gaps.onward(rail, road, *(now := named()), joins(*now[1:]), {(int(i, 16), e) for i, e in BY_EYE})
     out += (more := bridge_gaps.single(more))
-    print(f"{len(more)} ends in the air go on along their way to the land, by {np.median([bridge_gaps.run(m[3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m; {len(no)} would go through a house or end in the air")
+    print(f"{len(more)} ends in the air go on along their way to the land, by {np.median([bridge_gaps.run(m[3])[-1] for m in more]):.1f} m; left: " + ", ".join(f"{n} {w}" for w, n in collections.Counter(m[5] for m in no).most_common()))
     left += [["rail" if k in (RAIL, NARROW, TRAM) else "road", f"{i:08X}", round(float(q[0]), 1), round(float(q[1]), 1), long, round(over, 1), w] for i, k, q, long, over, w in no]
     # (and what a landmark has in its own model)
     for i, k, _, q in out:
@@ -715,7 +719,7 @@ def make(all_, struct_of, survey, cache):
     opens = {cuts[i] for i in np.flatnonzero(bridge_gaps.open_below(*survey[:2], [flat[i] for i in cuts]))}
     print(f"below {len(opens)} of them a way goes through on the land")
     steep = {int(v) for v in survey[0].t["id"][survey[0].kinds["STANDSEILB"] == "Wahr"]}
-    climbs = {i for i, p in enumerate(all_) if p[2] == NARROW and int(p[1].strip("{")[:8], 16) in steep}
+    climbs = {i for i, p in enumerate(all_) if p[2] in (RAIL, NARROW, TRAM) and int(p[1].strip("{")[:8], 16) in steep}
     print(f"{len(climbs)} are of funiculars")
     return all_, body, joined, out, opens, climbs
 
