@@ -67,6 +67,7 @@ The whole world has one look: every shape, height and place is true, and every e
 | Land | swisstopo terrain, `3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1`, quantized mesh with normals, EPSG:4326 TMS, z 0–18 | heights above sea (LN02): Jungfrau 4158.4 m, Bundesplatz 539.5 m. Triangles where the land bends: 1–6 k in towns, up to 71 k in the high Alps (Matterhorn); 5–560 kB |
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
+| Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
@@ -256,6 +257,15 @@ Drawn by the world **in both views**. As Core Animation layers of the flat map 2
 - So the world also draws at 0° of tilt, but there nothing except the vehicles, and no frame when none moves in view.
 - Taps on them and the chosen one's label stay with the map.
 
+### How high a ride is
+One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `RideHeights`): from the open track down the ramp, through the tunnel to the platform and up again. Until it is made, each part asks for its own place, as above.
+- **Which track** (`RideTrack`, once for a way): of the surveyed tracks beside it, every 5 m, those that make one line all the way, with as few changes and no jumps up or down. So a train under a station is not on the
+  tracks over it, though they may lie nearer. The engine's ways lie 0.3 m beside the survey in the middle, 1.5 m at most in 99 of 100 places in Bern, Zürich and Zug: they are not moved sideways.
+- **How high** (`RideProfile`): the survey's height, and on top how far what is drawn lies above or below it: a station's rails, a bridge's deck, the land. That is led along without a step, and no steeper than such vehicles climb
+  (trains 4 %, trams and metros 8 %, others and rack railways as the survey says). Land that lies over a track is not climbed: the train is under the ground there.
+- **Without a survey** (buses): the decks and the land as the line with the fewest steps, so what goes under a bridge stays under it.
+- Made away from the main thread, 1.5 km to both sides, again when other land comes, and glided to within half a second (`WorldRides`). `RideHeightsTests` walks real rides, 550 km, over the real land.
+
 ### Nature
 Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three
 lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light from above worked out for each pixel, so no facets at any distance, no outlines, and no two quite alike. Which kind a tree is the scan does not say: more cones the higher up, bushes below 3 m.
@@ -333,7 +343,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
-| App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 14.9: stations 5.6, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
+| App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 16.2: stations 5.6, tracks 1.3, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
 | At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
 
 **Few draws first.** The limit of draws is the phone's own (`Budget.room`): it begins with 450, and gets 150 more, up to 900, for every 3 s of moving frames that were nearly full of them, on time, and took the graphics
