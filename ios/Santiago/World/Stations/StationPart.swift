@@ -291,8 +291,12 @@ final class StationPart: WorldPart, WorldRails {
     }
 
     func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? {
-        for s in tracks { if let h = s.rails?.height(at: p) { return (h, s.before) } }
-        return nil
+        Self.one(of: tracks.compactMap { s in s.rails?.height(at: p).map { ($0, s.before) } })
+    }
+
+    /// Two stations beside each other both draw the track between them, each as much nearer as the land is off at its own place: what stands on it does by the larger, or its lower part is hidden behind the other's.
+    nonisolated static func one(of found: [(height: Double, before: Float)]) -> (height: Double, before: Float)? {
+        found.first.map { f in (f.height, found.reduce(f.before) { abs($1.height - f.height) < 2 ? max($0, $1.before) : $0 }) }
     }
 
     /// Of all that are up.
