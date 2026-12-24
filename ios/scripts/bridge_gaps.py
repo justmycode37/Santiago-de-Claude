@@ -188,6 +188,23 @@ class Decks:
         return self.carry(p, rails, np.where(apart, APART_BESIDE, BESIDE), own=np.where(np.isin(lines.kinds["KUNSTBAUTE"], list(BRIDGES))[of], lines.t["id"][of].astype(int), 0))
 
 
+class Beside:
+    """Whether a deck's end lies on another deck at its height, whichever way that one goes (tracks that meet on a bridge, a tram on a motorway's): then it is not in the air."""
+    def __init__(self, lines, widths):
+        self.lines, self.widths = lines, widths
+        self.low, self.high = np.array([l[:, :2].min(0) for l in lines]), np.array([l[:, :2].max(0) for l in lines])
+
+    def __call__(self, i, p):
+        """The end `p` of line `i`."""
+        for j in np.flatnonzero(((self.low < p[:2] + 6) & (self.high > p[:2] - 6)).all(1)):
+            if j == i: continue
+            l = self.lines[j]
+            v = np.arange(0, run(l)[-1] + 0.5, 0.5)
+            q = at(l, v) - p
+            if ((np.hypot(q[:, 0], q[:, 1]) < self.widths[j] / 2 + 1.5) & (np.abs(q[:, 2]) < OFF)).any(): return True
+        return False
+
+
 def hanging(places, carried, high):
     """Runs of places one after the other on one line that no deck carries and that hang over the land, at least `high` metres somewhere: [(first, last + 1)]."""
     over = np.nan_to_num(places.over)

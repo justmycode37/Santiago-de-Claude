@@ -608,7 +608,8 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
         p = np.array([out[n][3][-e] for n, e in ends])
         ask = [k for k, q in enumerate(p) if tuple(q) not in over]
         for k, o in zip(ask, p[ask, 2] - surface(p[ask, :2]) if ask else ()): over[tuple(p[k])] = o
-        air = {n for (n, _), q in zip(ends, p) if over[tuple(q)] > bridge_gaps.ends_at_most(out[n][1])}
+        beside = bridge_gaps.Beside([*lines, *(n[3] for n in out)], [*widths, *(n[2] for n in out)])
+        air = {n for (n, _), q in zip(ends, p) if over[tuple(q)] > bridge_gaps.ends_at_most(out[n][1]) and not beside(len(lines) + n, q)}
         if not air: break
         for n in air:
             i, k, _, q = out[n]

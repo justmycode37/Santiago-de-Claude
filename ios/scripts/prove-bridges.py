@@ -8,6 +8,7 @@ Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder]        (nump
 """
 import argparse, collections, json, math, pathlib, struct, sys, zlib
 import numpy as np
+import bridge_gaps
 from concurrent.futures import ThreadPoolExecutor
 from swiss_land import crossed, heading, land, metres, strip, surface, things
 
@@ -15,12 +16,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
 LED = ROOT / "ios/scripts/bridge-ends.json"
 GAPS = ROOT / "ios/scripts/bridge-gaps.json"
+GAP_WORDS = {"245D8010": "the lowest steps of a staircase, which its deck in the tiles lacks"}
 OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's without a deck: looked at on the aerial pictures and beside the survey's lines (24 December 2026)
     "newer than the survey, which has no height for it": (23556200, 60351588, 1307681267, 1594824618),
     "not in the survey: a siding, a hotel's, a fort's, a boat lift's or a crane's": (279954549, 98251661, 1050392705, 1096706341, 1097805006),
     "a gallery in the survey": (67730668, 371277840),
     "the survey's rail lies on the land": (35593209, 354933394, 456149983),
-    "shorter or lower in the survey": (37341059, 209620824),
+    "shorter or lower in the survey": (37341059, 209620824, 219079750),
     "three metres of open air between two tunnels": (1191483567,)}.items() for w in ways}
 # Ends led on by more than 7.5 m and high over the land: looked at on swisstopo's aerial pictures (24 December 2026), they lie on their own road or track, or go into their tunnel. Others of that kind have a word in `BY_EYE` (make-bridges.py).
 LOOKED_AT = set("""08824C3C 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
@@ -162,6 +164,9 @@ def led_right(f, free, rows):
     over[maybe] = free[maybe, 4] - surface(free[maybe, 2:4])
     # (a deck no map has begins and ends where its way leaves the land, `bridge_gaps.cut`: none of its ends is in the air)
     air = np.flatnonzero(cut & (over > np.where(np.isin(kind, [KINDS.index(k) for k in ("motorway", "road", "lane")]), 1.6, 2.6)))
+    first = f["first"]
+    beside = bridge_gaps.Beside([np.column_stack([*metres(f["line"][a:b, 0], f["line"][a:b, 1]), f["line"][a:b, 2]]) for a, b in zip(first[:-1], first[1:])], f["width"])
+    air = [n for n in air if not beside(int(free[n, 0]), free[n, 2:5])]
     print(f"  {cut.sum()} ends are of decks cut from their way: nine tenths within {np.nanpercentile(over[cut], 90):.2f} m over the land, {len(air)} in the air")
     bad += [f"{f['id'][int(free[n, 0])]:08X} {free[n, 1]:.0f}, {KINDS[kind[n]]} at {free[n, 2]:.0f}, {free[n, 3]:.0f}: a cut deck ends {over[n]:.1f} m over the land" for n in air]
     hang = np.flatnonzero((over > 2.55) & ~cut)
@@ -186,7 +191,7 @@ def led_right(f, free, rows):
 def gaps(f, cache):
     """Railways and roads metres over the land where the file has no deck, without a word why; and railway bridges of OpenStreetMap's where the land falls away and there is none.
     - Returns: what is wrong, one line each"""
-    import bridge_gaps as g
+    g = bridge_gaps
     bad, first = [], f["first"]
     lines = [np.column_stack([*metres(f["line"][a:b, 0], f["line"][a:b, 1]), f["line"][a:b, 2]]) for a, b in zip(first[:-1], first[1:])]
     # (a cut deck has the id of the line it is a part of: only that part counts)
@@ -202,7 +207,7 @@ def gaps(f, cache):
             if places.s[b - 1] - places.s[a] < 3.1 and decks.carry(places.p[a:b], name == "rail", beside=5.5, off=5).all(): continue
             i, j = places.of[a], a + int(np.nanargmax(places.over[a:b]))
             id8, (x, y) = f"{l.t['id'][i]:08X}", places.p[j, :2]
-            w = next((w for u, v, long, w in words[name, id8] if math.hypot(u - x, v - y) < long + places.s[b - 1] - places.s[a] + 5), None)
+            w = next((w for u, v, long, w in words[name, id8] if math.hypot(u - x, v - y) < long + places.s[b - 1] - places.s[a] + 5), GAP_WORDS.get(id8))
             # (asked for in steps of 2 m the land may be beside a wall; between them it is up at the way)
             if not w and (fine := np.nanmax(places.p[a:b, 2] - surface(places.p[a:b, :2]))) < g.CHECKED: w = "less than that, measured finer"
             why[w or "without a word"] += 1
