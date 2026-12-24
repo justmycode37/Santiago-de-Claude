@@ -10,7 +10,7 @@ nonisolated struct MapVehicle: Identifiable, Sendable {
     var make: VehicleMake
     var line: ShownLine
     var headsign: String
-    /// Followed by live data; one known from the timetable only, or not heard of for long, is drawn faded.
+    /// Followed by live data; the badge of one known from the timetable only, or whose data is old, is an outline.
     var live = true
     /// Not in the timetable: its badge has a dashed line inside.
     var extra = false
@@ -322,6 +322,12 @@ nonisolated enum VehicleLook {
     static let signZoom = 17.0
     /// Faded when the live data has not come for `dimAfter` seconds, gone after `dropAfter`.
     static let dimAfter = 45.0, dropAfter = 120.0
+
+    /// How much of one is there where the world draws it, in quarters, which are the smoothest to draw, and what it says of that (`Traffic.Coach.flags`). Pale is what is hidden: in the
+    /// open one without live data is as solid as any other. Only those that step back from the one that is followed are fainter, and all of them while nothing is heard any more, before they go.
+    static func inWorld(_ v: MapVehicle, isAside: Bool, isStale: Bool) -> (share: Double, flags: UInt32) {
+        isAside ? (0.25, Traffic.Coach.aside) : isStale ? (0.5, Traffic.Coach.faded) : (1, 0)
+    }
 
     /// The size of a dot before `bodyZoom`, of its full one.
     static func dotScale(_ zoom: Double) -> Double { min(1, max(0.6, 1 - 0.3 * (bodyZoom - zoom))) }
