@@ -419,10 +419,15 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: "a")
         tracking.setHidden(true)
         XCTAssertNil(notices.pending[TripReminders.missedID])
+        XCTAssertFalse(tracking.wantsReplan)
         for s in 0..<8 {
             app.location.onFix?(CLLocation(coordinate: Town.at(-400, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 8)))
         }
         await until("it is said") { notices.pending[TripReminders.missedID] != nil }
+        XCTAssertTrue(tracking.wantsReplan, "the button offers another way")
+        XCTAssertEqual(tracking.guidance?.replan, true)
+        tracking.stop()
+        XCTAssertFalse(tracking.wantsReplan)
     }
 
     /// The way through a 3D station comes after "Start": the trip under way has it, and the journey on its page with it. The platform then

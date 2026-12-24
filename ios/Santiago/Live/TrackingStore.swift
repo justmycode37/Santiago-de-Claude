@@ -15,6 +15,8 @@ final class TrackingStore {
     private(set) var trip: JourneyTimeline?
     /// What to do now.
     private(set) var guidance: Guidance?
+    /// The journey no longer works: another way is offered. (`guidance` changes with every metre: buttons that read it would be built again as often.)
+    private(set) var wantsReplan = false
     /// Where on the journey they are, by GPS or else by the clock; whether it is GPS.
     private(set) var place: StepPlace?
     private(set) var isByPosition = false
@@ -259,7 +261,7 @@ final class TrackingStore {
         (loop, follower, planned, watch, own, near) = (nil, nil, nil, nil, nil, [:])
         (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
-        (share, isByPosition, isArrived, isLive, isReplanning) = (0, false, false, false, false)
+        (share, isByPosition, isArrived, isLive, isReplanning, wantsReplan) = (0, false, false, false, false, false)
         (currentStep, mapProgress, mapWays) = (nil, nil, [:])
         (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         app.journeys.followedID = nil
@@ -313,6 +315,7 @@ final class TrackingStore {
 
         let g = f.guidance(now: now, edges: edges), at = f.progress(now: now), step = place?.i
         if guidance != g { guidance = g }
+        set(\.wantsReplan, g?.replan == true)
         if place != at { place = at }
         set(\.currentStep, at?.i)
         set(\.isByPosition, f.activeTrack(now: now) != nil)
