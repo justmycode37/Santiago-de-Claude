@@ -316,7 +316,7 @@ struct MapHostTests {
     /// The phone is locked while the map is drawn behind another page (a followed trip may keep the app going): that ends at once, a place that comes then draws nothing
     /// either, and it goes on once the app is back.
     @Test func nothingIsDrawnInTheBackground() async {
-        let world = World("background")
+        let world = World("pocket") // (not "background": the map has a layer of that name)
         world.whole = false
         let s = Start("background-ends", dozes: .seconds(60)) { world }, map = s.host.view.map
         #expect(await until { s.host.world != nil })
