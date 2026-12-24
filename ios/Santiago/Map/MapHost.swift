@@ -689,7 +689,7 @@ final class MapHost: NSObject {
     /// Seconds from one layout to the next while the map moves: in the world as often as the ground's names are (`NamePart`).
     private var namesOften: Double { showsFlat ? 0 : 0.25 }
 
-    /// Where the names and signs are that go before the vehicles' labels: of what is chosen, the traveller's own, and who the map is from. Points of the map's view, as of the last layout.
+    /// For the vehicles once they are the world's: where the names and signs are that go before their labels: of what is chosen, the traveller's own, and who the map is from. Points of the map's view, as of the last layout.
     var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } + placed.reserved }
     private var placed: (items: [MapLabelLayout.Item], sides: [Int?], reserved: [CGRect]) = ([], [], [])
 

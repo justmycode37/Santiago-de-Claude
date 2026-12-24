@@ -185,8 +185,8 @@ struct WorldLineTests {
         #expect(try isBlue(40) && !isBlue(-40) && !part.isSettled)
         arena.limit = limit
         others.forEach { arena.give($0, after: 0) }
-        // (nobody could give any back, so it is asked for again only after some seconds: `WorldArena.pause`)
-        let isThere = try await p.rest(camera) { try part.isSettled && !isBlue(40) && isBlue(-40) }
+        // (nobody could give any back, so it is asked for again only after some seconds: `WorldArena.pause`, twice as long after one more refusal)
+        let isThere = try await p.rest(camera, within: min(WorldArena.latest, arena.pause * 2) + 6) { try part.isSettled && !isBlue(40) && isBlue(-40) }
         #expect(isThere)
     }
 
@@ -212,7 +212,6 @@ struct WorldLineTests {
         let onBridge = try await p.rest(camera) { try part.isSettled && isBlue(40, up: 60) }
         #expect(onBridge)
         // Memory runs short: what is in the picture stays. Not in it, it goes, and is there again when the world is.
-        p.renderer.context.isSeen = true
         part.shrink()
         #expect(part.isSettled)
         p.renderer.context.isSeen = false

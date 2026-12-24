@@ -57,12 +57,12 @@ import UniformTypeIdentifiers
     }
 
     /// As on a map that stands still: a frame only when the world asks for one. - Returns: whether it came to `isDone`
-    func rest(_ camera: MapCamera, until isDone: () throws -> Bool) async rethrows -> Bool {
+    func rest(_ camera: MapCamera, within seconds: Double = 30, until isDone: () throws -> Bool) async rethrows -> Bool {
         var isWanted = true
         renderer.wantsFrame = { isWanted = true }
         // (by the clock: on a busy Mac what is loaded and made beside the frames takes many times longer)
         let began = ContinuousClock.now
-        while began.duration(to: .now) < .seconds(30) {
+        while began.duration(to: .now) < .seconds(seconds) {
             if isWanted {
                 isWanted = false
                 await draw(camera)
