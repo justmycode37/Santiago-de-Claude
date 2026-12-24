@@ -18,7 +18,7 @@ export const MAX_ACC = 60;
 const UNSEEN_MS = 90_000, WOBBLE_M = 30;
 // What a place costs: started afresh, at the start but going the other way, the same elsewhere, not at the start, turning round; and what it takes to be sure.
 const AFRESH = 8, FROM_START = 4, OTHER_WAY = 2, NOT_START = 5, TURN = 6, SURE = 3, PRUNE = 16;
-const BACK_KM = .02, FAST_KM = .05, WALK_KMS = .0025, END_KM = .05, SAME_KM = .15;
+const BACK_KM = .02, FAST_KM = .05, WALK_KMS = .0025, END_KM = .05, SAME_KM = .15, LOOP_M = 100;
 const total = (line: Line) => line.cum.at(-1)!, leftOf = (line: Line, p: Pick<Place, 'km' | 'dir'>) => (p.dir > 0 ? total(line) - p.km : p.km);
 /** The places within `tol` metres where the trail comes nearest: one for each time it passes, also between the legs of a zigzag. */
 function nearby({ pts, cum }: Line, ll: LngLat, tol: number): { km: number; d: number }[] {
@@ -63,7 +63,14 @@ export function follow(line: Line, walk: Walk | null, fix: Fix): Walk | null {
     const off = walk && distM(fix.ll, pointAtKm(line.pts, line.cum, cheapest(walk.places)!.km));
     return walk && { ...walk, seen: fix.t, off: off!, unseen: walk.unseen + (gap > UNSEEN_MS ? gap : 0) };
   }
-  const dt = walk ? (fix.t - walk.at.t) / 1000 : 0, start = found.find((f) => f.km < END_KM), atStart = !!start, loop = atStart && !thereAndBack(line);
+  // A loop may end some metres from its start: at one of them you may as well be at the other.
+  if (distM(line.pts[0], line.pts.at(-1)!) < LOOP_M) {
+    const first = found.find((f) => f.km < END_KM), last = found.find((f) => total(line) - f.km < END_KM);
+    if (first && !last) found.push({ km: total(line), d: first.d });
+    else if (last && !first) found.unshift({ km: 0, d: last.d });
+    else if (first && last) first.d = last.d = Math.min(first.d, last.d);
+  }
+  const dt = walk ? (fix.t - walk.at.t) / 1000 : 0, atStart = found.some((f) => f.km < END_KM), loop = atStart && !thereAndBack(line);
   // As far as you may have come: on foot while unseen, and off the trail (seen) not much farther than straight across.
   const reach = .03 + fix.acc / 1000 + (walk ? WALK_KMS * (walk.unseen + gap) / 1000 + (walk.off == null ? 0 : distM(walk.at.ll, fix.ll) / 500) : 0);
   const places = found.flatMap(({ km, d }) => ([1, -1] as const).map((dir): Place => {
@@ -74,9 +81,8 @@ export function follow(line: Line, walk: Walk | null, fix: Fix): Walk | null {
       const moved = km - p.km, tooFast = Math.max(0, Math.abs(moved) - reach) / FAST_KM;
       cost = Math.min(cost, p.cost + (p.dir === dir || leftOf(line, p) < END_KM ? 0 : TURN) + Math.max(0, -moved * dir) / Math.max(BACK_KM, fix.acc / 1000) + tooFast);
     }
-    // (fixes a second apart are off by the same: they count together as one; no single one is enough to be sure; a loop's end may be some metres from its start)
-    const far = back && loop ? Math.min(d, start!.d) : d;
-    return { km, dir, cost: cost + (walk ? Math.min(1, dt / 10) : 1) * Math.min(2, (far / Math.max(10, fix.acc)) ** 2 / 2) };
+    // (fixes a second apart are off by the same: they count together as one; no single one is enough to be sure)
+    return { km, dir, cost: cost + (walk ? Math.min(1, dt / 10) : 1) * Math.min(2, (d / Math.max(10, fix.acc)) ** 2 / 2) };
   }));
   const least = cheapest(places)!.cost, kept = places.map((p) => ({ ...p, cost: p.cost - least })).filter((p) => p.cost < PRUNE);
   // The way you go: once clear, and then until the other way is clearer still; not carried over to another part of the trail, nor back from its end.

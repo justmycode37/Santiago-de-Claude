@@ -40,7 +40,7 @@ by itself, anywhere on the trail. Walked the other way, it counts to the start.
   a little (20 to 120 m). Turned round on the way, it takes up to 250 m to count to the start (more with coarse GPS);
   until then the figures are still the way to the end. Nothing counts on the fixes in between, so after a time without
   GPS (a web page gets none with the screen off) the next one is enough, or the next few where the trail passes twice or
-  you were last seen at the start of a loop, which you may have walked either way.
+  you were last seen at the start of a loop (its ends up to 100 m apart), which you may have walked either way.
 - **Off the trail** (over 40 m, more with coarse GPS): the figures stay up to 300 m from where you were seen to leave it, for a
   break; farther, or out of the pocket beside the trail, they go. GPS worse than ±60 m is not used; after 90 s without a better fix the card waits for one.
 - Not for a GPX file whose gaps are over 5 % of its length: where they are is not kept, so what is left is not known.

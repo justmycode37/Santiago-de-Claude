@@ -989,6 +989,14 @@ test('a hike: the phone back out of the pocket, breaks, and off the trail', () =
   // ... also where the loop ends 20 m from its start, or is a small one at the far end.
   const open = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0.02]), summit = hikeLine([0, 0], [4, 0], [4.3, 0.3], [4.6, 0], [4.3, -0.3], [4, 0], [0, 0]);
   eq([hikeWalk(open, [[0, 0], [5, 5, 3600]]), hikeWalk(summit, [[0, 0], [5, 5, 3600]])].map((r) => hikeSays(r.last)), ['unsure', 'unsure']);
+  // ... or 70 m from it; there, going on to the start (or, the other way round, to the end) is not setting off again.
+  const wide = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0.07]), whole = wide.cum.at(-1)!;
+  eq([hikeWalk(wide, [[0, 0], [5, 5, 3600]]), hikeWalk(wide, [[0, 0], [5, 4.8, 3600]])].map((r) => hikeSays(r.last)), ['unsure', '4.8 left, to the start']);
+  for (const [from, to, y] of [[whole - 1, whole, [70, 0]], [1, 0, [0, 70]]] as const) {
+    let { walk: w } = hikeWalk(wide, [[from, to]]);
+    for (let i = 0; i <= 12; i++) w = HP.follow(wide, w, { ll: offset([8, 47], 0, y[0] + (y[1] - y[0]) * Math.min(1, i / 7)), acc: 10, t: w.seen + 10_000 })!;
+    assert(HP.progressOf(wide, w)?.arrived, hikeSays(HP.progressOf(wide, w)));
+  }
   // Too coarse to use, or never on the trail: nothing.
   eq([HP.follow(LOOP, walk, { ll: at(5, 0), acc: 200, t: walk.t + 10_000 }) === walk, HP.follow(LOOP, null, { ll: at(3, 900), acc: 5, t: 1 })], [true, null]);
 });
