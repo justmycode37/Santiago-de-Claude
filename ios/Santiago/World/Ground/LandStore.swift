@@ -27,6 +27,9 @@ final class LandStore {
     func nothing(at k: TileKey) { empty.insert(k) }
     func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil }
 
+    /// Some are being copied.
+    var isBusy: Bool { !busy.isEmpty }
+
     /// Copies a tile over, away from the main thread; nothing draws from it before that is done. A tile waits for the one above it, whose heights it starts from.
     func put(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
         guard slots[key] == nil, !busy.contains(key) else { return }

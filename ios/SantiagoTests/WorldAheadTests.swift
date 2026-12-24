@@ -224,6 +224,16 @@ struct WorldDoorTests {
         #expect(r.blend == 1 && !r.isWhole && !r.isDone(alone: false))
     }
 
+    /// Pages of the ground that are being drawn go through no feed: before they are in the picture the map does not fall asleep, it would throw them away.
+    @Test func whatIsBeingMadeIsWaitedFor() async throws {
+        let part = Loads(), ground = GridPart(.init(latitude: 46.6, longitude: 7.9)), p = try await world(part, on: ground), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)
+        (part.isReady, r.isBehind, ground.pictures, ground.isAtWork) = (true, true, .most, true)
+        #expect(await p.rest(camera, within: 60) { r.blend == 1 && !r.context.feed.isBusy })
+        #expect(!r.isDone(alone: true))
+        ground.isAtWork = false
+        #expect(r.isDone(alone: true))
+    }
+
     /// Only the coarsest land is there, and without a network it stays so: the world does not come in over that, and nothing is waited for.
     @Test func whereTheLandIsMissingItSleepsAtOnce() async throws {
         let part = Loads(), ground = GridPart(.init(latitude: 46.6, longitude: 7.9)), p = try await world(part, on: ground), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)

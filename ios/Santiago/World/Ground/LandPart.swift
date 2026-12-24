@@ -93,6 +93,7 @@ final class LandPart: WorldPart, WorldGround {
     }
 
     var isReady: Bool { picture.isReady }
+    var isAtWork: Bool { store.isBusy || picture.isAtWork }
     var isBare: Bool { picture.isBare }
     func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu) } }
 
