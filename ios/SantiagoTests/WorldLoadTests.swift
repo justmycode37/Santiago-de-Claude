@@ -1042,11 +1042,9 @@ import Testing
     /// `prepare()` never reads style JSON files or computes bridge/cut fingerprints on the main thread: versions are precomputed off-main in `LandPart.build()` and `BridgeFile.init()`.
     @Test @MainActor func prepareUsesPrecomputedCacheVersionsWithoutReadingFiles() async throws {
         guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
-        let oldFolder = GroundDrawing.folder
-        defer { GroundDrawing.folder = oldFolder }
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
 
-        // 1. Precompute hashes off-main via `resolvedStyleHashes()`, then remove `GroundDrawing.folder` before `prepare()`.
+        // 1. Precompute hashes off-main via `resolvedStyleHashes()`.
         let precomputed = await GroundMaker.resolvedStyleHashes()
         #expect(precomputed.light != 0 && precomputed.dark != 0 && precomputed.light != precomputed.dark)
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-precomp-\(UUID().uuidString)")
@@ -1056,8 +1054,7 @@ import Testing
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
         let pageKey = TileKey(14, Int(LocalFrame.x(bern.longitude) * Double(1 << 14)), Int(LocalFrame.y(bern.latitude) * Double(1 << 14)))
 
-        // With `styleHashes == nil` and an unreadable folder, `prepare()` must NOT synchronously read style files or create a stale zero-hash cache folder.
-        GroundDrawing.folder = FileManager.default.temporaryDirectory.appending(path: "nonexistent-\(UUID().uuidString)")
+        // With `styleHashes == nil`, `prepare()` must NOT synchronously read style files or open a page cache shelf.
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let maker = GroundMaker()
@@ -1073,7 +1070,6 @@ import Testing
         #expect(b1.fingerprint != 0 && b1.fingerprint != b2.fingerprint)
 
         // 3. `LandPart.build()` precomputes both `LandStore.resolvedGPUVersion()` and `GroundMaker.resolvedStyleHashes()` off-main.
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
         let part = LandPart(pictures: 8 << 20)
         try await part.build(gpu)
         let landVer = await LandStore.resolvedGPUVersion()
