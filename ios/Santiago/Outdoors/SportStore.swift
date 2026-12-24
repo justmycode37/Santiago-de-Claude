@@ -231,6 +231,8 @@ final class SportStore {
 
     /// Whether you are on board while a journey is followed. The app's root sets it.
     @ObservationIgnored var isAboard: () -> Bool = { false }
+    /// The saved Home. The app's root sets it.
+    @ObservationIgnored var home: () -> SportPoint? = { nil }
     /// Nothing begins at night, when you sleep beside a run, nor on a train that passes one. (What goes on goes on: some ski and sledge at night.)
     private var mayBegin: Bool { !(hour >= 23 || hour < 6) && !isAboard() }
     private var hour: Int { SwissTime.calendar.component(.hour, from: now()) }
@@ -257,8 +259,9 @@ final class SportStore {
         if recorder.isOn, !isStoppedToday {
             // (without a fix, how accurate the place is is not known: it may begin there, but only a fix can say that you left)
             let near = p.flatMap { p in watch.reachM(accuracy: fix?.accuracy ?? 0).map { m in (around ?? self.around(p, within: m)).isNear(within: m) } }
-            watch.step(isNear: near, fix: fix, height: height, isInside: p.map { p in areas.contains { $0.box.contains(p) } } == true, measured: measured,
-                       mayBegin: isAsked || watch.level != .off || mayBegin)
+            let isHome = p.flatMap { p in home().map { SportGeo.distM($0, p) <= SportWatch.homeM + (fix?.accuracy ?? 0) } } == true
+            watch.step(isNear: near, fix: fix, height: height, isInside: p.map { p in areas.contains { $0.box.contains(p) } } == true, isHome: isHome,
+                       measured: measured, mayBegin: isAsked || watch.level != .off || mayBegin)
         } else {
             watch = SportWatch(patience: patience)
         }
