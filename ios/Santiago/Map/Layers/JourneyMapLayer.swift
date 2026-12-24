@@ -13,7 +13,7 @@ final class JourneyMapLayer: MapLayer {
     /// What is drawn is the journey they are on.
     private var isFollowed = false
     /// The rides' tunnels, by their line's id, and the journey they are of.
-    private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", journeyID = ""
+    private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", looks = 0, journeyID = ""
     /// The world in 3D draws the journey: the flat map knows no tunnels, and its signs are what they were.
     private var is3D: Bool { surface?.host.world != nil }
     private var focus: Int?
@@ -95,6 +95,7 @@ final class JourneyMapLayer: MapLayer {
             }
         } else { drawing.show(nil) }
         journeyID = journey?.id ?? ""
+        findTracks()
         findTunnels()
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         drawLines()
@@ -115,16 +116,29 @@ final class JourneyMapLayer: MapLayer {
         }
     }
 
-    /// Where the rides go underground: looked up once for each journey, away from the main thread.
-    private func findTunnels() {
-        let journey = journeyID
-        guard is3D, journey != tunnelled else { return }
-        (tunnels, tunnelled) = ([:], journey)
-        let rides = parts?.lines.filter { $0.kind == .ride } ?? []
+    /// Its trains go over the points to their platforms, and the line with them: looked up away from the main thread, once for each way.
+    private func findTracks() {
+        let rides = drawing.takeNew()
         guard !rides.isEmpty else { return }
-        Task(priority: .utility) { [weak self] in
+        Task { [weak self] in
+            let lines = await TrackWays.app.lines(rides)
+            guard let self, drawing.lay(lines, of: rides) else { return }
+            findTunnels()
+            drawLines()
+            drawMarkers()
+        }
+    }
+
+    /// Where the rides go underground: looked up once for each way, away from the main thread. Until it is known where a train's own way does, the tunnels stay where they were.
+    private func findTunnels() {
+        guard is3D else { return }
+        if tunnelled != journeyID { (tunnels, tunnelled, looks) = ([:], journeyID, looks + 1) }
+        let rides = drawing.takeRides()
+        guard !rides.isEmpty else { return }
+        looks += 1
+        Task(priority: .utility) { [weak self, look = looks] in
             let found = await Self.tunnels(of: rides)
-            guard let self, tunnelled == journey, !found.isEmpty else { return }
+            guard let self, look == looks, found != tunnels else { return }
             tunnels = found
             drawLines()
             drawMarkers()

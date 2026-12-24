@@ -268,6 +268,18 @@ struct VehicleLayerTests {
         #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })
     }
 
+    /// A train at a stop whose platform is another one now goes there unseen: it fades out, and in again over there.
+    @Test(arguments: [17, 14.5]) func aTrainFadesToItsOtherPlatform(zoom: Double) async {
+        await start(["train": Self.hb], mode: .rail, zoom: zoom)
+        func stands(_ c: CLLocationCoordinate2D) { source.vehicles[0].hop = VehicleHop(from: c, to: c, dep: 0, arr: 0, nextSeq: 2, point: c, mode: .rail) }
+        func drawn() -> [Float] { layer.debugStrength("train").map { [$0.body, $0.badge] } ?? [] }
+        stands(Self.hb)
+        #expect(await until { drawn() == [1, 1] && source.layout.shown["train"]?.hop.standing == true })
+        stands(Self.at(0, 12))
+        #expect(await until { drawn().last ?? 1 < 1 })
+        #expect(await until { drawn() == [1, 1] && LiveGeo.distM(source.layout.shown["train"]!.coordinate, Self.at(0, 12)) < 0.1 })
+    }
+
     /// Filled with the line's colour, or with the ground of the map's signs and a line round it, on both maps and with Increase Contrast.
     @Test(arguments: [false, true], [false, true]) func theBadgeWithoutLiveDataIsAnOutline(dark: Bool, strong: Bool) throws {
         let theme = MapTheme(dark: dark, satellite: false, textScale: 1, strong: strong), line = ShownLine(category: "FUN", number: "24"), c = LineColors.color(for: line)

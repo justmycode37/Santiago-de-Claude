@@ -131,9 +131,9 @@ final class LiveSessionTests: XCTestCase {
         return Fx.journey(id, [there, Town.ride(id, a, b, category: "IC", mode: .rail)].compactMap { $0 })
     }
     /// Until `is` holds, a few seconds at most.
-    private func until(_ what: String, _ holds: () async -> Bool) async {
+    private func until(_ what: @autoclosure () -> String, _ holds: () async -> Bool) async {
         for _ in 0..<500 { if await holds() { return }; try? await Task.sleep(for: .milliseconds(10)) }
-        XCTFail("never: \(what)")
+        XCTFail("never: \(what())") // (as it is by then)
     }
 
     func testAnAnswerForTheJourneyBeforeIsNotForTheNewOne() async throws {
@@ -853,10 +853,8 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.camera.state, .paused, "the map is still theirs")
     }
 
-    /// At half height the sheet has the step under way alone; pulled up the whole journey, at that step.
-    func testWhatTheSheetShowsUnderWay() async throws {
-        VoiceOverTree.read(true)
-        defer { VoiceOverTree.read(false) }
+    /// The sheet of a journey of seven trains, in a window of its own: they are on the sixth, from Dietikon.
+    private func sheetUnderWay() async throws -> (window: UIWindow, live: LiveServices) {
         let names = ["Olten", "Aarau", "Lenzburg", "Baden", "Wettingen", "Dietikon", "Altstetten", "Zug"]
         // (ten minutes each, they are on the sixth)
         let stops = names.indices.map { Town.stop(UInt32($0 + 1), names[$0], names[$0], Town.at(Double($0) * 5000, 0), at: now + (Double($0) - 5.5) * 600) }
@@ -864,26 +862,83 @@ final class LiveSessionTests: XCTestCase {
         app.page = .map
         app.open(.tracking("a"))
         let live = LiveServices(app: app, notices: notices, defaults: defaults)
-        defer { live.tracking.stop() }
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: TrackingScreen(journeyID: "a").environment(app!).environment(app.settings).environment(app.location)
             .environment(SearchStore()).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
         window.isHidden = false
-        defer { window.isHidden = true }
         await until("it is followed") { live.tracking.currentStep != nil }
-        func shows(_ name: String) -> Bool { VoiceOverTree.labels(in: window).contains { $0.contains(name) } }
-        func scrolled() -> CGFloat {
-            func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
-            return all(window).compactMap { $0 as? UIScrollView }.map { $0.contentOffset.y + $0.adjustedContentInset.top }.max() ?? 0
+        return (window, live)
+    }
+    private func lists(in window: UIWindow) -> [UIScrollView] {
+        func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+        return all(window).compactMap { $0 as? UIScrollView }
+    }
+    /// How far the list in it is scrolled down.
+    private func scrolled(in window: UIWindow) -> CGFloat { lists(in: window).map { $0.contentOffset.y + $0.adjustedContentInset.top }.max() ?? 0 }
+
+    /// Pulled up, the list glides to the step under way. Made small before that, on the way or just after it, the sheet has the step alone from its top,
+    /// and it stays there.
+    func testTheSheetMadeSmallWhileItsListGlides() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let (window, live) = try await sheetUnderWay()
+        defer { live.tracking.stop(); window.isHidden = true }
+        func isRight() -> Bool { abs(scrolled(in: window)) < 5 && !VoiceOverTree.labels(in: window).contains { $0.contains("Aarau") } }
+        app.detent = .half
+        await until("the step under way is there") { isRight() }
+        var wrong: [String] = []
+        // (milliseconds after it was pulled up, and after the list has begun to glide)
+        for (glides, ms) in [(false, 0), (false, 150), (false, 330), (false, 350), (true, 0), (true, 30), (true, 80), (true, 150), (true, 250), (true, 400), (true, 620), (true, 660), (true, 700), (true, 740), (true, 780),
+                             (true, 1500)] {
+            app.detent = .large
+            if glides { await until("the list glides") { scrolled(in: window) > 1 } }
+            try await Task.sleep(for: .milliseconds(ms))
+            let from = scrolled(in: window)
+            app.detent = .half
+            for _ in 0..<150 where !isRight() { try await Task.sleep(for: .milliseconds(10)) }
+            try await Task.sleep(for: .milliseconds(500))
+            if !isRight() { wrong.append("\(ms) ms after it \(glides ? "glides" : "is up"), at \(Int(from)): now at \(Int(scrolled(in: window)))") }
         }
+        XCTAssertEqual(wrong, [])
+    }
+
+    /// The list goes to its top by itself, but not out of the hand of who takes it meanwhile; let go, it does so again the next time.
+    func testTheListStaysInTheHandThatTookIt() async throws {
+        let (window, live) = try await sheetUnderWay()
+        defer { live.tracking.stop(); window.isHidden = true }
+        for isTaken in [true, false] {
+            app.detent = .large
+            await until("the list is at the step under way") { scrolled(in: window) > 500 }
+            try await Task.sleep(for: .seconds(1))
+            app.detent = .half
+            await until("it is at its top") { abs(scrolled(in: window)) < 5 }
+            try await Task.sleep(for: .milliseconds(100)) // (a finger from before it moved does not count: that one pulled the sheet)
+            let list = try XCTUnwrap(lists(in: window).max { $0.contentSize.height < $1.contentSize.height })
+            if isTaken { list.delegate?.scrollViewWillBeginDragging?(list) }
+            list.contentOffset.y += 60
+            try await Task.sleep(for: .milliseconds(700))
+            XCTAssertEqual(scrolled(in: window), isTaken ? 60 : 0, accuracy: 5, isTaken ? "it was taken" : "nobody took it")
+            if isTaken { list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false) }
+        }
+    }
+
+    /// At half height the sheet has the step under way alone; pulled up the whole journey, at that step.
+    func testWhatTheSheetShowsUnderWay() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let (window, live) = try await sheetUnderWay()
+        defer { live.tracking.stop(); window.isHidden = true }
+        func shows(_ name: String) -> Bool { VoiceOverTree.labels(in: window).contains { $0.contains(name) } }
         app.detent = .half
         await until("the step under way is there") { shows("Dietikon") }
         XCTAssertFalse(shows("Aarau"))
         app.detent = .large
         await until("the whole journey is there") { shows("Aarau") && shows("Dietikon") }
-        await until("it is at the step under way") { scrolled() > 200 }
+        await until("it is at the step under way") { scrolled(in: window) > 200 }
         app.detent = .half
-        await until("that step alone again") { !shows("Aarau") && scrolled() < 5 }
+        await until("that step alone again") { !shows("Aarau") }
+        // (made small while the list still glides to the step under way)
+        await until("it is seen from its top, not from \(scrolled(in: window))") { scrolled(in: window) < 5 }
 
         // a part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide
         live.tracking.camera.pause()
@@ -935,6 +990,39 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(vehicles.lineVehicles.map(\.tripID), [])
         await until("it is heard of again") { vehicles.lineVehicles.map(\.tripID) == ["later"] }
         vehicles.show(line: nil)
+    }
+
+    /// A train waits for the way over the points to its platform, a tram for nothing; and what was still being laid when another view or none is looked at is dropped.
+    func testATrainWaitsForItsTracks() async throws {
+        func vehicle(_ id: String, _ mode: Kante_V1_Mode) -> Kante_V1_Vehicle {
+            .with {
+                ($0.tripID, $0.serviceDate, $0.line, $0.from, $0.to) = (id, "2026-12-08", Fx.line("6", category: "S", mode: mode), Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0)))
+                $0.way.path = Polyline.encode([Town.at(0, 0), Town.at(500, 0)], precision: Polyline.hopPrecision)
+            }
+        }
+        defer { Wire.vehicles = nil }
+        wire()
+        let p = Town.at(0, 0), trips: Set = ["tram|2026-12-08", "train|2026-12-08"]
+        func box(_ east: Double) -> LiveBox { LiveBox(south: p.latitude - 0.02, west: p.longitude + east - 0.02, north: p.latitude + 0.02, east: p.longitude + east + 0.02) }
+        /// What is done while the train's way is looked for, and what is on the map after that.
+        func shown(_ meanwhile: (LiveVehiclesStore) -> Void) async -> [String] {
+            Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram), vehicle("train", .rail)] }
+            let (opened, open) = AsyncStream.makeStream(of: Void.self)
+            let vehicles = LiveVehiclesStore(app: app, kante: wired, ways: TrackWays { for await _ in opened { break }; return nil })
+            vehicles.watch(trips: trips, view: box(0))
+            await until("the tram is there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
+            meanwhile(vehicles)
+            open.yield()
+            for _ in 0..<30 where vehicles.vehicles.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+            defer { vehicles.watch(trips: nil); vehicles.stop() }
+            return vehicles.vehicles.map(\.id).sorted()
+        }
+        let both = await shown { _ in }
+        XCTAssertEqual(both, trips.sorted())
+        let none = await shown { $0.stop() }
+        XCTAssertEqual(none, [])
+        let other = await shown { Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram)] }; $0.watch(trips: trips, view: box(1)) }
+        XCTAssertEqual(other, ["tram|2026-12-08"])
     }
 
     /// Nobody has chosen them: a map near enough shows them, and asks the app's engine for them (in a test never the real one).

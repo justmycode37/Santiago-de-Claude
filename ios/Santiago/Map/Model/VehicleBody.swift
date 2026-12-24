@@ -70,21 +70,25 @@ nonisolated final class VehicleBodies {
 
     private func place(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double) -> Place? {
         let half = length / 2000, rail = Self.isRail(v), stand = v.standing
-        let nextPath = v.onward.flatMap { $0.way.start <= 0 ? $0.way.path : nil }
-        let came = before?.way?.path != nil ? before?.way : v.behind, behindPath = came.flatMap { $0.end >= 1 ? $0.path : nil }
+        var nextPath = v.onward.flatMap { $0.way.start <= 0 ? $0.way.path : nil }
+        let came = before?.way?.path != nil ? before?.way : v.behind, camePath = came.flatMap { $0.end >= 1 ? $0.path : nil }
         let start = mark(v, at: v.from), end = mark(v, at: v.to), (a, b) = VehicleMotion.span(v.way)
-        var next = nextPath.flatMap { line($0, from: end) }, behind = behindPath.flatMap { line($0, to: start) }
+        var next = nextPath.flatMap { line($0, from: end) }, behind = camePath.flatMap { line($0, to: start) }
         let now = stand ? nil : v.way?.path.flatMap { line($0, from: a == 0 ? start : nil, to: b == 1 ? end : nil) }
         // (a train that turns round stands along the way it came, and leaves with its rear on what lay before its front)
         if let n = next, let l = stand ? behind : now, Self.turnsBack(l, n) { next = nil }
         if let l = behind, let now, Self.turnsBack(l, now) { behind = nil }
         guard let h = stand ? next ?? behind : now else { return nil }
-        let onBehind = stand && next == nil, onward = !stand && b >= 1 ? next : nil, rear = onBehind ? nil : behind, total = h.lengthKm
+        let onBehind = stand && next == nil, total = h.lengthKm, path = stand ? (onBehind ? camePath : nextPath) : v.way?.path
+        var onward = !stand && b >= 1 ? next : nil, rear = onBehind ? nil : behind, behindPath = camePath
+        // Where none leads on, its front or its rear is on the tracks beyond the way.
+        let on = stand ? (onBehind ? came : v.onward?.way) : v.way
+        if onward == nil { nextPath = on?.beyond?.end; onward = nextPath.flatMap { line($0) } }
+        if rear == nil { behindPath = on?.beyond?.start; rear = behindPath.flatMap { line($0) } }
         let km = stand ? (onBehind ? total : 0) : (b > a ? (VehicleMotion.onRope(VehicleMotion.clamp01(f), v.way, h) - a) / (b - a) : 0) * total
         var c = km - inset(v, share: f, length: length) / 1000
         if !rail, rear == nil, !onBehind { c = half + Self.ease(c - half, half) }
         if !rail, onward == nil, !v.goesOn { let last = max(half, total - half); c = last - Self.ease(last - c, half) }
-        let path = stand ? (onBehind ? behindPath : nextPath) : v.way?.path
         let ride = path.map { RideWay(behind: rear == nil ? nil : behindPath, now: $0, next: onward == nil ? nil : nextPath, mode: v.mode, length: total * 1000, back: (rear?.lengthKm ?? 0) * 1000) }
         return Place(line: h, middle: c - back / 1000, half: half, next: onward, behind: rear, rail: rail, ride: ride)
     }
@@ -97,7 +101,7 @@ nonisolated final class VehicleBodies {
         return u.x * v.x + u.y * v.y < -0.5 * hypot(u.x, u.y) * hypot(v.x, v.y)
     }
 
-    /// Past the end of a way (or before its start), a point every 25 m and the last `km` on: rails go on in the curve they were in.
+    /// Past the end of a way (or before its start), a point every 25 m and the last `km` on: rails go on in the curve they were in. (Of a train the tracks there are known, `HopWayData.beyond`.)
     private static func beyond(_ h: LiveLine, start: Bool, km: Double, rail: Bool) -> [CLLocationCoordinate2D] {
         let total = h.lengthKm, zero = start ? h.points[0] : h.points[h.points.count - 1]
         func back(_ d: Double) -> (x: Double, y: Double) { LiveGeo.xy(LiveGeo.pointAt(h.points, h.cum, km: start ? d : total - d), from: zero) }
