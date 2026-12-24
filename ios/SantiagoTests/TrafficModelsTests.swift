@@ -73,9 +73,10 @@ import Testing
         /// How many pieces the pages have on the graphics chip.
         var held: Int { models.pieces.count { $0 != nil } }
 
-        func colour(_ east: Double, _ north: Double, _ up: Double) throws -> SIMD3<Double> {
+        func colour(_ east: Double, _ north: Double, _ up: Double) throws -> SIMD3<Double> { picture.colour(try point(east, north, up)) }
+        func point(_ east: Double, _ north: Double, _ up: Double) throws -> CGPoint {
             let f = try #require(picture.renderer.frame), m = LocalFrame(bern).place(SIMD2(east, north))
-            return picture.colour(try #require(f.point(f.metres(m, height: 540 + up))))
+            return try #require(f.point(f.metres(m, height: 540 + up)))
         }
         /// Along the side of something 5 m to both sides of a place, under its windows.
         func side(_ east: Double = 14) throws -> [SIMD3<Double>] { try stride(from: -5.0, through: 5, by: 0.5).map { try colour(east + $0, 10.7, 0.6) } }
@@ -310,7 +311,7 @@ import Testing
         for _ in 0..<2 { await s.picture.draw(s.camera()) }
         // (the whole side's colour: single places wander over the edges of windows and wheels as the bus gets larger, whatever its shape is)
         func band() throws -> [SIMD3<Double>] {
-            let all = try stride(from: 8.5, through: 19.5, by: 0.1).flatMap { x in try stride(from: 0.5, through: 2.7, by: 0.1).map { try s.colour(x, 10.72, $0) } }
+            let all = s.picture.colours(try stride(from: 8.5, through: 19.5, by: 0.1).flatMap { x in try stride(from: 0.5, through: 2.7, by: 0.1).map { try s.point(x, 10.72, $0) } })
             return [all.reduce(.zero, +) / Double(all.count)]
         }
         let ground = try band()
