@@ -121,8 +121,8 @@ struct WorldDoorTests {
         func shrink() { if world?.isSeen == false { has = false } }
     }
 
-    private func world(_ part: Loads, on ground: GridPart = GridPart(.init(latitude: 46.6, longitude: 7.9))) async throws -> WorldPicture {
-        let made = await WorldPicture(feed: feed) { $0.add(ground); $0.add(part) }
+    private func world(_ part: Loads, on ground: GridPart? = nil) async throws -> WorldPicture {
+        let ground = ground ?? GridPart(.init(latitude: 46.6, longitude: 7.9)), made = await WorldPicture(feed: feed) { $0.add(ground); $0.add(part) }
         let p = try #require(made)
         (p.renderer.fades, p.renderer.entry.waits, p.renderer.entry.most) = (true, 1000, 1000)
         return p
