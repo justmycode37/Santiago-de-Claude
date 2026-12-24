@@ -186,10 +186,17 @@ private struct ShellNotices: ViewModifier {
     let isOn: Bool
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(SearchStore.self) private var search
+    @Environment(Addons.self) private var addons
+
+    /// Trips are kept (as `FareStore.keeping`): switched off in the settings, or with its add-on.
+    private var keepsTrips: Bool { addons.isEnabled(.fares) && app.settings.settings.fareTracking }
 
     func body(content: Content) -> some View {
         let strip = app.showsStrip(isUnderWay: tracking.isTracking) ? app.stripHeight : 0
         let foot = app.searching ? strip + 16 : ShellSize.tabs + ShellSize.gap + strip + 10 - app.footInset
-        content.searchNotices(isOn: isOn, foot: foot).journeyNotices(isOn: isOn, foot: foot)
+        content
+            .notices(isOn: isOn, foot: foot)
+            .onChange(of: keepsTrips) { _, on in if !on { search.closeNotice() } } // (the "Undo" of a removed trip would bring nothing back)
     }
 }

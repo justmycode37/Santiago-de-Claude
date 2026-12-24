@@ -24,8 +24,7 @@ struct MapSheetHost: ViewModifier {
                 settleSoon()
             }) {
                 MapSheet(screen: screen)
-                    .journeyNotices()
-                    .searchNotices()
+                    .notices()
                     .modifier(Covers(isOn: turn.host == .sheet, gone: gone))
             }
             .modifier(Covers(isOn: turn.host == .page, gone: gone))
