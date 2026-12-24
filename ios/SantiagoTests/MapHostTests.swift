@@ -100,7 +100,7 @@ struct MapHostTests {
         let world = World("one"), map = host.view.map, model = model
         // (asked for the fifth time it is there; until then the map has to be awake)
         var wasAwake = true
-        world.asked = { n in
+        world.whenAsked = { n in
             wasAwake = wasAwake && !model.isAsleep && !map.isHidden
             world.whole = n >= 5
         }
@@ -134,7 +134,7 @@ struct MapHostTests {
     @Test func aNewPlaceIsWaitedForAnew() async {
         let world = World("one"), host = host
         world.whole = false
-        world.asked = { n in if n == 20 { Task { host.open(at: Self.c(7.44, 46.95)); host.isDrawn = true } } }
+        world.whenAsked = { n in if n == 20 { Task { host.open(at: Self.c(7.44, 46.95)); host.isDrawn = true } } }
         host.world = world
         host.isDrawn = true
         model.in3D = true
@@ -545,8 +545,8 @@ struct MapHostTests {
         var flights: [(to: CLLocationCoordinate2D, takes: Double)] = [], sleeps: [Bool] = []
         func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { flights.append((c, takes)) }
         func asleep(_ now: Bool) { sleeps.append(now) }
-        var whole = true, asks = 0, asked: (Int) -> Void = { _ in }, behinds: [Bool] = []
-        var isWhole: Bool { asks += 1; asked(asks); return whole }
+        var whole = true, asks = 0, whenAsked: (Int) -> Void = { _ in }, behinds: [Bool] = []
+        var isWhole: Bool { asks += 1; whenAsked(asks); return whole }
         func behind(_ now: Bool) { behinds.append(now) }
         /// Made anew for each style, as the real one, unless the test brings its own.
         var sight: MLNStyleLayer?, hasSight = false
