@@ -133,8 +133,7 @@ nonisolated struct RideHeightsTests {
     @Test func realRidesAreOneSmoothLine() async throws {
         let w = try #require(Self.world)
         var before = 0, after = 0, metres = 0.0, lines: [String] = []
-        var walked = 0, hasNydegg = false
-        w.bridges.each(at: CLLocationCoordinate2D(latitude: 46.94845, longitude: 7.45875)) { _ in hasNydegg = true }
+        var walked = 0
         // (how it was before is told of a few, or of all in a report: that takes longer than the rest)
         let all = w.fixture.rides.filter { RideProfile.isOnGround(Kante_V1_Mode(rawValue: $0.mode) ?? .rail) }, to = ProcessInfo.processInfo.environment["RIDE_REPORT"]
         let walks = try await withThrowingTaskGroup(of: (Int, Walk).self) { g in
@@ -153,12 +152,9 @@ nonisolated struct RideHeightsTests {
             var line = "\(r.name): \(walk.places.count * 5) m, before \(old.count) steps, up to \(Self.short(old.step)) m; now \(new.count), up to \(Self.short(new.step)) m"
             line += "; off what is drawn 98 % \(Self.short(share.0)), at most \(Self.short(off.last?.0 ?? 0)) at \(q.latitude), \(q.longitude); worst step at \(p.latitude), \(p.longitude)"
             lines.append(line)
-            func check() {
-                #expect(new.count == 0, "\(line)")
-                // (where the land dips under a track for a few metres it goes on straight)
-                #expect(share.0 < 1.5, "\(line)")
-            }
-            if r.name.hasPrefix("12 Bern"), !hasNydegg { withKnownIssue("Bern's Nydeggbrücke is not among the bridges yet: the bus has only the land deep under it") { check() } } else { check() }
+            #expect(new.count == 0, "\(line)")
+            // (where the land dips under a track for a few metres it goes on straight)
+            #expect(share.0 < 1.5, "\(line)")
         }
         lines.append("All: \(Int(metres / 1000)) km, before \(before) steps, now \(after)")
         if let to { try lines.joined(separator: "\n").write(toFile: to, atomically: true, encoding: .utf8) }
