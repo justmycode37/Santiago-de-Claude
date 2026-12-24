@@ -7,7 +7,7 @@ import Testing
 
 /// Fuzz and bounds-safety tests for raw-pointer network decoders (Draco, BuildingFile/Mesh, and later pieces).
 /// Every cut, seeded byte flip, and oversized header count/offset must throw or return nil — never read out of bounds or crash.
-@Suite struct DecodeSafetyTests {
+@Suite(.serialized) struct DecodeSafetyTests {
     private static let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630)
     private static func b3dmFixture() throws -> Data {
         try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
@@ -86,6 +86,8 @@ import Testing
     }
 
     @Test func dracoCutsFlipsAndHugeHeaderCounts() throws {
+        DracoMesh.isolateAllocations = true
+        defer { DracoMesh.isolateAllocations = false }
         let b3dm = try Self.b3dmFixture()
         let buffers = try Self.extractDraco(b3dm)
         var rng = SplitMix(state: 0xD1AC_05AF_E711_0001)
@@ -154,6 +156,8 @@ import Testing
     }
 
     @Test func buildingFileAndMeshCutsFlipsAndHugeHeaders() throws {
+        DracoMesh.isolateAllocations = true
+        defer { DracoMesh.isolateAllocations = false }
         let raw = try Self.b3dmFixture()
         let good = [UInt8](raw)
         var rng = SplitMix(state: 0xB3D3_5AF3_7E57_0002)
@@ -241,5 +245,548 @@ import Testing
         for g in hostileGLTFs { Self.checkBuilding(wrapB3DM(gltf: g, bin: [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0, 0])) }
         Self.checkBuilding(wrapB3DM(ft: #"{"RTC_CENTER":[1e300,1e300,1e300]}"#, gltf: "{}"))
         Self.checkBuilding(wrapB3DM(bt: #"{"gml:id":["\uD800\u12","#, gltf: "{}"))
+    }
+
+    // MARK: Regression tests for Piece 1 review findings (each red without its fix)
+
+    private func varint(_ v: Int) -> [UInt8] {
+        var n = UInt64(v), out: [UInt8] = []
+        repeat { out.append(UInt8(n & 0x7f) | (n > 0x7f ? 0x80 : 0)); n >>= 7 } while n > 0
+        return out
+    }
+
+    private func le32(_ v: UInt32) -> [UInt8] {
+        withUnsafeBytes(of: v.littleEndian) { Array($0) }
+    }
+
+    private func leF32(_ v: Float) -> [UInt8] { le32(v.bitPattern) }
+
+    /// Packs `walk=0` plain edgebreaker step codes (C=0: 1 bit `0`; S=1, L=3, R=5, E=7: 3 bits LSB-first).
+    private func packPlainSteps(_ steps: [Int]) -> [UInt8] {
+        var out: [UInt8] = [], bitPos = 0
+        func put(_ val: Int, _ bits: Int) {
+            for b in 0..<bits {
+                let idx = bitPos >> 3
+                if idx >= out.count { out.append(0) }
+                if (val >> b) & 1 != 0 { out[idx] |= UInt8(1 << (bitPos & 7)) }
+                bitPos += 1
+            }
+        }
+        for s in steps {
+            if s == 0 { put(0, 1) } else { put(s, 3) }
+        }
+        return out
+    }
+
+    /// Minimal valid rANS mode-1 symbol stream that decodes `0` forever (supports both 12-bit `lut32` and >12-bit `lut64`).
+    private func ransZeroSymbols(length: Int) -> [UInt8] {
+        let bits = min(20, max(12, 3 * length / 2))
+        let whole = 1 << bits
+        var out: [UInt8] = [1, UInt8(length)] // mode 1, bit-length
+        out += varint(1) // n = 1 symbol (symbol 0)
+        // Encode c = whole with kind=2 (22-bit freq: low 6 bits in v>>2, next 8 in b1, top 8 in b2)
+        out.append(UInt8(((whole & 0x3f) << 2) | 2))
+        out.append(UInt8((whole >> 6) & 0xff))
+        out.append(UInt8((whole >> 14) & 0xff))
+        out += varint(1) // encoded stream size = 1 byte
+        out.append(0x00) // kind=0, v=0 => state = base; symbol 0 keeps state = base forever
+        return out
+    }
+
+    /// Builds a valid `walk=0` Draco 2.2 bitstream for isolated testing of `walk=0`, `parted()`, `order(byDegree:false)`,
+    /// `plainNumbers`, `lut64`, and `skipSymbols` mode 1.
+    private func makeWalk0Draco(
+        written: Int,
+        faces: Int,
+        steps: [Int],
+        splits: Int = 0,
+        startsZeroProb: UInt8 = 255,
+        seams: Int = 0,
+        seamZeroProb: UInt8 = 1,
+        cornerParted: Bool = false,
+        byDegree: Bool = false,
+        prefixSkippedRansLen: Int? = nil,
+        posCoding: UInt8 = 0,
+        posType: UInt8 = 5,
+        posPayload: [UInt8],
+        posPostBytes: [UInt8] = []
+    ) -> [UInt8] {
+        var b: [UInt8] = [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0] // DRACO 2.2 mesh edgebreaker
+        b.append(0) // walk = 0 (plain)
+        b += varint(written)
+        b += varint(faces)
+        b.append(UInt8(seams))
+        b += varint(steps.count)
+        b += varint(splits)
+        b += varint(0) // topology split jumps = 0
+        let stepBytes = packPlainSteps(steps)
+        b += varint(stepBytes.count)
+        b += stepBytes
+        b += encodeDracoFlags(Array(repeating: startsZeroProb < 128, count: max(1, faces)), zero: 128)
+        for _ in 0..<seams {
+            b += encodeDracoFlags(Array(repeating: seamZeroProb < 128, count: max(1, faces * 3)), zero: 128)
+        }
+
+        // Attributes: 1 decoder
+        b.append(1) // decoders
+        b.append(UInt8(bitPattern: Int8(cornerParted ? 0 : -1))) // seam index
+        b.append(cornerParted ? 1 : 0) // corner-parted
+        b.append(byDegree ? 1 : 0) // traversal order
+
+        let attrCount = prefixSkippedRansLen == nil ? 1 : 2
+        b += varint(attrCount)
+        if prefixSkippedRansLen != nil {
+            // Unneeded attribute (id = 99) before POSITION to exercise skipSymbols mode 1
+            b += [1, 5, 1, 0] + varint(99)
+        }
+        // POSITION attribute (id = 0, parts = 3)
+        b += [0, posType, 3, 0] + varint(0)
+        if prefixSkippedRansLen != nil { b.append(1) } // coding = 1 (integer) for skipped attr
+        b.append(posCoding)
+
+        if let skipLen = prefixSkippedRansLen {
+            b.append(UInt8(bitPattern: Int8(-2))) // method = -2 (none)
+            b.append(1) // compressed = 1
+            b += ransZeroSymbols(length: skipLen)
+        }
+        b += posPayload
+        b += posPostBytes
+        return b
+    }
+
+    private func wrapB3DM(ft: String = #"{"RTC_CENTER":[4300000,600000,4600000]}"#, bt: String = "{}", gltf: String, bin: [UInt8]) -> Data {
+        func pad4(_ s: String) -> [UInt8] {
+            var b = [UInt8](s.utf8)
+            while b.count % 4 != 0 { b.append(0x20) }
+            return b
+        }
+        let ftB = pad4(ft), btB = pad4(bt), jB = pad4(gltf)
+        var binB = bin
+        while binB.count % 4 != 0 { binB.append(0) }
+        let glbLen = UInt32(20 + jB.count + 8 + binB.count)
+        let totalLen = UInt32(28 + ftB.count + btB.count) + glbLen
+        var out: [UInt8] = []
+        out.append(contentsOf: "b3dm".utf8)
+        for w in [UInt32(1), totalLen, UInt32(ftB.count), 0, UInt32(btB.count), 0] { out += le32(w) }
+        out += ftB; out += btB
+        out.append(contentsOf: "glTF".utf8)
+        for w in [UInt32(2), glbLen, UInt32(jB.count), 0x4e4f_534a] { out += le32(w) }
+        out += jB
+        for w in [UInt32(binB.count), 0x004e_4942] { out += le32(w) }
+        out += binB
+        return Data(out)
+    }
+
+    /// Findings 1, 4, 7a: isolated-allocation ASan tests for `walk=0`, `parted()`, `order(byDegree:false)`,
+    /// `plainNumbers`, `lut64`, and `skipSymbols` mode 1 (plus crafted `parted()` overflow attempts).
+    @Test func dracoWalk0PartedOrderPlainLut64AndSkipSymbols() throws {
+        DracoMesh.isolateAllocations = true
+        defer { DracoMesh.isolateAllocations = false }
+
+        // 1. Valid walk=0 + order(byDegree: false) + plainNumbers (Int32) + skipSymbols mode 1 (red without Finding 7 fix!).
+        let tri1Coords: [Int32] = [0, 0, 0, 10, 0, 0, 0, 10, 0]
+        let tri1Raw = tri1Coords.flatMap { le32(UInt32(bitPattern: $0)) }
+        let skippedMode1 = makeWalk0Draco(
+            written: 3, faces: 1, steps: [7],
+            byDegree: false, prefixSkippedRansLen: 12,
+            posCoding: 0, posType: 5, posPayload: tri1Raw
+        )
+        let mSkip = try skippedMode1.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil) }
+        #expect(mSkip.positions.count == 9 && mSkip.corners.count == 3)
+
+        // 2. Valid walk=0 + seam-parted (`parted()`) + order(byDegree: false) on 2-face strip (E, R) with all seam edges split.
+        // Without seam split: 4 vertices; with seam split across shared edge: 6 parted vertices (cornerCount = 6).
+        let sixPts = (0..<18).flatMap { le32(UInt32($0)) }
+        let partedMesh = makeWalk0Draco(
+            written: 4, faces: 2, steps: [7, 5],
+            seams: 1, seamZeroProb: 1, cornerParted: true, byDegree: false,
+            posCoding: 0, posType: 5, posPayload: sixPts
+        )
+        let mParted = try partedMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil) }
+        #expect(mParted.corners.count == 6 && mParted.positions.count >= 12)
+
+        // 3. Valid lut64 (length = 10 => bits = 15 => 32768-entry UInt64 LUT) on POSITION attribute.
+        let lut64Payload: [UInt8] = [UInt8(bitPattern: Int8(-2)), 1] + ransZeroSymbols(length: 10)
+        let lut64Post: [UInt8] = leF32(1.0) + leF32(2.0) + leF32(3.0) + leF32(10.0) + [10]
+        let lut64Mesh = makeWalk0Draco(
+            written: 3, faces: 1, steps: [7],
+            byDegree: false, posCoding: 2, posType: 9,
+            posPayload: lut64Payload, posPostBytes: lut64Post
+        )
+        let mLut64 = try lut64Mesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil) }
+        #expect(mLut64.positions == [1, 2, 3, 1, 2, 3, 1, 2, 3])
+
+        // 4. plainNumbers float type 9 including NaN and ±Inf (must never trap on Double/Float -> Int32).
+        let weirdFloats: [UInt32] = [
+            Float(1.5).bitPattern, Float.nan.bitPattern, Float.infinity.bitPattern,
+            (-Float.infinity).bitPattern, Float(1e30).bitPattern, Float(-1e30).bitPattern,
+            0, 0, 0,
+        ]
+        let plainFloatMesh = makeWalk0Draco(
+            written: 3, faces: 1, steps: [7],
+            byDegree: true, posCoding: 0, posType: 9,
+            posPayload: weirdFloats.flatMap { le32($0) }
+        )
+        let mPlainF = try plainFloatMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil) }
+        #expect(mPlainF.positions.count == 9)
+
+        // 5. Crafted walk=0 + seam-parted meshes with Step.c/Step.s/Step.r/Step.l combinations designed to drive
+        //    `out.points` to `cornerCount` inside `parted()` (triggers heap-buffer-overflow at :774/:983 under
+        //    `isolateAllocations = true` if either bounds check is removed!).
+        let craftedStepSeqs: [[Int]] = [
+            [7, 5, 3, 0],       // E, R, L, C
+            [7, 5, 5, 0],       // E, R, R, C
+            [7, 7, 1, 5, 0],    // E, E, S, R, C
+            [7, 5, 7, 1, 0, 0], // E, R, E, S, C, C
+            [7, 3, 3, 3, 0],    // E, L, L, L, C
+            [7, 5, 5, 5, 0, 5], // E, R, R, R, C, R
+        ]
+        for seq in craftedStepSeqs {
+            for extraFaces in [0, 1] {
+                for splits in [0, 1, 2] {
+                    for byDeg in [false, true] {
+                        let fCount = seq.count + extraFaces
+                        // Test BOTH wanted (order) and unwanted (line 983 m.first[p] count loop) seam-parted decoders!
+                        var crafted = makeWalk0Draco(
+                            written: fCount * 3, faces: fCount, steps: seq,
+                            splits: splits, startsZeroProb: extraFaces > 0 ? 1 : 255,
+                            seams: 1, seamZeroProb: 1,
+                            cornerParted: true, byDegree: byDeg,
+                            posCoding: 0, posType: 5,
+                            posPayload: [UInt8](repeating: 0, count: fCount * 3 * 12)
+                        )
+                        Self.checkDraco(crafted, position: 0, batch: nil)
+                        Self.checkDraco(crafted, position: 99, batch: nil)
+                        for i in 11..<min(crafted.count, 48) {
+                            var bad = crafted
+                            bad[i] ^= 0xff
+                            Self.checkDraco(bad, position: 0, batch: nil)
+                            Self.checkDraco(bad, position: 99, batch: nil)
+                        }
+                        crafted.removeLast(min(12, crafted.count))
+                        Self.checkDraco(crafted, position: 0, batch: nil)
+                    }
+                }
+            }
+        }
+
+        // 6. Cuts and seeded byte flips across all synthetic fixtures under isolateAllocations = true.
+        var rng = SplitMix(state: 0xD1AC_0404_CAFE_BABE)
+        for fixture in [skippedMode1, partedMesh, lut64Mesh, plainFloatMesh] {
+            for n in 0..<fixture.count { Self.checkDraco(Array(fixture.prefix(n)), position: 0, batch: nil) }
+            for _ in 0..<200 {
+                var bad = fixture
+                for _ in 0..<Int.random(in: 1...5, using: &rng) {
+                    bad[Int.random(in: 0..<bad.count, using: &rng)] ^= UInt8.random(in: 1...255, using: &rng)
+                }
+                Self.checkDraco(bad, position: 0, batch: nil)
+            }
+        }
+    }
+
+    /// Encodes a boolean flag sequence in Draco's binary rANS (`DracoFlags`) format, matching `gen.py`.
+    private func encodeDracoFlags(_ bits: [Bool], zero: Int = 128) -> [UInt8] {
+        let one = 256 - zero
+        var x = 4096
+        var o: [UInt8] = []
+        for b in bits.reversed() {
+            let p = b ? one : zero
+            while x >= 4096 * p { o.append(UInt8(x & 255)); x >>= 8 }
+            x = ((x / p) << 8) + (x % p) + (b ? 0 : one)
+        }
+        let y = x - 4096
+        if y < (1 << 6) {
+            o.append(UInt8(y))
+        } else if y < (1 << 14) {
+            let v = UInt16(y | (1 << 14))
+            o.append(UInt8(v & 0xff)); o.append(UInt8(v >> 8))
+        } else {
+            let v = UInt32(y | (2 << 22))
+            o.append(UInt8(v & 0xff)); o.append(UInt8((v >> 8) & 0xff)); o.append(UInt8((v >> 16) & 0xff))
+        }
+        return [UInt8(zero)] + varint(o.count) + o
+    }
+
+    /// Targeted hostile Draco meshes built so that removing ANY single bounds guard in `DracoMesh.swift`
+    /// (520 `newPoint`, 608 `Step.s`, 671 closing `made < faces`, 677 closing `p == before(a)`, 774/780 `parted()`,
+    /// 813 `order` `visit`, 1101 uncompressed zigzag `total*size <= left`, 1326 method-4 crease bounds) turns this test RED under ASan.
+    @Test func dracoTargetedHostileGuardBreaches() throws {
+        DracoMesh.isolateAllocations = true
+        defer { DracoMesh.isolateAllocations = false }
+
+        // A. Exact `gen.py` hostile mesh (closing triangle with `p != before(a)` + seam-parted `out.points >= cornerCount` overflow):
+        //    previously segfaulted even WITHOUT ASan on K=400, M=100 (and overflows ASan immediately on K=1, M=1).
+        func makeClosingOverflow(k: Int, m: Int) -> [UInt8] {
+            var steps: [Int] = []
+            for _ in 0..<k { steps += [7, 5, 5] }
+            for _ in 0..<m { steps.append(7) }
+            let faces = steps.count + k
+            let stepBytes = packPlainSteps(steps)
+            let startFlags = encodeDracoFlags(Array(repeating: false, count: m) + Array(repeating: true, count: k), zero: 128)
+            var b: [UInt8] = [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0, 0]
+            b += varint(faces * 3) + varint(faces) + [1] + varint(steps.count) + varint(0) + varint(0)
+            b += varint(stepBytes.count) + stepBytes + startFlags + [0, 1, 1]
+            b += [1, 0, 1, 0, 1, 0, 1, 3, 0, 0, 0]
+            b += [UInt8](repeating: 1, count: faces / 64 + 64)
+            return b
+        }
+        for (k, m) in [(1, 1), (4, 2), (40, 10), (400, 100)] {
+            let hostile = makeClosingOverflow(k: k, m: m)
+            #expect(throws: DracoMesh.Failure.self) {
+                try hostile.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+            }
+        }
+        // A2. Guard 677 isolated (`p == m.at(C.beforePos(a))` without seam parting, byDegree: true): removing 677 alone
+        //     lets this invalid 4-gon closing triangle decode instead of throwing `Failure.damaged`.
+        let breach677 = makeWalk0Draco(
+            written: 12, faces: 4, steps: [7, 5, 5], startsZeroProb: 1,
+            seams: 0, cornerParted: false, byDegree: true,
+            posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 144)
+        )
+        #expect(throws: DracoMesh.Failure.self) {
+            try breach677.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+        }
+
+        // B. Guard 520 (`newPoint`: `m.points < most`): written=2, splits=0 => most=2, Step.e tries to allocate 3 points.
+        let breach520 = makeWalk0Draco(
+            written: 2, faces: 1, steps: [7], splits: 0,
+            posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 36)
+        )
+        #expect(throws: DracoMesh.Failure.self) {
+            try breach520.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+        }
+
+        // C. Guard 671 (closing loop: `made < faces`): single triangle [7] has a valid 3-gon boundary (`p == before(a)` passes 677!),
+        //    so with faces=1 and starts=true, removing 671 immediately overflows `pointP[3]` under ASan.
+        let breach671 = makeWalk0Draco(
+            written: 3, faces: 1, steps: [7], startsZeroProb: 1,
+            posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 36)
+        )
+        #expect(throws: DracoMesh.Failure.self) {
+            try breach671.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+        }
+
+        // D. `Step.s` + seam-parted (`order(byDegree: true/false)`): exercises Step.s vertex merge and parted traversal.
+        let breachStepS = makeWalk0Draco(
+            written: 9, faces: 3, steps: [7, 7, 1],
+            seams: 1, seamZeroProb: 1, cornerParted: true, byDegree: true,
+            posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 108)
+        )
+        Self.checkDraco(breachStepS, position: 0, batch: nil)
+        let breachStepSNoDeg = makeWalk0Draco(
+            written: 9, faces: 3, steps: [7, 7, 1],
+            seams: 1, seamZeroProb: 1, cornerParted: true, byDegree: false,
+            posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 108)
+        )
+        Self.checkDraco(breachStepSNoDeg, position: 0, batch: nil)
+
+        // E. Guard 1101 (uncompressed zigzag: `total * size <= bytes.left` and `(1...4).contains(size)`):
+        //    3 vertices * 3 parts * 4 bytes = 36 bytes required, only 4 bytes supplied!
+        let breach1101Short = makeWalk0Draco(
+            written: 3, faces: 1, steps: [7],
+            posCoding: 1, posType: 5,
+            posPayload: [UInt8(bitPattern: Int8(-2)), 0, 4, 1, 2, 3, 4]
+        )
+        #expect(throws: DracoMesh.Failure.self) {
+            try breach1101Short.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+        }
+        let breach1101BadSize = makeWalk0Draco(
+            written: 3, faces: 1, steps: [7],
+            posCoding: 1, posType: 5,
+            posPayload: [UInt8(bitPattern: Int8(-2)), 0, 5] + [UInt8](repeating: 0, count: 64)
+        )
+        #expect(throws: DracoMesh.Failure.self) {
+            try breach1101BadSize.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+        }
+
+        // F. Guard 1326 (`predict` method 4 creases: `uIdx + foundN <= crLen`):
+        //    3 adjacent faces [7, 5, 5] (E, R, R) => 5 vertices; vertices 3 and 4 each find 1 parallelogram (`foundN=1`),
+        //    so `u0` reads `cr0[0]` then `cr0[1]` past the 1-byte `cr0` allocation (`cn0=0`) -> ASan overflow if 1326 is removed!
+        var method4Payload: [UInt8] = [4, 1, 0, 1] + [UInt8](repeating: 0, count: 15) // method=4, wrap=1, compressed=0, size=1, 15 deltas
+        method4Payload += [0, 0, 0, 0] // cn0=0, cn1=0, cn2=0, cn3=0 (too short for two foundN=1 queries!)
+        method4Payload += le32(0) + le32(100) // low=0, high=100
+        let method4Post = leF32(0) + leF32(0) + leF32(0) + leF32(10) + [10]
+        let breach1326 = makeWalk0Draco(
+            written: 5, faces: 3, steps: [7, 5, 5], byDegree: true,
+            posCoding: 2, posType: 9, posPayload: method4Payload, posPostBytes: method4Post
+        )
+        #expect(throws: DracoMesh.Failure.self) {
+            try breach1326.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+        }
+    }
+
+    /// Finding 2: every Double -> Int conversion in `BuildingRoofs` must guard NaN, ±Inf, and 1e20 (traps in `sampleGrid` without fix!).
+    @Test func buildingRoofsHandlesNonFiniteAndHugeCoordinates() {
+        let roof = BuildingRoofs([
+            (SIMD3(0.0, 0.0, 10.0), SIMD3(10.0, 0.0, 10.0), SIMD3(0.0, 10.0, 10.0)),
+        ])
+        let hostileWalls: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] = [
+            (SIMD3(.nan, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 5)),
+            (SIMD3(.infinity, 0, 0), SIMD3(.infinity, 1, 0), SIMD3(.infinity, 0, 5)),
+            (SIMD3(-.infinity, 0, 0), SIMD3(-.infinity, 1, 0), SIMD3(-.infinity, 0, 5)),
+            (SIMD3(1e20, 0, 0), SIMD3(1e20, 10, 0), SIMD3(1e20, 0, 5)),
+            (SIMD3(-1e20, 1e20, 0), SIMD3(-1e20, 1e20 + 10, 0), SIMD3(-1e20, 1e20, 5)),
+            // Valid normal inside grid, huge coordinates far outside grid -> hits sampleGrid directly
+            (SIMD3(1e20, 1e20, 0), SIMD3(1e20 + 1, 1e20, 0), SIMD3(1e20, 1e20, 5)),
+        ]
+        for w in hostileWalls {
+            #expect(roof.sight(w.0, w.1, w.2) == .open)
+        }
+        #expect(roof.top(SIMD2(.nan, 0)) == -.infinity)
+        #expect(roof.top(SIMD2(1e20, 1e20)) == -.infinity)
+        #expect(roof.top(SIMD2(.infinity, -.infinity)) == -.infinity)
+
+        // Constructing BuildingRoofs with NaN/±Inf/huge triangles must also never trap.
+        let badRoof = BuildingRoofs([
+            (SIMD3(.nan, 0, 10), SIMD3(10, 0, 10), SIMD3(0, 10, 10)),
+            (SIMD3(1e20, 0, 10), SIMD3(1e20 + 10, 0, 10), SIMD3(1e20, 10, 10)),
+            (SIMD3(-1e308, 0, 10), SIMD3(1e308, 0, 10), SIMD3(0, 10, 10)),
+        ])
+        #expect(badRoof.top(SIMD2(1, 1)) == -.infinity)
+    }
+
+    /// Finding 3: valid sloped building where uphill corner (0, 40, 20) shares a floor triangle with (0, 0, 0) and (40, 0, 0)
+    /// under a horizontal slab at z = 15 (centroid z ≈ 6.3 < 15 < 20): uphill corner MUST keep `foot = true` (red without fix!).
+    @Test func buildingMeshSlopedWallFootUnderIntermediateSlab() throws {
+        // Coordinates in tenths of a metre (node matrix scales by 0.1 at lat=0, lon=0 where glTF (up, north, -east) -> local (east, north, up)).
+        func pt(_ east: Int32, _ north: Int32, _ up: Int32) -> (Int32, Int32, Int32) { (up, north, -east) }
+        // 7 triangles = 21 unshared vertices (7 independent Step.e faces in walk=0 plainNumbers Int32):
+        // 1. Sloped floor: (0,40,20), (0,0,0), (40,0,0)  -> centroid (14, 12.6, 6.3)
+        // 2. Slab at z=15 covering centroid: (0,0,15), (40,0,15), (0,40,15) (note: at z=15, below uphill corner z=20!)
+        //    Wait: keep slab corners slightly inset so slab doesn't sit on column (0,40), (0,0), (40,0):
+        //    (5,5,15), (30,5,15), (5,30,15) -> covers centroid (14, 12.6) strictly inside!
+        // 3-5. Three vertical walls (>= 25 tenths tall, up to z=60) giving all 3 floor corners isFoot == true:
+        //    wall A: (0,0,0) -> (40,0,0) -> (40,0,60) and (0,0,0) -> (40,0,60) -> (0,0,60)
+        //    wall B: (0,0,0) -> (0,40,20) -> (0,40,60) and (0,0,0) -> (0,40,60) -> (0,0,60)
+        //    wall C: (40,0,0) -> (0,40,20) -> (0,40,60) and (40,0,0) -> (0,40,60) -> (40,0,60)
+        // 6. Roof at z=60: (0,0,60), (40,0,60), (0,40,60)
+        let tris: [((Int32, Int32, Int32), (Int32, Int32, Int32), (Int32, Int32, Int32))] = [
+            (pt(0, 40, 20), pt(0, 0, 0), pt(40, 0, 0)),       // sloped floor
+            (pt(5, 5, 15), pt(30, 5, 15), pt(5, 30, 15)),     // intermediate slab at z = 15
+            (pt(0, 0, 0), pt(40, 0, 0), pt(40, 0, 60)),       // wall A1
+            (pt(0, 0, 0), pt(40, 0, 60), pt(0, 0, 60)),       // wall A2
+            (pt(0, 0, 0), pt(0, 40, 20), pt(0, 40, 60)),      // wall B1
+            (pt(0, 0, 0), pt(0, 40, 60), pt(0, 0, 60)),       // wall B2
+            (pt(40, 0, 0), pt(0, 40, 20), pt(0, 40, 60)),     // wall C1
+            (pt(40, 0, 0), pt(0, 40, 60), pt(40, 0, 60)),     // wall C2
+        ]
+        var payload: [UInt8] = []
+        // Order of vertices in walk=0 all-E faces: for each face f, visit order is corner 3f+1, 3f+2, 3f+0!
+        for t in tris {
+            for p in [t.1, t.2, t.0] {
+                payload += le32(UInt32(bitPattern: p.0))
+                payload += le32(UInt32(bitPattern: p.1))
+                payload += le32(UInt32(bitPattern: p.2))
+            }
+        }
+        let draco = makeWalk0Draco(
+            written: tris.count * 3, faces: tris.count,
+            steps: Array(repeating: 7, count: tris.count),
+            byDegree: true, posCoding: 0, posType: 5, posPayload: payload
+        )
+        let gltf = """
+        {"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"scale":[0.1,0.1,0.1]}],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(draco.count)}]}
+        """
+        let b3dm = wrapB3DM(ft: #"{"RTC_CENTER":[6378637,0,0]}"#, bt: "{}", gltf: gltf, bin: draco)
+        let file = try BuildingFile(b3dm)
+        let built = try BuildingMesh(file, origin: CLLocationCoordinate2D(latitude: 0, longitude: 0))
+        let mesh = try #require(built)
+        // Uphill corner (east=0, north=40 tenths) must have `BuildingVertex.foot` set!
+        let uphillVerts = mesh.vertices.filter { abs(Int($0.x)) <= 1 && abs(Int($0.y) - 40) <= 1 && Int($0.z) < 150 }
+        #expect(!uphillVerts.isEmpty)
+        #expect(uphillVerts.contains { ($0.building & BuildingVertex.foot) != 0 })
+    }
+
+    /// Findings 5 & 7b: high-degree vertex bucket uses O(n log n) sort fallback, and two `BuildingFaces` sharing one
+    /// `BuildingFacesScratch` never overwrite each other's curved-roof `normal(_:at:)`.
+    @Test func buildingFacesHighDegreeVertexAndScratchIsolation() {
+        // 1. High-degree fan of 4,000 triangles sharing vertex 0 (would be O(n^2) ~8M swaps with pure insertion sort).
+        let fanN = 4000
+        var fanPts: [SIMD3<Int32>] = [SIMD3(0, 0, 100)]
+        fanPts.reserveCapacity(fanN + 2)
+        for i in 0...fanN {
+            let a = Double(i) * (2 * .pi / Double(fanN))
+            fanPts.append(SIMD3(Int32((cos(a) * 5000).rounded()), Int32((sin(a) * 5000).rounded()), 0))
+        }
+        var fanTris: [SIMD3<Int32>] = []
+        fanTris.reserveCapacity(fanN)
+        for i in 0..<fanN {
+            fanTris.append(SIMD3(0, Int32(i + 1), Int32(i + 2)))
+        }
+        let fan = BuildingFaces(fanPts, isFoot: Array(repeating: false, count: fanPts.count), fanTris)
+        #expect(fan.triangles.count == fanN && !fan.normals.isEmpty)
+
+        // 2. Two curved roofs sharing ONE BuildingFacesScratch must remain completely independent (red without Finding 7b fix!).
+        let scratch = BuildingFacesScratch()
+        // Curved roof A (two narrow roof facets meeting at ~22.6° along X, cos=0.923 > 0.819):
+        let ptsA: [SIMD3<Int32>] = [
+            SIMD3(0, 0, 20), SIMD3(30, 0, 26), SIMD3(30, 40, 26), SIMD3(0, 40, 20),
+            SIMD3(60, 0, 20), SIMD3(60, 40, 20),
+        ]
+        let trisA: [SIMD3<Int32>] = [
+            SIMD3(0, 1, 2), SIMD3(0, 2, 3),
+            SIMD3(1, 4, 5), SIMD3(1, 5, 2),
+        ]
+        let facesA = BuildingFaces(ptsA, isFoot: Array(repeating: false, count: ptsA.count), trisA, scratch: scratch)
+        #expect(facesA.hasBent)
+        let ridgePtA = Int32(facesA.points.firstIndex(of: SIMD3(30, 0, 26))!)
+        let face0A = facesA.faces[0]
+        let bentBefore = facesA.normal(face0A, at: ridgePtA)
+        #expect(simd_distance(bentBefore, facesA.normals[Int(face0A)]) > 0.05)
+
+        // Curved roof B (rotated 90° around Z so bent normals differ completely), built with the SAME scratch!
+        let ptsB: [SIMD3<Int32>] = [
+            SIMD3(0, 0, 20), SIMD3(0, 30, 26), SIMD3(40, 30, 26), SIMD3(40, 0, 20),
+            SIMD3(0, 60, 20), SIMD3(40, 60, 20),
+        ]
+        let trisB: [SIMD3<Int32>] = [
+            SIMD3(0, 2, 1), SIMD3(0, 3, 2),
+            SIMD3(1, 5, 4), SIMD3(1, 2, 5),
+        ]
+        let facesB = BuildingFaces(ptsB, isFoot: Array(repeating: false, count: ptsB.count), trisB, scratch: scratch)
+        #expect(facesB.hasBent)
+
+        // facesA must still return its exact original bent normal after facesB reused `scratch`!
+        #expect(facesA.normal(face0A, at: ridgePtA) == bentBefore)
+    }
+
+    /// Findings 4 & 6: JSON numbers >= 18 digits, 16-digit 0-ULP decimals, `\u` escapes in keys, populated `table.kind`
+    /// and `table.name`, node cycles (`Failure.damaged`), and deep JSON nesting (`Failure.notAFile`).
+    @Test func buildingFileJSONPrecisionEscapedKeysTableColumnsNodeCyclesAndDeepJSON() throws {
+        let tri1Raw: [UInt8] = [0, 0, 0, 10, 0, 0, 0, 10, 0].flatMap { le32(UInt32($0)) }
+        let draco = makeWalk0Draco(written: 3, faces: 1, steps: [7], posCoding: 0, posType: 5, posPayload: tri1Raw)
+
+        // 1. \u escapes in keys, 16-digit exact decimals (0 ULP), >= 18-digit numbers, and table.kind / table.name populated.
+        let ft = #"{"\u0052TC_CENTER":[4301234.123456789, 12345678901234567890, 4600000.987654321]}"#
+        let bt = #"{"DACH_\u004dAX":[540.1234567890123,"612.9876543210987"],"GELAENDE\u0050UNKT":[420.1111111111111,430.5],"OBJEKT\u0041RT":["Gebaeude Einzelhaus","Offenes Gebaeude"],"gml\u003aid":["ID_12345678-1234-5678-9abc-def012345678","ID_abcdef01-2345-6789-abcd-ef0123456789"]}"#
+        let gltf = """
+        {"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"buffer\\u0056iew":0,"attributes":{"\\u0050OSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(draco.count)}]}
+        """
+        let file = try BuildingFile(wrapB3DM(ft: ft, bt: bt, gltf: gltf, bin: draco))
+        #expect(file.middle.x.bitPattern == Double("4301234.123456789")!.bitPattern)
+        #expect(file.middle.y.bitPattern == Double("12345678901234567890")!.bitPattern)
+        #expect(file.middle.z.bitPattern == Double("4600000.987654321")!.bitPattern)
+        #expect(file.table.top.count == 2)
+        #expect(file.table.top[0]?.bitPattern == Double("540.1234567890123")!.bitPattern)
+        #expect(file.table.top[1]?.bitPattern == Double("612.9876543210987")!.bitPattern)
+        #expect(file.table.ground[0]?.bitPattern == Double("420.1111111111111")!.bitPattern)
+        #expect(file.table.kind == ["Gebaeude Einzelhaus", "Offenes Gebaeude"])
+        #expect(file.table.name == ["ID_12345678-1234-5678-9abc-def012345678", "ID_abcdef01-2345-6789-abcd-ef0123456789"])
+
+        // 2. Node cycle in glTF must throw `BuildingFile.Failure.damaged`, never loop forever.
+        let cyclicGLTF = #"{"scenes":[{"nodes":[0]}],"nodes":[{"children":[1,1]},{"children":[0,0]}],"meshes":[],"bufferViews":[]}"#
+        #expect(throws: BuildingFile.Failure.damaged) {
+            _ = try BuildingFile(wrapB3DM(gltf: cyclicGLTF, bin: draco))
+        }
+
+        // 3. Deep JSON nesting (100 levels) must throw `BuildingFile.Failure.notAFile`, never stack-overflow.
+        let deepArr = String(repeating: "[", count: 100) + "0" + String(repeating: "]", count: 100)
+        #expect(throws: BuildingFile.Failure.notAFile) {
+            _ = try BuildingFile(wrapB3DM(bt: #"{"extra":\#(deepArr)}"#, gltf: gltf, bin: draco))
+        }
+        let deepObj = String(repeating: #"{"a":"#, count: 100) + "0" + String(repeating: "}", count: 100)
+        #expect(throws: BuildingFile.Failure.notAFile) {
+            _ = try BuildingFile(wrapB3DM(bt: deepObj, gltf: gltf, bin: draco))
+        }
     }
 }

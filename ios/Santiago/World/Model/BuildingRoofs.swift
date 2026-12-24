@@ -17,16 +17,21 @@ nonisolated struct BuildingRoofs {
             highX = max(highX, max(p0.x, max(p1.x, p2.x)))
             highY = max(highY, max(p0.y, max(p1.y, p2.y)))
         }
-        let isEmpty = triangles.isEmpty
-        let sizeX = isEmpty ? 0.0 : highX - lowX
-        let sizeY = isEmpty ? 0.0 : highY - lowY
-        fromX = isEmpty ? 0.0 : lowX
-        fromY = isEmpty ? 0.0 : lowY
+        let hasValid = !triangles.isEmpty && lowX.isFinite && lowY.isFinite && highX.isFinite && highY.isFinite
+        let rawSizeX = hasValid ? highX - lowX : 0.0
+        let rawSizeY = hasValid ? highY - lowY : 0.0
+        let validSizes = hasValid && rawSizeX.isFinite && rawSizeY.isFinite && rawSizeX >= 0 && rawSizeY >= 0
+        let sizeX = validSizes ? rawSizeX : 0.0
+        let sizeY = validSizes ? rawSizeY : 0.0
+        fromX = validSizes ? lowX : 0.0
+        fromY = validSizes ? lowY : 0.0
         step = max(0.5, max(sizeX, sizeY) / 1000)
         invStep = 1.0 / step
-        wide = Int(sizeX / step) + 1
-        deep = Int(sizeY / step) + 1
+        let wD = sizeX / step, dD = sizeY / step
+        wide = (wD.isFinite && wD >= 0 && wD <= 2000) ? Int(wD) + 1 : 1
+        deep = (dD.isFinite && dD >= 0 && dD <= 2000) ? Int(dD) + 1 : 1
         tops = [Float](repeating: -.infinity, count: wide * deep)
+        guard validSizes else { return }
         let fx = fromX, fy = fromY, inv = invStep, w = wide, dH = deep
         tops.withUnsafeMutableBufferPointer { buf in
             guard let ptr = buf.baseAddress else { return }
@@ -39,33 +44,43 @@ nonisolated struct BuildingRoofs {
     /// Zero-copy initializer directly from `BuildingMesh`'s vertex and corner arrays.
     init(xyz: UnsafeBufferPointer<SIMD3<Double>>, corners: UnsafeBufferPointer<Int32>) {
         let cornerCount = corners.count
+        let xyzCount = xyz.count
         var lowX = Double.infinity, lowY = Double.infinity, highX = -Double.infinity, highY = -Double.infinity
         if let xp = xyz.baseAddress, let cp = corners.baseAddress {
             for i in 0..<cornerCount {
-                let p = xp[Int(cp[i])]
+                let idx = Int(cp[i])
+                guard idx >= 0 && idx < xyzCount else { continue }
+                let p = xp[idx]
                 if p.x < lowX { lowX = p.x }
                 if p.x > highX { highX = p.x }
                 if p.y < lowY { lowY = p.y }
                 if p.y > highY { highY = p.y }
             }
         }
-        let isEmpty = cornerCount < 3
-        let sizeX = isEmpty ? 0.0 : highX - lowX
-        let sizeY = isEmpty ? 0.0 : highY - lowY
-        fromX = isEmpty ? 0.0 : lowX
-        fromY = isEmpty ? 0.0 : lowY
+        let hasValid = cornerCount >= 3 && lowX.isFinite && lowY.isFinite && highX.isFinite && highY.isFinite
+        let rawSizeX = hasValid ? highX - lowX : 0.0
+        let rawSizeY = hasValid ? highY - lowY : 0.0
+        let validSizes = hasValid && rawSizeX.isFinite && rawSizeY.isFinite && rawSizeX >= 0 && rawSizeY >= 0
+        let sizeX = validSizes ? rawSizeX : 0.0
+        let sizeY = validSizes ? rawSizeY : 0.0
+        fromX = validSizes ? lowX : 0.0
+        fromY = validSizes ? lowY : 0.0
         step = max(0.5, max(sizeX, sizeY) / 1000)
         invStep = 1.0 / step
-        wide = Int(sizeX / step) + 1
-        deep = Int(sizeY / step) + 1
+        let wD = sizeX / step, dD = sizeY / step
+        wide = (wD.isFinite && wD >= 0 && wD <= 2000) ? Int(wD) + 1 : 1
+        deep = (dD.isFinite && dD >= 0 && dD <= 2000) ? Int(dD) + 1 : 1
         tops = [Float](repeating: -.infinity, count: wide * deep)
-        guard !isEmpty, let xp = xyz.baseAddress, let cp = corners.baseAddress else { return }
+        guard validSizes, let xp = xyz.baseAddress, let cp = corners.baseAddress else { return }
         let fx = fromX, fy = fromY, inv = invStep, w = wide, dH = deep
         tops.withUnsafeMutableBufferPointer { buf in
             guard let ptr = buf.baseAddress else { return }
             var i = 0
             while i + 2 < cornerCount {
-                Self.rasterize(xp[Int(cp[i])], xp[Int(cp[i + 1])], xp[Int(cp[i + 2])], fromX: fx, fromY: fy, invStep: inv, wide: w, deep: dH, into: ptr)
+                let i0 = Int(cp[i]), i1 = Int(cp[i + 1]), i2 = Int(cp[i + 2])
+                if i0 >= 0 && i0 < xyzCount && i1 >= 0 && i1 < xyzCount && i2 >= 0 && i2 < xyzCount {
+                    Self.rasterize(xp[i0], xp[i1], xp[i2], fromX: fx, fromY: fy, invStep: inv, wide: w, deep: dH, into: ptr)
+                }
                 i += 3
             }
         }
@@ -86,19 +101,22 @@ nonisolated struct BuildingRoofs {
         let ax = (p0.x - fromX) * invStep, ay = (p0.y - fromY) * invStep, az = p0.z
         let bx = (p1.x - fromX) * invStep, by = (p1.y - fromY) * invStep, bz = p1.z
         let cx = (p2.x - fromX) * invStep, cy = (p2.y - fromY) * invStep, cz = p2.z
+        guard ax.isFinite && ay.isFinite && az.isFinite && bx.isFinite && by.isFinite && bz.isFinite && cx.isFinite && cy.isFinite && cz.isFinite else { return }
 
         let bax = bx - ax, bay = by - ay
         let cax = cx - ax, cay = cy - ay
         let det = bax * cay - bay * cax
-        guard det != 0 else { return }
+        guard det != 0 && det.isFinite else { return }
 
         let minX = min(ax, min(bx, cx)), maxX = max(ax, max(bx, cx))
         let minY = min(ay, min(by, cy)), maxY = max(ay, max(by, cy))
-        let x0 = max(0, Int(minX)), x1 = min(wide - 1, Int(maxX))
-        let y0 = max(0, Int(minY)), y1 = min(deep - 1, Int(maxY))
+        guard minX < Double(wide) && maxX >= 0 && minY < Double(deep) && maxY >= 0 else { return }
+        let x0 = minX <= 0 ? 0 : Int(minX), x1 = maxX >= Double(wide - 1) ? wide - 1 : Int(maxX)
+        let y0 = minY <= 0 ? 0 : Int(minY), y1 = maxY >= Double(deep - 1) ? deep - 1 : Int(maxY)
         guard x0 <= x1, y0 <= y1 else { return }
 
         let invDet = 1.0 / det
+        guard invDet.isFinite else { return }
         let duDx = cay * invDet, duDy = -cax * invDet
         let dvDx = -bay * invDet, dvDy = bax * invDet
         let dzB = bz - az, dzC = cz - az
@@ -185,7 +203,7 @@ nonisolated struct BuildingRoofs {
                 uRow += duDy; vRow += dvDy; continue
             }
 
-            // Trim exact boundary pixels (at most 1-2 steps each side) so inside test is exact.
+            // Trim boundary pixels against u>=0, v>=0, u+v<=1 (stepwise sums can differ by 1 ULP on borderline cells).
             var uL = uRow + Double(k0) * duDx
             var vL = vRow + Double(k0) * dvDx
             while k0 <= k1 && !(uL >= 0 && vL >= 0 && uL + vL <= 1) {
@@ -229,10 +247,8 @@ nonisolated struct BuildingRoofs {
 
     @inline(__always)
     private static func sampleGrid(_ gx: Double, _ gy: Double, _ wide: Int, _ deep: Int, _ ptr: UnsafePointer<Float>) -> Double {
-        if gx < 0 || gy < 0 { return -.infinity }
-        let ix = Int(gx), iy = Int(gy)
-        if ix >= wide || iy >= deep { return -.infinity }
-        return Double(ptr[iy &* wide &+ ix])
+        guard gx >= 0, gy >= 0, gx < Double(wide), gy < Double(deep) else { return -.infinity }
+        return Double(ptr[Int(gy) &* wide &+ Int(gx)])
     }
 
     enum Sight { case open, partly, hidden }
@@ -281,9 +297,10 @@ nonisolated struct BuildingRoofs {
 
     @inline(__always)
     func sightUnchecked(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ ptr: UnsafePointer<Float>) -> Sight {
+        guard a.x.isFinite && a.y.isFinite && a.z.isFinite && b.x.isFinite && b.y.isFinite && b.z.isFinite && c.x.isFinite && c.y.isFinite && c.z.isFinite else { return .open }
         let n = simd_cross(b - a, c - a)
         let l2 = n.x * n.x + n.y * n.y
-        guard l2 > 1e-18 else { return .open }
+        guard l2 > 1e-18 && l2.isFinite else { return .open }
         let nz = abs(n.z)
         guard nz * nz < 0.0625 * l2 else { return .open }
         let invL = 1.0 / l2.squareRoot()
@@ -301,7 +318,7 @@ nonisolated struct BuildingRoofs {
         var narrowState: Int8 = -1 // -1: unknown, 0: wide, 1: narrow
         var a2x = 0.0, a2y = 0.0
 
-        let mid = (a + b + c) * (1.0 / 3.0)
+        let mid = (a + b + c) / 3
         var anyIn = false, anyOut = false
 
         // Probe mid first; if the negative side fails while the positive side passed, flip offsets

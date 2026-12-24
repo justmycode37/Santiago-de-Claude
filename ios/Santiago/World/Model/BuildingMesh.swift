@@ -194,8 +194,7 @@ nonisolated struct BuildingMesh: Sendable {
         keys.reserveCapacity(count)
         middles.reserveCapacity(count)
 
-        let topArr = file.table.top, kindFlags = file.table.kindFlags, keyIDs = file.table.keyIDs
-        let kindArr = file.table.kind, nameArr = file.table.name
+        let topArr = file.table.top, kindArr = file.table.kind, nameArr = file.table.name
         xyz.withUnsafeBufferPointer { xp in
             xyzQ.withUnsafeBufferPointer { xqp in
                 corners.withUnsafeBufferPointer { cp in
@@ -204,20 +203,11 @@ nonisolated struct BuildingMesh: Sendable {
                             for b in 0..<count {
                                 let s0 = starts[b], s1 = starts[b + 1]
                                 guard s0 < s1 else { continue }
-                                let stands: Bool
-                                let isCanopy: Bool
-                                if b < kindFlags.count {
-                                    let kf = kindFlags[b]
-                                    stands = (kf & 1) == 0
-                                    isCanopy = (kf & 2) != 0
-                                } else if b < kindArr.count, let kind = kindArr[b] {
-                                    stands = !Self.onPosts.contains(kind)
-                                    isCanopy = Self.canopies.contains(kind)
-                                } else {
-                                    stands = true; isCanopy = false
-                                }
+                                let kind = b < kindArr.count ? kindArr[b] : nil
+                                let stands = kind.map { !Self.onPosts.contains($0) } ?? true
+                                let isCanopy = kind.map { Self.canopies.contains($0) } ?? false
                                 let top = b < topArr.count ? topArr[b] : nil
-                                let keyVal: UInt64 = b < keyIDs.count ? keyIDs[b] : Self.key(b < nameArr.count ? nameArr[b] : nil)
+                                let keyVal = Self.key(b < nameArr.count ? nameArr[b] : nil)
                                 let triCount = s1 - s0
                                 // (one that is too large to be looked at closely is a block)
                                 build.add(
@@ -354,141 +344,46 @@ nonisolated struct EarthFrame: Sendable {
     }
 }
 
-/// Reusable generation-stamped hash table keyed by `(k0: UInt64, k1: UInt32)` for deduplicating `BuildingVertex`es.
-/// Uses a single packed Entry array and L1-cache-resident active power-of-2 window.
+/// Deduplicates `BuildingVertex`es using the shared generation-stamped `FlatMap`.
 private nonisolated struct VertexDeduper {
-    private struct Entry {
-        var k0: UInt64
-        var k1: UInt32
-        var gen: UInt32
-        var val: UInt32
+    private struct Key: FlatKey {
+        var k0: UInt64, k1: UInt32
+        static let empty = Key(k0: 0, k1: 0)
+        @inline(__always) var flatHash: UInt64 { (k0 ^ (UInt64(k1) &* 0x517C_C1B7_2722_0A95)) &* 0x9E37_79B9_7F4A_7C15 }
     }
-    private var entries: [Entry] = []
-    private var activeCap: Int = 0
-    private var mask: Int = 0
-    private var shift: UInt64 = 64
-    private var gen: UInt32 = 1
-    private var count: Int = 0
+    private var table = FlatMap<Key, UInt32>(defaultValue: 0)
 
-    @inline(__always) private static func mix(_ a: UInt64, _ b: UInt32, _ shift: UInt64) -> Int {
-        Int(((a ^ (UInt64(b) &* 0x517C_C1B7_2722_0A95)) &* 0x9E37_79B9_7F4A_7C15) &>> shift)
-    }
-
-    mutating func reset(minCapacity: Int) {
-        let want = max(32, minCapacity * 2)
-        var cap = 32, bits: UInt64 = 5
-        while cap < want { cap <<= 1; bits += 1 }
-        if cap > entries.count {
-            entries = [Entry](repeating: Entry(k0: 0, k1: 0, gen: 0, val: 0), count: cap)
-            gen = 1
-        } else {
-            gen &+= 1
-            if gen == 0 {
-                entries.withUnsafeMutableBufferPointer { buf in
-                    guard let p = buf.baseAddress else { return }
-                    for i in 0..<buf.count { p[i].gen = 0 }
-                }
-                gen = 1
-            }
-        }
-        activeCap = cap
-        mask = cap - 1
-        shift = 64 - bits
-        count = 0
-    }
-
-    private mutating func grow() {
-        let oldCap = activeCap, oldGen = gen
-        let newCap = max(64, oldCap << 1)
-        var c = 32, bits: UInt64 = 5
-        while c < newCap { c <<= 1; bits += 1 }
-        if newCap <= entries.count {
-            var live: [Entry] = []
-            live.reserveCapacity(count)
-            for i in 0..<oldCap where entries[i].gen == oldGen { live.append(entries[i]) }
-            gen &+= 1
-            if gen == 0 {
-                entries.withUnsafeMutableBufferPointer { buf in
-                    guard let p = buf.baseAddress else { return }
-                    for i in 0..<buf.count { p[i].gen = 0 }
-                }
-                gen = 1
-            }
-            activeCap = newCap
-            mask = newCap - 1
-            shift = 64 - bits
-            let g = gen, m = mask, sh = shift
-            var newCount = 0
-            entries.withUnsafeMutableBufferPointer { buf in
-                let p = buf.baseAddress!
-                for e in live {
-                    var idx = Self.mix(e.k0, e.k1, sh)
-                    while p[idx].gen == g { idx = (idx &+ 1) & m }
-                    p[idx] = Entry(k0: e.k0, k1: e.k1, gen: g, val: e.val)
-                    newCount &+= 1
-                }
-            }
-            count = newCount
-        } else {
-            let old = entries
-            entries = [Entry](repeating: Entry(k0: 0, k1: 0, gen: 0, val: 0), count: newCap)
-            activeCap = newCap
-            mask = newCap - 1
-            shift = 64 - bits
-            gen = 1
-            let m = mask, sh = shift
-            var newCount = 0
-            entries.withUnsafeMutableBufferPointer { buf in
-                let p = buf.baseAddress!
-                for i in 0..<oldCap where old[i].gen == oldGen {
-                    let e = old[i]
-                    var idx = Self.mix(e.k0, e.k1, sh)
-                    while p[idx].gen == 1 { idx = (idx &+ 1) & m }
-                    p[idx] = Entry(k0: e.k0, k1: e.k1, gen: 1, val: e.val)
-                    newCount &+= 1
-                }
-            }
-            count = newCount
-        }
-    }
+    mutating func reset(minCapacity: Int) { table.reset(minCapacity: max(16, minCapacity)) }
 
     @inline(__always) mutating func atQuantized(
         _ p: SIMD3<Int32>, isFoot: Bool, nx: Int8, ny: Int8, nz: Int8, way: UInt8,
         building: UInt16, down: Int32, list: inout [BuildingVertex]
     ) -> UInt32 {
         let pzKey = p.z &* 2 &+ (isFoot ? 1 : 0)
-        let key0 = UInt64(UInt16(bitPattern: Int16(clamping: p.x))) << 48
-            | UInt64(UInt16(bitPattern: Int16(clamping: p.y))) << 32
-            | UInt64(UInt32(bitPattern: pzKey))
-        let key1 = UInt32(way) << 24
-            | UInt32(UInt8(bitPattern: nx)) << 16
-            | UInt32(UInt8(bitPattern: ny)) << 8
-            | UInt32(UInt8(bitPattern: nz))
-        if (count + 1) * 10 >= activeCap * 7 { grow() }
-        var idx = Self.mix(key0, key1, shift)
-        let g = gen, m = mask
-        while entries[idx].gen == g {
-            if entries[idx].k0 == key0 && entries[idx].k1 == key1 { return entries[idx].val }
-            idx = (idx &+ 1) & m
-        }
-        let v = UInt32(list.count)
-        list.append(BuildingVertex(
-            x: Int16(clamping: p.x), y: Int16(clamping: p.y), z: Int16(clamping: isFoot ? p.z - down : p.z),
-            building: building | (isFoot ? BuildingVertex.foot : 0),
-            nx: nx, ny: ny, nz: nz, way: way
-        ))
-        entries[idx] = Entry(k0: key0, k1: key1, gen: g, val: v)
-        count &+= 1
-        return v
+        let key = Key(
+            k0: UInt64(UInt16(bitPattern: Int16(clamping: p.x))) << 48
+                | UInt64(UInt16(bitPattern: Int16(clamping: p.y))) << 32
+                | UInt64(UInt32(bitPattern: pzKey)),
+            k1: UInt32(way) << 24 | UInt32(UInt8(bitPattern: nx)) << 16 | UInt32(UInt8(bitPattern: ny)) << 8 | UInt32(UInt8(bitPattern: nz))
+        )
+        return table.getOrInsert(key) {
+            let v = UInt32(list.count)
+            list.append(BuildingVertex(
+                x: Int16(clamping: p.x), y: Int16(clamping: p.y), z: Int16(clamping: isFoot ? p.z - down : p.z),
+                building: building | (isFoot ? BuildingVertex.foot : 0),
+                nx: nx, ny: ny, nz: nz, way: way
+            ))
+            return v
+        }.value
     }
 
     @inline(__always) mutating func at(
         _ p: SIMD3<Int32>, isFoot: Bool, _ normal: SIMD3<Float>, way: UInt8,
         building: UInt16, down: Int32, list: inout [BuildingVertex]
     ) -> UInt32 {
-        let nx = Int8(clamping: Int32((normal.x * 127).rounded(.toNearestOrAwayFromZero)))
-        let ny = Int8(clamping: Int32((normal.y * 127).rounded(.toNearestOrAwayFromZero)))
-        let nz = Int8(clamping: Int32((normal.z * 127).rounded(.toNearestOrAwayFromZero)))
+        let nx: Int8 = normal.x.isFinite ? Int8(clamping: Int32((normal.x * 127).rounded(.toNearestOrAwayFromZero))) : 0
+        let ny: Int8 = normal.y.isFinite ? Int8(clamping: Int32((normal.y * 127).rounded(.toNearestOrAwayFromZero))) : 0
+        let nz: Int8 = normal.z.isFinite ? Int8(clamping: Int32((normal.z * 127).rounded(.toNearestOrAwayFromZero))) : 127
         return atQuantized(p, isFoot: isFoot, nx: nx, ny: ny, nz: nz, way: way, building: building, down: down, list: &list)
     }
 }
@@ -941,10 +836,9 @@ private nonisolated struct Builder {
         }
         guard minCandZ != .max else { return false }
 
-        // Pass 2 (slope buildings only): build flat/across triangle lists without sqrt or division!
+        // Pass 2 (slope buildings only): build flat/across triangle lists.
         wfFlat.removeAll(keepingCapacity: true)
         wfAcross.removeAll(keepingCapacity: true)
-        let minCovZ = Double(minCandZ) + 0.5
         trisBuf.withUnsafeBufferPointer { tP in
             for i in 0..<nTris {
                 let t = tP[i]
@@ -958,17 +852,15 @@ private nonisolated struct Builder {
                 }
                 if nz2 > 0.0001 * l2 {
                     let maxZ = max(a.z, max(b.z, c.z))
-                    if maxZ > minCovZ {
-                        let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y)
-                        if abs(d) > 1e-9 {
-                            wfAcross.append(AcrossTri(
-                                minX: min(a.x, min(b.x, c.x)), maxX: max(a.x, max(b.x, c.x)),
-                                minY: min(a.y, min(b.y, c.y)), maxY: max(a.y, max(b.y, c.y)),
-                                maxZ: maxZ,
-                                ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z,
-                                invD: 1.0 / d
-                            ))
-                        }
+                    let d = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y)
+                    if abs(d) > 1e-9 {
+                        wfAcross.append(AcrossTri(
+                            minX: min(a.x, min(b.x, c.x)), maxX: max(a.x, max(b.x, c.x)),
+                            minY: min(a.y, min(b.y, c.y)), maxY: max(a.y, max(b.y, c.y)),
+                            maxZ: maxZ,
+                            ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z,
+                            invD: 1.0 / d
+                        ))
                     }
                 }
             }

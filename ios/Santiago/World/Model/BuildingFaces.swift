@@ -1,12 +1,22 @@
 import Foundation
 import simd
 
-/// Generation-stamped open-addressed hash map with `UInt64` keys for zero-allocation reuse across buildings.
-/// Uses a single packed slot array and shrinks its active power-of-2 window to the current building's size
-/// so small houses stay L1-cache-resident even after a huge building in the same tile.
-nonisolated struct FlatU64Map<Value> {
+/// Key protocol for `FlatMap` (value-typed keys with a fast 64-bit multiplicative hash).
+nonisolated protocol FlatKey: Equatable {
+    static var empty: Self { get }
+    var flatHash: UInt64 { get }
+}
+
+nonisolated extension UInt64: FlatKey {
+    static let empty: UInt64 = 0
+    @inline(__always) var flatHash: UInt64 { self &* 0x9E37_79B9_7F4A_7C15 }
+}
+
+/// Generation-stamped open-addressed hash map with L1-cache-resident active power-of-2 window.
+/// Shared by `FlatU64Map`, `FlatU64Set`, and `BuildingMesh`'s `VertexDeduper`.
+nonisolated struct FlatMap<Key: FlatKey, Value> {
     struct Slot {
-        var key: UInt64
+        var key: Key
         var gen: UInt32
         var val: Value
     }
@@ -18,9 +28,9 @@ nonisolated struct FlatU64Map<Value> {
         let gen: UInt32
         let isEmpty: Bool
 
-        @inline(__always) func get(_ key: UInt64) -> Value? {
+        @inline(__always) func get(_ key: Key) -> Value? {
             if isEmpty { return nil }
-            var idx = Int((key &* 0x9E37_79B9_7F4A_7C15) &>> shift)
+            var idx = Int(key.flatHash &>> shift)
             let g = gen, m = mask
             while ptr[idx].gen == g {
                 if ptr[idx].key == key { return ptr[idx].val }
@@ -40,8 +50,8 @@ nonisolated struct FlatU64Map<Value> {
 
     init(defaultValue: Value) { self.defaultValue = defaultValue }
 
-    @inline(__always) private static func mix(_ k: UInt64, _ shift: UInt64) -> Int {
-        Int((k &* 0x9E37_79B9_7F4A_7C15) &>> shift)
+    @inline(__always) private static func mix(_ k: Key, _ shift: UInt64) -> Int {
+        Int(k.flatHash &>> shift)
     }
 
     mutating func reset(minCapacity: Int) {
@@ -50,7 +60,7 @@ nonisolated struct FlatU64Map<Value> {
         var bits: UInt64 = 4
         while cap < want { cap <<= 1; bits += 1 }
         if cap > slots.count {
-            slots = [Slot](repeating: Slot(key: 0, gen: 0, val: defaultValue), count: cap)
+            slots = [Slot](repeating: Slot(key: .empty, gen: 0, val: defaultValue), count: cap)
             gen = 1
         } else {
             gen &+= 1
@@ -75,8 +85,7 @@ nonisolated struct FlatU64Map<Value> {
         var c = 16
         while c < newCap { c <<= 1; bits += 1 }
         if newCap <= slots.count {
-            // Rehash within the existing backing buffer without reallocating.
-            var live: [(UInt64, Value)] = []
+            var live: [(Key, Value)] = []
             live.reserveCapacity(count)
             for i in 0..<oldCap where slots[i].gen == oldGen {
                 live.append((slots[i].key, slots[i].val))
@@ -106,7 +115,7 @@ nonisolated struct FlatU64Map<Value> {
             count = newCount
         } else {
             let oldSlots = slots
-            slots = [Slot](repeating: Slot(key: 0, gen: 0, val: defaultValue), count: newCap)
+            slots = [Slot](repeating: Slot(key: .empty, gen: 0, val: defaultValue), count: newCap)
             activeCap = newCap
             mask = newCap - 1
             shift = 64 - bits
@@ -137,7 +146,7 @@ nonisolated struct FlatU64Map<Value> {
         }
     }
 
-    @inline(__always) func get(_ key: UInt64) -> Value? {
+    @inline(__always) func get(_ key: Key) -> Value? {
         guard activeCap > 0 else { return nil }
         var idx = Self.mix(key, shift)
         let g = gen, m = mask
@@ -148,7 +157,7 @@ nonisolated struct FlatU64Map<Value> {
         return nil
     }
 
-    @inline(__always) func getPrehashed(_ key: UInt64, _ mixed: UInt64) -> Value? {
+    @inline(__always) func getPrehashed(_ key: Key, _ mixed: UInt64) -> Value? {
         guard activeCap > 0 else { return nil }
         var idx = Int(mixed &>> shift)
         let g = gen, m = mask
@@ -159,11 +168,9 @@ nonisolated struct FlatU64Map<Value> {
         return nil
     }
 
-    @inline(__always) func valueAt(_ slot: Int32) -> Value {
-        slots[Int(slot)].val
-    }
+    @inline(__always) func valueAt(_ slot: Int32) -> Value { slots[Int(slot)].val }
 
-    @inline(__always) mutating func set(_ key: UInt64, _ value: Value) {
+    @inline(__always) mutating func set(_ key: Key, _ value: Value) {
         if (count + 1) * 10 >= activeCap * 7 { grow() }
         var idx = Self.mix(key, shift)
         let g = gen, m = mask
@@ -175,7 +182,7 @@ nonisolated struct FlatU64Map<Value> {
         count &+= 1
     }
 
-    @inline(__always) mutating func setPrehashed(_ key: UInt64, _ mixed: UInt64, _ value: Value) {
+    @inline(__always) mutating func setPrehashed(_ key: Key, _ mixed: UInt64, _ value: Value) {
         if (count + 1) * 10 >= activeCap * 7 { grow() }
         var idx = Int(mixed &>> shift)
         let g = gen, m = mask
@@ -187,8 +194,7 @@ nonisolated struct FlatU64Map<Value> {
         count &+= 1
     }
 
-    /// Inserts `value` if absent and returns `(inserted: true, value)`; if present returns `(false, existing)`.
-    @inline(__always) mutating func getOrInsert(_ key: UInt64, _ make: () -> Value) -> (inserted: Bool, value: Value) {
+    @inline(__always) mutating func getOrInsert(_ key: Key, _ make: () -> Value) -> (inserted: Bool, value: Value) {
         if (count + 1) * 10 >= activeCap * 7 { grow() }
         var idx = Self.mix(key, shift)
         let g = gen, m = mask
@@ -202,8 +208,7 @@ nonisolated struct FlatU64Map<Value> {
         return (true, v)
     }
 
-    /// Single-probe get-or-insert returning `(inserted, value)`.
-    @inline(__always) mutating func getOrInsertVal(_ key: UInt64, _ newValue: Value) -> (inserted: Bool, value: Value) {
+    @inline(__always) mutating func getOrInsertVal(_ key: Key, _ newValue: Value) -> (inserted: Bool, value: Value) {
         if (count + 1) * 10 >= activeCap * 7 { grow() }
         var idx = Self.mix(key, shift)
         let g = gen, m = mask
@@ -216,8 +221,7 @@ nonisolated struct FlatU64Map<Value> {
         return (true, newValue)
     }
 
-    /// Single-probe min/max Z column tracker for `BuildingMesh.computeWallFeet`.
-    @inline(__always) mutating func updateMinMax(_ key: UInt64, _ z: Int32) where Value == SIMD2<Int32> {
+    @inline(__always) mutating func updateMinMax(_ key: Key, _ z: Int32) where Value == SIMD2<Int32> {
         if (count + 1) * 10 >= activeCap * 7 { grow() }
         var idx = Self.mix(key, shift)
         let g = gen, m = mask
@@ -233,9 +237,7 @@ nonisolated struct FlatU64Map<Value> {
         count &+= 1
     }
 
-    /// Single-probe update keeping the vertex index with highest Z in each coarse grid cell, returning the slot index.
-    /// Caller guarantees `reset(minCapacity: nPts)` was called so `activeCap >= 2 * nPts` and `grow()` never occurs.
-    @inline(__always) mutating func updateIfHigherZSlot(_ key: UInt64, _ i: Int32, _ z: Int32, _ ptsP: UnsafePointer<SIMD3<Int32>>) -> Int32 where Value == Int32 {
+    @inline(__always) mutating func updateIfHigherZSlot(_ key: Key, _ i: Int32, _ z: Int32, _ ptsP: UnsafePointer<SIMD3<Int32>>) -> Int32 where Value == Int32 {
         var idx = Self.mix(key, shift)
         let g = gen, m = mask
         while slots[idx].gen == g {
@@ -250,7 +252,7 @@ nonisolated struct FlatU64Map<Value> {
         return Int32(idx)
     }
 
-    @inline(__always) mutating func addFloat(_ key: UInt64, _ delta: Float) where Value == Float {
+    @inline(__always) mutating func addFloat(_ key: Key, _ delta: Float) where Value == Float {
         if (count + 1) * 10 >= activeCap * 7 { grow() }
         var idx = Self.mix(key, shift)
         let g = gen, m = mask
@@ -262,7 +264,7 @@ nonisolated struct FlatU64Map<Value> {
         count &+= 1
     }
 
-    @inline(__always) func forEach(_ body: (UInt64, Value) -> Void) {
+    @inline(__always) func forEach(_ body: (Key, Value) -> Void) {
         guard count > 0 else { return }
         let g = gen, cap = activeCap
         slots.withUnsafeBufferPointer { buf in
@@ -272,126 +274,15 @@ nonisolated struct FlatU64Map<Value> {
     }
 }
 
-/// Generation-stamped open-addressed hash set with `UInt64` keys and L1-cache-resident `activeCap`.
+typealias FlatU64Map<Value> = FlatMap<UInt64, Value>
+
+/// Thin set wrapper over `FlatMap<UInt64, Void>` (identical 16-byte slot layout, zero duplicated table logic).
 nonisolated struct FlatU64Set {
-    private struct Slot {
-        var key: UInt64
-        var gen: UInt32
-    }
-    private var slots: [Slot] = []
-    private var activeCap: Int = 0
-    private var mask: Int = 0
-    private var shift: UInt64 = 64
-    private var gen: UInt32 = 1
-    private(set) var count: Int = 0
-
-    @inline(__always) private static func mix(_ k: UInt64, _ shift: UInt64) -> Int {
-        Int((k &* 0x9E37_79B9_7F4A_7C15) &>> shift)
-    }
-
-    mutating func reset(minCapacity: Int) {
-        let want = max(16, minCapacity * 2)
-        var cap = 16
-        var bits: UInt64 = 4
-        while cap < want { cap <<= 1; bits += 1 }
-        if cap > slots.count {
-            slots = [Slot](repeating: Slot(key: 0, gen: 0), count: cap)
-            gen = 1
-        } else {
-            gen &+= 1
-            if gen == 0 {
-                slots.withUnsafeMutableBufferPointer { buf in
-                    guard let p = buf.baseAddress else { return }
-                    for i in 0..<buf.count { p[i].gen = 0 }
-                }
-                gen = 1
-            }
-        }
-        activeCap = cap
-        mask = cap - 1
-        shift = 64 - bits
-        count = 0
-    }
-
-    private mutating func grow() {
-        let oldCap = activeCap, oldGen = gen
-        let newCap = max(32, oldCap << 1)
-        var bits: UInt64 = 4
-        var c = 16
-        while c < newCap { c <<= 1; bits += 1 }
-        if newCap <= slots.count {
-            var live: [UInt64] = []
-            live.reserveCapacity(count)
-            for i in 0..<oldCap where slots[i].gen == oldGen { live.append(slots[i].key) }
-            gen &+= 1
-            if gen == 0 {
-                slots.withUnsafeMutableBufferPointer { buf in
-                    guard let p = buf.baseAddress else { return }
-                    for i in 0..<buf.count { p[i].gen = 0 }
-                }
-                gen = 1
-            }
-            activeCap = newCap
-            mask = newCap - 1
-            shift = 64 - bits
-            let g = gen, m = mask, sh = shift
-            var newCount = 0
-            slots.withUnsafeMutableBufferPointer { buf in
-                let p = buf.baseAddress!
-                for k in live {
-                    var idx = Self.mix(k, sh)
-                    while p[idx].gen == g { idx = (idx &+ 1) & m }
-                    p[idx] = Slot(key: k, gen: g)
-                    newCount &+= 1
-                }
-            }
-            count = newCount
-        } else {
-            let oldSlots = slots
-            slots = [Slot](repeating: Slot(key: 0, gen: 0), count: newCap)
-            activeCap = newCap
-            mask = newCap - 1
-            shift = 64 - bits
-            gen = 1
-            let m = mask, sh = shift
-            var newCount = 0
-            slots.withUnsafeMutableBufferPointer { buf in
-                let p = buf.baseAddress!
-                for i in 0..<oldCap where oldSlots[i].gen == oldGen {
-                    let k = oldSlots[i].key
-                    var idx = Self.mix(k, sh)
-                    while p[idx].gen == 1 { idx = (idx &+ 1) & m }
-                    p[idx] = Slot(key: k, gen: 1)
-                    newCount &+= 1
-                }
-            }
-            count = newCount
-        }
-    }
-
-    @inline(__always) func contains(_ key: UInt64) -> Bool {
-        guard activeCap > 0 else { return false }
-        var idx = Self.mix(key, shift)
-        let g = gen, m = mask
-        while slots[idx].gen == g {
-            if slots[idx].key == key { return true }
-            idx = (idx &+ 1) & m
-        }
-        return false
-    }
-
-    @inline(__always) mutating func insert(_ key: UInt64) -> Bool {
-        if (count + 1) * 10 >= activeCap * 7 { grow() }
-        var idx = Self.mix(key, shift)
-        let g = gen, m = mask
-        while slots[idx].gen == g {
-            if slots[idx].key == key { return false }
-            idx = (idx &+ 1) & m
-        }
-        slots[idx] = Slot(key: key, gen: g)
-        count &+= 1
-        return true
-    }
+    private var map = FlatMap<UInt64, Void>(defaultValue: ())
+    var count: Int { map.count }
+    mutating func reset(minCapacity: Int) { map.reset(minCapacity: minCapacity) }
+    @inline(__always) func contains(_ key: UInt64) -> Bool { map.get(key) != nil }
+    @inline(__always) mutating func insert(_ key: UInt64) -> Bool { map.getOrInsertVal(key, ()).inserted }
 }
 
 /// Reusable scratch buffers shared across all buildings of a cell to eliminate per-building heap churn.
@@ -439,13 +330,13 @@ nonisolated final class BuildingFacesScratch {
     var bestTouched: [Int32] = []
 
     var softHead: [Int32] = []
+    var softTail: [Int32] = []
     var softNext: [Int32] = []
     var softTo: [Int32] = []
     var touchHead: [Int32] = []
     var touchFace: [Int32] = []
     var touchNext: [Int32] = []
     var touchPts: [Int32] = []
-    var bentMap = FlatU64Map<SIMD3<Float>>(defaultValue: .zero)
 
     var coarserStand = FlatU64Map<Int32>(defaultValue: -1)
     var coarserSlots: [Int32] = []
@@ -480,8 +371,8 @@ nonisolated struct BuildingFaces {
     private(set) var triangles: [SIMD3<Int32>] = []
     /// The face each triangle is of, and where each face looks: roofs up, walls to either side.
     private(set) var faces: [Int32] = [], normals: [SIMD3<Float>] = []
-    /// The faces of a curved roof have their neighbours' light in at their edges: by point and face (stored in scratch).
-    private let bentScratch: BuildingFacesScratch
+    /// The faces of a curved roof have their neighbours' light in at their edges: by point and face (value-owned so shared scratch never aliases).
+    private var bent: [UInt64: SIMD3<Float>] = [:]
     private(set) var hasBent = false
 
     /// What is one: points closer than this; triangles that differ less, as the cosine.
@@ -500,7 +391,6 @@ nonisolated struct BuildingFaces {
     }
 
     init(_ given: [Point], isFoot foot: [Bool], _ list: [SIMD3<Int32>], scratch: BuildingFacesScratch) {
-        bentScratch = scratch
         points = []
         isFoot = []
         points.reserveCapacity(given.count)
@@ -534,7 +424,7 @@ nonisolated struct BuildingFaces {
 
     /// Where a face looks at one of its points.
     @inline(__always) func normal(_ face: Int32, at point: Int32) -> SIMD3<Float> {
-        !hasBent ? normals[Int(face)] : bentScratch.bentMap.get(UInt64(UInt32(bitPattern: point)) << 32 | UInt64(UInt32(bitPattern: face))) ?? normals[Int(face)]
+        !hasBent ? normals[Int(face)] : bent[UInt64(UInt32(bitPattern: point)) << 32 | UInt64(UInt32(bitPattern: face))] ?? normals[Int(face)]
     }
 
     @inline(__always) private static func hashCell(_ cx: Int32, _ cy: Int32, _ cz: Int32) -> UInt64 {
@@ -744,17 +634,22 @@ nonisolated struct BuildingFaces {
                     for vLo in 0..<numPts {
                         let start = Int(esP[vLo]), end = Int(esP[vLo + 1])
                         guard start < end else { continue }
-                        // Insertion sort within bucket
-                        var i = start + 1
-                        while i < end {
-                            let val = epP[i]
-                            var j = i - 1
-                            while j >= start && epP[j] > val {
-                                epP[j + 1] = epP[j]
-                                j -= 1
+                        if end - start <= 32 {
+                            // Insertion sort for small vertex buckets (avg ~3 edges)
+                            var i = start + 1
+                            while i < end {
+                                let val = epP[i]
+                                var j = i - 1
+                                while j >= start && epP[j] > val {
+                                    epP[j + 1] = epP[j]
+                                    j -= 1
+                                }
+                                epP[j + 1] = val
+                                i += 1
                             }
-                            epP[j + 1] = val
-                            i += 1
+                        } else {
+                            // O(n log n) fallback for high-degree vertices
+                            epP[start..<end].sort()
                         }
                         let pLo = ptsP[vLo]
                         var from = start
@@ -1074,6 +969,15 @@ nonisolated struct BuildingFaces {
         scratch.softNext.removeAll(keepingCapacity: true)
         scratch.softTo.removeAll(keepingCapacity: true)
 
+        @inline(__always) func appendSoft(_ u: Int, _ v: Int32) {
+            let idx = Int32(scratch.softTo.count)
+            scratch.softTo.append(v)
+            scratch.softNext.append(-1)
+            let tail = scratch.softTail[u]
+            if tail < 0 { scratch.softHead[u] = idx } else { scratch.softNext[Int(tail)] = idx }
+            scratch.softTail[u] = idx
+        }
+
         for (k, _) in scratch.borderList {
             let a = Int(k >> 32), b = Int(k & 0xffff_ffff)
             let d = abs(simd_dot(normals[a], normals[b]))
@@ -1083,12 +987,14 @@ nonisolated struct BuildingFaces {
                 hasSoft = true
                 if scratch.softHead.count < n {
                     scratch.softHead = [Int32](repeating: -1, count: n)
+                    scratch.softTail = [Int32](repeating: -1, count: n)
                 } else {
                     scratch.softHead.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress!, 0xff, n * 4) }
+                    scratch.softTail.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress!, 0xff, n * 4) }
                 }
             }
-            scratch.softTo.append(Int32(b)); scratch.softNext.append(scratch.softHead[a]); scratch.softHead[a] = Int32(scratch.softTo.count - 1)
-            scratch.softTo.append(Int32(a)); scratch.softNext.append(scratch.softHead[b]); scratch.softHead[b] = Int32(scratch.softTo.count - 1)
+            appendSoft(a, Int32(b))
+            appendSoft(b, Int32(a))
         }
         guard hasSoft else { return }
 
@@ -1133,7 +1039,8 @@ nonisolated struct BuildingFaces {
             }
         }
 
-        scratch.bentMap.reset(minCapacity: max(16, scratch.touchFace.count))
+        var bentLocal: [UInt64: SIMD3<Float>] = [:]
+        bentLocal.reserveCapacity(scratch.touchFace.count)
         normals.withUnsafeBufferPointer { normP in
             scratch.touchHead.withUnsafeBufferPointer { thP in
                 scratch.touchFace.withUnsafeBufferPointer { tfP in
@@ -1164,7 +1071,7 @@ nonisolated struct BuildingFaces {
                                                 }
                                                 e = snP[Int(e)]
                                             }
-                                            scratch.bentMap.set(pShift | UInt64(UInt32(bitPattern: f)), simd_normalize(sum))
+                                            bentLocal[pShift | UInt64(UInt32(bitPattern: f))] = simd_normalize(sum)
                                             ef = tnP[Int(ef)]
                                         }
                                     }
@@ -1175,7 +1082,8 @@ nonisolated struct BuildingFaces {
                 }
             }
         }
-        hasBent = scratch.bentMap.count > 0
+        bent = bentLocal
+        hasBent = !bent.isEmpty
     }
 
     /// Where a face ends: the way out of it at its points, by `of`.

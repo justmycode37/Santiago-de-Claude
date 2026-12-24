@@ -7,9 +7,7 @@ nonisolated struct BuildingFile {
 
     struct Mesh {
         var mesh: DracoMesh
-        /// Column by column: from the mesh's own measure to metres round `middle`.
-        var matrix: [Double]
-        /// Same transform as `simd_double4x4` for zero-overhead vertex projection.
+        /// From the mesh's own measure to metres round `middle`.
         var transform: simd_double4x4
     }
 
@@ -24,8 +22,6 @@ nonisolated struct BuildingFile {
         var top: [Double?] = [], ground: [Double?] = []
         /// Its kind ("Gebaeude Einzelhaus") and its name in swisstopo's data.
         var kind: [String?] = [], name: [String?] = []
-        /// Pre-parsed 48-bit building IDs (`gml:id`) and kind flags (`bit 0`: onPosts, `bit 1`: canopy) with zero String allocations.
-        var keyIDs: [UInt64] = [], kindFlags: [UInt8] = []
     }
 
     init(_ data: Data) throws {
@@ -78,14 +74,12 @@ nonisolated struct BuildingFile {
             let node = nodes[i]
             let m = parent.map { $0 * node.transform } ?? node.transform
             if let k = node.mesh, k >= 0 && k < shapes.count {
-                let c0 = m.columns.0, c1 = m.columns.1, c2 = m.columns.2, c3 = m.columns.3
-                let matArr: [Double] = [c0.x, c0.y, c0.z, c0.w, c1.x, c1.y, c1.z, c1.w, c2.x, c2.y, c2.z, c2.w, c3.x, c3.y, c3.z, c3.w]
                 for p in shapes[k] where p.mode == 4 {
                     guard p.bufferView >= 0 && p.bufferView < views.count else { continue }
                     let v = views[p.bufferView]
                     guard v.byteOffset >= 0, v.byteLength >= 0, v.byteOffset <= bin.count, v.byteLength <= bin.count - v.byteOffset else { throw Failure.notAFile }
                     let dracoBuf = UnsafeRawBufferPointer(rebasing: bin[v.byteOffset..<(v.byteOffset + v.byteLength)])
-                    out.append(Mesh(mesh: try DracoMesh(dracoBuf, position: p.position, batch: p.batch), matrix: matArr, transform: m))
+                    out.append(Mesh(mesh: try DracoMesh(dracoBuf, position: p.position, batch: p.batch), transform: m))
                 }
             }
             for c in node.children { try visit(c, m, depth + 1) }
@@ -192,20 +186,24 @@ nonisolated struct BuildingFile {
             throw Failure.notAFile
         }
 
-        @inline(__always) func rawEquals(_ tok: (start: Int, len: Int, escaped: Bool), _ ascii: StaticString) -> Bool {
+        @inline(__always) func keyEquals(_ tok: (start: Int, len: Int, escaped: Bool), _ ascii: StaticString) throws -> Bool {
+            if !tok.escaped {
+                guard tok.len == ascii.utf8CodeUnitCount else { return false }
+                let target = ascii.utf8Start
+                let src = p + tok.start
+                for i in 0..<tok.len where src[i] != target[i] { return false }
+                return true
+            }
+            let decoded = try decodeEscapedString(tok.start, tok.len)
+            return decoded == String(decoding: UnsafeBufferPointer(start: ascii.utf8Start, count: ascii.utf8CodeUnitCount), as: UTF8.self)
+        }
+
+        @inline(__always) private func rawEquals(_ tok: (start: Int, len: Int, escaped: Bool), _ ascii: StaticString) -> Bool {
             guard !tok.escaped, tok.len == ascii.utf8CodeUnitCount else { return false }
             let target = ascii.utf8Start
             let src = p + tok.start
             for i in 0..<tok.len where src[i] != target[i] { return false }
             return true
-        }
-
-        mutating func readString() throws -> String {
-            let tok = try scanStringRaw()
-            if !tok.escaped {
-                return String(decoding: UnsafeBufferPointer(start: p + tok.start, count: tok.len), as: UTF8.self)
-            }
-            return try decodeEscapedString(tok.start, tok.len)
         }
 
         private func decodeEscapedString(_ start: Int, _ len: Int) throws -> String {
@@ -257,25 +255,30 @@ nonisolated struct BuildingFile {
             return v
         }
 
-        /// Fast ASCII Double parser (handles integers, decimals, scientific notation).
+        private static let pow10Table: [Double] = [
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+        ]
+
+        /// Exact-rounding fast ASCII Double parser: single IEEE-754 op when total digits ≤ 15 (0 ULP vs `Double(String)`),
+        /// falling back to `Double(String)` for > 15 digits, scientific notation, or edge forms.
         @inline(__always) static func parseASCIIFloat(_ ptr: UnsafePointer<UInt8>, _ len: Int) -> Double? {
             guard len > 0 else { return nil }
             var i = 0
             var neg = false
             if ptr[0] == 0x2d { neg = true; i = 1 } else if ptr[0] == 0x2b { i = 1 }
             guard i < len else { return nil }
-            var intPart: UInt64 = 0
-            var digits = 0
-            var fracScale: Double = 1
-            var fracPart: UInt64 = 0
+            var mantissa: UInt64 = 0
+            var totalDigits = 0
+            var intDigits = 0
             var fracDigits = 0
             var simple = true
             while i < len {
                 let c = ptr[i]
                 if c >= 0x30 && c <= 0x39 {
-                    if digits < 18 {
-                        intPart = intPart &* 10 &+ UInt64(c - 0x30)
-                        digits += 1
+                    if totalDigits < 15 {
+                        mantissa = mantissa &* 10 &+ UInt64(c - 0x30)
+                        totalDigits += 1
+                        intDigits += 1
                     } else { simple = false; break }
                     i += 1
                 } else { break }
@@ -285,24 +288,22 @@ nonisolated struct BuildingFile {
                 while i < len {
                     let c = ptr[i]
                     if c >= 0x30 && c <= 0x39 {
-                        if fracDigits < 9 {
-                            fracPart = fracPart &* 10 &+ UInt64(c - 0x30)
-                            fracScale *= 10
+                        if totalDigits < 15 {
+                            mantissa = mantissa &* 10 &+ UInt64(c - 0x30)
+                            totalDigits += 1
                             fracDigits += 1
-                        } else if digits + fracDigits < 18 {
-                            simple = false; break
-                        }
+                        } else { simple = false; break }
                         i += 1
                     } else { break }
                 }
             }
-            if simple && i == len && (digits > 0 || fracDigits > 0) {
-                let v = Double(intPart) + (fracDigits > 0 ? Double(fracPart) / fracScale : 0)
+            if simple && i == len && totalDigits > 0 && (intDigits > 0 || fracDigits > 0) {
+                let v = fracDigits == 0 ? Double(mantissa) : Double(mantissa) / pow10Table[fracDigits]
                 return neg ? -v : v
             }
-            // Fallback for scientific notation or >18 digits
             let str = String(decoding: UnsafeBufferPointer(start: ptr, count: len), as: UTF8.self)
-            return Double(str)
+            guard let v = Double(str), v.isFinite else { return nil }
+            return v
         }
 
         mutating func readNumberToken() throws -> (start: Int, len: Int) {
@@ -474,76 +475,21 @@ nonisolated struct BuildingFile {
             return out
         }
 
-        mutating func readKeyColumn() throws -> [UInt64] {
-            guard peek() == 0x5b else { try skipValue(); return [] }
-            var out: [UInt64] = []
-            @inline(__always) func hex(_ b: UInt8) -> UInt64 {
-                if b >= 0x30 && b <= 0x39 { return UInt64(b - 0x30) }
-                if b >= 0x41 && b <= 0x46 { return UInt64(b - 0x41 + 10) }
-                if b >= 0x61 && b <= 0x66 { return UInt64(b - 0x61 + 10) }
-                return 0xff
-            }
-            try readArray { c in
-                guard c.peek() == 0x22 else { try c.skipValue(); out.append(0); return }
-                let tok = try c.scanStringRaw()
-                if tok.escaped {
-                    out.append(BuildingMesh.key(try c.decodeEscapedString(tok.start, tok.len)))
-                    return
-                }
-                let ptr = c.p + tok.start
-                let n = tok.len
-                var i = 0
-                if n >= 3 && ptr[0] == 0x49 && ptr[1] == 0x44 && ptr[2] == 0x5f { i = 3 }
-                if i < n && ptr[i] == 0x7b { i += 1 }
-                guard i + 13 <= n, ptr[i + 8] == 0x2d else { out.append(0); return }
-                var a: UInt64 = 0
-                for k in 0..<8 {
-                    let d = hex(ptr[i + k])
-                    if d == 0xff { out.append(0); return }
-                    a = (a << 4) | d
-                }
-                var b: UInt64 = 0
-                for k in 0..<4 {
-                    let d = hex(ptr[i + 9 + k])
-                    if d == 0xff { out.append(0); return }
-                    b = (b << 4) | d
-                }
-                out.append((a << 16) | b)
-            }
-            return out
-        }
+        private static let singleHouse = "Gebaeude Einzelhaus"
 
-        mutating func readKindFlagsColumn() throws -> [UInt8] {
-            guard peek() == 0x5b else { try skipValue(); return [] }
-            var out: [UInt8] = []
-            try readArray { c in
-                guard c.peek() == 0x22 else { try c.skipValue(); out.append(0); return }
-                let tok = try c.scanStringRaw()
-                if !tok.escaped {
-                    if c.rawEquals(tok, "Offenes Gebaeude") || c.rawEquals(tok, "Flugdach") {
-                        out.append(3) // onPosts | canopy
-                    } else if c.rawEquals(tok, "Verbindungsbruecke") || c.rawEquals(tok, "Verbindungsbrücke")
-                                || c.rawEquals(tok, "Bruecke gedeckt") || c.rawEquals(tok, "Brücke gedeckt") {
-                        out.append(1) // onPosts
-                    } else {
-                        out.append(0)
-                    }
-                } else {
-                    let s = try c.decodeEscapedString(tok.start, tok.len)
-                    if s == "Offenes Gebaeude" || s == "Flugdach" { out.append(3) }
-                    else if s == "Verbindungsbrücke" || s == "Verbindungsbruecke" || s == "Bruecke gedeckt" || s == "Brücke gedeckt" { out.append(1) }
-                    else { out.append(0) }
-                }
-            }
-            return out
-        }
-
-        mutating func readStringColumn() throws -> [String?] {
+        mutating func readStringColumn(internSingleHouse: Bool = false) throws -> [String?] {
             guard peek() == 0x5b else { try skipValue(); return [] }
             var out: [String?] = []
             try readArray { c in
-                if c.peek() == 0x22 { out.append(try c.readString()) }
-                else { try c.skipValue(); out.append(nil) }
+                guard c.peek() == 0x22 else { try c.skipValue(); out.append(nil); return }
+                let tok = try c.scanStringRaw()
+                if tok.escaped {
+                    out.append(try c.decodeEscapedString(tok.start, tok.len))
+                } else if internSingleHouse && c.rawEquals(tok, "Gebaeude Einzelhaus") {
+                    out.append(Self.singleHouse)
+                } else {
+                    out.append(String(decoding: UnsafeBufferPointer(start: c.p + tok.start, count: tok.len), as: UTF8.self))
+                }
             }
             return out
         }
@@ -554,7 +500,7 @@ nonisolated struct BuildingFile {
         if c.isEmpty { return .zero }
         var rtc: [Double]?
         try c.readObject { cur, key in
-            if cur.rawEquals(key, "RTC_CENTER") {
+            if try cur.keyEquals(key, "RTC_CENTER") {
                 rtc = try cur.readDoubleArray()
             } else {
                 try cur.skipValue()
@@ -570,14 +516,14 @@ nonisolated struct BuildingFile {
         var t = Table()
         if c.isEmpty { return t }
         try c.readObject { cur, key in
-            if cur.rawEquals(key, "DACH_MAX") {
+            if try cur.keyEquals(key, "DACH_MAX") {
                 t.top = try cur.readMetresColumn()
-            } else if cur.rawEquals(key, "GELAENDEPUNKT") {
+            } else if try cur.keyEquals(key, "GELAENDEPUNKT") {
                 t.ground = try cur.readMetresColumn()
-            } else if cur.rawEquals(key, "OBJEKTART") {
-                t.kindFlags = try cur.readKindFlagsColumn()
-            } else if cur.rawEquals(key, "gml:id") {
-                t.keyIDs = try cur.readKeyColumn()
+            } else if try cur.keyEquals(key, "OBJEKTART") {
+                t.kind = try cur.readStringColumn(internSingleHouse: true)
+            } else if try cur.keyEquals(key, "gml:id") {
+                t.name = try cur.readStringColumn()
             } else {
                 try cur.skipValue()
             }
@@ -590,30 +536,30 @@ nonisolated struct BuildingFile {
         var out = GLTFData()
         guard !c.isEmpty else { return out }
         try c.readObject { cur, key in
-            if cur.rawEquals(key, "scene") {
+            if try cur.keyEquals(key, "scene") {
                 if let ch = cur.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) { out.scene = try cur.readInt() }
                 else { try cur.skipValue() }
-            } else if cur.rawEquals(key, "scenes") {
+            } else if try cur.keyEquals(key, "scenes") {
                 if cur.peek() == 0x5b {
                     try cur.readArray { arr in
                         var sNodes: [Int]?
                         if arr.peek() == 0x7b {
                             try arr.readObject { o, k in
-                                if o.rawEquals(k, "nodes") { sNodes = try o.readIntArray() } else { try o.skipValue() }
+                                if try o.keyEquals(k, "nodes") { sNodes = try o.readIntArray() } else { try o.skipValue() }
                             }
                         } else { try arr.skipValue() }
                         out.scenes.append(sNodes)
                     }
                 } else { try cur.skipValue() }
-            } else if cur.rawEquals(key, "bufferViews") {
+            } else if try cur.keyEquals(key, "bufferViews") {
                 if cur.peek() == 0x5b {
                     try cur.readArray { arr in
                         var bv = GLTFBufferView()
                         if arr.peek() == 0x7b {
                             try arr.readObject { o, k in
-                                if o.rawEquals(k, "byteOffset"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                if try o.keyEquals(k, "byteOffset"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
                                     bv.byteOffset = try o.readInt()
-                                } else if o.rawEquals(k, "byteLength"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                } else if try o.keyEquals(k, "byteLength"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
                                     bv.byteLength = try o.readInt()
                                 } else { try o.skipValue() }
                             }
@@ -621,19 +567,19 @@ nonisolated struct BuildingFile {
                         out.bufferViews.append(bv)
                     }
                 } else { try cur.skipValue() }
-            } else if cur.rawEquals(key, "nodes") {
+            } else if try cur.keyEquals(key, "nodes") {
                 if cur.peek() == 0x5b {
                     try cur.readArray { arr in
                         var node = GLTFNode()
                         var mat: [Double]?, tr: [Double]?, rot: [Double]?, sc: [Double]?
                         if arr.peek() == 0x7b {
                             try arr.readObject { o, k in
-                                if o.rawEquals(k, "matrix") { mat = try o.readDoubleArray() }
-                                else if o.rawEquals(k, "translation") { tr = try o.readDoubleArray() }
-                                else if o.rawEquals(k, "rotation") { rot = try o.readDoubleArray() }
-                                else if o.rawEquals(k, "scale") { sc = try o.readDoubleArray() }
-                                else if o.rawEquals(k, "mesh"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) { node.mesh = try o.readInt() }
-                                else if o.rawEquals(k, "children") { node.children = try o.readIntArray() ?? [] }
+                                if try o.keyEquals(k, "matrix") { mat = try o.readDoubleArray() }
+                                else if try o.keyEquals(k, "translation") { tr = try o.readDoubleArray() }
+                                else if try o.keyEquals(k, "rotation") { rot = try o.readDoubleArray() }
+                                else if try o.keyEquals(k, "scale") { sc = try o.readDoubleArray() }
+                                else if try o.keyEquals(k, "mesh"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) { node.mesh = try o.readInt() }
+                                else if try o.keyEquals(k, "children") { node.children = try o.readIntArray() ?? [] }
                                 else { try o.skipValue() }
                             }
                         } else { try arr.skipValue() }
@@ -660,30 +606,30 @@ nonisolated struct BuildingFile {
                         out.nodes.append(node)
                     }
                 } else { try cur.skipValue() }
-            } else if cur.rawEquals(key, "meshes") {
+            } else if try cur.keyEquals(key, "meshes") {
                 if cur.peek() == 0x5b {
                     try cur.readArray { arr in
                         var prims: [GLTFPrimitive] = []
                         if arr.peek() == 0x7b {
                             try arr.readObject { o, k in
-                                if o.rawEquals(k, "primitives") && o.peek() == 0x5b {
+                                if try o.keyEquals(k, "primitives") && o.peek() == 0x5b {
                                     try o.readArray { pa in
                                         var pr = GLTFPrimitive()
                                         if pa.peek() == 0x7b {
                                             try pa.readObject { po, pk in
-                                                if po.rawEquals(pk, "mode"), let ch = po.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                                if try po.keyEquals(pk, "mode"), let ch = po.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
                                                     pr.mode = try po.readInt()
-                                                } else if po.rawEquals(pk, "extensions") && po.peek() == 0x7b {
+                                                } else if try po.keyEquals(pk, "extensions") && po.peek() == 0x7b {
                                                     try po.readObject { eo, ek in
-                                                        if eo.rawEquals(ek, "KHR_draco_mesh_compression") && eo.peek() == 0x7b {
+                                                        if try eo.keyEquals(ek, "KHR_draco_mesh_compression") && eo.peek() == 0x7b {
                                                             try eo.readObject { dro, drk in
-                                                                if dro.rawEquals(drk, "bufferView"), let ch = dro.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                                                if try dro.keyEquals(drk, "bufferView"), let ch = dro.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
                                                                     pr.bufferView = try dro.readInt()
-                                                                } else if dro.rawEquals(drk, "attributes") && dro.peek() == 0x7b {
+                                                                } else if try dro.keyEquals(drk, "attributes") && dro.peek() == 0x7b {
                                                                     try dro.readObject { ao, ak in
-                                                                        if ao.rawEquals(ak, "POSITION"), let ch = ao.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                                                        if try ao.keyEquals(ak, "POSITION"), let ch = ao.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
                                                                             pr.position = try ao.readInt()
-                                                                        } else if ao.rawEquals(ak, "_BATCHID"), let ch = ao.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                                                        } else if try ao.keyEquals(ak, "_BATCHID"), let ch = ao.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
                                                                             pr.batch = try ao.readInt()
                                                                         } else { try ao.skipValue() }
                                                                     }
