@@ -327,12 +327,6 @@ private struct MapTopics: View {
 }
 
 private extension WebIcon {
-    /// On another ground.
-    func on(_ tile: Color) -> WebIcon {
-        var icon = self
-        icon.tile = tile
-        return icon
-    }
     /// The parts of the pin in the bar: the arrow over it turns by itself.
     static let pinArrow = part(0...0), mapPin = part(1...2)
     private static func part(_ range: ClosedRange<Int>) -> WebIcon {
