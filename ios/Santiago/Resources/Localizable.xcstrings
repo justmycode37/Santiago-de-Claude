@@ -14042,6 +14042,28 @@
         }
       }
     },
+    "Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, or hold it and slide up to choose one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für eine Vorschau von Satellit, Karten oder Einstellungen über die Leiste streichen. Für die Kartenebenen auf die Stecknadel tippen oder sie gedrückt halten und nach oben zur gewünschten Ebene ziehen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glissez sur la barre pour prévisualiser Satellite, Cartes ou Réglages. Touchez le repère pour voir les couches ou maintenez le doigt dessus et glissez vers le haut pour en choisir une."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scorri lungo la barra per vedere l’anteprima di Satellite, Mappe o Impostazioni. Tocca il segnaposto per vedere i livelli o tienilo premuto e scorri verso l’alto per sceglierne uno."
+          }
+        }
+      }
+    },
     "Drag lift": {
       "localizations": {
         "de": {
@@ -15919,6 +15941,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Occupazione prevista"
+          }
+        }
+      }
+    },
+    "Experimental alternative settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentelle alternative Einstellungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages alternatifs expérimentaux"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni alternative sperimentali"
           }
         }
       }
