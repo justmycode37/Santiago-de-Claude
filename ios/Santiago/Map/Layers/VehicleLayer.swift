@@ -290,10 +290,12 @@ final class VehicleLayer: MapLayer {
                     return source.layout.place(list, clock: start, slack: slack, exact: source.focusedVehicle) { c, reach in
                         // (tilted, the middle of a long one may lie far below the screen, or behind the camera, and its front be in view)
                         if scene.tilted, LiveGeo.distM(c, camera.center) < reach + screen.height * camera.metresPerPoint { return .yes }
-                        guard let p = project.point(c, height: scene.world?.height(at: c) ?? 0) else { return .no }
-                        let pad = 60 + reach * perMetre
-                        if screen.insetBy(dx: -pad, dy: -pad).contains(p) { return .yes }
-                        return wide.contains(p) ? .near : .no
+                        // (its own height is known only once it is laid out: under a mountain it is anywhere from the map's plane up to the land)
+                        let land = scene.world?.height(at: c) ?? 0, ends = [project.point(c, height: land), land == 0 ? nil : project.point(c)].compactMap { $0 }
+                        guard let a = ends.first, let b = ends.last else { return .no }
+                        let pad = VehicleLook.edge + reach * perMetre
+                        if screen.insetBy(dx: -pad, dy: -pad).intersects(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x) + 1, height: abs(a.y - b.y) + 1)) { return .yes }
+                        return wide.contains(a) || wide.contains(b) ? .near : .no
                     }
                 }
                 let most = placed.reduce(0) { max($0, $1.speed) } * perMetre * (scene.tilted ? 2 : 1)
