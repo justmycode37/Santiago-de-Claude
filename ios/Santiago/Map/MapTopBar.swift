@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// What stands over the map at the top of the screen: the trip's card while journeys or a journey are open, over the guide the bar of the
-/// trip, what the app asks on the way, and at the end the map's round buttons. The sheet stops below the card, and below the bar.
+/// trip, what the app asks on the way, and at the end the map's round buttons: beside the bar, and under the card, which has the whole
+/// width as on the timetable's page. The sheet stops below the card, and below the bar.
 struct MapTopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
@@ -16,26 +17,28 @@ struct MapTopBar: View {
     private var isGuiding: Bool { if case .tracking? = app.mapPath.last { return tracking.isTracking }; return false }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(spacing: 8) {
-                ZStack(alignment: .top) {
-                    if app.showsTrip {
-                        TripCard()
-                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { card = $0 }
-                            .transition(slide)
-                    } else if isGuiding {
+        VStack(spacing: MapButtons.gap) {
+            if app.showsTrip {
+                TripCard()
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { card = $0 }
+                    .transition(slide)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                VStack(spacing: 8) {
+                    if isGuiding {
                         TripPill()
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pill = $0 }
                             .transition(slide)
-                    } else {
+                    } else if !app.showsTrip {
                         SearchAreaButton().padding(.top, 4)
                     }
+                    TripQuestions().onGeometryChange(for: CGFloat.self) { $0.size.height > 0 ? $0.frame(in: .global).maxY : 0 } action: { question = $0 }
                 }
-                TripQuestions().onGeometryChange(for: CGFloat.self) { $0.size.height > 0 ? $0.frame(in: .global).maxY : 0 } action: { question = $0 }
+                .frame(maxWidth: .infinity)
+                MapControls()
             }
-            .frame(maxWidth: .infinity)
-            MapControls()
         }
+        .padding(.horizontal, app.showsTrip ? 4 : 0) // (with the card's edges where the timetable's page has them)
         .animation(.smooth(duration: 0.35), value: app.mapPath.last)
         .animation(.smooth(duration: 0.35), value: tracking.isTracking)
         .onChange(of: edge, initial: true) { _, y in app.topCard = y }
@@ -47,13 +50,13 @@ struct MapTopBar: View {
     private var slide: AnyTransition { still ? .opacity : .move(edge: .top).combined(with: .opacity) }
 }
 
-/// The trip on glass over the map: where from, where to, when (`TripEditor`).
+/// The trip on glass over the map, as it is on the timetable's page: where from, where to, when (`TripEditor`).
 struct TripCard: View {
     var body: some View {
         TripEditor()
             .padding(.top, 6)
-            .padding(.bottom, 2)
-            .glassEffect(.regular, in: .rect(cornerRadius: 28))
+            .padding(.bottom, 12)
+            .glassEffect(.regular, in: .rect(cornerRadius: 26))
             .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger it would leave nothing of the map; the search it opens has every size)
     }
 }
