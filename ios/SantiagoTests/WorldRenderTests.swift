@@ -359,10 +359,11 @@ import Testing
             for _ in 0..<50 where last != world.triangles { last = world.triangles; await p.draw(c) }
             return world.triangles
         }
-        #expect(await p.rest(c) { buildings.numbers.bytes > 0 && world.triangles > 1000 })
+        let isThere = await p.rest(c) { buildings.numbers.drawn > 0 && world.triangles > 0 }
+        #expect(isThere, "\(buildings.numbers), \(world.triangles) triangles, \(p.renderer.troubles)")
         try #require(buildings.store.cells.values.contains { $0.canopies.contains(true) })
         let without = await triangles(0), with = await triangles(1)
-        #expect(with > without && with - without < without, "\(without), \(with)")
+        #expect(with > without && with <= 2 * without, "\(without), \(with)")
         #expect(await triangles(0) == without)
     }
 

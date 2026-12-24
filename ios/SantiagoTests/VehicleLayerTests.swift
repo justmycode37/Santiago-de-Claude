@@ -33,16 +33,20 @@ struct VehicleLayerTests {
 
     /// Vehicles that stand still, half-way between two stops 400 m apart on a street from west to east.
     private func start(_ places: [String: CLLocationCoordinate2D], mode: Kante_V1_Mode = .tram, zoom: Double, pitch: Double = 0, heading: Double = 0, headsign: String = "") async {
-        source.vehicles = places.sorted { $0.key < $1.key }.map { id, c in
-            let a = LiveGeo.offset(c, east: -200, north: 0), b = LiveGeo.offset(c, east: 200, north: 0)
-            let hop = VehicleHop(from: a, to: b, dep: -5e8, arr: 5e8, nextSeq: 2, way: HopWayData(path: Polyline.encode([a, c, b], precision: Polyline.hopPrecision)), mode: mode)
-            return MapVehicle(id: id, hop: hop, make: .of(mode: mode, category: mode == .rail ? "IC" : "T", operator: "", name: "8"), line: ShownLine(category: "T", number: "8"), headsign: headsign)
-        }
+        stand(places, mode: mode, headsign: headsign)
         model.setCamera(center: Self.hb, zoom: zoom, heading: heading, pitch: pitch, duration: 0)
         model.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
         _ = await until { layer.debugContent != nil && model.viewport != nil }
+    }
+
+    private func stand(_ places: [String: CLLocationCoordinate2D], mode: Kante_V1_Mode, headsign: String = "") {
+        source.vehicles = places.sorted { $0.key < $1.key }.map { id, c in
+            let a = LiveGeo.offset(c, east: -200, north: 0), b = LiveGeo.offset(c, east: 200, north: 0)
+            let hop = VehicleHop(from: a, to: b, dep: -5e8, arr: 5e8, nextSeq: 2, way: HopWayData(path: Polyline.encode([a, c, b], precision: Polyline.hopPrecision)), mode: mode)
+            return MapVehicle(id: id, hop: hop, make: .of(mode: mode, category: mode == .rail ? "IC" : "T", operator: "", name: "8"), line: ShownLine(category: "T", number: "8"), headsign: headsign)
+        }
     }
 
     private func until(_ what: () -> Bool) async -> Bool {
@@ -171,10 +175,11 @@ struct VehicleLayerTests {
         #expect(await until { layer.debugArt("a").first.map { $0.isTurned == !goesUp } == true })
         // in the world by its heights, also where they say otherwise than the survey (a flat map hands it no vehicles)
         model.setCamera(center: way[way.count / 2], zoom: 18, heading: 0, pitch: 45, duration: 0)
-        let world = MapHostTests.World("world"), low = way[goesUp ? 0 : way.count - 1]
+        // (heights are from the map's plane here, which goes through the middle of the screen: far over it the car would be out of the picture)
+        let world = MapHostTests.World("world"), low = way[goesUp ? 0 : way.count - 1], middle = LiveGeo.distM(way[way.count / 2], low)
         (world.landVersion, world.drives) = (1, 1)
         for sign in [1.0, -1.0] {
-            world.slope = { 420 + sign * 0.2 * LiveGeo.distM($0, low) }
+            world.slope = { sign * 0.2 * (LiveGeo.distM($0, low) - middle) }
             world.landVersion += 1
             host.world = world
             #expect(await until { host.heightsChanged(); return world.driven?.coaches.first.map { ($0.flags & Traffic.Coach.turned != 0) == (goesUp != (sign > 0)) } == true }, "\(sign)")
@@ -193,7 +198,8 @@ struct VehicleLayerTests {
             #expect(await until { frames > before })
         }
         let after = try #require(world.driven?.coaches.first)
-        #expect(after.rear == was.rear && after.front == was.front && after.flags == was.flags)
+        // (give or take a millimetre, if it was laid anew at the same place)
+        #expect(simd_distance(after.rear, was.rear) < 0.001 && simd_distance(after.front, was.front) < 0.001 && after.flags == was.flags, "\(was) \(after)")
     }
 
     /// A cabin hangs level over the higher one of its ends, however steep its rope is.
@@ -206,7 +212,7 @@ struct VehicleLayerTests {
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
         let world = MapHostTests.World("world")
-        (world.landVersion, world.drives, world.slope) = (1, 1, { 420 + 0.8 * LiveGeo.distM($0, c) })
+        (world.landVersion, world.drives, world.slope) = (1, 1, { 0.8 * (LiveGeo.distM($0, c) - LiveGeo.distM(up, c) / 2) })
         host.world = world
         #expect(await until { host.heightsChanged(); return world.driven?.coaches.isEmpty == false })
         let car = try #require(world.driven?.coaches.first), long = Double(simd_distance(car.rear, car.front))
@@ -340,23 +346,56 @@ struct VehicleLayerTests {
         #expect(zeros.count == 2 && gaps == 0 && worst < 0.5, "\(zeros.count) places, \(gaps) frames without it, \(worst) m")
     }
 
+    /// Whether one is in the picture goes by where it is drawn, far over the map's plane or under it, not by the place on the plane it is over: a cabin high above the valley, a train deep below the camera's middle.
+    @Test(arguments: [400.0, -400]) func whoIsInThePictureIsSaidByItsHeight(height: Double) async throws {
+        await start(["first": Self.hb], zoom: 16, pitch: 45)
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (height, 1, 1)
+        host.world = world
+        let project = try #require(host.projection()), inside = screen.bounds.insetBy(dx: 100, dy: 100), outside = screen.bounds.insetBy(dx: -100, dy: -100)
+        func sees(_ north: Double, _ height: Double, in box: CGRect) -> Bool { project.point(Self.at(0, north), height: height).map(box.contains) ?? false }
+        let all = Array(stride(from: -1500.0, through: 4000, by: 20))
+        // (its foot far out of the picture and it well in it; and the other way round)
+        let seen = try #require(all.first { sees($0, height, in: inside) && !sees($0, 0, in: outside) }), gone = try #require(all.first { !sees($0, height, in: outside) && sees($0, 0, in: inside) })
+        stand(["seen": Self.at(0, seen)], mode: .tram)
+        #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 1 }, "\(seen) m north")
+        #expect(world.driven?.coaches.allSatisfy { $0.rear.z == Float(height) } == true)
+        stand(["gone": Self.at(0, gone)], mode: .tram)
+        var frames = 0
+        world.drove = { frames += 1 }
+        #expect(await until { host.heightsChanged(); return frames > 5 && world.driven?.vehicles == 0 }, "\(gone) m north")
+    }
+
+    /// A train under a mountain is in the picture although the land over it is far above it, and a long way from the middle.
+    @Test func aTrainUnderAMountainIsInThePicture() async throws {
+        await start(["first": Self.hb], mode: .rail, zoom: 16, pitch: 60)
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (1500, 1, 1)
+        world.ways = WayHeights([Float](repeating: 0, count: 90), under: [Bool](repeating: true, count: 90), version: 1, after: nil, now: 0)
+        host.world = world
+        let c = Self.at(0, 1000), project = try #require(host.projection())
+        #expect(project.point(c).map(screen.bounds.contains) == true && project.point(c, height: 1500).map(screen.bounds.insetBy(dx: -200, dy: -200).contains) != true)
+        stand(["a": c], mode: .rail)
+        #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 1 && world.driven?.coaches.allSatisfy { $0.rear.z == 0 } == true })
+    }
+
     /// One that goes along outside the picture makes nobody look for room again.
     @Test func whoIsOutOfThePictureMovesNoBadge() async throws {
-        await start(["a": Self.at(0, 20), "beside": Self.at(220, 0)], zoom: 17, pitch: 45)
+        await start(["a": Self.at(0, 20), "beside": Self.at(190, 0)], zoom: 17, pitch: 45)
         let world = MapHostTests.World("world")
         (world.sea, world.landVersion, world.drives) = (0, 1, 1)
         host.world = world
         host.heightsChanged()
-        // (it goes north, beside the screen, 4 m/s)
-        let from = Self.at(220, -200), to = Self.at(220, 200), begun = CACurrentMediaTime()
+        // (it goes north, beside the screen, 4 m/s, from where it stood)
+        let from = Self.at(190, -200), to = Self.at(190, 200), begun = CACurrentMediaTime()
         source.vehicles[1].hop = VehicleHop(from: from, to: to, dep: 0, arr: 100, nextSeq: 2, way: HopWayData(path: Polyline.encode([from, to], precision: Polyline.hopPrecision)), mode: .tram)
-        source.now = { min(70, 40 + CACurrentMediaTime() - begun) }
+        source.now = { min(90, 50 + CACurrentMediaTime() - begun) }
         #expect(await until { !host.isMoving && !layer.isComing && !layer.isSettling && world.driven?.vehicles == 1 })
         var frames = 0
         world.drove = { frames += 1 }
         #expect(await until { frames >= 3 })
         let rooms = layer.debugRooms, there = source.layout.shown["beside"]?.coordinate
-        #expect(await until { frames >= 9 })
+        #expect(await until { frames >= 12 })
         #expect(layer.debugRooms == rooms)
         #expect(there.flatMap { a in source.layout.shown["beside"].map { LiveGeo.distM(a, $0.coordinate) } } ?? 0 > 0.5)
     }
@@ -519,15 +558,15 @@ struct VehicleLayerTests {
     /// Of all stops only the railway stations are the ones whose names badges keep clear of, from further away and among their platforms.
     @Test(arguments: [15.5, 18]) func theStopsSayWhichAreStations(zoom: Double) async throws {
         let app = AppModel(kante: KanteClient(baseURL: nil)), store = StopStore()
-        try #require(await store.load() != nil)
-        // (the station and the tram stops round it)
-        model.setCamera(center: CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402), zoom: zoom, heading: 0, pitch: 0, duration: 0)
+        let pack = try #require(await store.load()?.pack), station = try #require(pack.stops(near: Self.hb, within: 1000).first { $0.stop.name == "Zürich HB" })
+        // (one of the platforms, and the tram stops round them)
+        model.setCamera(center: try #require(station.stop.edges.first).coordinate, zoom: zoom, heading: 0, pitch: 0, duration: 0)
         model.add(StopsMapLayer(app: app, store: store))
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
         func named() -> [MapMarker] { host.surfaces.flatMap { $0.markers.values.map(\.marker) }.filter { $0.name != nil } }
-        #expect(await until { named().contains { $0.name == "Zürich HB" } })
-        #expect(named().allSatisfy { $0.isStation == ($0.name == "Zürich HB") }, "\(named().map { ($0.name ?? "", $0.isStation) })")
+        #expect(await until { named().contains { $0.name?.hasPrefix("Zürich HB") == true } })
+        #expect(named().allSatisfy { $0.isStation == $0.name?.hasPrefix("Zürich HB") }, "\(named().map { ($0.name ?? "", $0.isStation) })")
     }
 
     /// A train of which some cars are left out, as it would lie in another one, is out of the picture when all others are; one that reaches behind the camera is in it.
