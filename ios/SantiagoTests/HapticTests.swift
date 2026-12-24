@@ -11,6 +11,13 @@ struct HapticTests {
         }
     }
 
+    @Test func onlyGetOffIsFeltWhileSomethingLiesOverTheApp() {
+        for h in Haptic.all {
+            #expect(h.plays(isInFront: true))
+            #expect(h.plays(isInFront: false) == (h == .getOff), "\(h)")
+        }
+    }
+
     @Test func everyPatternIsValid() throws {
         var patterns = 0
         for h in Haptic.all {

@@ -72,6 +72,10 @@ nonisolated extension Haptic {
     /// Settings › Haptic feedback silences all but the warning to get off, which has a switch of its own (`Settings.alightBuzz`).
     func plays(isOn: Bool) -> Bool { isOn || self == .getOff }
 
+    /// Only what a hand on the app has done is felt: nothing while a call, the control centre or another app lies over it. The warning to get
+    /// off is.
+    func plays(isInFront: Bool) -> Bool { isInFront || self == .getOff }
+
     /// How long it takes, in seconds. (Those of the system do not say: a notice is two or three taps, the others one.)
     var length: Double {
         switch feel {

@@ -96,6 +96,7 @@ What a touch changes answers in the hand, softly and always in the same way. Sai
 - A message that says how something ended (`SearchStore.flash`, `JourneyStore.say`) is what is felt, not the button before it as well. One that only says what to do next is a `.hint`, and silent.
 - Never two at once (`HapticGate`): of all that is asked for in one turn of the main actor only the one that says most is felt. While one is still felt,
   one that says more waits for its end and any other is left out. So a message is felt where it is said (`flash`, `say`), not by a trigger, which comes a turn later.
+- Only while the app is in front (`Haptic.plays(isInFront:)`), but for `getOff`, which is felt under a call or the control centre too.
 - Before a finger's movement that may need one, `Haptics.prepare(_:)`.
 - Settings › Haptic feedback (`Settings.haptics`) silences all but `getOff`, which has a switch of its own (`Settings.alightBuzz`): who plays it asks that one.
 - In the background and on a locked iPhone nothing of this plays, `getOff` neither: the notification is what is felt there, as iOS and the ringer have it.
