@@ -549,6 +549,29 @@ struct MapHostTests {
         }
     }
 
+    /// The sheet comes up right after the map was sent to a place: only the edge moves, and a sign goes with its place, not only once all is at rest.
+    @Test(arguments: [0.0, 50]) func signsGoWithTheMapWhileOnlyTheSheetMoves(pitch: Double) async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
+            layer.surface.setMarkers([marker("place")])
+            model.setCamera(center: Self.hb, zoom: 16, pitch: pitch, duration: 0)
+            let sign = try #require(layer.surface.markers["place"])
+            #expect(await until { sign.view != nil })
+            #expect(await until { host.isAtRest })
+            let start = host.view.point(for: Self.hb).y, settled = layer.settled
+            model.setCamera(center: Self.hb, zoom: 16, pitch: pitch, duration: 0) // (sent there: it goes with the sheet)
+            model.insets.bottom = 450
+            var goes = false
+            #expect(await until {
+                let now = host.view.point(for: Self.hb).y
+                if start - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
+                return goes || layer.settled > settled
+            })
+            #expect(goes, "it stands where it was until the map is at rest")
+        }
+    }
+
     /// The sheet comes up while the map flies somewhere far: the flight goes on, and its goal is in the middle of what is free in the end.
     @Test func aFlightIsLetFinish() async throws {
         #expect(await until { layer.settled > 0 })
