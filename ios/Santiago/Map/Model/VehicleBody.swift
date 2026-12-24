@@ -20,7 +20,7 @@ nonisolated final class VehicleBodies {
 
     init(paths: HopPaths = HopPaths(capacity: 3000)) { self.paths = paths }
 
-    private struct Place { var line: LiveLine; var middle: Double; var half: Double; var next: LiveLine?; var behind: LiveLine?; var rail: Bool }
+    private struct Place { var line: LiveLine; var middle: Double; var half: Double; var next: LiveLine?; var behind: LiveLine?; var rail: Bool; var ride: RideWay? }
 
     private static func isRail(_ v: VehicleHop) -> Bool {
         switch v.mode { case .rail, .tram, .metro, .funicular, .rack: true; default: false }
@@ -84,7 +84,9 @@ nonisolated final class VehicleBodies {
         var c = km - inset(v, share: f, length: length) / 1000
         if !rail, rear == nil, !onBehind { c = half + Self.ease(c - half, half) }
         if !rail, onward == nil, !v.goesOn { let last = max(half, total - half); c = last - Self.ease(last - c, half) }
-        return Place(line: h, middle: c - back / 1000, half: half, next: onward, behind: rear, rail: rail)
+        let path = stand ? (onBehind ? behindPath : nextPath) : v.way?.path
+        let ride = path.map { RideWay(behind: rear == nil ? nil : behindPath, now: $0, next: onward == nil ? nil : nextPath, mode: v.mode, length: total * 1000, back: (rear?.lengthKm ?? 0) * 1000) }
+        return Place(line: h, middle: c - back / 1000, half: half, next: onward, behind: rear, rail: rail, ride: ride)
     }
 
     /// One way ends where the next begins, back the way it came.
@@ -156,8 +158,14 @@ nonisolated final class VehicleBodies {
     /// The line a vehicle `length` metres long lies along, from its rear to its front, `back` metres behind its place.
     /// `ahead`: and as many metres of its way past its front.
     func body(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double = 0, ahead: Double = 0) -> [CLLocationCoordinate2D]? {
+        lie(v, share: f, length: length, before: before, back: back, ahead: ahead)?.points
+    }
+
+    /// The same, with the ways it lies on and how many metres along them its rear is.
+    func lie(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double = 0, ahead: Double = 0) -> Lie? {
         place(v, share: f, length: length, before: before, back: back).map { p in
-            Self.stretch(p.line, p.middle - p.half, p.middle + p.half + ahead / 1000, next: p.next, behind: p.behind, rail: p.rail)
+            Lie(points: Self.stretch(p.line, p.middle - p.half, p.middle + p.half + ahead / 1000, next: p.next, behind: p.behind, rail: p.rail), ride: p.ride, rear: (p.middle - p.half) * 1000)
         }
     }
+    struct Lie { var points: [CLLocationCoordinate2D], ride: RideWay?, rear: Double }
 }

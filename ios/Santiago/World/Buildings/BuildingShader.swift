@@ -96,6 +96,11 @@ enum BuildingShader {
         return sheetOf(w, n, in.p);
     }
 
+    /// All four samples, for the depth (`WorldPass.moving`).
+    fragment void canopyCover(Out in [[stage_in]], constant float& shown [[buffer(2)]]) {
+        if (shown != 1 && (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown))) discard_fragment();
+    }
+
     struct Shadow { float4 at [[position]]; float much; };
 
     // Four times, each a little to another side: that makes its edge soft.

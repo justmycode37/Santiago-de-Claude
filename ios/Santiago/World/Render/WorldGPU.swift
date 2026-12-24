@@ -48,7 +48,8 @@ final class WorldGPU {
         return try await task.value
     }
 
-    enum Blend { case none, over, most }
+    /// (`unseen`: only its depth is written)
+    enum Blend { case none, over, most, unseen }
 
     /// What is drawn into: the world's own picture, or the map's, after the world has been put into it (`WorldPart.over`).
     enum Picture { case world, map }
@@ -75,9 +76,9 @@ final class WorldGPU {
         d.depthAttachmentPixelFormat = Self.depth
         d.rasterSampleCount = Self.samples
         if into == .map { (d.depthAttachmentPixelFormat, d.stencilAttachmentPixelFormat, d.rasterSampleCount) = (.depth32Float_stencil8, .depth32Float_stencil8, 1) }
-        // (it only reads what is there)
-        if isSilent { d.colorAttachments[0].writeMask = [] }
-        if blend != .none {
+        // (it only reads what is there, or writes only its depth)
+        if isSilent || blend == .unseen { d.colorAttachments[0].writeMask = [] }
+        if blend != .none, blend != .unseen {
             let c = d.colorAttachments[0]!
             c.isBlendingEnabled = true
             // (colours are multiplied by their alpha already)

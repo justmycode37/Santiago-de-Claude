@@ -100,7 +100,7 @@ final class WorldMap: MapWorld {
     private let path = NWPathMonitor()
     private var isOffline = false, network: WorldDoor.Path?
     private let door: WorldDoor
-    private let names = NamePart(), lines = LinePart()
+    private let names = NamePart(), lines = LinePart(), traffic = TrafficPart()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
@@ -118,13 +118,14 @@ final class WorldMap: MapWorld {
         r.isHeld = { [weak host] in host?.isHeld ?? false }
         r.covering = { [weak host] all in host?.showsFlat = !all }
         r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
+        rides.changed = { [weak host] in host?.heightsChanged() }
         r.middleMoved = { [weak host] in DispatchQueue.main.async { host?.middleMoved() } }
         let center = NotificationCenter.default
         watching = [
-            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.warned(); r?.shrink() } },
+            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self, weak r] _ in MainActor.assumeIsolated { r?.watch?.warned(); r?.shrink(); self?.rides.clear() } },
             center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.isAway = true } },
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.renderer.watch?.isAway = false; self?.asksForFrame() } },
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.context.feed.rest(); r?.shrink() } },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self, weak r] _ in MainActor.assumeIsolated { r?.context.feed.rest(); r?.shrink(); self?.rides.clear() } },
             center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
             center.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.context.isCalm = UIAccessibility.isReduceMotionEnabled } },
             center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
@@ -155,6 +156,9 @@ final class WorldMap: MapWorld {
         WorldParts.add(to: r)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
         r.add(lines)
+        r.add(traffic)
+        traffic.blend = { [weak r] in r?.blend ?? 0 }
+        traffic.gives = { [weak host] in host?.drivesChanged() }
         r.add(names)
         cover()
         Task { [weak self] in let t = await RailTunnels.loadHeights(); self?.tunnels = t }
@@ -244,15 +248,29 @@ final class WorldMap: MapWorld {
     private var tunnels: TunnelHeights?
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double {
         guard renderer.blend > 0, let f = renderer.frame else { return 0 }
+        return stand(at: c, toward: toward, mode, under: under).map { f.up($0.sea) } ?? 0
+    }
+    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? {
         let world = renderer.context, way: WorldWay? = switch mode {
         case .rail, .tram, .metro, .funicular, .rack: .rail
         case .boat, .cableway, .lift: nil
         default: .road
         }
-        guard let way else { return world.height(at: c).map(f.up) ?? 0 }
-        if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return f.up(h) }
-        return world.way(at: c, toward: toward, on: way).map { f.up($0.height) } ?? 0
+        guard let way else { return world.height(at: c).map { ($0, world.before(at: c)) } }
+        if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return (h, 0) }
+        return world.way(at: c, toward: toward, on: way).map { ($0.height, $0.before) }
     }
+
+    var drives: Double { traffic.share }
+    var takes: Bool { traffic.canDraw && renderer.context.ground?.isThere == true }
+    func drive(_ t: Traffic, now: Bool) {
+        traffic.drive(t)
+        if now, !isCovered, traffic.isNew, renderer.blend > 0 { asksForFrame() }
+    }
+
+    /// (made only while somebody sees the world)
+    private let rides = WorldRides()
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights? { renderer.blend > 0 ? rides.heights(of: ride, near: metres, renderer.context) : nil }
 
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
         guard renderer.blend > 0, let f = renderer.frame else { return false }
@@ -278,6 +296,7 @@ final class WorldMap: MapWorld {
         guard now else { asksForFrame(always: true); return }
         renderer.isBehind = false
         renderer.sleep()
+        rides.clear()
     }
     func behind(_ now: Bool) {
         renderer.isBehind = now

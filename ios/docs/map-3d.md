@@ -75,6 +75,7 @@ The whole world has one look: every shape, height and place is true, and every e
 | Land | swisstopo terrain, `3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1`, quantized mesh with normals, EPSG:4326 TMS, z 0–18 | heights above sea (LN02): Jungfrau 4158.4 m, Bundesplatz 539.5 m. Triangles where the land bends: 1–6 k in towns, up to 71 k in the high Alps (Matterhorn); 5–560 kB |
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
+| Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
@@ -121,7 +122,7 @@ World/
 
 ### How a part hangs in
 A part is a class of `WorldPart` and one line in `WorldParts.add`. It makes its pipelines in `build` (in the background; the flat map stays until then, and a part
-that fails is left out), adds its `TileSource` to the feed, and draws in the passes `solid` (no `discard`), `fading` (dithered), `decal` and `glass`.
+that fails is left out), adds its `TileSource` to the feed, and draws in the passes `solid` (no `discard`), `fading` (dithered), `decal`, `moving` (vehicles) and `glass`.
 `WorldMap` is what `MapHost` sees of it all (`MapWorld`); its layer is made anew for each style, the renderer stays.
 
 Shaders are text in Swift, made into programs as the app starts: the Mac needs no Metal toolchain to build the app. `WorldRenderTests` makes all of them on the Mac, so a
@@ -272,15 +273,32 @@ What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it s
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
 
 ### Vehicles
-*As it is now:* the flat map's own drawings with their sides (`VehicleLayer`), over the world's picture, so houses do not hide them. Each part stands at both its ends where `MapWorld.height(at:toward:_:under:)` says: on a station's rails,
-a bridge, in a tunnel, else on the land. A few in each frame are asked whether a mountain is before them, and are gone then, but for the chosen one and those in a tunnel. *What it is to become:*
+**In 3D the world draws their bodies** (`World/Traffic/`), with its depth: houses, roofs, bridges, land and trees hide them pixel by pixel. Badges, signs, rings and taps stay the map's (`VehicleLayer`), which also says in each
+frame where each part of each vehicle is (`Traffic`, handed over with `MapWorld.drive`).
 
-Drawn by the world **in both views**. As Core Animation layers of the flat map 200 of them take the main thread from 2.1–4.8 to 4.1–9.8 ms a frame, the largest share of all.
-- Instanced, and moved on the graphics chip between two places with their times: the main thread only hands over what changed.
-- Flat they are the map's marks (colour of the line, its number); tilted, 3D vehicles in the neutrals with the line's colour on them, on rails and roads
-  at the land's height, over bridges, under tunnels.
-- So the world also draws at 0° of tilt, but there nothing except the vehicles, and no frame when none moves in view.
-- Taps on them and the chosen one's label stay with the map.
+- **Shape**: a box for each part, its upright edges and the edge of its roof round, more so at a cab; the line's colour, a dark band of windows, 78 triangles, 38 from further away, worked out in the shader. All of them, drawn twice, have 120,000 triangles (`Budget.triangles.vehicles`): with more, all are drawn with 38. The trees leave them their room. A part goes on a little into the next one: no
+  gap between two of them, in a bend neither.
+- **What is hidden is seen through what hides it**: the same parts drawn once more before the others, only where something is in front, near the map's greys with a fifth of the line's colour. There is one look for all of it: behind a house, under a
+  roof or a bridge, in a tunnel. It covers two of the four samples of a pixel, always the same two, so nothing adds up where trains lie over each other, and nothing has to be sorted exactly. Thin roofs leave one sample of four open: just before the vehicles they fill the depth of that one too, so that a train under a platform's roof is as pale as one behind a house. That is one strength for all (three samples with Increase Contrast). In the open, vehicles that step back or have not been heard of are drawn with one and two samples; those that step back stay at one when hidden.
+- **A mountain** between is another matter: a few in each frame are asked whether one is before them, and are gone then, but for the chosen one and those under the ground.
+- **Heights**: each part stands at both its ends on the one line of its ride (below); until that is made, where `MapWorld.stand(at:toward:_:under:)` says: on a station's rails, a bridge, in a tunnel, else on the land. It counts as being nearer to the eye by what the land may be off there (`WorldContext.before`), and by twice what the drawn land lies over its line.
+- **When 3D comes and goes** both draw, each by its share (`MapWorld.drives`, the world's `blend`). Below 8° of tilt the map's own layers are kept up to date unseen, so that they are there when the world goes.
+- **How often**: with the map while it moves; at rest 30 times a second, for each time is a frame of the whole world, and none where nothing has changed; 60 with one that is followed; four times a second where all are slow.
+
+*What is to come:* the world draws them flat, too, and moves them on the graphics chip between two places with their times.
+
+### How high a ride is
+One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `RideHeights`): from the open track down the ramp, through the tunnel to the platform and up again. Until it is made, each part asks for its own place, as above.
+- **Which track** (`RideTrack`, once for a way): of the surveyed tracks beside it, every 5 m, those that make one line all the way, with as few changes and no jumps up or down. So a train under a station is not on the
+  tracks over it, though they may lie nearer. The engine's ways lie 0.3 m beside the survey in the middle, 1.5 m at most in 99 of 100 places in Bern, Zürich and Zug: they are not moved sideways.
+- **How high** (`RideProfile`): the survey's height, and on top how far what is drawn lies above or below it: a station's rails, a bridge's deck, the land. That is led along without a step, and no steeper than such vehicles climb
+  (trains 4 %, trams and metros 8 %, roads 15 %, all of them more where the survey, or most of the land near by, is steeper). Land that lies over a track is not climbed: the train is under the ground there. Nor is every tunnel of the survey one here: where the drawn land is less than 3 m over the rails (Stadelhofen, track 3) the train is in the open.
+- **Without a survey** (buses): the decks and the land as the line with the fewest steps, so what goes under a bridge stays under it.
+- **Funiculars** lie on their survey all the way, never on the land or the street under them, and climb on at the same slope to the end of both stations and beyond, so a car tilts with its track there too. Their two cars go over
+  one line in the engine's data: `FunicularTracks` gives each its own track of the loop half way, the right one in the way it goes, on the flat map as well (`make-funiculars.py`, 43 of them, 9 KB).
+- **Not for** cable cars, lifts and ships (`RideProfile.isOnGround`), nor for trains when the survey is missing: they keep the heights of their places.
+- **Made** away from the main thread (`WorldRides`), for each kilometre of a way that somebody is on, 1.5 km to both sides of its middle; again when other land, rails or bridges come under it, and glided to within half a second.
+  What nobody asks for goes after 20 s, the survey (12 MB, read with the first ride in 3D) with the last of it. `RideHeightsTests` walks real rides over the real land.
 
 ### Nature
 Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three
@@ -360,7 +378,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
-| App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 14.9: stations 5.6, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
+| App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 16.2: stations 5.6, tracks 1.3, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
 | At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`), but for the first picture behind another page (above) |
 
 **Few draws first.** The limit of draws is the phone's own (`Budget.room`): it begins with 450, and gets 150 more, up to 900, for every 3 s of moving frames that were nearly full of them, on time, and took the graphics

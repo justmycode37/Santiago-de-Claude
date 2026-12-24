@@ -5,7 +5,7 @@ import simd
 /// swisstopo's buildings: real walls and roofs, at their true height, to scale.
 final class BuildingPart: WorldPart {
     let store: BuildingStore
-    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
+    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, cover: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private weak var world: WorldContext?
     private var source: Int?, gpu: WorldGPU?, replacings = 0, asked = -Double.infinity
 
@@ -28,7 +28,8 @@ final class BuildingPart: WorldPart {
         let l = try await gpu.library(GroundShader.source + BuildingShader.source)
         async let solid = gpu.pipeline(l, "buildingVertex", "buildingFragment"), fading = gpu.pipeline(l, "buildingVertex", "buildingFading")
         async let canopy = gpu.pipeline(l, "canopyVertex", "canopyFragment"), shadow = gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
-        (self.solid, self.fading, self.canopy, self.shadow) = try await (solid, fading, canopy, shadow)
+        async let cover = gpu.pipeline(l, "canopyVertex", "canopyCover", blend: .unseen)
+        (self.solid, self.fading, self.canopy, self.cover, self.shadow) = try await (solid, fading, canopy, cover, shadow)
         store.stations = await had
         self.gpu = gpu
     }
@@ -82,7 +83,7 @@ final class BuildingPart: WorldPart {
             let box = c.box(frame)
             guard frame.sees(low: box.low, high: box.high) else { continue }
             let t = Float(c.fade.share(now))
-            let each = c.canopies.reduce(c.parts.count) { $0 + ($1 ? 2 : 0) }
+            let each = c.canopies.reduce(c.parts.count) { $0 + ($1 ? 3 : 0) }
             if let l = c.fade.level {
                 let new = c.fade.coming(now, isCalm: world.isCalm)
                 calls += each
@@ -170,6 +171,7 @@ final class BuildingPart: WorldPart {
             if let fading { faces(e, frame, fading, fading: true) }
             if let canopy { canopies(e, frame, canopy, copies: 1) }
         case .decal: if let shadow { canopies(e, frame, shadow, copies: 4) }
+        case .moving: if let cover { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }
         case .glass: break
         }
     }

@@ -1,0 +1,135 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import simd
+import Testing
+@testable import Santiago
+
+/// The two cars of a funicular on their own tracks, with Zürich's Polybahn as the hard one: out of a building, over a street on a bridge, a loop half way (the engine's ways of 26 December 2026).
+struct FunicularTracksTests {
+    nonisolated static let up = "gfd`Hgycs@AeBIqBEYk@uC", down = "ehd`Hoeds@j@tCDXHpB@dB"
+    nonisolated static func all() throws -> FunicularTracks { FunicularTracks(text: String(decoding: try RepoFiles.data("ios/Santiago/Resources/Data/Map/funiculars.txt"), as: UTF8.self)) }
+    private nonisolated static func way(_ text: String, _ f: FunicularTracks) -> LiveLine {
+        LiveLine(TrackSide(passes: true).lay(Polyline.decode(text, precision: Polyline.hopPrecision), on: f))
+    }
+    /// The place so many metres along it.
+    private static func at(_ l: LiveLine, _ metres: Double) -> CLLocationCoordinate2D {
+        let km = min(max(0, metres / 1000), l.lengthKm), k = max(1, l.cum.firstIndex { $0 >= km } ?? l.cum.count - 1), d = l.cum[k] - l.cum[k - 1], t = d > 0 ? (km - l.cum[k - 1]) / d : 0, a = l.points[k - 1], b = l.points[k]
+        return CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t)
+    }
+
+    @Test func thereAreAllWithALoop() throws {
+        let f = try Self.all()
+        #expect(f.lines.count > 40)
+        #expect(FunicularTracks(text: "").lines.isEmpty && FunicularTracks(text: "a b\n\nabc d e f").lines.isEmpty)
+        #expect(TrackSide.of(.funicular, from: nil, to: nil) == TrackSide(passes: true))
+    }
+
+    /// Up and down at once, as they go: beside each other in the loop, on one track before and after it.
+    @Test func theCarsPassEachOther() throws {
+        let f = try Self.all(), up = Self.way(Self.up, f), down = Self.way(Self.down, f), length = up.lengthKm * 1000
+        #expect(abs(length - down.lengthKm * 1000) < 2)
+        #expect(LiveGeo.distM(up.points[0], down.points[down.points.count - 1]) < 1 && LiveGeo.distM(up.points[up.points.count - 1], down.points[0]) < 1)
+        // (the tracks are 2.3 to 2.9 m apart there)
+        for x in stride(from: -6.0, through: 6, by: 1) { for y in stride(from: -6.0, through: 6, by: 1) {
+            #expect(LiveGeo.distM(Self.at(up, length / 2 + x), Self.at(down, length / 2 + y)) > 2.2)
+        } }
+        // as the engine has them they go right through each other
+        let plain = LiveLine(Polyline.decode(Self.up, precision: Polyline.hopPrecision)), back = LiveLine(Polyline.decode(Self.down, precision: Polyline.hopPrecision))
+        #expect(LiveGeo.distM(Self.at(plain, plain.lengthKm * 500), Self.at(back, back.lengthKm * 500)) < 1)
+        // the one that goes up is on the right of the one that comes down
+        let a = Self.at(up, length / 2), d = LiveGeo.xy(Self.at(up, length / 2 + 5), from: a), o = LiveGeo.xy(Self.at(down, length / 2), from: a)
+        #expect(d.x * o.y - d.y * o.x > 0)
+        // before the loop both are on one track
+        #expect(LiveGeo.distM(Self.at(up, 15), Self.at(down, length - 15)) < 1)
+    }
+
+    /// Both cars as the map lays them, from one end to the other: each stays on its own rails, and neither gives way to the other, though their tracks may be nearer than any others (Marzilibahn, 2.4 m).
+    @Test(arguments: ["Polybahn", "Marzilibahn"]) func asTheyAreLaidEachStaysOnItsRails(name: String) throws {
+        let f = try Self.all(), marzili = try #require(f.lines.first { LiveGeo.distM($0.right[0], CLLocationCoordinate2D(latitude: 46.9452, longitude: 7.4430)) < 30 })
+        #expect(FunicularTracks.app.lines.count == f.lines.count)
+        // (the engine's ways: one line for both, with points rounded to a metre)
+        let texts = name == "Polybahn" ? (Self.up, Self.down) : (Polyline.encode(marzili.right, precision: Polyline.hopPrecision), Polyline.encode(marzili.right.reversed(), precision: Polyline.hopPrecision))
+        func car(_ id: String, _ text: String) -> MapVehicle {
+            let ends = Polyline.decode(text, precision: Polyline.hopPrecision)
+            var way = HopWayData()
+            way.path = EncodedPath(text, side: .of(.funicular, from: ends.first, to: ends.last))
+            return MapVehicle(id: id, hop: VehicleHop(from: ends[0], to: ends[ends.count - 1], dep: 0, arr: 90, nextSeq: 1, way: way, mode: .funicular),
+                              make: .of(mode: .funicular, category: "FUN", operator: "", name: "24"), line: ShownLine(category: "FUN", number: "24"), headsign: "")
+        }
+        let cars = [car("up", texts.0), car("down", texts.1)], rails = cars.map { HopPaths().line($0.hop.way!.path!).points }, layout = VehicleLayout()
+        var off = 0.0, least = Double.infinity
+        for k in 0...900 {
+            let t = Double(k) / 10
+            layout.step(cars, at: t, clock: t)
+            let placed = layout.place(cars, clock: t) { _, _ in .yes }
+            #expect(placed.count == 2)
+            for p in placed {
+                let own = rails[p.vehicle.id == "up" ? 0 : 1]
+                // (at an end it reaches beyond its way)
+                for (a, b) in try #require(p.cars) { for c in [a, b] {
+                    if min(LiveGeo.distM(c, own[0]), LiveGeo.distM(c, own[own.count - 1])) > 14 { off = max(off, zip(own, own.dropFirst()).map { Self.away(c, $0, $1) }.min() ?? .infinity) }
+                } }
+            }
+            // (their places on the rails: a car longer than the loop is wide would cut its corners)
+            let mid = cars.compactMap { layout.middle(of: $0.id, clock: t) }
+            if mid.count == 2 { least = min(least, LiveGeo.distM(mid[0], mid[1])) }
+        }
+        #expect(off < 0.1, "\(off) m off the rails")
+        #expect(least > 1.8, "\(least) m from one to the other")
+    }
+
+    /// Everywhere on the surveyed track: up at an even slope, also in both stations and over the street, whatever the land under it is.
+    @Test(arguments: [up, down]) nonisolated func itStaysOnItsTrack(text: String) throws {
+        let tracks = try #require(RideHeightsTests.world?.tracks), f = try Self.all()
+        let t = try #require(RideTrack(Self.way(text, f), .funicular, tracks))
+        #expect(t.sea.allSatisfy { !$0.isNaN })
+        func heights(_ land: Double?) throws -> [Double] {
+            let g = RideGround(land: { _ in land.map { ($0, 0.4) } }, rails: { _ in nil }, decks: { _, _, _, _ in })
+            return try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).heights.map(Double.init)
+        }
+        let h = try heights(nil)
+        for street in [405.0, 412, 430] { #expect(zip(h, try heights(street)).allSatisfy { abs($0 - $1) < 0.01 }) }
+        // (26 % at most is what is told of it; the last place may be nearer than 5 m)
+        let slopes = zip(h, h.dropFirst()).dropLast().map { abs($0 - $1) / WayHeights.step }
+        #expect(slopes.allSatisfy { $0 > 0.17 && $0 < 0.27 }, "\(slopes)")
+        #expect(zip(slopes, slopes.dropFirst()).allSatisfy { abs($0 - $1) < 0.03 }, "\(slopes)")
+        // over the street the car is well above the trams, or whatever goes there on rails
+        var near: [RailTracks.Spot] = [], over: [Double] = []
+        for (k, p) in t.places.enumerated() {
+            tracks.near(p, toward: .zero, room: 4, into: &near)
+            for s in near where s.kind.contains(.tram) && !s.kind.contains(.under) { over.append(h[k] - s.sea) }
+        }
+        #expect(!over.isEmpty && over.allSatisfy { $0 > 4 }, "\(over)")
+        #expect(abs(h[0] - h[h.count - 1]) > 33)
+    }
+
+    /// A car that stands at an end, half of it beyond, is as steep there as on its way; a train does not climb on.
+    @Test func atTheEndsItIsAsSteep() {
+        let h = WayHeights((0..<30).map { 410 + Float($0) * 5 * 0.24 }, under: [Bool](repeating: false, count: 30), version: 1), p = EncodedPath("p")
+        func ride(_ m: Kante_V1_Mode) -> RideHeights { RideHeights(RideWay(behind: nil, now: p, next: nil, mode: m, length: 145, back: 0), now: h) }
+        for (rear, front) in [(-8.8, 0.0), (-4.4, 4.4), (70, 78.8), (145, 153.8), (140.6, 149.4)] {
+            #expect(abs(ride(.funicular).at(front, now: 0).sea - ride(.funicular).at(rear, now: 0).sea - 8.8 * 0.24) < 0.02, "\(rear)")
+        }
+        #expect(ride(.rail).at(-100, now: 0).sea == 410)
+    }
+
+    /// Every one of them: the two tracks lie apart in the middle, and a way between its ends goes over its own one.
+    @Test func allOfThemPass() throws {
+        let f = try Self.all()
+        for l in f.lines {
+            let ends = [l.right[0], l.right[l.right.count - 1]], a = LiveLine(f.lay(l.right)), b = LiveLine(f.lay(l.left.reversed())), m = a.lengthKm * 500
+            #expect(LiveGeo.distM(a.points[0], ends[0]) < 1 && LiveGeo.distM(b.points[0], ends[1]) < 1)
+            // (the middle of the loop, which is not always that of the way)
+            let apart = stride(from: m * 0.7, through: m * 1.3, by: 2).map { d in b.points.indices.dropFirst().map { k in Self.away(Self.at(a, d), b.points[k - 1], b.points[k]) }.min() ?? 0 }.max() ?? 0
+            #expect(apart > 2 && apart < 15, "\(ends[0]): \(apart) m")
+        }
+        // what is none of them stays as it is
+        let other = [CLLocationCoordinate2D(latitude: 47.3765, longitude: 8.5444), CLLocationCoordinate2D(latitude: 47.3795, longitude: 8.5444)]
+        #expect(f.lay(other).map(\.latitude) == other.map(\.latitude) && f.lay([]).isEmpty)
+    }
+    private static func away(_ p: CLLocationCoordinate2D, _ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+        let u = LiveGeo.xy(a, from: p), v = LiveGeo.xy(b, from: p), d = SIMD2(v.x - u.x, v.y - u.y), l = simd_length_squared(d), o = SIMD2(u.x, u.y)
+        return simd_length(o + d * (l > 0 ? min(1, max(0, -simd_dot(o, d) / l)) : 0))
+    }
+}
