@@ -3,7 +3,8 @@ import Foundation
 // How a journey's legs find room in a row (`JourneyChainView`), and where a line of views goes on in the next one (`WrapLayout`).
 
 nonisolated enum LineBreaks {
-    /// What a layout is given may be a hair less than what it asked for: the sums of its place and its width are rounded.
+    /// The same widths summed up in another order differ in their last digit, and a layout is given back exactly the sum it asked for: without some
+    /// slack the last view would not fit there any more, and stand in a line that has no height.
     static let slack = 0.5
 
     /// The lines of what stands side by side, as ranges of `widths`: as many in each as have room.

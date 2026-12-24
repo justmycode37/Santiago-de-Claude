@@ -14,6 +14,19 @@ final class ChainFitTests: XCTestCase {
         XCTAssertEqual(LineBreaks.lines(widths, spacing: 4, in: (needed * 3).rounded(.down) / 3), [0..<5])
     }
 
+    /// Legs of whole pixels, as text has them at some sizes: the way there and the way back add them up differently in the last digit.
+    func testSumsThatDifferInTheirLastDigit() {
+        let third = 1.0 / 3
+        for a in 0..<24 { for b in 0..<12 { for c in 0..<9 {
+            let gap = 4 + Double(c) * third + 4, walk = 11 + Double(b) * third + 1 + 7 + Double(a % 12) * third
+            let legs = [walk + 8 + third, gap + 38 + Double(a) * third, gap + walk, gap + 24 + Double(b % 5) * third, gap + walk]
+            var needed = legs[0]
+            for w in legs.dropFirst() { needed += 4 + w }
+            XCTAssertEqual(LineBreaks.lines(legs, spacing: 4, in: needed), [0..<5])
+            XCTAssertEqual(LineBreaks.lines(legs, spacing: 4, in: legs.reduce(16, +)), [0..<5])
+        } } }
+    }
+
     func testWhatHasNoRoomGoesOnInTheNextLine() {
         XCTAssertEqual(LineBreaks.lines(widths, spacing: 4, in: 180), [0..<4, 4..<5])
         // measured again in the width of its widest line, it breaks at the same places
