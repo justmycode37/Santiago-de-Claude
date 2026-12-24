@@ -348,6 +348,9 @@ final class TileFeed {
         case .failed:
             counts.failed += 1
             (outcome, blob) = (.failed, nil)
+        case .unavailable:
+            counts.failed += 1
+            (outcome, blob) = (.unavailable, nil)
         case let .busy(seconds):
             counts.failed += 1
             (outcome, blob) = (.busy(seconds), nil)
@@ -367,7 +370,7 @@ final class TileFeed {
         if !isBusy { arrived() }
     }
 
-    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool), empty, failed, busy(Double) }
+    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool), empty, failed, unavailable, busy(Double) }
 
     @concurrent private nonisolated static func load(
         _ key: TileKey, _ rank: Float, _ shelf: TileShelf, _ source: any TileSource,
@@ -391,7 +394,7 @@ final class TileFeed {
                 shelf.writeAsync(key, nil)
                 return .empty
             }
-            if status == 503 { return .busy(10) }
+            if status == 503 { return .unavailable }
             guard status == 200, data.count <= largest else { return .failed }
             // (once it is here it is decoded and kept, wanted or not)
             let blob: TileBlob?

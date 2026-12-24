@@ -14,8 +14,8 @@ nonisolated struct TileQueue: Sendable {
         /// Small ones first, across all sources: how far away it is, in the measure of `rank(…)`.
         var rank: Float
     }
-    /// `busy`: the service asks for so many seconds without a question.
-    enum Outcome: Sendable { case tile, empty, failed, busy(Double) }
+    /// `busy`: the service asks for so many seconds without a question. `unavailable`: bare 503 without Retry-After.
+    enum Outcome: Sendable { case tile, empty, failed, unavailable, busy(Double) }
 
     /// How many are loaded at a time.
     var most = 10
@@ -29,6 +29,21 @@ nonisolated struct TileQueue: Sendable {
     private var failed: [Job: (tries: Int, until: Double)] = [:]
     /// Until when a source is asked nothing.
     private var pauses: [Int: Double] = [:]
+    /// Consecutive bare 503s per host; pauses the host starting at 2 s once three occur in a row.
+    private var hostUnavailable: [String: Int] = [:]
+
+    private func hostKey(for source: Int) -> String {
+        if let h = host[source], !h.isEmpty { return h }
+        return "#\(source)"
+    }
+
+    private mutating func pauseHost(of source: Int, until: Double) {
+        if let h = host[source], !h.isEmpty {
+            for (src, srcHost) in host where srcHost == h { pauses[src] = max(pauses[src] ?? 0, until) }
+        } else {
+            pauses[source] = max(pauses[source] ?? 0, until)
+        }
+    }
 
     /// What a source wants from now on, in place of what it wanted: only tiles it does not have.
     mutating func want(_ source: Int, _ list: [Wish]) {
@@ -87,19 +102,25 @@ nonisolated struct TileQueue: Sendable {
         switch outcome {
         case .tile, .empty:
             failed[job] = nil
+            hostUnavailable[hostKey(for: job.source)] = 0
             return wishes.removeValue(forKey: job) != nil
         case .failed:
             let tries = (failed[job]?.tries ?? 0) + 1
             // 2, 4, 8, 16, 30 seconds and no longer: somebody is looking at the gap
             failed[job] = (tries, now + min(30, pow(2, Double(tries))))
             return false
-        case let .busy(seconds):
-            let until = now + min(300, max(2, seconds))
-            if let h = host[job.source], !h.isEmpty {
-                for (src, srcHost) in host where srcHost == h { pauses[src] = max(pauses[src] ?? 0, until) }
-            } else {
-                pauses[job.source] = max(pauses[job.source] ?? 0, until)
+        case .unavailable:
+            let tries = (failed[job]?.tries ?? 0) + 1
+            failed[job] = (tries, now + min(30, pow(2, Double(tries))))
+            let key = hostKey(for: job.source)
+            let streak = (hostUnavailable[key] ?? 0) + 1
+            hostUnavailable[key] = streak
+            if streak >= 3 {
+                pauseHost(of: job.source, until: now + min(30, pow(2, Double(streak - 2))))
             }
+            return false
+        case let .busy(seconds):
+            pauseHost(of: job.source, until: now + min(300, max(2, seconds)))
             return false
         }
     }

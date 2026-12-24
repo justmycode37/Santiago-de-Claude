@@ -217,37 +217,73 @@ import Testing
         }
     }
 
-    /// Low Data Mode applies before LandPart's first request, and a 429 or 503 (even without Retry-After) pauses every source on the same host while leaving other hosts running.
+    /// Low Data Mode applies before LandPart's first request; 429/Retry-After pauses the whole host at once; bare 503 backs off the failing tile and pauses the host only after 3 in a row (2 s, then longer).
     @Test @MainActor func lowDataModeCapsFirstFrameAndBusyPausesWholeHost() async throws {
-        // 1. Host-wide pause on 503 without Retry-After across two sources sharing 3d.geo.admin.ch, while vectortiles continues.
+        // 1. 429 (`TileFeed.Busy`) pauses every source on 3d.geo.admin.ch immediately while vectortiles continues.
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-hostpause-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let hits = OSAllocatedUnfairLock(initialState: (houses: 0, vectortiles: 0))
         let feed = TileFeed(folder: folder, fetch: { url in
-            if url.path.contains("land-503") { return (Data(), 503) }
+            if url.path.contains("land-429") { throw TileFeed.Busy(seconds: 30) }
             if url.path.contains("houses-3d") { hits.withLock { $0.houses += 1 }; return (Data("h".utf8), 200) }
             hits.withLock { $0.vectortiles += 1 }
             return (Data("v".utf8), 200)
         })
-        let land = feed.add(NetSource(name: "land-503", isSlow: false, host: "3d.geo.admin.ch")) { _, _ in }
+        let land = feed.add(NetSource(name: "land-429", isSlow: false, host: "3d.geo.admin.ch")) { _, _ in }
         let houses = feed.add(NetSource(name: "houses-3d", isSlow: true, host: "3d.geo.admin.ch")) { _, _ in }
         var gotVec = 0
         let vec = feed.add(NetSource(name: "vec-ok", isSlow: false, host: "vectortiles.geo.admin.ch")) { _, _ in gotVec += 1 }
 
         feed.want(land, [TileQueue.Wish(key: TileKey(12, 1, 1), rank: 1)])
         for _ in 0..<100 where feed.counts.failed == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        // Now ask for houses on the paused 3d host AND tiles on vectortiles.
         feed.want(houses, [TileQueue.Wish(key: TileKey(11, 1, 1), rank: 10)])
         feed.want(vec, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 20)])
         for _ in 0..<100 where gotVec == 0 { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
         try await Task.sleep(for: .milliseconds(40))
         feed.rest()
         let h = hits.withLock { $0 }
-        #expect(h.houses == 0, "503 on 3d.geo.admin.ch must pause sibling sources on the same host")
+        #expect(h.houses == 0, "429 on 3d.geo.admin.ch must pause sibling sources on the same host")
         #expect(gotVec == 1 && h.vectortiles == 1, "other hosts must keep running when 3d.geo.admin.ch is paused")
 
-        // 2. LandPart.prepare sets feed.isConstrained from world.lean before asking for the first terrain tiles.
+        // 2. Bare 503 (without Retry-After) backs off that tile as `.failed` without pausing the host until 3 occur in a row (2 s, then 4 s).
+        var q = TileQueue()
+        q.host = [0: "3d.geo.admin.ch", 1: "3d.geo.admin.ch", 2: "vectortiles.geo.admin.ch"]
+        q.want(0, (0..<5).map { TileQueue.Wish(key: TileKey(12, $0, 0), rank: Float($0)) })
+        q.want(1, [TileQueue.Wish(key: TileKey(11, 9, 0), rank: 50)])
+        q.want(2, [TileQueue.Wish(key: TileKey(14, 9, 0), rank: 60)])
+        let j0 = q.start(now: 10, upTo: 1, maxSlow: 0, matching: { $0.source == 0 })
+        #expect(j0.count == 1)
+        // 1st bare 503: tile 0 backed off until 12, sibling source 1 on same host still starts at t=10!
+        q.finish(j0[0], .unavailable, now: 10)
+        let sib1 = q.start(now: 10, upTo: 1, maxSlow: 0, matching: { $0.source == 1 })
+        #expect(sib1.count == 1, "a single bare 503 must not pause the whole host")
+        // 2nd bare 503 on tile 1: still no host pause.
+        let j1 = q.start(now: 10, upTo: 1, maxSlow: 0, matching: { $0.source == 0 })
+        #expect(j1.first?.key.x == 1, "failed tile 0 must be backed off and not asked first again")
+        q.finish(j1[0], .unavailable, now: 10)
+        // 3rd bare 503 in a row -> pauses 3d.geo.admin.ch for 2 s (until t=12), vectortiles keeps running!
+        let j2 = q.start(now: 10, upTo: 1, maxSlow: 0, matching: { $0.source == 0 })
+        #expect(j2.first?.key.x == 2)
+        q.finish(j2[0], .unavailable, now: 10)
+        q.finish(sib1[0], .failed, now: 10)
+        #expect(q.start(now: 11, upTo: 4, maxSlow: 0, matching: { $0.source == 0 || $0.source == 1 }).isEmpty, "3rd bare 503 must pause host for 2 s")
+        #expect(q.start(now: 11, upTo: 1, maxSlow: 0, matching: { $0.source == 2 }).count == 1, "other host must stay unpaused")
+        // At t=12, host unpauses; a 4th consecutive bare 503 extends the host pause to 4 s (until t=16).
+        let j3 = q.start(now: 12, upTo: 1, maxSlow: 0, matching: { $0.source == 0 })
+        #expect(j3.count == 1)
+        q.finish(j3[0], .unavailable, now: 12)
+        #expect(q.start(now: 15, upTo: 4, maxSlow: 0, matching: { $0.source == 0 }).isEmpty, "4th bare 503 must lengthen host pause to 4 s")
+        let j4 = q.start(now: 16, upTo: 1, maxSlow: 0, matching: { $0.source == 0 })
+        #expect(j4.count == 1)
+        // A successful response resets the bare-503 streak.
+        q.finish(j4[0], .tile, now: 16)
+        let j5 = q.start(now: 16, upTo: 1, maxSlow: 0, matching: { $0.source == 0 })
+        let first = try #require(j5.first)
+        q.finish(first, .unavailable, now: 16)
+        #expect(!q.start(now: 16, upTo: 1, maxSlow: 0, matching: { $0.source == 0 }).isEmpty, "streak must reset after a tile succeeds")
+
+        // 3. LandPart.prepare sets feed.isConstrained from world.lean before asking for the first terrain tiles.
         guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
         let leanFolder = FileManager.default.temporaryDirectory.appending(path: "load-firstlean-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: leanFolder) }
