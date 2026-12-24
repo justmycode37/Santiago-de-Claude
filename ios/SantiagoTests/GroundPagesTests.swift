@@ -129,6 +129,75 @@ import Testing
         #expect(p.wishes.isEmpty && p.lacking == 0, "in the end all is there")
     }
 
+    /// Views one after the other, so many frames each, the last one until nothing more happens: six pages are asked for at a time, each is ready six frames later.
+    /// - Parameter never: those that cannot be had
+    /// - Returns: the pages as they are then, and all that were made; nil: it never comes to rest
+    private static func fly(_ layers: Int, _ views: [(frames: Int, zoom: Double, pitch: Double, bearing: Double)], never: (TileKey) -> Bool = { _ in false }) -> (pages: GroundPages, frame: WorldFrame, made: [TileKey])? {
+        var p = GroundPages(count: layers), making: [(key: TileKey, ready: Int)] = [], made: [TileKey] = [], n = 0
+        for (i, v) in views.enumerated() {
+            var quiet = 0
+            for _ in 0..<(i == views.count - 1 ? 3000 : v.frames) {
+                n += 1
+                let f = frame(v.zoom, pitch: v.pitch, bearing: v.bearing, time: 100 + Double(n) / 60)
+                p.choose(f, sharp: 2, count: n, bounds: swiss) { _ in (0, 50) }
+                making.removeAll { m in !p.wishes.contains { $0.key == m.key } }
+                for w in p.wishes where making.count < 6 && !never(w.key) && !making.contains(where: { $0.key == w.key }) { making.append((w.key, n + 6)) }
+                if let next = making.firstIndex(where: { $0.ready <= n }), p.take(making[next].key, count: n) != nil {
+                    made.append(making[next].key)
+                    p.made(making.remove(at: next).key, at: f.time, count: n)
+                }
+                p.fill(f)
+                quiet = making.isEmpty && !p.moving ? quiet + 1 : 0
+                if quiet > 1, i == views.count - 1 { return (p, f, made) }
+            }
+        }
+        return nil
+    }
+
+    /// From one view to the next with a full pool: what is still seen keeps its layer, and what should come in its place needs one. There is always a way on, also when the map stands still.
+    @Test(arguments: [
+        (33, [(frames: 120, zoom: 13.0, pitch: 50.0, bearing: 300.0), (frames: 0, zoom: 17.5, pitch: 60.0, bearing: 200.0)]),
+        (33, [(frames: 160, zoom: 12.5, pitch: 20.0, bearing: 200.0), (frames: 0, zoom: 15.0, pitch: 60.0, bearing: 20.0)]),
+        (17, [(frames: 100, zoom: 14.5, pitch: 60.0, bearing: 0.0), (frames: 0, zoom: 18.5, pitch: 50.0, bearing: 80.0)]),
+    ]) func aFullPoolIsNotStuck(_ layers: Int, _ views: [(frames: Int, zoom: Double, pitch: Double, bearing: Double)]) throws {
+        let p = try #require(Self.fly(layers, views)).pages
+        #expect(p.lacking == 0 && p.bare == 0, "\(p.lacking) of \(p.wanted) lacking, strain \(p.strain)")
+        #expect(p.strain < 4)
+    }
+
+    /// Just a little too much is wanted, and just a little coarser it is far less: a map at rest, whose trains go on, does not go to and fro between the two.
+    @Test(arguments: [
+        [(frames: 120, zoom: 12.5, pitch: 40.0, bearing: 200.0), (frames: 0, zoom: 13.5, pitch: 0.0, bearing: 120.0)],
+        [(frames: 20, zoom: 12.0, pitch: 20.0, bearing: 40.0), (frames: 0, zoom: 12.5, pitch: 0.0, bearing: 20.0)],
+    ]) func aMapAtRestStaysAsItIs(_ views: [(frames: Int, zoom: Double, pitch: Double, bearing: Double)]) throws {
+        var (p, f, _) = try #require(Self.fly(17, views)), strains: Set<Double> = []
+        for n in 1...400 {
+            p.choose(f, sharp: 2, count: 100_000 + n, bounds: Self.swiss) { _ in (0, 50) }
+            if n > 200 { strains.insert(p.strain) }
+        }
+        #expect(strains.count == 1 && p.lacking == 0, "\(strains.sorted())")
+        // Somewhere else it may be as sharp as there is room for again.
+        f = Self.frame(9.6, pitch: 0, time: 1000)
+        for n in 1...400 {
+            p.choose(f, sharp: 2, count: 200_000 + n, bounds: Self.swiss) { _ in (0, 50) }
+            if let w = p.wishes.first, p.take(w.key, count: 200_000 + n) != nil { p.made(w.key, at: 0) }
+        }
+        #expect(p.strain == 1)
+    }
+
+    /// One picture cannot be had: its place gets one that is a little coarser, and not a hole down to the coarsest there is. It costs nothing where all of them come.
+    @Test(arguments: [15.5, 16.5, 17.5]) func whatCannotBeHadLeavesNoHole(_ zoom: Double) throws {
+        let x = LocalFrame.x(7.45), y = LocalFrame.y(46.95), view = [(frames: 0, zoom: zoom, pitch: 55.0, bearing: 80.0)]
+        func isHere(_ k: TileKey) -> Bool { let n = Double(1 << Int(k.level)); return Int32(x * n) == k.x && Int32(y * n) == k.y }
+        let all = try #require(Self.fly(45, view)), fine = try #require(all.pages.look(x, y, level: GroundPages.last)).key
+        #expect(all.pages.lacking == 0 && all.made.count == all.pages.wanted, "nothing in vain")
+        // (nor any finer one, if there were room for it)
+        let some = try #require(Self.fly(45, view) { $0.level >= fine.level && isHere($0) }), got = try #require(some.pages.look(x, y, level: GroundPages.last)).key
+        #expect(some.pages.lacking == 1 && some.pages.bare == 0)
+        #expect(got.level < fine.level && got.level >= fine.level - 3, "\(got) in the place of \(fine)")
+        #expect(Self.places(some.frame).allSatisfy { some.pages.look($0.x, $0.y, level: GroundPages.last) != nil })
+    }
+
     /// The pool never grows. When more is wanted than fits, all of it gets a little less sharp until it does, and no page on the screen is thrown out.
     @Test func theMemoryIsFixed() {
         var p = GroundPages(count: 24)
@@ -252,7 +321,7 @@ import Testing
         }
         let f = Self.frame(16.5, longitude: 8.23, time: 200)
         Self.choose(&p, f, n + 1)
-        let w = try #require(p.wishes.last)
+        let w = p.wishes[p.lacking - 1] // (after it only what comes in the place of one that cannot be had)
         _ = p.take(w.key, count: n + 1)
         let r = GroundPages.rect(w.key), x = (r.west + r.east) / 2, y = (r.north + r.south) / 2
         Self.choose(&p, f, n + 2)

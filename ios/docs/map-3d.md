@@ -200,7 +200,8 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60Â
 - One page is copied in a frame. Its layer is taken before the frame's table is written, so no frame looks for a page where another is just being written. Until a page is there the one above it is shown, then the two are blended: never white, never empty.
 - Light, dark or satellite: the old pages stay, each until its new picture is copied into its place, the nearest first. The vector tiles are the same for light and dark and are kept.
 - When more is wanted than there are pages, all of it becomes a little coarser. What is seen in the place of a page that is still missing, coarser or finer, keeps its own until that page is there: with
-  nothing free, only those pages are made first that take the place of what is seen there themselves.
+  nothing free, only those pages are made first that take the place of what is seen there themselves. If there is none of those either, all becomes a little coarser until there is: nothing stays missing on a map that stands still.
+- A page whose picture cannot be had just now gets one two levels coarser in its place, asked for after all the others (`GroundPages.stead`). Where all of them come, none of those is made.
 - One lookup from a place to its page, used by the land and by the roofs: with satellite pictures every roof has its real photo, at no extra cost.
 
 The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
