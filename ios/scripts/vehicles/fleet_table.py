@@ -1,0 +1,90 @@
+"""Puts fleet/*.json together into the app's `fleet.json`: which formations there are, and which run on which lines. See README.md, "Lines"."""
+import json, re, sys
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+MODES = {'rail', 'tram', 'metro', 'funicular', 'rack', 'cable', 'boat', 'bus'}
+
+
+def cars_of(spec, numbers, where, wrong):
+    """"sbb-ic2000/bt<" → [[number, turned]]; "x*3": three of them."""
+    out = []
+    for s in spec:
+        m = re.fullmatch(r'([\w./-]+?)(<?)(?:\*(\d+))?', s)
+        if not m or m[1] not in numbers: wrong.append(f'{where}: no car "{s}"'); continue
+        out += [[numbers[m[1]], 1 if m[2] else 0]] * int(m[3] or 1)
+    return out
+
+
+def words(x): return x.split() if isinstance(x, str) else list(x)
+
+
+def uses(x):
+    """A name, a list of names, or {name: how likely}: names, each as often as it is likely."""
+    if isinstance(x, str): return [x]
+    if isinstance(x, list): return x
+    from math import gcd
+    from functools import reduce
+    # (shares like 0.15: in twentieths)
+    if any(n != int(n) for n in x.values()): x = {k: max(1, round(n * 20 / sum(x.values()))) for k, n in x.items()}
+    x = {k: int(n) for k, n in x.items()}; g = reduce(gcd, x.values()); return [k for k, n in x.items() for _ in range(n // g)]
+
+
+def make(cars, out):
+    numbers = {c['id']: i for i, c in enumerate(cars)}; table = {'formations': {}, 'operators': {}, 'regions': {}, 'rules': []}; wrong = []
+    for f in sorted((HERE / 'fleet').glob('*.json')):
+        try: t = json.loads(f.read_text())
+        except ValueError as e: wrong.append(f'{f.name} is left out: {e}'); continue
+        for k in t:
+            if k not in ('formations', 'operators', 'regions', 'rules', 'about'): wrong.append(f'{f.name}: what is "{k}"?')
+        for name, q in t.get('formations', {}).items():
+            q = {'cars': q} if isinstance(q, list) else q
+            if name in table['formations']: wrong.append(f'{f.name}: {name} is there twice')
+            c = cars_of(q['cars'], numbers, f'{f.name}: {name}', wrong)
+            if not c: continue
+            first, last = cars[c[0][0]]['cabs'][c[0][1]], cars[c[-1][0]]['cabs'][1 - c[-1][1]]
+            table['formations'][name] = {'cars': c, 'gap': q.get('gap', 0.6), 'cabs': q.get('cabs', 2 if first else 1)}
+        for key, names in t.get('operators', {}).items():
+            have = table['operators'].setdefault(key, []); have += [n for n in names if n not in have]
+        for key, circles in t.get('regions', {}).items(): table['regions'].setdefault(key, []).extend(circles)
+        for r in t.get('rules', []):
+            n = {}
+            for k in r:
+                if k not in ('op', 'mode', 'cat', 'line', 'in', 'use', 'about'): wrong.append(f'{f.name}: a rule with "{k}"')
+            if 'op' in r: n['op'] = r['op']
+            for k in ('mode', 'cat', 'line', 'in'):
+                if k in r: n[k] = [str(q) for q in words(r[k])]
+            for k in ('cat', 'line'):
+                if k in n: n[k] = [q.upper() for q in n[k]]
+            if bad := set(n.get('mode', [])) - MODES: wrong.append(f'{f.name}: no such mode: {bad}')
+            n['use'] = uses(r['use']); n['from'] = f.name; table['rules'].append(n)
+    owners = {}
+    for key, names in table['operators'].items():
+        for n in names:
+            if owners.setdefault(n.strip().lower(), key) != key: wrong.append(f'"{n}" is of {owners[n.strip().lower()]} and of {key}')
+    for r in table['rules']:
+        f = r.pop('from')
+        if 'op' in r and r['op'] not in table['operators']: wrong.append(f'{f}: no operator {r["op"]}')
+        for q in r.get('in', []):
+            if q not in table['regions']: wrong.append(f'{f}: no region {q}')
+        for q in r['use']:
+            if q not in table['formations']: wrong.append(f'{f}: no formation {q}')
+    # What says more goes first: a line before a category, that before a kind of traffic.
+    weight = lambda r: 8 * ('line' in r) + 4 * ('in' in r) + 2 * ('cat' in r) + ('mode' in r)
+    table['rules'].sort(key=lambda r: -weight(r)); used = {q for r in table['rules'] for q in r['use']}
+    for n in sorted(set(table['formations']) - used): print(f'  (nobody uses {n})')
+    out.write_text(json.dumps(table, ensure_ascii=False, separators=(',', ':')) + '\n'); check(table, wrong)
+    print(f"{len(table['formations'])} formations, {len(table['operators'])} operators, {len(table['rules'])} rules"); [print('WRONG', w, file=sys.stderr) for w in wrong]; return 1 if wrong else 0
+
+
+def check(table, wrong):
+    """The names of the operators against those of the timetable (operators.json, from `gtfs.py`), and how many of its trips get a vehicle of their own."""
+    p = HERE / 'operators.json'
+    if not p.exists(): return
+    known = json.loads(p.read_text()); all_ = {o.lower() for m in known.values() for o in m}
+    for k, names in table['operators'].items():
+        for n in names:
+            if n.strip().lower() not in all_: wrong.append(f'the timetable has no operator "{n}" ({k})')
+    mine = {n.strip().lower(): k for k, names in table['operators'].items() for n in names}
+    for mode, ops in known.items():
+        total = sum(ops.values()); have = sum(n for o, n in ops.items() if o.lower() in mine)
+        if total: print(f'  {mode:10} {have / total:4.0%} of the trips have an operator here')
