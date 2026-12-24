@@ -349,6 +349,7 @@ struct JourneysScreen: View {
     /// and not while a step has the camera; back from one it is shown whole again. A new trip's ends are seen already: it moves once more only where
     /// the way goes out of sight, and not once the traveller has moved it.
     private func fitSelected() {
+        if case .tracking? = app.path.last { return } // (under way the map is where they are, also when the live times change the list)
         let looksAtStep = store.focusedPart != nil && app.path.last != .journeys
         guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep), let j = store.selected else { return }
         let aimed = store.aimed
