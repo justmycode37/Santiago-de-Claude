@@ -314,15 +314,18 @@ final class MapHost: NSObject {
         if let a = along {
             if dolly == nil {
                 if a.isTheirs { (along!.zoom, along!.pitch) = (map.zoomLevel, map.camera.pitch) }
-                (along!.waits, along!.isTheirs) = (false, false)
+                along!.isTheirs = false
                 var d = MapDolly(seen, insets: map.contentInset.vector, at: now)
                 d.isCalm = UIAccessibility.isReduceMotionEnabled || a.waits
                 d.goAlong(zoom: along!.zoom, heading: a.heading, pitch: along!.pitch, takes: Self.over)
                 d.set(insets: model.insets.vector, takes: Self.over)
                 dolly = d
             }
-            dolly!.move(to: now, place: a.place())
-            dolly!.isCalm = UIAccessibility.isReduceMotionEnabled
+            // (seen again it is there at once, though it may take a moment until somebody knows where that is)
+            let at = a.place()
+            dolly!.isCalm = UIAccessibility.isReduceMotionEnabled || a.waits
+            dolly!.move(to: now, place: at)
+            if at != nil { along!.waits = false }
         } else {
             dolly?.move(to: now)
             if dolly?.isThere == true { dolly!.arrive() }
@@ -366,10 +369,10 @@ final class MapHost: NSObject {
     func goAlong(zoom: Double?, _ place: @escaping () -> CLLocationCoordinate2D?) {
         endFollow(.none)
         (move, lastFit) = (nil, nil)
-        let near = min(max(zoom ?? frame.zoom, MapZoom.min), MapZoom.max), pitch = model.in3D ? lie(at: near) : frame.pitch, wasAlong = along != nil
+        let near = min(max(zoom ?? frame.zoom, MapZoom.min), MapZoom.max), pitch = MapTilt.along(in3D: model.in3D, has3D: MapModel.has3D, well: lie(at: near), now: frame.pitch)
         along = nil
         // (from far away it flies there first)
-        if !wasAlong || dolly == nil, model.isSeen, let at = place(), view.window != nil {
+        if model.isSeen, let at = place(), view.window != nil {
             let far = LiveGeo.distM(frame.center, at) / max(frame.metresPerPoint * view.bounds.height, 1) > 3 || abs(near - frame.zoom) > 4
             if far { perform({ [unowned self] in Camera(center: place() ?? at, zoom: near, heading: frame.heading, pitch: pitch) }, duration: 1.2, curve: .smooth, fades: true) }
         }
@@ -428,7 +431,7 @@ final class MapHost: NSObject {
         let c = center ?? middle, h = heading ?? frame.heading, height = view.bounds.height
         let z = zoom ?? distance.map { MapZoom.zoom(distance: $0, latitude: c.latitude, height: height) } ?? frame.zoom
         let near = min(max(z, MapZoom.min), MapZoom.max)
-        let wished = pitch.flatMap { $0 > 0 ? $0 : nil }, flat = pitch == nil ? frame.pitch : 0
+        let wished = pitch.flatMap { $0 > 0 ? $0 : nil }, flat = pitch == nil && !MapModel.has3D ? frame.pitch : 0
         // (3D may be switched on or off before it is asked again)
         let make = { [unowned self] in Camera(center: c, zoom: near, heading: h, pitch: wished ?? (model.in3D ? lie(at: near) : flat)) }
         go(duration: duration, curve: curve, make)
@@ -1117,6 +1120,8 @@ final class MapHost: NSObject {
     private(set) var isMoving = false
 
     private var project: MapProjection?
+    /// The edges set aside when it was worked out.
+    private var projectEdges = UIEdgeInsets.zero
 
     /// Where places are on the screen this moment.
     func projection() -> MapProjection? { project }
@@ -1130,6 +1135,7 @@ final class MapHost: NSObject {
         frame = MapCameraFrame(center: c, zoom: (zoom * 1000).rounded() / 1000, heading: heading, pitch: pitch, metresPerPoint: mpp)
         let looks = view.bounds.inset(by: map.contentInset), lens = MapProjection.Lens(focal: view.bounds.height * Self.focal, middle: CGPoint(x: looks.midX, y: looks.midY))
         project = MapProjection(round: c, reach: 60 * mpp, lens: lens) { map.convert($0, toPointTo: map) }
+        projectEdges = map.contentInset
     }
 
     /// MapLibre's lens sees 0.6435 rad of the map's height.
@@ -1140,7 +1146,9 @@ final class MapHost: NSObject {
         guard isReady else { return }
         let c = map.centerCoordinate, was = frame
         guard c.latitude != was.center.latitude || c.longitude != was.center.longitude || abs(map.zoomLevel - was.zoom) > 0.0006
-                || map.direction != was.heading || project == nil || abs(map.camera.pitch - was.pitch) > 0.05 else { return }
+                || map.direction != was.heading || project == nil || abs(map.camera.pitch - was.pitch) > 0.05
+                // (the sheet alone moves it, too: the place looked at stays the same then, and comes to lie elsewhere on the screen)
+                || map.contentInset != projectEdges else { return }
         moved()
         settleSoon()
     }
@@ -1443,26 +1451,40 @@ extension MapHost: MLNMapViewDelegate {
         TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
         #endif
         guard sourceID == MapStyle.pictures else { return }
-        switch operation {
-        case .loadFromCache, .loadFromNetwork: pictures.withLock { $0.came(fromNetwork: operation == .loadFromNetwork) }
-        case .requestedFromNetwork, .error:
-            guard pictures.withLock({ $0.asked(at: CACurrentMediaTime()) }) else { return }
-            Task { @MainActor [weak self] in self?.lookForPictures() }
-        default: break
+        let tile = PictureWatch.Tile(x: x, y: y, z: z), now = CACurrentMediaTime()
+        let isToLook = pictures.withLock { w in
+            switch operation {
+            case .loadFromCache, .loadFromNetwork:
+                w.came(tile, at: now, fromNetwork: operation == .loadFromNetwork)
+                return false
+            case .requestedFromNetwork: return w.asked(tile, at: now)
+            case .error: return w.failed(tile, at: now)
+            default: return false
+            }
         }
+        if isToLook { Task { @MainActor [weak self] in self?.lookForPictures() } }
     }
 
     /// In a while: whether one has come.
-    private func lookForPictures() {
+    private func lookForPictures(after s: Double = PictureWatch.patience) {
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(PictureWatch.patience + 0.1))
+            try? await Task.sleep(for: .seconds(s + 0.1))
             guard let self, ground == .satellite else { return }
-            let isSeen = !model.isAsleep && UIApplication.shared.applicationState != .background
-            switch pictures.withLock({ $0.look(at: CACurrentMediaTime(), isSeen: isSeen) }) {
+            let isSeen = !model.isAsleep && UIApplication.shared.applicationState != .background, screen = isSeen ? placesSeen() : []
+            switch pictures.withLock({ $0.look(at: CACurrentMediaTime(), isSeen: isSeen, screen: screen) }) {
             case .nothing: break
             case .say: model.picturesMissed += 1
-            case .lookAgain: lookForPictures()
+            case .lookAgain(let s): lookForPictures(after: s)
             }
+        }
+    }
+
+    /// Places all over the part of the map that nothing covers, 0…1 from the west and from the north.
+    private func placesSeen() -> [SIMD2<Double>] {
+        let free = map.bounds.inset(by: model.insets), box = free.width > 50 && free.height > 50 ? free : map.bounds
+        return (0..<40).map { k in
+            let c = map.convert(CGPoint(x: box.minX + box.width * (Double(k % 5) + 0.5) / 5, y: box.minY + box.height * (Double(k / 5) + 0.5) / 8), toCoordinateFrom: map)
+            return SIMD2((c.longitude + 180) / 360, MapFit.mercatorY(c.latitude))
         }
     }
 

@@ -39,7 +39,7 @@ final class HapticTouchTests: XCTestCase {
         XCTAssertTrue(app.buttons["Import a GPX file"].firstMatch.waitForExistence(timeout: 20))
         rest(of: app.buttons["Sheet Grabber"].firstMatch)
         feels([], "opened by the app")
-        pull(to: 0.95)
+        pull(to: 0.88) // (the lowest height: pulled below it the sheet closes, by how fast the finger lets go)
         feels(["snap"])
         pull(to: 0.5)
         feels(["snap", "snap"])

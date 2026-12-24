@@ -436,6 +436,39 @@ struct WorldTileTests {
         #expect(now == [.init(source: 0, key: key(3))])
     }
 
+    /// Fifty houses near the eye are wanted, and one picture of the ground far away: it has a place all the same, and houses never take all of them.
+    @Test func slowTilesLeaveRoomForTheOthers() {
+        var q = TileQueue(); q.slow = [1]
+        q.want(1, (0..<50).map { .init(key: TileKey(15, $0, 0), rank: Float($0)) })
+        #expect(q.start(now: 0).count == 5 && q.start(now: 0).isEmpty)
+        q.want(0, [.init(key: TileKey(15, 0, 0), rank: 1000)])
+        #expect(q.start(now: 0) == [.init(source: 0, key: TileKey(15, 0, 0))])
+        q.finish(.init(source: 1, key: TileKey(15, 0, 0)), .tile, now: 1)
+        #expect(q.start(now: 1) == [.init(source: 1, key: TileKey(15, 5, 0))])
+    }
+
+    /// Tiles that take long to decode, as those of the houses.
+    private struct Houses: TileSource {
+        let name = "houses", version = 1, isSlow = true, isOpen: OSAllocatedUnfairLock<Bool>
+        func url(_ k: TileKey) async throws -> URL? { URL(string: "test:/\(k.x)") }
+        func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? { while !isOpen.withLock({ $0 }) { usleep(2000) }; return nil }
+    }
+    /// While houses are decoded, what the land and its picture lack comes in.
+    @Test func whatIsQuickDoesNotWaitForHouses() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), isOpen = OSAllocatedUnfairLock(initialState: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { (Data($0.path.utf8), 200) })
+        var got = 0
+        let houses = feed.add(Houses(isOpen: isOpen)) { _, _ in }, land = feed.add(Numbers()) { _, _ in got += 1 }
+        feed.want(houses, (0..<50).map { .init(key: TileKey(0, $0, 0), rank: Float($0)) })
+        try await Task.sleep(for: .milliseconds(100))
+        feed.want(land, (0..<8).map { .init(key: TileKey(0, $0, 0), rank: 100) })
+        for _ in 0..<400 where got < 8 { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        isOpen.withLock { $0 = true }
+        #expect(got == 8)
+        feed.rest()
+    }
+
     /// The network was away for minutes: the gap in the picture closes half a minute later at most.
     @Test func whatKeepsFailingIsTriedEveryHalfMinute() {
         var q = TileQueue(), now = 0.0

@@ -35,6 +35,8 @@ protocol WorldPart: AnyObject {
     func shrink()
     /// What it shows of the picture's nearer part is there: the flat map may give way. Asked after `prepare`.
     var isReady: Bool { get }
+    /// Somewhere in the picture nothing of it is there yet, or only far too coarsely.
+    var isBare: Bool { get }
     /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
     func makeRoom(_ bytes: Int)
 }
@@ -45,6 +47,7 @@ extension WorldPart {
     func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver) {}
     func shrink() {}
     var isReady: Bool { true }
+    var isBare: Bool { false }
     func makeRoom(_ bytes: Int) {}
 }
 

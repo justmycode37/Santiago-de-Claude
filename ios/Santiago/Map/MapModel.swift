@@ -1,6 +1,7 @@
 import CoreLocation
 import MapKit
 import Observation
+import os
 import UIKit
 
 /// How the map looks: swisstopo's map in our colours or its satellite pictures with names (the web's "map" and "satellite").
@@ -105,10 +106,38 @@ final class MapModel {
     var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
     var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
 
-    /// Goes on once the map is seen: at once when it is.
+    /// Goes on once the map is seen (at once when it is), or the task is cancelled.
     func comesInSight() async {
         while !isSeen, !Task.isCancelled {
-            await withCheckedContinuation { go in withObservationTracking { _ = isSeen } onChange: { go.resume() } }
+            let news = News()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { go in
+                    news.wait(go)
+                    withObservationTracking { _ = isSeen } onChange: { news.came() }
+                }
+            } onCancel: { news.came() }
+        }
+    }
+    /// Wakes whom waits for it once, whoever brings it first, also when it came before.
+    private nonisolated final class News: Sendable {
+        private enum State { case none, waits(CheckedContinuation<Void, Never>), came }
+        private let state = OSAllocatedUnfairLock(initialState: State.none)
+
+        func wait(_ go: CheckedContinuation<Void, Never>) {
+            let came = state.withLock { s in
+                if case .came = s { return true }
+                s = .waits(go)
+                return false
+            }
+            if came { go.resume() }
+        }
+        func came() {
+            let go: CheckedContinuation<Void, Never>? = state.withLock { s in
+                defer { s = .came }
+                if case .waits(let go) = s { return go }
+                return nil
+            }
+            go?.resume()
         }
     }
     /// Whether there is a world in 3D to look across: without it the map opens flat, and "3D" only tilts it.

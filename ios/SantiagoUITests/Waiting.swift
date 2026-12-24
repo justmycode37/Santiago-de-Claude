@@ -24,4 +24,10 @@ extension XCTestCase {
         }
         XCTAssertTrue(isAtRest, "still moving: \(last)")
     }
+
+    /// Which of these is called exactly so and lies at the same height as `other`: a name can be on the screen, or on the page behind the map, twice.
+    @MainActor func find(_ name: String, in all: XCUIElementQuery, beside other: XCUIElement) -> XCUIElement? {
+        let y = other.frame.midY
+        return all.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first { abs($0.frame.midY - y) < 22 }
+    }
 }

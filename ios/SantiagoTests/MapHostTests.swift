@@ -318,6 +318,26 @@ struct MapHostTests {
         #expect(world.looks == looks)
     }
 
+    /// The world is there and waits for its photos, up to 20 s: until it comes the tilted map is used as the flat one is.
+    @Test func theMapIsUsedWhileTheWorldWaits() async throws {
+        #expect(await until { layer.settled > 0 })
+        let world = World("one")
+        (world.sea, world.blend) = (500, 0)
+        host.world = world
+        layer.surface.setMarkers([marker("stop") { $0.rank = .stop }])
+        let stop = try #require(layer.surface.markers["stop"])
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { stop.view != nil && host.frame.pitch > 49 })
+        #expect(host.showsFlat)
+        let at = try #require(stop.view).center, seen = host.view.coordinate(at: at)
+        #expect(abs(seen.latitude - Self.hb.latitude) < 1e-4 && abs(seen.longitude - Self.hb.longitude) < 1e-4, "it lies on the flat map, where a tap finds it")
+        model.setCamera(zoom: 16, duration: 0) // (two taps do it on the map itself: MapLibre’s own)
+        #expect(await until { abs(model.zoom - 16) < 0.01 })
+        model.setCamera(center: Self.c(8.55, 47.38), duration: 0)
+        #expect(await until { abs(model.center.longitude - 8.55) < 1e-4 && host.frame.pitch > 49 })
+        #expect(host.showsFlat && world.flights.last?.to.longitude == 8.55, "the world knows where it is to come")
+    }
+
     /// The world draws the ground's names: it is told where the map's own signs and their names are, seen from their places, from when the map begins to tilt.
     @Test func theWorldKnowsTheMapsSigns() async throws {
         #expect(await until { layer.settled > 0 })
@@ -549,16 +569,52 @@ struct MapHostTests {
         }
     }
 
-    /// The sheet comes up while the map flies somewhere far: the flight goes on, and its goal is in the middle of what is free in the end.
+    /// The sheet comes up right after the map was sent to a place: only the edge moves, and a sign goes with its place, not only once all is at rest.
+    @Test(arguments: [0.0, 50]) func signsGoWithTheMapWhileOnlyTheSheetMoves(pitch: Double) async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
+            layer.surface.setMarkers([marker("place")])
+            model.setCamera(center: Self.hb, zoom: 16, pitch: pitch, duration: 0)
+            let sign = try #require(layer.surface.markers["place"])
+            #expect(await until { sign.view != nil })
+            #expect(await until { host.isAtRest })
+            let start = host.view.point(for: Self.hb).y, settled = layer.settled
+            model.setCamera(center: Self.hb, zoom: 16, pitch: pitch, duration: 0) // (sent there: it goes with the sheet)
+            model.insets.bottom = 450
+            var goes = false
+            #expect(await until {
+                let now = host.view.point(for: Self.hb).y
+                if layer.settled == settled, start - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
+                return goes || layer.settled > settled
+            })
+            #expect(goes, "it stands where it was until the map is at rest")
+        }
+    }
+
+    /// The sheet comes up while the map flies somewhere far: the flight goes on, and its goal is in the middle of what is free in the end,
+    /// and the sign that stands there goes with it.
     @Test func aFlightIsLetFinish() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
             let far = Self.c(7.44, 46.95)
+            layer.surface.setMarkers([marker("goal", far)])
+            let landing = host.freeRect.midY // (the flight ends in the middle of what is free as it begins)
             model.setCamera(center: far, zoom: 15)
             let lands = host.debugLands
             #expect(lands != nil)
             for foot in [300.0, 350, 400, 450] { model.insets.bottom = foot; #expect(host.debugLands == lands) }
-            #expect(await until { host.debugLands == nil && abs(host.view.point(for: far).y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01 })
+            #expect(await until { host.debugLands == nil })
+            // (it has landed, and only the edge moves now: until the map is at rest again)
+            let settled = layer.settled, sign = try #require(layer.surface.markers["goal"])
+            var goes = false
+            #expect(await until {
+                let now = host.view.point(for: far).y
+                if layer.settled == settled, landing - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
+                return goes || layer.settled > settled
+            })
+            #expect(goes, "it stands where it was until the map is at rest")
+            #expect(await until { abs(host.view.point(for: far).y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01 })
         }
     }
 
@@ -593,7 +649,7 @@ struct MapHostTests {
     }
     private func standsStill() async {
         let follower = NSObject()
-        var at = Self.hb, asked = 0
+        var at: CLLocationCoordinate2D? = Self.hb, asked = 0
         model.takeCamera(follower) {}
         model.goAlong(by: follower) { asked += 1; return at }
         #expect(await until { host.leads && asked > 2 })
@@ -607,13 +663,31 @@ struct MapHostTests {
         model.isCovered = false
         await seen
         #expect(host.debugDrives)
-        #expect(await until { LiveGeo.distM(model.debugMiddle, at) < 2 })
+        #expect(await until { LiveGeo.distM(model.debugMiddle, at!) < 2 })
         model.isBehind = true
         #expect(!host.debugDrives)
+        // nobody knows where it is at first, then it is 5 km on: the map is there in that frame
+        let far = LiveGeo.offset(at!, east: 5000, north: 0)
+        (at, asked) = (nil, 0)
         model.isBehind = false
         #expect(host.debugDrives)
+        #expect(await until { asked > 2 })
+        (at, asked) = (far, 0)
+        #expect(await until { asked > 0 })
+        #expect(LiveGeo.distM(model.debugMiddle, far) < 5)
         model.releaseCamera(follower)
         #expect(await until { !host.debugDrives })
+    }
+
+    /// Whoever waits for the map to be seen does not wait on once they are called off.
+    @Test func waitingForTheMapEndsWhenItIsCalledOff() async {
+        model.isCovered = true
+        let waits = Task { await model.comesInSight() }, late = Task { await model.comesInSight() }
+        late.cancel() // (before it has begun)
+        await late.value
+        waits.cancel()
+        await waits.value
+        #expect(!model.isSeen)
     }
 
     /// What was fitted before the sheet came up is fitted again to what is left; not once a finger has moved the map.

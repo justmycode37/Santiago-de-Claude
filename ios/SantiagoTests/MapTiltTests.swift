@@ -30,6 +30,13 @@ struct MapTiltTests {
         #expect(t.right(from: 30, at: 10, most: 60) == 0)
     }
 
+    /// 3D is switched off and a vehicle tapped while the map still lies down: it does not keep half a tilt.
+    @Test func goesAlongFlatOnce3DIsOff() {
+        #expect(MapTilt.along(in3D: false, has3D: true, well: 0, now: 22) == 0)
+        #expect(MapTilt.along(in3D: true, has3D: true, well: 45, now: 22) == 45)
+        #expect(MapTilt.along(in3D: false, has3D: false, well: 0, now: 22) == 22)
+    }
+
     /// Every corner of a box that fills the free part of the flat map is inside it on the tilted one.
     @Test(arguments: [15.0, 45, 60]) func boxStaysInView(pitch: Double) {
         let half = CGSize(width: 150, height: 220), focal = 1300.0

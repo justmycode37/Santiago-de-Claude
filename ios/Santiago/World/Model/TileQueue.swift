@@ -19,6 +19,9 @@ nonisolated struct TileQueue: Sendable {
 
     /// How many are loaded at a time.
     var most = 10
+    /// Sources whose tiles take long to decode, and how many of theirs are loaded at a time: the others always have places left. (Fifty houses' tiles would otherwise
+    /// hold all of them for seconds, and what the land and its picture still lack, nearer or not, would wait behind them.)
+    var slow: Set<Int> = [], mostSlow = 5
     private var wishes: [Job: Float] = [:]
     private(set) var running: Set<Job> = []
     private var failed: [Job: (tries: Int, until: Double)] = [:]
@@ -40,17 +43,22 @@ nonisolated struct TileQueue: Sendable {
         guard running.count < most else { return [] }
         func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.source, a.job.key.x, a.job.key.y) < (b.rank, b.job.source, b.job.key.x, b.job.key.y) }
         // (a few of a thousand, after every tile that comes: they are picked, not all of them sorted)
-        let room = most - running.count
-        var next: [(job: Job, rank: Float)] = []
-        for (job, rank) in wishes {
-            let w = (job: job, rank: rank)
-            if next.count == room, !isBefore(w, next[room - 1]) { continue }
-            guard !running.contains(job), (failed[job]?.until ?? 0) <= now, pauses[job.source] == nil else { continue }
-            if next.count == room { next.removeLast() }
-            next.insert(w, at: next.firstIndex { isBefore(w, $0) } ?? next.count)
+        func pick(_ room: Int, isSlow: Bool) -> [(job: Job, rank: Float)] {
+            var next: [(job: Job, rank: Float)] = []
+            guard room > 0 else { return next }
+            for (job, rank) in wishes where slow.contains(job.source) == isSlow {
+                let w = (job: job, rank: rank)
+                if next.count == room, !isBefore(w, next[room - 1]) { continue }
+                guard !running.contains(job), (failed[job]?.until ?? 0) <= now, pauses[job.source] == nil else { continue }
+                if next.count == room { next.removeLast() }
+                next.insert(w, at: next.firstIndex { isBefore(w, $0) } ?? next.count)
+            }
+            return next
         }
-        running.formUnion(next.map(\.job))
-        return next.map(\.job)
+        let room = most - running.count
+        let next = (pick(room, isSlow: false) + pick(min(room, mostSlow - running.count { slow.contains($0.source) }), isSlow: true)).sorted(by: isBefore).prefix(room).map(\.job)
+        running.formUnion(next)
+        return next
     }
 
     /// Those that are loaded and that nobody wants any more.

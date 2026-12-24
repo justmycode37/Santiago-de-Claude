@@ -62,6 +62,16 @@ nonisolated enum VehicleStatus {
         }
     }
 
+    /// Where the camera waits for one that is nowhere on its way: where it starts, or ended. nil: a moment ago it was opened, and it may be under way,
+    /// or what is known of it is as old as `age` (s): it may have gone on since.
+    static func stand(_ trip: Kante_V1_Trip, age: Double, isNew: Bool) -> CLLocationCoordinate2D? {
+        guard age < pausedS else { return nil }
+        let state = trip.position.state
+        if state == .ended { return trip.calls.last?.quay.pos.coordinate }
+        guard !isNew || trip.cancelled || state == .beforeStart else { return nil }
+        return trip.calls.first { !$0.skipped }?.quay.pos.coordinate
+    }
+
     /// Where a position is on its trip's way.
     static func point(_ p: AdvancedPosition, of trip: Kante_V1_Trip) -> CLLocationCoordinate2D? {
         guard let i = trip.calls.firstIndex(where: { Int($0.seq) == p.seq }) else { return nil }
