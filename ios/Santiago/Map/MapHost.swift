@@ -162,17 +162,17 @@ final class MapHost: NSObject {
     /// What can really be seen of the map: the sheet may cover more than the camera keeps clear of (`MapModel.covered`).
     private var seenRect: CGRect {
         var i = model.insets
-        i.bottom = max(i.bottom, model.covered + 16)
+        i.bottom = max(i.bottom, model.covered)
         return CGRect(x: i.left, y: i.top, width: max(0, view.bounds.width - i.left - i.right), height: max(0, view.bounds.height - i.top - i.bottom))
     }
 
     func placeCredit() {
         let r = seenRect, size = view.credit.bounds.size
         let before = view.credit.frame, wasHidden = view.credit.isHidden
-        // (right above the sheet, or what else is at the foot of the screen; the insets are 16 more)
-        let foot = model.covered > 0 ? model.covered : max(view.safeAreaInsets.bottom, model.insets.bottom - 16)
+        // (right above the sheet, or what else is at the foot of the screen)
+        let foot = model.covered > 0 ? model.covered : view.safeAreaInsets.bottom
         view.credit.frame.origin = CGPoint(x: model.insets.left + (model.covered > 0 ? 10 : 8), y: view.bounds.height - foot - 6 - size.height)
-        view.credit.isHidden = view.credit.frame.minY < model.insets.top + 8
+        view.credit.isHidden = view.credit.frame.minY < max(view.safeAreaInsets.top, model.insets.top - 32)
         view.handle.frame = r
         guard isReady, view.credit.frame != before || view.credit.isHidden != wasHidden else { return }
         // (not in every frame in which a finger pulls the sheet)
@@ -460,10 +460,9 @@ final class MapHost: NSObject {
     }
 
     /// - Parameter duration: from far nearer or further (3 steps of zoom) it is there at once, as with the web, and what was seen fades
-    func fit(_ box: GeoBox, maxZoom: Double, padding: CGFloat, duration: TimeInterval) {
+    func fit(_ box: GeoBox, maxZoom: Double, duration: TimeInterval) {
         let make: () -> Camera = { [unowned self] in
-            let free = freeRect.insetBy(dx: padding, dy: padding)
-            let to = MapFit.camera(for: box, width: max(free.width, 80), height: max(free.height, 80), maxZoom: maxZoom)
+            let to = MapFit.camera(for: box, free: freeRect.size, maxZoom: maxZoom)
             return Camera(center: to.center, zoom: to.zoom, heading: 0, pitch: 0)
         }
         let isFar = abs(make().zoom - frame.zoom) > 3
@@ -474,9 +473,10 @@ final class MapHost: NSObject {
 
     /// A place is in the free part of the map, with room for its pin: this moment (the viewport is that of the last rest), or near the middle where the
     /// camera is on its way to.
-    func sees(_ c: CLLocationCoordinate2D) -> Bool {
+    /// - Parameter above: points that are free over it, too
+    func sees(_ c: CLLocationCoordinate2D, above: Double = 0) -> Bool {
         guard isReady else { return false }
-        let free = freeRect.insetBy(dx: 20, dy: 30)
+        let free = freeRect.insetBy(dx: MapFit.side, dy: 0).inset(by: UIEdgeInsets(top: above, left: 0, bottom: 0, right: 0))
         if let to = move.flatMap({ $0.end > CACurrentMediaTime() ? $0.make() : nil }) {
             return LiveGeo.distM(to.center, c) / MapZoom.metresPerPoint(zoom: to.zoom, latitude: c.latitude) < min(free.width, free.height) / 2
         }
@@ -484,11 +484,11 @@ final class MapHost: NSObject {
     }
 
     /// `fit` would change nothing worth a move: where the camera is, or is on its way to, the box is seen well. (Never on the tilted map.)
-    func shows(_ box: GeoBox, maxZoom: Double, padding: CGFloat) -> Bool {
+    func shows(_ box: GeoBox, maxZoom: Double) -> Bool {
         guard isReady else { return false }
-        let to = move.flatMap { $0.end > CACurrentMediaTime() ? $0.make() : nil } ?? Camera(center: middle, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch), free = freeRect
+        let to = move.flatMap { $0.end > CACurrentMediaTime() ? $0.make() : nil } ?? Camera(center: middle, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch)
         return to.pitch < 1 && abs(to.heading) < 1
-            && MapFit.holds(box, at: to.center, zoom: to.zoom, width: free.width, height: free.height, padding: padding, maxZoom: maxZoom)
+            && MapFit.holds(box, at: to.center, zoom: to.zoom, free: freeRect.size, maxZoom: maxZoom)
     }
 
     /// The first position there is: the map goes there at once. One that sleeps by then is woken for one picture of it, which is there when its page is opened.

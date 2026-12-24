@@ -285,7 +285,7 @@ struct WorldBudgetTests {
         let steps = Budget.steps, light = steps.firstIndex { $0.isLight }, fewer = steps.firstIndex { $0.radius < 1 }
         #expect(light == 2 && fewer == 4 && steps[2].resolution == steps[1].resolution)
         for (a, b) in zip(steps, steps.dropFirst()) { #expect(a.resolution >= b.resolution && a.radius >= b.radius && a.error <= b.error && (b.isLight || !a.isLight)) }
-        #expect(Budget.light.land < Budget.triangles.land && Budget.light.trees < Budget.triangles.trees)
+        #expect(Budget.light.land < Budget.triangles.land)
     }
 
     /// A phone nobody has measured begins with few draws, and gets more only for frames that were full of them and had time to spare.

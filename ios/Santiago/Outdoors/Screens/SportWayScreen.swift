@@ -88,7 +88,7 @@ struct SportWayScreen: View {
             // (the number as text: "%lld steps" are stairs, another word in German, French and Italian)
             SheetHeading(steps.count == 1 ? "One step" : "\(String(steps.count)) steps").padding(.top, -12)
             ForEach(steps) { s in
-                Button { app.map.fit(route.legs[s.id].path.map(\.coordinate), maxZoom: 16, padding: Outdoors.mapPadding) } label: { SportStepRow(step: s, sport: sport) }
+                Button { app.map.fit(route.legs[s.id].path.map(\.coordinate), maxZoom: 16) } label: { SportStepRow(step: s, sport: sport) }
                     .buttonStyle(.row)
                     .accessibilityHint("Shows it on the map")
             }

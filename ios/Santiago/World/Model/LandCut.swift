@@ -6,7 +6,7 @@ import simd
 /// hump under the hollow pavilion of the Sphinx, and some stations were rebuilt after the scan. The polygons come with the landmarks (`landmarks.json`).
 ///
 /// The tile gets new points along the polygon and along a line `ramp` outside of it; between the two the land goes steeply from one height to the other. So the mesh stays
-/// closed, the cut has a sharp edge, and the land's height, the trees and the houses all see it.
+/// closed, the cut has a sharp edge, and the land's height and the houses both see it.
 nonisolated struct LandCut: Sendable {
     let most: Double?, least: Double?
     /// On Mercator's square, and the same with the ramp round it.

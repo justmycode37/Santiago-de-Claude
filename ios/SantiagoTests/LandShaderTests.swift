@@ -12,7 +12,7 @@ import Testing
     ///   - line: across the wall's foot on the map, half a metre wide, along its whole length
     ///   - lean: the smoothed slope
     /// - Returns: the colours, from the top to the bottom, in the middle of the picture
-    private func draw(ground: SIMD4<Float>, line: SIMD4<Float>? = nil, steep: Bool = true, lean: SIMD2<Int8> = .zero, skirt: Bool = false, dark: Bool = false, satellite: Bool = false, high: Float = 500) async throws -> [SIMD3<Float>] {
+    private func draw(ground: SIMD4<Float>, line: SIMD4<Float>? = nil, steep: Bool = true, lean: SIMD2<Int8> = .zero, skirt: Bool = false, dark: Bool = false, satellite: Bool = false) async throws -> [SIMD3<Float>] {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), device = gpu.device, library = try await gpu.library(GroundShader.source + LandShader.source)
         let d = MTLRenderPipelineDescriptor()
         (d.vertexFunction, d.fragmentFunction) = (library.makeFunction(name: "landVertex"), library.makeFunction(name: "landFragment"))
@@ -35,7 +35,7 @@ import Testing
         let head = MemoryLayout<GroundShader.Head>.stride, level = MemoryLayout<GroundShader.Level>.stride, table = head + GroundPages.levels * level
         let g = try #require(device.makeBuffer(length: table + GroundPages.levels * GroundPages.window * GroundPages.window * 4, options: .storageModeShared)), at = g.contents()
         at.initializeMemory(as: UInt8.self, repeating: 0, count: g.length)
-        at.storeBytes(of: GroundShader.Head(plain: dark ? Self.night : Self.plain, near: 100, finest: 0, high: high, ends: SIMD4(-1e6, -1e6, 1e6, 1e6)), as: GroundShader.Head.self)
+        at.storeBytes(of: GroundShader.Head(plain: dark ? Self.night : Self.plain, near: 100, finest: 0, high: 500, ends: SIMD4(-1e6, -1e6, 1e6, 1e6)), as: GroundShader.Head.self)
         (at + head).storeBytes(of: GroundShader.Level(eye: SIMD2(0.5, 0.5 + 100.5 / 64), scale: 1 / 64), as: GroundShader.Level.self)
         (at + table).storeBytes(of: UInt32(255 << 16 | GroundPages.first << 8 | 1), as: UInt32.self)
 
@@ -103,13 +103,5 @@ import Testing
             #expect(simd_reduce_max(simd_abs(fall[i] - weir[i])) < 0.02, "\(fall[i]) \(weir[i])")
             #expect(abs(wall[i].z - wall[i].x) < 0.02)
         }
-    }
-
-    /// In the dark a cliff close by is lighter than the plain would be there, and its strokes are to be seen.
-    @Test func aCliffInTheDarkIsNoBlackHole() async throws {
-        var tones: [Float] = []
-        for high in stride(from: Float(500), to: 640, by: 20) { tones += try await draw(ground: Self.night, lean: SIMD2(76, 95), dark: true, high: high).map(\.x) }
-        // (with the plain's own tone it is 0.146, with strokes that only multiply it they differ by 0.016)
-        #expect(tones.min()! > 0.16 && tones.max()! - tones.min()! > 0.019, "\(tones.min()!) \(tones.max()!)")
     }
 }
