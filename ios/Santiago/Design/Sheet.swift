@@ -30,18 +30,22 @@ extension SheetHeading where Trailing == EmptyView {
 struct SheetHeader<Actions: View>: View {
     let title: Text
     var subtitle: Text?
+    /// To the screen it was opened from.
+    var onBack: (() -> Void)?
     var onClose: (() -> Void)?
     @ViewBuilder var actions: () -> Actions
 
-    init(_ title: Text, subtitle: Text? = nil, onClose: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) {
+    init(_ title: Text, subtitle: Text? = nil, onBack: (() -> Void)? = nil, onClose: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) {
         self.title = title
         self.subtitle = subtitle
+        self.onBack = onBack
         self.onClose = onClose
         self.actions = actions
     }
 
     var body: some View {
         HStack(spacing: 6) {
+            if let onBack { RoundButton(WebIcon.Card.back, label: "Back to the list", action: onBack) }
             VStack(alignment: .leading, spacing: 0) {
                 title.type(18, 700, line: 24).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 if let subtitle { subtitle.type(12).foregroundStyle(Palette.ink3).fixedSize(horizontal: false, vertical: true) }
@@ -58,8 +62,8 @@ struct SheetHeader<Actions: View>: View {
 }
 
 extension SheetHeader where Actions == EmptyView {
-    init(_ title: Text, subtitle: Text? = nil, onClose: (() -> Void)? = nil) {
-        self.init(title, subtitle: subtitle, onClose: onClose) { EmptyView() }
+    init(_ title: Text, subtitle: Text? = nil, onBack: (() -> Void)? = nil, onClose: (() -> Void)? = nil) {
+        self.init(title, subtitle: subtitle, onBack: onBack, onClose: onClose) { EmptyView() }
     }
 }
 

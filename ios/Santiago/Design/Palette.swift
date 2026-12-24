@@ -58,6 +58,10 @@ enum Palette {
     /// The blue behind a chosen button, and what is written on it.
     static let accent = userBlue
     static let onAccent = Color.white
+    /// `warn` on its own tint (a platform that has changed): lighter at night, to be read there.
+    static let warnOnTint = Color(light: 0xA64826, dark: 0xFF8E67, strong: (0x7A2F13, 0xFFB08C))
+    /// "Open" (`.ps-open`)
+    static let open = Color(light: 0x188038, dark: 0x81C995)
 
     // The names of before, on their way out: a screen that is made anew takes the web's.
     static let page = spBg

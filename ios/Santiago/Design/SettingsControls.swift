@@ -96,9 +96,16 @@ struct SetSwitch: View {
 
 /// The web's switch (`.switch`), for a `Toggle` that stands elsewhere.
 struct WebSwitch: ToggleStyle {
+    /// How large it is (`zoom`).
+    var zoom: CGFloat = 1
+
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: 14) { configuration.label.frame(maxWidth: .infinity, alignment: .leading); SwitchKnob(isOn: configuration.isOn) }.contentShape(Rectangle())
+            HStack(spacing: 14) {
+                configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                SwitchKnob(isOn: configuration.isOn).scaleEffect(zoom).frame(width: 51 * zoom, height: 31 * zoom)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(SwitchPress())
         .haptic(trigger: configuration.isOn) { _, on in .toggle(on) }
