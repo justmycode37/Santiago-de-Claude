@@ -56,8 +56,8 @@ struct MapSheet: View {
     private var small: SheetRoute? { if case .tracking? = shown { nil } else { shown } }
     private var shown: SheetRoute? { app.mapPath.last ?? (hasGround ? nil : first) }
     private var hasSmall: Bool { small != nil || (shown == nil && hasGround) }
-    /// (VoiceOver finds only the layout that is seen)
-    private var isSmall: Bool { hasSmall && app.detent == .peek }
+    /// (VoiceOver finds only the layout that is seen; the hint for a tap on the map is there at every height)
+    private var isSmall: Bool { isPicking || hasSmall && app.detent == .peek }
 
     var body: some View {
         ZStack(alignment: .top) {

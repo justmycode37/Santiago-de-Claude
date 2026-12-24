@@ -154,31 +154,34 @@ struct EdgeReachTests {
 }
 
 struct MenuVeilTests {
-    /// A long line, a short one 50 points under it, and one far below.
-    private let words = [CGRect(x: -200, y: 100, width: 420, height: 28), CGRect(x: -200, y: 150, width: 320, height: 28), CGRect(x: -200, y: 500, width: 320, height: 28)]
-    private func share(_ x: CGFloat, _ y: CGFloat) -> CGFloat { MenuVeil.share(at: CGPoint(x: x, y: y), words: words) }
+    /// The menu's lines: a long one among short ones, from the side it comes from.
+    private let words = [CGRect(x: 26, y: 114, width: 90, height: 24), CGRect(x: 26, y: 164, width: 110, height: 24), CGRect(x: 26, y: 310, width: 150, height: 20), CGRect(x: 26, y: 530, width: 110, height: 20)]
+    private func reaches(_ words: [CGRect]) -> [CGFloat] { MenuVeil.reaches(from: 0, rows: 146, width: 402, words: words) }
+    private func share(_ x: CGFloat, _ y: CGFloat, _ words: [CGRect]) -> CGFloat { MenuVeil.share(at: x, reach: reaches(words)[Int(y / MenuVeil.step)]) }
 
-    @Test func isAsWideAsTheWords() {
-        #expect(share(210, 114) == 1 && share(110, 164) == 1) // under the last letters
-        #expect(share(170, 514) < share(170, 114)) // (a short line reaches less far)
-        let far = MenuVeil.room + MenuVeil.reach
-        #expect(share(220 + far, 114) == 0 && share(60, 528 + far) == 0)
-        #expect(share(60, 340) < 0.05) // nothing is written there
+    @Test func isThereFromTheTopToTheFoot() {
+        for y in stride(from: CGFloat(0), to: 874, by: 40) { #expect(share(0, y, words) > 0.9) }
+        #expect(share(100, 870, words) < share(100, 320, words) - 0.1) // much less far where nothing is written
     }
 
-    @Test func hasNoSteps() {
-        #expect(share(60, 139) > 0.98) // one shape from line to line
-        for y in stride(from: CGFloat(0), through: 640, by: 7) {
-            let row = stride(from: CGFloat(0), through: 400, by: 6).map { share($0, y) }
-            #expect(zip(row, row.dropFirst()).allSatisfy { $0 >= $1 && $0 - $1 < 0.2 }) // softly less, away from the words
-        }
+    @Test func everyWordIsCovered() {
+        let long = words + [CGRect(x: 26, y: 400, width: 300, height: 20)] // (one alone reaches far: another language)
+        for all in [words, long] { for w in all { #expect(share(w.maxX, w.midY, all) > 0.68) } }
     }
 
-    @Test func isMadeForThePlaceItIsShownIn() {
-        let area = CGRect(x: 0, y: 40, width: 402, height: 560), s = MenuVeil.shares(in: area, words: words)
-        #expect(s.width == 67 && s.height == 94 && s.bytes.count == s.width * s.height)
-        #expect(s.bytes[Int((114 - area.minY) / MenuVeil.step) * s.width] == 255)
-        #expect(s.bytes[Int((114 - area.minY) / MenuVeil.step) * s.width + s.width - 1] == 0)
+    @Test func isOneCalmShape() {
+        let r = reaches(words)
+        #expect(zip(r, r.dropFirst()).allSatisfy { abs($0 - $1) < 4 }) // no line of the menu is to be seen in it
+        let row = stride(from: CGFloat(0), through: 402, by: 6).map { MenuVeil.share(at: $0, reach: 150) }
+        #expect(zip(row, row.dropFirst()).allSatisfy { $0 >= $1 && $0 - $1 < 0.05 }) // a long fade
+        #expect(row[0] == 1 && row.last! == 0)
+    }
+
+    @Test func turnsRoundWithTheLanguage() {
+        let area = CGRect(x: 0, y: 0, width: 402, height: 874), a = MenuVeil.masks(in: area, words: words, isMirrored: false), b = MenuVeil.masks(in: area, words: words, isMirrored: true)
+        #expect(a.width == 67 && a.height == 146 && a.bytes.count == MenuVeil.steps.count && a.bytes.allSatisfy { $0.count == 67 * 146 })
+        #expect(Array(a.bytes[0][0..<67]) == b.bytes[0][0..<67].reversed())
+        #expect(zip(a.bytes[0], a.bytes[1]).allSatisfy { $0 >= $1 }) // the softer one reaches farther
     }
 
     @Test func thePageIsSoftBeforeTheWordsAreThere() {
