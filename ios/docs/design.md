@@ -31,7 +31,7 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
   options); under way the bar with departure, line segments and arrival.
 - **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height (on a small iPhone no half where another height is as good as that); with the trip's card up to just below it
   (`PresentationDetent.below(card:screen:)`, from the card's measured edge), so that the trip and its route stay in sight. It is the system's glass until it is full.
-  Pulled down it closes what is in it.
+  Pulled down it closes what is in it. What floats at its foot ends above the iPhone's home indicator: the system leaves that room out at some heights, `MapSheet` adds it.
 - Headings are large, bold and at the leading edge; a card closes with a round ✕ and goes back with a round arrow.
 
 ## Colours
