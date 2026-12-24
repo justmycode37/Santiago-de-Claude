@@ -48,8 +48,8 @@ struct LeaveReminders: View {
         let followed = tracking.trip.map(TripReminders.tripID)
         ForEach(reminders.rules.waiting(now: now).filter { $0.trip != followed }, id: \.trip) { l in
             let time = SwissTime.clock(UInt32(l.at))
-            QuietRow(symbol: "bell", title: Text("Reminder set"),
-                     detail: Text(line: [l.destination, l.isSnoozed == true ? time : String(localized: "Leave at \(time)")].filter { !$0.isEmpty }.joined(separator: " · ")),
+            QuietRow(symbol: l.trouble == nil ? "bell" : "exclamationmark.triangle", title: l.trouble.map { Text(verbatim: TripReminders.title($0)) } ?? Text("Reminder set"),
+                     detail: Text(line: [l.destination, l.trouble != nil || l.isSnoozed == true ? time : String(localized: "Leave at \(time)")].filter { !$0.isEmpty }.joined(separator: " · ")),
                      putAway: {
                          withAnimation(.smooth) { reminders.takeBack(l) }
                          Haptics.play(.toggle(false))

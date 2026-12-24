@@ -674,8 +674,17 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNotEqual(TripReminders.leaveNotice(t, now: now)?.title, "Ride cancelled")
         XCTAssertFalse(app.journeys.isOpen)
         _ = await live.reminders.toggleLeave(t, journey: app.journeys.keepable(t))
-        await until("it says so") { notices.pending[TripReminders.leaveID]?.content.title == "Ride cancelled" }
+        await until("it says so") { notices.pending[TripReminders.offID] != nil }
+        let said = try XCTUnwrap(notices.pending[TripReminders.offID])
+        XCTAssertEqual(said.content.title, "Ride cancelled")
+        XCTAssertNil(said.trigger, "at once")
+        XCTAssertNil(notices.pending[TripReminders.leaveID], "in place of the time to leave")
+        XCTAssertEqual(live.reminders.shown(TripReminders.offID, said.content.categoryIdentifier), [.banner, .sound, .list])
         XCTAssertEqual(app.journeys.timelines["a"]?.rides.first?.trouble(), .cancelled)
+        // a tap leads to it
+        live.reminders.answer(said.content, UNNotificationDefaultActionIdentifier)
+        XCTAssertFalse(app.searching)
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("a")])
     }
 
     func testATripLeftWhileItWasFollowedIsOverWithIt() async throws {

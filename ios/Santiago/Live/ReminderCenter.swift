@@ -87,7 +87,7 @@ final class ReminderCenter: NSObject {
     private func book(_ n: TripNotice, info: [String: Any]? = nil) {
         let c = UNMutableNotificationContent()
         (c.title, c.body, c.sound, c.categoryIdentifier, c.threadIdentifier) = (n.title, n.body, .default, n.kind.rawValue, "santiago.trip")
-        if let info { c.userInfo = info } else if n.kind == .leave, let l = rules.leave {
+        if let info { c.userInfo = info } else if n.kind == .leave || n.kind == .off, let l = rules.leave {
             // (all of the journey goes with it: the app may be started for the answer)
             c.userInfo = [Self.tripKey: l.trip]
             if let j = l.journey.flatMap({ try? JSONEncoder().encode($0) }) { c.userInfo[Self.journeyKey] = j }
@@ -108,7 +108,7 @@ final class ReminderCenter: NSObject {
         let replan = button(.replan, String(localized: "Find another way"), opens: true)
         func category(_ k: TripNotice.Kind, _ actions: [UNNotificationAction]) -> UNNotificationCategory { .init(identifier: k.rawValue, actions: actions, intentIdentifiers: []) }
         return [category(.leave, [button(.start, String(localized: "Start"), opens: true), button(.snooze, String(localized: "5 more minutes"), opens: false)]),
-                category(.stop, []), category(.change, [replan]), category(.missed, [replan])]
+                category(.off, []), category(.stop, []), category(.change, [replan]), category(.missed, [replan])]
     }
 
     // MARK: Time to leave
@@ -142,11 +142,11 @@ final class ReminderCenter: NSObject {
         acted?(Answer(kind: kind, action: action, trip: trip, journey: journey))
     }
 
-    /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, and so does
-    /// the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
+    /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, that its
+    /// trip cannot be made as well, and so does the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
     func shown(_ id: String, _ category: String) -> UNNotificationPresentationOptions {
         switch TripNotice.Kind(rawValue: category) {
-        case .leave: return [.banner, .sound, .list]
+        case .leave, .off: return [.banner, .sound, .list]
         case .stop where rules.isHeardOnScreen(id):
             heard?()
             return [.banner, .sound]

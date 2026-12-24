@@ -52,27 +52,51 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertFalse(r.isLeaveSet(m.f.trip))
     }
 
-    /// The train does not run: the reminder comes at its time and says so, instead of sending them out for it.
-    func testTheTimeToLeaveForACancelledTrainSaysSo() throws {
+    /// The train does not run: said at once, while there is time for another one, and once; the reminder comes back with the train.
+    func testACancelledTrainIsSaidAtOnceInsteadOfTheTimeToLeave() throws {
         var m = trip(), r = TripReminders()
-        func said() -> [String] {
-            r.syncLeave(m.f.trip, now: t0).flatMap { o -> [String] in
-                switch o { case .book(let n): [n.title, n.body, "\(((n.at ?? 0) - t0) / 60)"]; case .cancel(let id): ["-\(id)"] }
+        func said(at now: Double? = nil) -> [String] {
+            r.syncLeave(m.f.trip, now: now ?? t0).flatMap { o -> [String] in
+                switch o { case .book(let n): [n.title, n.body, n.at.map { "\(($0 - t0) / 60)" } ?? "now"]; case .cancel(let id): ["-\(id)"] }
             }
         }
+        let off = "The S1 at \(clock(10)) from Bern is cancelled. Open the app for another way."
         _ = r.toggleLeave(m.f.trip, now: t0)
         live(&m, 0) { $0.cancelled = true }
-        XCTAssertEqual(said(), ["Ride cancelled", "The S1 at \(clock(10)) from Bern is cancelled. Open the app for another way.", "4.0"])
+        XCTAssertEqual(said(), ["-santiago.leave", "Ride cancelled", off, "now"])
+        XCTAssertEqual(r.leave?.trouble, .cancelled)
         XCTAssertEqual(said(), [], "once")
-        live(&m, 0)
-        XCTAssertEqual(said(), ["Time to leave", "Leave now for the S1 at \(clock(10)) from Bern", "4.0"], "it runs after all")
         live(&m, 1) { $0.calls[0].skipped = true }
-        XCTAssertEqual(said(), ["Stop skipped", "The 8 at \(clock(50)) from Thun no longer stops at Thun. Open the app for another way.", "4.0"])
+        XCTAssertEqual(said(), [], "they know that it cannot be made")
+        XCTAssertTrue(r.isLeaveMoving(now: t0), "it is asked for on")
+        // (kept over a restart)
+        let kept = try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(XCTUnwrap(r.leave)))
+        r = TripReminders(leave: kept)
+        XCTAssertEqual(said(), [])
+        live(&m, 0); live(&m, 1)
+        XCTAssertEqual(said(), ["-santiago.off", "Time to leave", "Leave now for the S1 at \(clock(10)) from Bern", "4.0"], "it runs after all")
+        XCTAssertNil(r.leave?.trouble)
+        XCTAssertEqual(said(), [])
+        live(&m, 1) { $0.calls[0].skipped = true }
+        XCTAssertEqual(said(), ["-santiago.leave", "Stop skipped", "The 8 at \(clock(50)) from Thun no longer stops at Thun. Open the app for another way.", "now"])
+        XCTAssertEqual(TripReminders(leave: r.leave).leave?.trouble, .from)
+        // of a trip that is followed its own page and notices say it
+        var f = TripReminders()
+        live(&m, 1)
+        _ = f.toggleLeave(m.f.trip, now: t0)
+        live(&m, 0) { $0.cancelled = true }
+        XCTAssertEqual(f.following(m.f.trip, journey: nil, isLive: false, wanted: true, now: t0), [.cancel(TripReminders.leaveID)])
+        live(&m, 0)
+        XCTAssertEqual(f.following(m.f.trip, journey: nil, isLive: false, wanted: true, now: t0).count, 2)
+        // once it was time to leave there is nothing to take the place of
+        live(&m, 0) { $0.cancelled = true }
+        XCTAssertEqual(f.syncLeave(m.f.trip, now: t0 + 5 * min), [])
+        _ = r.syncLeave(m.f.trip, now: t0)
         // the bell stays to take it back, and is not offered anew
         XCTAssertTrue(r.offersLeave(m.f.trip, now: t0))
-        _ = r.toggleLeave(m.f.trip, now: t0)
+        XCTAssertEqual(r.toggleLeave(m.f.trip, now: t0), [.cancel(TripReminders.leaveID), .cancel(TripReminders.offID)])
         XCTAssertFalse(r.offersLeave(m.f.trip, now: t0))
-        live(&m, 1)
+        live(&m, 0)
         XCTAssertTrue(r.offersLeave(m.f.trip, now: t0))
     }
 

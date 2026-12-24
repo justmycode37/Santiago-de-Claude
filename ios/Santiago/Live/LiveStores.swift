@@ -74,8 +74,10 @@ struct LiveStores: ViewModifier {
     }
 
     private var leaveTrip: JourneyTimeline? { app.journeys.allOpen.lazy.compactMap { app.journeys.timelines[$0.id] }.first { reminders.rules.isLeave(of: $0) } }
-    /// What the reminder would say by the live times, and when.
-    private var leaveNotice: TripNotice? { reminders.rules.leave == nil ? nil : leaveTrip.flatMap { TripReminders.leaveNotice($0, now: 0) } }
+    /// What the reminder says by the live times, and when: that its trip cannot be made, or the time to leave.
+    private var leaveNotice: TripNotice? {
+        reminders.rules.leave == nil ? nil : leaveTrip.flatMap { TripReminders.offNotice($0)?.notice ?? TripReminders.leaveNotice($0, now: 0) }
+    }
     /// The journey whose times it needs: a followed one has them from the tracking.
     private var awaited: String? { reminders.rules.leave == nil ? nil : leaveTrip.map(\.journey.id).flatMap { tracking.follows($0) ? nil : $0 } }
     private func syncLeave() { if let t = leaveTrip, !tracking.follows(t.journey.id) { reminders.syncLeave(t) } }
