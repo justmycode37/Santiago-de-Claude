@@ -244,6 +244,48 @@ final class Station3DTests: XCTestCase {
         XCTAssertEqual(mid.level, -1, accuracy: 0.01)   // half way it is in the underpass
     }
 
+    // MARK: - What is kept
+
+    func testTheValueNotUsedForTheLongestGoesFirst() {
+        var kept = RecentValues<Int>(limit: 2)
+        kept["a"] = 1; kept["b"] = 2
+        XCTAssertEqual(kept["a"], 1)
+        kept["c"] = 3
+        XCTAssertNil(kept["b"]); XCTAssertEqual(kept["a"], 1); XCTAssertEqual(kept["c"], 3)
+        kept["c"] = 4
+        XCTAssertEqual(kept.count, 2, "the same name takes no second place")
+        kept["a"] = nil
+        kept["d"] = 5
+        XCTAssertEqual(kept["c"], 4); XCTAssertEqual(kept["d"], 5)
+        kept.letGo { $0 == "c" }
+        XCTAssertEqual(kept.count, 1); XCTAssertEqual(kept["c"], 4)
+        kept.letGo()
+        XCTAssertEqual(kept.count, 0)
+        kept["e"] = 6; kept["f"] = 7; kept["g"] = 8
+        XCTAssertEqual(kept.count, 2); XCTAssertNil(kept["e"])
+    }
+
+    /// Four prepared graphs are kept; short of memory, only that of the station on screen.
+    func testFewPreparedGraphsAreKept() {
+        func station(_ key: String) -> Station3D.Model { var m = F; m.key = key; return m }
+        defer { StationRouter.letGo() }
+        let first = StationRouter.prepare(station("s0"))
+        for i in 1...3 { _ = StationRouter.prepare(station("s\(i)")) }
+        XCTAssertTrue(StationRouter.prepare(station("s0")) === first, "used again: the newest")
+        let second = StationRouter.prepare(station("s1"))
+        _ = StationRouter.prepare(station("s4")) // (s2 goes)
+        XCTAssertTrue(StationRouter.prepare(station("s0")) === first)
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        for i in 5...7 { _ = StationRouter.prepare(station("s\(i)")) }
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        XCTAssertFalse(StationRouter.prepare(station("s0")) === first)
+
+        StationRouter.letGo(keeping: "s1")
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        StationRouter.letGo(keeping: "s") // (another station, however its name begins)
+        XCTAssertFalse(StationRouter.prepare(station("s1")) === second)
+    }
+
     // MARK: - The play-through
 
     func testPlayThrough() throws {
