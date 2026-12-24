@@ -112,6 +112,7 @@ export function onMap(m: PisteMap, p: LngLat): [number, number] | null {
   return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
 }
 export function pickMap(maps: Record<string, AreaMaps>, ids: string[], p: LngLat): { id: string; m: PisteMap | MapLink } | null {
+  if (!maps[ids[0]]) return null; // a practice lift (Bünda) is not on the big neighbour's painting
   let first: { id: string; m: PisteMap | MapLink } | null = null, best: { id: string; m: PisteMap | MapLink } | null = null, bd = Infinity;
   const k = cosLat(p[1]);
   for (const id of ids) if (!best) for (const m of [maps[id] ?? []].flat()) {

@@ -584,7 +584,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     on([B], S, inB, inB), on([A], S, [9, 47], null), on([A], null, [9, 47], V), on([A], null, null, V), on([A], null, V, null)],
   [{ '2026-12-12': { novice: { s: 10, m: 50, top: 20 } } }, 40, 36, 80, 5, 'Valley', 'Foot', null,
     '2026-12-13 11:15', '2026-12-14 00:05', '2026-12-14 09:10', '2026-12-13 11:10',
-    'x', 'w:moved', 'w', 'x', 'x', 'z', 'l', 'x', null, null, 'x', 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
+    'x', 'w:moved', 'w', 'x', 'x', 'z', 'l', 'x', null, null, null, 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
     'A top way', 'B top none', null, 'A your position way', 'A,B/', 'A,B/', 'A/B', 'B/A', 'B/A null', 'A,B/ A top way',
     'A your position way', null, 'A top way', 'A', 'B,A', 'outside', 'on', 'outside', 'on', '-']);
 });

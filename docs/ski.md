@@ -227,8 +227,8 @@ the picture (further, a perspective painting may not show the place: the dot lan
 beyond its map (Corvatsch is not on Corviglia's). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…), so of
 the areas you are in (their box, plus `REACH_M`, 300 m north–south), the one with the nearest lift or run first (while
 its file loads: a box that has you without the margin, then the smallest), the button opens the first that has you on
-a picture, of its panels the one with the nearest control point; else the first map of the best area, and none if it
-has none: not a neighbour's (`pickMap`). Over every lift vertex and every fourth run vertex of the areas in the list
+a picture, of its panels the one with the nearest control point; else the first map of the best area. If the best area
+is not in the list, no map, not a neighbour's: Davos's Bündalift is not on Parsenn's (`pickMap`). Over every lift vertex and every fourth run vertex of the areas in the list
 (December 2026): no area got another's map or link.
 
 To add an area: download the picture, read the pixel of at least 8 well-spread lift stations (a lift's first point
