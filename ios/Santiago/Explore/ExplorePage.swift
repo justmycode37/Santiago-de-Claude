@@ -8,7 +8,8 @@ struct ExplorePage: View {
     @Environment(Addons.self) private var addons
     @Environment(EventsStore.self) private var events
     @Environment(Outdoors.self) private var outdoors
-    @Environment(\.scenePhase) private var phase
+    @Environment(SearchStore.self) private var search
+    @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .headline) private var tileWidth = 132.0
     @State private var store = ExploreStore()
@@ -110,7 +111,7 @@ struct ExplorePage: View {
 
     // MARK: Up to date
 
-    /// What the choice is made anew for; leaving the page ends the questions to the engine.
+    /// What the choice is made anew for; leaving the page, or something over it, ends the questions to the engine.
     private struct Watch: Equatable {
         var isShown: Bool
         var on: [Bool]
@@ -123,7 +124,7 @@ struct ExplorePage: View {
         var clock: Int
     }
 
-    private var isShown: Bool { phase != .background && app.page == .explore && app.paths[.explore].isEmpty }
+    private var isShown: Bool { scene == .active && app.isOnShow(.explore, search) }
     private var isPosition: Bool { app.location.goodFix != nil && !isNowhere }
     /// A picture without a position (`ExploreScenes`).
     private var isNowhere: Bool {
@@ -184,7 +185,7 @@ private struct SuggestionRow: View {
     var body: some View {
         HStack(spacing: 14) {
             if !typeSize.isAccessibilitySize {
-                Image(systemName: suggestion.kind.symbol).font(.title3).foregroundStyle(.primary).frame(width: width)
+                Image(systemName: suggestion.symbol).font(.title3).foregroundStyle(.primary).frame(width: width)
             }
             if isLarge {
                 VStack(alignment: .leading, spacing: 2) {
@@ -328,20 +329,34 @@ extension Suggestion.Kind {
     }
 }
 
+private extension Suggestion {
+    /// A museum and a town look different.
+    var symbol: String {
+        switch why {
+        case .visit(let kind, _, _), .check(let kind), .sight(let kind): ExploreData.Trip.symbol(kind)
+        default: kind.symbol
+        }
+    }
+}
+
 extension ExploreData.Trip {
     /// It on its own page, with what is known of it.
     var place: AppPlace {
         // (`kept`: our server is asked for the rest, a photo and a phone number)
-        AppPlace(id: "trip:\(id)", name: name, subtitle: town.isEmpty ? nil : town, coordinate: at.coordinate, kind: .poi, symbol: symbol, category: ExploreText.englishKind(kind),
+        AppPlace(id: "trip:\(id)", name: name, subtitle: town.isEmpty ? nil : town, coordinate: at.coordinate, kind: .poi, symbol: Self.symbol(kind), category: ExploreText.englishKind(kind),
                  info: [PlaceInfo.openingHours: hours, PlaceInfo.website: website, PlaceInfo.wheelchair: wheelchair, PlaceInfo.kept: "1"].filter { !$0.value.isEmpty })
     }
 
-    var symbol: String {
+    static func symbol(_ kind: String) -> String {
         switch kind {
         case "museum", "castle": "building.columns"
         case "zoo": "pawprint"
         case "aquarium": "fish"
         case "viewpoint", "tower": "binoculars"
+        case "town": "building.2"
+        case "park": "tree"
+        case "bridge": "water.waves"
+        case "fountain": "drop"
         default: "star"
         }
     }
