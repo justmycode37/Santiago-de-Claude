@@ -172,7 +172,7 @@ struct SettingsScreen: View {
                 SettingLabel(title: "Saved places", symbol: "star")
             }
             SettingToggle(title: "Remember searches", symbol: "clock.arrow.circlepath", isOn: s.searchHistory)
-                .onChange(of: s.wrappedValue.searchHistory) { _, on in if !on { NowKept.forget() } } // (its connections tell where you went)
+                .onChange(of: s.wrappedValue.searchHistory) { _, on in if !on { NowKept.forget(); search.closeNotice() } } // (its connections tell where you went)
             if search.history.count > 0 {
                 Button("Clear search history", role: .destructive) { confirmClearHistory = true }
                     .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places and journeys stay."),

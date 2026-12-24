@@ -88,6 +88,7 @@ struct ListedPlaceRow: View {
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.row)
+        .accessibilityInputLabels([place.title])
         .accessibilityValue(search.role(of: shared).map { Text($0.word) } ?? Text(verbatim: ""))
         .accessibilityActions { PlaceActions(place: shared) }
         .contextMenu { PlaceActions(place: shared) }

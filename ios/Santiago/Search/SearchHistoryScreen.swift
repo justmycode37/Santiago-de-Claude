@@ -13,6 +13,7 @@ struct SearchHistoryScreen: View {
         GroupedList {
             Section {
                 Toggle("Remember searches", isOn: $settings.settings.searchHistory)
+                    .onChange(of: isOn) { _, on in if !on { search.closeNotice() } } // (with its "Undo")
             } footer: {
                 Text("Keep recent places and trips on this device until cleared.")
             }

@@ -83,6 +83,24 @@ final class NowModelTests: XCTestCase {
         XCTAssertNil(NowOption.next(all, now: 700))
     }
 
+    /// No card counts down to a journey that does not work.
+    func testAJourneyThatCannotBeMadeIsNoOption() {
+        func option(_ change: (inout Kante_V1_Journey) -> Void = { _ in }) -> NowOption? {
+            var j = Fx.journey("two", [
+                Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", dep: Fx.at(10)), to: Fx.call(5, "Olten", id: "st:o", arr: Fx.at(40))),
+                Fx.walk(.transfer, dep: Fx.at(40), arr: Fx.at(45)),
+                Fx.ride("s3", line: Fx.s3, headsign: "Aarau", from: Fx.call(2, "Olten", id: "st:o", dep: Fx.at(50)), to: Fx.call(6, "Aarau", id: "st:a", arr: Fx.at(70))),
+            ])
+            change(&j)
+            return NowOption(JourneyTimeline(Journey(j), destination: "Aarau"))
+        }
+        XCTAssertEqual(option()?.leave, Double(Fx.at(10)))
+        XCTAssertNotNil(option { $0.legs[0].ride.to.arr = Fx.at(44) }, "tight")
+        XCTAssertNil(option { $0.legs[0].ride.to.arr = Fx.at(48); $0.legs[0].ride.to.live = true }, "too late for the S3")
+        XCTAssertNil(option { $0.legs[2].ride.to.skipped = true })
+        XCTAssertNil(option { $0.legs[2].ride.cancelled = true })
+    }
+
     func testMinutesAreRoundedDown() {
         XCTAssertEqual(NowOption.minutes(119, now: 0), 1)
         XCTAssertEqual(NowOption.minutes(59, now: 0), 0)

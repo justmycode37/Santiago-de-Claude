@@ -519,4 +519,61 @@ final class SearchHistoryTests: XCTestCase {
         log.remove(place: p("Thun", 46.7))
         XCTAssertEqual(Set(log.list.map(\.item.title)), ["Bern", "Basel → Bern"])
     }
+
+    func testRemovedSearchesComeBackAsTheyWere() {
+        var log = HistoryLog()
+        log.record(P("Thun", (7.6296, 46.7548)), now: t0)
+        log.record(P("Thun", (7.6296, 46.7548)), now: t0 + day)
+        log.record(.trip(from: place("Bern", (7.4391, 46.9488)), to: place("Thun", (7.6296, 46.7548))), now: t0 + day + min)
+        log.record(P("Bern", (7.4391, 46.9488)), now: t0 + 2 * day)
+        let before = log.list
+        let one = log.remove(before[1].id)
+        XCTAssertEqual(titles(one), "Bern → Thun")
+        log.restore(one)
+        XCTAssertEqual(log.list, before)
+        let gone = log.remove(place: place("Thun", (7.6296, 46.7548)))
+        XCTAssertEqual(gone.count, 2, "the place and the trip there")
+        XCTAssertEqual(titles(log.list), "Bern")
+        log.restore(gone)
+        XCTAssertEqual(log.list, before, "in its old order, with its uses")
+        log.restore(gone)
+        XCTAssertEqual(log.entries.count, 3, "once is enough")
+        XCTAssertEqual(log.remove("none"), [])
+    }
+
+    func testWhatWasSearchedSinceStays() {
+        var log = HistoryLog()
+        log.record(P("Thun", (7.6296, 46.7548)), now: t0)
+        let gone = log.remove(place: place("Thun", (7.6296, 46.7548)))
+        log.record(P("Bern", (7.4391, 46.9488)), now: t0 + min)
+        log.record(P("Thun", (7.6296, 46.7548)), now: t0 + 2 * min)
+        let since = log.list
+        log.restore(gone)
+        XCTAssertEqual(log.list, since, "Thun is there already, and more recent")
+    }
+
+    func testUndoIsKeptOnTheDevice() {
+        let d = defaults(), h = SearchHistory(defaults: d)
+        h.record(place: place("Thun", (7.6296, 46.7548)), now: t0)
+        let gone = h.remove(h.log.list[0].id)
+        XCTAssertTrue(SearchHistory(defaults: d).log.list.isEmpty)
+        h.restore(gone)
+        XCTAssertEqual(titles(SearchHistory(defaults: d).log.list), "Thun")
+    }
+
+    func testWhatWasErasedStaysErased() {
+        let d = defaults(), h = SearchHistory(defaults: d), thun = place("Thun", (7.6296, 46.7548))
+        h.record(place: thun, now: t0)
+        h.record(place: place("Bern", (7.4391, 46.9488)), now: t0 + min)
+        let gone = h.remove(place: thun)
+        h.clear()
+        h.restore(gone)
+        XCTAssertTrue(h.log.entries.isEmpty)
+        XCTAssertTrue(SearchHistory(defaults: d).log.entries.isEmpty)
+        h.record(place: thun, now: t0 + 2 * min)
+        let last = h.remove(place: thun)
+        h.isOn = { false }
+        h.restore(last)
+        XCTAssertTrue(h.log.entries.isEmpty, "searches are not remembered any more")
+    }
 }

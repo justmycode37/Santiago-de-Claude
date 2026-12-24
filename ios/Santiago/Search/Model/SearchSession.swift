@@ -297,13 +297,20 @@ final class SearchSession {
             a.onlineDone = true
         }
         parts.append(online)
-        let near = Task { await env.tiles?.load(GeoBox(around: origin, km: 2)); a.nearDone = true }
+        // (a letter typed at once ends both before they ask; tiles already on their way are kept, the next search wants the same ones)
+        let near = Task {
+            if Task.isCancelled { return }
+            await env.tiles?.load(GeoBox(around: origin, km: 2))
+            a.nearDone = true
+        }
         let tiles = Task {
+            if Task.isCancelled { return }
             async let around: Void = loadTiles(GeoBox(around: origin, km: 10))
             async let view: Void = loadTiles(context, area: false)
             _ = await (around, view)
             a.tilesDone = true
         }
+        parts += [near, tiles]
         func askSwisstopo() -> Task<Void, Never> {
             let asked = Task {
                 a.sources.swisstopo = try? await SwisstopoSearch.search(remote, web: web, memory: memory)
@@ -441,6 +448,7 @@ final class SearchSession {
             }
         }
         if isKept(q) || !engine.isAvailable || ahead.isBusy { return }
+        // (nothing on show fits: the first question goes at once, as on the web, and rows are there a pause earlier; the next one waits)
         askAhead(after: fitting == 0 && ahead.asks < Ahead.asks - 1 ? 0 : ahead.pause)
     }
 

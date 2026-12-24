@@ -37,9 +37,10 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 ## Colours
 
 All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.secondary`, `.tertiary` and the system's fills.
+`.tertiary` is for what says nothing of its own (the chevron of a row, a mark between two signs): it has 1.7 : 1.
 
 With Increase Contrast on some are stronger (light · dark): the grounds stand out from each other, and what is written on them is darker (at night
-lighter) in turn. `PaletteTests` computes that accent, red and orange have 4.5 : 1 on every ground, in all four looks.
+lighter) in turn. `PaletteTests` computes that accent, red, orange and small print have 4.5 : 1 on every ground, in all four looks.
 
 | | Light | Dark | Increase Contrast | For |
 |---|---|---|---|---|
@@ -54,6 +55,7 @@ lighter) in turn. `PaletteTests` computes that accent, red and orange have 4.5 :
 | `line` | Cloud `#E5E5E5` | Iron `#444444` | `#767676` · `#8E8E8E` | between rows |
 | `ink` | Midnight `#151515` | Milk `#F6F6F6` | | a shape drawn on glass |
 | `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | | walks; a place's glyph on the map |
+| `small` | `#666666` | `#A0A0A0` | `#444444` · `#C8C8C8` | small print: sources |
 | `alert` | red `#D70015` | red `#FF6961` | `#9E0010` · `#FFABA6` | late, cancelled, not possible; nothing else |
 | `accentGround`, `alertGround` | `#176B87`, `#D70015` | the same | `#0F4C61`, `#9E0010` · as without | under words the system writes in white: a swipe's button |
 | `warn` | orange `#C93400` | orange `#FFB340` | `#8A2400` · `#FFC670` | a tight change, a notice; nothing else |

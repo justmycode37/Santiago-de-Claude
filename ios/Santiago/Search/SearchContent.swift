@@ -102,6 +102,7 @@ struct SavedTripRow: View {
             RowLabel(title: Text(verbatim: trip.title), subtitle: trip.subtitle, icon: SearchIcon(symbol: "bookmark"))
         }
         .buttonStyle(.row)
+        .accessibilityInputLabels([trip.title])
         .sheetRow()
         .swipeActions { remove.tint(Palette.alertGround) }
         .contextMenu { remove }
@@ -143,6 +144,7 @@ struct HistoryRow: View {
     var body: some View {
         Button { search.pick(history: entry) } label: { label }
             .buttonStyle(.row)
+            .accessibilityInputLabels([entry.item.title])
             .accessibilityActions { actions }
             .swipeActions { remove.tint(Palette.alertGround) }
             .contextMenu { actions }
@@ -156,7 +158,7 @@ struct HistoryRow: View {
                      icon: fills ? Self.clock : SearchCategories.fromHistory(c)?.icon ?? SearchKind.other.icon)
         case .trip(let f, let t):
             RowLabel(title: Text(line: "\(f.title) → \(t.title)"), subtitle: "Trip",
-                     icon: SearchIcon(symbol: "arrow.turn.up.right"))
+                     icon: SearchIcon(symbol: AppSymbol.directions))
         }
     }
 
@@ -177,7 +179,7 @@ struct HistoryRow: View {
     }
 
     private var remove: some View {
-        Button("Remove from history", systemImage: "trash", role: .destructive) { withAnimation { search.history.remove(entry.id) } }
+        Button("Remove from history", systemImage: "trash", role: .destructive) { withAnimation { search.removeRecent(entry) } }
     }
 }
 
@@ -256,6 +258,7 @@ private struct SavedRow: View {
     var body: some View {
         Button { search.pick(saved: place) } label: { RowLabel(title: place.title, subtitle: place.detail, icon: place.searchIcon) }
         .buttonStyle(.row)
+        .accessibilityInputLabels([place.title])
         .accessibilityActions { SavedPlaceActions(place: place) }
         .contextMenu {
             SavedPlaceActions(place: place)
@@ -267,13 +270,20 @@ private struct SavedRow: View {
 
 /// Where the places come from.
 struct PlaceAttribution: View {
-    var commons = false
+    /// Whose photo is shown with them.
+    var photo: PhotoCredit?
 
     var body: some View {
-        Group {
-            if commons { Text("Places © OpenStreetMap contributors · Photo: Wikimedia Commons") } else { Text("Places © OpenStreetMap contributors") }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Places © OpenStreetMap contributors").foregroundStyle(.secondary).padding(.vertical, 10)
+            if let photo {
+                Link(destination: photo.page) {
+                    Text("Photo: \(photo.name)").multilineTextAlignment(.leading).frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                }
+                .foregroundStyle(Palette.accentInk)
+            }
         }
-        .font(.caption).foregroundStyle(.secondary).padding(.vertical, 10)
+        .font(.caption)
     }
 }
 

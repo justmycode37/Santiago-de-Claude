@@ -46,6 +46,28 @@ final class LocationTests: XCTestCase {
         XCTAssertFalse(app.isStartRough)
     }
 
+    /// What the timetable reads of the start does not change with a fix: its rows are not drawn again once a second.
+    func testAFixDoesNotChangeWhatThePageReadsOfTheStart() {
+        let l = known(), app = AppModel(location: l, kante: KanteClient(baseURL: nil))
+        nonisolated final class Count: @unchecked Sendable { var n = 0 }
+        let changes = Count()
+        XCTAssertEqual(app.originID, app.origin?.id)
+        withObservationTracking { _ = (app.originID, app.isStartRough) } onChange: { changes.n += 1 }
+        for metres in 1...3 {
+            let at = CLLocationCoordinate2D(latitude: bern.latitude + Double(metres) / 111_195, longitude: bern.longitude)
+            l.pretend(CLLocation(coordinate: at, altitude: 540, horizontalAccuracy: 6, verticalAccuracy: 8, timestamp: Date()))
+        }
+        XCTAssertEqual(changes.n, 0)
+        app.from = AppPlace(name: "Home", coordinate: bern, kind: .address)
+        XCTAssertEqual(changes.n, 1)
+        XCTAssertEqual(app.originID, app.origin?.id)
+        app.from = nil
+        l.changed(.authorizedWhenInUse, isPrecise: true)
+        l.changed(.denied, isPrecise: true)
+        XCTAssertFalse(l.isKnown)
+        XCTAssertNil(app.originID)
+    }
+
     /// The journey and the day on skis each keep it going in the background, and neither ends it for the other.
     func testTwoReasonsToGoOnInTheBackground() {
         let l = known()

@@ -243,6 +243,7 @@ private struct SuggestionRow: View {
         .frame(minHeight: 62)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: ExploreText.spoken(suggestion, now: AppClock.now)))
+        .accessibilityInputLabels([ExploreText.name(suggestion)])
     }
 
     /// The words need the whole width.

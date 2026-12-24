@@ -94,9 +94,17 @@ nonisolated enum PlaceEnrichment {
 
 /// The Wikidata pictures found so far ("Q72:P18" → URL, "" for none): typing asks for the same ones.
 actor WikidataMemory {
-    private var seen: [String: String] = [:]
+    /// Above this many the oldest go, a quarter at a time.
+    static let most = 2000
+    private var seen: [String: String] = [:], order: [String] = []
+
     func url(for key: String) -> String? { seen[key] }
-    func set(_ key: String, _ url: String) { seen[key] = url }
+    func set(_ key: String, _ url: String) {
+        if seen.updateValue(url, forKey: key) == nil { order.append(key) }
+        guard order.count > Self.most else { return }
+        for old in order.prefix(Self.most / 4) { seen[old] = nil }
+        order.removeFirst(Self.most / 4)
+    }
 }
 
 nonisolated extension PlaceSearch {

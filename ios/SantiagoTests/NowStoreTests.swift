@@ -289,6 +289,50 @@ final class NowStoreTests: XCTestCase {
         XCTAssertFalse(String(decoding: defaults.data(forKey: NowKept.key) ?? Data(), as: UTF8.self).contains("home"))
     }
 
+    func testUndoBringsTheCardBackAtOnce() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        search.removeSaved(search.saved.list[0]) { s.cameBack() }
+        s.forget("home")
+        XCTAssertEqual(s.cards.map(\.id), ["work"])
+        search.undo()
+        XCTAssertEqual(Set(s.cards.map(\.id)), ["home", "work"])
+        await eventually { self.answers.asked.count == 3 && s.cards.allSatisfy { !$0.options.isEmpty } }
+    }
+
+    func testAPlaceOfTheHistoryComesBackWithItsTrips() {
+        let bern = place("Kramgasse 1", 46.948, 7.45), thun = place("Hauptgasse 1", 46.757, 7.63)
+        search.history.record(place: thun, now: 1e12)
+        search.history.record(.trip(from: bern, to: thun), now: 1e12 + 1)
+        let before = search.history.log.list
+        search.removeRecent(place: thun)
+        XCTAssertTrue(search.history.log.list.isEmpty)
+        XCTAssertNotNil(search.notice?.undo)
+        search.undo()
+        XCTAssertEqual(search.history.log.list, before)
+        XCTAssertNil(search.notice)
+        search.removeRecent(before[0])
+        XCTAssertEqual(search.history.log.list, [before[1]])
+        search.undo()
+        XCTAssertEqual(search.history.log.list, before)
+    }
+
+    func testUndoOfWhatWasSavedAgainSaysNothing() throws {
+        let home = try XCTUnwrap(search.saved.get(.home))
+        var back = 0
+        search.removeSaved(home) { back += 1 }
+        search.saved.setRole(.home, home.p)
+        search.undo()
+        XCTAssertEqual(back, 1)
+        XCTAssertNil(search.notice)
+        search.removeSaved(try XCTUnwrap(search.saved.get(.home))) { back += 1 }
+        search.saved.setRole(.home, place("New street", 46.96, 7.46))
+        search.undo()
+        XCTAssertEqual(back, 1, "another Home has its place")
+        XCTAssertNotNil(search.notice, "that is said")
+    }
+
     // MARK: Where you are
 
     func testAGoodFixIsRecentAndClose() {

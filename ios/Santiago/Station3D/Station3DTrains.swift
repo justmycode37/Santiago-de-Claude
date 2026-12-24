@@ -54,7 +54,7 @@ private struct RideCard: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             if let c = ride.shown?.crowd, ride.train.isTrain { crowd(c) }
-            if let s = say.source { Text(line: s).font(.caption2).foregroundStyle(.tertiary) }
+            if let s = say.source { Text(line: s).font(.caption2).foregroundStyle(Palette.small) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(still ? nil : .snappy, value: say)

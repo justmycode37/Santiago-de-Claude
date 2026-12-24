@@ -14,6 +14,8 @@ final class FareStore {
     /// Says whether trips are kept now; the app sets it (add-on on and Trip history on).
     @ObservationIgnored var keeping: () -> Bool = { false }
     private let defaults: UserDefaults
+    /// The trips taken out one by one since the last clearing, by their ids.
+    @ObservationIgnored private var canComeBack: Set<String> = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -94,8 +96,23 @@ final class FareStore {
         return true
     }
 
-    func remove(id: String) { trips.removeAll { $0.id == id }; saveTrips() }
-    func clear() { trips = []; saveTrips() }
+    /// The trip taken out and where it stood, for `restore`.
+    @discardableResult
+    func remove(id: String) -> (trip: FareTrip, at: Int)? {
+        guard let i = trips.firstIndex(where: { $0.id == id }) else { return nil }
+        canComeBack.insert(id)
+        defer { saveTrips() }
+        return (trips.remove(at: i), i)
+    }
+
+    /// "Undo". A trip that was kept again meanwhile stays as it is; nothing comes back once all were cleared, nor while none are kept.
+    func restore(_ gone: (trip: FareTrip, at: Int)) {
+        guard keeping(), canComeBack.remove(gone.trip.id) != nil, !trips.contains(where: { $0.id == gone.trip.id }) else { return }
+        trips.insert(gone.trip, at: min(gone.at, trips.count))
+        saveTrips()
+    }
+
+    func clear() { (trips, canComeBack) = ([], []); saveTrips() }
 
     /// What the suggestions say for the trips kept.
     func recommendation(now: Date = AppClock.now) -> FareRecommendation {

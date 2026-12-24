@@ -5,7 +5,9 @@ import UIKit
 /// The device's position and heading, for the map, planning from here and following a route.
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
-    private(set) var location: CLLocation?
+    private(set) var location: CLLocation? { didSet { if isKnown != (location != nil) { isKnown = location != nil } } }
+    /// There is a position, whichever. (For a view that needs no more than that: `location` draws it again with every fix, once a second.)
+    private(set) var isKnown = false
     /// How old the fix is, in seconds (by the phone's own clock, which stamps the fixes: `AppClock` may be at another time).
     var fixAge: TimeInterval? { location.map { -$0.timestamp.timeIntervalSinceNow } }
     /// It is where the traveller is now: not the one from before the iPhone was locked, nor a first guess kilometres wide.

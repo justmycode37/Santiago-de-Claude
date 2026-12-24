@@ -307,4 +307,17 @@ final class PlaceSearchTests: XCTestCase {
         do { _ = try await memory.kept("f") { () async throws -> Int in throw CocoaError(.fileNoSuchFile) }; XCTFail("no failure") } catch {}
         XCTAssertFalse(memory.has("f"))
     }
+
+    func testThePicturesFoundAreNotKeptForEver() async {
+        let memory = WikidataMemory(), most = WikidataMemory.most
+        for i in 0..<most { await memory.set("Q\(i):P18", "\(i)") }
+        await memory.set("Q0:P18", "again")
+        let first = await memory.url(for: "Q0:P18")
+        XCTAssertEqual(first, "again", "as many as fit are all there")
+        await memory.set("Q\(most):P18", "new")
+        let gone = await memory.url(for: "Q\(most / 4 - 1):P18"), stays = await memory.url(for: "Q\(most / 4):P18"), new = await memory.url(for: "Q\(most):P18")
+        XCTAssertNil(gone)
+        XCTAssertEqual(stays, "\(most / 4)")
+        XCTAssertEqual(new, "new")
+    }
 }

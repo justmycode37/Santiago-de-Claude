@@ -110,7 +110,8 @@ final class SearchStore {
             return self?.page != nil
         }
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
-        history.whenCleared = {
+        history.whenCleared = { [weak self] in
+            self?.closeNotice() // (its "Undo" may be of what is erased now)
             PlaceImages.forget()
             NowKept.forget()
             OutsideMemory.clear()
@@ -458,15 +459,16 @@ final class SearchStore {
         return true
     }
 
-    /// Says something for a moment, also to VoiceOver; with `undo`, long enough to take it back.
+    /// Says something for a moment, also to VoiceOver; with `undo`, long enough to take it back (`NoticeRules`).
     func flash(_ text: String, _ kind: SearchNotice.Kind = .info, undo: (() -> Void)? = nil) {
+        let hasUndo = undo != nil, isAssisted = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
         noticeCount += 1
-        notice = SearchNotice(id: noticeCount, text: text, kind: kind, undo: undo)
-        AccessibilityNotification.Announcement(text).post()
+        notice = SearchNotice(id: noticeCount, text: text, kind: kind, canClose: NoticeRules.canClose(hasUndo: hasUndo, isAssisted: isAssisted), undo: undo)
+        AccessibilityNotification.Announcement(NoticeRules.spoken(text, hasUndo: hasUndo, isAssisted: isAssisted)).post()
         if let h = kind.haptic { Haptics.play(h) }
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(undo == nil ? 3 : 6))
+            try? await Task.sleep(for: .seconds(NoticeRules.seconds(hasUndo: hasUndo, isAssisted: isAssisted)))
             guard !Task.isCancelled else { return }
             self?.notice = nil
         }
@@ -474,9 +476,14 @@ final class SearchStore {
 
     func undo() {
         let n = notice
+        closeNotice()
+        n?.undo?()
+    }
+
+    /// Puts away what is said now.
+    func closeNotice() {
         noticeTask?.cancel()
         notice = nil
-        n?.undo?()
     }
 }
 
@@ -490,6 +497,8 @@ struct SearchNotice: Identifiable {
     var id: Int
     var text: String
     var kind: Kind
+    /// It stays long, and has a button to put it away.
+    var canClose = false
     var undo: (() -> Void)?
 }
 
@@ -525,7 +534,8 @@ extension SavedTrips {
         }, remove: { [weak app] id in
             guard let saved = app?.journeys.saved, let e = saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return nil }
             saved.remove(id, now: AppClock.now)
-            return { saved.restore(e, now: AppClock.now) }
+            // (saved again meanwhile: it is back already)
+            return { saved.restore(e, now: AppClock.now) || saved.list(now: AppClock.now).contains { SavedJourneyLog.same($0.j, e.j) } }
         })
     }
 }

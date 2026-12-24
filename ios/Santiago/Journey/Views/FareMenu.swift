@@ -11,26 +11,32 @@ nonisolated struct FareSubject: Equatable, Sendable {
     }
 }
 
-/// What the journey costs, over the ticket button: "CHF 12.40  Half Fare · 2nd class". Nothing where the fare is not certain. It opens the
-/// details (`FareSheet`).
+/// What the journey costs, over the ticket button: "CHF 12.40  Half Fare · 2nd class"; with trip history on and no live fare, quietly, what was paid
+/// the last time. Nothing where no fare is certain. It opens the details (`FareSheet`).
 struct FarePrice: View {
+    let journey: Journey
     let quote: FareQuote?
     @Binding var isOpen: Bool
     @Environment(FareStore.self) private var fares
 
     var body: some View {
         let half = fares.profile.hasHalfFare == true
-        if let shown = quote?.text(halfFare: half) ?? quote?.text(halfFare: !half) {
+        if let shown = FareQuote.shown(quote, saved: saved(half: half), halfFare: half) {
             Button { isOpen = true } label: {
-                Text("\(Text(verbatim: shown.price).fontWeight(.semibold).monospacedDigit())  \(Text(verbatim: shown.rate).foregroundStyle(.secondary))")
+                Text("\(Text(verbatim: shown.price).fontWeight(shown.isSaved ? .regular : .semibold).monospacedDigit())  \(Text(verbatim: shown.rate).foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.secondary)))")
                     // (two lines with large text: what it is reduced by is always read)
                     .font(.footnote).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 2)
             }
             .buttonStyle(.glass)
-            .foregroundStyle(.primary)
+            .foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.primary))
             .accessibilityHint("Fare options")
             .transition(.opacity)
         }
+    }
+
+    private func saved(half: Bool) -> Double? {
+        guard fares.keeping(), let trip = FareSubject(journey), let before = fares.routeFare(from: trip.from, to: trip.to)?.0 else { return nil }
+        return half ? before.halfFare : before.fare
     }
 }
 
@@ -74,7 +80,8 @@ private struct FareSheet: View {
 
     @Environment(FareStore.self) private var fares
     @Environment(\.dismiss) private var dismiss
-    @State private var amount: Double?
+    @State private var entry = FareEntry()
+    @FocusState private var isTyping: Bool
     @State private var outcome: FareStore.Outcome?
 
     var body: some View {
@@ -84,13 +91,13 @@ private struct FareSheet: View {
                 if !fares.keeping() { standard(half: half) } else {
                     Section {
                         LabeledContent(half ? "Half Fare (CHF)" : "Full fare (CHF)") {
-                            TextField("Price", value: $amount, format: .number.precision(.fractionLength(0...2)), prompt: Text(verbatim: "0.00"))
-                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
+                            TextField("Price", value: Binding(get: { entry.amount }, set: { entry.type($0) }), format: .number.precision(.fractionLength(0...2)), prompt: Text(verbatim: "0.00"))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit().focused($isTyping)
                         }
-                        Toggle("Half Fare Travelcard", isOn: Binding(get: { half }, set: { fares.setHalfFare($0); amount = proposal(half: $0) }))
+                        Toggle("Half Fare Travelcard", isOn: Binding(get: { half }, set: { fares.setHalfFare($0); entry.propose(proposal(half: $0)) }))
                     } header: { Text(line: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
                     Section {
-                        Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((amount ?? 0) < 0)
+                        Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((entry.amount ?? 0) < 0)
                         NavigationLink { FareSuggestionsScreen() } label: { Text("Fare suggestions") }
                     } footer: { if let outcome { Text(verbatim: said(outcome)) } }
                 }
@@ -99,7 +106,10 @@ private struct FareSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
-        .onAppear { amount = proposal(half: half) }
+        .onAppear { entry.propose(proposal(half: half)) }
+        // (not under the cursor: the field would take its empty text for what they paid)
+        .onChange(of: quote) { _, _ in if !isTyping { entry.propose(proposal(half: half)) } }
+        .onChange(of: isTyping) { _, now in if !now { entry.propose(proposal(half: half)) } }
         .haptic(trigger: outcome) { felt($1) }
         .presentationDetents([.medium, .large])
     }
@@ -129,7 +139,8 @@ private struct FareSheet: View {
 
     /// The price shown is the one typed; the other one stays as it is known.
     private func save(half: Bool) {
-        let kept = fares.findConfirmed(id: id)
+        entry.propose(proposal(half: half)) // (the fare came while the field was still being looked at)
+        let kept = fares.findConfirmed(id: id), amount = entry.amount
         let full = half ? kept?.fare ?? quote?.full : amount, reduced = half ? amount : kept?.halfFare ?? quote?.halfFare
         outcome = fares.confirm(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature, fare: full, halfFare: reduced)
         if let outcome { AccessibilityNotification.Announcement(said(outcome)).post() }

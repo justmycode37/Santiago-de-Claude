@@ -1,5 +1,16 @@
 import Foundation
 
+/// The price in the form of a trip: the fare that is known, until the traveller types what they paid.
+nonisolated struct FareEntry: Equatable, Sendable {
+    private(set) var amount: Double?
+    private(set) var isTyped = false
+
+    /// A fare came, or another rate counts: a number that was typed stays.
+    mutating func propose(_ fare: Double?) { if !isTyped { amount = fare } }
+    /// (the field says its number again as it is left)
+    mutating func type(_ new: Double?) { if new != amount { (amount, isTyped) = (new, true) } }
+}
+
 /// The standard second-class fare of a journey, from transport.opendata.ch (`quoteTicket` of src/app/journey-actions.ts):
 /// its timetable is asked for the same trains, and only one connection that is exactly these is priced.
 nonisolated struct FareQuote: Hashable, Sendable {
@@ -69,17 +80,25 @@ nonisolated struct FareQuote: Hashable, Sendable {
         }
     }
 
+    /// What stands over the ticket button: the live fare for whom it is asked, else the live one there is, else `saved`, the price of the last trip on
+    /// this way: "CHF 28", "Half Fare · Saved price".
+    static func shown(_ quote: FareQuote?, saved: Double?, halfFare: Bool) -> (price: String, rate: String, isSaved: Bool)? {
+        if let live = quote?.text(halfFare: halfFare) ?? quote?.text(halfFare: !halfFare) { return (live.price, live.rate, false) }
+        return saved.map { (money($0), "\(halfFare ? String(localized: "Half Fare") : String(localized: "Full fare")) · \(String(localized: "Saved price"))", true) }
+    }
+
     /// "CHF 12", "CHF 12.40".
     static func money(_ a: Double) -> String { a == a.rounded() ? "CHF \(Int(a))" : String(format: "CHF %.2f", a) }
 
-    /// Asks for the fare; nil whenever it is not certain. `fetch` answers a request with its data where it went well.
-    @concurrent static func ask(_ j: Journey, fetch: @Sendable (URLRequest) async throws -> Data?) async -> FareQuote? {
+    /// Asks for the fare; nil whenever it is not certain. `fetch` answers a request with its data where it went well; what it throws, no network most
+    /// of all, is thrown on: it says nothing of the fare.
+    @concurrent static func ask(_ j: Journey, fetch: @Sendable (URLRequest) async throws -> Data?) async throws -> FareQuote? {
         guard TicketLink.url(for: j) != nil, let url = connectionsURL(j) else { return nil }
-        guard let list = try? await fetch(URLRequest(url: url, timeoutInterval: timeoutS)), let connection = match(list, j), let to = URL(string: api + "fare") else { return nil }
+        guard let list = try await fetch(URLRequest(url: url, timeoutInterval: timeoutS)), let connection = match(list, j), let to = URL(string: api + "fare") else { return nil }
         var r = URLRequest(url: to, timeoutInterval: timeoutS)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = connection
-        return (try? await fetch(r)).flatMap { $0 }.flatMap(FareQuote.init(answer:))
+        return try await fetch(r).flatMap(FareQuote.init(answer:))
     }
 }

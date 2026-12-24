@@ -14,7 +14,7 @@ final class OperatorTexts {
 
     private struct Key: Hashable { var text: String, to: String }
     private enum State { case translated(String), needsLanguages, asWritten }
-    private var known: [Key: State] = [:]
+    private var known = Limited<Key, State>(300)
     /// Being translated: the same notice stands on many rows, and whoever asks meanwhile waits for the one answer.
     @ObservationIgnored private var coming: [Key: Task<Void, Never>] = [:]
     @ObservationIgnored private let translator: Translator

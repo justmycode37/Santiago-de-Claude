@@ -30,9 +30,19 @@ struct JourneysScreen: View {
     private var hasBack: Bool { (app.path.firstIndex(of: .journeys) ?? 0) > 0 }
 
     /// What decides that the journeys are planned again: the two ends, as chosen.
-    private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)|\(app.isStartRough)" }
+    private var tripKey: String { "\(app.originID ?? "")|\(app.to?.id ?? "")|\(app.isStartRough)" }
 
     var body: some View {
+        ScrollViewReader { scroll in
+            screen.task(id: store.phase == .loaded ? store.tripNumber : nil) {
+                // (once the sheet has its height)
+                guard (try? await Task.sleep(for: .milliseconds(350))) != nil, let best = store.bestToShow() else { return }
+                withAnimation(still ? nil : .snappy) { scroll.scrollTo(JourneyAnchor(id: best), anchor: .center) }
+            }
+        }
+    }
+
+    private var screen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if isPage {
@@ -62,7 +72,7 @@ struct JourneysScreen: View {
         }
         .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
-        .onChange(of: app.location.location, initial: true) { store.positionCame() }
+        .background { PositionWatch() }
         .onAppear {
             onFoot = store.selected?.isWalkOnly == true
             if isNew {
@@ -97,7 +107,7 @@ struct JourneysScreen: View {
     private var isOnboardIdle: Bool { if case .idle = onboard.state { return true } else { return false } }
     /// The same journeys are asked for again: they stay as they are meanwhile.
     private var refreshing: Bool { pulled || store.isRefreshing }
-    private var isSameTrip: Bool { store.plannedTo?.id == app.to?.id && store.plannedFrom?.id == app.origin?.id }
+    private var isSameTrip: Bool { store.plannedTo?.id == app.to?.id && store.plannedFrom?.id == app.originID }
 
     // MARK: What there is
 
@@ -140,7 +150,7 @@ struct JourneysScreen: View {
         } else if app.to == nil, isPage {
             TimetableStart()
         } else if app.to == nil {
-            SheetNote("Where to?", detail: Text("Pick a destination above, or search for a place and tap Directions."), symbol: "arrow.triangle.turn.up.right.diamond")
+            SheetNote("Where to?", detail: Text("Pick a destination above, or search for a place and tap Directions."), symbol: AppSymbol.directions)
             SavedJourneysList()
         } else if store.join?.needsStart == true {
             SheetNote("Where do you start?", detail: Text("Pick a start above to see where you can get on."), symbol: "person.2")
@@ -249,16 +259,18 @@ struct JourneysScreen: View {
                 if let day = row.day {
                     Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 16).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
                 }
-                let scale = row.meeting.flatMap { JoinScale($0, among: shown) }
+                let scale = row.meeting.flatMap { JoinScale($0, among: shown) }, isSelected = store.selected?.id == row.id, sliding = still ? nil : marks
                 if isPage {
                     if row.day == nil, row.id != made.rows.first?.id { Rectangle().fill(Palette.line).frame(height: 0.5) }
-                    Button { open(row.id) } label: { TimetableRow(row: row, scale: scale) }
+                    Button { open(row.id) } label: { TimetableRow(row: row, isSelected: isSelected, marks: sliding, scale: scale) }
                         .buttonStyle(.row)
                         .contextMenu { menu(row) }
+                        .id(JourneyAnchor(id: row.id))
                 } else {
-                    Button { open(row.id) } label: { JourneyRow(row: row, isSelected: store.selected?.id == row.id, marks: still ? nil : marks, scale: scale) }
+                    Button { open(row.id) } label: { JourneyRow(row: row, isSelected: isSelected, marks: sliding, scale: scale) }
                         .buttonStyle(PressFade())
                         .contextMenu { menu(row) }
+                        .id(JourneyAnchor(id: row.id))
                 }
             }
             if made.hidden > 0 {
@@ -346,6 +358,17 @@ struct JourneysScreen: View {
         JourneyMapLayer.fit(j, app: app)
     }
 }
+
+/// Tells the store of each new position. A view of its own: read in the list's, each fix would draw every row again.
+private struct PositionWatch: View {
+    @Environment(LocationService.self) private var location
+    @Environment(JourneyStore.self) private var store
+
+    var body: some View { Color.clear.onChange(of: location.location, initial: true) { store.positionCame() } }
+}
+
+/// A journey's row, for the list to go to.
+private struct JourneyAnchor: Hashable { var id: String }
 
 extension SheetContext {
     /// How the settings and the trip on show word a journey.

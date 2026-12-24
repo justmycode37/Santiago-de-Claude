@@ -7,7 +7,7 @@ The native port of the web app's place and address search, the place card and th
 ## How a search runs
 
 `SearchSession` is one field being typed in: the text, the rows, and what to say while there are none. It pauses 200 ms (60 when
-the answer is in memory), asks the engine ahead while the letters come in, and shows each source as it answers.
+the answer is in memory), asks the engine ahead while the letters come in (at once where no row on show fits, else after 120 to 160 ms), and shows each source as it answers.
 
 | Source | Asked |
 |---|---|
@@ -34,6 +34,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 | `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
 | `StopCardBoard` | On a stop's card: the stops beside it and its next departures (`DeparturesModel`) |
 | `SearchNoticeBar`, `SearchWords` | "Home saved", "Undo" (`.searchNotices()` on a screen); words known only while the app runs |
+| `Model/PhotoCredit` | Whose photo the card shows: its page on Wikimedia Commons (author, licence), else its website |
 | `Model/PlaceLinks` | The link a place is shared with |
 | `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |
 | `Model/TripEnds` | The trip's ends from what was picked, its time, what the history keeps of it |
@@ -64,7 +65,8 @@ no source still missing can change it: a stop, town or address of the engine at 
 - **A place on the map** (the add-on's toilets, fountains, benches …) says on its card all the add-on knows: short facts in one line ("Fee CHF 1.00 · Eurokey"),
   rows for fee, floor, about and who runs it, and the source. `MapPlace.appPlace` writes them under the keys of `PlaceInfo`, `PlaceDetails` reads them.
 - **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
-- **Starred places** have an order and a symbol of their own, and what is removed can be brought back for six seconds.
+- **Starred places** have an order and a symbol of their own, and what is removed (also a recent search, a card of the Now page, a kept fare trip) can be
+  brought back for six seconds, with VoiceOver or Switch Control for 30 (`Model/NoticeRules`).
 - **Add-ons on a place's card** ("Ski route"): `PlaceAddons` in the environment, the web's slot `place.actions`. An add-on is a `PlaceAddon`
   that gives its `PlaceAction`s for a place; they stand on the card as chips ([outdoors.md](outdoors.md)).
 - **The arrow that fills a row's name in** is in the row's menu and among VoiceOver's actions, not on every row.

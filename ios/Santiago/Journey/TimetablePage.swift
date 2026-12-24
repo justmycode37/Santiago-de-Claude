@@ -60,13 +60,13 @@ struct TimetableStart: View {
                     switch e.item {
                     case .place(let p): row(Text(verbatim: p.title), p.sub, p.searchResult.icon) { search.fill(start: false, with: p.searchResult.appPlace) }
                     case .trip(let from, let to):
-                        row(Text(verbatim: e.item.title), "", SearchIcon(symbol: "arrow.turn.up.right")) { search.fill(from: from.searchResult.appPlace, to: to.searchResult.appPlace) }
+                        row(Text(verbatim: e.item.title), "", SearchIcon(symbol: AppSymbol.directions)) { search.fill(from: from.searchResult.appPlace, to: to.searchResult.appPlace) }
                     case .category: EmptyView()
                     }
                 }
             }
             if offers.isEmpty, store.saved.list().isEmpty {
-                SheetNote("Where to?", detail: Text("Pick a destination above."), symbol: "arrow.triangle.turn.up.right.diamond")
+                SheetNote("Where to?", detail: Text("Pick a destination above."), symbol: AppSymbol.directions)
             }
             SavedJourneysList()
         }
@@ -76,6 +76,7 @@ struct TimetableStart: View {
     private func row(_ title: Text, _ detail: String, _ icon: SearchIcon, action: @escaping () -> Void) -> some View {
         Button(action: action) { RowLabel(title: title, subtitle: detail, icon: icon) }
             .buttonStyle(.row)
+            .accessibilityInputLabels([title])
             .accessibilityHint("Finds the connections")
     }
 }
@@ -83,6 +84,9 @@ struct TimetableStart: View {
 /// A connection on the page: from when to when and how long, its lines and the platform, and in grey what else is worth knowing.
 struct TimetableRow: View {
     let row: JourneyRowModel
+    var isSelected = false
+    /// Where the mark of the chosen one slides.
+    var marks: Namespace.ID?
     /// The time scale of the ways to meet, shared by the rows.
     var scale: JoinScale?
     @Environment(\.dynamicTypeSize) private var size
@@ -127,8 +131,11 @@ struct TimetableRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
+        .background { if isSelected { ChosenMark(marks: marks) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
+        .accessibilityInputLabels([row.leave, row.title])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     /// "Leave in 5 min · Direct · Board 19:07": what is to be done first, strong once it is time.

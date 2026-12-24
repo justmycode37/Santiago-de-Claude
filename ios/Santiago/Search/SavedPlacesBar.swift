@@ -71,7 +71,7 @@ struct SavedPlaceActions: View {
     var body: some View {
         let app = place.p.searchResult.appPlace
         if place.role != .fav { Button("Show on the map", systemImage: "map") { search.select(place.p.searchResult) } }
-        else { Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: app) } }
+        else { Button("Directions", systemImage: AppSymbol.directions) { search.plan(to: app) } }
         Button("Start here", systemImage: "location") { search.startHere(app) }
         if app.kind == .stop { Button("Departures", systemImage: "clock") { search.openDepartures(app) } }
         if place.role != .fav { Button("Change", systemImage: "pencil") { search.startAssigning(place.role) } }

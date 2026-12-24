@@ -163,6 +163,7 @@ struct AddonPreferences: View {
     let addon: Addon
     @Environment(SettingsStore.self) private var store
     @Environment(FareStore.self) private var fares
+    @Environment(SearchStore.self) private var search
     @State private var clearTrips = false
 
     var body: some View {
@@ -212,7 +213,10 @@ struct AddonPreferences: View {
                 } else if !fares.trips.isEmpty { // (trips stay when they are no longer kept: they can be cleared from here)
                     Button("Clear saved trips", role: .destructive) { clearTrips = true }
                         .confirmationDialog(Text("Clear all confirmed trips saved on this device?"), isPresented: $clearTrips, titleVisibility: .visible) {
-                            Button("Clear saved trips", role: .destructive) { fares.clear() }
+                            Button("Clear saved trips", role: .destructive) {
+                                fares.clear()
+                                search.closeNotice() // (its "Undo" is of what is erased now)
+                            }
                         }
                 }
             } header: { Text("Settings") }
