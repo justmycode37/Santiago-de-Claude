@@ -87,8 +87,10 @@ nonisolated struct BuildingFile {
             let node = nodes[i]
             let m = parent.map { $0 * node.transform } ?? node.transform
             if let k = node.mesh, k >= 0 && k < shapes.count {
-                for p in shapes[k] where p.mode == 4 {
-                    guard p.bufferView >= 0 && p.bufferView < views.count else { continue }
+                for p in shapes[k] {
+                    visits += 1
+                    guard visits <= 4096 else { throw Failure.damaged }
+                    guard p.mode == 4, p.bufferView >= 0 && p.bufferView < views.count else { continue }
                     let key = PrimitiveKey(bufferView: p.bufferView, position: p.position, batch: p.batch)
                     let draco: DracoMesh
                     if let cached = decoded[key] {
@@ -105,7 +107,7 @@ nonisolated struct BuildingFile {
                         decoded[key] = draco
                     }
                     totalCorners += draco.corners.count
-                    guard totalCorners <= 10_000_000 else { throw Failure.damaged }
+                    guard totalCorners <= DracoMesh.maxCorners else { throw Failure.damaged }
                     out.append(Mesh(mesh: draco, transform: m))
                 }
             }

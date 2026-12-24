@@ -848,6 +848,27 @@ import Testing
         #expect(throws: BuildingFile.Failure.damaged) {
             _ = try BuildingFile(wrapB3DM(gltf: gltfBomb, bin: dracoBig), isolateAllocations: true)
         }
+
+        // 2c. Single Draco header claiming 4,000,000 faces (12,000,000 > DracoMesh.maxCorners) with enough trailing bytes
+        //     to pass `faces <= bytes.left * 64` must be rejected up front before allocating buffers.
+        var hugeFaceHdr: [UInt8] = [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0, 0]
+        hugeFaceHdr += varint(4_000_000) + varint(4_000_000) + [0] + varint(4_000_000) + varint(0)
+        hugeFaceHdr += [UInt8](repeating: 0, count: 4_000_000 / 64 + 64)
+        do {
+            try hugeFaceHdr.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            Issue.record("expected DracoMesh.Failure.damaged")
+        } catch DracoMesh.Failure.damaged {
+        }
+
+        // 2d. Single glTF node whose mesh lists 5,000 primitives must hit the 4,096 visit cap and throw `.damaged`.
+        let primJson = #"{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}"#
+        let prims5000 = Array(repeating: primJson, count: 5000).joined(separator: ",")
+        let gltfManyPrims = """
+        {"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[\(prims5000)]}],"bufferViews":[{"byteOffset":0,"byteLength":\(draco1.count)}]}
+        """
+        #expect(throws: BuildingFile.Failure.damaged) {
+            _ = try BuildingFile(wrapB3DM(gltf: gltfManyPrims, bin: draco1), isolateAllocations: true)
+        }
     }
 
     /// `TileFeed` runs building decoders with `always: true` so a downloaded tile is decoded and kept even if the map moves on.

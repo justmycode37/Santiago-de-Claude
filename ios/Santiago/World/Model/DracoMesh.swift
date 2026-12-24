@@ -11,6 +11,7 @@ import Foundation
 /// can neither read nor write outside its own memory (`DracoMemory`).
 nonisolated struct DracoMesh {
     enum Failure: Error { case notDraco, unsupported(String), damaged }
+    static let maxCorners = 10_000_000
 
     /// x, y, z of each point.
     var positions: [Float]
@@ -483,7 +484,7 @@ private nonisolated final class DracoDecoder {
         faces = try bytes.varint()
         let attributes = try bytes.byte(), steps = try bytes.varint(), splits = try bytes.varint()
         // (the densest tile has a triangle to a byte: a damaged number must not ask for the memory of millions)
-        guard faces > 0, faces < 10_000_000, faces <= bytes.left * 64, written <= faces * 3, steps <= faces, faces <= steps + steps / 3, splits <= steps, attributes <= 8 else { throw Failure.damaged }
+        guard faces > 0, faces <= DracoMesh.maxCorners / 3, faces <= bytes.left * 64, written <= faces * 3, steps <= faces, faces <= steps + steps / 3, splits <= steps, attributes <= 8 else { throw Failure.damaged }
         let most = written + splits
         let cornerCount = faces * 3
         let acrossP = try memory.filled(cornerCount, Int32(-1))
