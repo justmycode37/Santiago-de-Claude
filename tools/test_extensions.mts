@@ -597,7 +597,8 @@ test('Ski day: which valley station, and which journey there', () => {
   const chable = foot('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon', /^Châble/);
   const v4 = DAY.valleys(real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'), (p) => ({ m: 50, train: SC.distM(p, chable) < 300 }));
   assert(SC.distM(v4[0].ll, chable) < 300, `4 Vallées: ${v4.map((v) => v.name)}`);
-  eq(DAY.valleys(real('adelboden-lenk'), () => ({ m: DAY.STOP_M + 1, train: false })), []);
+  // (no stop near any lift, as in Braunwald, up a funicular: all are compared)
+  assert(DAY.valleys(real('braunwald'), () => ({ m: DAY.STOP_M + 1, train: false })).length > 0, 'an area with no stop near');
 
   const T = (n: string, km: number, dep: number, arr: number, changes = 0) => ({ v: { lift: 0, name: n, ll: [8, 46] as ExtLL, km, lifts: [] }, trip: { dep: dep * 60_000, arr: arr * 60_000, changes } });
   const order = (l: ReturnType<typeof T>[], soonest?: boolean) => DAY.rankTrips(l, soonest).map((x) => x.v.name).join();

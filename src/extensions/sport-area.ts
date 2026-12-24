@@ -738,7 +738,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (s.gone && top === id) {
       s.gone = false;
       s.layer?.closed();
-    } else if (top === 'hikes' || top === 'places' || top === otherId) giveWay(false);
+    } else if (top === 'hikes' || top === 'skiday' || top === 'places' || top === otherId) giveWay(false);
   }));
   ctx.contribute('journey.planned', ({ req }) => {
     if (req !== s.tripReq) return;

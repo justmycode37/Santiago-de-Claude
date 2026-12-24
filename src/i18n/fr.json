@@ -2720,5 +2720,10 @@
 "Leave {1} · at the lift {2} · {3} change": "Départ {1} · à la remontée {2} · {3} correspondance",
 "Leave {1} · at the lift {2} · {3} changes": "Départ {1} · à la remontée {2} · {3} correspondances",
 "Closed as of {1}.": "Fermé, état à {1}.",
-"Not every station could be compared.": "Toutes les stations n’ont pas pu être comparées."
+"Not every station could be compared.": "Toutes les stations n’ont pas pu être comparées.",
+"{1} min on foot": "{1} min à pied",
+"{1} h on foot": "{1} h à pied",
+"{1} h {2} min on foot": "{1} h {2} min à pied",
+"Leave {1} \u00b7 at the lift {2} \u00b7 on foot": "Départ {1} · à la remontée {2} · à pied",
+"No valley station is known here.": "Aucune station de départ n’est connue ici."
 }

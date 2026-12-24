@@ -93,7 +93,8 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
 which valley station to go to, when to leave, which lifts are open and the last way home. It starts from the trip's
 start, else from you; the day is today before 08:00, else tomorrow; at the lift by 09:00. All three can be changed there.
 
-- **Which station** (`valleys`): the feet of lifts with a stop within 800 m, those that reach at least a quarter of
+- **Which station** (`valleys`): the feet of lifts with a stop within 800 m (all, where
+  none has one: Braunwald, up its funicular), those that reach at least a quarter of
   the runs that the best one reaches (`skiReach`: every run and lift you can get to on skis and lifts, with up to
   300 m on foot at the top of a gondola or cable car, as in Oberterzen). So a small part on its own never wins by a
   minute: Tschentenalp reaches 6 km, Oey 88. Feet a run leads on down from (mid stations) are left out. At most 5

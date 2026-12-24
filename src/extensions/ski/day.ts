@@ -7,13 +7,13 @@ export const MAX_PLANS = 5, STOP_M = 800, DOWN_KM = 1.5, CLOSE_MS = 10 * 60_000;
 const SURFACE = new Set(['rope_tow', 'magic_carpet']), DRAG = new Set(['drag_lift', 't-bar', 'j-bar', 'platter']);
 const rank = (k: string) => (RIDE_DOWN.has(k) ? 0 : DRAG.has(k) ? 2 : 1);
 /**
- * The stations to plan to: a lift's foot with a bus or train stop near (`stopAt`: the nearest, null: not known), that reaches at least
+ * The stations to plan to: a lift's foot with a bus or train stop near (`stopAt`: the nearest, null: not known; none has one, as in Braunwald, up a funicular: all), that reaches at least
  * a quarter of the km of runs the best one does (a small part on its own is left out), and from which no run leads on down (unless none is left),
  * gondolas before chairs before drag lifts, those by a train station first, then the longest.
  */
 export function valleys(area: SkiArea, stopAt: (p: LngLat) => { m: number; train: boolean } | null, max = MAX_PLANS): Valley[] {
-  const feet = area.lifts.flatMap((l, i) => (l.j || SURFACE.has(l.k) || l.c.length < 2 ? [] : [{ i, l, stop: stopAt(l.c[0]) }]))
-    .filter((x) => !x.stop || x.stop.m <= STOP_M);
+  const all = area.lifts.flatMap((l, i) => (l.j || SURFACE.has(l.k) || l.c.length < 2 ? [] : [{ i, l, stop: stopAt(l.c[0]) }]));
+  const near = all.filter((x) => !x.stop || x.stop.m <= STOP_M), feet = near.length ? near : all;
   const reach = skiReach(area, feet.map((x) => x.l.c[0]), DEFAULT_PREFS), most = Math.max(0, ...reach.map((r) => r.km));
   const main = feet.map((x, k) => ({ ...x, ...reach[k] })).filter((x) => x.km > 0 && x.km >= most / 4), low = main.filter((x) => x.downKm <= DOWN_KM);
   const order = (low.length ? low : main).sort((a, b) => rank(a.l.k) - rank(b.l.k) || +!!b.stop?.train - +!!a.stop?.train || lengthM(b.l.c) - lengthM(a.l.c));

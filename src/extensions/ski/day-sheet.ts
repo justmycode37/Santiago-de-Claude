@@ -2,19 +2,22 @@ import { map } from '../../app/map.ts';
 import { exitCategory } from '../../app/categories.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import { stopName, fmtTime } from '../../app/journey-steps.ts';
-import { fixComing, hereLately, whenLocated } from '../../app/location.ts';
+import { fixComing, hereLately, onFix, whenLocated } from '../../app/location.ts';
 import { engineFailure, engineMessage, PLATFORMS, startPlatforms } from '../../app/platforms.ts';
 import { endJourney } from '../../app/routing.ts';
 import { searchKante, fold } from '../../app/search-places.ts';
 import { h, kBtn, kIcon, kSaid, nameSpan } from '../../app/sheet.ts';
 import { searchState, type JourneyDest } from '../../app/state.ts';
-import { setStart, showDestinationJourney } from '../../app/trip-ends.ts';
+import { sameEnds, setStart, showDestinationJourney } from '../../app/trip-ends.ts';
 import { mk } from '../../dom.ts';
 import { KanteJourney, noTimetable, runs, type Journey } from '../../engine-journey.ts';
 import { distKm } from '../../geo.ts';
 import { lastConnection, type LastConnection } from '../../last-connection.ts';
+import { LAYERS } from '../../layers.ts';
 import { nowMs } from '../../now.ts';
+import { SETTINGS } from '../../settings.ts';
 import { fromSwiss, nextDay, swissDate, swissHm, swissParts } from '../../swiss-time.ts';
+import { showToast } from '../../toast.ts';
 import { attrs, type ExtensionContext } from '../host.ts';
 import { badges, CLOSE_ICON, fmtMin, type AreaInfo } from '../sport-area.ts';
 import { lastStop, liftHours } from '../sport-core.ts';
@@ -34,8 +37,9 @@ const ICON = '<path d="M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4"/>', SIZE_KM =
 const BACK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 const centre = (a: AreaInfo): LngLat => [(a.b[0] + a.b[2]) / 2, (a.b[1] + a.b[3]) / 2];
 export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
-  let area: AreaInfo | null = null, from: JourneyDest | null = null, plan: Plan | null = null, req = 0, typing = 0, hitsFor = '', told: Choice | null = null;
+  let area: AreaInfo | null = null, from: JourneyDest | null = null, plan: Plan | null = null, req = 0, typing = 0, hitsFor = '', told: Choice | null = null, lost = false;
   const asked = new Set<string>(), statuses = new Map<string, LiftStatus | null>(), mayAsk = (a: AreaInfo) => deps.busy() || asked.has(a.id);
+  const statusOf = (a: AreaInfo | null) => (a && mayAsk(a) ? statuses.get(a.id) : undefined);
   const title = Object.assign(mk('b', null, 'Ski day'), { tabIndex: -1 }), body = mk('div', 'ps-body');
   const back = Object.assign(kBtn('ps-btn', 'All ski areas', () => areaLayer.close()), { innerHTML: BACK_ICON });
   const close = Object.assign(kBtn('ps-btn', 'Close', () => layer.close()), { innerHTML: CLOSE_ICON });
@@ -61,7 +65,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
 
   // One area: from where, which day, by when
   const field = (label: string, input: HTMLInputElement) => h('label', 't-field', mk('span', null, label), input);
-  const fromIn = Object.assign(mk('input'), { type: 'search', autocomplete: 'off' }), hits = mk('ul', 'sd-hits');
+  const fromIn = Object.assign(mk('input'), { type: 'search', autocomplete: 'off' }), hits = attrs(mk('ul', 'sd-hits'), { 'aria-live': 'polite' });
   const dayIn = Object.assign(mk('input'), { type: 'date' }), byIn = Object.assign(mk('input'), { type: 'time' }), said = attrs(mk('div'), { role: 'status' }), out = mk('div', 'sd-out');
   const planView = [h('div', 'sd-form', field('From', fromIn), hits, h('div', 'sd-when', field('Day', dayIn), field('At the lift by', byIn))), said, out];
   const showFrom = () => { Object.assign(fromIn, { value: from?.title ?? '', placeholder: hereLately() ? 'Your location' : 'Where from?' }); hits.replaceChildren(); };
@@ -99,23 +103,25 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   /** What each lift's status of today says: only one from while lifts run (before, all are closed). */
   const openToday = (s: LiftStatus) => s.open.map((o, i) => (liftHours(s.at[i]) && swissDate(s.at[i]) === swissDate(Date.now()) ? o : null));
   const readStatus = (a: AreaInfo, data: SkiArea) => deps.status(a.id, data).then((s) => void statuses.set(a.id, s));
-  const shut = (p: Plan, c: Choice) => ((s) => !!s && p.day === swissDate(Date.now()) && shutAt(p.data, c.v, openToday(s)))(statuses.get(area?.id ?? ''));
+  const shut = (p: Plan, c: Choice) => ((s) => !!s && p.day === swissDate(Date.now()) && shutAt(p.data, c.v, openToday(s)))(statusOf(area));
   async function compare(soonest = false) {
     const a = area, my = ++req, stale = () => my !== req || !isOpen() || ctx.signal.aborted;
     if (!a) return;
-    plan = null;
+    [plan, lost] = [null, false];
     say('Comparing the valley stations…');
     const [data] = await Promise.all([deps.load(a.id), startPlatforms(), !from && fixComing() && whenLocated()]);
     if (stale()) return;
     if (!data) return say('The ski area could not be loaded. Check your connection.');
     const start = startAt(), day = soonest ? swissDate(nowMs()) : dayIn.value;
-    if (!start) return say('Enter where you start from.');
+    const stations = valleys(data, stopAt(data));
+    if (!stations.length) return say('No valley station is known here.');
+    if ((lost = !start) || !start) return say('Enter where you start from.');
     const now = nowMs() / 1000, by = (soonest ? fromSwiss(nextDay(day, 1), '00:00') : fromSwiss(day, byIn.value)) / 1000, morning = Math.max(now, fromSwiss(day, '03:00') / 1000);
     const query = soonest ? { mode: 'dep' as const, date: day, time: swissHm(nowMs()) } : { mode: 'arr' as const, date: day, time: byIn.value };
     const known = mayAsk(a) ? readStatus(a, data) : null;
-    const errors: unknown[] = [], got = await Promise.all((by > now ? valleys(data, stopAt(data)) : []).map(async (v): Promise<Choice[]> => {
+    const errors: unknown[] = [], got = await Promise.all((by > now ? stations : []).map(async (v): Promise<Choice[]> => {
       const o = await KanteJourney.plans(start, { lngLat: v.ll }, query).catch((e) => void errors.push(e));
-      const t = o ? pickTrip(o.list.filter(runs), o.walk ? o.walk.durationS : null, morning, by, soonest) : null;
+      const t = o ? pickTrip(o.list.filter(runs), o.walk && (!o.list.length || o.walk.durationS <= SETTINGS.prefs().maxWalkMin * 60) ? o.walk.durationS : null, morning, by, soonest) : null;
       return t ? [{ v, ...t }] : [];
     }));
     if (known) await Promise.race([known, new Promise((r) => setTimeout(r, 3000))]);
@@ -140,6 +146,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   const info = (icon: Node, ...kids: (Node | null)[]) => h('li', null, icon, h('div', null, ...kids));
   const changes = (n: number) => (n === 0 ? 'direct' : n === 1 ? '1 change' : `${n} changes`);
   function goTo(to: JourneyDest, start: JourneyDest | null, query: { mode: 'dep' | 'arr'; date: string; time: string }) {
+    if (start && sameEnds(to, start)) return void showToast("Start and destination can't be the same");
     if (searchState.tripStart !== start) setStart(start);
     showDestinationJourney(to, false, undefined, { query });
   }
@@ -149,7 +156,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       lastConnection(c.v.ll, { lngLat: p.start, kanteId: from?.kanteId }, p.day).then((x) => { c.home = x; }, () => { c.home = 'failed'; }).then(() => { if (plan === p) draw(); });
     }
     const last = c.home && c.home !== 'failed' ? c.home.last : null;
-    if (last) return info(kIcon('nav'), mk('b', null, `Last way home: leave ${fmtTime(last.dep * 1000)}`),
+    if (last && last.dep * 1000 > c.trip.arr) return info(kIcon('nav'), mk('b', null, `Last way home: leave ${fmtTime(last.dep * 1000)}`),
       mk('small', null, `home ${fmtTime(last.arr * 1000)} · ${fmtMin(last.arr - last.dep)} · ${changes(last.transfers)}`),
       keyed('home', kBtn('sd-link', null, () => goTo(from ?? { title: 'Your location', lngLat: p.start }, stationOf(p, c),
         { mode: 'dep', date: swissDate(last.dep * 1000), time: swissHm(last.dep * 1000) }), 'Show the way home')));
@@ -158,7 +165,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   }
   const stationOf = (p: Plan, c: Choice): JourneyDest => ({ title: c.v.name || deps.liftNames[p.data.lifts[c.v.lift].k] || 'Lift', lngLat: c.v.ll });
   function liftRow(p: Plan) {
-    const a = area!, s = statuses.get(a.id), none = () => info(kIcon('cable'), mk('b', null, 'Which lifts are open is not known here'), mk('small', null, 'Check with the resort before you go.'));
+    const a = area!, s = statusOf(a), none = () => info(kIcon('cable'), mk('b', null, 'Which lifts are open is not known here'), mk('small', null, 'Check with the resort before you go.'));
     if (s === undefined) {
       if (mayAsk(a)) {
         void readStatus(a, p.data).then(() => { if (plan === p) draw(); });
@@ -188,7 +195,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       h('div', 'sd-card',
         h('small', null, c === list[0] ? 'Best station to go to' : 'Go to'), Object.assign(h('h2', 'ps-card-title', nameOf(v, p.data)), { tabIndex: -1 }),
         h('p', 'sd-times', mk('b', null, `Leave ${fmtTime(trip.dep)}`), mk('span', null, `at the lift ${fmtTime(trip.arr)}`)),
-        h('p', 'ps-summary', `${fmtMin(minutes)} · ${changes(trip.changes)}`),
+        h('p', 'ps-summary', j ? `${fmtMin(minutes)} · ${changes(trip.changes)}` : `${fmtMin(minutes)} on foot`),
         j && h('p', 'sd-ride', ...badges(j), stop && nameSpan(stopName(stop)), walkS?.type === 'walk' && walkS.durationS >= 60 ? mk('span', null, `then ${fmtMin(walkS.durationS)} on foot`) : null),
         shut(p, c) ? mk('p', 'sd-shut', `Closed as of ${fmtTime(statuses.get(area!.id)!.at[v.lift])}.`) : null),
       h('div', 'ps-actions', keyed('go', kBtn('ps-action primary', null, () => goTo(stationOf(p, c), from, p.soonest ? { mode: 'dep', date: '', time: '' }
@@ -201,7 +208,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
           draw();
           body.scrollTop = 0;
         }, h('span', 'ps-row-text', h('b', 'ps-name', nameOf(x.v, p.data)),
-          mk('span', 'ps-line', `Leave ${fmtTime(x.trip.dep)} · at the lift ${fmtTime(x.trip.arr)} · ${changes(x.trip.changes)}`))))),
+          mk('span', 'ps-line', `Leave ${fmtTime(x.trip.dep)} · at the lift ${fmtTime(x.trip.arr)} · ${x.j ? changes(x.trip.changes) : 'on foot'}`))))),
       ])))] : []));
     if (told !== c) said.replaceChildren(h('span', 'sr-only', kSaid('Go to'), ' ', nameOf(v, p.data)));
     told = c;
@@ -273,9 +280,12 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       layer.open();
     },
   });
+  // (it and Hikes: only the one opened last shows)
+  ctx.onDispose(LAYERS.onChange(() => document.body.classList.toggle('skiday-over', /^skiday/.test(LAYERS.top() ?? ''))));
+  ctx.onDispose(onFix(() => { if (lost && !from && isOpen() && hereLately()) (showFrom(), void compare()); }));
   ctx.onDispose(() => {
     clearTimeout(typing);
     sheet.remove();
-    document.body.classList.remove('skiday-open');
+    document.body.classList.remove('skiday-open', 'skiday-over');
   });
 }

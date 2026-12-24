@@ -2956,5 +2956,10 @@
 "Leave {1} · at the lift {2} · {3} change": "Partenza {1} · all’impianto {2} · {3} cambio",
 "Leave {1} · at the lift {2} · {3} changes": "Partenza {1} · all’impianto {2} · {3} cambi",
 "Closed as of {1}.": "Chiuso, stato alle {1}.",
-"Not every station could be compared.": "Non è stato possibile confrontare tutte le stazioni."
+"Not every station could be compared.": "Non è stato possibile confrontare tutte le stazioni.",
+"{1} min on foot": "{1} min a piedi",
+"{1} h on foot": "{1} h a piedi",
+"{1} h {2} min on foot": "{1} h {2} min a piedi",
+"Leave {1} \u00b7 at the lift {2} \u00b7 on foot": "Partenza {1} · all’impianto {2} · a piedi",
+"No valley station is known here.": "Qui non è nota nessuna stazione a valle."
 }
