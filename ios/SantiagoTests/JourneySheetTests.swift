@@ -358,8 +358,39 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(JourneyListModel.next(list, insteadOf: "off", ctx(19))?.id, "later")
         XCTAssertNil(JourneyListModel.next(list, insteadOf: "off", ctx(50)))
         XCTAssertNil(JourneyListModel.next([off], insteadOf: "off", ctx(5)))
+        // one before it is taken only where there is none after it, and then the last
+        let early = [j("first", 6), j("before", 8), off]
+        XCTAssertEqual(JourneyListModel.next(early + [j("runs", 20)], insteadOf: "off", ctx(0))?.id, "runs")
+        XCTAssertEqual(JourneyListModel.next(early, insteadOf: "off", ctx(0))?.id, "before")
+        // to be there by a time: what is later than that comes last
+        XCTAssertEqual(JourneyListModel.next(early + [j("runs", 20)], insteadOf: "off", by: off.end, ctx(0))?.id, "before")
+        XCTAssertEqual(JourneyListModel.next([off, j("runs", 20)], insteadOf: "off", by: off.end, ctx(0))?.id, "runs")
+        // another day
+        let morning = j("morning", 17 * 60)
+        XCTAssertEqual(JourneyListModel.next([off, morning], insteadOf: "off", ctx(5))?.clock, "\(morning.row(ctx(5)).leave) tomorrow")
         // with an add-on's way before it, it is too late for the first
         XCTAssertEqual(JourneyListModel.next(list, insteadOf: "off", spans: ["runs": TripSpan(start: Double(Fx.at(2)))], ctx(5))?.id, "later")
+    }
+
+    /// Heard as cancelled, and then the signal goes: it stays cancelled until something newer is heard.
+    func testACancellationStaysWithoutASignal() {
+        var t = timeline()
+        let later = ctx(30) // (an answer counts as today's truth for 100 s)
+        func hear(cancelled: Bool, at: UInt32) {
+            t.take(t.toAsk(now: Double(at)).map { a in (a, .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (a.trip, a.date, cancelled) }) }, at: Date(kante: at))
+        }
+        hear(cancelled: true, at: Fx.at(0))
+        for c in [ctx(0), later] {
+            XCTAssertTrue(t.isCancelled(c))
+            XCTAssertFalse(t.canBeMade(c))
+            XCTAssertEqual(t.firstAction(c).state, .cancelled)
+            XCTAssertEqual(t.row(c).title, "Cancelled")
+            XCTAssertEqual(ride(t, 0, c).trouble, "Cancelled")
+        }
+        t.take(t.toAsk(now: Double(Fx.at(1))).map { ($0, nil) }, at: Date(kante: Fx.at(1)))
+        XCTAssertTrue(t.isCancelled(later), "no answer is none")
+        hear(cancelled: false, at: Fx.at(2))
+        XCTAssertFalse(t.isCancelled(ctx(2)))
     }
 
     func testTheHeadSaysWhichDayItIs() {

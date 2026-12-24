@@ -16,6 +16,7 @@ final class LiveServices {
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
         onboard = OnboardStore(app: app)
+        app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }
         TripActivityActions.end = { [tracking] in
             if tracking.isTracking { tracking.stop() } else {
@@ -75,12 +76,14 @@ final class LiveServices {
             if a.action == .replan { tracking.replan() }
             return
         }
-        if let t = tracking.trip, TripReminders.tripID(t) == a.trip { return openTracking() }
-        if let j = app.journeys.allOpen.first(where: { j in app.journeys.timelines[j.id].map(TripReminders.tripID) == a.trip }) {
+        if let t = tracking.trip, TripReminders.isTrip(a.trip, a.journey, t) { return openTracking() }
+        if let j = app.journeys.allOpen.first(where: { j in app.journeys.timelines[j.id].map { TripReminders.isTrip(a.trip, a.journey, $0) } == true }) {
             app.path = [.journeys, .journeyDetail(j.id)]
             show(j, isStarted: a.action == .start)
         } else if let journey = a.journey {
-            Task { if case .found(let j) = await app.journeys.reopen(journey) { show(j, isStarted: a.action == .start) } }
+            // (the planner has a cancelled ride no more: the reminder has the journey itself, with what was heard of it)
+            let kept = reminders.rules.reminder(ofTrip: a.trip)?.kept
+            Task { if case .found(let j) = await app.journeys.reopen(journey, orShow: kept) { show(j, isStarted: a.action == .start) } }
         } else if app.journeys.plannedTo != nil || app.journeys.copy != nil { app.path = [.journeys] }
     }
     private func show(_ j: Journey, isStarted: Bool) {
