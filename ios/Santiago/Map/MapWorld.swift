@@ -19,6 +19,9 @@ protocol MapWorld: AnyObject {
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
     /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
     var labels: [CGRect] { get }
+    /// The map has laid out its signs and their names: the ground's names, which the world draws itself, go beside them.
+    /// - Parameter reserved: points of the map's view that no name gets
+    func laidOut(_ signs: [WorldSign], reserved: [CGRect])
     /// The place of the ground seen at a point of the screen; nil: as the flat map has it.
     func place(under p: CGPoint) -> CLLocationCoordinate2D?
     /// The map stands still: where its middle has to be, and its zoom, for the middle of the screen to lie on the land. The picture
@@ -39,5 +42,6 @@ protocol MapWorld: AnyObject {
 }
 
 extension MapWorld {
+    func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
     func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
 }

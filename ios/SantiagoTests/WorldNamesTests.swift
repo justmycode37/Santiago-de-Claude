@@ -91,8 +91,8 @@ struct WorldNamesTests {
     // MARK: Which names
 
     private static let valley = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
-    private static func frame(zoom: Double, pitch: Double = 60, bearing: Double = 0) -> WorldFrame {
-        WorldFrame(MapCamera(middle: valley, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(valley), shift: 800)
+    private static func frame(zoom: Double, pitch: Double = 60, bearing: Double = 0, time: Double = 0) -> WorldFrame {
+        WorldFrame(MapCamera(middle: valley, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(valley), shift: 800, time: time)
     }
 
     @Test func inTheMiddleItIsTheMapsOwnZoom() {
@@ -230,46 +230,6 @@ struct WorldNamesTests {
         #expect(letters("5\u{2032}\u{202f}山") == Array("5' ".unicodeScalars.map(\.value)))
     }
 
-    /// A map that stands still: names come with their letters, take on the dark map's colours right after, and stand where the land is, not where the map's middle is.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesComeToAMapAtRest() async throws {
-        // (one of them on a mountain so high that it is behind the eye)
-        let two = Self.packed([Thing(layer: "place", points: [Self.at(0, 0)], words: ["name:latin": "ABCDE", "class": "village", "rank": "5"]),
-                               Thing(layer: "place", points: [Self.at(0, 400)], words: ["name:latin": "FGHIJ", "class": "village", "rank": "5"])])
-        let here = "/14/\(Self.key.x)/\(Self.key.y).pbf", font = Self.letters(), middle = LocalFrame(Self.valley)
-        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "names-\(UUID())"), fetch: { url in
-            let path = url.path
-            if path.hasSuffix("tiles.json") { return (Data("{}".utf8), 200) }
-            if path.contains("/fonts/") { return (font, 200) }
-            return path.hasSuffix(here) ? (two, 200) : (Data(), 404)
-        })
-        GroundDrawing.folder = Self.folder
-        let part = NamePart(), made = await WorldPicture(feed: feed) { $0.add(GridPart(Self.valley, height: 800, heights: { middle.metres($0).y > 200 ? 4500 : 800 })); $0.add(part) }
-        let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
-        var shown: [NamePart.Shown] = [], shows = 0, vanished = 0
-        part.show = { now in
-            shows += 1
-            if now.isEmpty, !shown.isEmpty { vanished += 1 }
-            shown = now
-        }
-        #expect(await p.rest(camera) { !shown.isEmpty })
-        #expect(shown.map(\.name.text) == ["ABCDE"])
-        let light = try #require(shown.first).name.look.ink
-        p.renderer.context.look = .dark
-        #expect(await p.rest(camera) { shown.first.map { $0.name.look.ink.x > light.x } == true }, "the change is not forgotten")
-        // …and they stay when memory is short and another page lies over the map, one right after the other.
-        p.renderer.shrink()
-        p.renderer.sleep()
-        let before = shows
-        #expect(await p.rest(camera) { shows > before })
-        #expect(vanished == 0 && shown.map(\.name.text) == ["ABCDE"])
-        // …and also until the tiles are there again after it was out of sight.
-        let then = shows
-        p.renderer.context.isSeen = false
-        part.shrink()
-        #expect(await p.rest(camera) { shows > then })
-        #expect(vanished == 0 && shown.map(\.name.text) == ["ABCDE"])
-    }
-
     @Test func longNamesAreBrokenAndHeightsAreSmaller() throws {
         let g = try NameGlyphs(Self.letters())
         var look = Self.look
@@ -281,5 +241,390 @@ struct WorldNamesTests {
         look.after = 0.5
         #expect(NameWriting("Eiger\n3967", look) { g.glyphs[$0] }.height == 30 + 15 + 4)
         #expect(NameWriting("", look) { g.glyphs[$0] }.width == 4)
+    }
+
+    // MARK: One picture for all
+
+    private static func picture(_ text: String, _ kind: NameStyle.Kind, _ stand: NameStand = NameStand()) throws -> NamePicture {
+        let g = try NameGlyphs(letters())
+        return try #require(NamePicture(.init(text: text, look: look, stand: stand, kind: kind, isDark: false)) { g.glyphs[$0] })
+    }
+    /// Red, green, blue and alpha of a name's picture, so many points from its place.
+    private static func colour(_ p: NamePicture, _ bytes: [UInt8], _ x: Double, _ y: Double) -> [UInt8] {
+        let q = (SIMD2(x, y) - p.corner) * NamePicture.scale, i = (Int(q.y) * p.width + Int(q.x)) * 4
+        return Array(bytes[i..<i + 4])
+    }
+
+    /// The sign is in the name's picture, at its place, and an empty pixel is all round.
+    @Test func aSignIsInItsNamesPicture() throws {
+        let town = try Self.picture("AB", .place, NameStand(anchor: SIMD2(0, 0.5), moved: SIMD2(8, 0), spot: "circle_dark_grey_8"))
+        let summit = try Self.picture("AB\n12", .peak), quarter = try Self.picture("AB", .place)
+        for p in [town, summit, quarter] {
+            let b = p.pixels()
+            #expect(b.count == p.width * p.height * 4)
+            #expect((0..<p.height).allSatisfy { y in b[(y * p.width) * 4 + 3] == 0 && b[(y * p.width + p.width - 1) * 4 + 3] == 0 })
+            #expect((0..<p.width).allSatisfy { x in b[x * 4 + 3] == 0 && b[((p.height - 1) * p.width + x) * 4 + 3] == 0 })
+            #expect(b.enumerated().allSatisfy { i, v in v <= b[i | 3] })
+        }
+        // (a ring: the colour of the ground in it)
+        let t = town.pixels()
+        #expect(Self.colour(town, t, 0.1, 0.1) == [255, 255, 255, 255] && Self.colour(town, t, 3.4, 0.1) == [0, 0, 0, 255] && Self.colour(town, t, -4.6, 0.1)[3] < 60)
+        // (on the pictures from above swisstopo's rings are black, whatever colour the letters have)
+        let above = try Self.picture("AB", .place, NameStand(anchor: SIMD2(0, 0.5), moved: SIMD2(8, 0), spot: "circle_black_8")), a = above.pixels()
+        #expect(Self.colour(above, a, 0.1, 0.1) == [255, 255, 255, 255] && Self.colour(above, a, 3.4, 0.1) == [48, 48, 48, 255])
+        #expect(town.sign.width == 8 && town.places == [CGRect(x: 8, y: -15, width: 28, height: 30)])
+        // The line goes up from the summit to under its height; the letters are above it.
+        let s = summit.pixels()
+        #expect(Self.colour(summit, s, 0.05, -7) == [0, 0, 0, 255] && Self.colour(summit, s, 3, -7)[3] == 0 && Self.colour(summit, s, 0.05, -1.5) == [0, 0, 0, 255])
+        #expect(summit.places.count == 1 && abs(summit.places[0].maxY + NameSign.line) < 0.01 && abs(summit.places[0].midX) < 0.01)
+        #expect(quarter.lower == [0, -13, 13] && quarter.places[1].minY == quarter.places[0].minY - 13)
+    }
+
+    @Test func swisstoposSpotsAreDiscs() {
+        #expect(NameSign.discs("dot_dark_grey_4")?.map(\.size) == [4] && NameSign.discs("dark|circle_dark_grey_8")?.map(\.size) == [8, 5.5])
+        #expect(NameSign.discs("circle_circle_dark_grey_12")?.map(\.isLine) == [true, false, true, false] && NameSign.discs("dot_circle_dark_grey_12")?.map(\.size) == [12, 9.5, 6.5])
+        #expect(NameSign.discs("box_white_grey_casing_3") == nil && NameSign.discs("dot_blue") == nil && NameSign.discs("") == nil)
+    }
+
+    /// However names come and go, no two are in one place, and all of the room comes back.
+    @Test func picturesNeverLieOnEachOther() throws {
+        var atlas = NameAtlas(width: 512, height: 256), there: [NameAtlas.Spot] = [], seed: UInt64 = 11, full = 0
+        func some(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int(seed >> 33) % n }
+        for _ in 0..<3000 {
+            if let s = atlas.take(20 + some(150), 14 + some(50)) {
+                #expect(s.x >= 0 && s.y >= 0 && s.x + s.width <= 512 && s.y + s.height <= 256)
+                #expect(!there.contains { $0.x < s.x + s.width && s.x < $0.x + $0.width && $0.y < s.y + s.height && s.y < $0.y + $0.height })
+                there.append(s)
+            } else { full += 1; for _ in 0..<min(5, there.count) { atlas.give(there.remove(at: some(there.count))) } }
+        }
+        #expect(full > 100 && there.count > 5)
+        there.forEach { atlas.give($0) }
+        #expect(atlas.take(512, 256) != nil && atlas.take(1, 1) == nil)
+        var other = NameAtlas(width: 512, height: 256)
+        #expect(other.take(513, 10) == nil && other.take(10, 257) == nil)
+    }
+
+    /// Beside a stop, not over it; not behind a mountain; the more important first, and where it is it stays.
+    @Test func namesHaveTheirPlaceInTheWorld() {
+        let f = Self.frame(zoom: 13, pitch: 60), o = f.anchor
+        func name(_ east: Double, _ north: Double, stays: Int? = nil) -> NameBoard.Name {
+            NameBoard.Name(at: o.place(SIMD2(east, north)), sign: CGRect(x: -0.5, y: -0.5, width: 1, height: 1), places: [0, -13, 13].map { CGRect(x: -30, y: -6 + $0, width: 60, height: 12) }, stays: stays)
+        }
+        func land(_ c: CLLocationCoordinate2D) -> Double? { 800 }
+        func place(_ n: [NameBoard.Name], _ signs: [WorldSign] = [], _ labels: [CGRect] = [], land: (CLLocationCoordinate2D) -> Double? = land) -> [Int?] { NameBoard.place(n, beside: signs, labels: labels, f, land: land) }
+        #expect(place([name(0, 0), name(5, 0)]) == [0, nil] && place([name(0, 0), name(1000, 0)]) == [0, 0])
+        #expect(place([name(0, 90_000), name(0, -30_000)]) == [nil, nil], "not on the screen")
+        let stop = WorldSign(at: o.place(.zero), area: CGRect(x: -20, y: 4, width: 40, height: 12))
+        #expect(place([name(0, 0)], [stop]) == [1] && place([name(0, 0, stays: 2)]) == [2])
+        #expect(place([name(0, 0)], [], [CGRect(origin: .zero, size: f.size)]) == [nil])
+        #expect(NameBoard.place([name(0, 0, stays: 0)], beside: [], labels: [], reserved: [CGRect(x: 215, y: 433, width: 30, height: 8)], f, land: land) == [1], "who the map is from")
+        #expect(place([name(0, 2200)]) == [0] && place([name(0, 2200)], land: { let m = o.metres($0); return 800 + max(0, 900 - abs(m.y - 1500) * 3) }) == [nil])
+        var many: [NameBoard.Name] = []
+        for x in -10..<10 { for y in -4..<16 { many.append(name(Double(x) * 300, Double(y) * 600)) } }
+        let shown = place(many).count { $0 != nil }
+        #expect(shown > 5 && shown <= MapLabelLayout.most)
+    }
+
+    // MARK: From one answer to the next
+
+    /// What is asked of a `NameMaker`, with tiles and letters that are there.
+    private static func ask(_ zoom: Double, at time: Double, _ tiles: [TileKey: TileBlob], nothing: Set<TileKey> = [], fonts: [Int] = Array(NameStyle.fonts.indices), style: String = "ground-light",
+                            shownAt: Double = 0, generation: Int = 0) throws -> NameMaker.Ask {
+        GroundDrawing.folder = folder
+        let font = try #require(try GlyphSource().decode(letters(), TileKey(0, 0, 0)))
+        return NameMaker.Ask(frame: frame(zoom: zoom, pitch: 50, time: time), style: style, tiles: tiles, nothing: nothing, letters: Dictionary(uniqueKeysWithValues: fonts.map { (TileKey($0, 0, 0), font) }), noLetters: [], signs: [], labels: [],
+                             land: { _ in 800 }, shownAt: shownAt, generation: generation)
+    }
+    private static func blob(_ things: [Thing]) throws -> TileBlob { try #require(try VectorSource(name: "base").decode(packed(things), key)) }
+    private static func answer(_ maker: NameMaker, _ a: NameMaker.Ask) async throws -> NameMaker.Answer { try #require(await maker.make(a)) }
+    /// How many of them stay.
+    private static func stay(_ b: NameBatch) -> Int { b.names.count { $0.left == NameShader.Name.stays } }
+
+    /// The map is zoomed out, or in, and no tile of the new level is there: who is seen stands, a coarser tile says who else there is, and only who is known to have gone goes.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameStandsUntilItIsKnownThatItHasGone() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), tiles = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0)])]
+        let first = try await Self.answer(maker, Self.ask(14.5, at: 1, tiles))
+        #expect(first.keys.contains(Self.key) && first.batch.map(Self.stay) == 1)
+        // zoomed out: another tile is wished for, and is not there
+        let far = 13.0, out = try await Self.answer(maker, Self.ask(far, at: 2, tiles, shownAt: 1))
+        #expect(!out.keys.contains(Self.key))
+        #expect(out.batch == nil, "nothing has changed")
+        // there is nothing in it: now it goes
+        let gone = try await Self.answer(maker, Self.ask(far, at: 3, tiles, nothing: out.keys, shownAt: 1))
+        #expect(gone.batch.map { $0.names.count } == 1 && gone.batch.map(Self.stay) == 0)
+        // …and once it has faded away it is no longer drawn
+        let after = try await Self.answer(maker, Self.ask(far, at: 4, tiles, nothing: out.keys, shownAt: 3))
+        #expect(after.batch?.names.isEmpty == true)
+
+        // zoomed in: the tile that is there is a coarser one
+        let up = GroundPages.parent(Self.key, up: 2), r = GroundPages.rect(up), f = LocalFrame(Self.valley), k = 4096 / r.width
+        func thing(_ name: String, _ east: Double) -> Thing {
+            Thing(layer: "place", points: [SIMD2(Int((f.x + east * f.metre - r.west) * k), Int((f.y - r.north) * k))], words: ["name:latin": name, "class": "suburb", "rank": "5"])
+        }
+        let coarse = [up: try Self.blob([thing("ABCDE", 0)])], near = 15.0
+        let filled = try await Self.answer(maker, Self.ask(near, at: 5, coarse, shownAt: 4))
+        #expect(filled.used.contains(up) && !filled.keys.contains(up))
+        #expect(filled.batch.map(Self.stay) == 1)
+        // (only where the finer one is not there: that one knows better)
+        let known = try await Self.answer(maker, Self.ask(near, at: 6, coarse, nothing: filled.keys, shownAt: 5))
+        #expect(known.batch.map(Self.stay) == 0 && !known.used.contains(up))
+    }
+
+    /// The same name further along the street, or in a part of the map that is there already, takes nobody's place; close by it does. And far above, a street's name is not left standing.
+    @Test func theSameNameFarAwayTakesNoPlace() throws {
+        let street = Thing(layer: "transportation_name", points: [Self.at(-300, 0), Self.at(300, 0)], words: ["name:latin": "Fuhren", "class": "minor"]), near = Self.frame(zoom: 15.4, pitch: 45)
+        let n = try #require(WorldNames.names([(Self.key, try Self.tile([street]))], try Self.style(), near) { _ in 800 }.first), gaps = [GroundPages.parent(Self.key, up: 4)], o = near.anchor
+        #expect(n.tile == Self.key && n.isLine && abs(n.zoom - 15.4) < 0.1)
+        func other(_ east: Double) -> WorldName { var m = n; (m.id, m.at) = ("\(east)", o.place(SIMD2(east, 0))); return m }
+        func stay(_ list: [WorldName], beside found: [WorldName] = [], zoom: Double = 14.4) -> [String] { WorldNames.staying(list, gaps: gaps, beside: found, Self.frame(zoom: zoom, pitch: 45)) { _ in 800 }.map(\.id) }
+        #expect(stay([n]) == [n.id] && stay([n], beside: [other(2000)]) == [n.id] && stay([n], beside: [other(300)]) == [] && stay([n], beside: [n]) == [])
+        #expect(stay([n, other(2000)]).count == 2 && stay([n, other(300)]).count == 1)
+        #expect(stay([n], zoom: 13.2) == [])
+        #expect(WorldNames.staying([n], gaps: [], beside: [], near) { _ in 800 }.isEmpty)
+    }
+
+    /// The tile of the new level is not there, and the map changes its colours: the name takes them on from the tile it is from.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameThatStandsTakesOnOtherColours() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), tiles = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0)])]
+        _ = try await Self.answer(maker, Self.ask(14.5, at: 1, tiles))
+        let dark = try await Self.answer(maker, Self.ask(13, at: 2, tiles, style: "ground-dark", shownAt: 1))
+        #expect(!dark.keys.contains(Self.key) && dark.used.contains(Self.key))
+        #expect(dark.batch.map(Self.stay) == 1 && dark.load?.copies.count == 1)
+        // (without that tile it stands as it is)
+        let light = try await Self.answer(maker, Self.ask(13, at: 3, [:], shownAt: 2))
+        #expect(light.batch == nil)
+    }
+
+    /// Other colours have another typeface for summits: until its letters are there the name stays as it was.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameStandsUntilItsNewLettersAreThere() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), f = 15.0
+        let summit = Thing(layer: "mountain_peak", points: [Self.at(0, 0)], words: ["name:latin": "ABCDE", "class": "peak", "rank": "1"]), tiles = [Self.key: try Self.blob([summit])]
+        let italic = try #require(NameStyle.fonts.firstIndex(of: "Frutiger Neue Italic"))
+        let first = try await Self.answer(maker, Self.ask(f, at: 1, tiles, fonts: [italic]))
+        #expect(first.batch.map(Self.stay) == 1)
+        let waits = try await Self.answer(maker, Self.ask(f, at: 2, tiles, fonts: [italic], style: "ground-satellite", shownAt: 1))
+        #expect(!waits.missing.isEmpty && waits.batch == nil)
+        let there = try await Self.answer(maker, Self.ask(f, at: 3, tiles, style: "ground-satellite", shownAt: 1))
+        #expect(there.missing.isEmpty && there.batch.map(Self.stay) == 1 && there.load?.copies.count == 1)
+    }
+
+    /// A picture with room for one name alone: the next one waits until the one before has faded away, and is only then copied to its place.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aPlaceInThePictureIsFreeOnceItsNameHasGone() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), f = 15.0, tiles = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0)])]
+        let alone = try await Self.answer(NameMaker(device), Self.ask(f, at: 1, tiles)), size = try #require(alone.load?.copies.first).spot
+        let maker = NameMaker(device, wide: size.width + 8, high: size.height + 8)
+        let first = try await Self.answer(maker, Self.ask(f, at: 1, tiles))
+        #expect(first.load?.copies.map(\.spot) == [size] && !first.isShort)
+        let full = try await Self.answer(maker, Self.ask(f, at: 2, tiles, style: "ground-dark", shownAt: 1))
+        #expect(full.isShort && full.load == nil && full.batch.map(Self.stay) == 0 && full.batch?.names.count == 1)
+        let fading = try await Self.answer(maker, Self.ask(f, at: 2.1, tiles, style: "ground-dark", shownAt: 2))
+        #expect(fading.isShort && fading.load == nil)
+        let next = try await Self.answer(maker, Self.ask(f, at: 2.5, tiles, style: "ground-dark", shownAt: 2))
+        #expect(!next.isShort && next.load?.copies.map(\.spot) == [size] && next.batch.map(Self.stay) == 1)
+    }
+
+    /// A name without room for its new look keeps the old one while another goes, whose room it gets then.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameWaitsForTheRoomOfOneThatGoes() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), f = 15.0, both = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0), Self.quarter("FGHIJ", 0, 250)])]
+        let spots = try #require(try await Self.answer(NameMaker(device), Self.ask(f, at: 1, both)).load).copies.map(\.spot), size = try #require(spots.first)
+        try #require(spots.count == 2)
+        let maker = NameMaker(device, wide: size.width + 8, high: 2 * (size.height + 8))
+        let first = try await Self.answer(maker, Self.ask(f, at: 1, both))
+        #expect(first.batch.map(Self.stay) == 2 && !first.isShort)
+        // the second one is hidden by a vehicle's label, the first is to have other colours
+        var ask = try Self.ask(f, at: 2, both, style: "ground-dark", shownAt: 1)
+        let up = try #require(ask.frame.point(ask.frame.metres(LocalFrame(Self.valley).place(SIMD2(0, 250)), height: 800)))
+        ask.labels = [CGRect(x: up.x - 60, y: up.y - 30, width: 120, height: 60)]
+        let waits = try await Self.answer(maker, ask)
+        #expect(waits.isShort && waits.load == nil && waits.batch.map(Self.stay) == 1 && waits.batch?.names.count == 2)
+        var again = try Self.ask(f, at: 3, both, style: "ground-dark", shownAt: 2)
+        again.labels = ask.labels
+        let next = try await Self.answer(maker, again)
+        #expect(!next.isShort && next.load?.copies.count == 1 && next.batch.map(Self.stay) == 1 && next.batch?.names.count == 1)
+    }
+
+    /// Two gaps, one with a coarser tile right above it, one with only the one above that: each speaks only for its own.
+    @Test func aCoarserTileSpeaksOnlyForItsOwnGap() throws {
+        let up = GroundPages.parent(Self.key), m = LocalFrame(Self.valley), n = Double(1 << 13), at = SIMD2(Int((m.x * n - Double(up.x)) * 4096), Int((m.y * n - Double(up.y)) * 4096))
+        let t = try Self.tile([Thing(layer: "place", points: [at], words: ["name:latin": "ABCDE", "class": "suburb", "rank": "5"])]), s = try Self.style(), f = Self.frame(zoom: 15, pitch: 30)
+        func names(_ gaps: [TileKey]) -> Int { WorldNames.names([], coarser: [(up, t, gaps)], s, f) { _ in 800 }.count }
+        let beside = try #require((0..<4).map { GroundPages.child(up, $0) }.first { $0 != Self.key })
+        #expect(names([Self.key]) == 1 && names([beside]) == 0 && names([]) == 0)
+    }
+
+    /// Whatever comes first, an old question or the word that all has gone: of what was before nothing is left, and nothing of it is answered.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func anOldQuestionIsNotAnswered() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), f = 15.0, tiles = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0)])]
+        let first = try await Self.answer(maker, Self.ask(f, at: 1, tiles))
+        #expect(first.load != nil)
+        await maker.clear(for: 1)
+        let old = await maker.make(try Self.ask(f, at: 2, tiles))
+        #expect(old == nil)
+        // (the new one can be here before the word is)
+        let new = try await Self.answer(maker, Self.ask(f, at: 3, tiles, generation: 2))
+        #expect(new.generation == 2 && new.load?.copies.count == 1 && new.batch.map(Self.stay) == 1)
+        await maker.clear(for: 2)
+        let same = try await Self.answer(maker, Self.ask(f, at: 4, tiles, shownAt: 3, generation: 2))
+        #expect(same.batch == nil, "it is there")
+    }
+
+    /// Not in every frame, whatever the reason; other colours at once.
+    @Test func namesAreAskedForInTheirTurn() {
+        func seen(_ zoom: Double, _ style: String = "ground-light") -> NameTurn.Seen { .init(latitude: 46, longitude: 7, zoom: zoom, pitch: 50, bearing: 0, shift: 0, style: style, version: 0, land: 0) }
+        var turn = NameTurn()
+        #expect(turn.wait(seen(12), 5) == 0)
+        turn.ask(seen(12), 5)
+        #expect(turn.wait(seen(12), 5.1) == nil && turn.wait(seen(12), 9) == nil)
+        #expect(abs((turn.wait(seen(13), 5.1) ?? 0) - 0.15) < 0.001 && turn.wait(seen(13), 5.3) == 0)
+        #expect(turn.wait(seen(12, "ground-dark"), 5.1) == 0)
+        // (not all had room in the picture)
+        turn.again()
+        #expect(abs((turn.wait(seen(12), 5.1) ?? 0) - 0.15) < 0.001 && turn.wait(seen(12), 5.3) == 0)
+    }
+
+    /// While a question holds the tiles nothing is put among them: what comes then is there after the answer.
+    @Test func whatComesDuringAnAnswerIsThereAfterIt() throws {
+        let blob = try Self.blob([Self.quarter("ABCDE", 0, 0)]), other = TileKey(3, 1, 1), none = TileKey(3, 2, 2)
+        var s = NameStock()
+        s.came(Self.key, blob)
+        s.ask()
+        s.came(other, blob)
+        s.came(none, nil)
+        #expect(Set(s.there.keys) == [Self.key] && s.none.isEmpty)
+        s.answered()
+        #expect(Set(s.there.keys) == [Self.key, other] && s.none == [none] && s.knows(none) && !s.knows(TileKey(3, 3, 3)))
+        s.keep([other])
+        #expect(Set(s.there.keys) == [other])
+        // (all of it goes while a question is asked)
+        s.ask()
+        s.came(Self.key, blob)
+        s.clear()
+        s.answered()
+        #expect(s.there.isEmpty && s.none.isEmpty)
+    }
+
+    /// Pictures of names on their way into the one of all: each once and in their order, but after a lost frame all of those again that may not have come.
+    @Test func whatALostFrameWasToCopyIsCopiedAgain() {
+        var l = NameLoads<Int>()
+        var follows = false
+        func due(_ finished: Int, _ failures: Int, in frame: Int) -> [Int] {
+            follows = l.look(finished: finished, failures: failures)
+            var out: [Int] = []
+            while let n = l.next { out.append(n); l.sent(in: frame) }
+            return out
+        }
+        l.add(1)
+        #expect(due(0, 0, in: 1) == [1] && due(0, 0, in: 2) == [] && follows)
+        l.add(2)
+        #expect(due(1, 0, in: 3) == [2])
+        // Frame 3 is lost; what came with frame 1 is there.
+        l.add(3)
+        #expect(due(3, 1, in: 4) == [2, 3])
+        #expect(due(3, 1, in: 5) == [] && follows && due(4, 1, in: 6) == [] && follows)
+        #expect(due(5, 1, in: 7) == [] && !follows, "then the map rests")
+    }
+
+    // MARK: On the screen
+
+    /// Tiles with these things in the one round the valley, and letters.
+    @MainActor private static func feed(_ things: [Thing]) -> TileFeed {
+        GroundDrawing.folder = folder
+        let tile = packed(things), font = letters(), here = "/14/\(key.x)/\(key.y).pbf"
+        return TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "names-\(UUID())"), fetch: { url in
+            let path = url.path
+            if path.hasSuffix("tiles.json") { return (Data("{}".utf8), 200) }
+            if path.contains("/fonts/") { return path.hasSuffix("/0-255.pbf") ? (font, 200) : (Data(), 404) }
+            return path.hasSuffix(here) ? (tile, 200) : (Data(), 404)
+        })
+    }
+    /// A quarter: its name stands in its middle.
+    private static func quarter(_ name: String, _ east: Double, _ north: Double) -> Thing { Thing(layer: "place", points: [at(east, north)], words: ["name:latin": name, "class": "suburb", "rank": "5"]) }
+    /// The share of points round the middle of the screen, or so much lower, that have the letters' grey: the grid has other colours.
+    @MainActor private static func letters(_ p: WorldPicture, at y: Double, grey: Double = 0x76) -> Double {
+        let all = stride(from: -22.0, through: 22, by: 1).flatMap { x in stride(from: -4.0, through: 4, by: 1).map { CGPoint(x: 201 + x, y: 437 + y + $0) } }
+        return Double(all.count { simd_length(p.colour($0) - grey / 255) < 0.05 }) / Double(all.count)
+    }
+
+    /// A map that stands still: names come with their letters, take on the dark map's colours right after, stand where the land is, not where the map's middle is,
+    /// and stay when memory is short and when another page lies over the map.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesComeToAMapAtRest() async throws {
+        // (one of them on a mountain so high that it is behind the eye)
+        let middle = LocalFrame(Self.valley), part = NamePart()
+        let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0), Self.quarter("FGHIJ", 0, 400)])) {
+            $0.add(GridPart(Self.valley, height: 800, heights: { middle.metres($0).y > 200 ? 4500 : 800 }))
+            $0.add(part)
+        }
+        let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        #expect(await p.rest(camera) { Self.letters(p, at: 0) > 0.4 && part.count == 1 })
+        p.renderer.context.look = .dark
+        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 }, "the change is not forgotten")
+        p.renderer.shrink()
+        p.renderer.sleep()
+        var least = 1.0
+        for _ in 0..<60 {
+            await p.draw(camera)
+            least = min(least, Self.letters(p, at: 0, grey: 0x9A))
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(least > 0.4 && part.count == 1, "in no frame without it: \(least)")
+        // Out of sight they go, and are there again after that.
+        p.renderer.context.isSeen = false
+        part.shrink()
+        #expect(part.count == 0)
+        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 })
+    }
+
+    /// The world's big buffers are full: names do not need them, and one that is seen does not go. A frame that asks just as all of it goes gets nothing old, and names come again after that.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesComeWhereThereIsNoRoomForMore() async throws {
+        let part = NamePart(), made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        p.renderer.gpu.arena.limit = 0
+        #expect(await p.rest(camera) { Self.letters(p, at: 0) > 0.4 && part.isSettled })
+        p.renderer.context.look = .dark
+        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 && part.isSettled })
+        // An answer is on its way when all of it goes.
+        p.renderer.context.look = .light
+        p.prepare(camera)
+        #expect(!part.isSettled)
+        p.renderer.context.isSeen = false
+        part.shrink()
+        for _ in 0..<40 {
+            #expect(part.count == 0)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await p.draw(camera)
+        #expect(part.count == 0, "the old answer is not shown")
+        #expect(await p.rest(camera) { Self.letters(p, at: 0) > 0.4 && part.count == 1 })
+    }
+
+    /// The whole way: tiles and letters are asked for, and the name stands upright at its place, however the map is turned; beside a stop it is moved, and it goes when there is no room.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameIsDrawnAtItsPlace() async throws {
+        let part = NamePart(), made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made)
+        #expect(p.renderer.troubles == [])
+        func letters(at y: Double) -> Double { Self.letters(p, at: y) }
+        func draw(_ bearing: Double, _ isThere: () -> Bool) async throws {
+            for _ in 0..<600 {
+                await p.draw(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50, bearing))
+                if part.isSettled, isThere() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        for bearing in [0.0, 90, 215] {
+            try await draw(bearing) { letters(at: 0) > 0.4 }
+            #expect(part.count == 1 && letters(at: 0) > 0.4 && letters(at: 40) < 0.1, "\(bearing): \(letters(at: 0))")
+        }
+        let stop = WorldSign(at: Self.valley, area: CGRect(x: -30, y: 3, width: 60, height: 8))
+        #expect(part.stand(beside: [stop], labels: []) && !part.stand(beside: [stop], labels: []))
+        try await draw(0) { letters(at: -13) > 0.4 && letters(at: 0) < 0.3 }
+        #expect(letters(at: -13) > 0.4)
+        _ = part.stand(beside: [], labels: [CGRect(x: 0, y: 0, width: 402, height: 874)])
+        try await draw(0) { letters(at: 0) < 0.1 && letters(at: -13) < 0.1 }
+        #expect(letters(at: 0) < 0.1 && letters(at: -13) < 0.1)
+        // …and there again after its memory was given back.
+        _ = part.stand(beside: [], labels: [])
+        p.renderer.shrink()
+        try await draw(0) { letters(at: 0) > 0.4 }
+        #expect(letters(at: 0) > 0.4)
     }
 }

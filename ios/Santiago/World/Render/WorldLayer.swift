@@ -73,7 +73,7 @@ final class WorldMap: MapWorld {
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
     private var isOffline = false
-    private let names = WorldNamesLayer(), lines = LinePart()
+    private let names = NamePart(), lines = LinePart()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
@@ -107,9 +107,7 @@ final class WorldMap: MapWorld {
         WorldParts.add(to: r)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
         r.add(lines)
-        r.add(names.part)
-        host.attach(names)
-        r.showing = { [weak self] in self?.names.isShown = $0 }
+        r.add(names)
         cover()
         // (for the next start; not while the map is still being drawn for the first time)
         Task(priority: .background) {
@@ -122,7 +120,6 @@ final class WorldMap: MapWorld {
     isolated deinit {
         watching.forEach(NotificationCenter.default.removeObserver)
         path.cancel()
-        host?.detach(names)
     }
 
     private func cover() {
@@ -164,6 +161,7 @@ final class WorldMap: MapWorld {
 
     /// (the vehicles are the map's own still)
     var labels: [CGRect] { [] }
+    func laidOut(_ signs: [WorldSign], reserved: [CGRect]) { if names.stand(beside: signs, labels: labels, reserved: reserved), renderer.blend > 0 { layerNow?.setNeedsDisplay() } }
 
     func place(under p: CGPoint) -> CLLocationCoordinate2D? {
         guard renderer.blend > 0, let f = renderer.frame else { return nil }

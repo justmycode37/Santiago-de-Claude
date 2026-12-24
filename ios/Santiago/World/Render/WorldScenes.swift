@@ -36,7 +36,7 @@ enum WorldScenes {
         "world-meter": { app, at in await meter(app, at) },
         // (the same without the map's names, to see what they cost)
         "world-meter-bare": { app, at in
-            WorldNamesLayer.isOff = true
+            NamePart.isOff = true
             await meter(app, at)
         },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
@@ -75,6 +75,7 @@ enum WorldScenes {
         guard let r = renderer(app) else { return }
         r.numbers.on = true
         _ = MapCost.take()
+        NameCost.begin()
         let c = camera(at)
         for i in 1...4 {
             app.map.setCamera(heading: c.heading + Double(i) * 90, duration: 2, curve: .linear)
@@ -83,9 +84,12 @@ enum WorldScenes {
         let n = r.numbers
         r.numbers.on = false
         clock?.invalidate()
+        let names = NameCost.end()
         // (the map's own part on the main thread, a frame: names laid out, which are behind the land, signs moved)
         let own = MapCost.take(), frames = Double(max(1, n.cpu.count))
-        note.text = text(n) + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
+        func said(_ v: [Double]) -> String { [0.5, 0.95, 0.99].map { String(format: "%.3f", WorldNumbers.share(v, $0) * 1000) }.joined(separator: " / ") + String(format: " ms, mean %.3f", v.reduce(0, +) / Double(max(1, v.count)) * 1000) }
+        let written = "names " + said(names.map(\.busy)) + "\n  by the clock " + said(names.map(\.wall))
+        note.text = text(n) + "\n" + written + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
     }
 
     private static func text(_ n: WorldNumbers) -> String {
@@ -98,7 +102,7 @@ enum WorldScenes {
     }
 
     private static func label(_ host: MapHost) {
-        note.frame = CGRect(x: 12, y: 60, width: 370, height: 110)
+        note.frame = CGRect(x: 12, y: 60, width: 370, height: 140)
         note.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         note.numberOfLines = 0
         note.textColor = .label
