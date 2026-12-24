@@ -4,8 +4,8 @@ import Foundation
 nonisolated enum GpsMode: Sendable, Equatable {
     /// Not followed, arrived, or long over: only what the app on screen needs.
     case off
-    /// The trip starts within the hour and the app is out of sight: a rough place now and then, which keeps the app running until
-    /// it starts (iOS lets nothing begin in the background).
+    /// The trip starts within the hour and the app is out of sight: a place to about 100 m, looked at now and then. It is asked for
+    /// without a break, also of a phone that lies still: that keeps the app running until the trip starts (iOS lets nothing begin in the background).
     case coarse
     /// On board with stops to go, out of sight: ten metres are enough.
     case ride
@@ -18,8 +18,8 @@ nonisolated enum GpsMode: Sendable, Equatable {
 }
 
 nonisolated extension TripFollower {
-    /// `isPrecise`: the traveller lets the app know where exactly they are. Without that a fix says nothing of the way: a rough one now and
-    /// then keeps the app running, the timetable does the rest.
+    /// `isPrecise`: the traveller lets the app know where exactly they are. Without that a fix says nothing of the way: asking for
+    /// rough ones keeps the app running, the timetable does the rest.
     func gpsMode(isHidden: Bool, isPrecise: Bool = true, now: Double) -> GpsMode {
         let mode = gpsMode(isHidden: isHidden, now: now)
         return isPrecise || mode == .off ? mode : .coarse
