@@ -455,7 +455,7 @@ final class ExploreTests: XCTestCase {
         for day in 12...22 {
             let q = question(at("2027-01-\(day)T09:00")) { q in
                 q.kinds = [.trip]
-                q.data.trips = (0..<6).map { trip("m\($0)", "Mo-Su 10:00-17:00", km: 10 + Double($0)) } + [sight("town", "town", km: 12), sight("fountain", "fountain", km: 1), sight("park", "park", km: 1.2)]
+                q.data.trips = (0..<6).map { trip("m\($0)", "Mo-Su 10:00-17:00", km: 10 + Double($0)) } + [sight("town", "town", km: 12.5), sight("fountain", "fountain", km: 1), sight("park", "park", km: 1.2)]
                     + [ExploreData.Trip(id: "castle", kind: "castle", name: "castle", town: "", hours: "10:00-sunset", website: "", wheelchair: "", at: north(9))]
             }
             let list = q.choose()
