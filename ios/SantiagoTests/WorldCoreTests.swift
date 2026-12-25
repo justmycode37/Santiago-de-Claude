@@ -9,6 +9,14 @@ import Testing
 
 /// The core of the world: where things land on the screen, what is loaded when, and when detail gives way.
 struct WorldFrameTests {
+    /// On a map that lies flat a bridge's deck stays above its underside; all else lies in the plane.
+    @Test func aDeckStaysAboveItsUnderside() {
+        let at = LocalFrame(zurich), flat = WorldFrame(camera(pitch: 0, bearing: 0), anchor: at, shift: 408), tilted = WorldFrame(camera(pitch: 60, bearing: 0), anchor: at, shift: 408)
+        let stands = flat.standing(at, height: 408), lies = flat.place(at, height: 408)
+        #expect(lies.rise == 0 && stands.rise > 0 && stands.rise <= 0.01 && stands.offset == lies.offset)
+        #expect(tilted.standing(at, height: 408).rise == tilted.place(at, height: 408).rise && tilted.rise > 0.01)
+    }
+
     private let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402), size = CGSize(width: 402, height: 874)
 
     private func camera(pitch: Double, bearing: Double, zoom: Double = 16) -> MapCamera { MapCamera(middle: zurich, zoom: zoom, pitch: pitch, bearing: bearing, size: size) }
