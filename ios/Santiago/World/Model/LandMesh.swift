@@ -249,6 +249,8 @@ nonisolated final class LandSheet: Sendable {
     let short: Bool
     /// Which triangles touch which square of a grid over the tile: for square i those from `starts[i]` to `starts[i + 1]`.
     private let squares: Int, starts: [UInt32], touching: [UInt32]
+    /// As many entries as that grid may have, 16 MB. (The app's own tiles have 33,000 at most, for 18,500 triangles; only triangles that lie on each other need this many.)
+    static let most = 4_000_000
 
     init?(_ key: TileKey, _ blob: TileBlob) {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
@@ -267,20 +269,26 @@ nonisolated final class LandSheet: Sendable {
 
         let surface = Int(parts[16].first) / 3, side = max(4, min(64, Int(Double(surface).squareRoot() / 3)))
         squares = side
-        func each(_ body: (Int, Int) -> Void) {
+        var entries = 0
+        func each(isFirst: Bool = false, _ body: (Int, Int) -> Void) {
             blob.read(2, as: LandMesh.Point.self) { p in
                 Self.read(blob, short) { corner in
                     for i in 0..<surface {
                         let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
                         let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
                         let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
+                        if isFirst {
+                            entries += (x1 - x0 + 1) * (y1 - y0 + 1)
+                            if entries > Self.most { return }
+                        }
                         for y in min(y0, side - 1)...min(y1, side - 1) { for x in min(x0, side - 1)...min(x1, side - 1) { body(y * side + x, i) } }
                     }
                 }
             }
         }
         var starts = [UInt32](repeating: 0, count: side * side + 1)
-        each { s, _ in starts[s + 1] += 1 }
+        each(isFirst: true) { s, _ in starts[s + 1] += 1 }
+        guard entries <= Self.most else { return nil }
         for i in 0..<side * side { starts[i + 1] += starts[i] }
         var at = starts, touching = [UInt32](repeating: 0, count: Int(starts[side * side]))
         each { s, i in touching[Int(at[s])] = UInt32(i); at[s] += 1 }
@@ -374,6 +382,9 @@ nonisolated extension LandSheet {
         }
     }
 
+    /// (beside its triangles a tile's lean goes on beyond all measure, where they do not cover it)
+    @inline(__always) private static func byte(_ v: Float) -> Int8 { v > -127 ? v < 127 ? Int8(v.rounded()) : 127 : v.isNaN ? 0 : -127 }
+
     private func write(_ out: UnsafeMutablePointer<LandVertex>, _ above: LandSheet, _ over: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?) -> Steps {
         var steps = Steps(), all: [Float] = []
         all.reserveCapacity(points / 4 + 1)
@@ -389,7 +400,7 @@ nonisolated extension LandSheet {
                 if let s = above.find(bx + Double(x) * ax, by + Double(q.y) * ay, over, small, big) {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
-                    v.leanAbove = SIMD2(Int8((s.lean.x * 127).rounded()), Int8((s.lean.y * 127).rounded()))
+                    v.leanAbove = SIMD2(Self.byte(s.lean.x * 127), Self.byte(s.lean.y * 127))
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }

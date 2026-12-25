@@ -11,6 +11,7 @@ nonisolated enum PlaceImages {
         c.totalCostLimit = 40_000_000
         return c
     }()
+    private static let refused = RefusedPictures()
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 20
@@ -24,17 +25,26 @@ nonisolated enum PlaceImages {
 
     static func cached(_ url: URL, pixels: Int) -> UIImage? { cache.object(forKey: key(url, pixels)) }
 
-    static func forget() { cache.removeAllObjects() }
+    static func forget() {
+        cache.removeAllObjects()
+        refused.forget()
+    }
 
     /// The picture, at most `pixels` on its longer side; nil when it cannot be had or is not one.
     @concurrent static func load(_ url: URL, pixels: Int) async -> UIImage? {
         if let kept = cached(url, pixels: pixels) { return kept }
+        if refused.has(url) { return nil }
         guard url.scheme == "https", let data = try? await session.data(of: url, upTo: maxBytes), !Task.isCancelled,
               let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
-              ] as CFDictionary) else { return nil }
+              let size = PictureSize.stated(source) else { return nil }
+        guard PictureSize.isSane(width: size.width, height: size.height) else {
+            refused.add(url)
+            return nil
+        }
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
+        ] as CFDictionary) else { return nil }
         let picture = UIImage(cgImage: image)
         cache.setObject(picture, forKey: key(url, pixels), cost: image.bytesPerRow * image.height)
         return picture

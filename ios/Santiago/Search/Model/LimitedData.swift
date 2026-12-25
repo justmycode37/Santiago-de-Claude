@@ -18,4 +18,24 @@ nonisolated extension URLSession {
         try Task.checkCancellation() // (then the pieces end as if the file did)
         return body
     }
+
+    /// An answer as `data(for:)` gives it, whatever its status, and failing as that does; one longer than `limit` fails as soon as that is known.
+    /// (No time limit of its own: those of the request and of the session hold.)
+    @concurrent func data(for request: URLRequest, upTo limit: Int) async throws -> (Data, URLResponse) {
+        var body = Data(), response: URLResponse?
+        for try await part in parts(for: request) {
+            switch part {
+            case .response(let r):
+                guard r.expectedContentLength <= Int64(limit) else { throw URLError(.dataLengthExceedsMaximum) }
+                body.reserveCapacity(Int(max(r.expectedContentLength, 0)))
+                response = r
+            case .data(let piece):
+                guard body.count + piece.count <= limit else { throw URLError(.dataLengthExceedsMaximum) }
+                body.append(piece)
+            }
+        }
+        if Task.isCancelled { throw URLError(.cancelled) }
+        guard let response else { throw URLError(.badServerResponse) }
+        return (body, response)
+    }
 }
