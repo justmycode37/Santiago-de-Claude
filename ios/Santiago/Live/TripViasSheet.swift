@@ -54,7 +54,7 @@ struct TripViasSheet: View {
 
     /// One more, after the last.
     private func picker(_ picked: @escaping ([JourneyVia]) -> Void) -> some View {
-        PlacePicker(end: .via(vias.count), stationsOnly: !app.journeys.features.contains("via_place"), hasMap: false) { place in
+        PlacePicker(end: .via(vias.count), stationsOnly: !app.journeys.features.contains("via_place"), offersMap: false) { place in
             guard let place else { return }
             var all = vias
             all.put(JourneyEnd(place), at: all.count)
