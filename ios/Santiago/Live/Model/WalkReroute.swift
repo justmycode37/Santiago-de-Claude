@@ -236,7 +236,7 @@ nonisolated extension TripFollower {
     }
     /// A walk from where the traveller is: from now, and within the time until the ride leaves.
     func rerouteLimit(_ r: inout Kante_V1_WalkRequest, _ st: JourneyStep, now: Double) {
-        r.time = UInt32(max(0, now))
+        r.time = SwissTime.seconds(now)
         r.clearLimitS()
         if st.kind == .change || !st.isFinal, let n = st.nextRide, let dep = trip.rides[n].from.live(arrival: false) {
             r.limitS = Float(max(0, (dep - now - (st.kind == .change ? Double(options.extraMin * 60) : 0)).rounded()))

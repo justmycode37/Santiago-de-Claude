@@ -59,7 +59,7 @@ nonisolated final class AppClock: @unchecked Sendable {
     var isSimulated: Bool { lock.withLock { sim != nil } }
 
     /// The simulated time for a request to the engine; nil at the real time, where the engine uses its own clock.
-    var simS: UInt32? { lock.withLock { sim == nil ? nil : UInt32(max(0, wallNow)) } }
+    var simS: UInt32? { lock.withLock { sim == nil ? nil : SwissTime.seconds(wallNow) } }
 
     /// Counts up with every jump. An answer to a request sent in another era says nothing about the clock.
     var era: Int { lock.withLock { _era } }
