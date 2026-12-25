@@ -427,7 +427,7 @@ final class LiveVehiclesStore {
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.endFollowing() }
         followedKey = key
         cam = .none
-        approach = VehicleApproach(zoom: tappedKey == key ? nil : max(app.map.zoom, Self.nearZoom), moves: app.map.moves)
+        approach = VehicleApproach(zoom: tappedKey == key ? nil : max(app.map.chosenZoom, Self.nearZoom), moves: app.map.moves)
         moveCamera()
     }
     private func moveCamera() {
