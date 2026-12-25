@@ -225,6 +225,7 @@ final class AppModel {
     /// The trip is over, with all that is open; the ski day its journey was looked up for is there again.
     func closeTrip() {
         journeys.close()
+        freeMap(ofList: false)
         path = underTrip
     }
     /// What waits under a trip (the web keeps the sheet of its Ski day so).

@@ -324,6 +324,42 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(store.mapPins.map(\.id), all.map(\.id), "back with the list")
     }
 
+    /// "Show 2 places on the map" of the start's field: pins alone, and the one that is tapped is the start.
+    func testTheStartIsChosenFromItsPins() {
+        let all = [place("One", 7.44), place("Two", 7.45)], pins = SearchStore.StartPlaces(text: "cafe", places: all)
+        app.to = all[1].appPlace
+        app.open(.journeys)
+        store.mapMovedByHand()
+        XCTAssertFalse(store.areaOffered)
+        store.startPlaces = pins
+        XCTAssertEqual(store.mapPins.map(\.id), all.map(\.id), "over the trip")
+        store.mapMovedByHand()
+        XCTAssertTrue(store.areaOffered)
+        store.pickStart(all[1])
+        XCTAssertNil(app.from, "it ends there")
+        XCTAssertEqual(store.mapPins.count, 2)
+        store.pickStart(all[0])
+        XCTAssertEqual(app.from?.name, "One")
+        XCTAssertTrue(store.mapPins.isEmpty)
+        for leave in [{ self.store.begin(.from) }, { self.app.closeTrip() }] {
+            store.startPlaces = pins
+            leave()
+            XCTAssertNil(store.startPlaces)
+        }
+    }
+
+    /// The list of a category opens once there is something in it; until then the bar names it, and a note says what is going on.
+    func testACategoryIsLookedForFirst() throws {
+        store.open(try XCTUnwrap(SearchCategories.byKey("cafes")))
+        XCTAssertNil(store.list)
+        XCTAssertFalse(app.searching)
+        XCTAssertEqual(store.notice?.text, "Finding the best cafés here…")
+        XCTAssertEqual(store.openName, "Cafés")
+        store.closeList()
+        XCTAssertNil(store.notice)
+        XCTAssertNil(store.openName)
+    }
+
     // MARK: Start here
 
     func testStartHereRemembersTheTrip() {

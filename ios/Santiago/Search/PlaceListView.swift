@@ -10,39 +10,27 @@ struct PlaceListView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if list.places.isEmpty {
-                    Text(verbatim: SearchWords.string(list.loading ? list.findingText : list.emptyText)).type(14, line: 19).foregroundStyle(Palette.ink3)
+                    Text(verbatim: list.emptyText).type(14, line: 19).foregroundStyle(Palette.ink3)
                         .padding(.horizontal, 16).padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(list.places) { r in
                     ListedPlaceRow(place: r).overlay(alignment: .top) { if r.id != list.places.first?.id { Palette.line.frame(height: 1) } }
                 }
-                .opacity(list.loading ? 0.5 : 1)
-                if !list.loading { choices }
-                if !list.loading || !list.places.isEmpty {
-                    PlaceAttribution().foregroundStyle(Palette.ink3).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 18)
-                }
+                choices
+                PlaceAttribution().foregroundStyle(Palette.ink3).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 18)
             }
         }
         .scrollIndicators(.hidden)
-        .sheetHead { SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.loading && list.places.isEmpty ? nil : Text(verbatim: list.count), onClose: search.closeList) }
+        .sheetHead { SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: Text(verbatim: list.count), onClose: search.closeList) }
         .accessibilityAction(.escape) { search.closeList() }
-        .task(id: list.loading) {
-            guard !list.loading else { return AccessibilityNotification.Announcement(SearchWords.string(list.findingText)).post() }
-            AccessibilityNotification.Announcement(list.places.isEmpty ? SearchWords.string(list.emptyText) : list.count).post()
-        }
+        .task(id: list.count) { AccessibilityNotification.Announcement(list.places.isEmpty ? list.emptyText : list.count).post() }
     }
 
     /// What else there is to do with it, at its end.
     @ViewBuilder private var choices: some View {
-        let offersAgain = list.found.isEmpty && list.category != nil
-        if list.knowsHours || list.openNow || offersAgain {
-            HStack(spacing: 8) {
-                if offersAgain, let c = list.category { Button("Try again") { search.load(c) }.buttonStyle(.chip()) }
-                else {
-                    Button("Open now") { search.showOpenOnly(!list.openNow) }.buttonStyle(.chip(on: list.openNow)).accessibilityAddTraits(list.openNow ? .isSelected : [])
-                }
-                Spacer(minLength: 0)
-            }
+        if list.knowsHours || list.openNow {
+            Button("Open now") { search.showOpenOnly(!list.openNow) }.buttonStyle(.chip(on: list.openNow)).accessibilityAddTraits(list.openNow ? .isSelected : [])
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .overlay(alignment: .top) { if !list.places.isEmpty { Palette.line.frame(height: 1) } }
@@ -106,17 +94,15 @@ struct SearchAreaButton: View {
     @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private var isLoading: Bool { search.list?.loading == true && !(search.list?.places.isEmpty ?? true) }
-    private var isShown: Bool { search.list != nil && (search.areaOffered || isLoading) && app.inSheet == nil && !app.searching && app.detent != .full }
+    private var isShown: Bool {
+        search.areaOffered && !app.searching && app.detent != .full && (search.startPlaces != nil || search.list != nil && app.inSheet == nil)
+    }
 
     var body: some View {
         ZStack {
             if isShown {
-                Button { search.searchArea() } label: {
-                    Text(isLoading ? "Searching…" : "Search this area")
-                }
+                Button("Search this area") { search.searchArea() }
                 .buttonStyle(.floatChip)
-                .disabled(isLoading)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             }

@@ -31,10 +31,15 @@ final class SearchStore {
 
     /// The places on the map as a list (a category, or a search's places); nil when none is on show.
     var list: PlaceList?
+    /// The category whose places are being looked for: its list opens once they are found.
+    var finding: SearchCategory?
+    /// The places the search for the trip's start found, as pins on the map to choose it from; nil when none are on show.
+    var startPlaces: StartPlaces?
+    struct StartPlaces: Equatable { var text: String, places: [SearchResult] }
     /// The pins on the map, and which one is open.
     var pins: [SearchResult] = []
     var selectedID: String?
-    /// The map was moved by hand while a list is on show: "Search this area" is offered.
+    /// The map was moved by hand while a list or `startPlaces` are on show: "Search this area" is offered.
     var areaOffered = false
     /// While Home, Work or a new favourite is being set, the next place picked becomes it instead of an end of the trip.
     var assigning: SavedRole?
@@ -200,6 +205,7 @@ final class SearchStore {
     func begin(_ new: SearchField = .to, isMore: Bool = false) {
         guard let app else { return }
         isMoreVia = isMore
+        startPlaces = nil
         turn(to: new)
         setQuery("")
         if assigning == nil, app.isTripOpen || app.tripWaits {
@@ -297,8 +303,8 @@ final class SearchStore {
     var onlyStations: Bool { field == .via && app?.journeys.features.contains("via_place") == false }
     func fits(_ r: SearchResult) -> Bool { !onlyStations || r.kind == .station }
 
-    /// Enter: the line the text names; else the category; else the row on top that is saved or recent; else, when the best
-    /// result is a place and there are more, those on the map; else the first result. The rows of the text as typed are waited
+    /// Enter: the line the text names; else the category; else the row on top that is saved or recent; else the places on the map, where there
+    /// are several (`SearchEnter`); else the first result. The rows of the text as typed are waited
     /// for, never those of what was typed before.
     func submitTyped() {
         let q = typed
@@ -312,7 +318,7 @@ final class SearchStore {
             await session.searchNow { self.savedMatches.isEmpty && self.historyMatches.isEmpty }
             isSubmitting = false
             guard typed == q else { return }
-            switch SearchEnter.row(saved: savedMatches, history: historyMatches, results: session.results.filter(fits), assigning: assigning != nil || field != .to) {
+            switch SearchEnter.row(saved: savedMatches, history: historyMatches, results: session.results.filter(fits), field: assigning == nil ? field : nil, isCategory: session.placeCategory != nil) {
             case .saved(let s): pick(saved: s)
             case .history(let e): pick(history: e)
             case .places: showPlaces()
@@ -381,7 +387,15 @@ final class SearchStore {
     func pickEnd(_ place: AppPlace?) {
         let end = field
         leaveSearch()
-        if set(end, to: place), end != .via { app?.planTripAgain() }
+        guard set(end, to: place), end != .via else { return }
+        app?.planTripAgain()
+        if end == .from, let place { showStart(place) }
+    }
+
+    /// The start of a trip without a destination yet is shown on the map (`setStart`); with one, its journeys are.
+    func showStart(_ place: AppPlace) {
+        guard let app, app.to == nil else { return }
+        app.map.show(place.coordinate, zoom: max(app.map.zoom, 15))
     }
 
     func pick(history e: HistoryEntry) {
@@ -521,7 +535,7 @@ final class SearchStore {
     }
 
     /// Says something for a moment, also to VoiceOver; with `undo`, long enough to take it back (`NoticeRules`).
-    func flash(_ text: String, _ kind: SearchNotice.Kind = .info, undo: (() -> Void)? = nil) {
+    func flash(_ text: String, _ kind: SearchNotice.Kind = .info, seconds: Double? = nil, undo: (() -> Void)? = nil) {
         let hasUndo = undo != nil, isAssisted = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
         noticeCount += 1
         notice = SearchNotice(id: noticeCount, text: text, kind: kind, canClose: NoticeRules.canClose(hasUndo: hasUndo, isAssisted: isAssisted), undo: undo)
@@ -529,7 +543,7 @@ final class SearchStore {
         if let h = kind.haptic { Haptics.play(h) }
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(NoticeRules.seconds(hasUndo: hasUndo, isAssisted: isAssisted)))
+            try? await Task.sleep(for: .seconds(seconds ?? NoticeRules.seconds(hasUndo: hasUndo, isAssisted: isAssisted)))
             guard !Task.isCancelled else { return }
             self?.notice = nil
         }

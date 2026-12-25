@@ -30200,28 +30200,6 @@
         }
       }
     },
-    "Nothing found for “%@” in this part of the map.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nichts gefunden für «%1$@» in diesem Kartenausschnitt."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun résultat pour « %1$@ » dans cette partie de la carte."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessun risultato per «%1$@» in questa parte della mappa."
-          }
-        }
-      }
-    },
     "Nothing found here.": {
       "localizations": {
         "de": {
@@ -30240,6 +30218,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun risultato qui."
+          }
+        }
+      }
+    },
+    "Nothing found in this part of the map for “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Kartenausschnitt nichts gefunden für «%1$@»"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien trouvé dans cette partie de la carte pour « %1$@ »"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun risultato in questa parte della mappa per «%1$@»"
           }
         }
       }
