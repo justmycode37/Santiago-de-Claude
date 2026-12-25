@@ -101,7 +101,7 @@ final class LiveSessionTests: XCTestCase {
     ///   - reopen: what comes of looking for the kept journey
     ///   - ways: those through the 3D stations
     ///   - walk: the engine's
-    private func restart(reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil, ways: @escaping (Set<StationAsk>) async -> [StationAsk: StationWay] = { _ in [:] },
+    private func restart(reopen: ((KeptTrip) async -> JourneyStore.Reopened)? = nil, ways: @escaping (Set<StationAsk>) async -> [StationAsk: StationWay] = { _ in [:] },
                          walk: @escaping @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk = { _ in throw KanteError(reason: .down) },
                          online: @escaping () -> Bool = { true }) {
         let rides = rides!, clock = EngineClock()
@@ -112,7 +112,7 @@ final class LiveSessionTests: XCTestCase {
                                  stationWays: ways, online: online)
     }
     /// The app was ended while the train `id` was followed, and is started again.
-    private func leaveOff(_ id: String = "old", in minutes: Double = 5, reopen: @escaping (SharedJourney) async -> JourneyStore.Reopened) async {
+    private func leaveOff(_ id: String = "old", in minutes: Double = 5, reopen: @escaping (KeptTrip) async -> JourneyStore.Reopened) async {
         list(id, in: minutes)
         tracking.start(journeyID: id)
         await until("its alarm is booked") { notices.stops.count == 1 }
@@ -206,7 +206,11 @@ final class LiveSessionTests: XCTestCase {
         tracking.lookBack()
         XCTAssertEqual(tracking.leftOff?.journey.to.title, "Zug")
         XCTAssertEqual(notices.stops.count, 1, "until they have answered")
-        // yes, but the engine cannot be reached: it can be tried again
+        // yes, but it is one kept by an earlier version, and the engine cannot be reached: it can be tried again
+        var k = try XCTUnwrap(KeptTrip(defaults))
+        k.plan = nil
+        k.keep(defaults)
+        restart()
         tracking.resume()
         XCTAssertNil(tracking.leftOff)
         await until("it is offered again") { tracking.leftOff != nil }
@@ -314,6 +318,121 @@ final class LiveSessionTests: XCTestCase {
         try await Task.sleep(for: .seconds(1.5)) // (it would begin with the next second)
         XCTAssertFalse(tracking.isReplanning)
         XCTAssertEqual(app.journeys.notice?.id, said)
+    }
+
+    // MARK: Out of the app and back: the way on the map
+
+    /// The map with the followed journey on it.
+    private func showMap(in3D: Bool) -> (host: MapHost, layer: JourneyMapLayer) {
+        let host = app.map.hostView(), layer = JourneyMapLayer(app: app, tracking: tracking), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        if in3D { host.world = MapHostTests.World("world") }
+        app.map.setCamera(center: Town.at(-200, 0), zoom: 15, duration: 0)
+        app.map.add(layer)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        return (host, layer)
+    }
+    /// What of the journey is drawn: its lines with their colours, dots and strength.
+    private func drawn(_ host: MapHost) -> [String: MapShape] {
+        Dictionary(host.surfaces.flatMap { $0.shapes.values.map(\.shape) }.filter { $0.band == .journey }.map { ($0.id, $0) }) { a, _ in a }
+    }
+    private func ends(_ s: MapShape?) -> [Double] {
+        guard case .line(let c)? = s?.geometry, let a = c.first, let b = c.last else { return [] }
+        return [LiveGeo.distM(a, Town.at(-400, 0)), LiveGeo.distM(b, Town.at(0, 0))]
+    }
+    /// The app was ended and is opened again: nothing is left but what the device keeps.
+    private func openAgain(here: CLLocationCoordinate2D?) {
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app.map.isAway = false
+        if let here { app.location.pretend(CLLocation(coordinate: here, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now)) }
+        restart()
+        tracking.lookBack()
+    }
+
+    /// "Go on" after iOS has ended the app, without a network: the walk to the stop is drawn as before, long before the trip and on the walk, whether or not
+    /// it is known where they are, on the flat map and in the world.
+    func testAfterTheAppWasEndedTheWalkIsOnTheMapAgain() async throws {
+        for (minutes, in3D, here) in [(66.0, false, nil), (66, true, Town.at(-400, 0)), (3, false, Town.at(-300, 0)), (3, true, nil)] as [(Double, Bool, CLLocationCoordinate2D?)] {
+            let what = "\(minutes) min, 3D: \(in3D), position: \(here != nil)"
+            app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
+            if let here { app.location.pretend(CLLocation(coordinate: here, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now)) }
+            list("old", in: minutes, walk: 400)
+            app.open(.tracking("old"))
+            tracking.start(journeyID: "old")
+            var map = showMap(in3D: in3D)
+            await until("its walk is drawn, \(what)") { drawn(map.host)["0.0line"] != nil }
+            let before = drawn(map.host), steps = tracking.trip?.steps.count
+            XCTAssertEqual(ends(before["0.0line"]).map { $0 < 1 }, [true, true], what)
+            app.map.remove(map.layer)
+
+            openAgain(here: here)
+            XCTAssertNotNil(tracking.leftOff, what)
+            tracking.resume()
+            await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
+            tracking.start(journeyID: "old") // (as its screen does)
+            map = showMap(in3D: in3D)
+            await until("its line is drawn, \(what)") { !drawn(map.host).isEmpty }
+            let after = drawn(map.host)
+            XCTAssertEqual(after.keys.sorted(), before.keys.sorted(), what)
+            XCTAssertEqual(ends(after["0.0line"]).map { $0 < 1 }, [true, true], what)
+            XCTAssertEqual(tracking.trip?.steps.count, steps, what)
+            for (id, was) in before { XCTAssertEqual([after[id]?.stroke], [was.stroke], what); XCTAssertEqual(after[id]?.dash, was.dash, what) }
+            if minutes > 60 { XCTAssertEqual(after, before, what) } // (on the way time has gone on)
+            XCTAssertEqual(tracking.own?.startsHere, true, what)
+            XCTAssertEqual(tracking.camera.state, .on, what)
+            app.map.remove(map.layer)
+            tracking.stop()
+        }
+    }
+
+    /// Out of sight for a moment, or for an hour, and back; and out of its page with the back arrow, and in again by the strip.
+    func testTheWayIsAsItWasAfterTheBackgroundAndTheBackArrow() async throws {
+        defer { EngineClock.ahead = 0 }
+        for in3D in [false, true] {
+            EngineClock.ahead = 0
+            list("old", in: 100, walk: 400)
+            app.open(.tracking("old"))
+            tracking.start(journeyID: "old")
+            let map = showMap(in3D: in3D)
+            await until("its walk is drawn") { drawn(map.host)["0.0line"] != nil }
+            let before = drawn(map.host)
+            for away in [10.0, 3600] {
+                map.host.wentBehind()
+                tracking.setHidden(true)
+                await turns()
+                EngineClock.ahead += away
+                map.host.cameBack()
+                tracking.setHidden(false)
+                tracking.lookBack()
+                await turns()
+                XCTAssertEqual(drawn(map.host), before, "after \(away) s, 3D: \(in3D)")
+                XCTAssertEqual(tracking.camera.state, .on)
+            }
+            app.paths[.map].removeLast()
+            app.journeys.close() // (as its page does once it is gone)
+            app.page = .now
+            await turns()
+            app.showGuide("old")
+            tracking.start(journeyID: "old")
+            await turns()
+            XCTAssertEqual(app.mapPath.last, .tracking("old"))
+            XCTAssertEqual(drawn(map.host), before, "in again, 3D: \(in3D)")
+            app.map.remove(map.layer)
+            tracking.stop()
+        }
+    }
+
+    /// What is kept as the app goes out of sight are the walks as they go by then.
+    func testAWalkThatHasChangedIsKeptWithTheTrip() async throws {
+        list("old", in: 60, walk: 400)
+        tracking.start(journeyID: "old")
+        let first = try XCTUnwrap(KeptTrip(defaults)?.plan?.timeline(to: "Zug"))
+        XCTAssertEqual(first.journey.walks.first?.geometry, tracking.trip?.journey.walks.first?.geometry)
+        XCTAssertEqual(first.steps.map(\.kind), tracking.trip?.steps.map(\.kind))
+        KeptTrip.forget(defaults)
+        tracking.setHidden(true)
+        XCTAssertEqual(KeptTrip(defaults)?.plan?.timeline(to: "Zug")?.steps.count, tracking.trip?.steps.count)
     }
 
     /// The timetable page is closed, or on another trip, while the journey goes on: also after the app was ended.

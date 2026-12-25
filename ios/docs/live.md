@@ -101,9 +101,12 @@ In the background the app gets time only through location updates, so whatever h
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
-What is booked is kept on the device. If the app was ended on the way, it offers to go on with the journey when it is opened (`KeptTrip`): "Go on" finds
-it again by its rides (or one with others before or after them), from the stop of its first ride, and the card says from where; "End" takes the alarms back, as does starting another one,
-and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they will still come.
+What is booked is kept on the device, and so is the followed journey itself, with the lines of its walks (`KeptTrip.plan`): written as it begins and again as the app goes out of sight.
+If the app was ended on the way, it offers to go on with the journey when it is opened: "Go on" shows it as it was, at once and without a network (`JourneyStore.goOn`), **from where it
+starts and not from its first stop**, or the walk there would be missing from the map. Its live times are asked for as ever, the others of its trip once their list is opened. A walk that was asked for
+again from where they stood is asked for again with the next position. One kept by an earlier version is looked for by its rides (or one with others before or after them); where it is not
+found the alarms stay, and the card says that they will still come. "End" takes the alarms back, as does starting another one, and the end of the trip: looked at whenever the app comes to the front.
+A reminder's journey is looked for from its start too (`keepable`); only a saved one, which may be opened anywhere, is from the stop it boards at.
 A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
 Without a network (a tunnel), or when no live times have come for 75 s, the page says so under what to do now, and the Live Activity too: "Offline · check times at the stop",
 "Live times unavailable" (`JourneyTimeline.stale`, as on a journey's page). Once the network is back they are asked for at once.
