@@ -1,0 +1,52 @@
+name: Tunnels
+
+# Makes the 3D map's tunnel mouths and galleries anew from swisstopo's public data and checks them (ios/docs/map-3d.md, "Tunnels").
+on:
+  push:
+    branches: [ios3/tunnels-data]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tunnels-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The land round the mouths takes the time: railways and roads side by side.
+  land:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix: { of: [rail, road] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy scipy
+      - name: Measure
+        run: mkdir -p kept/lines kept/land; time python -u ios/scripts/make-tunnels.py --cache kept/lines --kept kept/land --only ${{ matrix.of }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "land-${{ matrix.of }}", path: kept, retention-days: 3 }
+
+  make:
+    needs: land
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy scipy
+      - uses: actions/download-artifact@v4
+        with: { pattern: land-*, path: kept, merge-multiple: true }
+      - name: Make
+        run: set -o pipefail; mkdir -p out; time python -u ios/scripts/make-tunnels.py --cache kept/lines --kept kept/land --out out/tunnels.bin 2>&1 | tee out/make.txt
+      - name: Prove
+        run: |
+          mkdir -p ~/Library/Caches/santiago-tunnels
+          python ios/scripts/prove-tunnels.py --file out/tunnels.bin > out/prove.txt 2>&1 & python ios/scripts/prove-tunnels.py --file out/tunnels.bin --osm > out/osm.txt 2>&1 & wait
+          cat out/prove.txt out/osm.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tunnels, path: out, retention-days: 7 }
