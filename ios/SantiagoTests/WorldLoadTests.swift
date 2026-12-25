@@ -428,6 +428,46 @@ import Testing
         #expect(got3 == 6 && feed3.counts.disk == 6 && feed3.counts.failed == 0)
     }
 
+    /// Its tiles are not known to be here when a round of the feed begins, and are here a moment later, as when the look into a folder ends just then.
+    private struct LateSource: TileSource {
+        let name = "late", version = 1, isSlow: Bool, asked = OSAllocatedUnfairLock(initialState: [TileKey: Int]()), isHeld = OSAllocatedUnfairLock(initialState: true)
+        func hasInside(_ k: TileKey) -> Bool { asked.withLock { $0[k, default: 0] += 1; return $0[k]! > 1 } }
+        func inside(_ k: TileKey) -> Data? { Data([1]) }
+        func url(_ k: TileKey) -> URL? { nil }
+        func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {
+            while isHeld.withLock({ $0 }) { usleep(1000) }
+            var w = TileBlob.Writer()
+            w.add([UInt8](data))
+            return try w.blob()
+        }
+        var questions: Int { asked.withLock { $0.values.reduce(0, +) } }
+    }
+
+    /// Tiles that turn out to be on the disk while the feed picks what to load are loaded all the same: they were in neither lane, and on a still map nobody asked
+    /// again. More than the local lane has seats: with all of them taken, and once all is loaded, the feed is at rest.
+    @Test(arguments: [false, true]) @MainActor func whatIsFoundBetweenTheLanesIsLoaded(isSlow: Bool) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "load-late-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }), source = LateSource(isSlow: isSlow)
+        defer { source.isHeld.withLock { $0 = false } }
+        var got = 0
+        let s = feed.add(source) { _, b in if b != nil { got += 1 } }
+        feed.want(s, (0..<30).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float($0)) })
+        func rests() async throws -> Bool {
+            try await Task.sleep(for: .milliseconds(100))
+            let before = source.questions
+            try await Task.sleep(for: .milliseconds(200))
+            return source.questions == before
+        }
+        for _ in 0..<1000 where !feed.isBusy { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(feed.isBusy, "nothing is loaded")
+        #expect(try await rests(), "it goes round and round while its seats are taken")
+        source.isHeld.withLock { $0 = false }
+        for _ in 0..<2000 where got < 30 { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        #expect(got == 30, "\(feed.counts), \(feed.isBusy)")
+        #expect(try await rests(), "it goes round and round with nothing left to load")
+    }
+
     /// `TileShelf` enforces its disk byte limit on the very first write of a session, trimming oversized folders from earlier runs even after a single tiny write.
     @Test func tileShelfEnforcesLimitOnFirstWrite() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-limit-\(UUID().uuidString)")
