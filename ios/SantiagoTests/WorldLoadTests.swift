@@ -3726,6 +3726,138 @@ import Testing
         for _ in 0..<400 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
         #expect(store.cells[key2] == nil && store.bytes == 0)
     }
+
+    /// Hardware Metal round-trip verification for `GroundASTC` 4×4 RGBA encoding + 4× VRAM page pool expansion + cache version bump on `GroundDrawing.drawVersion`.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundASTCRoundTripQualityAndExpandedPool() async throws {
+        // 1. `GroundMaker.cacheVersion` invalidates when `drawVersion` bumps (e.g. cableway lines removed from 3D ground pages).
+        let v1 = GroundMaker.cacheVersion(drawVersion: 1, look: 2, styleHash: 42, bridgeFingerprint: 0, build: "1.0-1")
+        let v2 = GroundMaker.cacheVersion(drawVersion: 2, look: 2, styleHash: 42, bridgeFingerprint: 0, build: "1.0-1")
+        #expect(v1 != v2, "bumping GroundDrawing.drawVersion must invalidate ground-page cache")
+
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let picture = GroundPicture(memory: 48 << 20)
+        try picture.build(gpu)
+        guard GroundASTC.isSupported(device), let encoder = GroundASTC(device) else {
+            // Fallback path on devices without ASTC support stays valid.
+            #expect(!picture.isASTC && picture.pages.layers.count == (48 << 20) / GroundPages.bytes)
+            return
+        }
+        #expect(picture.isASTC && picture.pages.layers.count >= 130, "48 MB ASTC pool must hold >= 130 pages (got \(picture.pages.layers.count))")
+        #expect(GroundASTC.pageBytes == GroundPages.astcBytes && GroundASTC.pageBytes == 370_528)
+
+        // 2. Build a 528×528 BGRA8 synthetic ground page containing:
+        //    - Solid map background (#F8F8F8, alpha=0) and solid water (#B8D8F0, alpha=255) -> Void-Extent bit-exact!
+        //    - Anti-aliased shoreline ramp (land -> water RGBA transition)
+        //    - Crisp thin dark road lines + smooth color gradient across multiple 4×4 blocks
+        let n = GroundPages.full
+        var srcBGRA = [UInt8](repeating: 0, count: n * n * 4)
+        for y in 0..<n {
+            for x in 0..<n {
+                let r: UInt8, g: UInt8, b: UInt8, a: UInt8
+                if x < 128 && y < 128 {
+                    // Solid flat map background (must decode bit-exact!)
+                    (r, g, b, a) = (0xF8, 0xF8, 0xF8, 0x00)
+                } else if x >= 128 && x < 256 && y < 128 {
+                    // Solid water (must decode bit-exact including alpha = 255!)
+                    (r, g, b, a) = (0xB8, 0xD8, 0xF0, 0xFF)
+                } else if y >= 128 && y < 256 {
+                    // Anti-aliased water shoreline + crisp road stripes
+                    let t = min(1.0, max(0.0, Double(x - 100) / 16.0))
+                    r = UInt8((0xF8 as Double) * (1 - t) + (0xB8 as Double) * t)
+                    g = UInt8((0xF8 as Double) * (1 - t) + (0xD8 as Double) * t)
+                    b = UInt8((0xF8 as Double) * (1 - t) + (0xF0 as Double) * t)
+                    a = UInt8((255.0 * t).rounded())
+                } else {
+                    // Smooth 2D gradient + thin road every 17 px
+                    let road = (x % 17 == 0) || (y % 23 == 0)
+                    r = road ? 80 : UInt8(min(255, 60 + x * 180 / n))
+                    g = road ? 82 : UInt8(min(255, 80 + y * 150 / n))
+                    b = road ? 85 : UInt8(min(255, 100 + ((x + y) * 120) / (2 * n)))
+                    a = 0
+                }
+                let idx = (y * n + x) * 4
+                srcBGRA[idx] = b; srcBGRA[idx + 1] = g; srcBGRA[idx + 2] = r; srcBGRA[idx + 3] = a
+            }
+        }
+
+        let srcBuf = try #require(device.makeBuffer(bytes: srcBGRA, length: srcBGRA.count, options: .storageModeShared))
+        let astcBuf = try #require(device.makeBuffer(length: GroundASTC.pageBytes, options: .storageModeShared))
+        let dstDesc = MTLTextureDescriptor()
+        dstDesc.textureType = .type2DArray
+        dstDesc.pixelFormat = .astc_4x4_ldr
+        (dstDesc.width, dstDesc.height, dstDesc.arrayLength, dstDesc.mipmapLevelCount) = (n, n, 1, 4)
+        dstDesc.usage = .shaderRead
+        dstDesc.storageMode = .private
+        let astcTex = try #require(device.makeTexture(descriptor: dstDesc))
+
+        // Read back decoded ASTC mip 0 through Metal hardware decoder into a shared RGBA8 buffer.
+        let readbackKernelSrc = """
+        #include <metal_stdlib>
+        using namespace metal;
+        kernel void decodeASTCMip0(texture2d_array<float, access::sample> tex [[texture(0)]],
+                                   device uchar4* out [[buffer(0)]],
+                                   uint2 gid [[thread_position_in_grid]]) {
+            uint w = tex.get_width(), h = tex.get_height();
+            if (gid.x >= w || gid.y >= h) return;
+            constexpr sampler s(filter::nearest, coord::pixel);
+            float4 c = tex.sample(s, float2(gid) + 0.5, 0, level(0));
+            out[gid.y * w + gid.x] = uchar4(clamp(round(c.b * 255.0), 0.0, 255.0),
+                                            clamp(round(c.g * 255.0), 0.0, 255.0),
+                                            clamp(round(c.r * 255.0), 0.0, 255.0),
+                                            clamp(round(c.a * 255.0), 0.0, 255.0));
+        }
+        """
+        let readLib = try device.makeLibrary(source: readbackKernelSrc, options: nil)
+        let readPSO = try device.makeComputePipelineState(function: try #require(readLib.makeFunction(name: "decodeASTCMip0")))
+        let outBuf = try #require(device.makeBuffer(length: n * n * 4, options: .storageModeShared))
+
+        let queue = try #require(device.makeCommandQueue())
+        let cmd = try #require(queue.makeCommandBuffer())
+        let blit1 = try #require(cmd.makeBlitCommandEncoder())
+        blit1.copy(from: srcBuf, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4,
+                   sourceSize: MTLSize(width: n, height: n, depth: 1),
+                   to: encoder.scratch, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit1.generateMipmaps(for: encoder.scratch)
+        blit1.endEncoding()
+        encoder.encode(into: astcBuf, commands: cmd)
+        let blit2 = try #require(cmd.makeBlitCommandEncoder())
+        GroundASTC.blit(astcBuf, to: astcTex, layer: 0, encoder: blit2)
+        blit2.endEncoding()
+        let comp = try #require(cmd.makeComputeCommandEncoder())
+        comp.setComputePipelineState(readPSO)
+        comp.setTexture(astcTex, index: 0)
+        comp.setBuffer(outBuf, offset: 0, index: 0)
+        comp.dispatchThreadgroups(MTLSize(width: (n + 7) / 8, height: (n + 7) / 8, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        comp.endEncoding()
+        cmd.commit()
+        await cmd.completed()
+        #expect(cmd.status == .completed)
+
+        let decoded = outBuf.contents().bindMemory(to: UInt8.self, capacity: n * n * 4)
+        // Verify solid background & solid water regions are 100% bit-exact (0/255 error across B, G, R, A).
+        var maxSolidErr = 0, maxWaterAlphaErr = 0
+        var sumSqErr = 0.0
+        for y in 0..<n {
+            for x in 0..<n {
+                let idx = (y * n + x) * 4
+                for c in 0..<4 {
+                    let err = abs(Int(decoded[idx + c]) - Int(srcBGRA[idx + c]))
+                    sumSqErr += Double(err * err)
+                    if (x < 124 && y < 124) || (x >= 132 && x < 252 && y < 124) {
+                        if err > maxSolidErr { maxSolidErr = err }
+                    }
+                    if c == 3, y >= 128 && y < 256, err > maxWaterAlphaErr {
+                        maxWaterAlphaErr = err
+                    }
+                }
+            }
+        }
+        let mse = sumSqErr / Double(n * n * 4)
+        let psnr = mse > 0 ? 10.0 * log10((255.0 * 255.0) / mse) : 99.0
+        #expect(maxSolidErr == 0, "Void-Extent solid background & water blocks must decode bit-exact (maxErr=\(maxSolidErr))")
+        #expect(maxWaterAlphaErr <= 4, "water shoreline alpha error must stay tiny (got \(maxWaterAlphaErr)/255)")
+        #expect(psnr > 42.0, "ASTC 4×4 ground page PSNR must exceed 42 dB (got \(String(format: "%.1f", psnr)) dB)")
+    }
 }
 
 private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {

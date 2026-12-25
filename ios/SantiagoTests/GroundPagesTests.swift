@@ -779,7 +779,6 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
-        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let store = LandStore()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))
@@ -787,7 +786,8 @@ import Testing
         let styleHashes = await GroundMaker.resolvedStyleHashes()
 
         func makeReadyPicture(isSeen: Bool, copyBudget: Double = 1.0) async throws -> (GroundPicture, WorldContext) {
-            let ctx = WorldContext(gpu: gpu, feed: feed)
+            let subFeed = TileFeed(folder: folder.appending(path: UUID().uuidString), fetch: { _ in (minimalPbf, 200) })
+            let ctx = WorldContext(gpu: gpu, feed: subFeed)
             ctx.isSeen = isSeen
             let picture = GroundPicture(memory: 64 << 20)
             try picture.build(gpu)
@@ -795,7 +795,7 @@ import Testing
             picture.copyPrepBudget = copyBudget
             let frame = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0)
             for _ in 0..<250 where picture.took.count < GroundPicture.maxBatch {
-                feed.deliver()
+                subFeed.deliver()
                 let cmd = try #require(queue.makeCommandBuffer())
                 gpu.ring.begin(cmd)
                 _ = picture.prepare(frame, ctx, store, isBusy: false)
@@ -875,7 +875,7 @@ import Testing
         lowCtx.look = .dark
         let tookBefore = lowPic.took.count
         for _ in 0..<250 where lowPic.took.count < tookBefore + GroundPicture.maxBatch {
-            feed.deliver()
+            lowCtx.feed.deliver()
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = lowPic.prepare(WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 22.0), lowCtx, store, isBusy: false)
@@ -889,7 +889,7 @@ import Testing
         lowPic.before(cmd4c, f23, lowCtx)
         cmd4c.commit(); await cmd4c.completed()
         #expect(lowPic.lastCopied == GroundPicture.minBatch, "hidden pre-show batch must respect already-lowered batchLimit (got \(lowPic.lastCopied))")
-        feed.rest()
+        for ctx in [hiddenCtx, zeroCtx, seenCtx, lowCtx] { ctx.feed.rest() }
     }
 
     /// When `world.isSeen` flips from `false` to `true` between `GroundPicture.prepare` and `before` (as in `WorldRenderer.draw` on the first visible frame), `before` must check the live `world.isSeen`: pages must fade in rather than popping opaque, and the copy must steer `batchLimit`.
@@ -901,7 +901,6 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
-        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let store = LandStore()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))

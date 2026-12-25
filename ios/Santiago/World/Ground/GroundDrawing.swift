@@ -6,6 +6,8 @@ import simd
 
 /// Draws a page of the ground, away from the main thread.
 actor GroundDrawing {
+    /// Raised whenever 3D ground page drawing logic changes without editing `ground-*.json` (e.g. hiding painted cableway lines) so rendered page caches invalidate cleanly.
+    nonisolated static let drawVersion = 1
     /// A tile read, and which of its areas and lines each layer of the style takes: light and dark have layers of their own.
     private final class Read {
         let tile: VectorTile

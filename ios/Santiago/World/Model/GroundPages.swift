@@ -21,8 +21,9 @@ nonisolated struct GroundPages: Sendable {
     /// Seconds a page takes to show.
     static let fade = 0.25
 
-    /// Bytes of a page with its smaller pictures.
+    /// Bytes of a page with its smaller pictures (BGRA8 fallback, and ASTC 4×4 GPU-compressed: 4.0× smaller).
     static let bytes = full * full * 4 * 85 / 64
+    static let astcBytes = 370_528
 
     struct Page: Sendable {
         var key: TileKey
