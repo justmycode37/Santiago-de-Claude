@@ -1429,7 +1429,7 @@ final class JourneyStore {
     }
 
     nonisolated static let fetch: @Sendable (URLRequest) async throws -> Data? = { request in
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await MemoryHTTP.session.data(for: request)
         return (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } == true ? data : nil
     }
 }

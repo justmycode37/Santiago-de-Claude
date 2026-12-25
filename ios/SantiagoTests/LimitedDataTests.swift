@@ -76,4 +76,26 @@ final class LimitedDataTests: XCTestCase {
         let cancelled = await waiting.value
         XCTAssertEqual(cancelled, .cancelled)
     }
+
+    // MARK: The session that keeps its answers in memory (`MemoryHTTP`)
+
+    func testFaresHikesAndLiftsAreKeptInMemoryOnly() throws {
+        let c = MemoryHTTP.session.configuration, cache = try XCTUnwrap(c.urlCache)
+        XCTAssertFalse(MemoryHTTP.session === URLSession.shared)
+        XCTAssertFalse(cache === URLCache.shared)
+        XCTAssertEqual(cache.diskCapacity, 0)
+        XCTAssertGreaterThan(cache.memoryCapacity / 20, 1_000_000, "the list of all resorts (0.8 MB) has room: an answer may have a twentieth")
+        XCTAssertNil(c.httpCookieStorage)
+        XCTAssertFalse(c.httpShouldSetCookies)
+        XCTAssertEqual(c.httpCookieAcceptPolicy, .never)
+        XCTAssertEqual(c.timeoutIntervalForRequest, URLSession.shared.configuration.timeoutIntervalForRequest, "all else is as it was")
+        XCTAssertEqual(c.requestCachePolicy, .useProtocolCachePolicy)
+    }
+
+    func testWhatEarlierVersionsKeptIsRemovedOnce() throws {
+        let name = "memory-http-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertTrue(MemoryHTTP.isFirst(defaults))
+        XCTAssertFalse(MemoryHTTP.isFirst(defaults))
+    }
 }

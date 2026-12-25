@@ -109,6 +109,8 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 | translate.googleapis.com | another language than the app's four is chosen | the language, the app's own texts |
 | Apple (MapKit) | the tour | a square in Bern, always the same |
 
+What transport.opendata.ch answers about fares, api3.geo.admin.ch about hikes and liftradar.eu is cached in memory only, until the app is ended, and no cookie is taken (`MemoryHTTP`).
+
 An event's text is translated by iOS (`translationPresentation`), not by a request of the app; Apple promises "on the device" for `TranslationSession`, not for this sheet, so no
 text says so. Links (sbb.ch, maps.apple.com …) open only on a tap.
 

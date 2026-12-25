@@ -117,7 +117,7 @@ final class HikeStore {
     nonisolated static func ask(_ request: URLRequest) async throws -> Data {
         var request = request
         request.timeoutInterval = 20
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await MemoryHTTP.session.data(for: request)
         guard response.isOK, data.count <= SportParsing.maxBytes else { throw URLError(.badServerResponse) }
         return data
     }
