@@ -57,6 +57,7 @@ Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.n
   polygon (metres east and north of the landmark's origin, like the first two of `axis`) the drawn land is never higher than `max` metres above sea. The tools and the app read
   it. Keep the polygon about 0.3 m inside walls or the edge of a deck, so that no gap opens outside. Never to hide a wrong height of the model.
   `"min": …` (alone or as well) raises the land where it was filled up after the terrain was measured. In the app the step is a slope 0.25 m wide just outside the polygon.
+- `rails: 26.2` for a bridge whose model has the rails itself: metres they go from the origin. As long as it stands there a station leaves out its own track so far.
 - `great: true` for the three with the big budget. `unsurveyed: "a bridge: …"` where there is no surveyed building.
 
 ## Step by step

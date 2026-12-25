@@ -136,6 +136,8 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
         let foot: Float, top: Float, reach: Float
         let bytes: Int
         let replaces: [String]
+        /// A bridge that has its rails itself: metres they go from the origin. A station leaves its own out there.
+        let rails: Float?
         /// Where the drawn land is lowered or raised for it.
         let ground: [Ground]?
         /// It stands for bridges of the survey: the houses under it are there as well, and none of them is the one it stands for.

@@ -136,7 +136,7 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
         }
         let report = try XCTUnwrap(LiftRadar.report(Data(#"{"updated_at":"2026-12-12T09:40:00+01:00","lifts":[{"name":"U1 • Furgg - Sandiger Boden","type":"chairlift","status":"closed"},{"type":"x"}]}"#.utf8)))
         let ours = [lift("Furgg - Sandiger Boden", "chair_lift"), lift("Other", "gondola")], noon = date("2026-12-12T11:00:00Z")
-        XCTAssertEqual(LiftRadar.status(ours, [report], now: noon), .init(open: [false, nil], updated: date("2026-12-12T09:40:00+01:00")))
+        XCTAssertEqual(LiftRadar.status(ours, [report], now: noon), .init(open: [false, nil], at: [date("2026-12-12T09:40:00+01:00"), nil], updated: date("2026-12-12T09:40:00+01:00")))
         XCTAssertNil(LiftRadar.status(ours, [report], now: noon + 86400), "too old")
     }
 

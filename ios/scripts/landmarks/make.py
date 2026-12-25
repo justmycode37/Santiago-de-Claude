@@ -117,7 +117,7 @@ def index():
     for l in fr.landmarks():
         p = fr.OUT / f"{l['id']}.slm"
         if not fr.passed(l['id']): continue
-        d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', []), **ground(l), **({'bridge': True} if spans(l) else {})})
+        d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', []), **({'rails': l['rails']} if 'rails' in l else {}), **ground(l), **({'bridge': True} if spans(l) else {})})
     mats = [{'name': m.name, 'light': m.light, 'dark': m.dark, 'satellite': m.satellite, 'gloss': m.gloss, 'course': m.course} for m in MATERIALS]
     (fr.OUT / 'landmarks.json').write_text('{"version": 1,\n"materials": [\n' + ',\n'.join(json.dumps(m) for m in mats) + '\n],\n"landmarks": [\n' + ',\n'.join(json.dumps(r, ensure_ascii=False) for r in rows) + '\n]}\n')
 
