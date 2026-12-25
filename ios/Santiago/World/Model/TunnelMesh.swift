@@ -52,7 +52,7 @@ nonisolated struct TunnelMesh {
         let half = h.wide / 2, high = h.high, k = SIMD2(1 + out / half, 1 + out / high)
         guard h.isArch else { return [SIMD2(-half, 0), SIMD2(-half, high), SIMD2(half, high), SIMD2(half, 0)].map { $0 * k } }
         // (as high as they are wide the usual ones are half a circle; wide ones are flatter)
-        let round = min(half, high * 0.55), n = 10
+        let round = min(half, high * 0.55), n = 8
         return ([SIMD2(-half, 0)] + (0...n).map { let a = Double.pi * (1 - Double($0) / Double(n)); return SIMD2(cos(a) * half, high - round + sin(a) * round) } + [SIMD2(half, 0)]).map { $0 * k }
     }
 

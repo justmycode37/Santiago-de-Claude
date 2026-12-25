@@ -46,8 +46,8 @@ nonisolated struct TunnelMouth: Sendable {
 }
 
 nonisolated extension TunnelIndex {
-    /// Coarser tiles keep the galleries' roofs as land, and are closed over underpasses.
-    static let fineFrom = 15
+    /// Coarser tiles stay as they are: they are only seen from so far that a front is two points wide. And those before `fineFrom` keep the galleries' roofs as land, and are closed over underpasses.
+    static let from = 14, fineFrom = 15
 
     /// The land has a gallery's roof as its own: that goes, down to the way in it. On the open side the step's foot is up to a metre and a half outside of the edge.
     private func below(_ r: TunnelFile.Roof, _ rough: Double, _ out: inout [LandCut]) {
@@ -69,6 +69,7 @@ nonisolated extension TunnelIndex {
     /// What the fronts in and round a tile change of its land: first all it is raised to behind them, then what lies in the way in, which has to be free whatever stands beside it.
     /// The coarser the tile the wider the step at a front is in it: so far before and behind that it is set right.
     func cuts(in r: MercatorRect, level: Int) -> [LandCut] {
+        guard level >= Self.from else { return [] }
         let rough = LandGrid.nominal(level)
         var over: [LandCut] = [], under: [LandCut] = []
         if level >= Self.fineFrom { for i in roofs(in: r, room: Self.reach + 40) { below(file.roofs[i], rough, &under) } }
@@ -76,16 +77,54 @@ nonisolated extension TunnelIndex {
             let f = file.fronts[i], mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }, frame = LocalFrame(f.place)
             guard !mouths.isEmpty, level >= Self.fineFrom || !mouths.allSatisfy(\.hole.isUnderpass) else { continue }
             for m in mouths { under += Self.ways(m, frame, least: 1 + 1.5 * rough) }
+            for m in mouths where level > Self.fineFrom && !m.isFree && m.hole.earth > m.step { over += Self.covers(m, frame, m.hole.earth + 1.5 * rough) }
             // (a tube that stands free has the slope as it is)
             guard !mouths.contains(where: \.isFree) else { continue }
             let a = max(-f.left, mouths.map { $0.middle - $0.half }.min()! - 0.9), b = min(f.rightEnd, mouths.map { $0.middle + $0.half }.max()! + 0.9), step = mouths.map(\.step).max()!
             // Behind the wall there is earth up to its top, but for the edge.
-            let from = step + LandCut.ramp, to = max(from + 2 + rough, f.fill + 0.5)
+            let from = step + LandCut.ramp, to = max(from + 2, f.fill + 0.5) + 2.5 * rough
             func corner(_ v: Double, _ w: Double) -> SIMD2<Double> { f.right * v + f.inward * w }
             let (left, right) = (a + LandCut.ramp, b - LandCut.ramp), back = [corner(left, from), corner(right, from), corner(right, to), corner(left, to)]
             if let c = LandCut(most: nil, least: f.sea + f.top - 0.35, frame, back) { over.append(c) }
         }
         return over + under
+    }
+
+    /// A tube's line up to so many metres, in pieces that are straight and even enough to be one cut each.
+    private static func pieces(_ line: [SIMD3<Double>], _ far: Double) -> [[SIMD3<Double>]] {
+        var some = [line[0]], left = far
+        for (a, b) in zip(line, line.dropFirst()) where left > 0.05 {
+            let long = simd_distance(SIMD2(a.x, a.y), SIMD2(b.x, b.y))
+            some.append(long <= left ? b : a + (b - a) * (left / long))
+            left -= long
+        }
+        func isEven(_ p: ArraySlice<SIMD3<Double>>) -> Bool {
+            let a = p[p.startIndex], d = p[p.endIndex - 1] - a, long = simd_length(SIMD2(d.x, d.y))
+            return long > 0.1 && p.allSatisfy { q in
+                let e = q - a, along = (e.x * d.x + e.y * d.y) / long
+                return abs(e.x * d.y - e.y * d.x) / long < 1 && abs(e.z - d.z * along / long) < 0.2
+            }
+        }
+        var out: [[SIMD3<Double>]] = [], from = 0
+        for i in some.indices.dropFirst(2) where !isEven(some[from...i]) { out.append(Array(some[from...(i - 1)])); from = i - 1 }
+        return out + [Array(some[from...])]
+    }
+    /// One of them: how it goes at its two ends and how it climbs, and its two edges, so far beside it and so far beyond both ends.
+    private static func strip(_ p: [SIMD3<Double>], _ half: Double, before: Double, after: Double) -> (first: SIMD2<Double>, last: SIMD2<Double>, slope: SIMD2<Double>, left: [SIMD2<Double>], right: [SIMD2<Double>]) {
+        let q = p.map { SIMD2($0.x, $0.y) }, ways = q.indices.map { simd_normalize(q[min(q.count - 1, $0 + 1)] - q[max(0, $0 - 1)]) }, n = q.count - 1, all = q[n] - q[0], long = simd_length(all)
+        func edge(_ sign: Double) -> [SIMD2<Double>] { q.indices.map { q[$0] + SIMD2(ways[$0].y, -ways[$0].x) * (half * sign) + ways[$0] * ($0 == 0 ? -before : $0 == n ? after : 0) } }
+        return (ways[0], ways[n], all / long * max(-0.15, min(0.15, (p[n].z - p[0].z) / long)), edge(-1), edge(1))
+    }
+
+    /// The land over a tube, no lower than its ceiling, as far as it is.
+    private static func covers(_ m: TunnelMouth, _ frame: LocalFrame, _ far: Double) -> [LandCut] {
+        let half = m.hole.wide / 2 + room, begins = m.step + LandCut.ramp
+        return pieces(m.line, far).enumerated().compactMap { i, p in
+            var s = strip(p, half, before: 0.4, after: 0.4)
+            // (it begins right behind the front, as askew as that)
+            if i == 0 { (s.left[0], s.right[0]) = (m.place(begins, -m.half - room), m.place(begins, m.half + room)) }
+            return LandCut(most: nil, least: m.front.sea + p[0].z + m.hole.high + 0.4, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope)
+        }
     }
 
     /// The way in, no higher than its floor.
@@ -101,15 +140,15 @@ nonisolated extension TunnelIndex {
         out.append(LandCut(most: sea + m.line[0].z, least: nil, frame, [before - m.front.right * half, before + m.front.right * half, m.place(near, half), m.place(near, -half)], from: start, slope: slope, mouth: m.isFree ? [] : mouth(near), crown: sea + m.line[0].z + m.crown))
         guard m.isFree else { return out.compactMap(\.self) }
         // The tube stands before the slope: no land in it, as far as one looks in, piece by piece along its line.
-        let end = min(m.step, TunnelMouth.inside + 1)
-        var along = 0.0
-        for (a, b) in zip(m.line, m.line.dropFirst()) where along < end {
-            let p = SIMD2(a.x, a.y), d = SIMD2(b.x - a.x, b.y - a.y), piece = simd_length(d), way = d / piece, side = SIMD2(way.y, -way.x) * (m.hole.wide / 2 + room), stop = min(piece, end - along), isLast = along + piece >= end
+        let some = pieces(m.line, min(m.step, TunnelMouth.inside + 1)), wide = m.hole.wide / 2 + room
+        for (i, p) in some.enumerated() {
+            let isLast = i == some.count - 1, end = p[p.count - 1], q = SIMD2(end.x, end.y)
             // (they lie over each other a little, so that nothing is left between two; the first begins as askew as the front)
-            let from = [p - way * 0.4 - (along == 0 ? m.front.right * half : side), p - way * 0.4 + (along == 0 ? m.front.right * half : side)], q = p + way * (stop + (isLast ? 0 : 0.6))
-            let hidden = isLast && m.step <= TunnelMouth.inside ? [q - way * 0.02 - side * TunnelMouth.collar, q - way * 0.02 + side * TunnelMouth.collar, q + way * (LandCut.ramp + 0.05) + side * TunnelMouth.collar, q + way * (LandCut.ramp + 0.05) - side * TunnelMouth.collar] : []
-            out.append(LandCut(most: sea + a.z, least: nil, frame, [from[0], from[1], q + side, q - side], from: p, slope: way * max(-0.15, min(0.15, (b.z - a.z) / piece)), mouth: hidden, crown: sea + a.z + (b.z - a.z) * stop / piece + m.crown))
-            along += piece
+            var s = strip(p, wide, before: 0.4, after: isLast ? 0 : 0.6)
+            if i == 0 { let back = SIMD2(p[0].x, p[0].y) - s.first * 0.4; (s.left[0], s.right[0]) = (back - m.front.right * half, back + m.front.right * half) }
+            let side = SIMD2(s.last.y, -s.last.x) * (wide * TunnelMouth.collar), deep = s.last * (LandCut.ramp + 0.05), near = q - s.last * 0.02
+            let hidden = isLast && m.step <= TunnelMouth.inside ? [near - side, near + side, q + deep + side, q + deep - side] : []
+            out.append(LandCut(most: sea + p[0].z, least: nil, frame, s.left + s.right.reversed(), from: SIMD2(p[0].x, p[0].y), slope: s.slope, mouth: hidden, crown: sea + end.z + m.crown))
         }
         return out.compactMap(\.self)
     }

@@ -21,10 +21,10 @@ final class TunnelPart: WorldPart {
     private var making = 0, turn = 0
     private weak var world: WorldContext?
 
-    /// Metres from the eye they are seen to, and those of lighter land: there a front is two points wide.
-    static let far = (all: 5000.0, light: 3000.0)
-    /// Metres the land may be off before a square's fronts come: on coarser land they would hang in the air.
-    private static let rough = 9.0
+    /// Metres from the eye they are seen to, and those of lighter land. At 4.5 km a front is two points high.
+    static let far = (all: 4500.0, light: 3000.0)
+    /// Metres the land may be off before a square's fronts come: on coarser land, which is not cut for them, they would hang in the air.
+    private static let rough = 5.0
     /// Seconds one takes to come or go.
     private static let fade = 0.3
     private static let parallel = 2

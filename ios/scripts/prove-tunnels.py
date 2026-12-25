@@ -11,12 +11,12 @@ from scipy.spatial import cKDTree
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / "ios/Santiago/Resources/Data/Map/tunnels.bin"
 KEPT = pathlib.Path.home() / "Library/Caches/santiago-tunnels"
-NAMES = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "many", "before", "beforeUp", "tracks", "way", "wayUp",
+NAMES = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "earth", "many", "before", "beforeUp", "tracks", "way", "wayUp",
          "rooflon", "rooflat", "roofz", "roofKind", "roofHigh", "roofMany", "roofWays", "cornerAt", "cornerFloor", "cornerWay", "cornerUp"]
 SIGNED = {"rooflon", "rooflat", "roofz", "roofWays", "cornerAt", "cornerFloor", "lon", "lat", "z", "wingAt", "wingUp", "before", "beforeUp", "tracks", "way", "wayUp"}
 WAYS = ["rail", "narrow", "motorway", "road", "lane", "path"]
 # Name, latitude, longitude, metres above the sea of the floor there, what goes in.
-KNOWN = [("Gotthard, Göschenen", 46.6628, 8.5888, 1106, (0,)), ("Gotthard road, Göschenen", 46.6682, 8.5916, 1081, (2, 3)), ("Gotthard, Airolo", 46.5283, 8.6037, 1142, (0,)), ("Simplon, Brig", 46.3246, 8.0070, 682, (0,)),
+KNOWN = [("Gotthard, Göschenen", 46.6628, 8.5888, 1106, (0,)), ("Gotthard road, Göschenen", 46.6717, 8.5924, 1065, (2, 3)), ("Gotthard, Airolo", 46.5283, 8.6037, 1142, (0,)), ("Simplon, Brig", 46.3246, 8.0070, 682, (0,)),
          ("Lötschberg, Kandersteg", 46.4783, 7.6669, 1197, (0,)), ("Gotthard base tunnel, Erstfeld, east", 46.8360, 8.6468, 460, (0,)), ("Gotthard base tunnel, Erstfeld, west", 46.8360, 8.6464, 460, (0,)),
          ("Gotthard base tunnel, Bodio", 46.3727, 8.9252, 310, (0,))]
 OSM = """[out:json][timeout:170];area["ISO3166-1"="CH"][admin_level=2]->.c;(way(area.c)["railway"~"^(rail|light_rail|subway|tram|narrow_gauge)$"]["tunnel"]["tunnel"!="no"];
@@ -71,14 +71,43 @@ def main():
         if run.min() < 0.02: wrong.append(("stands still", k, run.min())); continue
         a_ = math.radians(c["turn"][k] / 100)
         inward = q[:, :2] @ np.array([-math.sin(a_), math.cos(a_)])
-        if abs(inward[0]) > 10: wrong.append(("begins beside its front", k, inward[0]))
+        if abs(inward[0]) > 0.3: wrong.append(("begins beside its front", k, inward[0]))
         lead = (inward[1] - inward[0]) / run[0]
         if lead < 0.42: wrong.append(("does not lead in", k, lead))
         climb = abs(q[-1, 2] - q[0, 2]) / run.sum()
         # (the railways up the Rigi have a quarter, the funicular of Stoos has 1.1)
         if climb > (1.15 if way[i] == 1 else 0.4 if way[i] == 5 else 0.27): wrong.append(("too steep", k, climb))
         if c["high"][i] > c["top"][k] + 5: wrong.append(("higher than its front", k, c["high"][i] / 100))
-    for word, k, v in wrong[:o.list]: print(f"  {word}: {lat[k]:.5f},{lon[k]:.5f}  {v:.2f}")
+    # Nothing stands in an opening, and each lies on its front.
+    turn = np.radians(c["turn"] / 100)
+    right = np.column_stack([np.cos(turn), np.sin(turn)])
+    lead = c["way"].reshape(-1, 2)[first + 1]
+    middle = (c["way"].reshape(-1, 2)[first] * right[of]).sum(1) / 100
+    reach = c["wide"] / 200 / np.maximum(0.3, (lead * np.column_stack([-right[of][:, 1], right[of][:, 0]])).sum(1) / np.hypot(*lead.T))
+    for i in np.flatnonzero((middle - reach < -c["left"][of] / 100 - 1) | (middle + reach > c["right"][of] / 100 + 1)): wrong.append(("opening beyond the end of its front", of[i], middle[i]))
+    side = np.repeat(np.arange(n), c["parts"] & 3)
+    at_wall = (c["wingAt"].reshape(-1, 4)[:, :2] * right[side]).sum(1) / 100
+    begin = np.concatenate([[0], np.cumsum(c["parts"] >> 2)])
+    for w, k in enumerate(side):
+        if (np.abs(at_wall[w] - middle[begin[k]:begin[k + 1]]) < reach[begin[k]:begin[k + 1]] - 0.3).any(): wrong.append(("wall in the opening", k, at_wall[w]))
+    # What the app's reader refuses, and with it the whole file (`TunnelFile.read`).
+    def limits(name, v, low, high, k=None):
+        bad = np.flatnonzero((np.asarray(v) < low) | (np.asarray(v) > high))
+        for i in bad: wrong.append((name + " beyond the app's limits", min(n - 1, int(k[i])) if k is not None else None, float(np.asarray(v).ravel()[i])))
+    limits("longitude", c["lon"], 23e6, 43e6), limits("latitude", c["lat"], 182e6, 192e6), limits("height", c["z"], 1e4, 47e4), limits("direction", c["turn"], 0, 35999), limits("filling", c["fill"], 0, 399)
+    for k in ("top", "leftUp", "rightUp"): limits(k, c[k], 50, 2500)
+    for k in ("left", "right"): limits(k, c[k], 100, 6000)
+    limits("track", c["tracks"], -1499, 1499), limits("width", c["wide"], 100, 3000, of), limits("room", c["high"], 150, 1500, of), limits("depth", c["deep"], 5, 2400, of), limits("earth", c["earth"], 0, 400, of)
+    w = c["wingAt"].reshape(-1, 4) / 100
+    limits("wall's length", np.hypot(*(w[:, 2:] - w[:, :2]).T), 0.11, 60, np.repeat(np.arange(n), c["parts"] & 3))
+    many_, most = c["roofMany"] >> 3, 279
+    at = np.concatenate([[0], np.cumsum(many_)])
+    edge = np.concatenate([np.cumsum(c["cornerAt"].reshape(-1, 4)[at[i]:at[i + 1]], 0) for i in range(roofs)]) / 100
+    wide = np.hypot(edge[:, 2] - edge[:, 0], edge[:, 3] - edge[:, 1])
+    limits("gallery's edge", edge.ravel(), -most, most), limits("gallery's width", wide, 2, 45), limits("gallery's way", wide - c["cornerWay"] / 100, 0.01, 45), limits("gallery's roof", c["cornerUp"], 200, 4000), limits("gallery's ceiling", c["roofHigh"], 200, 1200)
+    go = np.hypot(*np.diff((edge[:, :2] + edge[:, 2:]) / 2, axis=0).T)
+    limits("gallery's step", np.delete(go, at[1:-1] - 1), 0.05, most), limits("gallery's corners", many_, 2, 1e5), limits("gallery's open side", c["roofKind"] >> 3 & 3, 1, 3)
+    for word, k, v in wrong[:o.list]: print(f"  {word}: {'' if k is None else f'{lat[k]:.5f},{lon[k]:.5f}'}  {v:.2f}")
     p = flat(lat, lon)
     missing = 0
     for name, y, x, high, kinds in KNOWN:
