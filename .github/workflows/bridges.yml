@@ -1,0 +1,61 @@
+name: Bridges
+
+# Makes the 3D map's bridges anew from public data and measures them (ios/docs/map-3d.md, "Bridges"): twenty minutes of a machine nobody waits for.
+# `gh run download <id> -n bridges -D <folder>` has the file, the two lists and what the prover says, also of the file before.
+on:
+  push:
+    branches: [ios3/bridge-data]
+    paths: [".github/workflows/bridges.yml", "ios/scripts/make-bridges.py", "ios/scripts/prove-bridges.py", "ios/scripts/bridge_*.py", "ios/scripts/swiss_*.py"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridges-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # What it is compared with.
+  BEFORE: f5888f750f5ea6728c086399084001ed2bf33d48
+  CACHE: bridges-cache
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy scipy DracoPy embreex trimesh shapely pillow imagecodecs
+      - uses: actions/cache/restore@v6
+        with: { path: "${{ env.CACHE }}", key: "bridges-${{ github.run_id }}", restore-keys: bridges- }
+      # (geodienste.ch does not answer GitHub's machines: what `bridge_sources.py` has from there lies on a branch of its own)
+      - name: Sources
+        run: |
+          mkdir -p out "$CACHE"; git fetch -q --depth 1 origin ios3/bridge-sources; git show FETCH_HEAD:cadastre.npz > cadastre.npz
+          python - <<'E'
+          import os, pickle, pathlib, numpy as np
+          f, to = np.load("cadastre.npz"), pathlib.Path(os.environ["CACHE"])
+          rings = np.split(np.cumsum(f["steps"], axis=0) / 100, np.cumsum(f["counts"])[:-1])
+          (to / "cadastre-bridges.pickle").write_bytes(pickle.dumps(rings)); (to / "cadastre-pillars.pickle").write_bytes(pickle.dumps(f["pillars"]))
+          E
+      - name: Heights by the laser scan
+        run: set -o pipefail; python -u ios/scripts/bridge_scan.py --cache "$CACHE" 2>&1 | tee out/scan.txt; cp ios/scripts/bridge-heights.json out/
+      - name: Make
+        run: |
+          set -o pipefail
+          python -u ios/scripts/make-bridges.py --cache "$CACHE" 2>&1 | tee out/make.txt
+          cp ios/Santiago/Resources/Data/Map/bridges.bin ios/scripts/bridge-ends.json ios/scripts/bridge-gaps.json out/
+      - name: Prove
+        run: |
+          git fetch -q --depth 1 origin "$BEFORE"; git show "$BEFORE:ios/Santiago/Resources/Data/Map/bridges.bin" > before.bin
+          prove() { local to=$1; shift; python ios/scripts/prove-bridges.py "$@" > "out/$to.txt" 2>&1; echo "$to: exit $?"; }
+          prove ends --ends & prove gaps --gaps "$CACHE" & prove worst --worst "$CACHE" & prove worst-before --worst "$CACHE" --file before.bin & wait
+          tail -n 60 out/ends.txt out/gaps.txt out/worst.txt out/worst-before.txt
+      - uses: actions/cache/save@v6
+        if: always()
+        with: { path: "${{ env.CACHE }}", key: "bridges-${{ github.run_id }}" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: bridges, path: out, retention-days: 7 }

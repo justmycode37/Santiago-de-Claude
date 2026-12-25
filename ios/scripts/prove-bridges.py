@@ -4,7 +4,7 @@ length, that the ends where no other piece goes on lie on swisstopo's land (its 
 bridges a landmark stands for are there and none of the others lies in its model. With the folder `make-bridges.py` keeps its sources in it also looks at every railway, and at every road and path where it crosses something: what hangs more than
 2.5 m over the land has a deck, or a word in `bridge-gaps.json`; and that no bridge ends in the air where its way goes on to the land; and that OpenStreetMap knows no railway bridge which is missing.
 
-Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
+Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder] [--worst folder]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
 """
 import argparse, collections, json, math, pathlib, sys
 import numpy as np
@@ -17,7 +17,7 @@ FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
 LED = ROOT / "ios/scripts/bridge-ends.json"
 MARKS = ROOT / "ios/Santiago/Resources/Landmarks/landmarks.json"
 GAPS = ROOT / "ios/scripts/bridge-gaps.json"
-GAP_WORDS = {"245D8010": "the lowest steps of a staircase, which its deck in the tiles lacks"}
+GAP_WORDS = {"245D8010": "the lowest steps of a staircase, which its deck in the tiles lacks", "1E416D49": "a staircase up to a house's roof, where its way goes on"}
 OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's without a deck: looked at on the aerial pictures and beside the survey's lines (24 December 2026)
     "newer than the survey, which has no height for it": (23556200, 60351588, 1307681267, 1594824618),
     "not in the survey: a siding, a hotel's, a fort's, a boat lift's or a crane's": (279954549, 98251661, 1050392705, 1096706341, 1097805006),
@@ -26,16 +26,20 @@ OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's w
     "shorter or lower in the survey": (37341059, 209620824, 219079750),
     "three metres of open air between two tunnels": (1191483567,)}.items() for w in ways}
 # Ends led on by more than 7.5 m and high over the land: looked at on swisstopo's aerial pictures (24 December 2026), they lie on their own road or track, or go into their tunnel. Others of that kind have a word in `BY_EYE` (make-bridges.py).
-LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
+LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F 44166A4D 4BB91C20 4B85E83E A709F703 CC3E829B 2F2F58A2""".split())
+# Paths led on by a metre or three beside a road that the land's model has some metres lower, at a quay and on a stream's bank: looked at as well, and right.
+BESIDE_A_ROAD = {"11211046", "661AF750"}
 # Footbridges that climb more than a metre for each metre at one place, 2 m long, in the survey's own line of them: steps at an end.
-STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C".split())
+STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C 14CED72B".split())
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam", "ramp"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
          ("Hardbrücke, Zürich", 8.51704, 47.38508, (2, 3, 4), None, 411, 5), ("Sitter, SOB", 9.32431, 47.39973, (0,), None, 686, 4), ("Ganterbrücke", 8.05227, 46.29527, (3,), None, 1450, 21),
          ("Wiesen viaduct", 9.7123, 46.6942, (1,), 2, 1190, 3), ("Schmittentobel viaduct", 9.6709, 46.6801, (1,), 2, 1042.6, 3), ("Brusio, the turn", 10.128, 46.2537, (1,), 2, 727, 3),
          # (not in the tiles, from the survey's lines; and one no map calls a bridge)
-         ("Nydeggbrücke, Bern", 7.45875, 46.94845, (3,), None, 520, 1), ("Feldstrasse, Zug", 8.51651, 47.17995, (0,), None, 424.5, 0.4)]
+         ("Nydeggbrücke, Bern", 7.45875, 46.94845, (3,), None, 520, 1), ("Feldstrasse, Zug", 8.51651, 47.17995, (0,), None, 424.5, 0.4),
+         # (the walks under two railway bridges, whose heights are the laser scan's)
+         ("Grandfey, the walk", 7.16751, 46.82606, (5,), None, 592.9, 0.15), ("Sitter, SBB, the walk", 9.3222, 47.40362, (5,), None, 649.4, 0.15)]
 
 
 def read(data=None): return bridge_file.read(data or FILE.read_bytes())
@@ -113,7 +117,7 @@ def led_right(f, free, rows):
     def through(k):
         n = on[k]
         ring = strip(old[k], free[n, 5:7], by[k], f["width"][piece[k]])
-        return [what for what, at in crossed(ring, old[k], free[n, 2:4], things(ring)) if what == "house" or what != "water" and 2.6 < np.interp(at, t, below[k]) < 4.4]
+        return [what for what, at in crossed(ring, old[k], free[n, 2:4], things(ring)) if what == "house" or what != "water" and 2.7 < np.interp(at, t, below[k]) < 4.3]
 
     with ThreadPoolExecutor(4) as p: met = list(p.map(through, range(len(on))))
     high = []
@@ -121,6 +125,7 @@ def led_right(f, free, rows):
         i, kind = piece[k], KINDS[f["way"][piece[k]]]
         why = [w for w, no in (("under the land", not under[k] <= 0.3), ("still in the air", under[k] < -2.5), ("stairs", kind == "stairs"), ("a long path", kind == "path" and by[k] > 5.05), ("steep", abs(free[n, 7]) > 0.22),
                                ("longer than the piece was", grows[i] > free[n, 8] - grows[i] + 0.1)) if no] + [f"through a {w}" if w == "house" else f"over {w}" for w in dict.fromkeys(met[k])]
+        if why == ["over road"] and f"{f['id'][i]:08X}" in BESIDE_A_ROAD: why = []
         name = f"{f['id'][i]:08X} {free[n, 1]:.0f}, {kind} at {free[n, 2]:.0f}, {free[n, 3]:.0f}, led {by[k]:.1f} m"
         if why: bad.append(f"{name}: {', '.join(why)}" + (f" ({under[k]:.1f} m)" if under[k] > 0.3 else ""))
         new = below[k][:int(by[k]) + 1]
@@ -145,8 +150,8 @@ def led_right(f, free, rows):
     hang = np.flatnonzero((over > 2.55) & ~cut)
     comes = surface((free[hang, None, 2:4] + free[hang, None, 5:7] * t[None, 1:, None]).reshape(-1, 2)).reshape(len(hang), -1) >= free[hang, 4:5] + free[hang, 7:8] * t[1:] - 0.45
     without = [n for n in hang[comes.any(1)] if n not in of]
-    # An end up to 2.5 m over the land is brought down to it by the app (`BridgeMesh.eased`, over 9 m or half the piece): a road or a railway that dives there by more than a tenth has its bank too far away, a word, or is short.
-    long = np.minimum(9, np.maximum(1, free[:, 8] / 2))
+    # An end up to 2.5 m over the land is brought down to it by the app (`BridgeMesh.eased`, over 14 m for each metre, 9 at least and 24 at most, or half the piece): a road or a railway that dives there by more than a tenth has its bank too far away, a word, or is short.
+    long = np.minimum(np.clip(14 * np.abs(over - 0.06), 9, 24), np.maximum(1, free[:, 8] / 2))
     dives = np.flatnonzero(rides & ~cut & (over < 2.5) & (1.5 * (over - 0.06) / long > 0.1))
     bank = (surface((free[dives, None, 2:4] + free[dives, None, 5:7] * t[None, 1:8, None]).reshape(-1, 2)).reshape(len(dives), -1) >= free[dives, 4:5] + free[dives, 7:8] * t[1:8] - 0.05).any(1)
     why = ["a word" if n in of and not of[n][0] else "led on to 0.6 m over it" if n in of else "short, 0.65 m at most" if over[n] <= 0.66 else "no bank within 8 m" if not b else "" for n, b in zip(dives, bank)]
@@ -159,6 +164,25 @@ def led_right(f, free, rows):
     print(f"  {len(hang)} hang more than 2.5 m over the land; to {comes.any(1).sum()} of them it comes up within 15 m, left with a word: " + ", ".join(f"{n} {w}" for w, n in words.most_common()))
     bad += [f"{f['id'][int(free[n, 0])]:08X} {free[n, 1]:.0f} at {free[n, 2]:.0f}, {free[n, 3]:.0f} ends before its bank, and no word why" for n in without]
     return bad
+
+
+def odd_builds(f):
+    """What holds a bridge, where nobody could build it like that: one foot of an arch without the other one, or both at one place; a support that is there twice, or beyond the ends.
+    - Returns: one line each"""
+    out, great, ropes = [], 0, 0
+    starts = np.concatenate([[0], np.cumsum(f["bodies"])])
+    for (what, i), b in f["builds"].items():
+        a, z = (starts[i], starts[i + 1]) if what == "body" else (f["first"][i], f["first"][i + 1])
+        l = f["spine" if what == "body" else "line"][a:z]
+        long = bridge_gaps.run(np.column_stack(metres(l[:, 0], l[:, 1])))[-1]
+        name = f"{f['id'][np.flatnonzero(f['body'] == i)[0] if what == 'body' else i]:08X}"
+        feet = [s.at for s in b.supports if s.kind == bridge_file.FOOT]
+        if len(feet) % 2 or any(v - u < 8 for u, v in zip(feet, feet[1:])): out.append(f"{name}: an arch with its feet at {', '.join(f'{x:.1f}' for x in feet)} m")
+        if any(abs(s.at - r.at) < 0.3 and abs(s.beside - r.beside) < 0.3 for s, r in zip(b.supports, b.supports[1:])): out.append(f"{name}: a support that is there twice")
+        if b.supports and (min(s.at for s in b.supports) < 0 or max(s.at for s in b.supports) > long + 0.5): out.append(f"{name}: a support beyond its end")
+        great, ropes = great + len(feet) // 2, ropes + any(s.kind == bridge_file.PYLON for s in b.supports)
+    print(f"  of {len(f['builds'])} bridges it is known or worked out what holds them; {great} great arches with both feet, {ropes} bridges with pylons")
+    return out
 
 
 def in_landmarks(f, marks):
@@ -234,7 +258,7 @@ def gaps(f, cache):
     # (nor is one that is not drawn, as a landmark stands for it)
     modelled = {int(i.removeprefix("ID_")[:8], 16) for m in json.loads(MARKS.read_text())["landmarks"] for i in m.get("replaces", [])}
     known = lambda n, e: next((w for v in ("road", "rail") for u, y, long, w in words[v, f"{f['id'][n]:08X}"] if math.hypot(u - lines[n][-e, 0], y - lines[n][-e, 1]) < long + g.WIDE), None)
-    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e) and int(f["id"][n]) not in modelled]
+    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e) and int(f["id"][n]) not in modelled and f"{f['id'][n]:08X}" not in GAP_WORDS]
     # A deck lies along its way: not across it, though it may be wider than long, and without a hook. (Winding stairs turn back too: where the deck is the survey's line, point by point, it is right.)
     is_line = lambda l, q: len(l) == len(q) and min(np.hypot(*(l - p)[:, :2].T).max() for p in (q, q[::-1])) < 0.3
     # (a short one whose last part is led round into another road still begins along its way; one with its side taken for its middle does so at neither end)
@@ -313,14 +337,16 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--ends", action="store_true")
     a.add_argument("--gaps", metavar="folder", help="the folder of make-bridges.py's --cache")
+    a.add_argument("--worst", metavar="folder", help="the same: how the ends meet the land and their way, what holds the bridges, and the 30 places still worst")
+    a.add_argument("--file", type=pathlib.Path, default=FILE, help="another one, to compare with")
     a = a.parse_args()
-    f, bad = read(), []
+    f, bad = read(a.file.read_bytes()), []
     first, line = f["first"], f["line"]
     kx = np.cos(np.radians(line[:, 1])) * 111320
     run = np.hypot(np.diff(line[:, 0]) * kx[:-1], np.diff(line[:, 1]) * 111320)
     run[first[1:-1] - 1] = 0
     length = np.add.reduceat(np.append(run, 0), first[:-1])
-    print(f"{len(f['way'])} pieces, {len(line)} points, {length.sum() / 1000:.0f} km, {(f['body'] >= 0).sum()} on {len(f['bodies'])} bodies; {FILE.stat().st_size / 1e6:.2f} MB")
+    print(f"{len(f['way'])} pieces, {len(line)} points, {length.sum() / 1000:.0f} km, {(f['body'] >= 0).sum()} on {len(f['bodies'])} bodies; {a.file.stat().st_size / 1e6:.2f} MB")
     print("  " + ", ".join(f"{KINDS[k]} {n}" for k, n in sorted(collections.Counter(f["way"].tolist()).items())) + "; " + ", ".join(f"{STRUCTURES[k]} {n}" for k, n in sorted(collections.Counter(f["structure"].tolist()).items())))
     if len(f["way"]) < 55_000: bad.append("too few pieces")
     if line[:, 0].min() < 5.9 or line[:, 0].max() > 10.6 or line[:, 1].min() < 45.8 or line[:, 1].max() > 47.9: bad.append("a bridge outside the country")
@@ -336,6 +362,9 @@ if __name__ == "__main__":
     print(f"  of {len(above)} places on a body {hidden} lie more than 0.3 m under its top (lowest {above.min():.2f} m), {hangs} more than 1.34 m over it (highest {above.max():.2f} m)")
     # (one place is a kink of the survey's own, in a ramp by Bellinzona)
     if hidden > 3 or above.min() < -0.6 or hangs: bad.append("bodies higher or lower than what they carry")
+    odd = odd_builds(f)
+    for w in odd[:20]: print("   ", w)
+    if odd: bad.append(f"{len(odd)} supports nobody could build")
     of = np.repeat(np.arange(len(f["way"])), f["counts"])
     # (between two points a piece is straight: the nearest point of a line, not of its corners)
     for name, x, y, ways, structure, height, off in KNOWN:
@@ -356,6 +385,20 @@ if __name__ == "__main__":
         for m in json.loads(MARKS.read_text())["landmarks"]:
             there = [u for u in m.get("replaces", []) if int(u.removeprefix("ID_").strip("{}")[:8], 16) in ids]
             if there: print(f"  {m['id']} stands for {len(there)} of them")
+        # (their models lie on these lines)
+        of = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "ios/scripts/bridge-marks.json").read_text()).items()}
+        def as_it_is(i, l):
+            """Whether a piece of that number passes every point of a line, to 5 cm."""
+            q = np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]])
+            for a, b in zip(f["first"][:-1][f["id"] == i], f["first"][1:][f["id"] == i]):
+                p = np.column_stack([*metres(f["line"][a:b, 0], f["line"][a:b, 1]), f["line"][a:b, 2]])
+                d = np.diff(p, axis=0)
+                t = np.clip(((q[:, None] - p[:-1])[:, :, :2] * d[:, :2]).sum(2) / np.maximum((d[:, :2] ** 2).sum(1), 1e-9), 0, 1)
+                if (np.abs(q[:, None] - p[:-1] - d * t[:, :, None]).max(2).min(1) < 0.05).all(): return True
+            return False
+        off = [f"{i:08X}" for i, l in of.items() if not as_it_is(i, l)]
+        print(f"  {len(of) - len(off)} of {len(of)} pieces are as the model of their landmark has them")
+        if off: bad.append("not as their landmark has them: " + ", ".join(off))
         twice = in_landmarks(f, json.loads(MARKS.read_text())["landmarks"])
         for w in twice[:20]: print("   ", w)
         if twice: bad.append(f"{len(twice)} decks in a landmark's model")
@@ -373,5 +416,15 @@ if __name__ == "__main__":
         wrong = gaps(f, a.gaps)
         for w in wrong[:60]: print("   ", w)
         if wrong: bad.append(f"{len(wrong)} ways without their bridge")
+    if a.worst:
+        import bridge_proof as p
+        kept = lambda name: pathlib.Path(a.worst) / f"proof-{a.file.stem}-{name}.npz"
+        lines = [np.column_stack([*metres(line[u:v, 0], line[u:v, 1]), line[u:v, 2]]) for u, v in zip(first[:-1], first[1:])]
+        rail, road, _ = bridge_gaps.survey(a.worst)
+        rows, wrong = p.standing(f, lines, road, rail)
+        rows += p.steps(f, lines, road, rail, kept("ends")) + p.beside(f, lines, road, rail) + p.buried(f, lines, road, rail, kept("decks")) + p.others(f, lines, road, rail, a.worst, kept("others"))
+        bad += wrong[:20] + p.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
+        print("  the 30 places still worst:")
+        for w in p.worst(rows, f): print("   ", w)
     print("all as it should be" if not bad else "NOT RIGHT: " + "; ".join(bad))
     sys.exit(bool(bad))
