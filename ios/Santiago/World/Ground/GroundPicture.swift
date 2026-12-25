@@ -18,7 +18,7 @@ final class GroundPicture {
     /// Four rotating Ground uniform buffers (avoids copying 57 KB into `WorldRing` every frame) and four matching `r32Uint` table textures.
     private var groundBuffers: [any MTLBuffer] = []
     private var tableTextures: [any MTLTexture] = []
-    private var slotGen: [UInt64] = [0, 0, 0, 0], tableGen: UInt64 = 1, lastTurn = -1, currentTurn = 0
+    private var slotGen: [UInt64] = [0, 0, 0, 0], currentTurn = 0
     private let maker = GroundMaker()
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
@@ -256,10 +256,9 @@ final class GroundPicture {
             let n = Double(1 << (GroundPages.first + i)), c = pages.corners[i]
             l[i] = GroundShader.Level(corner: c, eye: SIMD2(Float(x * n - Double(c.x)), Float(y * n - Double(c.y))), scale: Float(frame.anchor.metre * n))
         }
-        // Only copy the 57 KB page table and refresh the r32Uint table texture when `pages.table` actually changed (~1.5 µs memcmp vs 57 KB copy every frame).
-        let changed = lastTurn < 0 || pages.table.withUnsafeBytes { memcmp(groundBuffers[lastTurn].contents() + head + levels, $0.baseAddress!, table) != 0 }
-        if changed { tableGen &+= 1 }
-        if slotGen[turn] != tableGen {
+        // Only copy the 57 KB page table and refresh the r32Uint table texture when `pages.tableRevision` advanced (O(1) steady-frame check).
+        let rev = pages.tableRevision
+        if slotGen[turn] != rev {
             let side = GroundPages.window, rowBytes = side * 4, sliceBytes = side * rowBytes
             pages.table.withUnsafeBytes { raw in
                 guard let base = raw.baseAddress else { return }
@@ -270,9 +269,8 @@ final class GroundPicture {
                     tex.replace(region: region, mipmapLevel: 0, slice: s, withBytes: base + s * sliceBytes, bytesPerRow: rowBytes, bytesPerImage: sliceBytes)
                 }
             }
-            slotGen[turn] = tableGen
+            slotGen[turn] = rev
         }
-        lastTurn = turn
     }
 
     func bind(_ e: any MTLRenderCommandEncoder, _ world: WorldContext) {

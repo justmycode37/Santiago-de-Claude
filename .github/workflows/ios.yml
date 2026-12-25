@@ -140,6 +140,7 @@ jobs:
           SCENES: ${{ inputs.scenes }}
         run: |
           set -euo pipefail
+          git fetch origin native-ios-dev
           read -ra a <<< "$SCENES"
           old_ref="${a[0]:-origin/native-ios-dev}"
           rounds="${a[1]:-5}"

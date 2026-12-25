@@ -201,7 +201,16 @@ def run_bin(binary, args):
     rows = []
     for line in p.stdout.splitlines():
         if line.startswith("JSON "):
-            rows.append(json.loads(line[5:]))
+            r = json.loads(line[5:])
+            rows.append(r)
+            print(
+                f"  [{r['tag']} r{r['round']} {r['mode']}:{r['name']}] "
+                f"cpu={r['cpuP50']:.3f}/{r['cpuP90']:.3f}/{r['cpuMax']:.3f}ms "
+                f"gpu={r['gpuP50']:.3f}/{r['gpuP90']:.3f}ms "
+                f"draws={r['drawsP50']}/{r['drawsMax']} tris={r['trisP50']} "
+                f"ring={r['ringBytesMax']//1024}KB allocs={r['allocCountP50']}/{r['allocCountMax']}",
+                flush=True,
+            )
         else:
             print(line, flush=True)
     return rows
@@ -342,6 +351,8 @@ def main():
         for tag in order:
             records.extend(run_bin(bins[tag], ["--mode", "paths", "--tag", tag, "--round", str(r), "--cache", cache_dir, "--rec", args.rec]))
             records.extend(run_bin(bins[tag], ["--mode", "views", "--tag", tag, "--round", str(r), "--cache", cache_dir, "--rec", args.rec]))
+        with open(os.path.join(args.work, "results.json"), "w") as f:
+            json.dump(records, f, indent=2)
 
     if args.pixels:
         print("\n=== RENDERING 8 PLACES (LIGHT + DARK) ===", flush=True)

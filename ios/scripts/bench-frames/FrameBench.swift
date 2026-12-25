@@ -165,27 +165,27 @@ func makePaths() -> [PathSpec] {
     let sz = CGSize(width: 402, height: 874)
     return [
         // 1. Pan across Zürich HB -> Bellevue -> ETH at 60° tilt
-        PathSpec(name: "pan", frames: 120, seedKeys: [0, 30, 60, 90, 119]) { i in
+        PathSpec(name: "pan", frames: 120, seedKeys: [0, 60, 119]) { i in
             let t = Double(i) / 119.0
             return MapCamera(middle: CLLocationCoordinate2D(latitude: 47.3779 + 0.008 * t, longitude: 8.5402 + 0.014 * t), zoom: 15.3, pitch: 60, bearing: 20, size: sz)
         },
         // 2. Tilt from 0° to 60° over Bern Bundesplatz
-        PathSpec(name: "tilt", frames: 120, seedKeys: [30, 60, 90, 119]) { i in
+        PathSpec(name: "tilt", frames: 120, seedKeys: [60, 119]) { i in
             let t = Double(i) / 119.0
             return MapCamera(middle: CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391), zoom: 15.2, pitch: 60.0 * t, bearing: 90, size: sz)
         },
         // 3. Full 360° bearing turn over Zürich at zoom 14.0, 60° tilt (draw-call peak)
-        PathSpec(name: "turn", frames: 120, seedKeys: [0, 20, 40, 60, 80, 100]) { i in
+        PathSpec(name: "turn", frames: 120, seedKeys: [0, 30, 60, 90]) { i in
             let t = Double(i) / 119.0
             return MapCamera(middle: CLLocationCoordinate2D(latitude: 47.3769, longitude: 8.5417), zoom: 14.0, pitch: 60, bearing: 360.0 * t, size: sz)
         },
         // 4. Zoom smoothly z13.2 -> z16.2 into Lauterbrunnen at 60° tilt
-        PathSpec(name: "zoom", frames: 120, seedKeys: [0, 40, 80, 119]) { i in
+        PathSpec(name: "zoom", frames: 120, seedKeys: [0, 60, 119]) { i in
             let t = Double(i) / 119.0
             return MapCamera(middle: CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091), zoom: 13.2 + 3.0 * t, pitch: 60, bearing: 180, size: sz)
         },
         // 5. Alpine flight Bern -> Thun -> Interlaken -> Lauterbrunnen -> Jungfrau
-        PathSpec(name: "flight", frames: 180, seedKeys: [0, 30, 60, 90, 120, 150, 179]) { i in
+        PathSpec(name: "flight", frames: 180, seedKeys: [0, 45, 90, 135, 179]) { i in
             let t = Double(i) / 179.0
             let lat = 46.9489 + (46.5475 - 46.9489) * t
             let lon = 7.4391 + (7.9850 - 7.4391) * t
@@ -193,7 +193,7 @@ func makePaths() -> [PathSpec] {
             return MapCamera(middle: CLLocationCoordinate2D(latitude: lat, longitude: lon), zoom: z, pitch: 58, bearing: 138, size: sz)
         },
         // 6. Follow a train through Zürich: HB -> Hardbrücke -> Oerlikon at 60 Hz
-        PathSpec(name: "follow", frames: 120, seedKeys: [0, 30, 60, 90, 119]) { i in
+        PathSpec(name: "follow", frames: 120, seedKeys: [0, 60, 119]) { i in
             let t = Double(i) / 119.0
             // Curve from Zürich HB (47.3779, 8.5402) west to Hardbrücke (47.3852, 8.5177) then north-east to Oerlikon (47.4115, 8.5441)
             let lat: Double, lon: Double, brg: Double
@@ -382,12 +382,15 @@ struct PathMetrics: Encodable {
             && names.isSettled
     }
 
-    func settle(at camera: MapCamera, maxSeconds: Double = 20.0) async throws {
+    func settle(at camera: MapCamera, maxSeconds: Double = 20.0, allowPartial: Bool = false) async throws {
         let t0 = CACurrentMediaTime()
         var q = 0
         while CACurrentMediaTime() - t0 < maxSeconds {
             _ = await drawOnce(camera)
-            if renderer.isWhole && allSettled() && renderer.context.pause == nil {
+            let quiet = allowPartial
+                ? (!renderer.context.feed.isBusy && !land.isAtWork && bridges.numbers.making == 0 && stations.numbers.coming == 0 && stops.numbers.coming == 0 && names.isSettled)
+                : (renderer.isWhole && allSettled() && renderer.context.pause == nil)
+            if quiet {
                 q += 1
                 if q >= 4 { break }
             } else {
@@ -446,10 +449,10 @@ func waitForDiskFlush(folder: URL) async throws {
     let feed = TileFeed(folder: cacheFolder, fetch: fetch)
     let h = try await FrameHarness(feed: feed)
     // Pre-warm all keyframes into GPU memory so we measure steady-state rendering + dynamic camera movement.
-    for cam in warmup { try await h.settle(at: cam, maxSeconds: 12.0) }
+    for cam in warmup { try await h.settle(at: cam, maxSeconds: 4.0, allowPartial: true) }
     // Position cleanly at frame 0 before measuring.
     if let first = cameras.first, first.pitch > 0 {
-        try await h.settle(at: first, maxSeconds: 6.0)
+        try await h.settle(at: first, maxSeconds: 3.0, allowPartial: true)
         try await Task.sleep(for: .milliseconds(150))
         for _ in 0..<3 { _ = await h.drawOnce(first) }
     }
@@ -523,7 +526,6 @@ func waitForDiskFlush(folder: URL) async throws {
         let paths = makePaths().filter { filter.isEmpty || $0.name == filter }
         let views = makeDenseViews().filter { filter.isEmpty || $0.name == filter }
         let places = makeEightPixelPlaces().filter { filter.isEmpty || $0.name == filter }
-        let offlineFetch: TileFeed.Fetch = { _ in throw URLError(.notConnectedToInternet) }
         let enc = JSONEncoder()
 
         switch mode {
@@ -536,7 +538,7 @@ func waitForDiskFlush(folder: URL) async throws {
                 try? FileManager.default.removeItem(at: d)
                 let feed = TileFeed(folder: d, fetch: liveFetch)
                 let h = try await FrameHarness(feed: feed)
-                for kf in p.seedKeys { try await h.settle(at: p.cameraAt(kf), maxSeconds: 20.0) }
+                for kf in p.seedKeys { try await h.settle(at: p.cameraAt(kf), maxSeconds: 12.0) }
                 h.renderer.end()
                 try await waitForDiskFlush(folder: d)
                 print("SEED path-\(p.name) net=\(feed.counts.network) disk=\(feed.counts.disk) bldg=\(h.buildings.store.cells.count) land=\(h.land.store.slots.count)")
@@ -546,7 +548,7 @@ func waitForDiskFlush(folder: URL) async throws {
                 try? FileManager.default.removeItem(at: d)
                 let feed = TileFeed(folder: d, fetch: liveFetch)
                 let h = try await FrameHarness(feed: feed)
-                try await h.settle(at: v.camera, maxSeconds: 20.0)
+                try await h.settle(at: v.camera, maxSeconds: 12.0)
                 h.renderer.end()
                 try await waitForDiskFlush(folder: d)
                 print("SEED view-\(v.name) net=\(feed.counts.network) disk=\(feed.counts.disk) bldg=\(h.buildings.store.cells.count) land=\(h.land.store.slots.count)")
@@ -555,6 +557,8 @@ func waitForDiskFlush(folder: URL) async throws {
             print("RECORDER hits=\(rc.hits) fetched=\(rc.fetched)")
 
         case "paths":
+            let rec = RecordedNet(folder: recRoot)
+            let recFetch: TileFeed.Fetch = { url in let e = rec.lookupOrFallback(url); return (e.data, e.status) }
             let tmp = FileManager.default.temporaryDirectory.appending(path: "fb-paths-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: tmp) }
@@ -563,11 +567,13 @@ func waitForDiskFlush(folder: URL) async throws {
                 try FileManager.default.copyItem(at: cacheRoot.appending(path: "path-\(p.name)"), to: d)
                 let cams = (0..<p.frames).map { p.cameraAt($0) }
                 let warm = p.seedKeys.map { p.cameraAt($0) }
-                let m = try await measureSequence(tag: tag, mode: "path", round: round, name: p.name, cameras: cams, warmup: warm, cacheFolder: d, fetch: offlineFetch)
+                let m = try await measureSequence(tag: tag, mode: "path", round: round, name: p.name, cameras: cams, warmup: warm, cacheFolder: d, fetch: recFetch)
                 print("JSON " + String(data: try enc.encode(m), encoding: .utf8)!)
             }
 
         case "views":
+            let rec = RecordedNet(folder: recRoot)
+            let recFetch: TileFeed.Fetch = { url in let e = rec.lookupOrFallback(url); return (e.data, e.status) }
             let tmp = FileManager.default.temporaryDirectory.appending(path: "fb-views-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: tmp) }
@@ -575,7 +581,7 @@ func waitForDiskFlush(folder: URL) async throws {
                 let d = tmp.appending(path: v.name)
                 try FileManager.default.copyItem(at: cacheRoot.appending(path: "view-\(v.name)"), to: d)
                 let cams = Array(repeating: v.camera, count: 60)
-                let m = try await measureSequence(tag: tag, mode: "view", round: round, name: v.name, cameras: cams, warmup: [v.camera], cacheFolder: d, fetch: offlineFetch)
+                let m = try await measureSequence(tag: tag, mode: "view", round: round, name: v.name, cameras: cams, warmup: [v.camera], cacheFolder: d, fetch: recFetch)
                 print("JSON " + String(data: try enc.encode(m), encoding: .utf8)!)
             }
 

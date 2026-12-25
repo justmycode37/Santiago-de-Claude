@@ -132,11 +132,13 @@ struct WorldDiaryTests {
         var fp = FramePace()
         let pace = 1.0 / 60.0
         // Before any frame is drawn, or when unpaced (0) / 120 Hz under a finger, asks fire immediately.
-        #expect(fp.delay(at: 1.0, pace: pace) == nil)
+        let beforeDraw = fp.delay(at: 1.0, pace: pace)
+        #expect(beforeDraw == nil)
         fp.drew(at: 1.0)
-        #expect(fp.delay(at: 1.001, pace: 0) == nil)
-        #expect(fp.delay(at: 1.001, pace: 1.0 / 120.0) == nil)
-        #expect(fp.delay(at: 1.001, pace: pace, always: true) == nil)
+        let unpaced = fp.delay(at: 1.001, pace: 0)
+        let fast = fp.delay(at: 1.001, pace: 1.0 / 120.0)
+        let immediate = fp.delay(at: 1.001, pace: pace, always: true)
+        #expect(unpaced == nil && fast == nil && immediate == nil)
 
         // Simulate 1 second of 60 Hz camera following on a 120 Hz screen with continuous world animations asking 1 ms after every draw.
         var midFrames = 0, coalesced = 0
@@ -155,7 +157,8 @@ struct WorldDiaryTests {
             if fp.delay(at: t + 0.005, pace: pace) == 0 { coalesced += 1 }
             // Camera draws on time at t + pace -> cancels the pending defer.
             fp.drew(at: t + pace)
-            #expect(!fp.fire(), "camera frame must cancel pending world defer")
+            let cancelled = !fp.fire()
+            #expect(cancelled, "camera frame must cancel pending world defer")
         }
         #expect(midFrames == 0 && coalesced == 60)
 
@@ -163,8 +166,10 @@ struct WorldDiaryTests {
         fp.drew(at: 5.0)
         let wait = fp.delay(at: 5.001, pace: pace)
         #expect(wait != nil && wait! > 0.008 && wait! < 0.015)
-        #expect(fp.fire(), "paused vehicle still lets deferred world frame run at 60 Hz")
-        #expect(!fp.fire(), "fires once")
+        let firstFire = fp.fire()
+        let secondFire = fp.fire()
+        #expect(firstFire, "paused vehicle still lets deferred world frame run at 60 Hz")
+        #expect(!secondFire, "fires once")
     }
 
     /// Something that is not there at once: houses on their way.

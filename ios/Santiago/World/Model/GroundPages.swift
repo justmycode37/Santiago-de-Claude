@@ -64,7 +64,9 @@ nonisolated struct GroundPages: Sendable {
     /// For each level the page in the north-west of the table's part, and the table: layer + 1 (8 bits), the level it really is of (8), how much it shows (8).
     private(set) var corners = [SIMD2<Int32>](repeating: .zero, count: levels)
     private(set) var table = [UInt32](repeating: 0, count: levels * window * window)
-    private var filled: (corners: [SIMD2<Int32>], version: Int) = (Array(repeating: .zero, count: levels), -1)
+    private var filledCorners = [SIMD2<Int32>](repeating: .zero, count: levels), filledVersion = -1
+    /// Monotonically incremented whenever `table` contents change so `GroundPicture` skips redundant 57 KB uploads in O(1).
+    private(set) var tableRevision: UInt64 = 1
     /// The finest level of a page that is there, counted from `first`: the table is filled down to it, and nobody looks further.
     private(set) var finest = 0
     private var version = 0
@@ -342,9 +344,15 @@ nonisolated struct GroundPages: Sendable {
         }
         finest = layers.reduce(0) { max($0, $1?.born == nil ? 0 : Int($1!.key.level) - Self.first) }
         let least = layers.reduce(Self.levels - 1) { min($0, $1?.born == nil ? Self.levels - 1 : Int($1!.key.level) - Self.first) }
-        guard moving || filled.version != version || filled.corners[0...finest] != corners[0...finest] else { return }
+        var sameCorners = filledVersion == version && !moving
+        if sameCorners {
+            for i in 0...finest where filledCorners[i] != corners[i] { sameCorners = false; break }
+        }
+        guard !sameCorners else { return }
         // (after the last step of a fade once more)
-        filled = (corners, moving ? -1 : version)
+        for i in 0..<Self.levels { filledCorners[i] = corners[i] }
+        filledVersion = moving ? -1 : version
+        tableRevision &+= 1
         let side = Self.window, corners = corners, finest = finest
         table.withUnsafeMutableBufferPointer { t in
             t.baseAddress!.update(repeating: 0, count: (finest + 1) * side * side)
