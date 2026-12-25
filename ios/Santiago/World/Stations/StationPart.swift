@@ -68,6 +68,8 @@ final class StationPart: WorldPart, WorldRails {
     private var reach: Double { onLand ? 800 : StationDetail.reach.none }
     /// What the clocks of those made from now on show: in films made frame by frame the time of their journey.
     var clock = (hour: 10, minute: 8)
+    /// The same for the wires over the tracks: none when a film looks down through them.
+    var hasWires = true
     /// Optional memory cap override and background-build hook for deterministic tests.
     var memoryLimit: Int?
     var beforeMake: (@Sendable (Int) async -> Void)?
@@ -401,7 +403,7 @@ final class StationPart: WorldPart, WorldRails {
             details(e, frame, cover, \.panes) { _ in 1 }
         case .glass:
             details(e, frame, glass, \.glass) { $0.detail }
-            details(e, frame, wire, \.wires) { $0.detail }
+            if hasWires { details(e, frame, wire, \.wires) { $0.detail } }
         }
     }
 

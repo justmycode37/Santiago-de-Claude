@@ -19,7 +19,7 @@ nonisolated enum TourShot: String, CaseIterable, Sendable {
         case .zurich: 4.8
         case .walensee: 3.6
         case .chur: 3.8
-        case .landwasser: 4.4
+        case .landwasser: 4
         case .stmoritz: 4.8
         }
     }

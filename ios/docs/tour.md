@@ -25,10 +25,10 @@ unasked, nor does a scene for a picture.
 | | |
 |---|---|
 | `zurich` | along the platform to the door to get in at, marked by a ring |
-| `walensee` | beside the IC 3, the Churfirsten over the lake |
+| `walensee` | the IC 3 comes round the bend and by, the Churfirsten over the lake |
 | `chur` | "Get off at Chur", then across the platform to the IR 38 |
 | `landwasser` | the train goes over the viaduct and into the tunnel in the rock face, the camera rises |
-| `stmoritz` | there, seen from the lake |
+| `stmoritz` | there: up and away over the lake, the town and the mountains above it, and both in the water |
 
 An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
 nothing plays that cannot be stopped. With Reduce Motion and in Low Power Mode each shot is a picture for as long as it would play. "© swisstopo, OpenStreetMap" is on every shot.
@@ -42,6 +42,9 @@ ios/scripts/tour-film.sh [shot …]
 `scripts/tour-film.json` says where each camera is, second by second: metres along a track, to its right and above it. `TourFilmTests` (it does nothing without a plan) draws every picture with `WorldRenderer`, all
 of it at its finest and at four times the pixels, and once more from the sun for the shadows; `TourFilmFinish` adds those, the soft shade where things meet, sky, haze, water, and lamps at night. It runs on the
 Mac, without a simulator. `isFilm` in the world's parts, `WorldUniforms.forward` and `sink` are for it alone. The film and its pictures together stay under 20 MB.
+
+So close to the ground some things are too coarse on the map, and the film builds them itself (`FilmSet`, `set` in the plan): a levelled bed with sleepers and rails by the Walensee, and the snow beside it; the mouth
+of the Landwasser tunnel. `FilmHouses` puts windows into the houses' walls, at night some of them lit: how many and which is made up. The lakes mirror what stands behind them. None of it is in the app's map.
 
 **What is in it is true.** The stations, the line and its bridges are the data's, the trains the ones of `fleet.json` (the IC 3 is a Giruno on some days, an IC 2000 on others). The three journeys to St. Moritz (`TourTrips`) are the
 timetable's: Zürich HB at 38 past, 07 to 17 h, from the platform of that hour, Chur at 52 past, on at 58 past, there at 55 past three hours later; the page has the next ones from now. The film is the 8:38's (`TourTrips.filmed`): its clocks and the guide's times say so. To Château de Chillon it is Bern at four past, there at two past two hours later. Look at them again when

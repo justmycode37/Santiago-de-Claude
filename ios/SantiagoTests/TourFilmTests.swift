@@ -36,12 +36,20 @@ struct TourFilmTests {
         var forward: Double?
         /// Nearer than the first the picture gets soft, from the second on as soft as it gets, by the third: pixels of an iPhone Pro Max. And how high a lake stands, metres above the sea.
         var blur: [Double]?, water: Double?
+        /// How much of what is behind it a lake mirrors, 0…1.
+        var mirror: Double?
+        /// Metres to each side of its axis a lamp lights up, and no platform beside it; without it there is no such edge.
+        var beam: Double?
+        /// What the film builds itself.
+        var set: FilmSet?
         /// Metres the land lies lower.
         var sink: Double?
         /// A ring on the platform before a door: `[along, right, up, metres wide]`, and `[second, how much of it there is]`.
         var ring: [Double]?, rings: [[Double]]?
         /// What the clocks show: `[hour, minute]`. And how much paler what is far off is, 0…1.
         var clock: [Int]?, pale: Double?
+        /// false: no wires over the tracks of a station.
+        var wires: Bool?
         var seconds: Double?, still: [Double]?
     }
     struct Train: Decodable {
@@ -62,7 +70,7 @@ struct TourFilmTests {
     }
 
     /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
-    @MainActor private struct Side { var picture: WorldPicture, traffic: TrafficPart, trees: TreePart, stations: StationPart }
+    @MainActor private struct Side { var picture: WorldPicture, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart }
 
     @Test @MainActor func film() async throws {
         guard let path = Self.environment["TOUR_FILM"], let folder = Self.environment["TOUR_FILM_OUT"] else { return }
@@ -83,7 +91,7 @@ struct TourFilmTests {
             traffic.isFilm = true
             let trees = TreePart()
             trees.isFilm = true
-            let large = StationPart(file: { stations })
+            let large = StationPart(file: { stations }), set = FilmSetPart()
             return await WorldPicture(size: size, scale: scale, feed: feed) {
                 $0.add(LandPart(pictures: room))
                 $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
@@ -92,10 +100,11 @@ struct TourFilmTests {
                 $0.add(bridges)
                 $0.add(large)
                 if let stops { $0.add(StationPart(file: { stops }, apart: { [] }, onLand: true)) }
-                $0.add(BuildingPart())
+                $0.add(BuildingPart(shader: FilmHouses.source))
+                $0.add(set)
                 $0.add(trees)
                 $0.add(traffic)
-            }.map { Side(picture: $0, traffic: traffic, trees: trees, stations: large) }
+            }.map { Side(picture: $0, traffic: traffic, trees: trees, stations: large, set: set) }
         }
         let size = CGSize(width: plan.width ?? 880, height: plan.height ?? 1912), scale = plan.scale ?? 3, down = plan.down ?? 2, across = plan.sun ?? 4096
         let main = try #require(await side(size, scale, room: 256 << 20)), sun = try #require(await side(CGSize(width: across, height: across), 1, room: 64 << 20)), sides = [main, sun]
@@ -111,8 +120,9 @@ struct TourFilmTests {
             let from = shot.sun ?? [320, 38], h = from[0] * .pi / 180, high = from[1] * .pi / 180, toSun = SIMD3(sin(h) * cos(high), cos(h) * cos(high), sin(high))
             look.sun = SIMD3<Float>(toSun)
             for s in sides { (s.picture.renderer.context.look, s.picture.renderer.plane, s.picture.renderer.forward) = (look, way.sea(0), Float(shot.forward ?? 0.25)) }
-            for s in sides { s.picture.renderer.sink = Float(shot.sink ?? 0) }
+            for s in sides { s.picture.renderer.sink = Float(shot.sink ?? 0); s.set.build(shot.set, on: way) }
             if let c = shot.clock { for s in sides { s.stations.clock = (c[0], c[1]) } }
+            for s in sides { s.stations.hasWires = shot.wires ?? true }
             for s in sides { s.trees.bare = (shot.bare ?? []).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
             let trains = (shot.trains ?? []).compactMap { t -> (Train, FilmTrack, VehicleMake)? in
                 guard let make = fleet.make(t.formation) else { print("NO FORMATION \(t.formation)"); return nil }
@@ -167,7 +177,7 @@ struct TourFilmTests {
             }
             func finished(_ t: Double, _ lamps: [TourFilmFinish.Lamp], _ ring: SIMD4<Float>?, _ out: any MTLTexture) async {
                 await finish.draw(main.picture, sun: sun.picture, lamps: lamps, shade: Float(shot.shade ?? (isDark ? 0.62 : 0.5)), lamplight: isDark ? 1 : 0,
-                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, pale: Float(shot.pale ?? 0), ring: ring, ringed: Float(shot.rings.map { FilmTrack.key($0, t)[0] } ?? 1), time: t, into: out, down: down)
+                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, mirror: Float(shot.mirror ?? 0), beam: Float(shot.beam ?? 0), isPlatform: shot.clock != nil, pale: Float(shot.pale ?? 0), ring: ring, ringed: Float(shot.rings.map { FilmTrack.key($0, t)[0] } ?? 1), time: t, into: out, down: down)
             }
             let r = main.picture.renderer, end = "\(isDark ? "-dark" : "")"
             if let stills = shot.still ?? (shot.seconds == nil ? [0] : nil) {
@@ -229,7 +239,7 @@ extension MapCamera {
 
 /// Some kilometres of one track, measured along it, with its heights: what trains run on and the camera goes beside.
 struct FilmTrack {
-    private let zero: LocalFrame
+    let zero: LocalFrame
     /// A point each metre, the first `back` metres before the place it was asked for at. `soft`: without the small bends, for the camera.
     private var points: [SIMD3<Double>] = [], soft: [SIMD3<Double>] = [], back = 0.0
 
@@ -301,6 +311,11 @@ struct FilmTrack {
     var reach: String { "\(Int(back))+\(points.count - 1 - Int(back))" }
 
     func sea(_ s: Double) -> Double { at(s, soft).z }
+    /// Beside the rails the trains run on, metres round `zero`, the height above the sea.
+    func rail(_ s: Double, right: Double, up: Double) -> SIMD3<Double> {
+        let m = at(s, points), d = at(s + 3, points) - at(s - 3, points), way = simd_normalize(SIMD2(d.x, d.y))
+        return m + SIMD3(way.y * right, -way.x * right, up)
+    }
     func place(_ s: Double, right: Double, up: Double) -> (at: CLLocationCoordinate2D, sea: Double) {
         let m = at(s, soft), d = at(s + 5, soft) - at(s - 5, soft), way = simd_normalize(SIMD2(d.x, d.y)), q = SIMD2(m.x, m.y) + SIMD2(way.y, -way.x) * right
         return (zero.place(q), m.z + up)

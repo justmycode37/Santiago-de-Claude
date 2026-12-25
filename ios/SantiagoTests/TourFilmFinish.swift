@@ -25,15 +25,15 @@ import simd
         /// Four lamps, each its place (w: 1 if there is one) and where it shines.
         var lamps = simd_float4x4(), others = simd_float4x4()
         var clip = matrix_identity_float4x4
-        /// x: how high water stands, from the eye, y: 1 if there is any, z: seconds
+        /// x: how high water stands, from the eye, y: 1 if there is any, z: seconds, w: how much of what is behind it it mirrors
         var water = SIMD4<Float>()
         /// Nearer than x it gets softer, from y on by z pixels. w: how much paler what is far off is.
         var lens = SIMD4<Float>()
-        /// The ring before a door, from the eye, w: metres wide; how much of it there is.
+        /// The ring before a door, from the eye, w: metres wide; x: how much of it there is, y: metres to each side a lamp lights up, z: 1 on a platform, whose joints are closed.
         var ring = SIMD4<Float>(), ringed = SIMD4<Float>()
     }
 
-    private let device: any MTLDevice, light: any MTLComputePipelineState, small: any MTLComputePipelineState, glow: any MTLComputePipelineState, near: any MTLComputePipelineState
+    private let device: any MTLDevice, light: any MTLComputePipelineState, small: any MTLComputePipelineState, glow: any MTLComputePipelineState, near: any MTLComputePipelineState, mirrored: any MTLComputePipelineState
     private var full: (any MTLTexture)?, first: (any MTLTexture)?, warm: (any MTLTexture)?
 
     init?(_ device: any MTLDevice) {
@@ -42,13 +42,14 @@ import simd
             let l = try device.makeLibrary(source: Self.source, options: nil)
             light = try device.makeComputePipelineState(function: l.makeFunction(name: "light")!)
             near = try device.makeComputePipelineState(function: l.makeFunction(name: "near")!)
+            mirrored = try device.makeComputePipelineState(function: l.makeFunction(name: "mirror")!)
             glow = try device.makeComputePipelineState(function: l.makeFunction(name: "glow")!)
             small = try device.makeComputePipelineState(function: l.makeFunction(name: "small")!)
         } catch { print("TROUBLE \(error)"); return nil }
     }
 
     /// - Parameter out: smaller by a whole number
-    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, pale: Float = 0, ring: SIMD4<Float>? = nil, ringed: Float = 1, time: Double = 0, into out: any MTLTexture, down: Int) async {
+    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, mirror: Float = 0, beam: Float = 0, isPlatform: Bool = false, pale: Float = 0, ring: SIMD4<Float>? = nil, ringed: Float = 1, time: Double = 0, into out: any MTLTexture, down: Int) async {
         guard let (_, away) = main.renderer.drawing, let f = main.renderer.frame, let c = main.queue.makeCommandBuffer() else { return }
         let look = main.renderer.context.look, picture = main.picture
         if full?.width != picture.width || full?.height != picture.height {
@@ -79,7 +80,8 @@ import simd
             v.more.x = Float(simd_length(s.eye) / (s.focal * s.scale))
         }
         v.lens = SIMD4(lens.from, lens.to, lens.wide * Float(picture.width) / 2640, pale)
-        if let water { v.water = SIMD4(Float(water - f.shift - f.eye.z), 1, Float(time), 0) }
+        if let water { v.water = SIMD4(Float(water - f.shift - f.eye.z), 1, Float(time), mirror) }
+        (v.ringed.y, v.ringed.z) = (beam, isPlatform ? 1 : 0)
         for (i, l) in lamps.prefix(4).enumerated() {
             let k = i % 2 * 2
             if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, 1), SIMD4(l.toward, 0)) } else { (v.others[k], v.others[k + 1]) = (SIMD4(l.at, 1), SIMD4(l.toward, 0)) }
@@ -95,7 +97,10 @@ import simd
             e.dispatchThreads(MTLSize(width: size.width, height: size.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
             e.endEncoding()
         }
-        run(light, full, [picture, away, sun?.renderer.drawing?.away ?? away, lens.wide > 0 ? first : full])
+        // (each reads what the one before has written: the last one writes `full`)
+        let steps = (water != nil ? 1 : 0) + (lens.wide > 0 ? 1 : 0)
+        run(light, full, [picture, away, sun?.renderer.drawing?.away ?? away, steps == 1 ? first : full])
+        if water != nil { run(mirrored, full, [steps == 1 ? first : full, away, steps == 1 ? full : first, picture]) }
         if lens.wide > 0 { run(near, full, [first, away, full]) }
         run(glow, warm, [full, warm])
         if let b = c.makeBlitCommandEncoder() { b.generateMipmaps(for: warm); b.endEncoding() }
@@ -155,10 +160,24 @@ import simd
         }
         auto place = [&](float2 at) -> float3 { return (f.from + at.x * f.right + at.y * f.down).xyz / max(depth.sample(one, at), 1e-7); };
         float3 p = place(uv);
+        // Where two level pieces of a platform meet a centimetre off, the edge between them would be a thin dark line: it takes what is on both sides of it. (1 / distance is even over a plane)
+        bool isGap = false;
+        for (int k = 0; k < 4 && !isGap && f.ringed.z > 0; k++) {
+            float2 o = (k == 0 ? float2(0, 3) : k == 1 ? float2(3, 0) : k == 2 ? float2(2, 2) : float2(2, -2)) * px;
+            float a = depth.sample(one, uv - o), b = depth.sample(one, uv + o), even_ = (a + b) / 2;
+            if (f.ringed.z <= 0 || a <= 1e-7 || b <= 1e-7 || abs(z - even_) > even_ * 0.05) continue;
+            float3 l = place(uv - o), m = place(uv + o), x = picture.sample(one, uv - o).rgb, y = picture.sample(one, uv + o).rgb;
+            float darker = min(x.g, y.g) - c.g;
+            if (abs(l.z - m.z) > 0.04 || l.z > -0.5 || distance(x, y) > 0.012 || darker < -0.004 || darker > 0.2) continue;
+            isGap = true;
+            c = (x + y) / 2;
+            p = (f.from + uv.x * f.right + uv.y * f.down).xyz / even_;
+        }
         // Which way it looks: from the nearer neighbour on each side.
         float3 e = place(uv + float2(px.x, 0)) - p, w = p - place(uv - float2(px.x, 0)), s = place(uv + float2(0, px.y)) - p, o = p - place(uv - float2(0, px.y));
         float3 a = dot(e, e) < dot(w, w) ? e : w, b = dot(s, s) < dot(o, o) ? s : o, n = normalize(cross(b, a));
         if (dot(n, p) > 0) n = -n;
+        if (isGap) n = float3(0, 0, 1);
         float turn = noise(float2(g)) * 6.2832, away = length(p), focal = f.more.w / max(away, 0.1);
         // Where things meet it is darker, at two sizes: a wheel on its rail, a house on its street.
         float dark = 0;
@@ -192,37 +211,14 @@ import simd
         if (!night) c = mix(c, 1 - (1 - mix(float3(dot(c, float3(0.3, 0.59, 0.11))) * float3(0.985, 1.0, 1.0), c, 0.45)) * 0.5, f.lens.w * smoothstep(120, 500, away));
         // Far off a mountain keeps its light and its shade.
         if (!night) c = 0.93 + (c - 0.93) * (1 + 0.7 * smoothstep(500, 2500, away));
-        // Still water has what is behind it upside down in it, softly, and the more the flatter one looks at it.
-        if (f.water.y > 0 && abs(p.z - f.water.x) < 1.0 + away * 0.002 && n.z > 0.95 && picture.read(g).b - picture.read(g).r > 0.015) {
-            float3 sum = 0, d = p / away;
-            const int rays = 6;
-            for (int i = 0; i < rays; i++) {
-                float2 k = seed(i, rays, turn), wave = float2(sin(p.x * 0.9 + p.y * 0.35 + f.water.z * 1.3), sin(p.y * 0.8 - p.x * 0.3 + f.water.z)) * 0.004;
-                float3 r = normalize(float3(d.xy + k * 0.004 + wave, -d.z * (1 + 0.30 * k.y) + 0.002));
-                float up = saturate(r.z / 0.62), t = 1.5, before = 0;
-                float3 hit = mix(f.low.rgb, f.high.rgb, smoothstep(0.0, 1.0, pow(up, 0.8)));
-                for (int s = 0; s < 64; s++, before = t, t *= 1.15) {
-                    float3 q = p + r * t;
-                    float4 at = f.clip * float4(q, 1);
-                    if (at.w <= 1) break;
-                    float2 o = float2(at.x / at.w, -at.y / at.w) * 0.5 + 0.5;
-                    if (any(o < 0) || any(o > 1)) break;
-                    float there = depth.sample(one, o);
-                    if (there <= 1e-7) continue;
-                    float deep = at.w - 1 / there;
-                    if (deep > 0 && deep < max(3.0, (t - before) * 1.6)) { hit = picture.sample(even, o).rgb; break; }
-                }
-                sum += hit;
-            }
-            c = mix(c, sum / rays * (night ? 1.0 : 0.97), 0.18 + 0.5 * pow(1 - abs(d.z), 4.0));
-        }
         // Far things take the air's colour, a mountain more than the hill before it.
         c = mix(c, night ? float3(0.165, 0.18, 0.20) : float3(0.90, 0.93, 0.955), 0.55 * (1 - exp(-pow(away / 11000, 1.2))));
         // The lamps ahead of a train.
         for (int i = 0; i < 8; i += 2) if (f.lamps[i].w > 0 && f.more.z > 0) {
             float3 v = p - f.lamps[i].xyz;
             float d = max(length(v), 0.3), on = dot(v / d, f.lamps[i + 1].xyz);
-            float beam = smoothstep(0.72, 0.985, on) / (1 + d * d * 0.0011) * saturate(0.55 + dot(n, -v / d) * 1.4) * smoothstep(0.0, 3.0, d);
+            float narrow = f.ringed.y > 0 ? (1 - smoothstep(f.ringed.y, f.ringed.y * 2, length(v.xy - f.lamps[i + 1].xy * dot(v.xy, f.lamps[i + 1].xy)))) * (n.z > 0.6 ? smoothstep(0.65, 0.85, -v.z) : 1) : 1;
+            float beam = narrow * smoothstep(0.72, 0.985, on) / (1 + d * d * 0.0011) * saturate(0.55 + dot(n, -v / d) * 1.4) * smoothstep(0.0, 3.0, d);
             c += float3(1.0, 0.93, 0.78) * beam * f.more.z * (0.05 + c * 0.9);
         }
         if (night) c = c * 1.14 + 0.006;
@@ -236,6 +232,56 @@ import simd
             c = mix(c, petrol, (line + in * 0.18) * f.ringed.x);
         }
         out.write(float4(c, lamp), g);
+    }
+
+    // Still water has what is behind it upside down in it, softly, and the more the flatter one looks at it: the ray goes over the picture, near things first.
+    kernel void mirror(uint2 g [[thread_position_in_grid]], texture2d<float> done [[texture(0)]], depth2d<float> depth [[texture(1)]], texture2d<float, access::write> out [[texture(2)]],
+                       texture2d<float> picture [[texture(3)]], constant Finish& f [[buffer(0)]]) {
+        float2 px = 1 / float2(done.get_width(), done.get_height()), uv = (float2(g) + 0.5) * px;
+        float4 c = done.read(g), raw = picture.read(g);
+        float z = depth.read(g);
+        auto place = [&](float2 at) -> float3 { return (f.from + at.x * f.right + at.y * f.down).xyz / max(depth.sample(one, at), 1e-7); };
+        float3 p = place(uv);
+        float away = length(p);
+        if (z <= 1e-7 || abs(p.z - f.water.x) > 1.0 + away * 0.002 || raw.b - raw.r < 0.015 || abs(place(uv + float2(0, 2 * px.y)).z - p.z) > 0.5 + away * 0.002) { out.write(c, g); return; }
+        float3 d = p / away;
+        float4 sum = 0, here = f.clip * float4(p, 1);
+        float turn = noise(float2(g));
+        const int rays = 5, steps = 72;
+        for (int i = 0; i < rays; i++) {
+            // (small waves, wider than they are high in the picture)
+            float2 k = seed(i, rays, turn * 6.2832), wave = float2(sin(p.x * 0.21 + p.y * 0.13 + f.water.z * 0.9), sin(p.y * 0.17 - p.x * 0.09 + f.water.z * 0.7)) * 0.0012;
+            float3 r = normalize(float3(d.xy + k.x * 0.0015 + wave, -d.z * (1 + 0.05 * k.y) + 0.0005));
+            float4 far = f.clip * float4(r, 0);
+            float up = saturate(r.z / 0.62);
+            float4 hit = float4(mix(f.low.rgb, f.high.rgb, smoothstep(0.0, 1.0, pow(up, 0.8))), 0);
+            if (far.w > 1e-4) {
+                // From here to where the ray would vanish, a straight line on the screen; so far along it, `s`, the ray is `here.w / (1 - s)` away.
+                float2 to = float2(far.x, -far.y) / far.w * 0.5 + 0.5, way = to - uv;
+                float most = 0.9995;
+                if (way.y < 0) most = min(most, uv.y / -way.y);
+                if (way.x > 0) most = min(most, (1 - uv.x) / way.x); else if (way.x < 0) most = min(most, uv.x / -way.x);
+                float last = 0;
+                for (int j = 0; j < steps; j++) {
+                    float s = most * (j + turn) / steps, there = depth.sample(one, uv + way * s), ray = here.w / (1 - s);
+                    if (there > 1e-7 && ray * there >= 1 && s > 0.004) {
+                        // (thin things in front are passed behind; what is hit is found exactly)
+                        float before = here.w / (1 - last), deep = ray - 1 / there;
+                        if (deep < (ray - before) * 1.3 + ray * 0.03) {
+                            float a = last, b = s;
+                            for (int q = 0; q < 6; q++) { float m = (a + b) / 2, t = depth.sample(one, uv + way * m); if (t > 1e-7 && here.w / (1 - m) * t >= 1) b = m; else a = m; }
+                            hit = done.sample(even, uv + way * b);
+                            break;
+                        }
+                    }
+                    last = s;
+                }
+            }
+            sum += hit;
+        }
+        sum /= rays;
+        float flat = pow(1 - abs(d.z), 4.0), much = f.water.w > 0 ? f.water.w * (0.7 + 0.3 * flat) : 0.18 + 0.5 * flat;
+        out.write(float4(mix(c.rgb, sum.rgb * (f.more.y > 0 ? float3(0.86, 0.93, 1.0) : float3(0.95, 0.98, 1.0)), much), mix(c.a, sum.a, much)), g);
     }
 
     // What is close to the lens is soft, as in any film: the eye goes to the train.

@@ -69,7 +69,7 @@ final class TreePart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
-        async let meshes = Self.meshes(isFilm ? Array(repeating: TreeShape.film, count: 3) : [TreeShape.near, TreeShape.middle, TreeShape.coarse])
+        async let meshes = Self.meshes(isFilm ? [TreeShape.film, TreeShape.near, TreeShape.near] : [TreeShape.near, TreeShape.middle, TreeShape.coarse])
         let l = try await gpu.library(GroundShader.source + TreeShader.source)
         async let near = gpu.pipeline(l, "treeVertex", "treeFragment"), far = gpu.pipeline(l, "treeFarVertex", "treeFragment")
         async let shade = gpu.pipeline(l, "treeShadeVertex", "treeShadeFragment", blend: .over)
@@ -146,11 +146,13 @@ final class TreePart: WorldPart {
         }
         ease(&fine, sharp, Self.finest)
         ease(&thin, goal, top)
+        // (a film has the time to draw all of them, and none may come while it runs)
+        if isFilm { (fine, thin) = (Self.finest, 1) }
 
         if !seen.isEmpty, let room = gpu.ring.room(seen.count, of: TreeShader.Grove.self) {
             let clear = bareNow(frame), reach = full * thin, slack = land?.slack ?? 0
             for s in seen {
-                let n = Self.count(s, reach), g = s.grove, form = isFilm ? 0 : Self.form(s.away, fine)
+                let n = Self.count(s, reach), g = s.grove, form = isFilm ? (s.away < 400 ? 0 : 1) : Self.form(s.away, fine)
                 guard n > 0, g.slice != nil else { continue }
                 let shown = world.isCalm ? 1 : min(1, max(0, (frame.time - g.born) / 0.5)), t = min(1, max(0, (frame.time - g.placed) / LandTree.fade))
                 if shown < 1 || t < 1 { moving = true }
