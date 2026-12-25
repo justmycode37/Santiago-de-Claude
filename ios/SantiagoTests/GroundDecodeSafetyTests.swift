@@ -2,6 +2,7 @@
 import CryptoKit
 import CoreLocation
 import Foundation
+import ImageIO
 import simd
 import Testing
 @testable import Santiago
@@ -266,6 +267,32 @@ import Testing
             let drawer = GroundDrawing([false: try Self.realStyle(false)])
             _ = await drawer.map(TileKey(17, 8551 * 8 + 3, 5789 * 8 + 3), dark: false, decks: decks, base: blob, relief: nil, GroundMaker.Memory(to: raw))
         }
+    }
+
+    /// An aerial picture is kept as it came, unless its head states a size no tile has: it would be unpacked to that.
+    @Test func aPictureOfAnAbsurdSizeIsRefused() throws {
+        func picture(_ side: Int) throws -> Data {
+            let c = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            c.setFillColor(CGColor(red: 0.3, green: 0.5, blue: 0.2, alpha: 1))
+            c.fill(CGRect(x: 0, y: 0, width: side, height: side / 2))
+            let image = try #require(c.makeImage()), out = NSMutableData(), to = try #require(CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil))
+            CGImageDestinationAddImage(to, image, nil)
+            #expect(CGImageDestinationFinalize(to))
+            return out as Data
+        }
+        let key = TileKey(14, 8530, 5774), good = try picture(256)
+        for data in [good, try picture(2048)] {
+            let decoded = try PhotoSource().decode(data, key), blob = try #require(decoded)
+            #expect(blob.array(0, as: UInt8.self) == [UInt8](data))
+        }
+        // (the head of a frame: its mark, a length, bits, height, width)
+        let at = try #require(good.range(of: Data([0xff, 0xc0]))?.upperBound) + 3
+        for (height, width) in [(65_500, 65_500), (256, 65_500), (65_500, 256), (2049, 256), (0, 256)] {
+            var bad = good
+            bad.replaceSubrange(at..<at + 4, with: [UInt8(height >> 8), UInt8(height & 255), UInt8(width >> 8), UInt8(width & 255)])
+            #expect(throws: TileBlob.Failure.damaged, "\(width) × \(height)") { _ = try PhotoSource().decode(bad, key) }
+        }
+        #expect(throws: TileBlob.Failure.damaged) { _ = try PhotoSource().decode(Data([0xff, 0xd8]), key) }
     }
 
     /// `VectorTile` must still decode completely even when called from a cancelled Task (`TileFeed` `always: true`).
