@@ -80,7 +80,7 @@ actor TrackWays {
     private var laid: [Name: Laid] = [:], turn = 0
     private var net: Task<TrackNet?, Never>?, idle: Task<Void, Never>?
     private let read: @Sendable () async -> RailTracks?
-    /// Seconds without a new way until the survey, some 15 MB, is let go; and how many trains are kept.
+    /// Seconds without a new way until the survey, some 12 MB, and its net are let go; and how many trains are kept.
     private let rest: Double
     private static let most = 1000
 
