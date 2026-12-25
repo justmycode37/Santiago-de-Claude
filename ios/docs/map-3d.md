@@ -493,6 +493,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
   build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
   why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
 - **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.
+- **Broken: `world-stations/look.sh`** does not compile: `World/Traffic` asks for `VehicleRoster` and `VehicleMake`, which need the engine's types. The same pictures: set `STATION_SHOTS` (a folder that exists) and `STATION_LOOK` ([world-stations.md](world-stations.md)), then `scripts/test-logic.sh --filter StationTests/pictures`.
 
 ## Rules
 
