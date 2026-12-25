@@ -150,6 +150,7 @@ final class NowStoreTests: XCTestCase {
     }
 
     /// What has gone is not on the device any more once the app was started again; the cards show what they did.
+    /// (The store goes by the earlier of its clock and the device's: the day of these answers is over.)
     func testAnswersThatHaveGoneAreNotKept() async {
         let s = newStore()
         s.update()
