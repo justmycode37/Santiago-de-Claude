@@ -90,7 +90,8 @@ enum OutdoorScenes {
         // hike:38.01, swisstopo's id
         "hike": { app, id in on(.hiking); hike(app, id) },
         "hike-full": { app, id in on(.hiking); hike(app, id); await until { app.path.contains(where: \.isHike) }; app.detent = .full },
-        // a GPX file opened from another app (on the way with --loc 46.918,7.4014); "hike-opened:parts" has a stretch in the middle that was not walked, "hike-opened:tall" the sheet at its tallest
+        // a GPX file opened from another app (on the way with --loc 46.918,7.4014); "hike-opened:parts" has a stretch in the middle that was not walked, "hike-opened:tall" the sheet at its tallest,
+        // "hike-opened:walked" its first 2.5 km walked, a fix every 100 m
         "hike-opened": { app, parts in
             on(.hiking)
             guard let hikes = outdoors?.hikes, let documents = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return }
@@ -100,9 +101,13 @@ enum OutdoorScenes {
             let track = parts != "parts" ? points.joined() : points[...14].joined() + "</trkseg><trkseg>" + points[24...].joined()
             try? Data("<gpx><trk><name>Gurten round (Wabern - Kehrsatz)</name><trkseg>\(track)</trkseg></trk></gpx>".utf8).write(to: file)
             await hikes.receive(file, isOn: true)
-            guard parts == "tall" else { return }
             await until { app.path.contains(where: \.isHike) }
-            app.detent = .full
+            if parts == "tall" { app.detent = .full }
+            guard parts == "walked" else { return }
+            await until { hikes.profile != nil }
+            guard let line = hikes.shown?.coordinates else { return }
+            let km = LiveGeo.cumKm(line), now = Date().timeIntervalSince1970 * 1000
+            for i in 0...25 { hikes.position(LiveFix(coordinate: LiveGeo.pointAt(line, km, km: Double(i) / 10), accuracy: 5, time: now + Double(i + 1) * 80_000)) } // (later than the simulator's own fix)
         },
         // skiday: the areas; skiday-plan:first-grindelwald (--loc 46.624,8.041)
         "skiday": { app, name in on(.ski); go(app, "", or: SportPoint(8.041, 46.624), zoom: 11); await skiDay(app); outdoors?.skiDay.query = name },
