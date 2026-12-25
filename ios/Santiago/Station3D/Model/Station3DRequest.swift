@@ -75,4 +75,10 @@ nonisolated struct Station3DRequest: Hashable, Sendable, Identifiable {
         self.stationID = stationID; self.title = title; self.from = from; self.to = to; self.board = board; self.alight = alight
         self.walk = walk; self.walkFrom = walkFrom; self.explore = explore; self.day = day; self.step = step
     }
+
+    /// Where the walk comes to the platform it leads to, however far along that the train stands: the door nearest to it is looked for from there.
+    func platformEnd(in model: Station3D.Model, prefs: StationRouter.Prefs) -> Station3D.XY? {
+        guard let from, let to else { return nil }
+        return StationRouter.route(model, from: from.endpoint(in: model), to: to.anywhere.endpoint(in: model), prefs: prefs)?.points.last?.xy
+    }
 }
