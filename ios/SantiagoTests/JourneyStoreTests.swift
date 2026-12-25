@@ -54,7 +54,10 @@ final class JourneyStoreTests: XCTestCase {
         func open() { isOpen = true; waiting.forEach { $0.resume() }; waiting = [] }
     }
 
-    private var app: AppModel!, engine: Answers!, defaults: UserDefaults!, store: JourneyStore!
+    private var app: AppModel! { didSet { apps.append(app) } }
+    /// All of a test's: what a store still has under way needs its app, which outside of tests goes on as long as the process.
+    private var apps: [AppModel] = []
+    private var engine: Answers!, defaults: UserDefaults!, store: JourneyStore!
     private let suite = "journey-store-tests"
     private let bern = AppPlace(id: "b", name: "Home", coordinate: .init(latitude: 46.94, longitude: 7.43), kind: .address)
     private let zurich = AppPlace(id: "z", name: "Work", coordinate: .init(latitude: 47.38, longitude: 8.55), kind: .address)
@@ -620,9 +623,7 @@ final class JourneyStoreTests: XCTestCase {
         let k = KeptTrip(journey: kept, end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
         for (isReminder, isKnown) in [(true, true), (false, true), (true, false), (false, false)] {
             let what = "reminder: \(isReminder), position: \(isKnown)"
-            let was = app!
             app = AppModel(kante: KanteClient(baseURL: nil))
-            withExtendedLifetime(was) {}
             store = newStore()
             if isKnown { here(46.99) }
             guard case .found = isReminder ? await store.reopen(kept) : await store.goOn(k) else { return XCTFail("not there, \(what)") }
@@ -707,9 +708,8 @@ final class JourneyStoreTests: XCTestCase {
         here()
         answer(Fx.direct("b", dep: 40))
         await plan()
-        let kept = store.keepable(try XCTUnwrap(store.timelines["b"])), was = app!
+        let kept = store.keepable(try XCTUnwrap(store.timelines["b"]))
         app = AppModel(kante: KanteClient(baseURL: nil))
-        withExtendedLifetime(was) {}
         store = newStore()
         let store = store!
         func look() {

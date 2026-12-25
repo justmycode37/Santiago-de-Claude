@@ -76,7 +76,10 @@ final class LiveSessionTests: XCTestCase {
         }
     }
 
-    private var app: AppModel!, notices: Notices!, rides: Rides!, defaults: UserDefaults!, reminders: ReminderCenter!, tracking: TrackingStore!
+    private var app: AppModel! { didSet { apps.append(app) } }
+    /// All of a test's: what a store still has under way needs its app, which outside of tests goes on as long as the process.
+    private var apps: [AppModel] = []
+    private var notices: Notices!, rides: Rides!, defaults: UserDefaults!, reminders: ReminderCenter!, tracking: TrackingStore!
     private let suite = "live-session-tests"
     /// When the test began. (XCTest makes the tests' objects long before: all of them at the start of the run.)
     private var now = 0.0
