@@ -758,21 +758,6 @@ struct WorldNamesTests {
         #expect(change != "dark" || Self.letters(p, at: 0, grey: 0x9A) > 0.4)
     }
 
-    /// Zoomed out faster than new names come: those that are there go, and do not lie in a heap in the middle.
-    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesOfATownDoNotPileUp() async throws {
-        let part = NamePart(), made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
-        let p = try #require(made)
-        func camera(_ zoom: Double) -> MapCamera { p.camera(Self.valley.latitude, Self.valley.longitude, zoom, 50) }
-        #expect(await p.rest(camera(15)) { Self.letters(p, at: 0) > 0.4 && part.isSettled })
-        // (the frames right after a leap: the answer for there is not made yet)
-        await p.draw(camera(14.2))
-        #expect(Self.letters(p, at: 0) > 0.4)
-        #expect(await p.rest(camera(15)) { Self.letters(p, at: 0) > 0.4 && part.isSettled })
-        await p.draw(camera(13.4))
-        #expect(Self.letters(p, at: 0) < 0.1)
-        #expect(WorldNames.share(at: 15, from: 14) == 1 && WorldNames.share(at: 14, from: 15) == 1 && WorldNames.share(at: 13.75, from: 15) == 0.5 && WorldNames.share(at: 13.5, from: 15) == 0)
-    }
-
     /// Without the world's names the flat map's stay, and the map is whole with those.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theFlatMapsNamesStayWhereOursCannotBeBuilt() async throws {
         final class Broken: WorldPart {
@@ -841,11 +826,11 @@ struct WorldNamesTests {
         // Something is missing, the map moves and each answer brings other names: a second after the last of it was on its way.
         s = NameStanding()
         var time = 0.0, stood: Double?, latest: Double?
-        func run(someFrom: Double = 0, _ isOnItsWay: (Double) -> Bool) {
+        func run(someFrom: Double = 0, isAll: Bool = false, _ isOnItsWay: (Double) -> Bool) {
             (time, stood, latest) = (0, nil, nil)
             while time < 10, stood == nil {
                 time += 1 / 60.0
-                if latest.map({ time - $0 >= 0.25 }) ?? true { latest = time; s.answered(view(time * 1e-5), time, isAll: false) }
+                if latest.map({ time - $0 >= 0.25 }) ?? true { latest = time; s.answered(view(time * 1e-5), time, isAll: isAll) }
                 if ask(&s, view(time * 1e-5), time + 0.001, changed: latest, hasSome: time >= someFrom, isOnItsWay: isOnItsWay(time)) == 0 { stood = time }
             }
         }
@@ -859,10 +844,23 @@ struct WorldNamesTests {
         s = NameStanding()
         run(someFrom: 6) { _ in true }
         #expect(stood.map { abs($0 - 6) < 0.1 } == true, "\(stood ?? -1)")
-        // (nothing more comes: it is a place without names)
+        // (not in the very frame in which it comes: it is not seen yet)
+        s = NameStanding()
+        s.answered(view(), 1, isAll: false)
+        #expect(ask(&s, view(), 1.1, hasSome: false, isOnItsWay: true).map { $0 > 0 } == true)
+        #expect(ask(&s, view(), 6, changed: 6, isOnItsWay: true).map { $0 > 0 } == true)
+        #expect(ask(&s, view(), 6.02, changed: 6, isOnItsWay: true) == 0)
+        // The letters have failed: they go with the first that comes later.
         s = NameStanding()
         run(someFrom: 99) { $0 < 0.5 }
-        #expect(stood.map { abs($0 - 1.5) < 0.1 } == true, "\(stood ?? -1)")
+        #expect(stood == nil, "to none at all")
+        s = NameStanding()
+        run(someFrom: 6) { $0 < 0.5 }
+        #expect(stood.map { abs($0 - 6) < 0.1 } == true, "\(stood ?? -1)")
+        // A place that has no names.
+        s = NameStanding()
+        run(someFrom: 99, isAll: true) { _ in false }
+        #expect(stood.map { $0 < 0.1 } == true, "\(stood ?? -1)")
     }
 
     /// Behind another page the map falls asleep once it is whole: not before its names are the world's, and those come at once there. Else they would change in front of who opens it.

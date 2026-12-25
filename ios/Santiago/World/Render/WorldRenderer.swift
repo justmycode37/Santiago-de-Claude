@@ -61,8 +61,8 @@ final class WorldRenderer {
     private var wait = 0
     /// The flat map has drawn all of itself since it was hidden: before that there would be nothing where the world goes. Since when it is asked for, and the seconds after which
     /// the world goes all the same: without a network it may never be whole. (Until then the world lies flat and has all of the map.)
-    private var flatIsBack = true, askedForFlat: Double?
-    private static let flatReturns = 2.0
+    private var flatIsBack = true, askedForFlat: Double?, hasDrawnSince = false
+    var flatReturns = 2.0
     /// Off for pictures and with nothing moving: the world is there at once.
     var fades = true
     private let signposts = OSSignposter(subsystem: "app.omniroute.santiago", category: "World")
@@ -218,6 +218,7 @@ final class WorldRenderer {
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
         drawn = false
         if told == .told { told = .done }
+        if askedForFlat != nil { hasDrawnSince = true }
         let isStill = self.camera == camera
         self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
@@ -274,7 +275,7 @@ final class WorldRenderer {
         if goal == 0, covers { wait = 3 }
         if goal == 0 || !hides, covers { cover(false) }
         if let at = askedForFlat {
-            let left = Self.flatReturns - (began - at)
+            let left = flatReturns - (began - at)
             if left <= 0 { (flatIsBack, askedForFlat) = (true, nil) } else { context.soon(left) }
         }
         if wait > 0 { wait -= 1; again = true } else if blend != goal, goal == 1 || flatIsBack || !fades || isBehind {
@@ -373,11 +374,14 @@ final class WorldRenderer {
     /// The map has drawn a frame. - Parameter whole: with all of its tiles
     func drawn(whole: Bool) {
         if whole, askedForNames != nil { flatNamesAreThere(); wantsFrame() }
-        if whole, askedForFlat != nil { (flatIsBack, askedForFlat) = (true, nil); wantsFrame() }
+        if whole, hasDrawnSince, askedForFlat != nil { (flatIsBack, askedForFlat) = (true, nil); wantsFrame() }
         guard takesSight else { return }
         context.sight.drawn(whole: whole)
         if whole, blend == 0 { wantsFrame() }
     }
+
+    /// The app was away, and the map drew nothing: that is no time the flat map had.
+    func isBack(at now: Double) { if askedForFlat != nil { askedForFlat = now } }
 
     private func flatNamesAreThere() {
         askedForNames = nil
@@ -415,12 +419,12 @@ final class WorldRenderer {
     private var roomAt = -Double.infinity, gaveRoom = false, asksAgain = false
 
     private func cover(_ all: Bool) {
-        (covers, flatIsBack, askedForFlat) = (all, false, nil)
+        (covers, flatIsBack, askedForFlat, hasDrawnSince) = (all, false, nil, false)
         // (a world that is gone by then has nothing to say any more)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             covering(all)
-            if !all, !covers { askedForFlat = CACurrentMediaTime(); wantsFrame() }
+            if !all, !covers, blend > 0 { askedForFlat = CACurrentMediaTime(); wantsFrame() }
         }
     }
 
@@ -526,6 +530,7 @@ final class WorldRenderer {
 
     /// The map is flat: nothing more is loaded, and after a while what can be had again goes.
     private func left() {
+        (flatIsBack, askedForFlat) = (true, nil)
         watch?.close()
         context.feed.rest()
         // (whoever comes back may be somewhere else by then)

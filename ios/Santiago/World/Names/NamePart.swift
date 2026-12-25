@@ -219,12 +219,9 @@ final class NamePart: WorldPart {
         if Self.isOff { return }
         #endif
         guard map.names > 0, let program, let d = drawn, !d.batch.names.isEmpty else { return }
-        // (zoomed out faster than new ones come: those of a town would lie in a heap where the town now is)
-        let share = map.names * Float(WorldNames.share(at: frame.zoom, from: d.batch.zoom))
-        guard share > 0 else { return }
         NameCost.time {
             var place = frame.place(d.batch.middle)
-            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: share, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since))
+            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.names, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since))
             e.setRenderPipelineState(program)
             e.setDepthStencilState(world.gpu.always)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
@@ -316,12 +313,14 @@ nonisolated struct NameStanding {
     mutating func wait(_ now: NameTurn.Seen, _ time: Double, isComing: Bool, changed: Double?, hasSome: Bool, isOnItsWay: Bool) -> Double? {
         guard let view, view.isLike(now) else { return nil }
         if isOnItsWay { last = time }
+        // (none, and what is missing has failed: it is asked for again, and until it is there the flat map's stay)
+        guard hasSome || isAll || isOnItsWay || isComing else { return nil }
         if drawn == nil, !isComing { drawn = time }
         // (in the frame after their first: so the fade of all of them is never ahead of each one's own)
         let next = 1 / 60.0
         guard let drawn, drawn < time else { return next }
         let isIn = !isComing && (changed ?? 0) < time, left = isAll ? 0 : WorldEntry.quiet - (time - last)
-        return max(0, min(isIn ? left : max(left, next), hasSome ? most - (time - first) : .infinity))
+        return max(isIn ? 0 : next, min(left, hasSome ? most - (time - first) : .infinity))
     }
 }
 
@@ -378,8 +377,6 @@ nonisolated struct NameBatch: @unchecked Sendable {
     /// The least important first: it is drawn under the others.
     var names: [NameShader.Name]
     var middle: LocalFrame
-    /// The map's as they were asked for.
-    var zoom: Double
     /// What the names' times are counted from.
     var since: Double
     /// (Written by the graphics chip alone, between two frames: `NameLoad`.)
@@ -596,7 +593,7 @@ actor NameMaker {
         guard let buffer = device.makeBuffer(length: bytes, options: .storageModeShared) else { return nil }
         buffer.label = "Names"
         names.withUnsafeBytes { if let from = $0.baseAddress { buffer.contents().copyMemory(from: from, byteCount: $0.count) } }
-        return NameBatch(names: names, middle: middle, zoom: ask.frame.zoom, since: began, picture: all, isMoving: names.contains { $0.off != 0 }, buffer: buffer)
+        return NameBatch(names: names, middle: middle, since: began, picture: all, isMoving: names.contains { $0.off != 0 }, buffer: buffer)
     }
 
     /// The pictures that are not in the one of all yet, for the graphics chip. nil: there is no memory
