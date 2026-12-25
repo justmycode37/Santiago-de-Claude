@@ -33,7 +33,7 @@ def made(title, box, step, w, bundled):
     p.resize((380, 475), Image.LANCZOS).save(small, quality=92); return small, heic
 def author(i):
     """The name as it is to be shown: without addresses, notes and the account name Commons adds to Unsplash's authors."""
-    a = re.split(r'\s*\(?\s*https?://|\s+NOTE:|\s+-\s+see my', i['author'] or i['attribution'])[0].strip(' ,;(')
+    a = re.split(r'\s*\(?\s*https?://|\s+NOTE:|\s+This (?:photo|file) was|\s*\( ?User:|\s+-\s+see my', i['author'] or i['attribution'])[0].strip(' ,;(')
     p = a.split(); return ' '.join(p[:-1]) if '(Unsplash' in i['title'] and len(p) > 1 and p[-1] == p[-1].lower() else a
 def one(key, ch, meta):
     i = meta[ch['commons']]

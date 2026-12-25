@@ -80,9 +80,9 @@ nonisolated struct PhotoFinish: Equatable, Sendable {
         let h = place.height, words = min(words, h), last = h - (end?.length ?? 0)
         var shades: [Shade] = []
         let under = isFromTop ? needed(0, words, contrast) : needed(h - words, last, contrast)
-        if under != .none { shades.append(Shade(colour: under, full: words, soft: h * (isFromTop ? 0.2 : 0.28), isFromTop: isFromTop)) }
+        if under != .none { shades.append(Shade(colour: under, full: words, soft: h * (isFromTop ? 0.45 : 0.28), isFromTop: isFromTop)) }
         let above = needed(0, clock, PhotoShade.signs)
-        if above != .none { shades.append(Shade(colour: above, full: clock * 0.8, soft: clock * 1.6)) }
+        if above != .none { shades.append(Shade(colour: above, full: clock * 0.8, soft: clock * 2.8)) }
         var end = end
         if let e = end { end?.hue = PhotoGround.hue(pixels(h - e.length, h)) }
         return PhotoFinish(shades: shades, end: end)

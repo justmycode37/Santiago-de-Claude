@@ -76,7 +76,7 @@ nonisolated struct PhotoGround: Equatable, Sendable {
     }
 
     /// Pixels of its longer side as the page uses it: fine enough for the lamps of a Ferris wheel under a tile's name.
-    static let shown = 128
+    static let shown = 192
 
     init?(_ image: CGImage, side: Int = shown) {
         let f = Double(side) / Double(max(image.width, image.height, 1)), w = max(1, Int(Double(image.width) * f)), h = max(1, Int(Double(image.height) * f))

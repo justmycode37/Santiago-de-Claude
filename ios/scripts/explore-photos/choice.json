@@ -610,7 +610,7 @@
      0.0,
      0.533
     ],
-    "bundled": true
+    "bundled": false
    }
   },
   "trips/relation/6501627": {
@@ -642,18 +642,22 @@
    "season": "summer"
   },
   "hikes/352.00": {
-   "commons": "Eiger und Mönch IMG 9989.jpg",
-   "at": [
-    0.3,
-    0.38
-   ],
-   "crop": [
-    0.05,
-    0.0,
-    0.582
-   ],
-   "bundled": true,
-   "season": "summer"
+   "winter": {
+    "commons": "WAB Bhe 4-8 149 with BDt 254 Kleine Scheidegg - Wengernalp.jpg",
+    "at": [
+     0.6,
+     0.5
+    ],
+    "bundled": true
+   },
+   "summer": {
+    "commons": "Eiger, Mönch, Jungfraujoch vom Fallbodensee.jpg",
+    "at": [
+     0.5,
+     0.4
+    ],
+    "bundled": false
+   }
   },
   "hikes/1.13": {
    "commons": "Oeschinensee 0437.jpg",
@@ -698,18 +702,12 @@
    "season": "summer"
   },
   "hikes/74.01": {
-   "commons": "Ponte dei Salti Lavertezzo - autunno.jpg",
+   "commons": "Roman era stone arch bridge, Ticino, Switzerland.JPG",
    "at": [
-    0.52,
-    0.55
+    0.36,
+    0.5
    ],
-   "crop": [
-    0.26,
-    0.083,
-    0.55
-   ],
-   "bundled": true,
-   "season": "summer"
+   "bundled": true
   },
   "sights/isos/3975": {
    "commons": "Lugano from Sighignola.jpg",
@@ -1529,7 +1527,7 @@
    "auto": true
   },
   "sights/isos/1": {
-   "commons": "Life happens, Tea helps - Flickr - Rosmarie Voegtli.jpg",
+   "commons": "Aarau Altstadt 2015-03-12 01.jpg",
    "at": [
     0.5,
     0.5
@@ -1548,6 +1546,640 @@
   },
   "sights/isos/1991": {
    "commons": "Chur Juni 2010.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/zermatt-breuil-cervinia": {
+   "commons": "Matterhorn, March 2019 (01).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon": {
+   "commons": "Verbier Telecabine 066.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/arosa-lenzerheide": {
+   "commons": "Parpaner Rothorn 02.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/aletsch-arena": {
+   "commons": "Aletschgletscher-Moosfluh.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/melchsee-frutt": {
+   "commons": "00 0463 Melchsee-Frutt - Wintersportort.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/glacier-3000": {
+   "commons": "Glacier-des-Diablerets cable car from Tête aux Chamois, Ormont-Dessus, Switzerland.jpg",
+   "at": [
+    0.72,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/leysin": {
+   "commons": "Alessandro Boyens.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/les-pleiades": {
+   "commons": "Les Pléiades.jpg",
+   "at": [
+    0.4,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/le-moleson": {
+   "commons": "Le Moléson from Le Molard - panoramio.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/diavolezza-lagalb": {
+   "commons": "Lago Bianco from Diavolezza 2.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/skiarena-andermatt-sedrun-gemsstockandermatt": {
+   "commons": "MGB HGe 4-4 II mit Glacier Express kurz vor Oberalp Passhöhe.jpg",
+   "at": [
+    0.3,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/murren-schilthorn": {
+   "commons": "BLM BDe 4-4 Grütschalp - Winteregg.jpg",
+   "at": [
+    0.55,
+    0.55
+   ],
+   "bundled": true
+  },
+  "sights/isos/3203": {
+   "commons": "Solothurn 2023.jpg",
+   "at": [
+    0.6,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/378": {
+   "commons": "Brennerei \"Appenzeller Alpenbitter\" an der Sitter in Appenzell.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/4782": {
+   "commons": "Vevey–Chardonne–Mont Pèlerin funicular railway 01.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/3965": {
+   "commons": "Madonna del Sasso, Orselina, Ticino.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/3741": {
+   "commons": "Ascona and Lago Maggiore from Cardada, Locarno, Ticino.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1675": {
+   "commons": "20170808 236 fribourg.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/3053": {
+   "commons": "Unterstadt und Untertor in Stein am Rhein.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2819": {
+   "commons": "Weesen 2011-08-04a.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5367": {
+   "commons": "Eglisau - Rhein 2011-09-21 12-18-22.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/171": {
+   "commons": "Lenzburg DJI 0960.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/552": {
+   "commons": "Aerial view of Schloss Burgdorf (5).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/4225": {
+   "commons": "Château d'Aigle et vignes, Vaud.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2096": {
+   "commons": "Wein und Berge - Rebstöcke in der Bündner Herrschaft bei Maienfeld GR (2021).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/434306780": {
+   "commons": "GGB Bhe 2-4 Gornergrat.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/interlaken": {
+   "commons": "Harder Kulm Unterseen (1).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/braunwald": {
+   "commons": "Braunwald.sept.2018.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/rigi-scheidegg-burggeist": {
+   "commons": "Rigi Kulm cross 20210905.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/laax-flims-falera": {
+   "commons": "Caumasee from above 20210614.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/corvatsch-furtschellas": {
+   "commons": "2011-08-01 10-31-42 Switzerland Segl-Maria.jpg",
+   "at": [
+    0.42,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/corviglia": {
+   "commons": "Blick über den Sankt Moritzersee auf Sankt Moritz.jpg",
+   "at": [
+    0.55,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/first-grindelwald": {
+   "commons": "Bachalpsee Sicht auf das Schreckhorn.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/201332111": {
+   "commons": "Manoir de Ban - Corsier-sur-Vevey 02.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/node/255551847": {
+   "commons": "Klee Zentrum Bern (2770873434).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/way/4743823": {
+   "commons": "Bäckeranlage Zürich 20181112 145836.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/98.06": {
+   "commons": "Hammentschwand.jpg",
+   "at": [
+    0.3,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/3.25": {
+   "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/608.00": {
+   "commons": "Gandria am Lago di Lugano (2013).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/60.05": {
+   "commons": "Rheinau - Ehemalige Benediktinerabtei, Alt-Rheinau 2011-09-20 15-20-04.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/38.10": {
+   "commons": "20250418E696.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/2.31": {
+   "commons": "Morcote, Lago di Lugano & Brusino Asizio (2017).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/2.12": {
+   "commons": "Emmentaler Bauernhäuser und Landschaft bei Sumiswald (2014).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1440": {
+   "commons": "Basel, de Basler Münster KGS1597 met de Wettsteinbrükce op de voorgrond IMG 1537 2022-05-15 10.17.jpg",
+   "at": [
+    0.35,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1840": {
+   "commons": "Arc-en-ciel sur le jet d'eau de Genève - GT 2025.jpg",
+   "at": [
+    0.48,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/124.00": {
+   "commons": "Abbatiale de Romainmôtier - 2019-07-21 - 01.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5422": {
+   "commons": "Greifensee-schloss12.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/crans-montana": {
+   "commons": "BELLA LUI ski run.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/rinerhorn": {
+   "commons": "Alplihorn and Rinerhorn from Schatzalp.jpg",
+   "at": [
+    0.3,
+    0.4
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/pizol-bad-ragaz": {
+   "commons": "Pizol, St. Gallen, Switzerland15.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/zinal-grimentz": {
+   "commons": "Espace Weisshorn.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/bern": {
+   "commons": "Bern Altstadt von Rosengarten 20211007.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/499": {
+   "commons": "Bern Altstadt von Rosengarten 20211007.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/saas-fee": {
+   "commons": "Mittelallalin.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/4397": {
+   "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/138.00": {
+   "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2644": {
+   "commons": "Château de Boudry.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/way/396669328": {
+   "winter": {
+    "commons": "CH.LU.Luzern Kapellbrücke 01 16x9-R 16384x9216.jpg",
+    "at": [
+     0.32,
+     0.42
+    ],
+    "crop": [
+     0.1,
+     0,
+     0.45
+    ],
+    "bundled": false,
+    "season": "winter"
+   },
+   "summer": {
+    "commons": "Chapel Bridge (Kapellbrücke), Lucerne, Switzerland 02.jpg",
+    "at": [
+     0.62,
+     0.5
+    ],
+    "bundled": false
+   }
+  },
+  "sights/isos/2929": {
+   "commons": "Rapperswil - Hafen IMG 0963.JPG",
+   "at": [
+    0.45,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/relation/9344765": {
+   "commons": "Zürich Zoo Panther Chameleon (17245993971).jpg",
+   "at": [
+    0.55,
+    0.4
+   ],
+   "bundled": false
+  },
+  "sights/isos/5824": {
+   "commons": "Abbey of Saint Gall, St. Gallen in Switzerland, 20250502 1512 8632.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2700": {
+   "commons": "Collegiale Neuchatel mg 2450.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5131": {
+   "commons": "Château de Tourbillon, Sion.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5791": {
+   "commons": "Winterthur Stadtkirche nordost.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/aletsch-arena": {
+   "commons": "012 Wild Chamois Riederalp Photo by Giles Laurent.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/94381932": {
+   "commons": "Schimpanse, Pan troglodytes 3.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/3.09": {
+   "commons": "Morgarten am Ägerisee 01.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/le-moleson": {
+   "commons": "Moleson from north-east.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/270.00": {
+   "commons": "Moleson from north-east.jpg",
    "at": [
     0.5,
     0.5
