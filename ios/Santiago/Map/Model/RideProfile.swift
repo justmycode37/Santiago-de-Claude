@@ -215,24 +215,23 @@ nonisolated enum RideProfile {
         let n = part.count, lane = TrackSide.of(t.mode)?.right ?? 0
         // Between what and what all of it is on the deck.
         var low = [Double](repeating: -.infinity, count: n), high = [Double](repeating: .infinity, count: n), i = 0
+        let step = most / over * WayHeights.step, soft = 2
         while i < n {
             guard decks[i] else { i += 1; continue }
-            var j = i, isRight = true
+            var j = i, far = 0
             while j < n, decks[j] {
                 if let r = g.road(t.places[part.lowerBound + j], t.toward[part.lowerBound + j], sea[j]) {
-                    let middle = (r.lowerBound + r.upperBound) / 2
-                    (low[j], high[j]) = r.upperBound - r.lowerBound < single ? (middle, middle) : (r.lowerBound + half, r.upperBound - half)
-                    isRight = isRight && abs(min(max(0, low[j]), high[j]) + lane) <= most
+                    let middle = (r.lowerBound + r.upperBound) / 2, all = r.upperBound - r.lowerBound < single ? middle...middle : r.lowerBound + half...r.upperBound - half
+                    if abs(min(max(0, all.lowerBound), all.upperBound) + lane) <= most { (low[j], high[j]) = (all.lowerBound, all.upperBound) } else { far += 1 }
                 }
                 j += 1
             }
-            // (further than that it is most likely another deck: then nothing of it counts)
-            if !isRight { for k in i..<j { (low[k], high[k]) = (-.infinity, .infinity) } }
+            // (further than that it is most likely another deck: then nothing of it counts. A place or two are where a road goes over from one to the next)
+            if far > soft { for k in i..<j { (low[k], high[k]) = (-.infinity, .infinity) } }
             i = j
         }
         guard zip(low, high).contains(where: { $0 > 0.05 || $1 < -0.05 }) else { return [] }
         // As little as it needs, coming and going evenly; where the deck changes sooner than that, half way; and round the corners softly.
-        let step = most / over * WayHeights.step, soft = 2
         // (each holds for its neighbours too: the softening takes as much away)
         (low, high) = (low.indices.map { low[max(0, $0 - soft)...min(n - 1, $0 + soft)].max()! }, low.indices.map { high[max(0, $0 - soft)...min(n - 1, $0 + soft)].min()! })
         for k in low.indices.dropFirst() { (low[k], high[k]) = (max(low[k], low[k - 1] - step), min(high[k], high[k - 1] + step)) }
