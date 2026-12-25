@@ -1174,7 +1174,7 @@ final class JourneyStore {
         // (another plan may have taken its place: a refresh, a changed setting)
         var waited = -1
         while phase == .loading, waited != generation { waited = generation; await settled() }
-        guard app.to?.id == s.to.place.id, app.from?.id == s.from.place.id else { return .unanswered }
+        guard app.to?.id == s.to.place.id, app.originID == s.from.place.id else { return .unanswered } // (a kept start may be where they are by now, `startsHere`)
         if phase == .loaded, let j = JourneyPlanning.find(.init(rides: s.rides), in: all, arriveBy: s.arriveBy) {
             startsHere()
             return .found(j)
