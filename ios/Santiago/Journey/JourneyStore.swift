@@ -93,6 +93,8 @@ final class JourneyStore {
     private(set) var answers = 0
     /// When the journeys on show were answered.
     private var answeredAt: Date?
+    /// The list is what was kept of a trip: old, however short they were away.
+    private var isListKept = false
     /// Earlier or later journeys were added to them.
     @ObservationIgnored private var isPaged = false
     /// While loading: only the times are asked for again, by the app itself; the list stays as it is.
@@ -618,7 +620,7 @@ final class JourneyStore {
             detour = planned.detour
             if out.result == nil, isBackFromDetour(noRoute: true) { return }
             (plannedFrom, plannedTo, plannedOwn) = (planned.from, planned.to, planned.own)
-            (answers, answeredAt, isPaged) = (answers + 1, now(), false)
+            (answers, answeredAt, isListKept, isPaged) = (answers + 1, now(), false, false)
             guard var r = out.result else {
                 show(nil)
                 let meta = await engine.ready()
@@ -731,7 +733,7 @@ final class JourneyStore {
     /// Only the chosen journey is kept up to date: the times of the others are those of the plan. Older than this they are asked for again
     /// when the traveller comes back to the list, quietly; until then, or without an answer, the list says from when they are.
     static let oldS = 180.0
-    private var isOld: Bool { answeredAt.map { now().timeIntervalSince($0) > Self.oldS } ?? false }
+    private var isOld: Bool { isListKept || answeredAt.map { now().timeIntervalSince($0) > Self.oldS } ?? false }
     /// "14:05", where the list is that old.
     var asOf: String? { isOld ? answeredAt.map { SwissTime.clock($0.kanteSeconds) } : nil }
     /// (pages that were added by hand are not taken away again)
@@ -1219,7 +1221,7 @@ final class JourneyStore {
         } else {
             (plannedFrom, plannedTo, plannedOwn, plannedVia, plannedArriveBy) = (from, own, (from, own, via), via, s.arriveBy)
             // (the list says from when it is, and is asked for as soon as they come to it, however short they were away)
-            (answers, answeredAt, isPaged) = (answers + 1, min(kept.at, now().addingTimeInterval(-Self.oldS - 1)), false)
+            (answers, answeredAt, isListKept, isPaged) = (answers + 1, kept.at, true, false)
             copy = nil
             let request = Kante_V1_PlanRequest.with {
                 ($0.options, $0.arriveBy) = (walkOptions, s.arriveBy)
@@ -1335,7 +1337,7 @@ final class JourneyStore {
         let lines = await Self.timelines(r.list, to: to.shownName, via: nil, extraMin: 0)
         (plannedFrom, plannedTo, plannedOwn) = (from, to, (from, to, nil))
         // (as if pages had been added: a list this old is not asked for again as it opens)
-        (answeredAt, isPaged, planKey) = (now().addingTimeInterval(-ago), true, wantedKey)
+        (answeredAt, isListKept, isPaged, planKey) = (now().addingTimeInterval(-ago), false, true, wantedKey)
         show(r, timelines: lines, selected: r.best.id)
         phase = .loaded
     }
