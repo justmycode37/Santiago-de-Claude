@@ -67,7 +67,7 @@ enum BridgeShader {
         if (abs(n.z) < 0.25 && dot(n, in.p) > 0) n = -n;
         int dark = w.dark > 0.5;
         float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz), full = 0.5 + 0.5 * w.sun.z;
-        float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : mix(w.wall.rgb, w.roof.rgb, isRoof)) * (1 - w.sun.w * (1 - light));
+        float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : mix(bridgeWall(w), w.roof.rgb, isRoof)) * (1 - w.sun.w * (1 - light));
         if (in.tone == kEarth) {
             // A bank is ground: flat it would have the colour of that.
             c = w.satellite > 0 ? groundPicture(g, pages, sight, in.p).rgb : g.plain.rgb * (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (1 - full));
@@ -132,7 +132,7 @@ enum BridgeShader {
     fragment float4 bridgeVeil(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         float3 n = normalize(in.n);
         if (dot(n, in.p) > 0) n = -n;
-        float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : w.wall.rgb) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz)));
+        float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : bridgeWall(w)) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz)));
         float share = 0.42 * saturate(in.share) * shown;
         return float4(hazed(w, c, in.p) * share, share);
     }

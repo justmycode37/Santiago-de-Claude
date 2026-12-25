@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import simd
 
@@ -20,6 +21,8 @@ nonisolated struct BridgeJoints {
         /// … and at which it lies in the other one.
         var cut: Double
         var left: [SIMD3<Double>], right: [SIMD3<Double>], edge: [SIMD3<Double>], lip: [SIMD3<Double>]
+        /// Where the other one's edge bends away between the two corners, as from a road that forks: its own last edge, straight from one to the other. What lies between the two is its own, too.
+        var gap: [SIMD3<Double>]?
     }
 
     /// Metres from the middle of the edge to the end of the round, where they meet at a right angle.
@@ -40,18 +43,23 @@ nonisolated struct BridgeJoints {
     static let step = 0.5
 
     /// The decks asked for and their two ends: each is asked for by all of its neighbours, a dozen times. (Used by the one thread that makes the mesh.)
-    private final class Known {
+    final class Known {
         var decks: [Int: (deck: Deck, ends: [(at: SIMD2<Double>, d: SIMD2<Double>)])] = [:]
         /// … and what goes on at an end, by its piece, its end and how sharp a bend is asked for.
         var partners: [Int: (piece: Int, end: Int)?] = [:]
         /// … and how it opens into another one.
         var mouths: [Int: Mouth?] = [:]
         var free: [Int: Mouth?] = [:]
+        /// … and how it runs out beside one (`BridgeLanes`).
+        var lanes: [Int: Lane?] = [:]
     }
-    private let index: BridgeIndex, make: (Int) -> Deck, known = Known()
-    private var file: BridgeFile { index.file }
+    let index: BridgeIndex, known = Known()
+    private let make: (Int) -> Deck, frame: LocalFrame
+    var file: BridgeFile { index.file }
 
-    init(index: BridgeIndex, deck: @escaping (Int) -> Deck) { (self.index, make) = (index, deck) }
+    /// - Parameter frame: what the decks' metres are round of
+    init(index: BridgeIndex, frame: LocalFrame, deck: @escaping (Int) -> Deck) { (self.index, self.frame, make) = (index, frame, deck) }
+    func place(on p: SIMD2<Double>) -> CLLocationCoordinate2D { frame.place(p) }
 
     private func look(_ i: Int) -> (deck: Deck, ends: [(at: SIMD2<Double>, d: SIMD2<Double>)]) {
         if let k = known.decks[i] { return k }
@@ -66,18 +74,18 @@ nonisolated struct BridgeJoints {
     func deck(_ i: Int) -> Deck { look(i).deck }
 
     static func has(_ w: BridgeFile.Way) -> Bool { w == .motorway || w == .road || w == .lane }
-    private func isOn(_ i: Int, _ e: Int) -> Bool { e == 0 ? file.pieces[i].goesOn.first : file.pieces[i].goesOn.last }
+    func isOn(_ i: Int, _ e: Int) -> Bool { e == 0 ? file.pieces[i].goesOn.first : file.pieces[i].goesOn.last }
     private func tip(_ i: Int, _ e: Int) -> BridgeFile.Point { let r = file.pieces[i].points; return file.points[e == 0 ? r.lowerBound : r.upperBound - 1] }
 
     /// The other roads' decks within so many metres of a deck's end, at its height.
-    private func beside(_ i: Int, _ e: Int, _ room: Double) -> [Int] {
+    func beside(_ i: Int, _ e: Int, _ room: Double) -> [Int] {
         let p = tip(i, e)
         var out: [Int] = []
         index.each(at: BridgeFile.place(p), room: room) { s in if s.piece != i, Self.has(file.pieces[s.piece].way), abs(s.height - Double(p.z) / 100) < 1.2 { out.append(s.piece) } }
         return out
     }
     /// Which way a deck goes from its end, and that end's place.
-    private func inward(_ i: Int, _ e: Int) -> (at: SIMD2<Double>, d: SIMD2<Double>) { look(i).ends[e] }
+    func inward(_ i: Int, _ e: Int) -> (at: SIMD2<Double>, d: SIMD2<Double>) { look(i).ends[e] }
     /// The end that goes on from this one most nearly straight.
     private func next(_ i: Int, _ e: Int, _ limit: Double) -> (piece: Int, end: Int)? {
         let me = inward(i, e)
@@ -91,7 +99,7 @@ nonisolated struct BridgeJoints {
         return best
     }
     /// The same, if that one has none that is straighter.
-    private func partner(_ i: Int, _ e: Int, _ limit: Double = -0.35) -> (piece: Int, end: Int)? {
+    func partner(_ i: Int, _ e: Int, _ limit: Double = -0.35) -> (piece: Int, end: Int)? {
         guard isOn(i, e) else { return nil }
         let key = i * 4 + e * 2 + (limit > 0 ? 1 : 0)
         if let k = known.partners[key] { return k }
@@ -135,7 +143,7 @@ nonisolated struct BridgeJoints {
     /// Metres beside an edge the index knows of a deck.
     private static let near = BridgeIndex.beside.rails
     /// Whether an end is cut as `cut` says: not if it opens into another one, meets one at a corner, or has a part of a wider one's itself.
-    private func isCutAcross(_ i: Int, _ e: Int) -> Bool { partner(i, e) != nil || opening(i, e) == nil && corner(i, e) == nil && wider(i, e) == nil }
+    private func isCutAcross(_ i: Int, _ e: Int) -> Bool { partner(i, e) != nil || lane(i, e) == nil && opening(i, e) == nil && corner(i, e) == nil && wider(i, e) == nil }
 
     /// How it opens into those that go through there.
     private func opening(_ i: Int, _ e: Int) -> Mouth? {
@@ -143,7 +151,8 @@ nonisolated struct BridgeJoints {
         if let k = known.mouths[key] { return k }
         var out = freely(i, e)
         // (where both ends open and there is no room for both rounds, they share what lies between the two cuts)
-        if let a = out, let b = freely(i, 1 - e), a.from + b.from > deck(i).line.length - 1 {
+        let other = lane(i, 1 - e).map { (from: $0.from, cut: $0.from) } ?? freely(i, 1 - e).map { (from: $0.from, cut: $0.cut) }
+        if let a = out, let b = other, a.from + b.from > deck(i).line.length - 1 {
             let rest = deck(i).line.length - 1 - a.cut - max(0, b.cut)
             out = rest > 0 ? mouth(deck(i), e, through(i, e).map(deck), beside: beside(i, e, Self.reach).map(deck), room: a.cut + rest / 2) : nil
         }
@@ -171,7 +180,7 @@ nonisolated struct BridgeJoints {
 
     /// The one it meets at a corner, if neither opens into another one there.
     private func corner(_ i: Int, _ e: Int) -> (piece: Int, end: Int)? {
-        guard let n = partner(i, e, 0.35), opening(i, e) == nil, opening(n.piece, n.end) == nil else { return nil }
+        guard let n = partner(i, e, 0.35), lane(i, e) == nil, lane(n.piece, n.end) == nil, opening(i, e) == nil, opening(n.piece, n.end) == nil else { return nil }
         return n
     }
 
@@ -180,6 +189,8 @@ nonisolated struct BridgeJoints {
         let mine = deck(i), me = inward(i, e)
         func on(_ n: (piece: Int, end: Int)?) -> End { let c = cut(i, e, n); return .on(c.at, out: c.out, sides: SIMD2(c.half, c.half), bent: Self.bent(c.out, -me.d), over: 6) }
         if let n = partner(i, e) { return on(n) }
+        // (that one is in its line already: `led`)
+        if lane(i, e) != nil { return nil }
         if let m = opening(i, e) { return .mouth(m) }
         if let n = corner(i, e) { return on(n) }
         // One of several that share the width of a wider one: each has its part of that one's cut, up to the next one's.
@@ -277,14 +288,14 @@ nonisolated struct BridgeJoints {
         let end = place(least, 0)
         guard abs(Self.inside(SIMD2(end.x, end.y), others).top - end.z) < Self.step, least <= 0 || stride(from: first, to: least, by: 0.5).allSatisfy({ lies($0, on: others) }) else { return nil }
         let straight = max(1, Int((abs((l.cut + l.round) - (r.cut + r.round)) / 4).rounded(.up))), bend = 4
-        func edge(_ c: (cut: Double, round: Double, end: SIMD2<Double>), _ x: Double) -> [SIMD3<Double>] {
+        func outline(_ c: (cut: Double, round: Double, end: SIMD2<Double>), _ x: Double) -> [SIMD3<Double>] {
             let a = c.cut + c.round, p = place(a, x), q = place(c.cut, x)
             return (0...straight).map { place(from + (a - from) * Double($0) / Double(straight), x) } + (1...bend).map { k in
                 let t = Double(k) / Double(bend), m = SIMD2(p.x, p.y) * (1 - t) * (1 - t) + SIMD2(q.x, q.y) * 2 * t * (1 - t) + c.end * t * t
                 return SIMD3(m.x, m.y, p.z + (q.z - p.z) * t)
             }
         }
-        var left = edge(l, -mine.half), right = edge(r, mine.half)
+        var left = outline(l, -mine.half), right = outline(r, mine.half)
         // It comes to the other one's height on the way.
         let n = left.count - 1
         func fit(_ p: SIMD3<Double>, _ k: Int) -> SIMD3<Double> {
@@ -293,15 +304,20 @@ nonisolated struct BridgeJoints {
         }
         for k in 1...n { left[k] = fit(left[k], k); right[k] = fit(right[k], k) }
         let steps = max(2, min(12, Int((simd_distance(left[n], right[n]) / 3).rounded(.up))))
+        // Straight from one corner to the other; and where that lies outside of the other one, for its edge bends away there.
+        let own = (0...steps).map { left[n] + (right[n] - left[n]) * (Double($0) / Double(steps)) }, isShort = own.map { Self.inside(SIMD2($0.x, $0.y), others).deep < -0.5 }
         /// Along the other one's edge, so many metres inside it. (A ring's bulges out between the two corners.)
-        func strip(_ deep: (Double) -> Double) -> [SIMD3<Double>] {
-            (0...steps).map { k in
-                let t = Double(k) / Double(steps), p = left[n] + (right[n] - left[n]) * t
-                var q = SIMD2(p.x, p.y)
-                for _ in 0..<2 { let i = Self.inside(q, others); q += i.to * (deep(t) - i.deep) }
+        func strip(_ deep: (Int) -> Double) -> [SIMD3<Double>] {
+            own.indices.map { k in
+                var q = SIMD2(own[k].x, own[k].y)
+                for _ in 0..<2 { let i = Self.inside(q, others); q += i.to * (deep(k) - i.deep) }
                 return SIMD3(q.x, q.y, Self.inside(q, others).top + Self.above)
             }
         }
-        return Mouth(from: from, cut: max(l.cut, r.cut), left: left, right: right, edge: strip { -0.5 * sin($0 * .pi) }, lip: strip { _ in Self.lip })
+        // (in the corner of two that bend it goes in further, or that would stay open)
+        let edge = strip { -0.5 * sin(Double($0) / Double(steps) * .pi) }
+        var out = Mouth(from: from, cut: max(l.cut, r.cut), left: left, right: right, edge: edge, lip: strip { isShort[$0] ? 2 * Self.lip : Self.lip })
+        if isShort.contains(true) { out.gap = own.indices.map { isShort[$0] ? own[$0] : edge[$0] } }
+        return out
     }
 }

@@ -58,13 +58,15 @@ final class BridgePart: WorldPart, WorldDecks {
     static let far = (all: 6000.0, light: 3500.0)
     /// … and parapets, which grow out of the deck on the way, and railings; and how a road goes over into the land's, and the shade under a deck. (A metre is 4 pixels wide 1,000 m away.)
     nonisolated static let near = 1800.0, veil = 1100.0, laid = 1800.0
+    /// Metres from which on a square is made with all that, a little before it is seen.
+    nonisolated static let whole = 2300.0
     /// The coarsest level of the ground's pages without bridges.
     nonisolated static let level = 17
     /// Seconds one takes to come or go.
     private static let fade = 0.3
 
     /// - Parameter stands: what the landmarks stand for (`BuildingMesh.key` of the ids)
-    init(stands: @escaping @Sendable () -> Set<UInt64> = { Set(LandmarkPart.app?.landmarks.flatMap(\.replaces).map(BuildingMesh.key) ?? []) }, file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }) { (self.file, self.stands) = (file, stands) }
+    init(file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }, stands: @escaping @Sendable () -> Set<UInt64> = { Set(LandmarkPart.app?.landmarks.flatMap(\.replaces).map(BuildingMesh.key) ?? []) }) { (self.file, self.stands) = (file, stands) }
 
     func build(_ gpu: WorldGPU) async throws {
         async let read = Self.open(file, stands)
@@ -104,11 +106,11 @@ final class BridgePart: WorldPart, WorldDecks {
             let s = standing[n.name] ?? { let s = Standing(LocalFrame(Self.middle(n.name.key))); standing[n.name] = s; return s }()
             (s.away, s.used) = (n.away, turn)
             guard !s.isMaking else { continue }
-            let may = swaps[n.name.key] ?? []
-            guard var wait = s.upkeep.wait(land.store.version, may, now: frame.time) else { continue }
+            let may = swaps[n.name.key] ?? [], isWhole = n.away < Self.whole
+            guard var wait = s.upkeep.wait(land.store.version, may, isWhole: isWhole, now: frame.time) else { continue }
             let rect = index.cells[n.name.key]?.rect
             let padded = rect.map { MercatorRect(west: $0.west - wide, north: $0.north - wide, east: $0.east + wide, south: $0.south + wide) }
-            if let padded, may == s.upkeep.asked, !land.store.changed(since: s.upkeep.version, in: padded) {
+            if let padded, !s.upkeep.isOther(may, isWhole: isWhole), !land.store.changed(since: s.upkeep.version, in: padded) {
                 s.upkeep.catchUp(to: land.store.version)
                 continue
             }
@@ -122,7 +124,7 @@ final class BridgePart: WorldPart, WorldDecks {
                     settledCache[n.name.key] = isSettled
                 }
                 if isSettled {
-                    wait = s.upkeep.wait(land.store.version, may, now: frame.time, isSettled: true) ?? wait
+                    wait = s.upkeep.wait(land.store.version, may, isWhole: isWhole, now: frame.time, isSettled: true) ?? wait
                 }
             }
             if wait > 0 { world.soon(wait) } else { due.append((n.name, s, n.away)) }
@@ -193,24 +195,24 @@ final class BridgePart: WorldPart, WorldDecks {
         guard let index, let rect = index.cells[name.key]?.rect else { return false }
         let wide = 60 * frame.anchor.metre
         let sheets = store.sheets(in: MercatorRect(west: rect.west - wide, north: rect.north - wide, east: rect.east + wide, south: rect.south + wide)), keys = sheets.map(\.key), version = store.version
-        let swaps = swaps[name.key] ?? [], gpu = world.gpu, feed = world.feed
-        guard s.upkeep.look(version, keys, swaps, now: frame.time) else { return false }
+        let swaps = swaps[name.key] ?? [], isWhole = s.away < Self.whole, gpu = world.gpu, feed = world.feed
+        guard s.upkeep.look(version, keys, swaps, isWhole: isWhole, now: frame.time) else { return false }
         s.isMaking = true
         making += 1
         builds += 1
         let hook = beforeMesh
         Task {
             if let hook { await hook() }
-            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, swaps, sheets)
+            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, swaps, isWhole: isWhole, sheets)
             s.isMaking = false
             making -= 1
-            if s.isGone {} else if write(mesh, s, gpu) { s.upkeep.made(version, keys, swaps) } else { s.upkeep.failed(now: ProcessInfo.processInfo.systemUptime) }
+            if s.isGone {} else if write(mesh, s, gpu) { s.upkeep.made(version, keys, swaps, isWhole: isWhole) } else { s.upkeep.failed(now: ProcessInfo.processInfo.systemUptime) }
             feed.arrived()
         }
         return true
     }
-    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, _ sheets: [LandSheet]) async -> BridgeMesh {
-        BridgeMesh(index, key, isLong: isLong, swaps: swaps, land: BridgeLand(sheets).height)
+    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ swaps: Set<UInt32>, isWhole: Bool, _ sheets: [LandSheet]) async -> BridgeMesh {
+        BridgeMesh(index, key, isLong: isLong, swaps: swaps, isWhole: isWhole, land: BridgeLand(sheets).reader())
     }
 
     /// - Returns: false when there is no room: then what was there stays
