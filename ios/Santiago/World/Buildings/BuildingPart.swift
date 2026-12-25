@@ -41,6 +41,8 @@ final class BuildingPart: WorldPart {
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, anchor: SIMD2<Double>, at: Double)?, isStale = true
     private var quality = Budget.Quality(), moved: Int?
     private var landVersion = -1, lastPlane = SIMD2<Double>(.nan, .nan)
+    private var motion = WorldPrefetch.Motion()
+    private var lookAheadPoint: CLLocationCoordinate2D?
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
@@ -87,6 +89,7 @@ final class BuildingPart: WorldPart {
         }
         // (no room a while ago: now there may be some)
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
+        lookAheadPoint = world.lean ? nil : motion.lookAhead(for: frame)
         let anchor = SIMD2(frame.anchor.x, frame.anchor.y)
         let cameraMoved = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || $0.anchor != anchor } ?? true
         if cameraMoved { needsWish = true }
@@ -196,6 +199,7 @@ final class BuildingPart: WorldPart {
             reach: min(crowd, limits.reach * world.quality.radius),
             land: world.height(at: frame.middle) ?? frame.shift,
             heights: { world.ground?.heightRange(west: $0, south: $1, east: $2, north: $3) },
+            lookAhead: world.lean ? nil : lookAheadPoint,
             isKnown: store.isKnown
         )
         lastWishes = list
@@ -268,7 +272,7 @@ final class BuildingPart: WorldPart {
 
     func shrink() {
         guard let gpu else { return }
-        if world?.isSeen == false { draws = []; store.clear(gpu); (misses, needsWish) = (true, true) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
+        if world?.isSeen == false { draws = []; store.clear(gpu); motion.reset(); lookAheadPoint = nil; (misses, needsWish) = (true, true) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
         // (what was on its way may have been given up with it: `TileFeed.rest`)
         isStale = true
     }

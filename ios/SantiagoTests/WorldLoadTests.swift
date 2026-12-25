@@ -3858,6 +3858,123 @@ import Testing
         #expect(maxWaterAlphaErr <= 4, "water shoreline alpha error must stay tiny (got \(maxWaterAlphaErr)/255)")
         #expect(psnr > 42.0, "ASTC 4×4 ground page PSNR must exceed 42 dB (got \(String(format: "%.1f", psnr)) dB)")
     }
+
+    /// `DecodePool` sizes cleanly across 3/4/6/8 cores, bursts fast decodes across all `total` slots, caps slow decodes at `maxSlow`, and never blocks a fast decode behind running slow decodes.
+    @Test func decodePoolReservesFastSlotsAndBurstsAcrossCores() async throws {
+        let s3 = DecodePool.sizing(cores: 3)
+        let s6 = DecodePool.sizing(cores: 6)
+        let s8 = DecodePool.sizing(cores: 8)
+        #expect(s3.total == 3 && s3.maxSlow == 2)
+        #expect(s6.total == 5 && s6.maxSlow == 4)
+        #expect(s8.total == 6 && s8.maxSlow == 4)
+
+        let pool = DecodePool(total: 3, maxSlow: 2)
+        let activeSlow = OSAllocatedUnfairLock(initialState: 0)
+        let peakSlow = OSAllocatedUnfairLock(initialState: 0)
+        let release = OSAllocatedUnfairLock(initialState: false)
+        let slowStarted = OSAllocatedUnfairLock(initialState: 0)
+
+        // Start 3 slow tasks: only `maxSlow = 2` may enter concurrently, leaving 1 fast slot reserved.
+        var slowTasks: [Task<Void, Error>] = []
+        for i in 0..<3 {
+            slowTasks.append(Task {
+                try await pool.run(rank: Float(i), isSlow: true) {
+                    let cur = activeSlow.withLock { v -> Int in v += 1; return v }
+                    peakSlow.withLock { if cur > $0 { $0 = cur } }
+                    slowStarted.withLock { $0 += 1 }
+                    while !release.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) }
+                    activeSlow.withLock { $0 -= 1 }
+                }
+            })
+        }
+        for _ in 0..<200 where slowStarted.withLock({ $0 }) < 2 { try await Task.sleep(for: .milliseconds(2)) }
+        try await Task.sleep(for: .milliseconds(15))
+        #expect(peakSlow.withLock { $0 } == 2, "slow tasks must never exceed maxSlow (2)")
+
+        // While 2 slow tasks occupy `maxSlow` and a 3rd slow task waits, a fast task MUST run immediately without waiting for slow tasks to finish!
+        let fastDone = OSAllocatedUnfairLock(initialState: false)
+        try await pool.run(rank: 100, isSlow: false) {
+            fastDone.withLock { $0 = true }
+        }
+        #expect(fastDone.withLock { $0 }, "fast decode must enter the reserved slot immediately even while slow tasks saturate maxSlow")
+
+        release.withLock { $0 = true }
+        for t in slowTasks { try await t.value }
+        #expect(slowStarted.withLock { $0 } == 3)
+    }
+
+    /// `TileFeed.warmConnections` skips in Low Data Mode, deduplicates hosts within the 5-minute cooldown, re-warms after cooldown, and includes `wmts` only for satellite.
+    @Test @MainActor func tileFeedWarmConnectionsSkipsLowDataAndRateLimits() async throws {
+        var now = 100.0
+        let feed = TileFeed(clock: { now }, fetch: { _ in (Data(), 200) })
+        let probed = OSAllocatedUnfairLock(initialState: [String]())
+        let probe: @Sendable (URL) async -> Void = { url in probed.withLock { $0.append(url.host ?? "") } }
+
+        // Low Data Mode: must send zero warm requests.
+        feed.isConstrained = true
+        let blocked = feed.warmConnections(satellite: true, probe: probe)
+        #expect(blocked.isEmpty)
+
+        // Normal mode (map): warms `3d.geo.admin.ch` and `vectortiles.geo.admin.ch` only.
+        feed.isConstrained = false
+        let first = feed.warmConnections(satellite: false, probe: probe)
+        #expect(first.count == 2 && Set(first.compactMap(\.host)) == ["3d.geo.admin.ch", "vectortiles.geo.admin.ch"])
+
+        // Immediate repeat within 300 s cooldown: deduplicated (0 sent), while enabling `satellite` warms only `wmts.geo.admin.ch`.
+        now += 60
+        #expect(feed.warmConnections(satellite: false, probe: probe).isEmpty)
+        let sat = feed.warmConnections(satellite: true, probe: probe)
+        #expect(sat.count == 1 && sat[0].host == "wmts.geo.admin.ch")
+
+        // After 300 s cooldown: both base hosts warm again.
+        now += 250
+        let again = feed.warmConnections(satellite: false, probe: probe)
+        #expect(again.count == 2)
+    }
+
+    /// `WorldPrefetch` returns nil at rest, extrapolates `0.5 s` ahead during a pan into `BuildingChoice` at `>= offscreenRank`, and plans byte-budgeted disk prefetch respecting Low Data Mode.
+    @Test func worldPrefetchPlansBudgetedDiskTilesAndMotionLookAhead() {
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let anchor = LocalFrame(zurich)
+        let cam0 = MapCamera(middle: zurich, zoom: 15.5, pitch: 50, bearing: 0, size: CGSize(width: 402, height: 874))
+        var motion = WorldPrefetch.Motion()
+
+        // Stationary frames -> no look-ahead point (zero speculative requests at rest).
+        let f0 = WorldFrame(cam0, anchor: anchor, shift: 408, rise: 1, time: 1.0)
+        let f1 = WorldFrame(cam0, anchor: anchor, shift: 408, rise: 1, time: 1.1)
+        #expect(motion.lookAhead(for: f0) == nil)
+        #expect(motion.lookAhead(for: f1) == nil)
+
+        // Panning north at ~400 m/s for 0.1 s -> look-ahead point shifts further north.
+        let north = anchor.place(anchor.metres(zurich) + SIMD2(0, 40))
+        let f2 = WorldFrame(MapCamera(middle: north, zoom: 15.5, pitch: 50, bearing: 0, size: CGSize(width: 402, height: 874)), anchor: anchor, shift: 408, rise: 1, time: 1.2)
+        let ahead = motion.lookAhead(for: f2)
+        #expect(ahead != nil && ahead!.latitude > north.latitude, "panning north must extrapolate look-ahead north of current middle")
+
+        // `BuildingChoice.wishes` with `lookAhead` adds off-screen cells strictly at `>= TileQueue.offscreenRank`.
+        let sets = BuildingSets.last().sets
+        let baseWishes = BuildingChoice.wishes(f2, sets, .init(), reach: 3000, land: 408, heights: { _, _, _, _ in (408, 408) }, isKnown: { _ in false })
+        let farSide = anchor.place(anchor.metres(north) + SIMD2(900, 0))
+        let aheadWishes = BuildingChoice.wishes(f2, sets, .init(), reach: 3000, land: 408, heights: { _, _, _, _ in (408, 408) }, lookAhead: farSide, isKnown: { _ in false })
+        let baseKeys = Set(baseWishes.map(\.key))
+        let added = aheadWishes.filter { !baseKeys.contains($0.key) }
+        #expect(!added.isEmpty && added.allSatisfy { $0.rank >= TileQueue.offscreenRank }, "look-ahead cells must stay strictly behind visible work")
+
+        // Destination plan: empty in Low Data Mode, deduplicates nearby places, obeys `maxBytes`, and ranks all wishes `>= offscreenRank`.
+        #expect(WorldPrefetch.plan(places: [zurich], sets: sets, isConstrained: true).isEmpty)
+        let nearZurich = CLLocationCoordinate2D(latitude: zurich.latitude + 0.001, longitude: zurich.longitude)
+        let dedup = WorldPrefetch.plan(places: [zurich, nearZurich], sets: sets, maxBytes: 4_000_000)
+        let single = WorldPrefetch.plan(places: [zurich], sets: sets, maxBytes: 4_000_000)
+        #expect(dedup == single, "places within 500 m must deduplicate")
+        #expect(!single.land.isEmpty && !single.vector.isEmpty && !single.buildings.isEmpty)
+        #expect(single.estimatedBytes <= 4_000_000)
+
+        let tight = WorldPrefetch.plan(places: [zurich, bern], sets: sets, maxBytes: 400_000)
+        #expect(tight.estimatedBytes <= 400_000 && !tight.isEmpty)
+        let wishes = WorldPrefetch.wishes(for: tight)
+        #expect((wishes.land + wishes.vector + wishes.buildings).allSatisfy { $0.rank >= TileQueue.offscreenRank })
+    }
 }
 
 private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {

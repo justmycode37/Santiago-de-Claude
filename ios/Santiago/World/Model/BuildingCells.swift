@@ -261,6 +261,7 @@ nonisolated enum BuildingChoice {
         reach: Double,
         land: Double,
         heights: (_ west: Double, _ south: Double, _ east: Double, _ north: Double) -> (low: Double, high: Double)?,
+        lookAhead: CLLocationCoordinate2D? = nil,
         isKnown: (TileKey) -> Bool
     ) -> [TileQueue.Wish] {
         guard reach > 0, f.size.width > 0, f.size.height > 0 else { return [] }
@@ -317,6 +318,15 @@ nonisolated enum BuildingChoice {
                 guard bestRank[key] == nil, !isKnown(key) else { return }
                 let away = ground.away(x, y)
                 if away.middle <= round, away.eye <= reach { bestRank[key] = TileQueue.offscreenRank + Float(away.eye) }
+            }
+            if let ahead = lookAhead {
+                s.each(round: ahead, radius: WorldPrefetch.lookAheadBuildingRadius) { x, y in
+                    if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
+                    let key = TileKey(s.level, x, y)
+                    guard bestRank[key] == nil, !isKnown(key) else { return }
+                    let away = ground.away(x, y)
+                    if away.eye <= reach { bestRank[key] = TileQueue.offscreenRank + 10_000 + Float(away.eye) }
+                }
             }
         }
         var out = bestRank.map { TileQueue.Wish(key: $0.key, rank: $0.value) }
