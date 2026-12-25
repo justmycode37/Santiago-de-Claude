@@ -156,7 +156,7 @@ private struct TripPartRows: View {
     }
 
     @ViewBuilder private func place(_ kind: SheetPlace.Kind, above: Rail?, below: Rail?) -> some View {
-        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), isEnd: true, above: above, below: below) }
+        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(SwissTime.seconds(p.time.timeIntervalSince1970)), name: p.name), isEnd: true, above: above, below: below) }
     }
 }
 

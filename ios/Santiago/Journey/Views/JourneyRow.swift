@@ -173,7 +173,7 @@ struct MeetingLine: View {
         VStack(alignment: .leading, spacing: 4) {
             if let scale { JoinArt(scale: scale).frame(height: 26) }
             WrapLayout(spacing: 8, lineSpacing: 2) {
-                Text("\(Text(verbatim: meeting.stop).fontWeight(.semibold)) \(SwissTime.clock(UInt32(max(0, meeting.at))))")
+                Text("\(Text(verbatim: meeting.stop).fontWeight(.semibold)) \(SwissTime.clock(SwissTime.seconds(meeting.at)))")
                 Text(verbatim: meeting.text).foregroundStyle(.secondary)
             }
             .font(.subheadline)

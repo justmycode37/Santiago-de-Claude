@@ -53,7 +53,7 @@ struct JourneyPill: View {
     private var spoken: String {
         ((line.late > 0 ? [String(localized: "\(line.late) minutes late")] : []) + line.parts.compactMap { $0.line?.label }).joined(separator: ", ")
     }
-    private func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
+    private func clock(_ t: Double) -> String { SwissTime.clock(SwissTime.seconds(t)) }
     private func time(_ t: Double) -> some View {
         Text(verbatim: clock(t)).font(.callout.bold().monospacedDigit()).fixedSize().contentTransition(.numericText())
     }

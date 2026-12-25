@@ -110,7 +110,7 @@ struct JourneyDetailScreen: View {
             if showsOnboard { OnboardCard() }
             JourneyStepsView(timeline: t, context: c, before: tripAddons?.part(.start, of: j), after: tripAddons?.part(.end, of: j), focus: $focus)
             if let way, !isTooLate {
-                QuietLine(text: Text(line: "\(String(localized: "Last way home from there")) · \(String(localized: "Leave by \(SwissTime.clock(UInt32(way.leave)))"))"), symbol: "house")
+                QuietLine(text: Text(line: "\(String(localized: "Last way home from there")) · \(String(localized: "Leave by \(SwissTime.clock(SwissTime.seconds(way.leave)))"))"), symbol: "house")
             }
             if store.shared == nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "person.2") }
         }
