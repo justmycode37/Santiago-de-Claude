@@ -66,6 +66,44 @@ struct CablewayTests {
         #expect(abs(there.along - 350) < 0.5 && abs(there.away - 40) < 0.5)
     }
 
+    /// How many pieces of its ropes are longer than one of that cableway can be: they lead to a corner of something else.
+    private static func strays(_ m: CablewayMesh, _ r: CablewayRope) -> Int {
+        let spans = zip(r.spots, r.spots.dropFirst()).map { a, b in (long: hypot(b.along - a.along, abs(b.rope - a.rope) + 4 * a.sag), pieces: Double(a.pieces)) }, room = 3 * r.half + 5
+        let piece = spans.map { $0.long / $0.pieces }.max()! * 1.2 + room, span = spans.map { $0.long }.max()! * 1.2 + room
+        func count(_ chunks: Range<Int>, _ most: Double) -> Int {
+            (chunks.lowerBound * CablewayMesh.chunk..<chunks.upperBound * CablewayMesh.chunk).count { k in
+                let a = m.corners[k], b = m.corners[k + 1]
+                return a.look & CablewayMesh.Corner.goesOn != 0 && Double(simd_distance(SIMD3(a.x, a.y, a.z), SIMD3(b.x, b.y, b.z))) > most
+            }
+        }
+        return m.lines.reduce(0) { $0 + count($1.ropes, piece) + count($1.mark, span) }
+    }
+    /// Seen from there the zero at the end of the list is far from every rope.
+    private static let elsewhere = LocalFrame(CLLocationCoordinate2D(latitude: 45.5, longitude: 5.5))
+
+    /// With 8 pieces, or 16, a rope's last corner begins a chunk of its own. The piece before it goes there all the same, and not to where the next rope begins.
+    @Test(arguments: [(12.7, 8), (51, 16), (20, 10)]) func aRopeEndsWhereItEnds(_ sag: Double, _ pieces: Int) throws {
+        let line = Made(kind: .tram, gauge: 8, ropes: 2, spots: [Spot(x: 0, y: 300, ground: 500, rope: 508, kind: .station, sag: sag), Spot(x: 1200, y: 300, ground: 900, rope: 908, kind: .station)])
+        let index = CablewayIndex(try Self.file([line, Self.slope])), r = try #require(index.ropes[0]), m = CablewayMesh(index, [0], round: Self.elsewhere), own = try #require(m.lines.first).ropes
+        #expect(r.spots[0].pieces == pieces)
+        // (three ropes for each direction)
+        #expect((own.lowerBound * CablewayMesh.chunk..<own.upperBound * CablewayMesh.chunk).count { m.corners[$0].look & CablewayMesh.Corner.goesOn != 0 } == 6 * pieces)
+        #expect(Self.strays(m, r) == 0 && m.corners.count == m.chunks.count * CablewayMesh.chunk + 1)
+    }
+
+    /// The same for all lines of the file.
+    @Test func noRopeOfTheFileLeadsToAnother() throws {
+        let index = CablewayIndex(try #require(CablewayFile.whole)), bad = index.ropes.indices.filter { i in index.ropes[i].map { Self.strays(CablewayMesh(index, [i], round: Self.elsewhere), $0) > 0 } ?? false }
+        #expect(bad.isEmpty, "\(bad.count) of \(index.ropes.count), as \(bad.prefix(5).map { index.file.lines[$0].name })")
+    }
+
+    /// Two supports at one place are one, and what hangs behind it is as round as elsewhere.
+    @Test func whatHangsBehindTwoAtOnePlaceIsRound() throws {
+        func spots(_ more: [Spot]) -> Made { Made(spots: [Spot(x: 0, y: 0, ground: 500, rope: 505, kind: .station, sag: 1)] + more + [Spot(x: 900, y: 0, ground: 700, rope: 706, kind: .station)]) }
+        let one = try Self.rope(spots([Spot(x: 200, y: 0, ground: 520, rope: 535, sag: 20)])), two = try Self.rope(spots([Spot(x: 200, y: 0, ground: 520, rope: 535, sag: 0), Spot(x: 200.2, y: 0, ground: 520, rope: 535, sag: 20)]))
+        #expect(two.spots.count == 3 && two.spots[1].sag == 20 && two.spots[1].pieces == one.spots[1].pieces && one.spots[1].pieces == 10)
+    }
+
     @Test func whatHasNoLengthIsLeftOut() throws {
         let at = Spot(x: 0, y: 0, ground: 500, rope: 505, kind: .station)
         let index = CablewayIndex(try Self.file([Made(spots: [at, at]), Self.slope]))
@@ -122,6 +160,32 @@ struct CablewayTests {
         for t in m.masts { #expect(Int(max(t.boxes.upperBound, t.rounds.upperBound, t.plain.upperBound)) <= m.beams.count) }
     }
 
+    /// The crossarm of a round mast is as large as it is until the one bar of the mast from afar takes its place; what gets thinner on the way is small.
+    @Test func anArmStaysAsLongAsItsMast() throws {
+        let m = CablewayMesh(CablewayIndex(try Self.file([Self.slope])), [0], round: Self.frame), mast = m.masts[2]
+        func arms(_ r: Range<Int32>) -> [Double] {
+            m.beams[Int(r.lowerBound)..<Int(r.upperBound)].filter { $0.look & CablewayMesh.Beam.near == 0 }.map(Self.ends).filter { abs($0.a.z - $0.b.z) < 0.1 }.map { simd_distance($0.a, $0.b) }
+        }
+        let near = arms(mast.boxes), far = arms(mast.plain)
+        #expect(near.count == 2 && far.count == 1 && abs(near.reduce(0, +) - far[0]) < 0.05, "\(near) \(far)")
+    }
+
+    /// Of all masts of the file: a bar is wide across itself, or it would have no shape at all, and it knows from how far its mast is seen.
+    @Test func everyBarOfTheFileHasItsShape() throws {
+        let index = CablewayIndex(try #require(CablewayFile.whole)), m = CablewayMesh(index, Array(index.ropes.indices), round: Self.frame)
+        var least = 1.0, wrong = 0, worst = ""
+        for l in m.lines { for t in m.masts[l.masts] {
+            for b in [t.boxes, t.rounds, t.plain].flatMap({ m.beams[Int($0.lowerBound)..<Int($0.upperBound)] }) {
+                // (from this far away a place is only known to a few centimetres)
+                let e = Self.ends(b), d = e.b - e.a, long = simd_length(d), turn = Double(b.turn) * .pi / 256
+                let shape = simd_length(simd_cross(d / long, SIMD3(cos(turn), sin(turn), 0)))
+                if long > 0.5, shape < least { (least, worst) = (shape, "\(t) \(d) \(b)") }
+                if b.reach != UInt16(t.reach) || (b.look & CablewayMesh.Beam.slim != 0) != l.isSlim { wrong += 1 }
+            }
+        } }
+        #expect(m.masts.count > 14_000 && least > 0.8 && wrong == 0, "\(m.masts.count) \(least) \(wrong) \(worst)")
+    }
+
     @Test func theRopesAreWhereTheyAreSaidToBe() throws {
         let index = CablewayIndex(try Self.file([Self.slope, Self.tram])), m = CablewayMesh(index, [0, 1], round: Self.frame)
         // (one more corner than there are chunks of them, and each chunk holds its pieces)
@@ -159,6 +223,19 @@ struct CablewayTests {
         #expect(there.masts.isEmpty && there.lines.count == 2)
     }
 
+    /// Which cableway a line of another map is: with its ends elsewhere and its middle some metres off it is still the same, across or beside it is none. From near such a line makes room for the ropes, that of a drag lift from nearer.
+    @Test func theLineOfALiftIsKnownByItsRope() throws {
+        var drag = Made(kind: .drag, spots: [Spot(x: 0, y: -400, ground: 500, rope: 506, kind: .station), Spot(x: 700, y: -400, ground: 640, rope: 646, kind: .station)])
+        drag.gauge = 1
+        let index = CablewayIndex(try Self.file([Self.slope, drag]))
+        func at(_ p: [(Double, Double)]) -> [CLLocationCoordinate2D] { p.map { Self.frame.place(SIMD2($0.0, $0.1)) } }
+        #expect(index.line(along: at([(-20, 30), (250, 10), (690, 65)])) == 0 && index.line(along: at([(700, -390), (0, -410)])) == 1)
+        #expect(index.line(along: at([(350, -300), (350, 300)])) == nil && index.line(along: at([(0, 60), (500, 60)])) == nil && index.line(along: at([(0, 0)])) == nil)
+        let all = stride(from: 10.0, through: 18, by: 0.1).map { (lift: CablewayPart.line(at: $0, isSlim: false), drag: CablewayPart.line(at: $0, isSlim: true)) }
+        #expect(all[0] == (1, 1) && all.last! == (0, 0) && all.allSatisfy { $0.lift <= $0.drag } && zip(all, all.dropFirst()).allSatisfy { $0.lift >= $1.lift && $0.lift - $1.lift < 0.11 })
+        #expect(CablewayPart.line(at: 14.5, isSlim: false) == 0 && CablewayPart.line(at: 14.4, isSlim: true) == 1)
+    }
+
     /// The near pages of the ground leave out what hangs in the air; from afar it stays in the picture, and always what no rope of the app goes along.
     @Test func paintedCablewaysLeaveTheNearPages() async throws {
         let json = ##"{"layers":[{"id":"l2_public_transport_aerialway","type":"line","source":"base","source-layer":"transportation","filter":["==",["geometry-type"],"LineString"],"paint":{"line-width":9,"line-color":"#ff0000"}}]}"##
@@ -193,6 +270,33 @@ struct CablewayTests {
         }
     }
 
+    /// A deck no map calls a bridge cuts a cableway's painted line in two: what is left of it is painted as without ropes, or leaves the page with the rest, and nothing is read from another list of points.
+    @Test func aPaintedCablewayMayBeCutByADeck() async throws {
+        let json = ##"{"layers":[{"id":"l2_public_transport_aerialway","type":"line","source":"base","source-layer":"transportation","filter":["==",["geometry-type"],"LineString"],"paint":{"line-width":9,"line-color":"#ff0000"}}]}"##
+        let s = try GroundStyle(Data(json.utf8)), size = GroundPages.full * GroundPages.full * 4, key = TileKey(14, 8500, 5766), r = GroundPages.rect(key), up = BridgePart.level - 14, page = TileKey(BridgePart.level, 8500 << up, 5766 << up)
+        func at(_ x: Double, _ y: Double, _ f: LocalFrame) -> SIMD2<Double> {
+            f.metres(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * (r.north + r.width * y / 4096)))) * 180 / .pi, longitude: (r.west + r.width * x / 4096) * 360 - 180))
+        }
+        // (250 tile units are some 100 m)
+        let deck = [320.0, 360].map { x in SIMD3(at(x, 100, BridgeTests.frame), 500) }, decks = try BridgeTests.index([BridgeTests.Piece(way: 2, width: 12, isCut: true, line: deck)])
+        func ropes(_ y: Double) throws -> CablewayIndex {
+            CablewayIndex(try Self.file([Made(spots: [60.0, 540].map { x in let p = at(x, y, Self.frame); return Spot(x: p.x, y: p.y, ground: 500, rope: 510, kind: .station) })]))
+        }
+        func drawn(_ decks: BridgeIndex?, _ ropes: CablewayIndex?) async throws -> [Bool] {
+            let tile = GroundStyleTests.tile("class", "gondola", line: [(100, 100), (200, 0), (200, 0)])
+            let blob = try #require(try VectorSource(name: "base").decode(tile, key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+            defer { m.to.deallocate() }
+            memset(m.to, 0, size)
+            _ = await GroundDrawing([false: s]).map(page, dark: false, decks: decks, ropes: ropes, base: blob, relief: nil, m)
+            let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
+            return (0..<size / 4).map { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
+        }
+        let whole = try await drawn(nil, nil), cut = try await drawn(decks, nil), beside = try await drawn(decks, ropes(2000)), hung = try await drawn(decks, ropes(100))
+        let (all, left) = (whole.count { $0 }, cut.count { $0 })
+        #expect(left > all / 2 && left < all * 19 / 20, "\(left) of \(all)")
+        #expect(beside == cut && !hung.contains(true), "\(beside.count { $0 }) of \(left)")
+    }
+
     /// Four draws, however many lines there are, no error of the graphics chip, and what was made is given back.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func theyAreDrawn() async throws {
         let ropes = CablewayRopes(file: { try? Self.file([Self.slope, Self.tram]) }), part = CablewayPart(ropes)
@@ -217,6 +321,31 @@ struct CablewayTests {
         part.shrink()
         for _ in 0..<6 { await p.draw(p.camera(Self.middle.latitude, Self.middle.longitude, 16, 0)) }
         #expect(p.renderer.gpu.arena.used < used)
+    }
+
+    /// A mast gets paler until nothing is left of it, and only then is it left out: from no distance to the next is there a jump.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [CablewayFile.Kind.chair, .drag]) func aMastFadesBeforeItIsLeftOut(_ kind: CablewayFile.Kind) async throws {
+        let line = Made(kind: kind, spots: [Spot(x: -900, y: 0, ground: 500, rope: 512, kind: .station), Spot(x: 0, y: 0, ground: 500, rope: 512), Spot(x: 900, y: 0, ground: 500, rope: 512, kind: .station)])
+        let file = try Self.file([line]), mesh = CablewayMesh(CablewayIndex(file), [0], round: Self.frame), reach = Double(mesh.masts[1].reach), part = CablewayPart(CablewayRopes(file: { file }))
+        let made = await WorldPicture(size: CGSize(width: 400, height: 400), scale: 3, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.frame.place(SIMD2(400, 0)), height: 500)); $0.add(part) }
+        let p = try #require(made)
+        // (the land's post is 400 m beside the mast)
+        func camera(_ zoom: Double) -> MapCamera { p.camera(Self.middle.latitude, Self.middle.longitude, zoom, 60) }
+        #expect(await p.rest(camera(15), within: 60, isStill: true) { part.numbers.beams > 0 })
+        /// How far the mast's middle is from the eye, as a share of `reach`, and how much it differs from the land on both sides of it.
+        func look(_ zoom: Double) async throws -> (away: Double, seen: Double) {
+            for _ in 0..<2 { await p.draw(camera(zoom)) }
+            let f = try #require(p.renderer.frame)
+            func at(_ x: Double, _ up: Double) throws -> CGPoint { try #require(f.point(f.metres(Self.frame.place(SIMD2(x, 0)), height: 500 + up))) }
+            let mast = f.metres(Self.middle, height: 506), ups = stride(from: 3.0, through: 9, by: 0.5), beside = 25.0
+            func mean(_ x: Double) throws -> SIMD3<Double> { let all = p.colours(try ups.map { try at(x, $0) }); return all.reduce(.zero, +) / Double(all.count) }
+            return (simd_length(SIMD3(mast.x, mast.y, mast.z) - f.eye) / reach, simd_distance(try mean(0), (try mean(-beside) + mean(beside)) / 2))
+        }
+        var all: [(away: Double, seen: Double)] = []
+        for zoom in stride(from: 12.5, through: 16.5, by: 0.1) { all.append(try await look(zoom)) }
+        let near = all.filter { (0.4...0.65).contains($0.away) }.map(\.seen), last = all.filter { (0.95...1).contains($0.away) }.map(\.seen), gone = all.filter { $0.away > 1.03 }.map(\.seen)
+        #expect(!near.isEmpty && !last.isEmpty && !gone.isEmpty)
+        #expect((near.min() ?? 0) > 4 * max(last.max() ?? 1, gone.max() ?? 1), "\(all.map { String(format: "%.2f: %.3f", $0.away, $0.seen) })")
     }
 
     /// The densest ski areas, looked at from near, from halfway and from afar to all four sides: at most 40,000 triangles, and next to nothing of the main thread.
