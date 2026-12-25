@@ -256,7 +256,9 @@ final class TreePart: WorldPart {
         placing += 1
         Task {
             await slowly?()
-            let stands = await Self.place(g.trees, g.low, g.range, g.rect, g.span, sheets, all)
+            // (placed without the ropes they would stand in the cabins' way until finer land comes)
+            await CablewayRopes.shared.load()
+            let stands = await Self.place(g.trees, g.low, g.range, g.rect, g.span, sheets, all, CablewayRopes.shared.index)
             placing -= 1
             g.isPlacing = false
             if !g.isGone {
@@ -269,8 +271,8 @@ final class TreePart: WorldPart {
         }
         return nil
     }
-    @concurrent private nonisolated static func place(_ trees: [TreeFile.Tree], _ low: Float, _ range: Float, _ rect: MercatorRect, _ span: (low: Double, high: Double), _ sheets: [LandSheet], _ houses: [TreeHouses]) async -> [TreeStand] {
-        TreeStand.place(trees, low: low, range: range, rect: rect, span: span, sheets: sheets, houses: houses)
+    @concurrent private nonisolated static func place(_ trees: [TreeFile.Tree], _ low: Float, _ range: Float, _ rect: MercatorRect, _ span: (low: Double, high: Double), _ sheets: [LandSheet], _ houses: [TreeHouses], _ ropes: CablewayIndex?) async -> [TreeStand] {
+        TreeStand.place(trees, low: low, range: range, rect: rect, span: span, sheets: sheets, houses: houses, ropes: ropes)
     }
     @concurrent private nonisolated static func outlines(_ blob: TileBlob, _ key: TileKey) async -> TreeHouses {
         VectorSource.tile(blob, names: ["building", "transportation"]).map { TreeHouses($0, key) } ?? TreeHouses()

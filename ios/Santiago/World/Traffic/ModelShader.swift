@@ -120,7 +120,7 @@ enum ModelShader {
         o.along = s * (h + 0.7);
         // (nothing on land is as wide)
         o.isShip = c.flags >> 16 && cars[(c.flags >> 16) - 1].size.y > 4.5;
-        o.there = c.flags & (kDisc | kJoint) ? 0 : float(c.colour >> 24) / 255;
+        o.there = (c.flags & (kDisc | kJoint)) || c.link < 0 ? 0 : float(c.colour >> 24) / 255;
         float3 p = (a + b) / 2 + u * (o.along.x + (c.link > 0 ? c.link / 2 : 0)) + l * o.along.y + float3(0, 0, 0.06 * t.rise);
         o.at = forward(w, clipOf(w, p), p, c.before);
         return o;

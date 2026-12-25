@@ -333,6 +333,36 @@ import Testing
         #expect(most < 0.12, "\(most)")
     }
 
+    /// A cabin that is a plain box hangs on a dark bar, whatever its line's colour is; its model has an arm of its own, and no bar beside it.
+    @MainActor @Test(arguments: [false, true]) func aCabinHangsOnOneBar(isRead: Bool) async throws {
+        var s = try await Scene(files: { isRead ? VehicleRosterTests.file($0) : nil })
+        let make = try #require(s.fleet.make("neutral-gondola")), file = s.fleet.cars[make.looks[0].car].file
+        s.middle = 14
+        var cabin = try #require(try s.coaches("neutral-gondola", east: 14 - make.parts[0] / 2).first)
+        cabin.link = -1
+        // (8 m of it stand over the roof: no model's arm is as long)
+        let m = (cabin.rear + cabin.front) / 2 + SIMD3(0, 0, cabin.height), t = SIMD3<Float>(0.2, 0, 0)
+        s.show([[cabin, Traffic.Coach(rear: m - t, width: 0.4, front: m + t, height: 8, colour: cabin.colour, flags: cabin.flags & 0xffff | Traffic.Coach.joint, before: cabin.before)]])
+        func bar() throws -> SIMD3<Double> { try s.colour(14, 12, Double(cabin.height) + 7) }
+        s.show([])
+        for _ in 0..<2 { await s.picture.draw(s.camera(20)) }
+        let land = try bar()
+        s.show([[cabin, Traffic.Coach(rear: m - t, width: 0.4, front: m + t, height: 8, colour: cabin.colour, flags: cabin.flags & 0xffff | Traffic.Coach.joint, before: cabin.before)]])
+        if isRead { await s.comes([file], at: 20) } else {
+            #expect(await s.picture.rest(s.camera(20)) { s.state(file) == .broken })
+            for _ in 0..<2 { await s.picture.draw(s.camera(20)) }
+        }
+        let c = s.part.counts, there = try bar()
+        if isRead {
+            #expect(c.whole == 1 && c.simple + c.plain == 0 && simd_distance(there, land) < 0.02, "\(c) \(there) \(land)")
+        } else {
+            #expect(c.whole + c.simple == 0 && c.plain == 2 && there.max() - there.min() < 0.05 && there.max() < 0.45 && simd_distance(there, land) > 0.2, "\(c) \(there) \(land)")
+        }
+        // (from afar the cabin is a box, and hangs on its bar)
+        for _ in 0..<2 { await s.picture.draw(s.camera(15.5)) }
+        #expect(s.part.counts.plain == 2, "\(s.part.counts)")
+    }
+
     /// Too many: from larger on they have their shapes, a little more in each frame, until there is room; and it comes to rest.
     @Test func aFullStationGetsSimplerLittleByLittle() {
         for many in [0.5, 0.8, 1.5, 4, 20] {

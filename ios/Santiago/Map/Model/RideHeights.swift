@@ -99,6 +99,9 @@ nonisolated struct RideHeights: Sendable {
     private let now: WayHeights, behind: WayHeights?, next: WayHeights?, length: Double, back: Double
     /// Beyond an end that nothing leads on from it goes on climbing: what stands in a funicular's station with its rear beyond the way is as steep as before it.
     private let climbsOn: Bool
+    /// The rope it hangs on, and how far below that its floor is, metres; nil: it goes on rails or a road.
+    let rope: CablewayWay?
+    var arm = 0.0
     /// Another number whenever its heights are others.
     let version: Int
     /// Until when they still glide to those (`CACurrentMediaTime`).
@@ -107,8 +110,16 @@ nonisolated struct RideHeights: Sendable {
     init(_ ride: RideWay, now: WayHeights, behind: WayHeights? = nil, next: WayHeights? = nil) {
         (self.now, self.behind, self.next, length, back) = (now, behind, next, ride.length, ride.back)
         climbsOn = ride.mode == .funicular || ride.mode == .rack
+        rope = nil
         version = (now.version &* 31 &+ (behind?.version ?? 0)) &* 31 &+ (next?.version ?? 0)
     }
+
+    /// On a rope.
+    init(on rope: CablewayWay, _ ride: RideWay, version: Int) {
+        (now, behind, next, length, back) = (Self.none, nil, nil, ride.length, ride.back)
+        (climbsOn, self.rope, self.version) = (false, rope, version)
+    }
+    private static let none = WayHeights([0, 0], under: [], version: 0)
 
     /// Two ways meet at one height, in the middle between their two: each leads there over its last metres, a short one over half of it, so that both its ends do.
     private static let joint = 40.0
@@ -116,6 +127,7 @@ nonisolated struct RideHeights: Sendable {
     /// Metres above the sea of the rails or the road at a metre of the ride, and whether it is under the ground there.
     /// - Parameter time: `CACurrentMediaTime()`
     func at(_ metres: Double, now time: Double) -> (sea: Double, under: Bool) {
+        if let rope { return (rope.at(metres).sea - arm, false) }
         if metres < 0, let behind { return Self.near(behind, back + metres, end: back, -metres, of: back, now, 0, time) }
         if metres > length, let next { return Self.near(next, metres - length, end: 0, metres - length, of: next.length, now, length, time) }
         if climbsOn, metres < 0 || metres > length, metres.isFinite {
