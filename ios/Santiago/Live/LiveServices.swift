@@ -43,7 +43,11 @@ final class LiveServices {
         vehicles.update()
         guard !tracking.isTracking else { return }
         tracking.lookBack()
-        Task { await TripActivity.endOrphans() }
+        Task {
+            try? await Task.sleep(for: .milliseconds(3500))
+            guard !Task.isCancelled else { return }
+            await TripActivity.endOrphans()
+        }
     }
 
     /// To the followed journey, from its Live Activity, say. The app was ended meanwhile: they want it back.

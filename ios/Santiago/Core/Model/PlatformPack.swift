@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import os
 
 /// A stop's platform, bay or pier: a point with its name and the way its vehicles leave.
 nonisolated struct PlatformEdge: Hashable, Sendable {
@@ -40,16 +41,20 @@ nonisolated final class PlatformPack: Sendable {
     let x: [Int32], y: [Int32]
     let refNames: [String]
     private let refKeys: [String]
-    private let names: [String]
+    /// Contiguous UTF-8 stop names separated by '\n', with byte start offsets (avoids 27k eager String heap allocs).
+    private let namesBlob: Data
+    private let nameOffsets: [UInt32]
     private let modes: [UInt8]
     private let ref: [UInt8]
     private let bearing: [Int16]
     private let recorded: [UInt8]
     private let level: [Int: Int]
-    /// Stop indices by cell of about 1.5 km, by each of their edges.
-    private let cells: [Int64: [Int32]]
+    /// Sorted CSR spatial cell grid (~1.5 km cells) — flat arrays without per-cell heap allocations.
+    private let cellKeys: [Int64]
+    private let cellStarts: [Int32]
+    private let cellStops: [Int32]
 
-    /// The header's tables for the map: platform sectors and tram stopping marks (JSON, read by who draws them).
+    /// The header's tables for the map: platform sectors and tram stopping marks (JSON, decoded lazily on first read).
     struct Detail: Decodable, Sendable {
         /// id → [station number, platform, [[letters, x, y], …]]
         var sectors: [String: Sector]?
@@ -78,7 +83,19 @@ nonisolated final class PlatformPack: Sendable {
             }
         }
     }
-    let detail: Detail
+
+    private let headData: Data
+    private let detailCache = OSAllocatedUnfairLock<Detail?>(initialState: nil)
+
+    var detail: Detail {
+        if let cached = detailCache.withLock({ $0 }) { return cached }
+        let decoded = (try? JSONDecoder().decode(Detail.self, from: headData)) ?? Detail()
+        return detailCache.withLock { slot in
+            if let existing = slot { return existing }
+            slot = decoded
+            return decoded
+        }
+    }
 
     private struct Head: Decodable {
         var date: String
@@ -91,35 +108,67 @@ nonisolated final class PlatformPack: Sendable {
 
     /// nil when the bytes are not a whole pack.
     init?(_ data: Data) {
-        let bytes = [UInt8](data)
-        guard bytes.count >= 8, bytes[0..<4].elementsEqual("PLF2".utf8) else { return nil }
-        let headLength = bytes[4..<8].reversed().reduce(0) { $0 << 8 | Int($1) }
-        guard headLength <= bytes.count - 8 else { return nil }
-        let headData = Data(bytes[8..<8 + headLength])
-        guard let head = try? JSONDecoder().decode(Head.self, from: headData), head.sizes.count == 8, head.sizes.allSatisfy({ $0 >= 0 }),
-              8 + headLength + head.sizes.reduce(0, +) == bytes.count else { return nil }
-        var at = 8 + headLength
-        let col = head.sizes.map { n in defer { at += n }; return bytes[at..<at + n] }
+        guard data.count >= 8 else { return nil }
+        let start = data.startIndex
+        guard data[start] == 0x50, data[start + 1] == 0x4C, data[start + 2] == 0x46, data[start + 3] == 0x32 else { return nil } // "PLF2"
+        let headLength = Int(data[start + 4]) | (Int(data[start + 5]) << 8) | (Int(data[start + 6]) << 16) | (Int(data[start + 7]) << 24)
+        guard headLength >= 0, headLength <= data.count - 8 else { return nil }
+        let headData = Data(data[(start + 8)..<(start + 8 + headLength)])
+        guard let head = try? JSONDecoder().decode(Head.self, from: headData), head.sizes.count == 8, head.sizes.allSatisfy({ $0 >= 0 }) else { return nil }
+        var total = 8 + headLength
+        for sz in head.sizes {
+            guard sz <= data.count - total else { return nil }
+            total += sz
+        }
+        guard total == data.count else { return nil }
+
+        var at = start + 8 + headLength
+        var ranges: [Range<Data.Index>] = []
+        ranges.reserveCapacity(8)
+        for sz in head.sizes {
+            ranges.append(at..<(at + sz))
+            at += sz
+        }
         // names, ids, modes, counts, xy, refs, bearings, recorded
-        let names = String(decoding: col[0], as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let n = names.count
-        var ids = Varints(col[1]), counts = Varints(col[3]), xy = Varints(col[4]), bearings = Varints(col[6])
-        var uics = [Int](), first = [0], id = 0
+        let namesBlob = Data(data[ranges[0]])
+        guard namesBlob.count < Int(UInt32.max) else { return nil }
+        var nameOffsets: [UInt32] = [0]
+        nameOffsets.reserveCapacity(max(16, namesBlob.count / 14))
+        namesBlob.withUnsafeBytes { raw in
+            let p = raw.bindMemory(to: UInt8.self)
+            for i in 0..<p.count where p[i] == 0x0A {
+                nameOffsets.append(UInt32(i + 1))
+            }
+        }
+        let n = nameOffsets.count
+        var ids = Varints(data, range: ranges[1]), counts = Varints(data, range: ranges[3])
+        var xy = Varints(data, range: ranges[4]), bearings = Varints(data, range: ranges[6])
+        var uics = [Int](), first = [Int]()
         uics.reserveCapacity(n)
+        first.reserveCapacity(n + 1)
+        first.append(0)
+        var id = 0
         for _ in 0..<n {
             guard let d = ids.next(), let c = counts.next(), c > 0, c < 10_000 else { return nil }
             id += d
             uics.append(id)
-            first.append(first.last! + c)
+            first.append(first[first.count - 1] + c)
         }
         let edges = first[n]
-        guard col[2].count == n, col[5].count == edges, col[7].count == edges, col[2].allSatisfy({ $0 < 5 }),
-              col[5].allSatisfy({ $0 < head.refs.count }) else { return nil }
+        guard ranges[2].count == n, ranges[5].count == edges, ranges[7].count == edges else { return nil }
+        let modes = [UInt8](data[ranges[2]])
+        let ref = [UInt8](data[ranges[5]])
+        let recorded = [UInt8](data[ranges[7]])
+        guard modes.allSatisfy({ $0 < 5 }), ref.allSatisfy({ Int($0) < head.refs.count }) else { return nil }
+
         var x = [Int32](repeating: 0, count: edges), y = x, bearing = [Int16](repeating: -1, count: edges)
-        var cells: [Int64: [Int32]] = [:]
+        var pairs: [(key: Int64, stop: Int32)] = []
+        pairs.reserveCapacity(edges)
         var lx = 0, ly = 0
         for s in 0..<n {
             var px = lx, py = ly
+            var lastKey = Int64.min
+            let stop32 = Int32(s)
             for e in first[s]..<first[s + 1] {
                 guard let dx = xy.next(), let dy = xy.next(), let b = bearings.next(), b <= Int(Int16.max) else { return nil }
                 px += Self.unzigzag(dx)
@@ -128,31 +177,77 @@ nonisolated final class PlatformPack: Sendable {
                 x[e] = Int32(px); y[e] = Int32(py); bearing[e] = Int16(b - 1)
                 if e == first[s] { (lx, ly) = (px, py) }
                 let k = Self.cellKey(px, py)
-                if cells[k]?.last != Int32(s) { cells[k, default: []].append(Int32(s)) }
+                if k != lastKey {
+                    pairs.append((k, stop32))
+                    lastKey = k
+                }
             }
         }
         guard ids.finished, counts.finished, xy.finished, bearings.finished else { return nil }
+
+        // Build sorted CSR cell grid from (cellKey, stopIndex) pairs.
+        pairs.sort { $0.key != $1.key ? $0.key < $1.key : $0.stop < $1.stop }
+        var cellKeys: [Int64] = []
+        var cellStarts: [Int32] = []
+        var cellStops: [Int32] = []
+        cellKeys.reserveCapacity(pairs.count / 2 + 1)
+        cellStarts.reserveCapacity(pairs.count / 2 + 2)
+        cellStops.reserveCapacity(pairs.count)
+        var prevKey = Int64.min, prevStop: Int32 = -1
+        for pair in pairs {
+            if pair.key != prevKey {
+                cellKeys.append(pair.key)
+                cellStarts.append(Int32(cellStops.count))
+                cellStops.append(pair.stop)
+                prevKey = pair.key
+                prevStop = pair.stop
+            } else if pair.stop != prevStop {
+                cellStops.append(pair.stop)
+                prevStop = pair.stop
+            }
+        }
+        cellStarts.append(Int32(cellStops.count))
+
         date = head.date
-        self.uics = uics; self.first = first; self.x = x; self.y = y; self.names = names; self.bearing = bearing; self.cells = cells
+        self.uics = uics; self.first = first; self.x = x; self.y = y; self.bearing = bearing
+        self.namesBlob = namesBlob; self.nameOffsets = nameOffsets
+        self.cellKeys = cellKeys; self.cellStarts = cellStarts; self.cellStops = cellStops
         refNames = head.refs
         refKeys = head.refs.map(Self.platformKey)
-        modes = Array(col[2]); ref = Array(col[5]); recorded = Array(col[7])
+        self.modes = modes; self.ref = ref; self.recorded = recorded
         level = Dictionary(head.levels.compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }, uniquingKeysWith: { a, _ in a })
-        detail = (try? JSONDecoder().decode(Detail.self, from: headData)) ?? Detail()
+        self.headData = headData
     }
 
     var count: Int { uics.count }
 
     /// The stop at an index (0..<count).
     func stop(at s: Int) -> PlatformStop {
-        PlatformStop(uic: uics[s], name: names[s], mode: PlatformStop.Mode(rawValue: modes[s]) ?? .bus, edges: (first[s]..<first[s + 1]).map { e in
+        PlatformStop(uic: uics[s], name: name(at: s), mode: PlatformStop.Mode(rawValue: modes[s]) ?? .bus, edges: (first[s]..<first[s + 1]).map { e in
             PlatformEdge(ref: refNames[Int(ref[e])], key: refKeys[Int(ref[e])], bearing: bearing[e] < 0 ? nil : Double(bearing[e]),
                          recordedBearing: recorded[e] == 1, level: level[e], longitude: Double(x[e]) / 1e5, latitude: Double(y[e]) / 1e5)
         })
     }
 
-    func name(at s: Int) -> String { names[s] }
+    func name(at s: Int) -> String {
+        let lo = Int(nameOffsets[s])
+        let hi = s + 1 < nameOffsets.count ? Int(nameOffsets[s + 1]) - 1 : namesBlob.count
+        guard lo <= hi, hi <= namesBlob.count else { return "" }
+        return String(decoding: namesBlob[(namesBlob.startIndex + lo)..<(namesBlob.startIndex + hi)], as: UTF8.self)
+    }
+
     func mode(at s: Int) -> PlatformStop.Mode { PlatformStop.Mode(rawValue: modes[s]) ?? .bus }
+
+    private func cellRange(for key: Int64) -> Range<Int>? {
+        var lo = 0, hi = cellKeys.count - 1
+        while lo <= hi {
+            let mid = (lo + hi) >> 1
+            let k = cellKeys[mid]
+            if k == key { return Int(cellStarts[mid])..<Int(cellStarts[mid + 1]) }
+            if k < key { lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return nil
+    }
 
     func stop(uic: Int) -> PlatformStop? {
         var lo = 0, hi = uics.count - 1
@@ -182,7 +277,10 @@ nonisolated final class PlatformPack: Sendable {
         var seen = Set<Int32>(), out: [(PlatformStop, Double, Int)] = []
         for gx in Self.floorDiv(x0)...Self.floorDiv(x1) {
             for gy in Self.floorDiv(y0)...Self.floorDiv(y1) {
-                for s in cells[Self.cellKey(gx * Self.cell, gy * Self.cell)] ?? [] where seen.insert(s).inserted {
+                guard let range = cellRange(for: Self.cellKey(gx * Self.cell, gy * Self.cell)) else { continue }
+                for idx in range {
+                    let s = cellStops[idx]
+                    guard seen.insert(s).inserted else { continue }
                     var best = Double.infinity, at = 0
                     for (i, e) in (first[Int(s)]..<first[Int(s) + 1]).enumerated() {
                         let d = Self.metres(c, Double(y[e]) / 1e5, Double(x[e]) / 1e5)
@@ -206,7 +304,13 @@ nonisolated final class PlatformPack: Sendable {
         if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > count { return (0..<count).filter(inside) }
         var seen = Set<Int>()
         for gx in gx0...gx1 {
-            for gy in gy0...gy1 { for s in cells[Self.cellKey(gx * Self.cell, gy * Self.cell)] ?? [] where inside(Int(s)) { seen.insert(Int(s)) } }
+            for gy in gy0...gy1 {
+                guard let range = cellRange(for: Self.cellKey(gx * Self.cell, gy * Self.cell)) else { continue }
+                for idx in range {
+                    let s = Int(cellStops[idx])
+                    if inside(s) { seen.insert(s) }
+                }
+            }
         }
         return seen.sorted()
     }
@@ -234,14 +338,15 @@ nonisolated final class PlatformPack: Sendable {
     private static func cellKey(_ x: Int, _ y: Int) -> Int64 { Int64(floorDiv(x)) * 100_000 + Int64(floorDiv(y)) }
 
     private struct Varints {
-        private let bytes: ArraySlice<UInt8>
-        private var at: Int
-        init(_ b: ArraySlice<UInt8>) { bytes = b; at = b.startIndex }
-        var finished: Bool { at == bytes.endIndex }
+        private let data: Data
+        private var at: Data.Index
+        private let end: Data.Index
+        init(_ data: Data, range: Range<Data.Index>) { self.data = data; at = range.lowerBound; end = range.upperBound }
+        var finished: Bool { at == end }
         mutating func next() -> Int? {
             var v = 0, shift = 0
-            while at < bytes.endIndex, shift < 56 {
-                let b = bytes[at]
+            while at < end, shift < 56 {
+                let b = data[at]
                 at += 1
                 v |= Int(b & 127) << shift
                 if b & 128 == 0 { return v }

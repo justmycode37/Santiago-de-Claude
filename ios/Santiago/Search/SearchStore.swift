@@ -121,28 +121,44 @@ final class SearchStore {
             saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
             KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
             savedTrips = SavedTrips(app)
-            engine = LiveSearchEngine(app.kante)
-            places = given ?? Self.placeSearch(engine)
-            if connection == nil {
-                let watch = ConnectionWatch()
-                watch.cameBack = { [weak self] in
-                    guard let engine = self?.engine else { return }
-                    engine.wake()
-                    Task {
-                        // (what it can do is known first, so that nothing typed goes to the services it replaces)
-                        _ = await Within.seconds(1.5) { await engine.ready() }
-                        self?.sessions.allObjects.forEach { $0.networkCameBack() }
-                    }
-                }
-                connection = watch
+            if app.kante !== KanteClient.shared {
+                engine = LiveSearchEngine(app.kante)
+                places = given ?? Self.placeSearch(engine)
             }
             session = makeSession(.to)
+        }
+        // Defer ConnectionWatch, engine.ready() and PlatformStore.pack() until Search is opened or after the 3 s quiet window.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(3500))
+            guard !Task.isCancelled, let self else { return }
+            self.warmSearch()
+        }
+        app.map.onUserGesture(self) { [weak self] gesture in if gesture == .pan || gesture == .zoom { self?.mapMovedByHand() } }
+    }
+
+    @ObservationIgnored private var isSearchWarmed = false
+
+    /// Ensures network-recovery watching, engine metadata and platform finder are ready when Search is actually opened.
+    func warmSearch() {
+        guard !isSearchWarmed else { return }
+        isSearchWarmed = true
+        if connection == nil {
+            let watch = ConnectionWatch()
+            watch.cameBack = { [weak self] in
+                guard let engine = self?.engine else { return }
+                engine.wake()
+                Task {
+                    // (what it can do is known first, so that nothing typed goes to the services it replaces)
+                    _ = await Within.seconds(1.5) { await engine.ready() }
+                    self?.sessions.allObjects.forEach { $0.networkCameBack() }
+                }
+            }
+            connection = watch
         }
         Task { [engine] in await engine.ready() }
         Task { [weak self] in
             if let pack = await PlatformStore.shared.pack() { self?.platforms = KanteSearch.finder(pack) }
         }
-        app.map.onUserGesture(self) { [weak self] gesture in if gesture == .pan || gesture == .zoom { self?.mapMovedByHand() } }
     }
 
     /// Whether the add-on "Community events" is on: "Language courses" is its category.
@@ -175,7 +191,7 @@ final class SearchStore {
         func searchIndex() async -> BundledPlaces.Index { await store?.tiles?.searchIndex() ?? .empty }
     }
 
-    var isOnline: Bool { connection?.isOnline ?? true }
+    var isOnline: Bool { connection?.isOnline ?? app?.journeys.isOnline ?? true }
     /// The trip has a start that was picked (not where you are).
     var startIsPicked: Bool { app?.from != nil }
 

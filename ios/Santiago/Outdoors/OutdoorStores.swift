@@ -97,6 +97,7 @@ struct OutdoorStores: ViewModifier {
     @State private var outdoors: Outdoors
     @State private var tripAddons = TripAddons()
     @State private var placeAddons = PlaceAddons()
+    @State private var isStarted = false
     @Environment(Addons.self) private var addons
     @Environment(TrackingStore.self) private var tracking: TrackingStore?
     @Environment(SearchStore.self) private var search: SearchStore?
@@ -105,6 +106,10 @@ struct OutdoorStores: ViewModifier {
     init(app: AppModel) {
         self.app = app
         _outdoors = State(initialValue: StartBench.span("outdoors_init") { Outdoors(app: app) })
+    }
+
+    private var wantsOutdoorsNow: Bool {
+        app.page != .now || app.searching || !app.paths.everywhere.isEmpty || AppRouter.shared.file != nil
     }
 
     private struct Trip: Equatable {
@@ -152,7 +157,17 @@ struct OutdoorStores: ViewModifier {
             .environment(outdoors)
             .environment(tripAddons)
             .environment(placeAddons)
-            .onChange(of: on, initial: true) { _, _ in switchAddons() }
+            .onChange(of: wantsOutdoorsNow, initial: true) { _, now in
+                if now, !isStarted { isStarted = true; switchAddons() }
+            }
+            .task {
+                guard !isStarted else { return }
+                try? await Task.sleep(for: .milliseconds(3500))
+                guard !Task.isCancelled, !isStarted else { return }
+                isStarted = true
+                switchAddons()
+            }
+            .onChange(of: on) { _, _ in if isStarted { switchAddons() } }
             .onChange(of: trip) { _, _ in updateTrip() }
             .onChange(of: way(outdoors.ski)) { _, _ in outdoors.skiTrip.follow() }
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
@@ -266,7 +281,7 @@ extension SportTripPlanner {
             let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: JourneyTimeQuery(date: query.date),
                                    via: via.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) },
                                    options: settings.planOptions, lessOutside: settings.lessOutside)
-            guard let r = try? await trip.plan(engine, shelter: .bundled).result else { return nil }
+            guard let r = try? await trip.plan(engine, shelter: settings.lessOutside ? .bundled : .empty).result else { return nil }
             return SportPlans(journeys: r.list, walk: r.walk, best: r.best)
         }
     }

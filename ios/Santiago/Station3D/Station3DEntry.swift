@@ -81,6 +81,8 @@ private struct StationsAhead: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task {
+                try? await Task.sleep(for: .milliseconds(3500))
+                guard !Task.isCancelled else { return }
                 await StartBench.spanAsync("station3d_catalog_warm") { await Station3DCatalog.warm() }
                 await StartBench.spanAsync("station3d_catalog_refresh") { await Station3DCatalog.refresh() }
             }

@@ -9,9 +9,8 @@ struct SantiagoApp: App {
 
     init() {
         StartBench.begin()
-        // (read beside the main thread; whoever needs one of them before waits for it)
+        // (line colours are tiny and needed for Now badges; Shelter is loaded lazily when `lessOutside` or journey details need it)
         Task.detached(priority: .userInitiated) { StartBench.span("line_colors_parse") { _ = LineColors.bundled } }
-        Task.detached(priority: .userInitiated) { StartBench.span("shelter_parse") { _ = Shelter.bundled } }
         // (the group's too: what the widgets have must not be written over either)
         let lock = StartBench.span("when_unlocked_lock") { AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)) }
         start = WhenUnlocked(lock, isUnlocked: {

@@ -67,7 +67,10 @@ private struct OutsideTeller: View {
 
     var body: some View {
         Color.clear
-            .onAppear {
+            .task {
+                // Defer shortcuts/widgets/Spotlight refresh past the 3 s launch quiet window; they already hold the last session's state.
+                try? await Task.sleep(for: .milliseconds(3500))
+                guard !Task.isCancelled else { return }
                 search.attach(app) // (whether searches are remembered is known from then on)
                 isAttached = true
             }

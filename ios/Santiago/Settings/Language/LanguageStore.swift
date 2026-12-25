@@ -22,9 +22,15 @@ final class LanguageStore {
     @ObservationIgnored private var empties: [String: Int] = [:]
     /// The pause runs that the texts with an empty answer are given: `woke()` does not cut it short.
     @ObservationIgnored private var restsAfterEmpty = false
-    @ObservationIgnored private let connection: ConnectionWatch?
-    @ObservationIgnored private let isReachable: () -> Bool
+    @ObservationIgnored private var connection: ConnectionWatch?
+    @ObservationIgnored private let customReachable: (() -> Bool)?
     @ObservationIgnored private let sleep: (Duration) async throws -> Void
+
+    private nonisolated static let defaultSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        return URLSession(configuration: config)
+    }()
 
     /// Asked again after this long when an answer did not come: 20 s, then twice as long each time, up to an hour.
     static func pause(after failures: Int) -> Duration { .seconds(min(3600, 20 * pow(2, Double(max(1, failures) - 1)))) }
@@ -36,17 +42,23 @@ final class LanguageStore {
         self.files = files
         shelf = LanguageShelf(files: files)
         self.sleep = sleep
-        let watch = isReachable == nil ? ConnectionWatch() : nil
-        connection = watch
-        self.isReachable = isReachable ?? { watch?.isOnline != false && UIApplication.shared.applicationState != .background }
+        customReachable = isReachable
         given = strings
-        if let send { self.send = send } else {
-            let config = URLSessionConfiguration.ephemeral
-            config.httpShouldSetCookies = false
-            let session = URLSession(configuration: config)
-            self.send = { try await session.data(for: $0) }
-        }
-        watch?.cameBack = { [weak self] in self?.woke() }
+        self.send = send ?? { try await Self.defaultSession.data(for: $0) }
+    }
+
+    private func isReachable() -> Bool {
+        if let customReachable { return customReachable() }
+        return ensureConnection().isOnline != false && UIApplication.shared.applicationState != .background
+    }
+
+    @discardableResult
+    private func ensureConnection() -> ConnectionWatch {
+        if let connection { return connection }
+        let watch = ConnectionWatch()
+        watch.cameBack = { [weak self] in self?.woke() }
+        connection = watch
+        return watch
     }
 
     /// Every text of the app (scripts/build-string-catalog.mjs writes the list). Read when a language that is not the app's own is loaded, not before.
@@ -67,6 +79,7 @@ final class LanguageStore {
     func woke() { if let missing, !restsAfterEmpty, isReachable() { ask(missing) } }
 
     private func ask(_ language: AppLanguage) {
+        if customReachable == nil { ensureConnection() }
         work?.cancel()
         (missing, restsAfterEmpty) = (nil, false)
         work = Task { [weak self] in

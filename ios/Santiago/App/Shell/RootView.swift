@@ -78,6 +78,7 @@ struct RootView: View {
         .onChange(of: app.location.isAuthorized) { _, may in
             if !may, app.location.location == nil { app.map.forgetPlace(); NearbyKept.forget() }
         }
+        .onChange(of: app.searching) { _, on in if on { search.warmSearch() } }
         .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
         .task {
             // Keep the first 3 s after launch completely free of MapLibre main-thread stalls; pre-warm the map once idle if the user uses it.

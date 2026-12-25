@@ -49,6 +49,13 @@ struct AddonStores: ViewModifier {
                         topic: topic, events: events.all.count, clock: app.clockEra)
     }
 
+    /// Whether any visible or opened feature needs the 700 KB bundled community-events list right now.
+    private var eventsWanted: Bool {
+        addons.isEnabled(.events) && (app.page == .explore || eventsOn || app.searching || app.paths.everywhere.contains {
+            switch $0 { case .events, .languageCourses, .event: true; default: false }
+        })
+    }
+
     func body(content: Content) -> some View {
         content
             .environment(addons)
@@ -63,14 +70,16 @@ struct AddonStores: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
             }
-            .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await StartBench.spanAsync("events_load") { await events.load() } } }
+            .task(id: eventsWanted) { if eventsWanted { await StartBench.spanAsync("events_load") { await events.load() } } }
             .task {
                 #if DEBUG
                 DebugScene.stores = (fares, pace)
                 #endif
                 fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
                 refreshMap()
-                // the check made at every start: does the usual pace fit another stop of the speed slider?
+                // Defer the startup walk-pace check past the 3 s launch quiet window.
+                try? await Task.sleep(for: .milliseconds(3500))
+                guard !Task.isCancelled else { return }
                 pace.dropStaleNotice(on: app.settings.settings.autoSpeed, current: app.settings.settings.walkKmh)
                 if app.settings.settings.autoSpeed, let kmh = pace.check(current: app.settings.settings.walkKmh) {
                     app.settings.settings.walkKmh = kmh
