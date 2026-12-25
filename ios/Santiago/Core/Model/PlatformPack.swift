@@ -150,7 +150,9 @@ nonisolated final class PlatformPack: Sendable {
         var id = 0
         for _ in 0..<n {
             guard let d = ids.next(), let c = counts.next(), c > 0, c < 10_000 else { return nil }
-            id += d
+            let (nextID, overflow) = id.addingReportingOverflow(d)
+            guard !overflow else { return nil }
+            id = nextID
             uics.append(id)
             first.append(first[first.count - 1] + c)
         }

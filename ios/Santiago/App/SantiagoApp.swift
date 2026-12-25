@@ -23,10 +23,10 @@ struct SantiagoApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { StartView(start: start) { content($0.app, $0.live, $0.search, $0.lastWay) } }
+        WindowGroup { StartView(start: start) { content($0.app, $0.live, $0.search, $0.lastWay, $0.nowHome) } }
     }
 
-    private func content(_ app: AppModel, _ live: LiveServices, _ search: SearchStore, _ lastWay: LastWayStore) -> some View {
+    private func content(_ app: AppModel, _ live: LiveServices, _ search: SearchStore, _ lastWay: LastWayStore, _ nowHome: NowHome) -> some View {
         RootView()
             #if DEBUG
             .frame(maxWidth: Self.width)
@@ -37,6 +37,7 @@ struct SantiagoApp: App {
             .environment(app.journeys)
             .outdoorStores(app)
             .environment(search) // (after the add-ons: they ask it for Home)
+            .environment(nowHome)
             .addonStores(app)
             .liveStores(live)
             .lastWay(lastWay, app)

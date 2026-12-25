@@ -54,7 +54,7 @@ private struct SideMenuList: View {
                 // (for VoiceOver, over the first line: a tap beside the words does it for everyone else)
                 Color.clear.frame(height: 44).padding(.top, -43).accessibilityElement().accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityAction { menu.close() }
                     .accessibilityFocused($isFocused)
-                    .onChange(of: menu.isOpen) { _, isOpen in if isOpen { Task { isFocused = true } } } // (once the menu is there for VoiceOver)
+                    .onChange(of: menu.isOpen, initial: true) { _, isOpen in if isOpen { Task { isFocused = true } } } // (once the menu is there for VoiceOver)
                 ForEach(AppPage.allCases) { p in
                     MenuRow(p.title, symbol: p.symbol, isLarge: true, menu: menu) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])

@@ -99,7 +99,8 @@ build_one() {
   xcodebuild -project "$project" -scheme Santiago -configuration Release \
     -derivedDataPath "$dd" "${sp_arg[@]}" \
     -destination 'generic/platform=iOS Simulator' \
-    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES build > "$log_file" 2>&1 \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES \
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SANTIAGO_START_BENCH' build > "$log_file" 2>&1 \
     || { grep -E "error:" "$log_file" | sort -u | head -60 >&2; exit 1; }
   grep -E "\.swift.*warning:" "$log_file" | sort -u | head -20 || true
   rm -rf "$dst_app"

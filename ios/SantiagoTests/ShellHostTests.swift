@@ -336,6 +336,111 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(bySwipe.isActive)
     }
 
+    /// Re-evaluating `RootView.body` (tabs, search, sheet/keyboard insets) must never re-allocate or re-hydrate Now's stores.
+    func testNowHomeHydratesOnceAcrossMultipleRootViewBodies() async throws {
+        let app = AppModel(kante: KanteClient(baseURL: nil)), live = LiveServices(app: app), search = SearchStore()
+        let nowHome = NowHome(app: app, search: search)
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
+            .environment(search).environment(nowHome).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        try await Task.sleep(for: .milliseconds(100))
+        app.footInset = 20
+        app.searching = true
+        try await Task.sleep(for: .milliseconds(50))
+        app.searching = false
+        app.show(.explore)
+        try await Task.sleep(for: .milliseconds(50))
+        app.show(.now)
+        app.footInset = 34
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertEqual(nowHome.hydrations, 1)
+        XCTAssertEqual(nowHome.store.hydrationCount, 1)
+        XCTAssertLessThanOrEqual(nowHome.nearby.hydrationCount, 1)
+    }
+
+    /// Deferred `endOrphans()` in `LiveServices.appeared()` must re-check `isTracking` and `isResuming` after sleeping.
+    func testLiveServicesDoesNotEndOrphansWhenTripResumesDuringWait() async throws {
+        nonisolated final class Counter: @unchecked Sendable { var count = 0 }
+        let name = "live-orphans-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+
+        // Case 1: Trip starts resuming during the sleep -> must NOT end orphans.
+        let blocked = Counter()
+        var holdResume: CheckedContinuation<JourneyStore.Reopened, Never>?
+        let app1 = AppModel(kante: KanteClient(baseURL: nil))
+        let live1 = LiveServices(app: app1, defaults: d, reopen: { _ in
+            await withCheckedContinuation { holdResume = $0 }
+        }, orphanWait: .milliseconds(60), endOrphans: { blocked.count += 1 })
+        let now = Date().timeIntervalSince1970
+        let place = JourneyEnd(title: "Thun", at: .init(latitude: 46.75, longitude: 7.62))
+        let kept = KeptTrip(journey: SharedJourney(from: place, to: place, arriveBy: false, at: Int(now), rides: "a@b"), end: now + 3600)
+        kept.keep(d)
+        KeptTrip.settle()
+        live1.appeared()
+        live1.tracking.resume()
+        XCTAssertTrue(live1.tracking.isResuming)
+        try await Task.sleep(for: .milliseconds(160))
+        XCTAssertEqual(blocked.count, 0, "must not end Live Activities while a trip is resuming")
+        holdResume?.resume(returning: .gone)
+
+        // Case 2: No trip tracking or resuming -> runs once after the wait.
+        KeptTrip.forget(d)
+        let ran = Counter()
+        let app2 = AppModel(kante: KanteClient(baseURL: nil))
+        let live2 = LiveServices(app: app2, defaults: d, orphanWait: .milliseconds(40), endOrphans: { ran.count += 1 })
+        live2.appeared()
+        for _ in 0..<40 where ran.count == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(ran.count, 1)
+    }
+
+    /// Snapshot curtain lifts on first touch; snapshot disk writes enforce generation, file protection, and backup exclusion.
+    func testMapSnapshotCurtainLiftsOnTouchAndWriteRespectsGenerationAndProtection() throws {
+        final class TouchEvent: UIEvent { override var type: UIEvent.EventType { .touches } }
+        let canvas = MapCanvasView()
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { ctx in
+            UIColor.green.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }
+        canvas.cover(.white, snapshot: img)
+        XCTAssertTrue(canvas.curtain is UIImageView)
+        _ = canvas.hitTest(CGPoint(x: 10, y: 10), with: TouchEvent())
+        XCTAssertNil(canvas.curtain, "first touch must lift the snapshot curtain immediately")
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "map-snap-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let gen = MapSnapshot.currentGeneration
+        let ok = MapSnapshot.writeFilesIfCurrent(jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9]), metaBytes: Data("{}".utf8), styleKey: "light", generation: gen, in: folder)
+        XCTAssertTrue(ok)
+        let imgURL = folder.appending(path: "light.jpg")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: imgURL.path))
+        let vals = try imgURL.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(vals.isExcludedFromBackup, true)
+
+        // Forget bumps generation: any stale in-flight write with the old generation must be rejected.
+        MapSnapshot.forgetAll(in: folder)
+        let stale = MapSnapshot.writeFilesIfCurrent(jpeg: Data([0xFF, 0xD8]), metaBytes: Data("{}".utf8), styleKey: "light", generation: gen, in: folder)
+        XCTAssertFalse(stale, "stale detached write after forgetAll() must not write files back")
+    }
+
+    /// Outdoor stores must start immediately when a ski/bike recording, underway hike, or background wake is active.
+    func testOutdoorStoresStartsImmediatelyForActiveRecordingHikeOrBackground() {
+        XCTAssertFalse(OutdoorStores.shouldStartImmediately(page: .now, searching: false, hasOpenRoute: false, hasIncomingFile: false, isActive: true, skiRecording: false, bikeRecording: false, hikeUnderway: false, hikeAround: false))
+        XCTAssertTrue(OutdoorStores.shouldStartImmediately(page: .now, searching: false, hasOpenRoute: false, hasIncomingFile: false, isActive: true, skiRecording: true, bikeRecording: false, hikeUnderway: false, hikeAround: false))
+        XCTAssertTrue(OutdoorStores.shouldStartImmediately(page: .now, searching: false, hasOpenRoute: false, hasIncomingFile: false, isActive: true, skiRecording: false, bikeRecording: true, hikeUnderway: false, hikeAround: false))
+        XCTAssertTrue(OutdoorStores.shouldStartImmediately(page: .now, searching: false, hasOpenRoute: false, hasIncomingFile: false, isActive: true, skiRecording: false, bikeRecording: false, hikeUnderway: true, hikeAround: false))
+        XCTAssertTrue(OutdoorStores.shouldStartImmediately(page: .now, searching: false, hasOpenRoute: false, hasIncomingFile: false, isActive: false, skiRecording: false, bikeRecording: false, hikeUnderway: false, hikeAround: false))
+    }
+
+    /// `SideMenu` mounts lazily on first open while `menu.isOpen` is already true, so its focus hook must fire initially.
+    func testSideMenuFirstOpenMovesVoiceOverFocus() throws {
+        let source = try String(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/App/Shell/SideMenu.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains(".onChange(of: menu.isOpen, initial: true)"), "lazy SideMenu must request VoiceOver focus on initial open")
+    }
+
     /// VoiceOver finds the page in front, and the menu only while it is open.
     func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)

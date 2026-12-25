@@ -1,3 +1,4 @@
+#if DEBUG || SANTIAGO_START_BENCH
 import CoreLocation
 import Darwin
 import Foundation
@@ -7,8 +8,8 @@ import SwiftUI
 import UIKit
 
 /// Launch and map-open timing harness: signposts and `ContinuousClock` stamps from process start through first frame,
-/// 3 s main-thread quietness window, and opening the Map page. Active only when launched with `-santiago.start-bench`
-/// (Release or Debug) or `SANTIAGO_SCENE=start-bench` (Debug). Reads no `UserDefaults` or protected files before unlock.
+/// 3 s main-thread quietness window, and opening the Map page. Compiled ONLY into Debug and `SANTIAGO_START_BENCH`
+/// measurement builds — shipping Release builds compile a zero-overhead no-op stub with none of this code.
 nonisolated final class StartBench: @unchecked Sendable {
     static let shared = StartBench()
 
@@ -541,7 +542,11 @@ struct StartBenchHost: View {
         }
         try? await Task.sleep(for: .seconds(1))
         app.show(.now)
-        try? await Task.sleep(for: .milliseconds(500))
+        let sleepEnd = ContinuousClock.now + .seconds(4)
+        while ContinuousClock.now < sleepEnd && !app.map.isAsleep {
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        try? await Task.sleep(for: .milliseconds(400))
         let ok = URL.temporaryDirectory.appending(path: "start-bench-seeded.ok")
         try? Data("ok\n".utf8).write(to: ok, options: .atomic)
     }
@@ -650,3 +655,18 @@ private struct StartBenchProbe: UIViewRepresentable {
         }
     }
 }
+#else
+/// Zero-overhead no-op stub compiled into shipping Release builds (no benchmark flags, no seeding, no observers).
+nonisolated enum StartBench {
+    static let isEnabled = false
+    @inline(__always) static func begin() {}
+    @inline(__always) static func mark(_ name: String) {}
+    @inline(__always) static func span<T>(_ name: String, _ body: () throws -> T) rethrows -> T { try body() }
+    @inline(__always) static func spanAsync<T>(_ name: String, _ body: () async throws -> T) async rethrows -> T { try await body() }
+    @inline(__always) static func noteNowCards(count: Int, hasAnswers: Bool) {}
+    @inline(__always) static func noteNowDepartures(stops: Int, services: Int, isOld: Bool) {}
+    @inline(__always) static func noteMapFlatWhole() {}
+    @inline(__always) static func noteWorldSeen() {}
+    @inline(__always) static func noteWorldWhole() {}
+}
+#endif

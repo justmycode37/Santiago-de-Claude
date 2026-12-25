@@ -10,6 +10,7 @@ struct HistoryOff: View {
             guard !isOn else { return }
             NowKept.forget()
             NearbyKept.forget()
+            MapSnapshot.forgetAll()
             search.closeNotice()
         }
     }

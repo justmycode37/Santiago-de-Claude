@@ -55,13 +55,13 @@ final class MapCanvasView: UIView {
     /// The flat map has been whole behind it once: from then on it only waits for the world's ground.
     var mapWasWhole = false
 
-    /// What is seen now stays (at the start: the last rendered snapshot when available, else the ground's colour) until `lift`.
+    /// What is seen now stays (at the start: the exact matching last-frame snapshot when available, else the ground's colour) until `lift`.
     func cover(_ color: UIColor?, snapshot: UIImage? = nil) {
         curtain?.removeFromSuperview()
         let c: UIView
         if let snapshot {
             let iv = UIImageView(image: snapshot)
-            iv.contentMode = .scaleAspectFill
+            iv.contentMode = .scaleToFill
             iv.clipsToBounds = true
             c = iv
         } else if let color {
@@ -69,7 +69,13 @@ final class MapCanvasView: UIView {
         } else if let picture = map.snapshotView(afterScreenUpdates: false) {
             c = picture
         } else { return }
-        hang(c, over: map, atMost: snapshot != nil ? 4.0 : 1.5)
+        hang(c, over: map, atMost: 1.5)
+    }
+
+    /// Lifts any snapshot curtain immediately on the first touch so the user never moves the live map under a frozen picture.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches, curtain is UIImageView { lift() }
+        return super.hitTest(point, with: event)
     }
 
     /// The map goes far away at once: what is seen now, its markers too, fades into what is there, as soon as the ground is, 0.6 s later at most.

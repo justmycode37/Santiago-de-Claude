@@ -7,19 +7,41 @@ import Testing
 struct MapSnapshotTests {
     private let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)
 
-    @Test func matchesSameStylePlaceZoomAndFreshness() {
+    @Test func matchesOnlyExactOpeningCameraModeStyleSizeAndInsets() {
         let now = 1_800_000_000.0
-        let meta = MapSnapshotMeta(style: "light", lat: bern.latitude, lon: bern.longitude, zoom: 15, in3D: true, savedAt: now - 300)
+        let meta = MapSnapshotMeta(
+            style: "light", in3D: true, lat: bern.latitude, lon: bern.longitude, zoom: 15.0,
+            heading: 0.0, pitch: 45.0, width: 393, height: 852,
+            insetTop: 59, insetLeft: 0, insetBottom: 160, insetRight: 0,
+            savedAt: now - 300
+        )
 
-        // Exact match and small ~100 m drift match.
-        #expect(meta.matches(style: "light", center: bern, zoom: 15, now: now))
-        #expect(meta.matches(style: "light", center: .init(latitude: bern.latitude + 0.0009, longitude: bern.longitude), zoom: 14.2, now: now))
+        func matches(
+            style: String = "light", in3D: Bool = true, center: CLLocationCoordinate2D? = nil,
+            zoom: Double = 15.0, heading: Double = 0.0, pitch: Double = 45.0,
+            width: Double = 393, height: Double = 852, insetBottom: Double = 160, at: Double = now
+        ) -> Bool {
+            meta.matches(
+                style: style, in3D: in3D, center: center ?? bern, zoom: zoom, heading: heading, pitch: pitch,
+                width: width, height: height, insetTop: 59, insetLeft: 0, insetBottom: insetBottom, insetRight: 0, now: at
+            )
+        }
 
-        // Different theme/style, wrong city (>500 m), zoom too different, or expired (>7 days) do not match.
-        #expect(!meta.matches(style: "dark", center: bern, zoom: 15, now: now))
-        #expect(!meta.matches(style: "satellite", center: bern, zoom: 15, now: now))
-        #expect(!meta.matches(style: "light", center: .init(latitude: 47.3779, longitude: 8.5403), zoom: 15, now: now))
-        #expect(!meta.matches(style: "light", center: bern, zoom: 12, now: now))
-        #expect(!meta.matches(style: "light", center: bern, zoom: 15, now: now + MapSnapshotMeta.maxAgeS + 10))
+        // Exact match and 1e-4° (~8 m) rounding match.
+        #expect(matches())
+        #expect(matches(center: .init(latitude: bern.latitude + 0.00005, longitude: bern.longitude + 0.00005)))
+        #expect(matches(heading: 359.4), "wrapped heading within 1° matches")
+
+        // Every mismatch must reject so the snapshot never jumps or shows an old city.
+        #expect(!matches(style: "dark"), "different style")
+        #expect(!matches(in3D: false), "2D vs 3D mismatch")
+        #expect(!matches(center: .init(latitude: bern.latitude + 0.0005, longitude: bern.longitude)), "~55 m away must reject")
+        #expect(!matches(center: .init(latitude: 47.3779, longitude: 8.5403)), "different city must reject")
+        #expect(!matches(zoom: 15.2), "zoom drift > 0.05 must reject")
+        #expect(!matches(heading: 5.0), "heading drift > 1° must reject")
+        #expect(!matches(pitch: 40.0), "pitch drift > 1° must reject")
+        #expect(!matches(width: 402, height: 874), "view size mismatch must reject")
+        #expect(!matches(insetBottom: 320), "sheet inset mismatch must reject")
+        #expect(!matches(at: now + MapSnapshotMeta.maxAgeS + 10), "expired snapshot must reject")
     }
 }

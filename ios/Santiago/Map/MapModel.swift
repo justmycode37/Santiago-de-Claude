@@ -512,10 +512,12 @@ final class MapModel {
     func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? { host?.projection()?.point(c) }
     #endif
 
-    /// Read-only state probes for `StartBench` (active only when `-santiago.start-bench` is passed).
+    #if DEBUG || SANTIAGO_START_BENCH
+    /// Read-only state probes for `StartBench` (compiled only into Debug and benchmark builds).
     var benchIsFlatWhole: Bool { host?.isDrawn ?? false }
     var benchIs3DSeen: Bool { host?.world?.isSeen ?? false }
     var benchHasVisibleContent: Bool { host?.benchHasVisibleContent ?? false }
+    #endif
 
     func settled(_ v: MapViewport) { viewport = v }
     func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }

@@ -1,29 +1,24 @@
 import SwiftUI
 
-/// The first page: when to leave for work, for home and for the usual places, and below what leaves from here. Nothing has to be typed
-/// (docs/layout.md, "Now").
-struct NowPage: View {
-    @Environment(AppModel.self) private var app
-    @Environment(SearchStore.self) private var search
-    @Environment(LiveVehiclesStore.self) private var vehicles
-    @Environment(LastWayStore.self) private var lastWay: LastWayStore?
-    @Environment(\.scenePhase) private var scene
-    @State private var store: NowStore
-    @State private var nearby: NearbyDepartures
-    @State private var finder: HereFinder
+/// Owns the Now page's stores once per app launch (`AppParts`) and hydrates kept cards & departures once before frame 1,
+/// so re-evaluating `RootView.body` never re-creates or re-decodes them.
+@Observable
+final class NowHome {
+    let finder: HereFinder
+    let store: NowStore
+    let nearby: NearbyDepartures
+    @ObservationIgnored private(set) var hydrations = 0
 
-    /// A missing Home or Work is not asked for any more.
-    @AppStorage("santiago.now.enough-places") private var hasEnough = false
-
-    init(app: AppModel, search: SearchStore) {
+    init(app: AppModel, search: SearchStore, defaults: UserDefaults = .standard) {
         let f = HereFinder()
-        let s = StartBench.span("now_store_hydrate") {
-            let store = NowScenes.stand(app, search) ?? NowStore(app: app, search: search, finder: f)
-            store.hydrate()
-            return store
+        finder = f
+        store = StartBench.span("now_store_hydrate") {
+            let s = NowScenes.stand(app, search) ?? NowStore(app: app, search: search, defaults: defaults, finder: f)
+            s.hydrate()
+            return s
         }
-        let n = StartBench.span("nearby_hydrate") {
-            let model = NearbyDepartures()
+        nearby = StartBench.span("nearby_hydrate") {
+            let model = NearbyDepartures(defaults: defaults)
             model.savesKept = { [weak app] in app.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
             let isOtherScene: Bool
             #if DEBUG
@@ -32,14 +27,47 @@ struct NowPage: View {
             isOtherScene = false
             #endif
             if !isOtherScene && app.location.isAuthorized && app.settings.settings.searchHistory && !NowScenes.hidesLocation {
-                model.hydrate(now: AppClock.now)
+                model.hydrate(now: AppClock.now, here: app.location.goodFix.map { LatLon($0.coordinate) })
             }
             return model
         }
-        _finder = State(initialValue: f)
-        _store = State(initialValue: s)
-        _nearby = State(initialValue: n)
+        hydrations = 1
     }
+}
+
+/// The first page: when to leave for work, for home and for the usual places, and below what leaves from here. Nothing has to be typed
+/// (docs/layout.md, "Now").
+struct NowPage: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(NowHome.self) private var injectedHome: NowHome?
+    @State private var fallbackHome: NowHome?
+
+    var body: some View {
+        let _ = StartBench.mark("now_page_body_first")
+        if let home = injectedHome ?? fallbackHome {
+            NowPageContent(store: home.store, nearby: home.nearby, finder: home.finder)
+        } else {
+            PageFrame("Now") { EmptyView() }
+                .onAppear {
+                    if fallbackHome == nil { fallbackHome = NowHome(app: app, search: search) }
+                }
+        }
+    }
+}
+
+private struct NowPageContent: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(LiveVehiclesStore.self) private var vehicles
+    @Environment(LastWayStore.self) private var lastWay: LastWayStore?
+    @Environment(\.scenePhase) private var scene
+    let store: NowStore
+    let nearby: NearbyDepartures
+    let finder: HereFinder
+
+    /// A missing Home or Work is not asked for any more.
+    @AppStorage("santiago.now.enough-places") private var hasEnough = false
 
     private var isOnShow: Bool { scene == .active && app.isOnShow(.now, search) }
 
@@ -47,7 +75,6 @@ struct NowPage: View {
     private var watch: [Bool] { [isOnShow, app.location.isAuthorized] }
 
     var body: some View {
-        let _ = StartBench.mark("now_page_body_first")
         PageFrame("Now") {
             MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now) + (lastWay?.goes ?? [])) { cards(store, now: $0.timeIntervalSince1970) }
             PaceNotice()

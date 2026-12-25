@@ -130,8 +130,23 @@ struct OutdoorStores: ViewModifier {
         _outdoors = State(initialValue: StartBench.span("outdoors_init") { Outdoors(app: app) })
     }
 
+    static func shouldStartImmediately(page: AppPage, searching: Bool, hasOpenRoute: Bool, hasIncomingFile: Bool,
+                                       isActive: Bool, skiRecording: Bool, bikeRecording: Bool, hikeUnderway: Bool, hikeAround: Bool) -> Bool {
+        page != .now || searching || hasOpenRoute || hasIncomingFile || !isActive || skiRecording || bikeRecording || hikeUnderway || hikeAround
+    }
+
     private var wantsOutdoorsNow: Bool {
-        app.page != .now || app.searching || !app.paths.everywhere.isEmpty || AppRouter.shared.file != nil
+        Self.shouldStartImmediately(
+            page: app.page,
+            searching: app.searching,
+            hasOpenRoute: !app.paths.everywhere.isEmpty,
+            hasIncomingFile: AppRouter.shared.file != nil,
+            isActive: scenePhase == .active,
+            skiRecording: outdoors.ski.recorder.isOn,
+            bikeRecording: outdoors.bike.recorder.isOn,
+            hikeUnderway: outdoors.hikes.underway != nil,
+            hikeAround: outdoors.hikes.isAround
+        )
     }
 
     private struct Trip: Equatable {

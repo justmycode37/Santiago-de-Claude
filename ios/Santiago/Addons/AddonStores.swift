@@ -77,9 +77,7 @@ struct AddonStores: ViewModifier {
                 #endif
                 fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
                 refreshMap()
-                // Defer the startup walk-pace check past the 3 s launch quiet window.
-                try? await Task.sleep(for: .milliseconds(3500))
-                guard !Task.isCancelled else { return }
+                // the check made at every start: does the usual pace fit another stop of the speed slider?
                 pace.dropStaleNotice(on: app.settings.settings.autoSpeed, current: app.settings.settings.walkKmh)
                 if app.settings.settings.autoSpeed, let kmh = pace.check(current: app.settings.settings.walkKmh) {
                     app.settings.settings.walkKmh = kmh

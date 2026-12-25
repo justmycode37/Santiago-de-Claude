@@ -74,6 +74,7 @@ struct RootView: View {
         }
         .onChange(of: wantsMap) { _, on in if on, !mapMounted { mapMounted = true } }
         .onChange(of: wantsExplore) { _, on in if on, !exploreMounted { exploreMounted = true } }
+        .onChange(of: app.page != .map, initial: true) { _, away in if away, !mapMounted { app.map.isCovered = true } }
         .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
         .onChange(of: app.location.isAuthorized) { _, may in
             if !may, app.location.location == nil { app.map.forgetPlace(); NearbyKept.forget() }
@@ -85,9 +86,9 @@ struct RootView: View {
             // so even an early tap on Map shows land immediately with zero main-thread file I/O.
             let style = MapStyle(MapTheme(dark: scheme == .dark, satellite: app.map.style == .satellite, textScale: 1))
             MapStyle.preload(style)
-            MapSnapshot.preload(style: style, near: app.map.start.center, zoom: app.map.start.zoom)
+            MapSnapshot.preload(style: style)
             if app.map.in3D { WorldGPU.prewarm() }
-            // Keep the first 3 s after launch completely free of MapLibre main-thread stalls; pre-warm the map once idle if the user uses it.
+            // Keep the first 3 s after launch completely free of MapLibre main-thread stalls; pre-warm the map once the user is idle and not scrolling.
             #if DEBUG
             let worldBehindScene = ["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(DebugScene.requested?.name ?? "")
             if worldBehindScene {
@@ -97,11 +98,13 @@ struct RootView: View {
             }
             #endif
             guard !mapMounted else { return }
-            try? await Task.sleep(for: .milliseconds(3400))
-            guard !Task.isCancelled, !mapMounted, UIApplication.shared.applicationState == .active else { return }
+            await waitUntilQuiet()
+            guard !Task.isCancelled, !mapMounted else { return }
             if app.map.usesMap || app.map.wantsBackgroundMount { mapMounted = true }
         }
+        #if DEBUG || SANTIAGO_START_BENCH
         .background { if StartBench.isEnabled { StartBenchHost() } }
+        #endif
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
         .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
@@ -114,12 +117,27 @@ struct RootView: View {
     /// (on the map a finger moves the map, and on a page that was opened it goes back)
     private var letsMenuIn: Bool { app.page != .map && app.path.isEmpty && !app.searching && !app.askingLocation }
 
+    /// Waits past the 3 s launch window and then until the main run loop has been out of UI tracking/scrolling and
+    /// menus/search are closed for 600 ms continuously, so pre-mounting MapLibre never hitches under a user's finger.
+    private func waitUntilQuiet() async {
+        try? await Task.sleep(for: .milliseconds(3400))
+        var calmTicks = 0
+        for _ in 0..<120 {
+            guard !Task.isCancelled, !mapMounted else { return }
+            let isDefaultMode = RunLoop.main.currentMode == .default
+            let isQuiet = isDefaultMode && UIApplication.shared.applicationState == .active && !app.menu.isOpen && !app.searching
+            calmTicks = isQuiet ? calmTicks + 1 : 0
+            if calmTicks >= 4 { return }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
     private var pages: some View {
         ZStack {
             if mapMounted || wantsMap {
                 page(.map) { MapPage() }
             }
-            page(.now) { PageStack(page: .now) { NowPage(app: app, search: search) } }
+            page(.now) { PageStack(page: .now) { NowPage() } }
             if exploreMounted || wantsExplore {
                 page(.explore) { PageStack(page: .explore) { ExplorePage() } }
             }

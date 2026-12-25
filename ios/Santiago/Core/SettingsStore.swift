@@ -179,12 +179,7 @@ final class SettingsStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let data = defaults.data(forKey: Self.key)
-        if let data, data.count == 2, data[data.startIndex] == 0x7B, data[data.index(after: data.startIndex)] == 0x7D {
-            settings = Settings()
-            return
-        }
-        let read = data.flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
+        let data = defaults.data(forKey: Self.key), read = data.flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
         settings = read ?? Settings()
         // (one value that cannot be read is left out by itself; here none could be: the next change must not write over them)
         if let data, read == nil { defaults.set(data, forKey: Stored.damaged(Self.key)) }

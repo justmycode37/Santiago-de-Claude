@@ -4,7 +4,8 @@ import SwiftProtobuf
 import Testing
 @testable import Santiago
 
-/// Persisted nearby departure snapshots: round-trip, trimming, staleness, and deletion.
+/// Persisted nearby departure snapshots: round-trip, sorting before trimming, quay/platform preservation, staleness,
+/// and generation-guarded deletion.
 struct NearbyKeptTests {
     private func defaults() -> UserDefaults {
         let name = "nearby-kept-\(UUID().uuidString)", d = UserDefaults(suiteName: name)!
@@ -12,16 +13,20 @@ struct NearbyKeptTests {
         return d
     }
 
-    private func response(_ offsetsMin: [Int], base: Double) -> Kante_V1_DeparturesResponse {
+    private func response(_ offsetsMin: [Int], base: Double, quayID: String = "", quays: [Kante_V1_Quay] = [], plannedLabel: String? = nil) -> Kante_V1_DeparturesResponse {
         var r = Kante_V1_DeparturesResponse()
+        r.quays = quays
         r.departures = offsetsMin.enumerated().map { i, m in
             var d = Kante_V1_Departure()
             d.tripID = "t\(i)"
             d.headsign = "Thun"
             d.live = true
             d.dep = UInt32(base + Double(m) * 60)
+            d.line.mode = .train
             d.line.category = "S"
-            d.line.number = "\(i + 1)"
+            d.line.name = "S\(i + 1)"
+            if !quayID.isEmpty { d.quayID = quayID }
+            if let plannedLabel { d.plannedLabel = plannedLabel }
             return d
         }
         return r
@@ -45,12 +50,32 @@ struct NearbyKeptTests {
         #expect(!read.isValid(at: base + NearbyKept.maxS + 1))
     }
 
-    @Test func capsStoredDeparturesAtLimit() throws {
+    @Test func sortsByDepartureBeforeCappingAndPreservesReferencedQuays() throws {
         let base = 1_800_000_000.0
-        let raw = response(Array(1...90), base: base)
+        var usedQuay = Kante_V1_Quay()
+        usedQuay.id = "q7"
+        usedQuay.label = "7"
+        usedQuay.sectors = "A"
+        usedQuay.precision = .quay
+        var unusedQuay = Kante_V1_Quay()
+        unusedQuay.id = "q99"
+        unusedQuay.label = "99"
+        unusedQuay.precision = .quay
+
+        // 60 departures in reverse order so the soonest (+1 min) sits after index 48.
+        let offsets = Array((1...60).reversed())
+        let raw = response(offsets, base: base, quayID: "q7", quays: [usedQuay, unusedQuay], plannedLabel: "5")
         let packed = try #require(NearbyKept.pack(raw, now: base))
         let decoded = try Kante_V1_DeparturesResponse(serializedBytes: packed)
+
         #expect(decoded.departures.count == NearbyKept.maxDepartures)
+        #expect(decoded.departures.first?.dep == UInt32(base + 60), "must sort by dep before capping to maxDepartures")
+        #expect(decoded.departures.last?.dep == UInt32(base + Double(NearbyKept.maxDepartures) * 60))
+        #expect(decoded.quays.map(\.id) == ["q7"], "referenced quays must be kept and unused quays dropped")
+
+        let board = DepartureBoard.board(decoded)
+        #expect(board.first?.platform == "7A")
+        #expect(board.first?.plannedPlatform == "5")
     }
 
     @Test func keptBoardAlwaysShowsAsOfAndNeverFakesLive() throws {
@@ -74,16 +99,22 @@ struct NearbyKeptTests {
         }
     }
 
-    @MainActor @Test func forgetClearsDefaultsAndIncrementsDeletions() {
+    @MainActor @Test func forgetClearsDefaultsBumpsGenerationAndBlocksStaleWrite() {
         let d = defaults(), base = 1_800_000_000.0
         let before = NearbyKept.deletions
+        let genBefore = NearbyKept.currentGeneration
         let packed = NearbyKept.pack(response([5], base: base), now: base)!
-        NearbyKept(lat: 46.949, lon: 7.439, isRough: false, at: base, entries: [
+        let snap = NearbyKept(lat: 46.949, lon: 7.439, isRough: false, at: base, entries: [
             .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, distance: 40, board: packed)
-        ]).write(d)
+        ])
+        #expect(snap.writeIfCurrent(generation: genBefore, d))
         #expect(NearbyKept.read(d) != nil)
+
         NearbyKept.forget(d)
         #expect(NearbyKept.read(d) == nil)
         #expect(NearbyKept.deletions == before + 1)
+        // Simulates an in-flight detached saveKept finishing after forget(): must not recreate stored data.
+        #expect(!snap.writeIfCurrent(generation: genBefore, d))
+        #expect(NearbyKept.read(d) == nil)
     }
 }

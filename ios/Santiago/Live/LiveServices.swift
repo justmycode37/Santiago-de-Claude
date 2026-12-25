@@ -10,13 +10,20 @@ final class LiveServices {
     let reminders: ReminderCenter
     /// To the last way home, from its notification (`LastWayStore`).
     var openLastWay: (() -> Void)?
+    private let orphanWait: Duration
+    private let endOrphans: @Sendable () async -> Void
 
-    init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil) {
+    init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil,
+         reopen: ((KeptTrip) async -> JourneyStore.Reopened)? = nil,
+         orphanWait: Duration = .milliseconds(3500),
+         endOrphans: @escaping @Sendable () async -> Void = { await TripActivity.endOrphans() }) {
         self.app = app
+        self.orphanWait = orphanWait
+        self.endOrphans = endOrphans
         let clock = EngineClock(), defaults = defaults ?? Self.ownDefaults
         vehicles = StartBench.span("live_vehicles_init") { LiveVehiclesStore(app: app, clock: clock) }
         reminders = StartBench.span("reminder_center_init") { ReminderCenter(center: notices, defaults: defaults, now: { clock.now() }) }
-        tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults) }
+        tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults, reopen: reopen) }
         onboard = OnboardStore(app: app)
         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }
@@ -43,12 +50,14 @@ final class LiveServices {
     /// The first screen is up.
     func appeared() {
         vehicles.update()
-        guard !tracking.isTracking else { return }
+        guard !tracking.isTracking, !tracking.isResuming else { return }
         tracking.lookBack()
-        Task {
-            try? await Task.sleep(for: .milliseconds(3500))
-            guard !Task.isCancelled else { return }
-            await TripActivity.endOrphans()
+        let wait = orphanWait
+        let end = endOrphans
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard let self, !Task.isCancelled, !self.tracking.isTracking, !self.tracking.isResuming else { return }
+            await end()
         }
     }
 

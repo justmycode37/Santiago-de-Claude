@@ -45,8 +45,7 @@ final class MapHost: NSObject {
         view = StartBench.span("map_canvas_view_init") { MapCanvasView() }
         super.init()
         StartBench.span("map_host_configure") { configure() }
-        let snap = MapSnapshot.cached(style: ground, near: model.start.center, zoom: model.start.zoom)
-        view.cover(ground.ground, snapshot: snap)
+        view.cover(ground.ground)
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) { [weak self] (_: MapCanvasView, _) in
@@ -121,8 +120,12 @@ final class MapHost: NSObject {
         }
         StartBench.span("map_laid_out_first") {
             refreshTheme()
+            let openPitch = lie(at: zoom)
+            if let snap = MapSnapshot.cached(style: ground, in3D: model.in3D, center: keep, zoom: zoom, heading: 0, pitch: openPitch, size: view.bounds.size, insets: model.insets) {
+                view.cover(ground.ground, snapshot: snap)
+            }
             if !model.isAway { makeWorld(); looksSoon() }
-            place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
+            place(Camera(center: keep, zoom: zoom, heading: 0, pitch: openPitch))
             // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
             lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
             isReady = true
@@ -227,6 +230,13 @@ final class MapHost: NSObject {
     }
 
     private func place(_ c: Camera) {
+        if isReady, view.curtain is UIImageView,
+           LiveGeo.distM(frame.center, c.center) > MapSnapshotMeta.maxDistanceM
+            || abs(frame.zoom - c.zoom) > MapSnapshotMeta.maxZoomDiff
+            || MapSnapshotMeta.angleDiff(frame.heading, c.heading) > MapSnapshotMeta.maxAngleDeg
+            || abs(frame.pitch - c.pitch) > MapSnapshotMeta.maxAngleDeg {
+            view.lift()
+        }
         if c.pitch > 0 { world?.fly(to: c.center, takes: 0, evenly: false) }
         stopDolly()
         if !isInMiddle { map.contentInset = model.insets }
@@ -501,6 +511,7 @@ final class MapHost: NSObject {
     /// The first position there is: the map goes there at once. One that sleeps by then is woken for one picture of it, which is there when its page is opened.
     func open(at c: CLLocationCoordinate2D) {
         let was = frame
+        if view.curtain is UIImageView, LiveGeo.distM(was.center, c) > MapSnapshotMeta.maxDistanceM { view.lift() }
         move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth)
         lastFit?.until = .infinity
         guard LiveGeo.distM(was.center, c) > 100 || abs(was.zoom - 15) > 0.5 else { return }
@@ -725,7 +736,6 @@ final class MapHost: NSObject {
             return
         }
         if isReady { makeWorldAhead() }
-        saveSnapshotIfReady(force: true)
         // (from another page to the camera or back)
         guard !sleeps else { return }
         world?.behind(true)
@@ -752,6 +762,8 @@ final class MapHost: NSObject {
                 if whole > 1 { break }
             }
             guard let self, !Task.isCancelled, !isClosed else { return }
+            // (after the tab switch has settled and nothing is moving: capture before sleeping)
+            if !isScrolled { saveSnapshotIfReady() }
             // (before `sleep`, which takes the mark back)
             if model.away != .under { model.made3DAhead() }
             sleep()
@@ -821,18 +833,24 @@ final class MapHost: NSObject {
         sleep()
     }
     @objc func leavesFront() { isInFront = false; tellAhead() }
-    private var lastSnapshotAt: ContinuousClock.Instant?
 
-    private func saveSnapshotIfReady(force: Bool = false) {
-        guard isDrawn, view.curtain == nil, !sleeps, view.window != nil, !model.isBehind, !isMoving else { return }
+    private func saveSnapshotIfReady() {
+        guard isDrawn, !view.map.isHidden, view.curtain == nil, !sleeps, view.window != nil, !model.isBehind, !isMoving else { return }
         if model.in3D, world?.isSeen != true { return }
-        if !force, let last = lastSnapshotAt, last.duration(to: .now) < .seconds(20) { return }
-        lastSnapshotAt = .now
-        MapSnapshot.capture(from: view.map, style: ground, center: frame.center, zoom: frame.zoom, in3D: model.in3D && world?.isSeen == true)
+        MapSnapshot.capture(
+            from: view.map,
+            style: ground,
+            in3D: model.in3D && world?.isSeen == true,
+            center: frame.center,
+            zoom: frame.zoom,
+            heading: frame.heading,
+            pitch: frame.pitch,
+            insets: map.contentInset
+        )
     }
 
     @objc func wentBehind() {
-        if !model.isAway { saveSnapshotIfReady(force: true) }
+        if !model.isAway { saveSnapshotIfReady() }
         model.isBehind = true
         ahead?.cancel()
         ahead = nil
@@ -1687,6 +1705,7 @@ private final class LinkTarget: NSObject {
 }
 
 extension MapHost: MLNMapViewDelegate {
+    #if DEBUG || SANTIAGO_START_BENCH
     /// Whether the map shows visible land/snapshot right now (not a blank ground-colour curtain).
     var benchHasVisibleContent: Bool {
         if world?.isSeen == true && world?.isBare != true { return true }
@@ -1694,6 +1713,7 @@ extension MapHost: MLNMapViewDelegate {
         if view.curtain is UIImageView { return true }
         return false
     }
+    #endif
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { StartBench.span("map_style_loaded") { styleLoaded(style) } }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
@@ -1712,7 +1732,6 @@ extension MapHost: MLNMapViewDelegate {
         guard fullyRendered else { return }
         isDrawn = true
         StartBench.noteMapFlatWhole()
-        if !model.isAway { saveSnapshotIfReady(force: false) }
         WorldStages.reach("map whole")
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }

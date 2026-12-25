@@ -50,6 +50,29 @@ final class PlatformPackTests: XCTestCase {
         XCTAssertNil(PlatformStore.unpack(Data(repeating: 7, count: 40)))
     }
 
+    func testOverflowingIDDeltaIsRefused() throws {
+        // 130 stops, each with a 56-bit max varint delta (2^56 - 1): cumulative id overflows Int.max at stop 129.
+        let n = 130
+        let names = Data(Array(repeating: "A", count: n).joined(separator: "\n").utf8)
+        let bigVarint: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]
+        var ids = Data()
+        for _ in 0..<n { ids.append(contentsOf: bigVarint) }
+        let modes = Data(repeating: 0, count: n)
+        let counts = Data(repeating: 1, count: n)
+        let xy = Data(repeating: 0, count: n * 2)
+        let refs = Data(repeating: 0, count: n)
+        let bearings = Data(repeating: 0, count: n)
+        let recorded = Data(repeating: 0, count: n)
+        let sizes = [names.count, ids.count, modes.count, counts.count, xy.count, refs.count, bearings.count, recorded.count]
+        let head = try JSONSerialization.data(withJSONObject: ["date": "2026-01-01", "refs": [""], "levels": [], "sizes": sizes])
+        var len = UInt32(head.count).littleEndian
+        var blob = Data("PLF2".utf8)
+        blob.append(Data(bytes: &len, count: 4))
+        blob.append(head)
+        for part in [names, ids, modes, counts, xy, refs, bearings, recorded] { blob.append(part) }
+        XCTAssertNil(PlatformPack(blob), "overflowing cumulative stop id must fail cleanly instead of trapping")
+    }
+
     func testPlatformKey() {
         XCTAssertEqual(["Gleis 7", "7A-D", "Kante H", "K 1", "gl. 12", "Quai", "", nil].map(PlatformPack.platformKey), ["7", "7", "H", "K1", "12", "", "", ""])
     }

@@ -315,4 +315,54 @@ import XCTest
         let old = await isDrawnAgain(m) { await m.refresh(near: bern, directory: stops, force: true) }
         XCTAssertTrue(old, "it was shown with its age")
     }
+
+    func testHydratePreservesPlatformsAndIsTruthfulAcrossLocationsAndForget() throws {
+        let name = "nearby-hydrate-\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        let base = time.timeIntervalSince1970
+        var q = Kante_V1_Quay()
+        (q.id, q.label, q.sectors, q.precision) = ("q7", "7", "A", .quay)
+        var dep = Kante_V1_Departure()
+        (dep.tripID, dep.headsign, dep.live, dep.dep, dep.quayID) = ("t1", "Thun", true, UInt32(base + 300), "q7")
+        dep.line = Fx.s3
+        var res = Kante_V1_DeparturesResponse()
+        (res.quays, res.departures) = ([q], [dep])
+        let packed = try XCTUnwrap(NearbyKept.pack(res, now: base))
+        let snap = NearbyKept(lat: bern.latitude, lon: bern.longitude, isRough: false, at: base, entries: [
+            .init(id: "8507000", name: "Bern", lat: bern.latitude, lon: bern.longitude, distance: 40, board: packed)
+        ])
+        snap.write(d)
+
+        // 1) Reject when a known fix is further than NowShown.farM (e.g. Zürich).
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5403)
+        let distant = NearbyDepartures(now: { [unowned self] in time }, defaults: d, ask: { _ in [] })
+        distant.hydrate(now: time, here: LatLon(zurich))
+        XCTAssertTrue(distant.stops.isEmpty && distant.phase == .loading)
+
+        // 2) Hydrate without fix: preserves platform "7A", hides stale distance and "From here" heading.
+        let m = NearbyDepartures(now: { [unowned self] in time }, defaults: d, ask: { _ in [] })
+        m.hydrate(now: time, here: nil)
+        XCTAssertEqual(m.phase, .shown)
+        XCTAssertTrue(m.isShowingKept)
+        XCTAssertFalse(m.showsDistance, "must not show old distance without a live fix")
+        XCTAssertFalse(m.showsHereHeading(hasFix: false), "must not say 'From here' without a live fix")
+        XCTAssertEqual(m.board(m.stops[0])?.departures.first?.platform, "7A")
+
+        // 3) Clear kept stops when place becomes missing.
+        m.validateKept(place: .missing, goodFix: nil)
+        XCTAssertTrue(m.stops.isEmpty && m.phase == .loading && !m.isShowingKept)
+
+        // 4) Clear kept stops when a distant fix arrives.
+        m.hydrate(now: time, here: nil)
+        XCTAssertEqual(m.stops.count, 1)
+        m.validateKept(place: .exact, goodFix: CLLocation(latitude: zurich.latitude, longitude: zurich.longitude))
+        XCTAssertTrue(m.stops.isEmpty && m.phase == .loading)
+
+        // 5) Clear kept stops immediately when NearbyKept.forget runs.
+        m.hydrate(now: time, here: nil)
+        XCTAssertEqual(m.stops.count, 1)
+        NearbyKept.forget(d)
+        m.dropKept()
+        XCTAssertTrue(m.stops.isEmpty && m.phase == .loading && !m.isShowingKept)
+    }
 }
