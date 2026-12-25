@@ -156,7 +156,8 @@ nonisolated struct LandTree: Sendable {
     ///   - empty: tiles that do not exist
     ///   - isLight: fewer triangles, and only the main strokes on rock (`Budget.Quality.isLight`)
     ///   - allowPredict: whether to predict deeper levels whose parents are not yet loaded (false when `LandStore.isEarlyFull`)
-    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true) {
+    ///   - essential: first-look terrain column under camera middle (`WorldRenderer.isClear`) that keeps direct rank during prediction
+    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true, essential: Set<TileKey> = []) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         visited.removeAll(keepingCapacity: true)
@@ -167,7 +168,7 @@ nonisolated struct LandTree: Sendable {
         measure(frame)
         let fine: Float = isLight ? 0 : 1
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
-        let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor, rise = frame.rise
+        let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor
         let land = DatedSet.land.now, landTable = WorldIndex.app?.landTable(day: land.day, version: land.version)
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {
@@ -224,7 +225,7 @@ nonisolated struct LandTree: Sendable {
             var p = LandPlace()
             p.place = SIMD4(Float(west - eye.x), Float(north - eye.y), Float(wide), Float(tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, LandGrid.nominal(level) * 1.5)
-            p.heights = SIMD4(Float(frame.up(Double(slot.low)) - eye.z), slot.range * Float(rise), Float(rise), Float(hang * rise))
+            p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
             p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
             if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil) } else {
@@ -255,7 +256,7 @@ nonisolated struct LandTree: Sendable {
                     let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : waist, x == 0 ? 0.5 : 1, y == 0 ? waist : 1, item.low, item.high)
                     let d = b.away(eye)
                     guard d < next, b.isSeen(frame, d) else { continue }
-                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame, isPredicted: true)))
+                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame, isPredicted: !essential.contains(child))))
                     if level + 1 < item.maxDepth, wishes.count < maxWishes {
                         predictStack.append((child, item.low, item.high, item.maxDepth))
                     }

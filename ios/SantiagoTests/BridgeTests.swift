@@ -1,6 +1,8 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
+import os
 import simd
 import Testing
 @testable import Santiago
@@ -17,6 +19,8 @@ struct BridgeTests {
         var line: [SIMD3<Double>]
         var left = 6.0, right = 6.0
     }
+    /// All of Switzerland, read once.
+    static let whole = BridgeFile.whole.map { BridgeIndex($0) }
     /// (in the middle of a square: some 850 m to its edges)
     static let middle = CLLocationCoordinate2D(latitude: 46.9427, longitude: 7.4597), frame = LocalFrame(middle)
 
@@ -116,6 +120,19 @@ struct BridgeTests {
         #expect(i.carries(.rails, at: Self.frame.place(SIMD2(5, 7)), toward: north) == nil && i.carries(.rails, at: Self.frame.place(SIMD2(5, 7)), toward: .zero) == nil)
     }
 
+    /// Of two decks close by each other a bus is on the one it is inside of, however far from its middle, and not on a narrow one beside it whose middle is nearer.
+    @Test func aBusIsOnTheDeckThatHoldsIt() throws {
+        let wide = Piece(way: 3, width: 16, id: 1, line: [SIMD3(-100, 0, 540), SIMD3(100, 0, 540)]), narrow = Piece(way: 3, width: 4, id: 2, line: [SIMD3(-100, 13, 540), SIMD3(100, 13, 540)])
+        for all in [[wide, narrow], [narrow, wide]] {
+            let i = try Self.index(all)
+            // (7 m to the left of the wide one's middle, 1 m inside its edge; the narrow one's is 6 m away. To the east, so the right is the south)
+            let r = try #require(i.road(at: Self.frame.place(SIMD2(5, 7)), toward: SIMD2(1, 0), height: 540))
+            #expect(r.contains(0) && r.lowerBound > -2.5 && r.upperBound > 14, "\(r)")
+            let other = try #require(i.road(at: Self.frame.place(SIMD2(5, 13)), toward: SIMD2(1, 0), height: 540))
+            #expect(other.contains(0) && other.upperBound < 3.5, "\(other)")
+        }
+    }
+
     @Test func withoutADirectionOnlyOneWillDo() throws {
         let p = Self.frame.place(SIMD2(1, 1)), high = Piece(way: 3, id: 3, line: [SIMD3(0, -80, 555), SIMD3(0, 80, 555)]), tram = Piece(way: 7, width: 2.6, id: 4, line: Self.across.line)
         #expect(abs(try #require(try Self.index([Self.across]).on(.roads, at: p, toward: .zero)).height - 541) < 0.03)
@@ -177,6 +194,28 @@ struct BridgeTests {
         #expect(under.count == all.count - 1)
     }
 
+    /// A dam between two bridges is closed: both its sides and both its ends go down into the land all along, and it stands on no piers.
+    @Test func aDamIsClosed() throws {
+        let line = [SIMD3(-35.0, 0, 540), SIMD3(35, 0, 540)], track = { (y: Double, id: UInt32) in Piece(way: 0, structure: 6, joined: 3, width: 3, id: id, body: 1, isCut: true, line: line.map { $0 + SIMD3(0, y, 0) }) }
+        let c = Self.corners(try Self.mesh(try Self.index([track(4, 1), track(-4, 2)], [Body(structure: 6, joined: 3, line: line)])) { _ in 534 }).filter { $0.v.tone == BridgeMesh.body && $0.p.z < 533 }
+        #expect(!c.isEmpty && c.allSatisfy { abs(abs($0.p.y) - 5.7) < 0.1 })
+        for y in [-5.7, 5.7] {
+            let x = c.filter { abs($0.p.y - y) < 0.1 }.map(\.p.x).sorted()
+            #expect(abs(x.first! + 35) < 0.1 && abs(x.last! - 35) < 0.1 && zip(x, x.dropFirst()).allSatisfy { $1 - $0 < 4.5 })
+        }
+    }
+
+    /// The tracks at Zug, by the station, go on level between their two bridges, where the land's model lacks the dam they lie on.
+    @Test func theTracksAtZugStayUp() throws {
+        let i = try #require(Self.whole), d = SIMD2(0.956, 0.292)
+        for (lon, lat) in [(8.51282, 47.17277), (8.51282, 47.17281), (8.51282, 47.17287)] {
+            let s = try #require(i.on(.rails, at: CLLocationCoordinate2D(latitude: lat, longitude: lon), toward: d), "\(lat)")
+            #expect(abs(s.height - 424.3) < 0.6 && i.file.pieces[s.piece].structure == .dam)
+        }
+        // (a funicular goes on along its viaduct, also at the stop in Orselina)
+        #expect(!i.file.pieces.contains { $0.structure == .dam && $0.isFunicular })
+    }
+
     /// An arch leaves room to look through between its posts, and those are on the land.
     @Test func archesAreOpen() throws {
         var p = Self.across
@@ -229,6 +268,616 @@ struct BridgeTests {
         #expect(u.wait(6, [], now: 30) == 16)
         u.made(6, b, [7])
         #expect(u.wait(6, [7], now: 40) == nil && u.wait(6, [], now: 40) == 0)
+    }
+
+    /// Once the land under a square has settled, `BridgeUpkeep` returns 0 immediately instead of waiting out the 1 s streaming debounce, while still debouncing unsettled land and respecting failure backoff.
+    @Test func settledLandRemeshesImmediatelyWithoutDroppingDebounce() {
+        let a = [TileKey(14, 1, 1)], b = [TileKey(15, 2, 2)]
+        var u = BridgeUpkeep()
+        let firstLook = u.look(4, a, [], now: 10)
+        #expect(firstLook)
+        u.made(4, a, [])
+        // Still streaming: must keep the 1 s debounce.
+        #expect(u.wait(5, [], now: 10.25, isSettled: false) == 0.75)
+        // Land settled: must re-mesh immediately without waiting to 11.0.
+        #expect(u.wait(6, [], now: 10.25, isSettled: true) == 0)
+        // Arena failure backoff must NEVER be bypassed even when land is settled.
+        let secondLook = u.look(6, b, [], now: 10.2)
+        #expect(secondLook)
+        u.failed(now: 10.2)
+        #expect(u.wait(6, [], now: 10.2, isSettled: true) == 2)
+    }
+
+    /// `BridgePart` builds up to 2 squares concurrently, avoids re-meshing while finer land is still streaming, and re-meshes immediately once the land under those squares settles.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func bridgePartBuildsTwoInParallelAndRemeshesOnceWhenLandSettled() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-c3-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        // Two long bridges in distinct z14 squares straight ahead along bearing 0 (well inside the portrait frustum, both beyond `short` and within `far`) -> exactly 2 squares.
+        let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
+        let b2 = Piece(way: 3, id: 2, line: Self.across.line.map { $0 + SIMD3(0, 3500, 0) })
+        #expect(BridgeIndex.key(Self.frame.place(SIMD2(0, 1500)), BridgeIndex.level) != BridgeIndex.key(Self.frame.place(SIMD2(0, 3500)), BridgeIndex.level))
+        let bridgeData = try Self.file([b1, b2])
+
+        let coarseTile = LandTests.tile(4, low: 500, high: 540) { _, _ in 510 }
+        let fineTile = LandTests.tile(4, low: 500, high: 540) { _, _ in 530 }
+        let gate = OSAllocatedUnfairLock(initialState: 9)
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+            while level > gate.withLock({ $0 }) {
+                if Task.isCancelled { return (Data(), 404) }
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+            if level <= 9 { return (coarseTile, 200) }
+            if level <= 12 { return (fineTile, 200) }
+            return (Data(), 403)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+        ctx.ground = land
+        let bridges = BridgePart { BridgeFile(bridgeData) }
+        try await bridges.build(gpu)
+
+        let camAt = Self.frame.place(SIMD2(0, 500))
+        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(camAt)
+        func step(_ time: Double, runBridges: Bool = true) async throws -> Int {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time)
+            _ = land.prepare(f, ctx)
+            if runBridges { _ = bridges.prepare(f, ctx) }
+            let makingNow = bridges.numbers.making
+            cmd.commit(); await cmd.completed()
+            return makingNow
+        }
+
+        // 1. Seed coarse z6..z9 land (holding z10+ in flight) so both squares have land.
+        for i in 0..<200 {
+            _ = try await step(1.0 + Double(i) * 0.01, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(land.store.slots.keys.contains(where: { $0.level == 9 }))
+
+        // First bridge prepare at t = 10.0: must start BOTH squares concurrently (`making == 2`).
+        let makingInitial = try await step(10.0, runBridges: true)
+        #expect(makingInitial == 2, "BridgePart must build 2 squares concurrently (got making=\(makingInitial))")
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.numbers.making == 0 && bridges.builds == 2 && bridges.numbers.squares == 2)
+
+        // 2. Stream z10..z11 while z12 stays held in flight: bridges must NOT re-mesh early while land keeps streaming.
+        gate.withLock { $0 = 11 }
+        var t = 10.1
+        for _ in 0..<200 {
+            _ = try await step(t, runBridges: true)
+            t = min(10.35, t + 0.005)
+            if land.store.slots.keys.contains(where: { $0.level == 11 }), !land.store.isBusy { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(land.store.slots.keys.contains(where: { $0.level == 11 }))
+        #expect(bridges.numbers.making == 0 && bridges.builds == 2 && bridges.numbers.squares == 2, "must keep 1 s debounce while land under the squares is still streaming (builds=\(bridges.builds))")
+
+        // 3. Release z12 and let z13+ return 403 -> store.empty so land settles at t = 10.4 (< 11.0, 0.6 s before old 1 s wait).
+        gate.withLock { $0 = 99 }
+        for _ in 0..<400 {
+            _ = try await step(10.4, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 12 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(land.lastWishes.isEmpty && land.store.slots.keys.contains(where: { $0.level == 12 }))
+        let makingSettled = try await step(10.4, runBridges: true)
+        #expect(makingSettled == 2, "once land settles, both squares must start re-meshing immediately without waiting 1 s (making=\(makingSettled))")
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.numbers.making == 0 && bridges.builds == 4 && bridges.numbers.squares == 2, "each square should build exactly twice: initial + settled (builds=\(bridges.builds), squares=\(bridges.numbers.squares))")
+        feed.rest()
+    }
+
+    /// A square already meshing in the background must never be launched a second time concurrently when `land.store.version` bumps while `making < parallel`.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func bridgePartNeverMeshesSameSquareConcurrently() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-m1-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
+        let bridgeData = try Self.file([b1])
+        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+            return level <= 9 ? (tileData, 200) : (Data(), 403)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+        ctx.ground = land
+        let bridges = BridgePart { BridgeFile(bridgeData) }
+        try await bridges.build(gpu)
+
+        let camAt = Self.frame.place(SIMD2(0, 500))
+        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(camAt)
+        func step(_ time: Double, runBridges: Bool = true) async throws {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time)
+            _ = land.prepare(f, ctx)
+            if runBridges { _ = bridges.prepare(f, ctx) }
+            cmd.commit(); await cmd.completed()
+        }
+
+        // Seed settled z6..z9 land over `b1`.
+        for i in 0..<400 {
+            try await step(1.0 + Double(i) * 0.01, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(land.lastWishes.isEmpty && land.store.slots.keys.contains(where: { $0.level == 9 }))
+
+        // Pause the first mesh task in flight (`making == 1`).
+        let release = OSAllocatedUnfairLock(initialState: false)
+        bridges.beforeMesh = {
+            while !release.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        try await step(10.0, runBridges: true)
+        #expect(bridges.numbers.making == 1 && bridges.builds == 1)
+
+        // While the square is still meshing, publish an overlapping finer z10 tile directly into `land.store` so `version` bumps and `changed(since:in:)` is true.
+        let b1At = Self.frame.place(SIMD2(0, 1500))
+        let z10 = LandGrid.key(10, b1At)
+        let z10Blob = try LandMesh(QuantizedMesh(tileData), z10).blob()
+        let vBefore = land.store.version
+        land.store.put(z10, z10Blob, gpu, now: { 10.01 }) {}
+        for _ in 0..<400 where land.store.version == vBefore { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(land.store.version > vBefore && land.store.slots[z10]?.sheet != nil)
+
+        // Next frame at t = 10.02 while square is STILL in flight: must NOT start a second concurrent mesh for the same square.
+        try await step(10.02, runBridges: true)
+        #expect(bridges.numbers.making == 1 && bridges.builds == 1, "must never mesh the same square twice concurrently (making=\(bridges.numbers.making), builds=\(bridges.builds))")
+
+        // Release the in-flight mesh: once it completes, the next frame picks up the newer z10 tile cleanly (`builds == 2`, never 3).
+        release.withLock { $0 = true }
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.builds == 1)
+        try await step(10.05, runBridges: true)
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.builds == 2 && bridges.numbers.making == 0)
+        // One more frame with no further changes: must not re-mesh a third time.
+        try await step(10.08, runBridges: true)
+        #expect(bridges.builds == 2 && bridges.numbers.making == 0)
+        feed.rest()
+    }
+
+    /// Streaming land updates must not wake unrelated settled squares or starve farther squares behind near settled ones.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func bridgePartDoesNotStarveFarSquaresWhileLandStreams() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-m2-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        // Six long bridges in six distinct visible z14 squares across a wide landscape frustum.
+        let offsets: [SIMD2<Double>] = [
+            SIMD2(-1800, 1800), SIMD2(0, 1800), SIMD2(1800, 1800),
+            SIMD2(-1800, 3600), SIMD2(0, 3600), SIMD2(1800, 3600),
+        ]
+        let pieces = offsets.enumerated().map { idx, off in
+            Piece(way: 3, id: UInt32(idx + 1), line: Self.across.line.map { $0 + SIMD3(off.x, off.y, 0) })
+        }
+        let distinctSquares = Set(offsets.map { BridgeIndex.key(Self.frame.place($0), BridgeIndex.level) })
+        #expect(distinctSquares.count == 6)
+        let bridgeData = try Self.file(pieces)
+
+        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+            return level <= 9 ? (tileData, 200) : (Data(), 403)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+        ctx.ground = land
+        let bridges = BridgePart { BridgeFile(bridgeData) }
+        try await bridges.build(gpu)
+
+        let camAt = Self.frame.place(SIMD2(0, 500))
+        let cam = MapCamera(middle: camAt, zoom: 14.0, pitch: 60, bearing: 0, size: CGSize(width: 874, height: 402))
+        let anchor = LocalFrame(camAt)
+        func step(_ time: Double, runBridges: Bool = true, dt: Double = 0) async throws -> Bool {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time, step: dt)
+            _ = land.prepare(f, ctx)
+            let moving = runBridges ? bridges.prepare(f, ctx) : false
+            cmd.commit(); await cmd.completed()
+            return moving
+        }
+
+        // Seed settled z6..z9 land.
+        for i in 0..<400 {
+            _ = try await step(1.0 + Double(i) * 0.01, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(land.lastWishes.isEmpty && land.store.slots.keys.contains(where: { $0.level == 9 }))
+
+        // Frame 1: builds the 2 nearest squares.
+        _ = try await step(10.0, runBridges: true)
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.builds == 2)
+
+        // Prepare 8 distant z10 tiles in Graubünden (~150 km away) plus a shared parent chain so `store.version` bumps on every frame.
+        let farSpot = CLLocationCoordinate2D(latitude: 46.5, longitude: 9.8)
+        var chain: [TileKey] = []
+        var k = LandGrid.key(9, farSpot)
+        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
+        for ck in chain.reversed() where land.store.slots[ck] == nil {
+            let b = try LandMesh(QuantizedMesh(tileData), ck).blob()
+            let v = land.store.version
+            land.store.put(ck, b, gpu, now: { 10.01 }) {}
+            for _ in 0..<400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
+        }
+        let z9Far = LandGrid.key(9, farSpot)
+        let distantTiles = (0..<4).flatMap { q in
+            let z10 = LandGrid.child(z9Far, q)
+            return [z10] + (0..<4).map { LandGrid.child(z10, $0) }
+        }
+
+        // Put a distant land tile before EACH frame so `store.version` increments every frame; all 6 squares must still finish promptly without starvation.
+        var distantIdx = 0
+        for round in 0..<6 {
+            let dk = distantTiles[distantIdx]; distantIdx += 1
+            let b = try LandMesh(QuantizedMesh(tileData), dk).blob()
+            let v = land.store.version
+            land.store.put(dk, b, gpu, now: { 10.05 + Double(round) * 0.02 }) {}
+            for _ in 0..<400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
+            _ = try await step(10.05 + Double(round) * 0.02, runBridges: true)
+            for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+            if bridges.builds == 6 { break }
+        }
+        #expect(bridges.builds == 6 && bridges.numbers.squares == 6, "all 6 bridge squares must build despite every-frame land version bumps (builds=\(bridges.builds), squares=\(bridges.numbers.squares))")
+
+        // Let fade finish (7 steps x 0.05 s > 0.3 s fade), then bump a distant tile again: unrelated distant land must NOT wake settled squares (`moving == false`, `builds` unchanged).
+        for i in 0..<8 { _ = try await step(11.0 + Double(i) * 0.05, runBridges: true, dt: 0.05) }
+        let dk = distantTiles[distantIdx]
+        let b = try LandMesh(QuantizedMesh(tileData), dk).blob()
+        let v = land.store.version
+        land.store.put(dk, b, gpu, now: { 11.6 }) {}
+        for _ in 0..<400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
+        let woke = try await step(11.6, runBridges: true, dt: 0.05)
+        #expect(!woke && bridges.builds == 6 && bridges.numbers.making == 0, "unrelated distant land tile must not wake settled bridge squares (woke=\(woke), builds=\(bridges.builds))")
+        feed.rest()
+    }
+
+    /// Evicting a tile via `LandStore.shrink`/`drop` must raise the change-ring floor (`version + 1`) without waking immediately, so a later unrelated distant tile cannot mask the eviction via `changed(since:in:) == false`.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func landStoreEvictionRaisesChangeFloorSoDistantTileCannotMaskEviction() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-evict-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
+        let bridgeData = try Self.file([b1])
+        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+            return level <= 9 ? (tileData, 200) : (Data(), 403)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+        ctx.ground = land
+        let bridges = BridgePart { BridgeFile(bridgeData) }
+        try await bridges.build(gpu)
+
+        let camAt = Self.frame.place(SIMD2(0, 500))
+        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(camAt)
+        func step(_ time: Double, runLand: Bool = true, runBridges: Bool = true) async throws {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time)
+            if runLand { _ = land.prepare(f, ctx) }
+            if runBridges { _ = bridges.prepare(f, ctx) }
+            cmd.commit(); await cmd.completed()
+        }
+
+        // Seed settled z6..z9 land + an explicit z10 tile T under b1.
+        for i in 0..<400 {
+            try await step(1.0 + Double(i) * 0.01, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let b1At = Self.frame.place(SIMD2(0, 1500))
+        let tileT = LandGrid.key(10, b1At)
+        let blobT = try LandMesh(QuantizedMesh(tileData), tileT).blob()
+        let vPre = land.store.version
+        land.store.put(tileT, blobT, gpu, now: { 5.0 }) {}
+        for _ in 0..<400 where land.store.version == vPre { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(land.store.slots[tileT]?.sheet != nil)
+
+        // Mesh square S on tile T at `version == v0`.
+        try await step(10.0, runBridges: true)
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        let v0 = land.store.version
+        #expect(bridges.builds == 1 && land.store.slots[tileT] != nil)
+
+        // Ensure a distant Graubünden z6 root (~150 km away; z6 roots are never dropped by `shrink(to: 0)`) is present, then re-sync S on tile T.
+        let farSpot = CLLocationCoordinate2D(latitude: 46.5, longitude: 9.8)
+        let z6Far = LandGrid.key(6, farSpot)
+        if land.store.slots[z6Far] == nil {
+            let b = try LandMesh(QuantizedMesh(tileData), z6Far).blob()
+            let v = land.store.version
+            land.store.put(z6Far, b, gpu, now: { 10.05 }) {}
+            for _ in 0..<400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
+        }
+        try await step(10.1, runLand: false, runBridges: true)
+        let vMeshed = land.store.version
+        #expect(vMeshed >= v0 && bridges.builds == 1)
+
+        // Advance GPU ring past the 8-frame drop guard without using `tileT`, then evict `tileT` via `shrink(to: 0)`: version must NOT bump.
+        for i in 0..<10 { try await step(10.2 + Double(i) * 0.01, runLand: false, runBridges: false) }
+        land.store.shrink(to: 0, gpu)
+        #expect(land.store.slots[tileT] == nil, "shrink(to: 0) must evict tileT")
+        #expect(land.store.version == vMeshed, "eviction must not bump store.version and cause an immediate wake-up")
+
+        // Now a distant unrelated tile D (z7 child of z6Far, > 100 km away) arrives (`version == vMeshed + 1`, `changes == [(vMeshed + 1, rectD)]`).
+        let tileD = LandGrid.child(z6Far, 1)
+        #expect(!LandGrid.rect(tileD).meets(LandGrid.rect(tileT)))
+        let blobD = try LandMesh(QuantizedMesh(tileData), tileD).blob()
+        land.store.put(tileD, blobD, gpu, now: { 10.4 }) {}
+        for _ in 0..<400 where land.store.version == vMeshed { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(land.store.version == vMeshed + 1)
+
+        // `changed(since: vMeshed, in: tileT.rect)` MUST be `true` (history floor >= vMeshed + 1), NOT `false`!
+        #expect(land.store.changed(since: vMeshed, in: LandGrid.rect(tileT)), "eviction must raise changeFloor so a later distant tile cannot mask the eviction")
+
+        // BridgePart must re-mesh square S off the evicted tile T instead of falsely catching up to `vMeshed + 1`.
+        try await step(10.5, runLand: false, runBridges: true)
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.builds == 2 && bridges.numbers.making == 0, "square S must re-mesh after tileT was evicted and a distant tile arrived (builds=\(bridges.builds))")
+
+        // After catching up at `vMeshed + 1`, a second distant tile D2 (`vMeshed + 2`) must once again skip S cleanly.
+        let tileD2 = LandGrid.child(z6Far, 3)
+        #expect(!LandGrid.rect(tileD2).meets(LandGrid.rect(tileT)))
+        let blobD2 = try LandMesh(QuantizedMesh(tileData), tileD2).blob()
+        land.store.put(tileD2, blobD2, gpu, now: { 10.6 }) {}
+        for _ in 0..<400 where land.store.version == vMeshed + 1 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(!land.store.changed(since: vMeshed + 1, in: LandGrid.rect(tileT)), "after catching up past changeFloor, later distant tiles must skip S again")
+        feed.rest()
+    }
+
+    /// A distant eviction followed by a distant landing must still let an unrelated settled square catch up without scanning,
+    /// while > 64 equal-version evictions overflowing the ring must raise `changeFloor` so every older square conservatively re-checks.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func landStoreDistantEvictionSkipsUnrelatedSquaresAndOverflowRaisesFloor() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-ring-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
+        let bridgeData = try Self.file([b1])
+        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+            return level <= 9 ? (tileData, 200) : (Data(), 403)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+        ctx.ground = land
+        let bridges = BridgePart { BridgeFile(bridgeData) }
+        try await bridges.build(gpu)
+
+        let camAt = Self.frame.place(SIMD2(0, 500))
+        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(camAt)
+        func step(_ time: Double, runLand: Bool = true, runBridges: Bool = true, dt: Double = 0.05) async throws -> Bool {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time, step: dt)
+            if runLand { _ = land.prepare(f, ctx) }
+            let moving = runBridges ? bridges.prepare(f, ctx) : false
+            cmd.commit(); await cmd.completed()
+            return moving
+        }
+        func putTile(_ k: TileKey, at time: Double) async throws {
+            guard land.store.slots[k] == nil else { return }
+            let blob = try LandMesh(QuantizedMesh(tileData), k).blob()
+            let v = land.store.version
+            land.store.put(k, blob, gpu, now: { time }) {}
+            for _ in 0..<400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
+        }
+
+        // Seed settled z6..z9 land over Bern and build square S (plus let fade finish).
+        for i in 0..<400 {
+            _ = try await step(1.0 + Double(i) * 0.01, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        _ = try await step(10.0, runBridges: true)
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        for i in 0..<8 { _ = try await step(10.05 + Double(i) * 0.05, runLand: true, runBridges: true) }
+        #expect(bridges.builds == 1)
+
+        // (a) Distant eviction + distant landing: put a distant z7 tile `farEvict` in Graubünden (~150 km away), let 10 frames pass while Bern stays used via `land.prepare`, evict `farEvict`, then land another distant tile `farLand`.
+        let farSpot = CLLocationCoordinate2D(latitude: 46.5, longitude: 9.8)
+        let z6Far = LandGrid.key(6, farSpot)
+        try await putTile(z6Far, at: 10.5)
+        let farEvict = LandGrid.child(z6Far, 1)
+        let b1Rect = LandGrid.rect(LandGrid.key(10, Self.frame.place(SIMD2(0, 1500))))
+        #expect(!LandGrid.rect(farEvict).meets(b1Rect))
+        try await putTile(farEvict, at: 10.6)
+        _ = try await step(10.7, runLand: true, runBridges: true)
+        let vBeforeEvict = land.store.version
+
+        // Mark Bern slots used over 10 frames while `farEvict` goes stale, then evict `farEvict` alone via `shrink(to: 0)`.
+        for i in 0..<10 { _ = try await step(10.8 + Double(i) * 0.01, runLand: true, runBridges: false) }
+        land.store.shrink(to: 0, gpu)
+        #expect(land.store.slots[farEvict] == nil && land.store.version == vBeforeEvict)
+
+        let farLand = LandGrid.child(z6Far, 3)
+        #expect(!LandGrid.rect(farLand).meets(b1Rect))
+        try await putTile(farLand, at: 11.0)
+        #expect(land.store.version == vBeforeEvict + 1)
+
+        // Distant eviction + distant landing MUST still report `changed == false` for Bern's square S (and `true` over `farEvict`!).
+        #expect(land.store.changed(since: vBeforeEvict, in: LandGrid.rect(farEvict)), "evicted distant tile's own rect must report changed")
+        #expect(!land.store.changed(since: vBeforeEvict, in: b1Rect), "distant eviction + distant landing must NOT mark unrelated Bern square changed")
+        let woke = try await step(11.1, runLand: false, runBridges: true)
+        #expect(!woke && bridges.builds == 1 && bridges.numbers.making == 0, "unrelated square must only catch up without waking or scanning")
+
+        // (b) > 64 equal-version evictions at once: seed a 4-level distant subtree (z7 -> 4 z8 -> 16 z9 -> 64 z10 = 85 tiles > 64), evict all 85 at once at one version, then land 1 distant tile.
+        let z7Sub = LandGrid.child(z6Far, 0)
+        #expect(!LandGrid.rect(z7Sub).meets(b1Rect))
+        try await putTile(z7Sub, at: 12.0)
+        var z8s: [TileKey] = [], z9s: [TileKey] = [], z10s: [TileKey] = []
+        for q8 in 0..<4 {
+            let k8 = LandGrid.child(z7Sub, q8); z8s.append(k8); try await putTile(k8, at: 12.0)
+            for q9 in 0..<4 {
+                let k9 = LandGrid.child(k8, q9); z9s.append(k9); try await putTile(k9, at: 12.0)
+                for q10 in 0..<4 {
+                    let k10 = LandGrid.child(k9, q10); z10s.append(k10); try await putTile(k10, at: 12.0)
+                }
+            }
+        }
+        #expect(z10s.count == 64 && z10s.allSatisfy { land.store.slots[$0] != nil })
+        let vPreOverflow = land.store.version
+        for i in 0..<10 { _ = try await step(12.2 + Double(i) * 0.01, runLand: true, runBridges: false) }
+        land.store.shrink(to: 0, gpu)
+        #expect(land.store.slots[z7Sub] == nil && land.store.version == vPreOverflow, "all 85 distant subtree tiles must evict without bumping version")
+
+        // One distant tile lands (`vPreOverflow + 1`): because > 64 equal-version evictions overflowed the ring, `changeFloor == vPreOverflow + 1`, so EVERY older square (`since <= vPreOverflow`) conservatively sees `changed == true`!
+        let farAfter = LandGrid.child(z6Far, 2)
+        #expect(!LandGrid.rect(farAfter).meets(b1Rect))
+        try await putTile(farAfter, at: 12.5)
+        #expect(land.store.version == vPreOverflow + 1)
+        #expect(land.store.changed(since: vPreOverflow, in: b1Rect), "> 64 equal-version evictions overflowing the ring must raise changeFloor so older squares re-check")
+
+        // A subsequent distant landing (`vPreOverflow + 2`) skips squares caught up at `vPreOverflow + 1`.
+        let farAfter2 = LandGrid.child(farAfter, 0)
+        try await putTile(farAfter2, at: 12.6)
+        #expect(!land.store.changed(since: vPreOverflow + 1, in: b1Rect), "squares at or past changeFloor must skip later distant tiles again")
+        feed.rest()
+    }
+
+    /// `LandPart.isSettled` waits for warm off-main `pendingSheets` on `land-gpu` cache hits, and treats failed (HTTP 500) or host-paused (`TileFeed.Busy`) land wishes as settled so bridges are never stuck waiting forever.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func landPartIsSettledWaitsForWarmPendingSheetsAndAllowsFailedOrPausedTiles() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let root = FileManager.default.temporaryDirectory.appending(path: "bridge-settled-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
+        let z6 = LandGrid.key(6, Self.middle)
+        let z7 = LandGrid.key(7, Self.middle)
+        let z6Blob = try LandMesh(QuantizedMesh(tileData), z6).blob()
+        let z7Blob = try LandMesh(QuantizedMesh(tileData), z7).blob()
+        let rect = LandGrid.rect(z7)
+
+        // 1. Warm `land-gpu` path: seed baked GPU-layout files on disk using a cold store.
+        let warmFolder = root.appending(path: "warm")
+        let coldStore = LandStore()
+        coldStore.configureCache(folder: warmFolder, version: 1)
+        coldStore.put(z6, z6Blob, gpu, now: { 1 }) {}
+        for _ in 0..<400 where coldStore.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(2)) }
+        coldStore.put(z7, z7Blob, gpu, now: { 2 }) {}
+        for _ in 0..<400 where coldStore.slots[z7]?.sheet == nil { try await Task.sleep(for: .milliseconds(2)) }
+        var bakedReady = false
+        for _ in 0..<400 {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: warmFolder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }),
+               FileManager.default.fileExists(atPath: dir.appending(path: "\(z7.level)-\(z7.x)-\(z7.y)").path) {
+                bakedReady = true; break
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(bakedReady, "warm land-gpu fixture must exist on disk")
+
+        // Open a fresh `LandPart` against that warm folder and hold `z7`'s off-main `LandSheet` open in `pendingSheets`.
+        let warmFeed = TileFeed(folder: warmFolder, fetch: { _ in (Data(), 403) })
+        let warmCtx = WorldContext(gpu: gpu, feed: warmFeed)
+        let warmLand = LandPart(pictures: 24 << 20)
+        try await warmLand.build(gpu)
+        warmLand.store.configureCache(folder: warmFolder, version: 1)
+        warmLand.store.put(z6, z6Blob, gpu, now: { 1 }) {}
+        for _ in 0..<400 where warmLand.store.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(2)) }
+
+        let sheetRelease = OSAllocatedUnfairLock(initialState: false)
+        warmLand.store.beforeWarmSheetAttach = {
+            while !sheetRelease.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        warmLand.store.put(z7, z7Blob, gpu, now: { 2 }) {}
+        for _ in 0..<400 where warmLand.store.slots[z7] == nil { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(warmLand.store.slots[z7]?.sheet == nil, "warm slot must publish before its off-main sheet attaches")
+        #expect(!warmLand.isSettled(in: rect, feed: warmFeed), "isSettled must be false while a warm LandSheet is still pending")
+
+        sheetRelease.withLock { $0 = true }
+        for _ in 0..<400 where warmLand.store.slots[z7]?.sheet == nil { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(warmLand.isSettled(in: rect, feed: warmFeed), "isSettled must become true once warm pendingSheet attaches")
+        warmFeed.rest()
+
+        // 2. Failed (HTTP 500) and host-paused (HTTP 429 / TileFeed.Busy) network z10 wishes must count as settled.
+        for pauseHost in [false, true] {
+            let sub = root.appending(path: pauseHost ? "paused" : "failed")
+            let allowFinish = OSAllocatedUnfairLock(initialState: false)
+            let netFeed = TileFeed(folder: sub, fetch: { url in
+                guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+                let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+                if level <= 9 { return (tileData, 200) }
+                while !allowFinish.withLock({ $0 }) {
+                    if Task.isCancelled { return (Data(), 404) }
+                    try? await Task.sleep(for: .milliseconds(2))
+                }
+                if pauseHost { throw TileFeed.Busy(seconds: 60) }
+                return (Data(), 500)
+            })
+            let netCtx = WorldContext(gpu: gpu, feed: netFeed)
+            let netLand = LandPart(pictures: 24 << 20)
+            try await netLand.build(gpu)
+            let cam = MapCamera(middle: Self.middle, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+            let anchor = LocalFrame(Self.middle)
+            let z10Rect = LandGrid.rect(LandGrid.key(10, Self.middle))
+
+            func stepNet(_ time: Double) async throws {
+                netFeed.deliver()
+                let cmd = try #require(queue.makeCommandBuffer())
+                gpu.ring.begin(cmd)
+                _ = netLand.prepare(WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time), netCtx)
+                cmd.commit(); await cmd.completed()
+            }
+
+            // Seed z6..z9 while z10+ waits in flight: `isSettled` over z10 must be false.
+            for i in 0..<400 {
+                try await stepNet(1.0 + Double(i) * 0.01)
+                if netLand.store.slots.keys.contains(where: { $0.level == 9 }), !netLand.store.isBusy,
+                   netLand.lastWishes.contains(where: { $0.key.level >= 10 && LandGrid.rect($0.key).meets(z10Rect) }) { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(!netLand.isSettled(in: z10Rect, feed: netFeed), "isSettled must be false while overlapping z10+ wishes are still in flight")
+
+            // Let z10+ fail (500) or pause host (429 Busy): every overlapping wish is now failed/paused -> `isSettled` must become true.
+            allowFinish.withLock { $0 = true }
+            for i in 0..<400 {
+                try await stepNet(10.0 + Double(i) * 0.01)
+                if netLand.isSettled(in: z10Rect, feed: netFeed) { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(netLand.isSettled(in: z10Rect, feed: netFeed), "isSettled must be true once overlapping wishes are \(pauseHost ? "host-paused" : "failed")")
+            netFeed.rest()
+        }
     }
 
     /// A landmark or a station that stands for something else than a bridge does not concern the bridges.
@@ -313,7 +962,7 @@ struct BridgeTests {
 
     /// Feldstrasse in Zug: a train goes straight over the road, 6.9 m above it, on each of the tracks, and one on the road stays below.
     @Test func feldstrasseHasItsBridge() throws {
-        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let i = try #require(Self.whole)
         // (the middle of the crossing; the tracks run to the north and a little to the east)
         let place = CLLocationCoordinate2D(latitude: 47.17995, longitude: 8.51651)
         // (the paths beside them have decks of their own)
@@ -329,7 +978,7 @@ struct BridgeTests {
 
     /// Decks that go on into each other meet, high over the land: a road's by Wattwil (5 m were missing) and one by La Chaux-de-Fonds (4.6 m). And two that end at one switch both go on to the land: in Zug the one held the other back, and its rails dived 2.5 m in the last metres.
     @Test func noDeckStopsBeforeTheNext() throws {
-        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let i = try #require(Self.whole)
         for (one, next) in [(0x340C8293, 0x2E038DC7), (0x2E038DC7, 0x7A955730), (0x9BF335EB, 0x7DE1CD48)] as [(UInt32, UInt32)] {
             func ends(_ id: UInt32) -> [CLLocationCoordinate2D] { i.file.pieces.filter { $0.id == id }.flatMap { [$0.points.lowerBound, $0.points.upperBound - 1] }.map { BridgeFile.place(i.file.points[$0]) } }
             let apart = ends(one).flatMap { a in ends(next).map { hypot((a.latitude - $0.latitude) * 111_200, (a.longitude - $0.longitude) * 75_700) } }.min()
@@ -340,9 +989,219 @@ struct BridgeTests {
         #expect(abs(i.height(s, at: p) { $0.longitude < 8.510875 ? 423 : 420.5 } - 423) < 0.3)
     }
 
+    // MARK: Joints
+
+    /// The heights of all that is drawn looking up over a place, metres round `middle`.
+    static func tops(_ m: BridgeMesh) -> (Double, Double) -> [Double] {
+        let c = corners(m), all = stride(from: 0, to: m.indices.count, by: 3).map { i in (0..<3).map { c[Int(m.indices[i + $0])] } }.filter { $0.allSatisfy { $0.v.nz > 60 && $0.v.tone != BridgeMesh.body } }.map { $0.map(\.p) }
+        return { x, y in
+            all.compactMap { t in
+                let a = t[0], u = t[1] - a, v = t[2] - a, d = u.x * v.y - u.y * v.x
+                guard abs(d) > 1e-6 else { return nil }
+                let s = ((x - a.x) * v.y - (y - a.y) * v.x) / d, r = (u.x * (y - a.y) - u.y * (x - a.x)) / d
+                return s >= 0 && r >= 0 && s + r <= 1 ? a.z + u.z * s + v.z * r : nil
+            }
+        }
+    }
+    static func road(_ line: [SIMD3<Double>], _ joined: UInt8, _ width: Double = 8, id: UInt32) -> Piece { Piece(way: 3, joined: joined, width: width, id: id, line: line) }
+    static func top(_ pieces: [Piece]) throws -> (Double, Double) -> [Double] { tops(try mesh(try index(pieces)) { _ in 510 }) }
+
+    /// A ramp that comes to a road's side opens into it: its sides are led round, and it neither lies across that road nor stands beside it with a step.
+    @Test(arguments: [0.0, 5, -4]) func aRampOpensIntoTheRoad(past: Double) throws {
+        let through = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 1), ramp = Self.road([SIMD3(0, -60, 541), SIMD3(0, past, 540.2)], 2, 6, id: 2), top = try Self.top([through, ramp])
+        for x in [-4.1, 4.1] { #expect(!top(x, -5).isEmpty, "the corner at \(x)") }
+        #expect(top(9, -5).isEmpty)
+        for x in stride(from: -3.0, through: 3, by: 0.5) {
+            for y in stride(from: -2.9, to: 4, by: 0.5) { #expect(top(x, y).count == 1, "it lies on the road at \(x), \(y)") }
+            var last = try #require(top(x, -20).max())
+            for y in stride(from: -19.8, to: 0, by: 0.2) { let h = try #require(top(x, y).max(), "a hole at \(x), \(y)"); #expect(abs(h - last) < 0.1, "a step at \(x), \(y)"); last = h }
+        }
+    }
+
+    /// A slip road that leaves a road and then runs along at its edge in a bend for 200 m is no ramp all the way: nothing of it is missing.
+    @Test func whatRunsBesideARoadStaysWhole() throws {
+        func at(_ a: Double, _ beside: Double) -> SIMD3<Double> { SIMD3(sin(a) * (300 - beside), cos(a) * (300 - beside) - 300, 540) }
+        let lane = (0...50).map { k in let s = Double(k) * 5; return at(-0.4 + s / 300, min(6, s * 0.3) + max(0, s - 220) * 0.3) }
+        let top = try Self.top([Self.road((0...60).map { at(-0.5 + Double($0) / 60, 0) }, 0, id: 1), Self.road(lane, 1, 6, id: 2)])
+        for (a, b) in zip(lane, lane.dropFirst()) { for t in [0.1, 0.35, 0.6, 0.85] { let p = a + (b - a) * t; #expect(!top(p.x, p.y).isEmpty, "a hole at \(p.x), \(p.y)") } }
+    }
+
+    /// A short deck between two roads opens into both of them, though there is no room for two whole rounds.
+    @Test func aShortOneOpensAtBothEnds() throws {
+        let roads = [-7.0, 7].map { y in Self.road([SIMD3(-60, y, 540), SIMD3(60, y, 540)], 0, id: y < 0 ? 1 : 2) }, i = try Self.index(roads + [Self.road([SIMD3(0, -7, 540), SIMD3(0, 7, 540)], 3, 6, id: 3)])
+        // (short ones are a mesh of their own)
+        let both = try [true, false].map { Self.tops(try Self.mesh(i, isLong: $0) { _ in 510 }) }, top = { (x: Double, y: Double) in both.flatMap { $0(x, y) } }
+        for y in [-2.3, 2.3] { for x in [-3.65, 3.65] { #expect(!top(x, y).isEmpty, "the corner at \(x), \(y)") } }
+        for y in stride(from: -7.0, through: 7, by: 0.25) { #expect(!top(0.1, y).isEmpty, "a hole at \(y)") }
+    }
+
+    /// Both sides of a cut are one line, as long on the one as on the other, also where one of them bends just before it.
+    @Test(arguments: [0.0, 1.5, -2.5]) func bothSidesOfACutAreAlike(bend: Double) throws {
+        var other = Self.road([SIMD3(0, 0, 540), SIMD3(2.5, bend, 540), SIMD3(50, 30, 540)], 1, 6, id: 2)
+        other.way = 4
+        let c = Self.corners(try Self.mesh(try Self.index([Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, id: 1), other])) { _ in 510 })
+        func near(_ tone: UInt8) -> [SIMD2<Double>] { c.filter { $0.v.tone == tone && hypot($0.p.x, $0.p.y) < 6.2 && $0.p.z > 539.5 }.map { SIMD2($0.p.x, $0.p.y) } }
+        // (the first one has no corners between its cut and 6 m before that)
+        let one = near(3).filter { $0.x > -3 }, two = near(4)
+        for a in [try #require(one.max { $0.y < $1.y }), try #require(one.min { $0.y < $1.y })] { #expect(try #require(two.map { simd_distance($0, a) }.min()) < 0.15, "\(a)") }
+    }
+
+    /// The same for one that ends past the road's other edge, if another deck lies there: as at the Sihlhochstrasse, where it lay over the motorway like a board.
+    @Test func aRampThatEndsOnTheNextDeckOpens() throws {
+        let road = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 1), next = Self.road([SIMD3(-60, 8.6, 540), SIMD3(4, 8.6, 540)], 2, id: 3), ramp = Self.road([SIMD3(0, -60, 540), SIMD3(0, 7.8, 540)], 2, 6, id: 2)
+        let top = try Self.top([road, ramp, next])
+        for x in [-4.1, 4.1] { #expect(!top(x, -5).isEmpty, "the corner at \(x)") }
+        for y in stride(from: -30.0, through: 7.6, by: 0.25) { #expect(!top(0.1, y).isEmpty, "a hole at \(y)") }
+        // (without that one it would hang there: it stays as it is)
+        #expect(try Self.top([road, ramp])(4.1, -5).isEmpty)
+    }
+
+    /// The line along a road's edge, and its colour up to there, stay 0.45 m from the edge of the deck also where that gets wider on one side only.
+    @Test func whatIsPaintedAlongAnEdgeStaysThere() throws {
+        let m = try Self.mesh(try Self.index([Self.road([SIMD3(-60, 3, 540), SIMD3(0, 3, 540)], 2, 4, id: 1), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, 12, id: 3)])) { _ in 510 }, c = Self.corners(m)
+        var seen = 0
+        for t in stride(from: 0, to: m.indices.count, by: 3) {
+            let v = (0..<3).map { c[Int(m.indices[t + $0])] }
+            guard v.allSatisfy({ $0.v.tone == 3 && $0.v.nz > 60 && $0.p.x < 0.1 }) else { continue }
+            // (what the picture has between two corners of one cross-section)
+            for (a, b) in [(0, 1), (1, 2), (2, 0)] where abs(v[a].p.x - v[b].p.x) < 0.02 && abs(v[a].p.y - v[b].p.y) > 1 {
+                seen += 1
+                #expect(v[a].v.edge == v[b].v.edge && abs(Int(v[a].v.beside) + Int(v[b].v.beside)) < 3, "at \(v[a].p.x)")
+            }
+        }
+        #expect(seen > 3)
+    }
+
+    /// In all of Switzerland no joint takes away what lies under the middle of a deck.
+    @Test func noJointLeavesAHole() throws {
+        let (asked, holes) = Self.holes(in: try #require(Self.whole))
+        // (a metre and a half is left at the worst, at a few crossings of many roads)
+        #expect(asked > 100_000 && holes.allSatisfy { $0.n <= 3 }, "\(holes.count) decks: \(holes.sorted { $0.n > $1.n }.prefix(12).map { "\(String($0.id, radix: 16)) \(Double($0.n) / 2) m at \($0.at.latitude), \($0.at.longitude)" })")
+    }
+
+    /// Every half metre of the first and last 40 m of each deck of a road that is joined there: how many places were asked for, and the decks with places that no deck's top covers.
+    /// On all cores, and in loops without closures: this is also run without the compiler's optimisation.
+    nonisolated private static func holes(in i: BridgeIndex) -> (asked: Int, holes: [(id: UInt32, n: Int, at: CLLocationCoordinate2D)]) {
+        struct Ask { var at: SIMD2<Double>, z: Double, id: UInt32, place: CLLocationCoordinate2D, isEnd: Bool }
+        let f = i.file, unit = 4e7 / 1.5
+        // (Mercator's square in some 1.5 m: straight lines stay straight, and what lies in a triangle stays in it)
+        func flat(_ p: CLLocationCoordinate2D) -> SIMD2<Double> { SIMD2(LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)) * unit }
+        func box(_ p: SIMD2<Double>) -> SIMD2<Int32> { SIMD2(Int32((p.x / 4).rounded(.down)), Int32((p.y / 4).rounded(.down))) }
+        /// What `body` makes of each of so many parts, on all cores.
+        func shared<T>(_ parts: Int, _ body: (Int) -> T) -> [T] {
+            var out = [T?](repeating: nil, count: parts)
+            let lock = NSLock()
+            DispatchQueue.concurrentPerform(iterations: parts) { k in let made = body(k); lock.withLock { out[k] = made } }
+            return out.map { $0! }
+        }
+        let parts = 64, asked = shared(parts) { part -> [Ask] in
+            var asked: [Ask] = []
+            for n in stride(from: part, to: f.pieces.count, by: parts) where BridgeJoints.has(f.pieces[n].way) {
+                let p = f.pieces[n]
+                for e in 0..<2 where e == 0 ? p.goesOn.first : p.goesOn.last {
+                    var run = 0.0, last: (at: CLLocationCoordinate2D, z: Double)?
+                    for k in e == 0 ? Array(p.points) : p.points.reversed() where run < 40 {
+                        let a = BridgeFile.place(f.points[k]), z = Double(f.points[k].z) / 100
+                        if let l = last {
+                            let long = LiveGeo.distM(l.at, a)
+                            for s in stride(from: 0.5, through: max(0.5, min(long, 40 - run)), by: 0.5) where s < long {
+                                let q = CLLocationCoordinate2D(latitude: l.at.latitude + (a.latitude - l.at.latitude) * s / long, longitude: l.at.longitude + (a.longitude - l.at.longitude) * s / long)
+                                asked.append(Ask(at: flat(q), z: l.z + (z - l.z) * s / long, id: p.id, place: q, isEnd: false))
+                            }
+                            run += long
+                        }
+                        if run < 40 { asked.append(Ask(at: flat(a), z: z, id: p.id, place: a, isEnd: last == nil)) }
+                        last = (a, z)
+                    }
+                }
+            }
+            return asked
+        }.flatMap { $0 }
+        var boxes: [SIMD2<Int32>: [Int]] = [:]
+        for n in asked.indices { boxes[box(asked[n].at), default: []].append(n) }
+        let squares = Array(i.cells), found = shared(squares.count) { [boxes] k -> [Int] in
+            var found: [Int] = []
+            for isLong in [true, false] {
+                let low = Double(squares[k].value.low) - 6, m = BridgeMesh(i, squares[k].key, isLong: isLong) { _, _ in low }
+                func at(_ v: BridgeMesh.Vertex) -> SIMD3<Double> { SIMD3((m.frame.x + Double(v.x) * m.step * m.frame.metre) * unit, (m.frame.y - Double(v.y) * m.step * m.frame.metre) * unit, m.base + Double(v.z) * m.step) }
+                for t in stride(from: 0, to: m.indices.count, by: 3) {
+                    let v = (m.vertices[Int(m.indices[t])], m.vertices[Int(m.indices[t + 1])], m.vertices[Int(m.indices[t + 2])])
+                    guard v.0.nz > 60, v.1.nz > 60, v.2.nz > 60, v.0.tone != BridgeMesh.body else { continue }
+                    let a = at(v.0), b = at(v.1), c = at(v.2), least = simd_min(simd_min(a, b), c), most = simd_max(simd_max(a, b), c), low = box(SIMD2(least.x, least.y)), high = box(SIMD2(most.x, most.y))
+                    let u = b - a, w = c - a, d = u.x * w.y - u.y * w.x
+                    guard abs(d) > 1e-9 else { continue }
+                    for y in low.y...high.y { for x in low.x...high.x { for n in boxes[SIMD2(x, y)] ?? [] {
+                        let q = asked[n].at - SIMD2(a.x, a.y), s = (q.x * w.y - q.y * w.x) / d, r = (u.x * q.y - u.y * q.x) / d
+                        if s > -0.01, r > -0.01, s + r < 1.01, abs(a.z + u.z * s + w.z * r - asked[n].z) < 1.5 { found.append(n) }
+                    } } }
+                }
+            }
+            return found
+        }
+        var isCovered = [Bool](repeating: false, count: asked.count), holes: [UInt32: (n: Int, at: CLLocationCoordinate2D)] = [:], tip = 0
+        for l in found { for n in l { isCovered[n] = true } }
+        for (a, isCovered) in zip(asked, isCovered) {
+            // (a line that ends past the other edge of the road it comes to, by 2 m at the most, stands out no more: that is no hole)
+            tip = isCovered ? 0 : a.isEnd ? 1 : tip > 0 ? tip + 1 : 0
+            if !isCovered, tip == 0 || tip > 5 { holes[a.id, default: (0, a.place)].n += tip == 6 ? 6 : 1 }
+        }
+        return (asked.count, holes.map { ($0.key, $0.value.n, $0.value.at) })
+    }
+
+    /// Two that go on into each other have one cut, also round a corner, and also where the survey's lines lie on each other for some metres.
+    @Test func whatGoesOnIsOneDeck() throws {
+        let west = Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, id: 1)
+        for turn in [30.0, 60, 90] {
+            let a = turn * .pi / 180, top = try Self.top([west, Self.road([SIMD3(0, 0, 540), SIMD3(60 * cos(a), 60 * sin(a), 540)], 1, id: 2)])
+            #expect(!top(4 * sin(a / 2), -4 * cos(a / 2)).isEmpty, "open outside at \(turn)")
+            let h = [top(-0.3, 0), top(0.3 * cos(a), 0.3 * sin(a))].compactMap(\.first)
+            #expect(h.count == 2 && abs(h[0] - h[1]) < 0.02, "a step at \(turn)")
+        }
+        let top = try Self.top([west, Self.road([SIMD3(-4, 0.3, 540), SIMD3(60, 0.3, 540)], 1, id: 2)])
+        for x in stride(from: -8.0, to: 4, by: 0.5) { for y in [-3.0, 0.1, 3] { #expect(top(x + 0.21, y).count == 1, "\(x), \(y)") } }
+    }
+
+    /// Two carriageways that go on in one road share its width, up to its edges and with nothing open between them.
+    @Test func carriagewaysShareARoad() throws {
+        let top = try Self.top([Self.road([SIMD3(-60, 3, 540), SIMD3(0, 3, 540)], 2, 4, id: 1), Self.road([SIMD3(-60, -3, 540), SIMD3(0, -3, 540)], 2, 4, id: 2), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, 12, id: 3)])
+        for y in stride(from: -6.2, through: 6.2, by: 0.4) { #expect(!top(-0.3, y).isEmpty && !top(0.3, y).isEmpty, "\(y)") }
+        #expect(top(-30, 0).isEmpty && top(-30, 6).isEmpty)
+        // One on a wider slab gets no narrower: that has another colour, and in the dark it was a light patch beside the road.
+        let line = [SIMD3(-60.0, 3, 540), SIMD3(0, 3, 540)], i = try Self.index([Piece(way: 3, joined: 2, width: 8, id: 1, body: 1, line: line), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, 12, id: 3)], [Body(joined: 2, line: line, left: 5, right: 5)])
+        #expect(!Self.tops(try Self.mesh(i) { _ in 510 })(-1, 7.2).isEmpty)
+    }
+
+    /// The slip roads of the A9 by Vevey come to it in one bend, along the survey's link, and that is no square deck of its own.
+    @Test func aLinkIsTheEndOfItsRamp() throws {
+        let i = try #require(Self.whole), f = i.file
+        #expect(!f.pieces.contains { [0xB0BCCBEF, 0xD814CB48].contains($0.id) })
+        for id in [0xB9ECC9C9, 0xF1B8F06B] as [UInt32] {
+            let n = try #require(f.pieces.firstIndex { $0.id == id }), line = f.pieces[n].points.map { Self.frame.metres(BridgeFile.place(f.points[$0])) }.map { SIMD2($0.x, $0.y) }
+            let d = zip(line.dropFirst(), line).map { simd_normalize($0 - $1) }
+            for (a, b) in zip(d, d.dropFirst()) { #expect(simd_dot(a, b) > cos(25 * .pi / 180), "a corner in \(String(id, radix: 16))") }
+            // (it ends on the middle of the motorway)
+            var on = 0
+            for k in [f.pieces[n].points.lowerBound, f.pieces[n].points.upperBound - 1] { i.each(at: BridgeFile.place(f.points[k])) { if $0.piece != n, f.pieces[$0.piece].width > 8, $0.beside < 0.5 { on += 1 } } }
+            #expect(on > 0)
+        }
+    }
+
+    /// What only crosses is no joint: neither one that goes over a road, though at almost its height, nor an end that lies higher.
+    @Test func whatCrossesStaysAsItIs() throws {
+        let road = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 1)
+        for other in [Self.road([SIMD3(0, -60, 540.9), SIMD3(0, 60, 540.9)], 0, id: 2), Self.road([SIMD3(0, -60, 542), SIMD3(0, 0, 542)], 2, id: 2)] {
+            func set(_ p: [Piece]) throws -> [SIMD3<Double>] { Self.corners(try Self.mesh(try Self.index(p)) { _ in 510 }).filter { $0.v.tone == 3 }.map { ($0.p * 10).rounded(.toNearestOrAwayFromZero) } }
+            // (each on its own, beside one far away that takes the other's place, is as both are together: the second of two lies 5 cm lower)
+            let away = Self.road([SIMD3(-60, 400, 540), SIMD3(60, 400, 540)], 0, id: 3)
+            func near(_ p: [Piece]) throws -> [SIMD3<Double>] { try set(p).filter { $0.y < 3000 } }
+            let both = try near([road, other]), alone = try near([road, away]) + near([away, other])
+            #expect(both.count == alone.count && both.allSatisfy { a in alone.contains { simd_distance($0, a) < 1.8 } })
+        }
+    }
+
     /// In the app's file the road below Feldstrasse's tracks is open, and nothing that lies far below the land: the motorway at Seelisberg, a railway near Bellinzona, the tram at Schwamendingen, the railway at Zürich's airport.
     @Test func realTunnelsStayClosed() throws {
-        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let i = try #require(Self.whole)
         func open(_ lat: Double, _ lon: Double) -> Int {
             // (eight lines of 100 m through the place, whichever way the tunnel runs)
             let f = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon)), cuts = i.cuts(in: BridgeIndex.key(CLLocationCoordinate2D(latitude: lat, longitude: lon), 14))
@@ -365,7 +1224,7 @@ struct BridgeTests {
 
     /// The app's own file: all of the country, and known bridges at the height they have.
     @Test func theAppsFileIsThere() throws {
-        let f = try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))), i = BridgeIndex(f)
+        let i = try #require(Self.whole), f = i.file
         #expect(f.pieces.count > 55_000 && f.bodies.count > 1000)
         for (lat, lon, way, height, off) in [(46.95061, 7.44848, .road, 545.0, 5.0), (46.68095, 9.67598, .narrow, 1052.5, 2.5), (47.38508, 8.51704, .road, 411, 5), (46.94845, 7.45875, .road, 520, 1)] as [(Double, Double, BridgeFile.Way, Double, Double)] {
             var best = Double.infinity, found = 0.0

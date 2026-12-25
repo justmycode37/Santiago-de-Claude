@@ -31,7 +31,7 @@ struct TripQuestions: View {
                             detail: !reminders.isDenied && reminders.rules.hasStopAhead(now: tracking.now) ? Text("You will still be told before your stop.") : nil,
                             yes: Text("Search again"), no: Text("End"), answer: answer)
                 } else {
-                    AskCard(title: Text("Go on with your journey to \(to)?"), detail: from.isSenders ? Text("The app was closed on the way.") : Text("The app was closed on the way. The journey starts again from \(JourneyEnd.shown(from.title))."),
+                    AskCard(title: Text("Go on with your journey to \(to)?"), detail: from.isSenders || k.plan != nil ? Text("The app was closed on the way.") : Text("The app was closed on the way. The journey starts again from \(JourneyEnd.shown(from.title))."),
                             yes: Text("Go on"), no: Text("End"), answer: answer)
                 }
             } else if let q = tracking.question {

@@ -246,13 +246,16 @@ final class MapHost: NSObject {
     /// would grow out of it and sink again. (Fingers that tilt the map move it themselves.)
     static func isCalm(_ curve: MapModel.Curve, from pitch: Double, to: Double) -> Bool { curve == .linear && abs(to - pitch) < 1 }
 
+    /// What would fly there is there at once with Reduce Motion: far away it fades, too.
+    static func fadesToo(_ curve: MapModel.Curve, isReduced: Bool) -> Bool { isReduced && curve == .smooth }
+
     private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve, fades: Bool = false) {
         // What follows something waits while the traveller zooms: the next second it goes on from there.
         if curve == .linear, isHeld { return }
         // (the map goes on along with something: only how it is looked at changes)
         if along != nil { look(as: make()); return }
         let to = make(), metres = LiveGeo.distM(frame.center, to.center), screens = metres / max(frame.metresPerPoint * view.bounds.height, 1)
-        let fading = fades && duration > 0 && view.window != nil && MapFit.isFar(screens: screens, zooms: to.zoom - frame.zoom)
+        let fading = (fades || Self.fadesToo(curve, isReduced: UIAccessibility.isReduceMotionEnabled)) && duration > 0 && view.window != nil && MapFit.isFar(screens: screens, zooms: to.zoom - frame.zoom)
         if fading { view.fade() }
         // (nobody sees it, or nobody wants to: MapLibre moves only what is on a screen)
         guard !fading, duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || Self.isCalm(curve, from: frame.pitch, to: to.pitch) else { move = nil; place(to); return }
@@ -840,7 +843,7 @@ final class MapHost: NSObject {
 
     private func styleLoaded(_ s: MLNStyle) {
         style = s
-        hidden = []
+        (hidden, namesAside) = ([], false)
         for p in shapes { enter(p) }
         room.again(in: s)
         if let world { enter(world, s) }
@@ -874,11 +877,20 @@ final class MapHost: NSObject {
     var showsFlatNames = true { didSet { if showsFlatNames != oldValue { hideFlat(); if showsFlatNames { namesSoon() } } } }
     private var hidden: [(layer: MLNStyleLayer, from: Float)] = []
 
-    /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again)
+    /// Its names are in its tiles but far beside the map.
+    private var namesAside = false
+
+    /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again.
+    /// But tiles made meanwhile are without what is hidden, and never get it. The names share theirs with the lines: they are hidden only together with
+    /// these, and while the lines are drawn they are put aside, which changes nothing in the tiles)
     private func hideFlat() {
         for p in shapes { p.isHidden = !showsFlat }
         guard let style else { return }
-        func isShown(_ l: MLNStyleLayer) -> Bool { l is MLNSymbolStyleLayer ? showsFlatNames : showsFlat }
+        func isShown(_ l: MLNStyleLayer) -> Bool { showsFlat || showsFlatNames && l is MLNSymbolStyleLayer }
+        if namesAside == showsFlatNames {
+            namesAside = !showsFlatNames
+            for case let l as MLNSymbolStyleLayer in style.layers { Self.put(l, aside: namesAside) }
+        }
         for h in hidden where isShown(h.layer) { h.layer.minimumZoomLevel = h.from }
         hidden.removeAll { isShown($0.layer) }
         let others = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [world?.identifier].compactMap(\.self) + hidden.map(\.layer.identifier))
@@ -886,6 +898,12 @@ final class MapHost: NSObject {
             hidden.append((l, l.minimumZoomLevel))
             l.minimumZoomLevel = MapStyle.never
         }
+    }
+
+    private static func put(_ l: MLNSymbolStyleLayer, aside: Bool) {
+        let to = aside ? NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 1e5, dy: 0))) : nil, atOnce = MLNTransition(duration: 0, delay: 0)
+        (l.textTranslationTransition, l.iconTranslationTransition) = (atOnce, atOnce)
+        (l.textTranslation, l.iconTranslation) = (to, to)
     }
 
     func setStops(_ left: MapStops?, by surface: MapSurface) {
@@ -1651,10 +1669,17 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
         world?.drawn(whole: fullyRendered)
+        // (not all of it: the first trains come long before the last tile. Without its style yet it has drawn nothing)
+        if !model.hasDrawn, mapView.style != nil { model.hasDrawn = true }
+        // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well. When that comes
+        // the flat map may be at work again under it, and nobody sees that: once whole is enough)
+        if view.curtain != nil {
+            if fullyRendered { view.mapWasWhole = true }
+            if view.mapWasWhole, world?.isBare != true { view.lift() }
+        }
         guard fullyRendered else { return }
         isDrawn = true
         WorldStages.reach("map whole")
-        view.lift()
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }

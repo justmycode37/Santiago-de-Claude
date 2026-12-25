@@ -553,6 +553,7 @@ struct MapHostTests {
         func asleep(_ now: Bool) { sleeps.append(now) }
         var whole = true, asks = 0, whenAsked: (Int) -> Void = { _ in }, behinds: [Bool] = []
         var isWhole: Bool { asks += 1; whenAsked(asks); return whole }
+        var isBare = false
         func behind(_ now: Bool) { behinds.append(now) }
         /// Made anew for each style, as the real one, unless the test brings its own.
         var sight: MLNStyleLayer?, hasSight = false
@@ -605,6 +606,67 @@ struct MapHostTests {
         layer.surface.setShapes([])
         host.world = nil
         #expect(host.showsFlat && host.showsFlatNames && seen() == before.filter { $0.key != way })
+    }
+
+    /// Far away the map is there at once, behind a picture of what was seen: that goes when the flat map has drawn and the world has something everywhere.
+    @Test func whatWasSeenStaysUntilTheWorldHasGround() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        try await inWindow {
+            #expect(await until { host.isAtRest && host.view.curtain == nil })
+            let world = World("one"), map = host.view.map
+            world.isBare = true
+            host.world = world
+            model.fit([Self.c(7.43, 46.94), Self.c(7.45, 46.95)])
+            #expect(abs(host.frame.center.longitude - 7.44) < 0.05 || abs(map.centerCoordinate.longitude - 7.44) < 0.05)
+            #expect(host.view.curtain != nil)
+            world.isBare = false
+            host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
+            #expect(host.view.curtain != nil, "the flat map was not whole yet")
+            world.isBare = true
+            host.mapViewDidFinishRenderingFrame(map, fullyRendered: true)
+            #expect(host.view.curtain != nil, "the world's ground is bare")
+            // (the flat map is at work again under the world: the ground alone counts now)
+            world.isBare = false
+            host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
+            #expect(host.view.curtain == nil, "the ground is there")
+        }
+    }
+
+    /// With Reduce Motion nothing flies: what is far away fades. What follows something goes on as it did.
+    @Test func reducedMotionFadesToo() {
+        #expect(MapHost.fadesToo(.smooth, isReduced: true))
+        #expect(!MapHost.fadesToo(.linear, isReduced: true) && !MapHost.fadesToo(.smooth, isReduced: false))
+    }
+
+    /// Zoomed out in 3D the flat map comes back under the world before its names do: the tiles that come in between have the names all the same.
+    /// (With points of our own, which need no network.)
+    @Test func namesAreInTheTilesThatCameWithoutThem() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        try await inWindow {
+            let style = try #require(host.view.map.style)
+            let source = MLNShapeSource(identifier: "dots", features: (0..<400).map { k in
+                let p = MLNPointFeature()
+                p.coordinate = Self.c(Self.hb.longitude + Double(k % 20 - 10) * 0.004, Self.hb.latitude + Double(k / 20 - 10) * 0.004)
+                return p
+            }, options: nil)
+            style.addSource(source)
+            let dots = MLNCircleStyleLayer(identifier: "dots", source: source), names = MLNSymbolStyleLayer(identifier: "dot-names", source: source)
+            names.iconImageName = NSExpression(forConstantValue: "room|12|12")
+            names.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            style.addLayer(dots)
+            style.addLayer(names)
+            func seen(_ l: MLNStyleLayer) -> Int { host.view.map.visibleFeatures(in: host.view.map.bounds, styleLayerIdentifiers: [l.identifier]).count }
+            func aside() -> Double { ((names.iconTranslation?.constantValue as? NSValue)?.cgVectorValue.dx).map(Double.init) ?? 0 }
+            #expect(await until { seen(dots) > 0 && seen(names) > 0 })
+            let near = seen(dots)
+            host.showsFlatNames = false
+            #expect(aside() > 1e4)
+            model.setCamera(center: Self.hb, zoom: 12, duration: 0)
+            #expect(await until { host.isAtRest && abs(host.frame.zoom - 12) < 0.05 && seen(dots) > near * 4 })
+            host.showsFlatNames = true
+            #expect(aside() == 0)
+            #expect(await until { seen(names) > near * 4 }, "\(seen(names)) names of \(seen(dots)), \(near) from nearby")
+        }
     }
 
     /// Under the world in 3D the way behind a traveller goes on every second: the flat map gets it when it is seen again.
@@ -1247,6 +1309,17 @@ struct MapHostTests {
     }
 
     /// The map may still be on its way to rest when its model goes: it ends then, and asks nothing of it.
+    /// Frames come before the style does, with nothing in them; and all of a map has come only long after the first trains. (Without a window the map draws none: they are said here.)
+    @Test func theMapIsDrawnFromItsFirstFrameWithAStyle() async throws {
+        let bare = MLNMapView(frame: screen.bounds, styleURL: URL(fileURLWithPath: "/nowhere/style.json"))
+        try #require(bare.style == nil)
+        host.mapViewDidFinishRenderingFrame(bare, fullyRendered: false)
+        #expect(!model.hasDrawn)
+        #expect(await until { host.view.map.style != nil })
+        host.mapViewDidFinishRenderingFrame(host.view.map, fullyRendered: false)
+        #expect(model.hasDrawn)
+    }
+
     @Test func aMapWithoutItsModelIsStill() async throws {
         var model: MapModel? = MapModel(defaults: UserDefaults(suiteName: "map-host-tests")!)
         let host = try #require(model?.hostView()), layer = Layer(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))

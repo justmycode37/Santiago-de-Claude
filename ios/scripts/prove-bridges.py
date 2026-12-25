@@ -29,7 +29,7 @@ OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's w
 LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
 # Footbridges that climb more than a metre for each metre at one place, 2 m long, in the survey's own line of them: steps at an end.
 STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C".split())
-KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed"]
+KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
          ("Hardbrücke, Zürich", 8.51704, 47.38508, (2, 3, 4), None, 411, 5), ("Sitter, SOB", 9.32431, 47.39973, (0,), None, 686, 4), ("Ganterbrücke", 8.05227, 46.29527, (3,), None, 1450, 21),
@@ -268,12 +268,17 @@ def gaps(f, cache):
     bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e) and int(f["id"][n]) not in modelled]
     # A deck lies along its way: not across it, though it may be wider than long, and without a hook. (Winding stairs turn back too: where the deck is the survey's line, point by point, it is right.)
     is_line = lambda l, q: len(l) == len(q) and min(np.hypot(*(l - p)[:, :2].T).max() for p in (q, q[::-1])) < 0.3
+    # (a short one whose last part is led round into another road still begins along its way; one with its side taken for its middle does so at neither end)
+    def led_round(l, q):
+        r, d = g.run(l)[-1], q[-1, :2] - q[0, :2]
+        ends = [np.diff(g.at(l, v)[:, :2], axis=0)[0] for v in ([0, min(3, r / 3)], [r - min(3, r / 3), r])]
+        return any(abs(e @ d) > 0.9 * np.hypot(*e) * np.hypot(*d) for e in ends)
     turned, own = [], [{int(v): i for i, v in enumerate(l.t["id"]) if len(l[i]) > 1} for l in (road, rail)]
     for n, l in enumerate(lines):
         rides = int(KINDS[f["way"][n]] in ("rail", "narrow", "tram"))
         i = own[rides].get(int(f["id"][n]))
         # (eight digits are not enough to be sure: another thing somewhere else may have them too)
-        if i is not None and not f["cut"][n] and np.hypot(*((q := (road, rail)[rides][i])[:, :2].mean(0) - l[:, :2].mean(0))) < 500 and (g.across(l, q) or g.turns_back(l, 0.5, -0.1) and not g.turns_back(q, 0.1, 0.1) and not is_line(l, q)): turned.append(n)
+        if i is not None and not f["cut"][n] and np.hypot(*((q := (road, rail)[rides][i])[:, :2].mean(0) - l[:, :2].mean(0))) < 500 and (g.across(l, q) and not led_round(l, q) or g.turns_back(l, 0.5, -0.1) and not g.turns_back(q, 0.1, 0.1) and not is_line(l, q)): turned.append(n)
     print(f"  {len(turned)} decks lie across their way or have a hook")
     bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) at {lines[n][0, 0]:.0f}, {lines[n][0, 1]:.0f} lies across its way or has a hook" for n in turned]
     # Two decks that go on into each other meet.

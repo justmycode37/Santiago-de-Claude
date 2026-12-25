@@ -328,6 +328,7 @@ final class WorldMap: MapWorld {
         asksForFrame(always: true)
     }
     var isWhole: Bool { renderer.isDone(alone: isOffline || !door.isOpen) }
+    var isBare: Bool { renderer.isBare }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }

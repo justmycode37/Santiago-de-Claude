@@ -23,7 +23,7 @@ import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
 import { focusOn } from '../announce.ts';
-import { ll, type StopCall } from '../kante-api.ts';
+import { Mode, ll, type StopCall } from '../kante-api.ts';
 export type { WalkFacts } from './journey-notes.ts';
 
 const HEAD_SEL = 'h1, h2, [role="heading"], .jhead-times b', FARE_API = 'https://transport.opendata.ch/v1/';
@@ -87,9 +87,14 @@ export function ticketLink() {
   const rides = rideSteps(), a = rides[0]?.s.from, b = rides.at(-1)?.s.to, dep = a?.aimedDep ?? a?.dep;
   if (!a || !b || !sbbStopId(stopUic(a)) || !sbbStopId(stopUic(b)) || dep == null) return null;
   const stop = (c: StopCall) => `${stopName(c).replace(/[_~]/g, ' ')}_I${sbbStopId(stopUic(c))}`, p = swissTicketTime(dep * 1000);
-  const q = new URLSearchParams({ stops: `${stop(a)}~${stop(b)}`, day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}_${p.minute}`, moment: 'dep', trip: '0_0' });
+  // Of a single ride SBB's offer for its first connection, which is this one. With changes SBB's connections by the same way: its first one may
+  // leave in the same minute and go another way for another price (docs/journeys.md, "The ticket").
+  const single = rides.length === 1, trains = rides.filter((st) => st.s.legs[0]?.line?.mode === Mode.RAIL);
+  const changes = trains.slice(0, -1).map((st) => st.s.to).filter((c): c is StopCall => !!c && !!sbbStopId(stopUic(c))).slice(0, 5);
+  const q = new URLSearchParams({ stops: [a, ...changes, b].map(stop).join('~'), day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}_${p.minute}`, moment: 'dep',
+    ...(single ? { trip: '0_0' } : changes.length && { via: 'true' }) });
   const el = Object.assign(h('a', 'pill-btn ticket', kIcon('ticket', 18), h('span', 'tk-long', 'Get ticket'), h('span', 'tk-short', 'Ticket')),
-    { href: `https://www.sbb.ch/en/offer?${q}`, target: '_blank', rel: 'noopener' });
+    { href: `https://www.sbb.ch/en${single ? '/offer' : ''}?${q}`, target: '_blank', rel: 'noopener' });
   el.setAttribute('aria-label', 'Get a ticket for this journey on sbb.ch');
   return el;
 }

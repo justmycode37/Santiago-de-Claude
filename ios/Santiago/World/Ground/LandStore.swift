@@ -18,6 +18,11 @@ final class LandStore {
     private(set) var empty: Set<TileKey> = []
     /// Grows with every tile that comes: what stands on the land looks again.
     private(set) var version = 0
+    /// Recent `(version, rect)` land changes (arrivals and evictions) so callers (e.g. `BridgePart`) can skip unrelated distant land updates without scanning.
+    private var changes: [(version: Int, rect: MercatorRect)] = []
+    /// Minimum `since` version for which `changes` is complete; raised when entries drop off the 64-entry ring or on `clear`.
+    private var changeFloor = 0
+    private static let maxChanges = 64
     private var busy: Set<TileKey> = []
     /// Tiles that came before the one above them; pauses prediction at `maxEarly` and resumes at `resumeEarly` to avoid oscillation.
     private var early: [TileKey: TileBlob] = [:] {
@@ -37,6 +42,8 @@ final class LandStore {
     private var generation = 0
     /// Monotonic identity for each published `LandSlot` so retained overview tiles (z6–z9) still receive their off-main `LandSheet` across `clear(_:)`.
     private var nextSerial: UInt64 = 0
+    /// Warm-start slots whose off-main height `LandSheet` is still being opened, keyed by slot serial and precomputed tile rect.
+    private var pendingSheets: [TileKey: (serial: UInt64, rect: MercatorRect)] = [:]
     /// For tests: pauses warm off-main `LandSheet` attachment right before applying it to the slot.
     var beforeWarmSheetAttach: (() async -> Void)?
 
@@ -143,6 +150,31 @@ final class LandStore {
         }
     }
 
+    private func recordChange(version v: Int, rect: MercatorRect) {
+        if changes.count >= Self.maxChanges {
+            let overflow = changes.count - Self.maxChanges + 1
+            let droppedVersion = changes[overflow - 1].version
+            changes.removeFirst(overflow)
+            changeFloor = max(changeFloor, droppedVersion)
+        }
+        changes.append((v, rect))
+    }
+
+    private func bumpVersion(in rect: MercatorRect) {
+        version += 1
+        recordChange(version: version, rect: rect)
+    }
+
+    /// Whether any land arrival or eviction strictly after `since` overlapped `rect` (conservatively `true` before first look, across `clear`, or when older entries fell off the 64-entry ring).
+    func changed(since: Int, in rect: MercatorRect) -> Bool {
+        if since >= version { return false }
+        guard since >= changeFloor else { return true }
+        for c in changes where c.version > since {
+            if c.rect.meets(rect) { return true }
+        }
+        return false
+    }
+
     /// Copies a tile over, away from the main thread; nothing draws from it before that is done.
     /// Every tile published into `slots` requires its parent in `slots` so `height(at:)`/`off(at:)` never expose undrawn land.
     /// On warm visits the GPU-layout mesh is mapped from disk and copied straight to the GPU once its parent is present.
@@ -189,21 +221,24 @@ final class LandStore {
                         var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial)
                         if let preopened { slot.sheet = preopened.sheet }
                         slots[key] = slot
-                        version += 1
+                        bumpVersion(in: slot.rect)
                         cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                         done()
                         if let sheetTask {
+                            pendingSheets[key] = (serial, slot.rect)
                             Task { [weak self] in
                                 let opened = await sheetTask.value
                                 if let hook = self?.beforeWarmSheetAttach { await hook() }
-                                guard let self, var slot = self.slots[key], slot.serial == serial else { return }
+                                guard let self else { return }
+                                if self.pendingSheets[key]?.serial == serial { self.pendingSheets[key] = nil }
+                                guard var slot = self.slots[key], slot.serial == serial else { return }
                                 if let (sheet, own) = opened {
                                     slot.sheet = sheet
                                     self.slots[key] = slot
                                     self.bytes += own
                                     if var p = self.places[slot.place] { p.bytes += own; self.places[slot.place] = p }
                                     self.drop(to: self.limit, gpu)
-                                    self.version += 1
+                                    self.bumpVersion(in: slot.rect)
                                     self.cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                                     done()
                                 } else {
@@ -211,7 +246,7 @@ final class LandStore {
                                     guard let current = self.slots[key], current.serial == serial else { return }
                                     self.evictSubtree(key, gpu)
                                     self.nothing(at: key)
-                                    self.version += 1
+                                    self.bumpVersion(in: current.rect)
                                     done()
                                 }
                             }
@@ -254,6 +289,7 @@ final class LandStore {
             if slots[child] != nil { evictSubtree(child, gpu) }
         }
         guard let current = slots.removeValue(forKey: key) else { return }
+        pendingSheets[key] = nil
         if let p = places[current.place] {
             gpu.arena.give(p.slice, after: gpu.ring.frame)
             bytes -= p.bytes
@@ -298,7 +334,7 @@ final class LandStore {
             places[place] = Place(slice: slice, triangles: vertices, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
             slots[key] = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial())
-            version += 1
+            bumpVersion(in: sheet.rect)
             cascadeChildren(of: key, gpu: gpu, now: now, done: done)
             done()
         }
@@ -387,6 +423,8 @@ final class LandStore {
         let old = slots.filter { $0.key.level > first && uses[$0.value.place] < last }.sorted { (uses[$0.value.place], -$0.key.level) < (uses[$1.value.place], -$1.key.level) }
         for (key, slot) in old where bytes > size && !(0..<4).contains(where: { slots[LandGrid.child(key, $0)] != nil }) {
             slots[key] = nil
+            pendingSheets[key] = nil
+            recordChange(version: version + 1, rect: slot.rect)
             guard let place = places[slot.place] else { continue }
             gpu.arena.give(place.slice, after: gpu.ring.frame)
             bytes -= place.bytes
@@ -400,6 +438,8 @@ final class LandStore {
         early = [:]
         earlySheets = [:]
         drop(to: 0, gpu, all: true)
+        changes.removeAll(keepingCapacity: true)
+        changeFloor = version + 1
     }
 
     /// Down to so many bytes, what is on the screen stays.
@@ -448,6 +488,12 @@ final class LandStore {
     /// The land that is there within a square, the finest first (never decodes on the main thread).
     func sheets(in rect: MercatorRect) -> [LandSheet] { slots(in: rect).compactMap(\.sheet) }
 
+    /// Whether any warm-start land slot overlapping `rect` is still waiting for its off-main height `LandSheet`.
+    func hasPendingSheet(in rect: MercatorRect) -> Bool {
+        guard !pendingSheets.isEmpty else { return false }
+        return pendingSheets.values.contains { $0.rect.meets(rect) }
+    }
+
     /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.
     /// Counts only slots whose `sheet` is ready so `off(at:)` never claims fine accuracy while `height(at:)` still falls back to a coarser parent.
     func off(at p: CLLocationCoordinate2D) -> Double? {
@@ -474,6 +520,7 @@ nonisolated struct LandSource: TileSource {
     var version: Int { dated.start.day * 100 + LandMesh.version }
     /// (its heights are looked up in the tile itself for as long as it stands)
     var isMapped: Bool { true }
+    var isLand: Bool { true }
     func proof(_ key: TileKey) -> URL? { dated.proof }
     func refused(_ key: TileKey) { dated.lost(web) }
     func url(_ k: TileKey) -> URL? {

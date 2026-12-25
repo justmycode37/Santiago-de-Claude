@@ -60,8 +60,10 @@ nonisolated struct HopWayData: Sendable, Equatable {
     /// (one object for all that tell of the way: a hop is copied many times in a frame)
     final class Beyond: Sendable, Equatable {
         let start: EncodedPath, end: EncodedPath
-        init(start: EncodedPath, end: EncodedPath) { (self.start, self.end) = (start, end) }
-        static func == (a: Beyond, b: Beyond) -> Bool { a === b || a.start == b.start && a.end == b.end }
+        /// Metres of track there are before and after the way where the track ends, at a buffer: no part of a train stands further on. nil: it goes on, or that is not known.
+        let before: Double?, after: Double?
+        init(start: EncodedPath, end: EncodedPath, before: Double? = nil, after: Double? = nil) { (self.start, self.end, self.before, self.after) = (start, end, before, after) }
+        static func == (a: Beyond, b: Beyond) -> Bool { a === b || a.start == b.start && a.end == b.end && a.before == b.before && a.after == b.after }
     }
 
     init(path: String? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {

@@ -38,8 +38,10 @@ final class Station3DStore {
     @ObservationIgnored private var asked = 0
     private struct Doors: Equatable { var from: StationRouter.StopRef?; var to: StationRouter.StopRef? }
     @ObservationIgnored private var aimed: Doors?
-    /// Where the walk that was asked for ends, at the platform: the nearest door is looked for from there, whatever way is shown meanwhile.
+    /// Where the walk that was asked for reaches the platform: the nearest door is looked for from there, whatever way is shown meanwhile. nil: it is
+    /// looked for once a door is, as the walk goes on along the platform to the train (`Station3DRequest.platformEnd`).
     @ObservationIgnored private var platformEnd: Station3D.XY?
+    @ObservationIgnored private var platformEnds = PlatformEnds()
 
     // Find your way
     private(set) var choices: StationChoices?
@@ -107,7 +109,8 @@ final class Station3DStore {
             try Task.checkCancellation()
             if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: model.levels.floor(of: level)) }
             (self.model, controller, route, state) = (model, c, first, c.state)
-            platformEnd = first?.points.last?.xy
+            platformEnds = PlatformEnds()
+            platformEnd = request.to?.isSpot == true && model.layout == nil ? nil : first?.points.last?.xy
             // (light turned to dark meanwhile)
             await c.setLook(self.look)
             if model.layout == nil { choices = await Self.choices(model, day: request.day) }
@@ -149,6 +152,7 @@ final class Station3DStore {
         StationRouter.route(m, from: a, to: b, prefs: p)
     }
     @concurrent private static func walk(_ w: StationJourneyWalk?, in m: Station3D.Model, level: Double) async -> Route? { w?.route(in: m, fallbackLevel: level) }
+    @concurrent private static func platformEnd(of r: Station3DRequest, in m: Station3D.Model, _ p: StationRouter.Prefs) async -> Station3D.XY? { r.platformEnd(in: m, prefs: p) }
     @concurrent private static func choices(_ m: Station3D.Model, day: String?) async -> StationChoices { StationChoices(m, day: day) }
 
     /// The journey's walk through a layout; else the engine's from here to the platform.
@@ -275,7 +279,9 @@ final class Station3DStore {
     private func door(of role: StationTrain.Role) async {
         if let r = ride(role), r.wantsNearestDoor, let shown = r.shown {
             let ask = asked
-            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: platformEnd, coaches: shown.coaches, missing: r.plan?.missing)
+            var end = platformEnd
+            if end == nil, let model { end = await platformEnds.end(prefs) { [request, prefs] in await Self.platformEnd(of: request, in: model, prefs) } }
+            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: end, coaches: shown.coaches, missing: r.plan?.missing)
             guard ask == asked, !Task.isCancelled else { return }
             if let p { update(role) { ($0.nearestWhy, $0.plan) = (r.plan?.missing, p) } }
         }

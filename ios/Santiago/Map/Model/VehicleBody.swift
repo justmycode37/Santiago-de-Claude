@@ -77,7 +77,8 @@ nonisolated final class VehicleBodies {
         let now = stand ? nil : v.way?.path.flatMap { line($0, from: a == 0 ? start : nil, to: b == 1 ? end : nil) }
         // (a train that turns round stands along the way it came, and leaves with its rear on what lay before its front)
         if let n = next, let l = stand ? behind : now, Self.turnsBack(l, n) { next = nil }
-        if let l = behind, let now, Self.turnsBack(l, now) { behind = nil }
+        // (nor does it lie on the way it came where only a later part of this one is known: that one ended further back)
+        if let l = behind, let now, a > 0 || Self.turnsBack(l, now) { behind = nil }
         guard let h = stand ? next ?? behind : now else { return nil }
         let onBehind = stand && next == nil, total = h.lengthKm, path = stand ? (onBehind ? camePath : nextPath) : v.way?.path
         var onward = !stand && b >= 1 ? next : nil, rear = onBehind ? nil : behind, behindPath = camePath
@@ -86,11 +87,47 @@ nonisolated final class VehicleBodies {
         if onward == nil { nextPath = on?.beyond?.end; onward = nextPath.flatMap { line($0) } }
         if rear == nil { behindPath = on?.beyond?.start; rear = behindPath.flatMap { line($0) } }
         let km = stand ? (onBehind ? total : 0) : (b > a ? (VehicleMotion.onRope(VehicleMotion.clamp01(f), v.way, h) - a) / (b - a) : 0) * total
-        var c = km - inset(v, share: f, length: length) / 1000
-        if !rail, rear == nil, !onBehind { c = half + Self.ease(c - half, half) }
+        // (what keeps it back does so on its way: taken off afterwards it would push it back where it goes slower than its times say. Two buses that begin at one stop stand in a row before it; two trains do not, for which there is no track there)
+        var c = km - (inset(v, share: f, length: length) + back) / 1000
+        if !rail, rear == nil, !onBehind { c = half + Self.ease(max(0, c) - half, half) + min(0, c) }
         if !rail, onward == nil, !v.goesOn { let last = max(half, total - half); c = last - Self.ease(last - c, half) }
+        // A train stands before the end of its track, with its front or its rear at the buffer: some stations' boarding points are there, not in the middle of the platform.
+        if v.mode == .rail {
+            // (between two stops near each other the buffer may be beyond the way before this one, or the next: so it lies at the end of one as at the start of the other)
+            func beyond(_ own: Double?, _ way: HopWayData?, _ line: LiveLine?, _ isOther: Bool, _ further: Double?) -> Double {
+                guard isOther, let line else { return Self.missing(own, half) }
+                guard let way, way.start <= 0, way.end >= 1 else { return 0 }
+                return Self.missing(further.map { $0 + line.lengthKm * 1000 }, half)
+            }
+            c = Self.within(c, total, before: beyond(on?.beyond?.before, came, rear, rear != nil && behindPath != on?.beyond?.start, came?.beyond?.before),
+                            after: beyond(on?.beyond?.after, v.onward?.way, onward, onward != nil && nextPath != on?.beyond?.end, v.onward?.way.beyond?.after))
+        }
         let ride = path.map { RideWay(behind: rear == nil ? nil : behindPath, now: $0, next: onward == nil ? nil : nextPath, mode: v.mode, length: total * 1000, back: (rear?.lengthKm ?? 0) * 1000) }
-        return Place(line: h, middle: c - back / 1000, half: half, next: onward, behind: rear, rail: rail, ride: ride)
+        return Place(line: h, middle: c, half: half, next: onward, behind: rear, rail: rail, ride: ride)
+    }
+
+    /// Kilometres of half a train for which there is no track beyond its way.
+    private static func missing(_ track: Double?, _ half: Double) -> Double { track.map { half - $0 / 1000 }.flatMap { $0 > 0.0001 ? $0 : nil } ?? 0 }
+    /// A place on a way `total` long, led so that it begins `before` further on and ends `after` earlier. From the stop it goes at half the pace its times have and comes to all of it within three times
+    /// that length, or on a shorter way as far as there is room: so it leaves and halts when its times say, without a jerk, and never goes faster.
+    private static func within(_ c: Double, _ total: Double, before: Double, after: Double) -> Double {
+        let short = before + after
+        guard short > 0 else { return c }
+        // (longer than all the track there is: as much of it is beyond one end as beyond the other. Of a way shorter than what is missing at one end it stands beyond the other, until it has track enough)
+        guard short < total else { return before > 0 && after > 0 ? (before + total - after) / 2 : before > 0 ? before : total - after }
+        let far = min(3, total / short), mean = 1 - 1 / far, least = 0.75 * mean, n = 4 / mean - 4
+        func led(_ x: Double, _ s: Double) -> Double {
+            let x = max(0, x), long = far * s
+            return x >= long ? x : s + x * (least + (1 - least) * pow(x / long, n) / (n + 1))
+        }
+        if before > 0, c < far * before { return led(c, before) }
+        if after > 0, total - c < far * after { return total - led(total - c, after) }
+        return c
+    }
+    /// Whether it may stand elsewhere than its times say, as the track ends there. - Parameter before: the hop it came with
+    func isShort(_ v: VehicleHop, length: Double, before: VehicleHop?) -> Bool {
+        func ends(_ w: HopWayData?) -> Bool { w?.beyond.map { min($0.before ?? .infinity, $0.after ?? .infinity) < length / 2 } ?? false }
+        return v.mode == .rail && (ends(v.way) || ends(v.behind) || ends(v.onward?.way) || ends(before?.way))
     }
 
     /// One way ends where the next begins, back the way it came.
@@ -170,6 +207,12 @@ nonisolated final class VehicleBodies {
         place(v, share: f, length: length, before: before, back: back).map { p in
             Lie(points: Self.stretch(p.line, p.middle - p.half, p.middle + p.half + ahead / 1000, next: p.next, behind: p.behind, rail: p.rail), ride: p.ride, rear: (p.middle - p.half) * 1000)
         }
+    }
+    /// Its middle, a place on its way 5 m further on, and how many metres along the ways it lies on, which are these, the middle is.
+    func middle(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double) -> (at: CLLocationCoordinate2D, toward: CLLocationCoordinate2D, metres: Double, ride: RideWay?)? {
+        guard let p = place(v, share: f, length: length, before: before, back: back) else { return nil }
+        let l = Self.stretch(p.line, p.middle, p.middle + 0.005, next: p.next, behind: p.behind, rail: p.rail)
+        return l.first.flatMap { a in l.last.map { (a, $0, p.middle * 1000, p.ride) } }
     }
     struct Lie { var points: [CLLocationCoordinate2D], ride: RideWay?, rear: Double }
 }

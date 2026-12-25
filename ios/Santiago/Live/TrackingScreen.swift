@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The followed journey in the sheet: at its lowest what to do now, very large, and the buttons; at half its height also when it is there and
-/// the step under way; as far up as it goes the whole journey with its live times, at the step under way. The trip on one line floats over the map (`TripPill`). Leaving this screen does not end following: "End" does.
+/// The followed journey in the sheet: what to do now, very large, and the buttons; at its lowest only that. Pulled up, the whole journey with its live
+/// times runs under it, at the step under way (`TripList`); as far up as it goes it has the sheet for itself. The trip on one line floats over the map
+/// (`TripPill`). Leaving this screen does not end following: "End" does.
 struct TrackingScreen: View {
     let journeyID: String
 
@@ -11,9 +12,17 @@ struct TrackingScreen: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.halfSheet) private var halfSheet
     /// It was followed here: that it is not any more means that it has ended.
     @State private var wasFollowed = false
-    @State private var hand = ListHand()
+    @State private var keeper = TripListKeeper()
+    @State private var recenters = 0
+    /// How high what to do now is, and the hint about the position under it.
+    @State private var headHeight: CGFloat = 0
+    @State private var hintHeight: CGFloat = 0
+    /// What to do now stays over the list; and what is behind them is folded, as the list begins with it. (Kept while they are at half height.)
+    @State private var isPinned = true
+    @State private var folds = false
 
     var body: some View {
         Group {
@@ -21,54 +30,37 @@ struct TrackingScreen: View {
                 ScrollViewReader { list in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 28) {
-                            if !isWhole {
-                                VStack(alignment: .leading, spacing: 20) {
-                                    TripNowHead()
-                                    placeHint
+                            if !isWhole, !isPinned { now }
+                            VStack(alignment: .leading, spacing: 28) {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
+                                    steps(trip)
                                 }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
+                                if !hasHintAtHead { placeHint(isShort: false) }
+                                noticeHint
                             }
-                            VStack(alignment: .leading, spacing: 14) {
-                                TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
-                                steps(trip)
-                                if !isWhole {
-                                    Button("Show full journey") { 
-                                        Haptics.play(.select)
-                                        if tracking.focus != nil { tracking.look(at: nil) }
-                                        app.detent = .large
-                                    }
-                                    .buttonStyle(.chip())
-                                }
-                            }
-                            // (at the lowest height only what to do now)
-                            .modifier(Unseen(isLow))
-                            if isWhole { placeHint }
-                            noticeHint.modifier(Unseen(isLow))
+                            .modifier(UnderNow(low: hasLow ? PresentationDetent.now(app.nowHeight) : nil, isUnseen: isLow))
                         }
                         .animation(still ? nil : .smooth(duration: 0.25), value: app.detent)
                         .padding(.horizontal, 24)
-                        .padding(.top, 26)
+                        .padding(.top, isPinned && !isWhole ? 12 : 6)
                         .padding(.bottom, 24)
-                        .id(Self.top)
+                        .id(TripList.Place.top)
                     }
+                    // (there is nothing to scroll at the lowest height: a finger on it pulls the sheet, and with it the journey, up)
+                    .scrollDisabled(isLow)
                     .sceneScroll()
                     .softEdges()
-                    .onScrollPhaseChange { _, phase in hand.isOn = phase == .tracking || phase == .interacting }
-                    .task(id: isWhole) {
-                        hand.begin()
-                        let whole = isWhole
-                        // (from the start of the trip its heading stays to be seen, and once they are there no step is under way)
-                        let step = isWhole && !tracking.isArrived ? tracking.currentStep.flatMap { $0 > 0 ? $0 : nil } : nil
-                        if step == nil { list.scrollTo(Self.top, anchor: .top) }
-                        // (once the sheet has its height, and the steps are there. Made small as the glide of before comes to its end, the list
-                        // loses the way to its top: then once more. Not out of somebody's hand)
-                        guard step != nil || !isWhole, (try? await Task.sleep(for: .milliseconds(350))) != nil, hand.isFree, isWhole == whole else { return }
-                        withAnimation(still ? nil : .snappy) {
-                            if let step { list.scrollTo(StepAnchor(step: step), anchor: .top) } else { list.scrollTo(Self.top, anchor: .top) }
-                        }
-                    }
+                    .mask { UnderHead() }
+                    .onScrollPhaseChange { _, phase in keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating }
+                    .task(id: ask) { await go(list) }
+                }
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    if isPinned, !isWhole { now.padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 10).transition(.opacity) } else { BarRoom(height: 20) } // (the grabber)
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
+                .onChange(of: Pinning(detent: app.detent, head: headHeight, sheet: halfSheet, isLarge: size.isAccessibilitySize), initial: true) { pin($0, $1) }
+                .onChange(of: nowHeight, initial: true) { _, h in if h > 0 { app.nowHeight = h } }
             } else if wasFollowed {
                 SheetNote("This journey has ended", symbol: "flag.checkered").frame(maxHeight: .infinity, alignment: .top)
             } else if app.journeys.journey(id: journeyID) == nil {
@@ -86,29 +78,77 @@ struct TrackingScreen: View {
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
         // (the map is theirs again)
-        .onChange(of: tracking.camera.state) { _, s in if s == .on { tracking.showWhole() } }
+        .onChange(of: tracking.camera.state) { _, s in if s == .on { tracking.showWhole(); recenters += 1 } }
         .onDisappear {
             tracking.showWhole()
             if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
         }
     }
 
-    private static let top = "top"
     private var isWhole: Bool { app.detent == .large }
-    /// (with very large text the lowest height is half the screen)
-    private var isLow: Bool { app.detent == .peek && !size.isAccessibilitySize }
+    /// The lowest height, with what to do now alone. (With very large text it is half the screen; and where it has no room even for that, the list is there
+    /// and scrolls, as at half height.)
+    private var isLow: Bool { app.detent == .peek && hasLow }
+    private var hasLow: Bool { !size.isAccessibilitySize && headHeight <= PresentationDetent.nowMost - PresentationDetent.nowFoot }
+
+    private struct Pinning: Equatable { var detent: PresentationDetent, head: CGFloat, sheet: CGFloat, isLarge: Bool }
+    private func pin(_ old: Pinning, _ new: Pinning) {
+        let stays = new.detent == .half && old.detent == .half && old.isLarge == new.isLarge
+        let pins = !new.isLarge && TripList.pins(head: new.head + 36, sheet: new.sheet, was: stays ? isPinned : nil) // (with its own padding)
+        if !stays { folds = !pins }
+        isPinned = pins
+    }
+    private var hasPlaceHint: Bool { tracking.gpsOff || tracking.gpsRough }
+    /// What keeps the app from knowing where they are is told with what to do now, in short; but not where only a little of the journey would be left to
+    /// see, nor where the lowest height has no room for both.
+    private var hasHintAtHead: Bool { !isWhole && (isLow ? fitsHint : !isPinned) }
+    private var fitsHint: Bool { TripList.fits(head: headHeight, hint: hintHeight, lowest: PresentationDetent.nowMost - PresentationDetent.nowFoot) }
+    private var nowHeight: CGFloat { headHeight > 0 ? headHeight + (hasPlaceHint && hintHeight > 0 && fitsHint ? hintHeight + TripList.gap : 0) : 0 }
+
+    private var now: some View {
+        VStack(alignment: .leading, spacing: TripList.gap) {
+            TripNowHead().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
+            if hasHintAtHead, hasPlaceHint { placeHint(isShort: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hintHeight = $0 } }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var ask: TripList.Ask {
+        .init(height: isWhole ? .whole : isLow ? .low : .half, focus: tracking.focus?.step, current: tracking.currentStep, isArrived: tracking.isArrived, isPinned: isPinned, recenters: recenters)
+    }
+    /// The list goes to its step, once nobody has it in their hand.
+    private func go(_ list: ScrollViewProxy) async {
+        let ask = ask, isNew = keeper.done == nil, isResting = keeper.done?.height == ask.height
+        func go(animated: Bool) {
+            withAnimation(animated && !still ? .snappy : nil) {
+                if case .step(let n) = ask.place { list.scrollTo(StepAnchor(step: n), anchor: .top) } else { list.scrollTo(ask.place, anchor: .top) }
+            }
+        }
+        // (it counts from the first: who takes the list right after that has it)
+        if isNew {
+            go(animated: false)
+            keeper.went(to: ask)
+        }
+        // (once the sheet has its height, and the steps are there)
+        if !isResting { guard (try? await Task.sleep(for: .milliseconds(350))) != nil else { return } }
+        while let left = keeper.wait(for: ask), left > 0 { guard (try? await Task.sleep(for: .seconds(left))) != nil else { return } }
+        guard keeper.wait(for: ask) != nil else { return keeper.stays(at: ask) }
+        go(animated: ask.height != .low && !isNew)
+        keeper.went(to: ask)
+    }
 
     private func steps(_ trip: JourneyTimeline) -> some View {
         var c = SheetContext(app: app, store: app.journeys, journey: trip.journey, now: Date(timeIntervalSince1970: tracking.now))
         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
+        // (what is behind them is folded where the list begins with what to do now: the step under way comes right after it)
         return JourneyStepsView(timeline: trip, context: c, focus: Binding { tracking.focus } set: { tracking.look(at: $0) }, current: tracking.isArrived ? trip.steps.count : tracking.currentStep,
-                                only: isWhole ? nil : tracking.isArrived ? trip.steps.count : tracking.focus?.step ?? tracking.currentStep ?? 0, showsPassed: true)
+                                showsPassed: !ask.folds(folds))
     }
 
     /// What keeps the app from saying where to go, and the way to change it; the first one that is so.
-    @ViewBuilder private var placeHint: some View {
+    @ViewBuilder private func placeHint(isShort: Bool) -> some View {
         if tracking.gpsOff {
-            hint("Location is off: the journey is followed by its timetable.", detail: blind, "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
+            hint("Location is off: the journey is followed by its timetable.", detail: isShort ? nil : blind, "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
         } else if tracking.gpsRough {
             hint("Precise location is off: the journey is followed by its timetable.", "Use exact location") { app.location.askForPrecise() }
         }
@@ -142,12 +182,29 @@ struct TrackingScreen: View {
     private func leave() { app.paths[.map].removeAll { $0 == .tracking(journeyID) } }
 }
 
-/// What the lowest height has no room for: not seen, not read and not tapped.
-private struct Unseen: ViewModifier {
+/// The journey under what to do now: at the lowest height not seen, not read and not tapped; it comes up as the sheet is pulled. (The sheet's height is
+/// read here: the steps are not built again for it.)
+private struct UnderNow: ViewModifier {
+    /// The lowest height; nil: it has room for the journey too.
+    let low: CGFloat?
     let isUnseen: Bool
-    init(_ isUnseen: Bool) { self.isUnseen = isUnseen }
+    @Environment(AppModel.self) private var app
 
-    func body(content: Content) -> some View { content.opacity(isUnseen ? 0 : 1).allowsHitTesting(!isUnseen).accessibilityHidden(isUnseen) }
+    func body(content: Content) -> some View {
+        // (a sheet is 18 points taller than it is asked to be: `PresentationDetent.below`. At rest anywhere but at the lowest height all of it is seen)
+        content.opacity(isUnseen ? low.map { TripList.share(above: app.sheetHeight - $0 - 18) } ?? 1 : 1).allowsHitTesting(!isUnseen).accessibilityHidden(isUnseen)
+    }
+}
+
+/// What is seen of the list: nothing of it behind what to do now, whose large words the system's soft edge alone would leave standing in others, nor
+/// under the grabber.
+private struct UnderHead: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
+            Color.black.ignoresSafeArea()
+        }
+    }
 }
 
 /// What to do now, and that the live times are old. (Its metres change with every fix: read here, the steps below are not built again for them.)
@@ -257,14 +314,4 @@ private struct TripButtons: View {
     private func share() async {
         if let link = await app.journeys.share(trip.journey) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
     }
-}
-
-/// Whether somebody has taken a list since it was about to move by itself. (No view is drawn for it.)
-final class ListHand {
-    /// A finger is on it.
-    var isOn = false { didSet { if isOn, !oldValue { took = true } } }
-    private var took = false
-    /// (the finger that pulled the sheet to this height by its list may still be on it: it counts only if it stays)
-    func begin() { took = false }
-    var isFree: Bool { !took && !isOn }
 }

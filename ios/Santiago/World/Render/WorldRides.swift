@@ -161,14 +161,19 @@ final class WorldRides {
             let isFirst = p.heights == nil, on = world.ridesVersion
             guard let h = await Self.heights(track, under.make, part, files, isFirst: isFirst), era == self.era else { return }
             let now = CACurrentMediaTime()
-            if let old = p.heights { p.heights = WayHeights(h.heights, under: h.under, first: part.lowerBound, version: version, after: old, now: now) } else {
+            if let old = p.heights { p.heights = WayHeights(h.heights, under: h.under, aside: h.aside, first: part.lowerBound, version: version, after: old, now: now) } else {
                 // (whoever comes from the part beside it stood on that one's until now)
-                var before = h.before
+                var before = h.before, aside: [Int8]?
                 for j in [i - 1, i + 1] {
                     guard let beside = w.parts[j]?.heights else { continue }
-                    for k in part where abs(Double(k) * WayHeights.step - Self.middle(j)) < Self.reach { before[k - part.lowerBound] = Float(beside.sea(Double(k) * WayHeights.step, now)) }
+                    aside = aside ?? [Int8](repeating: 0, count: part.count)
+                    for k in part where abs(Double(k) * WayHeights.step - Self.middle(j)) < Self.reach {
+                        let metres = Double(k) * WayHeights.step
+                        before[k - part.lowerBound] = Float(beside.sea(metres, now))
+                        aside![k - part.lowerBound] = WayHeights.small(beside.aside(metres, now))
+                    }
                 }
-                p.heights = WayHeights(h.heights, under: h.under, first: part.lowerBound, version: version, from: before, now: now)
+                p.heights = WayHeights(h.heights, under: h.under, aside: h.aside, first: part.lowerBound, version: version, from: before, aside: aside, now: now)
             }
             (p.under, p.version) = (under.what, on)
             tell()
@@ -192,7 +197,7 @@ final class WorldRides {
 
     /// Those of the part alone.
     /// - Parameter isFirst: it was drawn by the places of its parts until now: those heights as well, to go on from
-    @concurrent private nonisolated static func heights(_ t: RideTrack, _ make: @Sendable () -> RideGround, _ part: Range<Int>, _ files: Files, isFirst: Bool) async -> (heights: [Float], under: [Bool], before: [Float])? {
+    @concurrent private nonisolated static func heights(_ t: RideTrack, _ make: @Sendable () -> RideGround, _ part: Range<Int>, _ files: Files, isFirst: Bool) async -> (heights: [Float], under: [Bool], aside: [Int8], before: [Float])? {
         let g = make()
         guard let h = RideProfile.heights(t, g, in: part) else { return nil }
         var before: [Float] = []
@@ -200,7 +205,7 @@ final class WorldRides {
             before = Array(h.heights[part])
             for (k, sea) in RideProfile.apart(t, g, in: part, files.tunnels, files.deep).enumerated() { if let sea { before[k] = Float(sea) } }
         }
-        return (Array(h.heights[part]), Array(h.under[part]), before)
+        return (Array(h.heights[part]), Array(h.under[part]), h.aside.isEmpty ? [] : Array(h.aside[part]), before)
     }
 
     /// What is drawn, for `RideProfile`.
@@ -208,7 +213,7 @@ final class WorldRides {
         let land = BridgeLand(sheets), there = land.isEmpty ? nil : land
         return RideGround(land: { p in there?.spot(p) }, rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first }, decks: { p, toward, mode, add in
             if let bridges { decks(bridges, p, toward, mode, land: { there?.spot($0)?.sea }, add) }
-        })
+        }, road: { p, toward, sea in bridges?.road(at: p, toward: toward, height: sea) })
     }
     /// The decks one of this kind may be on. A funicular keeps to the height they were measured at, also where a deck's end is drawn down to the land: it lies on its own bed, and its bridge may be a landmark (Zürich's Polybahn), whose ends stay where they are.
     nonisolated static func decks(_ bridges: BridgeIndex, _ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>, _ mode: Kante_V1_Mode, land: (CLLocationCoordinate2D) -> Double?, _ add: (Double, Double) -> Void) {

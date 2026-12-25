@@ -259,6 +259,12 @@ its own whose walks through a station model are routed the same way in the backg
 for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
 with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
+**Where a station model's walk begins and ends.** At a platform, the web app takes the way between the two platforms' nearest
+points (`s3End()` in `src/app/station-walk.ts` names the platform only, and `resolve()` in `src/station-route.ts` takes all of
+it), so in long stations the walk is shorter than what one walks and lies away from where the rides' lines end: measured over 77
+changes, up to 286 m (Lucerne 5 to 6: 32 m drawn, 130 m from train to train; the engine says 122 m). The iPhone app passes the
+quay's own point along (`stop.at`, which the router has for coach doors) and so draws one line; `ios/docs/journeys.md`.
+
 **How the list is kept up to date.** It is built again every 5 s and with each live update, but only the rows that
 came out differently are replaced (`updateItems()` in `src/app/sheet-content.ts`). They are compared with what each was
 built from, not with the page, whose words may be translated by then. A replaced row passes the focus on to the
@@ -814,3 +820,13 @@ The fare in the journey's footer comes from transport.opendata.ch's fare service
 timetable and names operators its own way ("SBB" where the engine says "Schweizerische Bundesbahnen SBB"), so the
 engine's rides are first found among its connections by their stops and times; only an exact match is priced.
 Without an answer the footer shows no price and the SBB ticket link still works.
+
+### The ticket
+
+**Get ticket** opens sbb.ch (`ticketLink()`; in the iOS app `TicketLink`). A journey of one ride opens SBB's offer for its first
+connection from that minute on (`/en/offer?stops=…&trip=0_0`): that is this one. A journey with changes opens SBB's list of
+connections by the same way, with each change from train to train as a "via" (`/en?stops=A~change~B&via=true`), to choose
+from. SBB's first connection may leave in the same minute and go another way, and a ticket counts only on its own way: on
+28 December 2026 the 09:53 from Oberdiessbach to Zug went by Bern and Zürich here (CHF 74, arriving at 11:59) and by Luzern
+at SBB (CHF 41, arriving at 12:21), whose list leaves out changes it holds for too short. sbb.ch shows prices with the Half
+Fare Travelcard to everybody who has not chosen otherwise.
