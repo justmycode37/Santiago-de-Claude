@@ -1128,6 +1128,41 @@ struct MapHostTests {
         #expect(await until { host.isAtRest })
     }
 
+    /// Too slow for 3D: the map goes flat, but not while it goes along with something. That asks for 60 frames a second, whatever the screen can do.
+    @Test func whatIsFollowedIn3DStaysIn3D() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            #expect(host.beat == 0)
+            model.in3D = true
+            let follower = NSObject()
+            model.takeCamera(follower) {}
+            model.goAlong(by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.beat - 1 / 60) < 0.0001 })
+            model.giveUp3D()
+            #expect(model.in3D && model.fall == nil)
+            model.releaseCamera(follower)
+            #expect(await until { host.beat == 0 })
+            model.giveUp3D()
+            #expect(!model.in3D && model.fall == .slow)
+        }
+    }
+
+    /// Off because it was too slow: another version tries again, the same one does not, and what was switched off by hand stays off.
+    @Test func anotherVersionTries3DAgain() {
+        func start(_ build: String, _ fall: WorldDiary.Fall?) -> (wants: Bool, fall: WorldDiary.Fall?) {
+            let d = UserDefaults(suiteName: "map-3d-again-\(UUID())")!
+            WorldDiary(build: build).keep(in: d)
+            d.set(fall?.rawValue, forKey: "santiago.world.fall")
+            let m = MapModel(defaults: d)
+            return (m.startAgain(false), m.fall)
+        }
+        let old = start("1.0 (1)", .slow), same = start(WorldDiary.app, .slow), byHand = start("1.0 (1)", nil), ended = start("1.0 (1)", .ended)
+        #expect(old.wants && old.fall == nil)
+        #expect(!same.wants && same.fall == .slow)
+        #expect(!byHand.wants && byHand.fall == nil)
+        #expect(!ended.wants && ended.fall == .ended)
+    }
+
     /// While nobody sees the map nothing moves the camera; seen again it is where that is which it goes along with.
     @Test func itStandsStillWhileNobodySeesIt() async throws {
         #expect(await until { layer.settled > 0 })
