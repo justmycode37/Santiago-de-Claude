@@ -42,6 +42,13 @@ nonisolated struct Budget: Sendable {
     /// What one frame may take, as the document has it: seconds.
     static let cpu = 0.0015, gpu = 0.005
 
+    /// Seconds from one frame to the next that count as in time: as the screen goes, but no sooner than whoever moves the map asks for them. (What the camera goes
+    /// along with moves it 60 times a second: on a screen that could do 120 every one of those frames would count as late.)
+    /// - Parameters:
+    ///   - screen: nil: not known yet
+    ///   - asked: 0: as often as the screen goes
+    static func due(screen: Double?, asked: Double) -> Double { max(screen ?? 1 / 60, asked) }
+
     private(set) var step = 0
     private var frames = 0, late = 0
     /// Draws in a frame this phone may have: few to begin with, and more only once frames with nearly as many had time to spare.

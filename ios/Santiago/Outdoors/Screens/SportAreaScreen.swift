@@ -39,6 +39,7 @@ private struct SportAreaContent: View {
         if sport == .ski {
             Text(verbatim: SportText.season(AppClock.now)).font(.subheadline)
         }
+        if sport == .ski { SkiDayRow { app.open(.outdoor(.skiDay(area.id))) } }
         if store.saysItMeasures(app.location) { SportMeasuringRow(store: store) } else if store.saysItEnded(app.location) { SportMeasuringEnded(store: store) }
         OutdoorFacts(facts: [
             .init(id: "lifts", label: "Lifts", value: "\(lifts.count)"),
