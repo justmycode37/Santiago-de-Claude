@@ -32,7 +32,7 @@ nonisolated enum LandShader {
         o.fine = t.morph.w;
         o.at = clipOf(w, p);
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
-        if (t.cut.x < -1.5) {
+        if (t.cut.x < -1.5 || (t.cut.z <= 0 && t.cut.w <= 0)) {
             all.cut[0] = 1;
             all.cut[1] = 1;
             all.cut[2] = 1;

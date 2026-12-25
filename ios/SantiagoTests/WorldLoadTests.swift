@@ -1539,13 +1539,13 @@ import Testing
         let c0Slot = try #require(warm.slots[c0])
         let c0Place = try #require(warm.places[c0Slot.place])
         let c0Sheet = try #require(c0Slot.sheet)
-        // Mark c0 as used > 8 frames ago so it is eligible for eviction once c1's off-main LandSheet attaches.
+        // Mark c0 as used > 8 frames ago so it is eligible for eviction once c1 arrives and pushes `bytes > limit`.
         warm.used([c0Slot.place], gpu.ring.frame - 20)
-        warm.limit = warm.bytes + c0Place.slice.bytes + c0Sheet.bytes / 2
+        warm.limit = warm.bytes + c0Place.slice.bytes + (c0Sheet.bytes > 0 ? c0Sheet.bytes / 2 : -1)
         warm.put(c1, c1Blob, gpu, now: { 3 }) {}
         for _ in 0..<200 where warm.slots[c1]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(warm.bytes <= warm.limit, "warm off-main LandSheet attach must call drop(to: limit) (bytes=\(warm.bytes) limit=\(warm.limit))")
-        #expect(warm.slots[c0] == nil && warm.slots[c1]?.sheet != nil, "older unused child c0 must be evicted when c1's sheet pushes over limit")
+        #expect(warm.bytes <= warm.limit, "warm baked load must enforce drop(to: limit) (bytes=\(warm.bytes) limit=\(warm.limit))")
+        #expect(warm.slots[c0] == nil && warm.slots[c1]?.sheet != nil, "older unused child c0 must be evicted when c1 pushes over limit")
     }
 
     /// A `.busy` pause marks the tile failed and pauses network fetches on that host, while stored/bundled local tiles on the same host still load immediately.
@@ -1947,7 +1947,7 @@ import Testing
             cmd.commit(); await cmd.completed()
         }
 
-        var expectedLow = GroundPages(count: 45)
+        var expectedLow = GroundPages(count: picture.pages.layers.count)
         expectedLow.choose(frameLow, sharp: picture.sharp, count: 1, bounds: GroundMaker.Kind.map(dark: false, decks: false).bounds, covers: true, coverFloor: 14) { k in
             let half = GroundPages.rect(k).width / frameLow.anchor.metre / 2
             return half < 5000 ? GroundPicture.standInHeight(shift: 800, half: half) : (150, 4700)
@@ -1963,7 +1963,7 @@ import Testing
             cmd.commit(); await cmd.completed()
         }
 
-        var expectedHigh = GroundPages(count: 45)
+        var expectedHigh = GroundPages(count: picture.pages.layers.count)
         expectedHigh.choose(frameHigh, sharp: picture.sharp, count: 2, bounds: GroundMaker.Kind.map(dark: false, decks: false).bounds, covers: true, coverFloor: 14) { k in
             let half = GroundPages.rect(k).width / frameHigh.anchor.metre / 2
             return half < 5000 ? GroundPicture.standInHeight(shift: 2400, half: half) : (150, 4700)
@@ -3615,6 +3615,8 @@ import Testing
     /// rejects large `Content-Length` up front, and enforces per-source & list ceilings across `TileFeed`, `DatedSet`, `BuildingSets`, and `TileProofs`.
     @Test @MainActor func streamingByteCeilingCancelsOversizedAndEnforcesPerSourceLimits() async throws {
         let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 5
+        cfg.timeoutIntervalForResource = 10
         cfg.protocolClasses = [StreamingStubProtocol.self]
         let pair = TileFeed.makeSession(configuration: cfg)
         defer { pair.session.invalidateAndCancel() }
@@ -4488,6 +4490,8 @@ import Testing
     /// and `TileQueue.hasVisibleWork` does not count a running job that is no longer in `wishes`.
     @Test func boundedSessionDelegateZeroLeakAndTileQueueHasVisibleWork() async throws {
         let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 5
+        cfg.timeoutIntervalForResource = 10
         cfg.protocolClasses = [StreamingStubProtocol.self]
         let pair = TileFeed.makeSession(configuration: cfg)
         defer { pair.session.invalidateAndCancel() }
@@ -4575,12 +4579,16 @@ private nonisolated final class StreamingStubProtocol: URLProtocol, @unchecked S
     override func startLoading() {
         guard let url = request.url else { return }
         if url.path == "/huge-header" {
-            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": "50000000"])!
+            // Include Content-Type so CFNetwork delivers `didReceive response:` immediately without waiting to MIME-sniff body bytes.
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/octet-stream", "Content-Length": "50000000"])!
             client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(200)) {
+                if !self.cancelled.withLock({ $0 }) { self.client?.urlProtocolDidFinishLoading(self) }
+            }
             return
         }
         if url.path == "/small-chunks" {
-            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/octet-stream"])!
             client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
             let chunk = Data(repeating: 0x42, count: 16 * 1024)
             DispatchQueue.global(qos: .userInitiated).async {
@@ -4592,7 +4600,7 @@ private nonisolated final class StreamingStubProtocol: URLProtocol, @unchecked S
             }
             return
         }
-        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/octet-stream"])!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
         let chunk = Data(repeating: 0x41, count: 128 * 1024)
         DispatchQueue.global(qos: .userInitiated).async {

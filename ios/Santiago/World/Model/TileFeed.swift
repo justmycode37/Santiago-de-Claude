@@ -209,7 +209,13 @@ final class TileFeed {
 
         nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
             let id = dataTask.taskIdentifier
-            let expected = response.expectedContentLength
+            let headerLength: Int64? = (response as? HTTPURLResponse).flatMap { http in
+                guard http.value(forHTTPHeaderField: "Content-Encoding") == nil,
+                      let raw = http.value(forHTTPHeaderField: "Content-Length")?.trimmingCharacters(in: .whitespaces),
+                      let n = Int64(raw), n >= 0 else { return nil }
+                return n
+            }
+            let expected = max(response.expectedContentLength, headerLength ?? -1)
             let rejected: CheckedContinuation<(Data, Int), any Error>? = entries.withLock { dict in
                 guard let entry = dict[id] else { return nil }
                 if expected > Int64(entry.limit) {

@@ -11,8 +11,9 @@ final class LandPart: WorldPart, WorldGround {
     private var source: Int?
     private var uniforms = 0
     private var landGPUVersion: Int?
-    private var wanted: Set<TileKey> = [], told = 0.0
+    private var wanted: Set<TileKey> = [], wantedAncestors: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1, seenEmpty = -1
+    private var lastPredicted = false, lastBlocked = false
     private var groundDeferred = false
     /// Cached `(key, rect)` pairs for `tree.wishes` in the current frame, populated lazily on first `isSettled` call.
     private var wishRects: [(key: TileKey, rect: MercatorRect)]?
@@ -42,7 +43,22 @@ final class LandPart: WorldPart, WorldGround {
             wishRects = built
             return built
         }()
+        var checkedWanted = false
         for item in rects where item.rect.meets(rect) {
+            if lastBlocked { return false }
+            if !lastPredicted, wantedAncestors.contains(item.key) {
+                if store.isBusy { return false }
+                if !checkedWanted {
+                    checkedWanted = true
+                    var matched = false
+                    for k in wanted where LandGrid.rect(k).meets(rect) {
+                        matched = true
+                        if !feed.hasFailed(TileQueue.Job(source: source, key: k)) { return false }
+                    }
+                    if !matched { return false }
+                }
+                continue
+            }
             if !feed.hasFailed(TileQueue.Job(source: source, key: item.key)) { return false }
         }
         return true
@@ -95,6 +111,8 @@ final class LandPart: WorldPart, WorldGround {
         // (what is wanted changes slowly: asked ten times a second, or when something came or was marked absent; predict only on frames that actually ask)
         let due = frame.time - asked > 0.1 || seen != store.version || seenEmpty != store.empty.count, isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
+        lastPredicted = predicting
+        lastBlocked = isFull || store.isEarlyFull
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand, hasDescendant: store.hasDescendant)
         wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
@@ -107,6 +125,14 @@ final class LandPart: WorldPart, WorldGround {
             if keys != wanted || frame.time - told > 1 {
                 store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
                 (wanted, told) = (keys, frame.time)
+                wantedAncestors.removeAll(keepingCapacity: true)
+                for k in keys where k.level > LandTree.first {
+                    var p = LandGrid.parent(k)
+                    while p.level >= LandTree.first {
+                        if !wantedAncestors.insert(p).inserted { break }
+                        p = LandGrid.parent(p)
+                    }
+                }
                 feed.want(source, list)
                 landAsked = true
             }
@@ -122,7 +148,7 @@ final class LandPart: WorldPart, WorldGround {
         world.triangles += tree.triangles
         world.calls += tree.runs.count
         // (only for what was not asked for yet: what is on its way wakes the map when it comes, and what cannot be had lets it rest)
-        if !due, !isFull, tree.wishes.contains(where: { !wanted.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
+        if !due, !isFull, tree.wishes.contains(where: { !wanted.contains($0.key) && !wantedAncestors.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
         return paints || tree.moving
     }
 
