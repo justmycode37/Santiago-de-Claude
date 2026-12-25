@@ -15,8 +15,12 @@ nonisolated struct BridgeFile: Sendable {
         func has(_ w: Way) -> Bool { rawValue & 1 << w.rawValue != 0 }
         static let rails = Ways(.rail, .narrow, .tram), roads = Ways(.motorway, .road, .lane), paths = Ways(.path, .stairs, .lane, .road)
     }
-    /// (a dam is no bridge: the track between two of them, where the land's model has it too low)
-    enum Structure: UInt8, Sendable { case plain, beam, arch, truss, suspension, cable, dam }
+    /// (a dam is no bridge: the track between two of them, where the land's model has it too low. Nor is a ramp: the way behind an abutment, up on a bank which that model lacks or has too low,
+    /// from the bridge's end to where the land has come up to it. Both are closed down to the land, a ramp with sloping sides.)
+    enum Structure: UInt8, Sendable {
+        case plain, beam, arch, truss, suspension, cable, dam, ramp
+        var isBank: Bool { self == .dam || self == .ramp }
+    }
     /// Of each end, the first and the last.
     struct Ends: Equatable, Sendable { var first = false, last = false }
     /// One line of the survey: a track, a carriageway, a footpath.
@@ -37,9 +41,41 @@ nonisolated struct BridgeFile: Sendable {
         var isOpenBelow = false
         /// A funicular's: its ends stay as high as they are measured, for its cars keep to the track and not to the land.
         var isFunicular = false
+        /// Metres its slab reaches beyond `width` to the left and to the right: to the survey's outline of the bridge where that is known, with its footways and parapets; else the usual ones of its kind.
+        var margins = SIMD2<Float>.zero
+        /// Metres the road is wide as the ground's picture has it where it goes on on the land; 0: as wide as the deck.
+        var painted: Float = 0
+        /// What holds it, for one on its own; nil: a short or a low one, that needs nothing.
+        var build: Int?
     }
     /// What several pieces side by side lie on.
-    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int>, isFunicular = false }
+    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int>, isFunicular = false, build: Int? }
+
+    /// How a bridge stands: of a body, or of a piece on its own.
+    struct Build: Sendable {
+        /// Its supports are those of a survey or of a named source, and there are no others; else they are worked out: at the usual distances for its kind, and not in what runs below.
+        var isMeasured: Bool
+        /// Its arch or its truss stands over the deck, and the deck runs through it; else it is under the deck.
+        var isAbove: Bool
+        /// Metres from the top to the bottom of its truss or its beams; 0: not known.
+        var depth: Float
+        /// In the order in which they come along the line. None: it spans from one end to the other. Several may be side by side at one place.
+        var supports: Range<Int>
+    }
+    struct Support: Sendable, Equatable {
+        /// `pier`: from the land to the deck; of a bridge of arches (`Structure.arch`) there is an arch between each and the next one. `foot`: where a single great arch begins or ends: two that follow each other are
+        /// the two feet of one arch, and piers between them stand on that. `pylon`: a pier that goes on over the deck and holds its ropes.
+        enum Kind: UInt8, Sendable { case pier, foot, pylon }
+        var kind: Kind, isRound = false
+        /// Metres along the line of the body or the piece from its first point, and to the right of it (to the left: below 0).
+        var at: Float, beside: Float = 0
+        /// Metres it is thick along the line and wide across it; 0: not known, the usual ones. Without a width and beside the middle by nothing it stands for as many side by side as such a deck needs.
+        var long: Float = 0, wide: Float = 0
+        /// It stands turned by so much against the line, as a pier between the lanes of a road that crosses at a slant does: radians, seen from above against the clock.
+        var turn: Float = 0
+        /// A pylon: metres above the deck. A foot: metres under the deck where the arch begins; 0: at the land.
+        var high: Float = 0
+    }
     /// Quarters of a millionth of a degree to the east and to the north, and centimetres above the sea.
     typealias Point = SIMD3<Int32>
 
@@ -47,13 +83,16 @@ nonisolated struct BridgeFile: Sendable {
     private(set) var points: [Point] = [], spines: [Point] = []
     /// Centimetres a body reaches to the left and to the right of its line.
     private(set) var sides: [SIMD2<Int32>] = []
+    private(set) var builds: [Build] = [], supports: [Support] = []
     /// Deterministic FNV-1a hash of the raw file bytes, computed once off the main thread on load.
     let fingerprint: UInt64
-    static let version = 2
+    static let version = 3
     /// Whether a piece's ends stay as high as they are measured: a funicular's, and what lies on one body with it, or it would come down through that.
     func stays(_ i: Int) -> Bool { pieces[i].isFunicular || pieces[i].body.map { bodies[$0].isFunicular } ?? false }
     /// What there can be: round Switzerland and the heights of its land, as `Point` counts; and centimetres of a width.
     private static let there = [5 * 4_000_000...12 * 4_000_000, 45 * 4_000_000...48 * 4_000_000, 0...500_000], widest = 10_000
+    /// Decimetres along a bridge, and of a pylon or down to an arch's foot.
+    private static let longest = 100_000, tallest = 3_000
 
     /// nil: not such a file, or a damaged one.
     init?(_ file: Data) {
@@ -171,7 +210,58 @@ nonisolated struct BridgeFile: Sendable {
         spines = lines(k, &c)
         sides = [SIMD2<Int32>](repeating: .zero, count: k)
         for side in 0..<2 { c.next(); var v = 0; for i in 0..<k { v += c.step(); isRight = isRight && (0...2 * Self.widest).contains(v); sides[i][side] = Int32(truncatingIfNeeded: v) } }
-        return c.isAtTheEnd && isRight
+        for side in 0..<2 { c.next(); for i in 0..<n { pieces[i].margins[side] = Float(c.byte()) / 10 } }
+        c.next()
+        for i in 0..<n { pieces[i].painted = Float(c.byte()) / 10 }
+        return isRight && stands(&c) && c.isAtTheEnd
+    }
+
+    /// Reads what holds them: the last columns.
+    private mutating func stands(_ c: inout Columns) -> Bool {
+        c.next()
+        let count = c.number()
+        guard count <= pieces.count + bodies.count else { return false }
+        // (twice the number of a body, or of a piece and one more; each comes once)
+        var owner = -1, owners: [Int] = []
+        owners.reserveCapacity(count)
+        for _ in 0..<count { let by = c.number(); owner += by; guard by > 0, !c.isBroken else { return false }; owners.append(owner) }
+        c.next()
+        let kinds = (0..<count).map { _ in c.byte() }
+        c.next()
+        let depths = (0..<count).map { _ in c.number() }
+        c.next()
+        var at = 0
+        for (k, o) in owners.enumerated() {
+            let n = c.number(), i = o >> 1, isPiece = o & 1 == 1
+            guard !c.isBroken, n < 1 << 12, kinds[k] < 4, depths[k] <= Self.tallest, i < (isPiece ? pieces.count : bodies.count) else { return false }
+            if isPiece { pieces[i].build = k } else { bodies[i].build = k }
+            builds.append(Build(isMeasured: kinds[k] & 1 != 0, isAbove: kinds[k] & 2 != 0, depth: Float(depths[k]) / 10, supports: at..<at + n))
+            at += n
+        }
+        guard at < 1 << 20 else { return false }
+        c.next()
+        supports.reserveCapacity(at)
+        for _ in 0..<at {
+            let b = c.byte()
+            guard b & 0b1110_1100 == 0, let kind = Support.Kind(rawValue: b & 3) else { return false }
+            supports.append(Support(kind: kind, isRound: b & 16 != 0, at: 0))
+        }
+        var isRight = true
+        func metres(_ v: Int, _ most: Int) -> Float { isRight = isRight && abs(v) <= most; return isRight ? Float(v) / 10 : 0 }
+        c.next()
+        for b in builds { var s = 0; for i in b.supports { s = min(s + c.number(), 1 << 20); supports[i].at = metres(s, Self.longest) } }
+        c.next()
+        for i in 0..<at { supports[i].beside = metres(c.step(), Self.widest / 10) }
+        c.next()
+        for i in 0..<at { supports[i].long = metres(c.number(), Self.widest / 10) }
+        c.next()
+        for i in 0..<at { supports[i].wide = metres(c.number(), Self.widest / 10) }
+        c.next()
+        // (in steps of two degrees, at most a right angle to either side)
+        for i in 0..<at { let v = c.step(); isRight = isRight && abs(v) <= 45; supports[i].turn = isRight ? Float(v) * .pi / 90 : 0 }
+        c.next()
+        for i in 0..<at { supports[i].high = metres(c.number(), Self.tallest) }
+        return isRight
     }
 
     /// The app's; nil without an app round this.

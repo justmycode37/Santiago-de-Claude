@@ -13,12 +13,14 @@ struct BridgeTests {
         var way: UInt8
         var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, isCut = false, isOpenBelow = false, isFunicular = false
         var line: [SIMD3<Double>]
+        var margins = SIMD2(0.4, 0.4), painted = 0.0, build: Build?
     }
     struct Body {
         var structure: UInt8 = 0, joined: UInt8 = 0, isFunicular = false
         var line: [SIMD3<Double>]
-        var left = 6.0, right = 6.0
+        var left = 6.0, right = 6.0, build: Build?
     }
+    struct Build { var isMeasured = true, isAbove = false, depth = 0.0, supports: [BridgeFile.Support] = [] }
     /// All of Switzerland, read once.
     static let whole = BridgeFile.whole.map { BridgeIndex($0) }
     /// (in the middle of a square: some 850 m to its edges)
@@ -36,6 +38,13 @@ struct BridgeTests {
         var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map { $0.structure | ($0.isFunicular ? 128 : 0) }, pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
         all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 | ($0.isFunicular ? 128 : 0) }] + columns(bodies.flatMap(\.line))
         all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
+        func tenths(_ v: Double) -> Int { Int((v * 10).rounded()) }
+        func signed(_ v: Int) -> [UInt8] { number(v << 1 ^ v >> 63) }
+        all += [pieces.map { UInt8(tenths($0.margins.x)) }, pieces.map { UInt8(tenths($0.margins.y)) }, pieces.map { UInt8(tenths($0.painted)) }]
+        let owned = (bodies.enumerated().map { ($0 * 2, $1.build) } + pieces.enumerated().map { ($0 * 2 + 1, $1.build) }).compactMap { o, b in b.map { (o, $0) } }.sorted { $0.0 < $1.0 }, builds = owned.map(\.1), stand = builds.flatMap(\.supports)
+        all += [number(owned.count) + zip(owned.map(\.0), [-1] + owned.map(\.0)).flatMap { number($0 - $1) }, builds.map { ($0.isMeasured ? 1 : 0) | ($0.isAbove ? 2 : 0) }, builds.flatMap { number(tenths($0.depth)) }, builds.flatMap { number($0.supports.count) }]
+        all += [stand.map { $0.kind.rawValue | ($0.isRound ? 16 : 0) }, builds.flatMap { b in zip(b.supports, [0] + b.supports.map(\.at)).flatMap { number(tenths(Double($0.at)) - tenths(Double($1))) } }, stand.flatMap { signed(tenths(Double($0.beside))) }]
+        all += [stand.flatMap { number(tenths(Double($0.long))) }, stand.flatMap { number(tenths(Double($0.wide))) }, stand.flatMap { signed(Int(($0.turn * 90 / .pi).rounded())) }, stand.flatMap { number(tenths(Double($0.high))) }]
         let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 } + after)
         return Data("SNBR".utf8) + Data(word(UInt32(version)) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
@@ -62,9 +71,30 @@ struct BridgeTests {
         #expect(abs(a.x - 5) < 0.03 && abs(a.y - 90) < 0.03 && f.points[4].z == 54100 && f.sides == [SIMD2(300, 400), SIMD2(300, 400)])
     }
 
+    /// What holds a bridge comes back as it was written, for a piece on its own and for a body; and how far a slab reaches, and how wide its road is painted on the land.
+    @Test func whatHoldsItReadsBack() throws {
+        let great = [BridgeFile.Support(kind: .foot, at: 10, high: 22.5), .init(kind: .pier, isRound: true, at: 60, beside: -3.2, long: 1.5, wide: 1.5), .init(kind: .pier, at: 60, beside: 3.2, long: 1.5, wide: 4, turn: -.pi / 6), .init(kind: .foot, at: 110, high: 20)]
+        var alone = Self.across, on = Self.across
+        (alone.margins, alone.painted, alone.build) = (SIMD2(1.5, 3.2), 6.7, Build(isAbove: true, depth: 4.5, supports: great))
+        on.body = 1
+        let f = try #require(BridgeFile(try Self.file([on, alone, on], [Body(line: Self.across.line, build: Build(isMeasured: false, supports: [.init(kind: .pylon, at: 60, high: 40)]))])))
+        #expect(f.pieces.map(\.build) == [nil, 1, nil] && f.bodies.map(\.build) == [0] && f.pieces[1].margins == SIMD2(1.5, 3.2) && f.pieces[1].painted == 6.7 && f.pieces[0].margins == SIMD2(0.4, 0.4) && f.pieces[0].painted == 0)
+        #expect(!f.builds[0].isMeasured && !f.builds[0].isAbove && f.builds[0].depth == 0 && f.supports[f.builds[0].supports] == [.init(kind: .pylon, at: 60, high: 40)])
+        let b = f.builds[1], read = f.supports[b.supports]
+        #expect(b.isMeasured && b.isAbove && b.depth == 4.5 && read.count == 4)
+        for (a, g) in zip(read, great) { #expect(a.kind == g.kind && a.isRound == g.isRound && abs(a.at - g.at) < 0.01 && abs(a.beside - g.beside) < 0.01 && abs(a.long - g.long) < 0.01 && abs(a.wide - g.wide) < 0.01 && abs(a.turn - g.turn) < 0.01 && abs(a.high - g.high) < 0.01) }
+        // (a pier 200 m beside its bridge, a pylon of 400 m, one that stands turned by more than a right angle: no such file)
+        for bad in [BridgeFile.Support(kind: .pier, at: 10, beside: 200), .init(kind: .pylon, at: 10, high: 400), .init(kind: .pier, at: 10, turn: 2), .init(kind: .pier, at: 11_000)] {
+            alone.build = Build(supports: [bad])
+            #expect(BridgeFile(try Self.file([alone])) == nil, "\(bad)")
+        }
+    }
+
     /// Cut off or with a byte wrong it is refused or read, never a crash.
     @Test func brokenFilesDoNotCrash() throws {
-        let good = try Self.file([Self.across, Self.across], [Body(line: Self.across.line)])
+        var held = Self.across
+        held.build = Build(supports: [.init(kind: .pier, at: 40), .init(kind: .pylon, at: 80, beside: 1, long: 2, wide: 3, turn: 0.5, high: 30)])
+        let good = try Self.file([Self.across, held], [Body(line: Self.across.line, build: Build())])
         for n in 0..<good.count { #expect(BridgeFile(good.prefix(n)) == nil) }
         for i in 0..<good.count { for x: UInt8 in [0x80, 0x7f, 0x01] { var d = good; d[i] ^= x; if let f = BridgeFile(d) { _ = BridgeIndex(f) } } }
     }
@@ -86,9 +116,9 @@ struct BridgeTests {
         for w in [150.0, 2e6] { let (piece, body) = (try isRead { p, _ in p.width = w }, try isRead { _, b in b.left = w * 2 }); #expect(!piece && !body, "\(w) m wide") }
         let negative = try isRead { _, b in b.right = -1 }, other = try isRead { p, _ in p.body = 2 }
         #expect(!negative && !other)
-        // (a file of the format before, whose reader does not know a funicular's mark; a bit no body has; and something after the last column)
-        let body = Body(joined: 4, line: Self.across.line), ofBefore = try Self.file([Self.across], version: 1), unknown = try Self.file([Self.across, Self.across], [body]), longer = try Self.file([Self.across], after: [0, 0, 0, 0]), more = try Self.file([Self.across], after: [7])
-        for (what, d) in [("version 1", ofBefore), ("bit 64", unknown), ("a column more", longer), ("a byte more", more)] { #expect(BridgeFile(d) == nil, "\(what)") }
+        // (a file of the format before, which does not say what holds a bridge; a bit no body has; and something after the last column)
+        let body = Body(joined: 4, line: Self.across.line), ofBefore = try Self.file([Self.across], version: 2), unknown = try Self.file([Self.across, Self.across], [body]), longer = try Self.file([Self.across], after: [0, 0, 0, 0]), more = try Self.file([Self.across], after: [7])
+        for (what, d) in [("version 2", ofBefore), ("bit 64", unknown), ("a column more", longer), ("a byte more", more)] { #expect(BridgeFile(d) == nil, "\(what)") }
     }
 
     /// Pieces are drawn with the body they lie on, and a square knows how far its bridges reach out of it, and how high.
