@@ -79,6 +79,8 @@ final class TrackingStore {
     @ObservationIgnored private var nextPoll: ContinuousClock.Instant?
     /// When the live times were asked for that have come, or have not, by now.
     @ObservationIgnored private var askedAt = -Double.infinity
+    /// What the engine knows nothing of: not asked for again once the ride should be over.
+    @ObservationIgnored private var unknown: Set<JourneyTimeline.LiveAsk> = []
     /// Counts the sessions: an answer for an earlier one is not for this one.
     @ObservationIgnored private var session = 0
     /// Counts the journeys followed, also those planned on from another: an answer for the one before is not for this one.
@@ -201,7 +203,7 @@ final class TrackingStore {
         ids.insert(id)
         journeyID = id
         app.journeys.followedID = id
-        (drawnVersion, nextPoll, tripAt, askedAt) = (nil, nil, 0, -.infinity)
+        (drawnVersion, nextPoll, tripAt, askedAt, unknown) = (nil, nil, 0, -.infinity, [])
         round += 1
         for name in ["trips", "walk", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
         dropLateWays()
@@ -481,18 +483,22 @@ final class TrackingStore {
 
     private func poll() {
         guard let f = follower, !tasks.isRunning("trips") else { return }
-        nextPoll = .now + .seconds(JourneyTimeline.pollS)
-        network.asked(at: .now)
-        let asks = f.trip.toAsk(now: now, isFollowed: true), engine = engine, at = now
+        nextPoll = EngineClock.instant + .seconds(JourneyTimeline.pollS)
+        network.asked(at: EngineClock.instant)
+        let asks = f.trip.toAsk(now: now, isFollowed: true, except: unknown), engine = engine, at = now
         guard !asks.isEmpty else { askedAt = at; return }
         run("trips") { [weak self] isMine in
-            let answers = await Self.all(asks) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
+            let said = await Self.all(asks) { a -> (trip: Kante_V1_Trip?, isUnknown: Bool) in
+                do { return (try await engine.trip(.with { $0.id = a.trip; $0.date = a.date }), false) } catch { return (nil, (error as? KanteError)?.reason == .refused) }
+            }
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
-            if answers.contains(where: { $0.1 != nil }) { network.answered() }
+            unknown.formUnion(said.filter(\.1.isUnknown).map(\.0))
+            let answers = said.map { (ask: $0.0, trip: $0.1.trip) }
+            if answers.contains(where: { $0.trip != nil }) { network.answered() }
             // (by when it was asked for: the phone may have slept until the answer came, and then it asks again at once)
             if now - at > JourneyTimeline.pollS { nextPoll = nil }
-            _ = follower!.took(answers.map { (ask: $0.0, trip: $0.1) }, at: at, now: now)
+            _ = follower!.took(answers, at: at, now: now)
             update(isNews: true)
             // (beside the live times: the next ones never wait for a walk)
             hasMoved = true

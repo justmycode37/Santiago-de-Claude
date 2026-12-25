@@ -49,16 +49,18 @@ nonisolated extension JourneyTimeline {
     /// - Parameters:
     ///   - isEarly: also long before the start
     ///   - isFollowed: they are on it: also those that should be over by what was heard last, but before that. They may have become later since,
-    ///     in a tunnel or while the app was closed.
-    func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false) -> [LiveAsk] {
+    ///     in a tunnel or while the app was closed. For some hours: later no train is still on its way.
+    ///   - unknown: of these the engine has said that it knows nothing
+    func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false, except unknown: Set<LiveAsk> = []) -> [LiveAsk] {
         guard isLiveTime(now: now) || (isEarly && now < start) || (isFollowed && now >= end) else { return [] }
-        return rides.enumerated().filter { _, r in
-            let there = r.to.live(arrival: true) ?? 0
-            return there > now - 120 || (isFollowed && r.live.contains { $0.at.timeIntervalSince1970 < there })
-        }.flatMap { i, r in
-            r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }
+        return rides.enumerated().flatMap { i, r in
+            let there = r.to.live(arrival: true) ?? 0, isAhead = there > now - 120
+            guard isAhead || (isFollowed && now - there < Self.stillS && r.live.contains { $0.at.timeIntervalSince1970 < there }) else { return [LiveAsk]() }
+            return r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }.filter { isAhead || !unknown.contains($0) }
         }
     }
+    /// So long after it should be there a ride may still be under way, for all that is known.
+    static let stillS = 6 * 3600.0
 
     /// Puts what the engine has answered on it (nil: nothing came).
     mutating func take(_ answers: [LiveAnswer], at: Date) {
