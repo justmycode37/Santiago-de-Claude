@@ -249,11 +249,12 @@ nonisolated struct LandTree: Sendable {
         let triLimit = isLight ? Budget.light.land : Self.most
         let load = Double(triangles) / Double(triLimit)
         let predictBudget = Int(Double(triLimit) * 0.85)
-        // While drawn triangles already exceed 86% of the budget, suppress `>= z11` direct wishes that will fall outside reach once `strain` finishes rising.
-        // At equilibrium (`load <= 0.86` or `strain == 4`) `targetStrain == strain`, preserving exact resting tile-set and strain parity.
-        let targetStrain = (load > 0.86 && strain < 4) ? min(4, strain * sqrt(load / 0.82)) : strain
-        if targetStrain > strain, !directWishes.isEmpty {
-            let askOff = max(0.25, error * targetStrain)
+        // While drawn triangles already exceed 86% of the budget, trim `>= z11` direct wishes against the exact monotonic `nextStrain` committed at the end of this frame.
+        // Because the next frame starts at `nextStrain` and cannot relax unless `load < 0.72` (14% hysteresis margin), slow motion around `0.86` can never swing a wish on/off/on;
+        // at equilibrium (`load <= 0.86` or `strain == 4`) `nextStrain == strain`, preserving exact resting tile-set and strain parity.
+        let nextStrain = load > 0.86 ? min(4, strain * (load > 0.95 ? 1.06 : 1.03)) : strain
+        if nextStrain > strain, !directWishes.isEmpty {
+            let askOff = max(0.25, error * nextStrain)
             var dropped = false
             for dw in directWishes where dw.away >= Self.reach(dw.level - 1, error: askOff, focal: frame.focal) / 2 {
                 wishes[dw.wishIndex].rank = -1

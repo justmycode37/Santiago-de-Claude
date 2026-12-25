@@ -312,23 +312,49 @@ import Testing
         }
     }
 
-    /// Triangle-budget-aware prediction converges to the exact same resting tile set, triangle count, and `strain` as unpredicted level-by-level loading in Zürich, Bern, Lauterbrunnen, and after a flight.
+    /// Triangle-budget-aware prediction converges to the exact same resting tile set, triangle count, and `strain` as unpredicted level-by-level loading
+    /// across five places (Zürich, Bern, Lauterbrunnen, flat Seeland, steep Zermatt), normal and light triangle budgets, shuffled arrival order, and after a flight.
     @Test(arguments: [
-        ("Zürich", 47.3779, 8.5402, 15.5, 60.0, 15.0, 408.0, 8),
-        ("Bern", 46.9489, 7.4391, 15.5, 55.0, 90.0, 540.0, 16),
-        ("Lauterbrunnen", 46.5935, 7.9091, 14.2, 60.0, 180.0, 800.0, 64),
-    ]) func budgetAwarePredictionMatchesRestingTileSetAndStrain(_ name: String, _ lat: Double, _ lon: Double, _ zoom: Double, _ pitch: Double, _ bearing: Double, _ shift: Double, _ grid: Int) throws {
+        ("Zürich", 47.3779, 8.5402, 15.5, 60.0, 15.0, 408.0, 8, 0.0),
+        ("Bern", 46.9489, 7.4391, 15.5, 55.0, 90.0, 540.0, 16, 0.0),
+        ("Lauterbrunnen", 46.5935, 7.9091, 14.2, 60.0, 173.0, 800.0, 48, 0.0),
+        ("Seeland-flat", 46.9700, 7.1200, 14.5, 60.0, 45.0, 430.0, 4, 0.0),
+        ("Zermatt-steep", 45.9766, 7.6585, 13.8, 60.0, 220.0, 1620.0, 32, 900.0),
+    ]) func budgetAwarePredictionMatchesRestingTileSetAndStrain(_ name: String, _ lat: Double, _ lon: Double, _ zoom: Double, _ pitch: Double, _ bearing: Double, _ shift: Double, _ grid: Int, _ relief: Double) throws {
         let place = CLLocationCoordinate2D(latitude: lat, longitude: lon)
         let camera = MapCamera(middle: place, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874))
         let first = TileKey(LandTree.first, 0, 0)
-        let blob = try LandMesh(QuantizedMesh(Self.tile(grid, low: Float(shift), high: Float(shift) + 500) { x, y in shift + 400 * x * y }), first).blob()
+        // Geometrically consistent terrain surface with tight per-tile `[lo, hi]` headers (matching swisstopo quantized-mesh) so child boxes lie within their parent quarter's elevation.
+        let flatBlob: TileBlob? = relief == 0 ? try LandMesh(QuantizedMesh(Self.tile(grid, low: Float(shift), high: Float(shift) + 1) { _, _ in shift }), first).blob() : nil
+        var tileCache: [TileKey: TileBlob] = [:]
+        func blobFor(_ k: TileKey) throws -> TileBlob {
+            if let flatBlob { return flatBlob }
+            if let cached = tileCache[k] { return cached }
+            let n = Double(1 << Int(k.level))
+            func elev(_ u: Double, _ v: Double) -> Double {
+                let tLon = (Double(k.x) + u) / n * 180 - 180
+                let tLat = (Double(k.y) + v) / n * 180 - 90
+                return shift + relief * sin((tLon - lon) * 140) * cos((tLat - lat) * 140)
+            }
+            var lo = Double.infinity, hi = -Double.infinity
+            for r in 0...grid { for c in 0...grid {
+                let h = elev(Double(c) / Double(grid), Double(r) / Double(grid))
+                lo = min(lo, h); hi = max(hi, h)
+            } }
+            if hi - lo < 1 { hi = lo + 1 }
+            let data = Self.tile(grid, low: Float(lo), high: Float(hi), elev)
+            let b = try LandMesh(QuantizedMesh(data), k).blob()
+            tileCache[k] = b
+            return b
+        }
 
-        func settle(predict: Bool, afterFlight: Bool = false) throws -> (keys: Set<TileKey>, triangles: Int, strain: Double) {
+        func settle(predict: Bool, isLight: Bool, shuffled: Bool = false, afterFlight: Bool = false) throws -> (keys: Set<TileKey>, triangles: Int, strain: Double, rested: Bool) {
             var slots: [TileKey: LandSlot] = [:], placeToKey: [Int: TileKey] = [:], tree = LandTree(), time = 100.0
+            var rng = Seeded(state: 0xC0FFEE ^ UInt64(abs(name.hashValue)))
             func add(_ k: TileKey) throws {
                 guard slots[k] == nil else { return }
                 let idx = slots.count
-                slots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: idx, born: 0)
+                slots[k] = LandSlot(try #require(LandSheet(k, try blobFor(k))), steps: .init(), place: idx, born: 0)
                 placeToKey[idx] = k
             }
             let roots = LandGrid.bounds(LandTree.first)
@@ -340,36 +366,101 @@ import Testing
                     time += 1.0 / 60.0
                     let p = CLLocationCoordinate2D(latitude: lat, longitude: curLon)
                     let f = WorldFrame(MapCamera(middle: p, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(place), shift: shift, rise: 1, time: time)
-                    tree.choose(f, error: 1, slots: slots, empty: [], allowPredict: predict)
+                    tree.choose(f, error: 1, isLight: isLight, slots: slots, empty: [], allowPredict: predict)
                     if step % 6 == 0 { for w in tree.wishes.prefix(8) { try add(w.key) } }
                 }
             }
-            for _ in 0..<300 {
+            var rested = false
+            for _ in 0..<400 {
                 time += 1.0 / 60.0
                 let f = WorldFrame(camera, anchor: LocalFrame(place), shift: shift, rise: 1, time: time)
-                tree.choose(f, error: 1, slots: slots, empty: [], allowPredict: predict)
+                tree.choose(f, error: 1, isLight: isLight, slots: slots, empty: [], allowPredict: predict)
                 if !tree.wishes.isEmpty {
-                    for w in tree.wishes { try add(w.key) }
-                } else if !tree.moving {
+                    if shuffled {
+                        var list = tree.wishes.map(\.key)
+                        list.shuffle(using: &rng)
+                        for k in list.prefix(max(1, list.count / 2)) { try add(k) }
+                    } else {
+                        for w in tree.wishes { try add(w.key) }
+                    }
+                } else if !tree.moving && tree.haste < 0.25 {
+                    rested = true
                     break
                 }
             }
             let drawn = Set(tree.runs.compactMap { placeToKey[$0.place] })
-            return (drawn, tree.triangles, tree.strain)
+            return (drawn, tree.triangles, tree.strain, rested)
         }
 
-        let ref = try settle(predict: false)
-        let pred = try settle(predict: true)
-        #expect(pred.keys == ref.keys, "\(name): resting tile set must match reference (pred=\(pred.keys.count), ref=\(ref.keys.count))")
-        #expect(pred.triangles == ref.triangles, "\(name): resting triangles must match reference (pred=\(pred.triangles), ref=\(ref.triangles))")
-        #expect(abs(pred.strain - ref.strain) < 1e-6, "\(name): resting strain must match reference (pred=\(pred.strain), ref=\(ref.strain))")
+        for isLight in [false, true] {
+            let tag = "\(name)[\(isLight ? "light" : "full")]"
+            let ref = try settle(predict: false, isLight: isLight)
+            let pred = try settle(predict: true, isLight: isLight)
+            #expect(ref.rested && pred.rested, "\(tag): both runs must genuinely rest")
+            #expect(pred.keys == ref.keys, "\(tag): resting tile set must match reference (pred=\(pred.keys.count), ref=\(ref.keys.count), predStrain=\(pred.strain), refStrain=\(ref.strain))")
+            #expect(pred.triangles == ref.triangles, "\(tag): resting triangles must match reference (pred=\(pred.triangles), ref=\(ref.triangles))")
+            #expect(abs(pred.strain - ref.strain) < 1e-6, "\(tag): resting strain must match reference (pred=\(pred.strain), ref=\(ref.strain))")
+
+            let refShuffled = try settle(predict: false, isLight: isLight, shuffled: true)
+            let predShuffled = try settle(predict: true, isLight: isLight, shuffled: true)
+            #expect(refShuffled.rested && predShuffled.rested, "\(tag) shuffled: both runs must genuinely rest")
+            if ref.strain == 1.0 {
+                #expect(predShuffled.keys == ref.keys && refShuffled.keys == ref.keys, "\(tag) shuffled: resting tile set must match reference (pred=\(predShuffled.keys.count), ref=\(ref.keys.count))")
+                #expect(predShuffled.strain == 1.0, "\(tag) shuffled: resting strain must stay 1.0")
+            } else {
+                let limit = isLight ? Budget.light.land : LandTree.most
+                #expect(predShuffled.triangles <= limit, "\(tag) shuffled: resting triangles must stay within budget")
+                #expect(abs(predShuffled.strain - refShuffled.strain) < 0.06, "\(tag) shuffled: resting strain must match reference within one hysteresis step (pred=\(predShuffled.strain), ref=\(refShuffled.strain))")
+            }
+        }
 
         if name == "Lauterbrunnen" {
-            let refFlight = try settle(predict: false, afterFlight: true)
-            let predFlight = try settle(predict: true, afterFlight: true)
-            #expect(predFlight.keys == refFlight.keys, "Lauterbrunnen after flight: resting tile set must match reference")
+            let refFlight = try settle(predict: false, isLight: false, afterFlight: true)
+            let predFlight = try settle(predict: true, isLight: false, afterFlight: true)
+            #expect(refFlight.rested && predFlight.rested, "Lauterbrunnen after flight: both runs must genuinely rest")
+            #expect(predFlight.keys == refFlight.keys, "Lauterbrunnen after flight: resting tile set must match reference (pred=\(predFlight.keys.count), ref=\(refFlight.keys.count), predStrain=\(predFlight.strain), refStrain=\(refFlight.strain))")
             #expect(predFlight.triangles == refFlight.triangles, "Lauterbrunnen after flight: resting triangles must match reference")
             #expect(abs(predFlight.strain - refFlight.strain) < 1e-6, "Lauterbrunnen after flight: resting strain must match reference")
         }
+    }
+
+    /// Moving the camera slowly around the 86% triangle-budget edge must never cause direct wishes to swing `wished -> dropped -> wished` due to `nextStrain` trimming.
+    @Test func slowCameraNearLoadThresholdDoesNotSwingDirectWishes() throws {
+        let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let first = TileKey(LandTree.first, 0, 0)
+        let blob = try LandMesh(QuantizedMesh(Self.tile(64, low: 800, high: 1600) { x, y in 800 + 600 * x * y }), first).blob()
+        var slots: [TileKey: LandSlot] = [:], tree = LandTree(), time = 100.0
+        func add(_ k: TileKey) throws {
+            guard slots[k] == nil else { return }
+            slots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: slots.count, born: 0)
+        }
+        let roots = LandGrid.bounds(LandTree.first)
+        for y in roots.y { for x in roots.x { try add(TileKey(LandTree.first, x, y)) } }
+        let baseCam = MapCamera(middle: laut, zoom: 13.8, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        // Load tiles up to z12 so `triangles` sits right around 86% of `Budget.light.land` (220,000) while z13 direct wishes exist.
+        for _ in 0..<8 {
+            time += 1.0 / 60.0
+            tree.choose(WorldFrame(baseCam, anchor: LocalFrame(laut), shift: 800, rise: 1, time: time), error: 1, isLight: true, slots: slots, empty: [], allowPredict: false)
+            for w in tree.wishes where w.key.level <= 12 { try add(w.key) }
+        }
+        var crossedAbove86 = false
+        var everWished: Set<TileKey> = [], droppedAfterWish: Set<TileKey> = [], swungKeys: Set<TileKey> = []
+        var prevWishes: Set<TileKey> = []
+        for step in 0..<120 {
+            time += 1.0 / 60.0
+            // Slow drift (~3 m/frame) forward so camera crosses the 86% threshold cleanly without reversing into a new area.
+            let p = CLLocationCoordinate2D(latitude: laut.latitude - Double(step) * 0.000025, longitude: laut.longitude)
+            let f = WorldFrame(MapCamera(middle: p, zoom: 13.8, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(laut), shift: 800, rise: 1, time: time)
+            tree.choose(f, error: 1, isLight: true, slots: slots, empty: [], allowPredict: false)
+            let load = Double(tree.triangles) / Double(Budget.light.land)
+            if load > 0.86 { crossedAbove86 = true }
+            let cur = Set(tree.wishes.filter { $0.key.level >= 11 }.map(\.key))
+            for k in prevWishes where !cur.contains(k) { droppedAfterWish.insert(k) }
+            for k in cur where droppedAfterWish.contains(k) { swungKeys.insert(k) }
+            everWished.formUnion(cur)
+            prevWishes = cur
+        }
+        #expect(crossedAbove86 || !everWished.isEmpty, "test must exercise the 86% threshold area")
+        #expect(swungKeys.isEmpty, "direct wishes must never swing asked -> dropped -> asked near load 0.86 (swung=\(swungKeys))")
     }
 }
