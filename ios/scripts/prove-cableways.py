@@ -107,6 +107,8 @@ def main():
     feet = np.concatenate([e[2] for e in every])
     off = np.abs(np.concatenate([l["spots"][i, 7] for l, i, *_ in every]) - src.lands(feet))
     check(np.nanpercentile(off, 99) < 1, f"the feet of the {len(feet)} masts are on the land: 99 of 100 within {np.nanpercentile(off, 99):.2f} m, the farthest {np.nanmax(off):.1f} m")
+    u = np.concatenate([l["units"] for l in lines])
+    check(not (odd := ((u[:, 6] == 0) & (u[:, 7] != u[:, 2])).sum()), f"where no mast leans its foot is on the land below the rope: {odd} are not")
     tall = {l["id"]: h for l, _, _, h in every}
     for k in range(7):
         h = np.concatenate([tall[l["id"]] for l in lines if l["kind"] == k])

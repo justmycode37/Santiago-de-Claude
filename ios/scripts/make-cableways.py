@@ -332,6 +332,9 @@ def leaning(lines):
         for l, i, k, *_ in some: l["feet"][i] = k * (l["spots"][i][3] - l["below"][i])
         for (l, i, *_), g in zip(some, src.lands([(l["spots"][i][0] + x * l["feet"][i], l["spots"][i][1] + y * l["feet"][i]) for l, i, _, x, y in some])):
             if g == g: l["below"][i] = float(g)
+    # (less than the file counts is no lean, and the foot is right below the head)
+    for l, i, *_ in some:
+        if cableway_file.half(l["feet"][i] * 10) == 0: l["feet"][i], l["below"][i] = 0.0, l["spots"][i][2]
 
 
 def levers(sp):
