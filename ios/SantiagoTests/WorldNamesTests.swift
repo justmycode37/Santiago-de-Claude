@@ -453,12 +453,15 @@ struct WorldNamesTests {
     @Test func whatHasGoneByTheZoomDoesNotFlashUp() {
         #expect([(15.0, 14.0), (14, 15), (13.75, 15), (13.5, 15), (12, 15)].map { NameFade.share(at: $0.0, from: $0.1) } == [1, 1, 0.5, 0, 0])
         let first = NameFade().with(15, at: 15, 10), fade = NameShader.fade
-        #expect(first.shown(at: 15, 10) == (1, 1) && !first.isMoving(10) && first.shown(at: 13, 11) == (0, 0))
+        #expect(first.shown(at: 15, 10) == (1, 1, 1) && !first.isMoving(10) && first.shown(at: 13, 11) == (0, 0, 0))
         let next = first.with(13, at: 13, 11), half = next.shown(at: 13, 11 + fade / 2), done = next.shown(at: 13, 11 + fade)
-        #expect(next.shown(at: 13, 11) == (0, 0) && next.isMoving(11 + fade / 2) && !next.isMoving(11 + fade + 0.001))
+        #expect(next.shown(at: 13, 11) == (0, 0, 0) && next.isMoving(11 + fade / 2) && !next.isMoving(11 + fade + 0.001))
         #expect(abs(half.stay - 0.5) < 1e-9 && half.leave == 0 && abs(done.stay - 1) < 1e-9 && done.leave == 0)
         // (one that comes while the last still comes in goes on from there)
         #expect(abs(next.with(13, at: 13, 11 + fade / 2).shown(at: 13, 11 + fade / 2).stay - 0.5) < 1e-9)
+        // Those that were going already are seen no more than before, however much of the others is by now.
+        let some = first.with(14, at: 13.75, 11), before = some.shown(at: 13.75, 11 + fade / 2), after = some.with(13.75, at: 13.75, 11 + fade / 2).shown(at: 13.75, 11 + fade / 2)
+        #expect(before.leave == 0.5 && after.gone == before.leave && abs(after.leave - before.stay) < 1e-9 && after.leave > 0.7, "\(before) \(after)")
     }
 
     /// The same name further along the street, or in a part of the map that is there already, takes nobody's place; close by it does. And far above, a street's name is not left standing.

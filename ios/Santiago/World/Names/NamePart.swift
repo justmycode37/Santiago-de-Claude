@@ -226,10 +226,10 @@ final class NamePart: WorldPart {
         #endif
         guard map.names > 0, let program, let d = drawn, !d.batch.names.isEmpty else { return }
         let share = fade.shown(at: frame.zoom, frame.time)
-        guard share.stay > 0 || share.leave > 0 else { return }
+        guard share.stay > 0 || share.leave > 0 || share.gone > 0 else { return }
         NameCost.time {
             var place = frame.place(d.batch.middle)
-            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.names, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since), stay: Float(share.stay), leave: Float(share.leave))
+            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.names, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since), stay: Float(share.stay), leave: Float(share.leave), gone: Float(share.gone))
             e.setRenderPipelineState(program)
             e.setDepthStencilState(world.gpu.always)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
@@ -273,18 +273,21 @@ nonisolated struct NameFade {
     /// The zoom those that are drawn are right for, how much was seen when that became so, and when.
     private(set) var zoom: Double?
     private var was = 1.0, since = -Double.infinity
+    /// How much was seen then of those that were going already.
+    private var gone = 1.0
 
     /// From now on what is drawn is right for `asked`; the map is at `now`.
     func with(_ asked: Double, at now: Double, _ time: Double) -> NameFade {
         var f = NameFade()
-        (f.zoom, f.was, f.since) = (asked, shown(at: now, time).stay, time)
+        let s = shown(at: now, time)
+        (f.zoom, f.was, f.gone, f.since) = (asked, s.stay, s.leave, time)
         return f
     }
-    /// - Returns: of those that stay, and of those that go: these never more than was seen of them before, or they would flash up
-    func shown(at now: Double, _ time: Double) -> (stay: Double, leave: Double) {
-        guard let zoom else { return (1, 1) }
+    /// - Returns: of those that stay, of those that go, and of those that were going before: these never more than was seen of them then, or they would flash up
+    func shown(at now: Double, _ time: Double) -> (stay: Double, leave: Double, gone: Double) {
+        guard let zoom else { return (1, 1, 1) }
         let share = Self.share(at: now, from: zoom)
-        return (share * (was + (1 - was) * min(1, max(0, (time - since) / NameShader.fade))), share * was)
+        return (share * (was + (1 - was) * min(1, max(0, (time - since) / NameShader.fade))), share * was, share * gone)
     }
     /// It still comes in: other frames have to follow.
     func isMoving(_ time: Double) -> Bool { was < 1 && time - since < NameShader.fade }
