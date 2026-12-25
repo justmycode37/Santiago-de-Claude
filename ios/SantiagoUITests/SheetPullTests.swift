@@ -9,9 +9,10 @@ final class SheetPullTests: XCTestCase {
     override func setUp() { executionTimeAllowance = 360 }
 
     private var start: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Thun, '")).firstMatch }
-    /// The step under way.
-    private var step: XCUIElement { app.buttons.matching(NSPredicate(format: "selected == YES AND label CONTAINS ', Platform'")).firstMatch }
-    private var end: XCUIElement { app.buttons["End following"] }
+    /// The step under way. (In the list of journeys, which is there first, the chosen one is a button too, that says when to leave.)
+    private var step: XCUIElement { app.buttons.matching(NSPredicate(format: "selected == YES AND label CONTAINS ', Platform' AND NOT label BEGINSWITH 'Leave'")).firstMatch }
+    /// (the strip behind the sheet has one of that name too, a cross)
+    private var end: XCUIElement { app.buttons.matching(NSPredicate(format: "label == 'End following' AND identifier != 'xmark'")).firstMatch }
 
     @MainActor private func open(_ scene: String) {
         app.launchEnvironment["SANTIAGO_SCENE"] = scene

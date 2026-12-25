@@ -929,6 +929,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(scrolled(in: window), there - 150, accuracy: 40, "pulled up it is where they read")
 
         live.tracking.camera.pause()
+        try await Task.sleep(for: .milliseconds(200))
         live.tracking.camera.start()
         await until("Recenter brings it back") { abs(scrolled(in: window) - there) < 40 }
     }
