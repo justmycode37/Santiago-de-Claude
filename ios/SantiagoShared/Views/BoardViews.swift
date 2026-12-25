@@ -273,9 +273,11 @@ struct BoardSnippet: View {
 nonisolated extension BoardShown {
     /// A board for the widget gallery and the pictures: Bern, from now on.
     static func sample(now: Date, words: OutsideWords, isOffline: Bool = false) -> BoardShown {
+        // (as `SwissTime.seconds`, which the widgets do not have)
+        func seconds(_ t: Double) -> UInt32 { t >= 0 ? UInt32(min(t, Double(UInt32.max))) : 0 }
         func d(_ min: Double, _ cat: String, _ n: String, _ to: String, _ p: String?, late: Double = 0, planned: String? = nil, off: Bool = false, op: String = "") -> OutsideDeparture {
             let t = now.timeIntervalSince1970 + min * 60
-            return OutsideDeparture(dep: UInt32(t + late * 60), aimed: UInt32(t), live: true, cancelled: off, category: cat, number: n, operator: op, to: to, platform: p, planned: planned, kind: .platform)
+            return OutsideDeparture(dep: seconds(t + late * 60), aimed: seconds(t), live: true, cancelled: off, category: cat, number: n, operator: op, to: to, platform: p, planned: planned, kind: .platform)
         }
         let all = [
             d(2, "S", "3", "Belp", "12", op: "BLS AG (bls)"), d(4, "IC", "1", "St. Gallen", "5", late: 3), d(6, "RE", "1", "Lausanne", "9", planned: "7"), d(9, "S", "7", "Worb Dorf", "21", op: "RBS"),

@@ -183,7 +183,7 @@ nonisolated struct StationRideSay: Hashable, Sendable {
         var bits: [String] = []
         if !t.headsign.isEmpty { bits.append(String(localized: "to \(t.headsign)")) }
         bits.append(t.isTrain ? String(localized: "platform \(t.ref)") : t.ref.isEmpty ? t.end.name : String(localized: "stop \(t.ref)"))
-        if board, let d = t.departure { bits.append(SwissTime.clock(UInt32(max(0, d + (t.delayS ?? 0))))) }
+        if board, let d = t.departure { bits.append(SwissTime.clock(SwissTime.seconds(d + (t.delayS ?? 0)))) }
         place = bits.joined(separator: " · ")
         if shared {
             if r.hidden {
