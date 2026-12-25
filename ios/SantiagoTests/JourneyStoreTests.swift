@@ -563,6 +563,7 @@ final class JourneyStoreTests: XCTestCase {
         store.end()
         guard case .found = await store.reopen(kept) else { return XCTFail("not found") }
         XCTAssertEqual(try XCTUnwrap(engine.plans.last?.from.pos).coordinate.latitude, 46.9461, accuracy: 1e-6)
+        XCTAssertEqual(store.followed("b")?.startsHere, true, "not from a place they chose: another way starts where they are by then")
     }
 
     /// What is kept knows where they stood. A link made of it once it is open again does not: it is from the stop, as any other.
