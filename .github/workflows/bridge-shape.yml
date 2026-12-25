@@ -1,0 +1,39 @@
+name: Bridge shape (try)
+# Only on the throwaway branch ios3/bridge-shape-try: counts and times the bridges' meshes, then runs the logic tests, and those of the bridges with the newest data file.
+on:
+  push:
+    branches: [ios3/bridge-shape-try]
+permissions:
+  contents: read
+concurrency:
+  group: bridge-shape-try
+  cancel-in-progress: true
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+jobs:
+  try:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Count and time
+        run: |
+          git fetch -q --depth 1 origin ios3/bridge-data && git show FETCH_HEAD:ios/Santiago/Resources/Data/Map/bridges.bin > "$RUNNER_TEMP/new.bin"
+          NEW="$RUNNER_TEMP/new.bin" ios/scripts/bridge-count/count.sh 2>&1 | tee count.txt
+      - name: Logic tests
+        run: |
+          set +e
+          TAIL=400 ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
+          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
+          exit $ok
+      - name: The bridges with the newest data
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          cp "$RUNNER_TEMP/new.bin" ios/Santiago/Resources/Data/Map/bridges.bin
+          TAIL=400 ios/scripts/test-logic.sh --filter BridgeTests | tee data.txt; ok=${PIPESTATUS[0]}
+          cp "${TMPDIR%/}"/santiago-logic-*/test.log data-full.txt
+          exit $ok
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: try, path: "*.txt", retention-days: 3 }
