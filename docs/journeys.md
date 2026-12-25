@@ -232,6 +232,12 @@ its own whose walks through a station model are routed the same way in the backg
 for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
 with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
+**Where a station model's walk begins and ends.** At a platform, the web app takes the way between the two platforms' nearest
+points (`s3End()` in `src/app/station-walk.ts` names the platform only, and `resolve()` in `src/station-route.ts` takes all of
+it), so in long stations the walk is shorter than what one walks and lies away from where the rides' lines end: measured over 81
+changes, up to 230 m (Lucerne 5 to 6: 32 m drawn, 130 m from train to train; the engine says 122 m). The iPhone app passes the
+quay's own point along (`stop.at`, which the router has for coach doors) and so draws one line; `ios/docs/journeys.md`.
+
 **How the list is kept up to date.** It is built again every 5 s and with each live update, but only the rows that
 came out differently are replaced (`updateItems()` in `src/app/sheet-content.ts`). They are compared with what each was
 built from, not with the page, whose words may be translated by then. A replaced row passes the focus on to the
