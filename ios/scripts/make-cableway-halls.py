@@ -20,6 +20,7 @@ AWAY, NEAR, LEAST, LARGE = 6.0, 3.5, 60.0, 250.0  # metres to a house, metres to
 # Metres from the rope to the highest point of the house round its end, in the middle of the 568 such stations of the timetable (150 cable cars' small ones: 2.8 to 6.2 at half of them; 214 gondolas' large ones: 1.9 to 4.6).
 ROOF = {(TRAM, 0): 4.3, (TRAM, 1): 5.7, (GONDOLA, 0): 2.1, (GONDOLA, 1): 3.5}
 PASSES = {TRAM: 8.5, GONDOLA: 7.0}  # metres below the rope that an opening goes down
+CLEAR = {TRAM: 2.8, GONDOLA: 2.2}  # metres to both sides of each direction's rope that what hangs on it needs
 EARTH = 40075016.685578488
 
 
@@ -59,12 +60,12 @@ def houses(places, room):
 
 
 def strips(area):
-    """An area as level bars at most 10 m wide: (from, to, width), true for right angles and to half a metre for others."""
+    """An area, with its holes, as level bars at most 10 m wide: (from, to, width)."""
     long = area.minimum_rotated_rectangle.exterior.coords
     a, b = max(zip(long[:-1], long[1:]), key=lambda s: math.dist(*s))
     turn, middle = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])), area.centroid
     flat = affinity.rotate(area, -turn, origin=middle)
-    xs = sorted({round(x, 2) for x, _ in flat.exterior.coords})
+    xs = sorted({round(float(x), 2) for x, _ in shapely.get_coordinates(flat)})
     cuts = [xs[0]]
     for x in xs[1:]:
         if x - cuts[-1] > 0.6: cuts.append(x)
@@ -74,15 +75,14 @@ def strips(area):
         return [(g.bounds[1], g.bounds[3]) for g in getattr(got, "geoms", [got]) if g.length > 0.3]
     slabs = []
     for x0, x1 in zip(cuts, cuts[1:]):
-        # (a slanted side goes in steps)
+        # (a slanted side goes in steps no wider than the wall that hides them)
         ends = [spans(x0 + 0.05), spans(x1 - 0.05)]
-        slant = 0 if len(ends[0]) == len(ends[1]) and all(max(abs(p[0] - q[0]), abs(p[1] - q[1])) < 0.6 for p, q in zip(*ends)) else 1
-        n = max(1, math.ceil((x1 - x0) / 1.5)) if slant else 1
+        n = math.ceil((x1 - x0) / 0.8) if len(ends[0]) != len(ends[1]) else max(1, math.ceil(max([max(abs(p[0] - q[0]), abs(p[1] - q[1])) for p, q in zip(*ends)], default=0) / 0.4 - 0.2))
         for k in range(n):
             u, v = x0 + (x1 - x0) * k / n, x0 + (x1 - x0) * (k + 1) / n
             for lo, hi in spans((u + v) / 2):
                 for s in slabs:
-                    if abs(s[1] - u) < 1e-6 and abs(s[2] - lo) < 0.3 and abs(s[3] - hi) < 0.3: s[1] = v; break
+                    if abs(s[1] - u) < 1e-6 and abs(s[2] - lo) < 0.06 and abs(s[3] - hi) < 0.06: s[1] = v; break
                 else: slabs.append([u, v, lo, hi])
     out = []
     for u, v, lo, hi in slabs:
@@ -96,26 +96,67 @@ def strips(area):
     return [(back(a), back(b), w) for a, b, w in out]
 
 
+def together(gates):
+    """Openings of one wall that touch are one, as low as the lowest."""
+    out = []
+    for s, e, low in sorted(gates):
+        if out and s < out[-1][1] + 1.0: out[-1] = (out[-1][0], max(e, out[-1][1]), min(low, out[-1][2]))
+        else: out.append((s, e, low))
+    return out
+
+
+def way(line, end, step, most=150.0):
+    """Both ropes of a line from one of its stations on, over its next supports: points every quarter of a metre (x, y, height), as `CablewayRope` has them."""
+    p = line["spots"][end:] if step > 0 else line["spots"][end::-1]
+    d = np.diff(p[:, :2], axis=0)
+    d = d / np.maximum(1e-9, np.hypot(*d.T))[:, None]
+    out = [[], []]
+    for i in range(len(p)):
+        a, b = d[max(0, i - 1)], d[min(len(d) - 1, i)]
+        m = (a + b) / np.hypot(*(a + b)) if np.hypot(*(a + b)) > 0.2 else b
+        right = np.array([m[1], -m[0]]) / max(0.7, m @ b)
+        for side, o in zip((-1, 1), out): o.append(p[i, :2] + right * side * line["gauge"] / 2)
+    ropes = []
+    for o in out:
+        points, gone = [], 0.0
+        for i, (a, b) in enumerate(zip(o, o[1:])):
+            far = math.dist(a, b)
+            t = np.arange(0, 1, 0.25 / max(0.25, far))[:, None]
+            sag = p[i, 5] if step > 0 else p[i + 1, 5]
+            points.append(np.hstack([a + (b - a) * t, p[i, 3] + (p[i + 1, 3] - p[i, 3]) * t - 4 * sag * t * (1 - t)]))
+            gone += far
+            if gone > most: break
+        ropes.append(np.concatenate(points)[:int(most * 4)])
+    return ropes
+
+
 def hall(area, ropes, open_, large):
     """The bars of one: (from, to, half of its width, half of its thickness, tone), in LV95.
-    ropes: of each that ends there (kind, its end, its next support, metres between its directions), both with the rope's height."""
+    ropes: of each that ends there its kind, its height there and its `way`"""
     ring = np.array(shapely.simplify(area, 0.15).exterior.coords)
     ground = src.land([tuple(p) for p in np.round(ring[:-1], 1)])
-    floor, roof, bars = float(np.nanmin(ground)) - 2, max(max(r[1][2] + ROOF[key(r[0], large)] for r in ropes), float(np.nanmax(ground)) + 3.5), []
-    gates = []
-    for kind, end, on, gauge in ropes:
-        d = (on[:2] - end[:2]) / np.hypot(*(on[:2] - end[:2]))
-        hits = []
-        for k, (a, b) in enumerate(zip(ring, ring[1:])):
-            m = np.column_stack([d, a - b])
-            if abs(np.linalg.det(m)) < 1e-6: continue
-            t, u = np.linalg.solve(m, a - end[:2])
-            # (outward first; an end that lies before its house goes in behind itself)
-            if 0 <= u <= 1 and -30 < t < 120: hits.append((t if t >= 0 else 1000 - t, k, u * math.dist(a, b), t))
-        if hits:
-            _, k, at, t = min(hits)
-            z = end[2] + (on[2] - end[2]) * max(0, t) / np.hypot(*(on[:2] - end[:2]))
-            gates.append((k, at, gauge / 2 + 2.5, z - PASSES[key(kind, 0)[0]]))
+    floor, roof, bars = float(np.nanmin(ground)) - 2, max(max(r[1] + ROOF[key(r[0], large)] for r in ropes), float(np.nanmax(ground)) + 3.5), []
+    # Where a wall is open: every 10 cm of it that a cabin would touch on its way out, or an end that lies before its house has behind itself.
+    gates, holes = {}, []
+    for kind, _, both in ropes:
+        k = key(kind, 0)[0]
+        def cut(rope):
+            rope, found = rope[rope[:, 2] - PASSES[k] < roof], False
+            if not len(rope): return False
+            for i, (a, b) in enumerate(zip(ring, ring[1:])):
+                at = np.linspace(0, math.dist(a, b), max(2, int(math.dist(a, b) / 0.1)))
+                away = np.hypot(*np.moveaxis((a + (b - a) * (at / at[-1])[:, None])[:, None] - rope[None, :, :2], 2, 0))
+                low = np.where(away < CLEAR[k], rope[:, 2], np.inf).min(1) - PASSES[k]
+                hit = np.flatnonzero(np.isfinite(low))
+                for run in np.split(hit, np.flatnonzero(np.diff(hit) > 1) + 1):
+                    if len(run) > 1: gates.setdefault(i, []).append((at[run[0]], at[run[-1]], float(low[run].min()))); found = True
+            return found
+        for rope in both:
+            back = rope[0] - np.append((rope[1] - rope[0])[:2] / math.dist(rope[0, :2], rope[1, :2]), 0) * np.arange(0, 30, 0.25)[:, None]
+            if not cut(rope): cut(back)
+            # (a steep rope leaves through the roof, and the cabin after it)
+            out = rope[(rope[:, 2] > roof - 1) & (rope[:, 2] - PASSES[k] < roof + 0.5)]
+            if len(out) > 1: holes.append(shapely.LineString(out[:, :2]).buffer(CLEAR[k], cap_style="flat"))
     def wall(a, b, low, high):
         if math.dist(a, b) < 0.4 or high - low < 0.4: return
         n = math.ceil((high - low) / 10)
@@ -129,13 +170,13 @@ def hall(area, ropes, open_, large):
             bars.append(((*a, floor), (*a, roof), 0.2, 0.2, 0))
             continue
         at = 0.0
-        for _, s, half, low in sorted(g for g in gates if g[0] == k):
-            wall(place(at), place(max(at, s - half)), floor, roof)
-            wall(place(max(at, s - half)), place(min(long, s + half)), floor, low if low > np.nanmin(ground) + 1.5 else floor)
-            at = max(at, min(long, s + half))
+        for s, e, low in together(gates.get(k, [])):
+            wall(place(at), place(s), floor, roof)
+            wall(place(s), place(e), floor, low if low > np.nanmin(ground) + 1.5 else floor)
+            at = e
         wall(place(at), place(long), floor, roof)
-    bars += [((*a, roof), (*b, roof), w / 2, 0.25, 1) for a, b, w in strips(area)]
-    return bars, floor, roof, len(gates)
+    bars += [((*a, roof), (*b, roof), w / 2, 0.25, 1) for a, b, w in strips(area.difference(shapely.union_all(holes)) if holes else area)]
+    return bars, floor, roof, sum(len(together(g)) for g in gates.values())
 
 
 def problems():
@@ -185,13 +226,13 @@ def main():
         for i in who:
             l, j = ends[i]
             for n in (j - 1, j + 1):
-                if 0 <= n < len(l["spots"]): ropes.append((l["kind"], l["spots"][j][[0, 1, 3]], l["spots"][n][[0, 1, 3]], l["gauge"]))
+                if 0 <= n < len(l["spots"]): ropes.append((l["kind"], l["spots"][j][3], way(l, j, n - j)))
         part = max(parts, key=lambda p: p.area)
         part = shapely.Polygon(part.exterior)
         bars, floor, roof, gates = hall(part, ropes, tags.get("building") == "roof", part.area > LARGE)
         name = ends[who[0]][0]["name"]
         out.append((name, id_, part, bars, floor, roof))
-        print(f"{name}: way {id_}, {part.area:.0f} m², {len(bars)} bars, roof {roof:.1f} ({roof - ropes[0][1][2]:.1f} over the rope), floor {floor:.1f}, {gates} openings")
+        print(f"{name}: way {id_}, {part.area:.0f} m², {len(bars)} bars, roof {roof:.1f} ({roof - ropes[0][1]:.1f} over the rope), floor {floor:.1f}, {gates} openings")
     text = ["# Halls of cableway stations that swissBUILDINGS3D does not have, made by scripts/make-cableway-halls.py (docs/cableways.md). Outlines: © OpenStreetMap contributors (ODbL); land: © swisstopo.",
             "# hall: longitude, latitude, metres above the sea, metres it reaches from there, its height, name. Then its bars: from and to in metres east, north and up from there, half of the width, half of the height, tone."]
     for name, id_, part, bars, floor, roof in sorted(out, key=lambda h: h[0]):
