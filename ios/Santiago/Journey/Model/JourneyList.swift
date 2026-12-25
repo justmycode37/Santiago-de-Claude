@@ -88,17 +88,17 @@ nonisolated extension JourneyTimeline {
     }
 
     func chain(limit: Int = .max, showLong: Bool = false) -> JourneyChain {
-        let long = showLong ? journey.longWalks : [], mark = viaMark
+        let marks = viaMarks
         var items: [JourneyChain.Item] = []
         for (i, st) in steps.enumerated() {
-            let via = mark?.i == i ? mark : nil
-            if let via, !via.after { items.append(.via(self.via!.place.title, seated: false)) }
+            let here = marks.filter { $0.i == i }
+            items += here.filter { !$0.after }.map { .via($0.via.place.title, seated: false) }
             if let n = st.ride { items.append(.ride(rides[n].line)) }
             else if st.isFoot {
-                let over = st.walks.contains { long.contains($0.kind) }
+                let long = showLong ? journey.longWalks(st.walks) : [], over = st.walks.contains { long.contains($0.kind) }
                 if rides.isEmpty || st.minutes > 3 || over { items.append(.walk(minutes: st.minutes, over: over)) }
             }
-            if let via, via.after { items.append(.via(self.via!.place.title, seated: via.seated)) }
+            items += here.filter(\.after).map { .via($0.via.place.title, seated: $0.seated) }
         }
         return limit < .max && items.count > limit + 1 ? JourneyChain(items: Array(items.prefix(limit)), more: items.count - limit) : JourneyChain(items: items)
     }

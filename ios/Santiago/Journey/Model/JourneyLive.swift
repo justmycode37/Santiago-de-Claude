@@ -146,17 +146,18 @@ nonisolated extension JourneyTimeline {
         return kmIn > (rolling ? (kms.first ?? 0) + Self.atStopKm : platformKm(i, kms: kms))
     }
 
-    // MARK: The via's stay
+    // MARK: The vias' stays
 
     private func rodePast(_ i: Int, _ p: StepPlace?) -> Bool {
         guard let p, p.i > i, steps.indices.contains(p.i) else { return false }
         return steps[(i + 1)..<p.i].contains { $0.kind == .ride } || (steps[p.i].kind == .ride && movedOff(p.i, kmIn: p.kmIn))
     }
 
-    /// Whether the via and its stay are behind the traveller, and since when they are there.
-    func viaNow(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> (behind: Bool, since: Double?) {
-        guard let v = viaSpot, let via else { return (false, nil) }
-        let a = viaArrival(place: p, now: now)
+    /// Whether a via (the first, or the one of number `n`) and its stay are behind the traveller, and since when they are there; nil where the
+    /// journey does not go through it.
+    func viaNow(_ n: Int? = nil, place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> (behind: Bool, since: Double?)? {
+        guard let via = via.flatMap({ $0.numbered(n ?? $0.number) }), let v = spot(via.number) else { return nil }
+        let a = viaArrival(via.number, place: p, now: now)
         let by = a.flatMap { a in a.ends ? steps[a.i] : a.i > 0 ? steps[a.i - 1] : nil }, at = a.flatMap { $0.t < now ? $0.t : nil }
         if let at, now >= at + Double(via.stayS) { return (true, at) }
         let st = steps[v.i]
@@ -180,17 +181,21 @@ nonisolated extension JourneyTimeline {
         let after = steps.firstIndex { $0.kind == .ride && $0.ride == n - 1 }.map { $0 + 1 } ?? 0
         let next = steps.firstIndex { $0.kind == .ride && $0.ride == n } ?? steps.count
         let feet = steps.indices[after..<max(after, next)].filter { steps[$0].isFoot }
-        guard let i = feet.first(where: { w.kind == .fromVia && steps[$0].via == .from }) ?? feet.first else { return n > 0 ? StepPlace(i: after - 1, kmIn: .infinity) : nil }
+        // (of several vias between them: the very walk)
+        guard let i = feet.first(where: { steps[$0].walks.contains { $0.dep == w.dep && $0.kind == w.kind } }) ?? feet.first(where: { w.kind == .fromVia && steps[$0].via == .from }) ?? feet.first else { return n > 0 ? StepPlace(i: after - 1, kmIn: .infinity) : nil }
         return StepPlace(i: i, kmIn: kmIn)
     }
 
-    /// The via as a new plan from here should ask for it: nil once it is behind, with what is left of a stay begun.
+    /// The first via that is not behind the traveller, with those after it, as a new plan from here should ask for it: with what is left of a stay
+    /// begun; nil once all are behind. (One the journey does not go through any more is still to come.)
     func viaAhead(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> JourneyVia? {
-        guard var out = via else { return nil }
-        let s = viaNow(place: p, here: here, now: now)
-        if s.behind { return nil }
-        if let at = s.since { out.stayS = Int(max(0, Double(out.stayS) - (now - at))) }
-        return out
+        for var v in via?.all ?? [] {
+            let s = viaNow(v.number, place: p, here: here, now: now)
+            if s?.behind == true { continue }
+            if let at = s?.since { v.stayS = Int(max(0, Double(v.stayS) - (now - at))) }
+            return v
+        }
+        return nil
     }
 }
 

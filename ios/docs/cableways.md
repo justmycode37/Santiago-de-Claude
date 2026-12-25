@@ -9,8 +9,15 @@ $PY ios/scripts/make-cableways.py                            # makes the file; a
 $PY ios/scripts/prove-cableways.py                           # checks it; --all lists every line that is off
 ```
 
-The laser scan comes first: `cableway_scan.py` reads some 270 GB as they come and keeps the 100 MB round the ropes (with `--drags --only <squares>` round drag lifts that OpenStreetMap lacks). In eight parts (`--part 1/8` …) on GitHub's machines that took minutes;
-on a laptop it takes hours. Without its files in `~/Library/Caches/santiago-cableways/scan` every rope gets the usual values.
+The laser scan comes first, in two steps:
+
+```sh
+$PY ios/scripts/cableway_scan.py --part 1/8                  # … 8/8: reads some 270 GB as they come and keeps the 100 MB round the ropes, in …/santiago-cableways/scan
+$PY ios/scripts/cableway_scan.py --drags                     # 13 squares round the 8 drag lifts that OpenStreetMap does not have, in …/santiago-cableways/scan-drags
+```
+
+In eight parts on GitHub's machines the first took minutes; on a laptop it takes hours. Without its files every rope gets the usual values. Without the second one `make-cableways.py` stops, as it could not tell which of those lifts still stand.
+`make-cableways.py --only "Titlis,Säntis"` writes a few lines to look at into the cache folder; the app's file always has all of them.
 
 ## From what
 
@@ -56,7 +63,7 @@ Drag lifts (712) and ropeways for goods (1,071) have the heights of the survey a
 | The survey itself marks them as out of service | 69 |
 | OpenStreetMap has them as disused, abandoned or razed | 36 |
 | Moving carpets: there is no rope | 19 |
-| Drag lifts that OpenStreetMap lacks and of which the laser scan shows neither rope nor masts (3 others that it shows stay) | 4 |
+| Drag lifts that OpenStreetMap lacks and whose masts the laser scan does not show (3 others that it shows stay; so would one whose place has no scan) | 4 |
 | Replaced by a newer line, which is drawn: Greppon Blanc 3 and Les Chottes by La Meina – Greppon Blanc | 2 |
 
 The timetable has the last word: `prove-cableways.py` fails when a ride of it runs between the ends of a rope that was left out. None does.
@@ -68,8 +75,8 @@ Wiler – Weissenried (since 13 December 2026) and La Meina – Greppon Blanc ar
 `cableway_file.py` writes and reads it, to the last bit as `CablewayFile.swift` does; what each column is stands at its top. What can be calculated is not stored, only how far it is off: a support lies on the straight line between the stations, a rope hangs by its pull, a mast leans by
 its rope. With xz that makes 148 KB for 2,601 lines and 21,538 spots; reading takes about 20 ms on a Mac.
 
-`line(near:_:)` finds the line a ride takes between two stops of the timetable: the one whose stations are nearest to both, at most 350 m from each (a stop may be on the building, at its door or at the next lift), or one that halts at a support within 60 m (Belalp, Bluematt). Drag lifts are never one, ropeways for goods only where nothing else is.
-`lines(near:_:)` gives all of a ride's lines in order: the timetable has some rides over two or three ropes, one of which begins within 150 m of where the last one ends (Lenk – Leiterli).
+`line(near:_:)` finds the line a ride takes between two stops of the timetable: the one whose stations are nearest to both, at most 350 m from each (a stop may be on the building, at its door or at the next lift), or one that halts at a support within 60 m (Belalp, Bluematt). Drag lifts are never one, a ropeway for goods only where no line for people is.
+`lines(near:_:)` gives all of a ride's lines in order: the timetable has some rides over two or three ropes, one of which begins within 150 m of where the last one ends (Lenk – Leiterli; Adelboden – Sillerenbühl has three), and each is ridden from one of its stations to another.
 
 Stations in the middle of a line, where cabins go through a hall without stopping the rope, are `station` too; 15 that no source names were found by the roof the rope goes through.
 

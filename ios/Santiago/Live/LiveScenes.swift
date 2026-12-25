@@ -12,6 +12,8 @@ enum LiveScenes {
     static weak var reminders: ReminderCenter?
     /// How high the sheet stands while a journey is followed.
     private static var sheet: PresentationDetent?
+    /// The stops on the way are opened to be changed.
+    private(set) static var opensVias = false
 
     /// A time to leave is set, in 40 minutes.
     static func remind() async {
@@ -32,6 +34,13 @@ enum LiveScenes {
         "tracking-arrived": { app, trip in await follow(app, trip.isEmpty ? "Bern>47.3745,8.5430" : trip) { t in t.steps.lastIndex { $0.isFoot }.map { ($0, 1) } } },
         "tracking-steps": { app, trip in sheet = .large; await all["tracking-ride"]!(app, trip) },
         "tracking-half": { app, trip in sheet = .half; await all["tracking-walk"]!(app, trip) },
+        // by two stops, with their list open; without them ("tracking-via") the search for one
+        "tracking-vias": { app, trip in
+            opensVias = true
+            app.journeys.via = .chain([("Olten", 47.3520, 7.9077, 1200), ("Aarau", 47.3914, 8.0513, 0)].map { JourneyVia(place: JourneyEnd(title: $0.0, latitude: $0.1, longitude: $0.2), stayS: $0.3) })
+            await all["tracking-ride"]!(app, trip)
+        },
+        "tracking-via": { app, trip in opensVias = true; await all["tracking-ride"]!(app, trip) },
         // on its last ride in a tunnel; with a long name ("Bern>Oberdiessbach") there is most to say
         "tracking-offline": { app, trip in tracking?.isPretendingOffline = true; await all["tracking-pull"]!(app, trip) },
         // on its last ride, for a pull on the sheet's list (SantiagoUITests/SheetPullTests.swift)

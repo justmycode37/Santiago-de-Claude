@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The laser scan (swissSURFACE3D) round the cableways: what is above the land on and beside every rope of cable cars, gondolas and chairlifts, for `make-cableways.py`.
 
-  cableway_scan.py [--part 3/8] [--out folder]      one npz for each square kilometre: x, y, z (LV95, centimetres), cls, year
+  cableway_scan.py [--part 3/8]      one npz for each square kilometre, in ~/Library/Caches/santiago-cableways/scan: x, y, z (LV95, centimetres), cls, year
+  cableway_scan.py --drags           the same in …/scan-drags, round the few drag lifts that OpenStreetMap does not have (13 squares): whether they still stand
 
 A square is 120 to 400 MB, all of them some 270 GB, which nothing keeps: each is read as it comes and only the ropes' surroundings stay (some 100 MB).
 It takes a few minutes in eight parts on machines with a good line and hours on one without; what is in the folder already is not read again."""
@@ -15,7 +16,7 @@ import cableway_sources as src
 from swiss_land import degrees, land
 
 CELL, WIDE, ROUND = 2.0, 13.0, 9.0  # metres of a cell of the mask, on either side of the axis and round a support
-FOLDER = src.FOLDER / "scan"
+FOLDER, DRAGS = src.FOLDER / "scan", src.FOLDER / "scan-drags"
 
 
 def maker():
@@ -45,13 +46,13 @@ def lowest(points, usual):
     return np.concatenate(out)
 
 
-def masks(most):
-    """Of each square kilometre with ropes of these kinds in it: the height from which on a point is kept, for each cell."""
+def masks(drags):
+    """Of each square kilometre with ropes in it that carry people, or with drag lifts OpenStreetMap does not have: the height from which on a point is kept, for each cell."""
     mk = maker()
-    ropes = [r for r in src.surveyed() if mk.OF_TLM.get(r["kind"], 9) <= most and not r["closed"] and len(r["points"]) > 1]
+    ropes = mk.doubtful(src.surveyed(), src.mapped()[0]) if drags else [r for r in src.surveyed() if mk.OF_TLM.get(r["kind"], 9) <= mk.CHAIR and not r["closed"] and len(r["points"]) > 1]
     lines = [(r["points"], mk.USUAL[mk.OF_TLM[r["kind"]]][4]) for r in ropes]
     # (what the survey does not have: all that is higher than a chair over the land)
-    for f in mk.match(ropes, src.federal(), []):
+    for f in mk.match(ropes, src.federal(), []) if not drags else ():
         p = mk.along(f["line"], 60)
         low = land(p)
         lines.append((np.column_stack([p, low + 11, low]), 2e-3))
@@ -96,35 +97,39 @@ def crop(job):
     began, n = time.time(), int(1000 / CELL)
     for again in (3, 2, 1, 0):
         try:
-            found, kept = newest(tile), []
-            if found:
-                for x, y, z, c in chunks(found[1]):
-                    i, j = ((v / CELL).astype(np.int64) - k * n for v, k in ((x, tile[0]), (y, tile[1])))
-                    ok = np.flatnonzero((i >= 0) & (i < n) & (j >= 0) & (j < n))
-                    ok = ok[z[ok] > mask[j[ok] * n + i[ok]]]
-                    ok = ok[~np.isin(c[ok], (2, 3, 9))]  # (land, plants, water)
-                    if len(ok): kept.append(np.column_stack([np.rint(np.column_stack([x[ok], y[ok], z[ok]]) * 100).astype(np.int32), c[ok].astype(np.int32)]))
+            found, kept, all_ = newest(tile), [], 0
+            # (nothing is kept of a square without a scan: it may only not have been told of this time)
+            if not found: return f"{f.stem}: no scan"
+            for x, y, z, c in chunks(found[1]):
+                all_ += len(x)
+                i, j = ((v / CELL).astype(np.int64) - k * n for v, k in ((x, tile[0]), (y, tile[1])))
+                ok = np.flatnonzero((i >= 0) & (i < n) & (j >= 0) & (j < n))
+                ok = ok[z[ok] > mask[j[ok] * n + i[ok]]]
+                ok = ok[~np.isin(c[ok], (2, 3, 9))]  # (land, plants, water)
+                if len(ok): kept.append(np.column_stack([np.rint(np.column_stack([x[ok], y[ok], z[ok]]) * 100).astype(np.int32), c[ok].astype(np.int32)]))
+            if not all_: raise OSError("a scan without a point")
             break
         except Exception as e:
             if not again: return f"{f.stem}: FAILED {e!r}"
             time.sleep(5)
-    a = np.concatenate(kept) if found and kept else np.zeros((0, 4), np.int32)
+    a = np.concatenate(kept) if kept else np.zeros((0, 4), np.int32)
     half = f.with_suffix(f".{os.getpid()}.npz")
-    np.savez_compressed(half, p=a[:, :3], cls=a[:, 3].astype(np.uint8), year=found[0] if found else 0)
+    np.savez_compressed(half, p=a[:, :3], cls=a[:, 3].astype(np.uint8), year=found[0])
     half.replace(f)
-    return f"{f.stem}: {len(a)} points of {found and found[0]}, {time.time() - began:.0f} s"
+    return f"{f.stem}: {len(a)} points of {found[0]}, {time.time() - began:.0f} s"
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--part", default="1/1")
-    a.add_argument("--out", type=pathlib.Path, default=FOLDER)
+    a.add_argument("--out", type=pathlib.Path, help="another folder")
     a.add_argument("--only", help="squares, as 2743-1235,2744-1235")
-    a.add_argument("--drags", action="store_true", help="round drag lifts too (with --only: they are in 700 squares more)")
+    a.add_argument("--drags", action="store_true", help="round the drag lifts that OpenStreetMap does not have")
     a = a.parse_args()
     k, of = map(int, a.part.split("/"))
+    a.out = a.out or (DRAGS if a.drags else FOLDER)
     a.out.mkdir(parents=True, exist_ok=True)
-    all_ = masks(5 if a.drags else 2)
+    all_ = masks(a.drags)
     mine = [t for t in sorted(all_)][k - 1::of] if not a.only else [t for t in all_ if f"{t[0]}-{t[1]}" in a.only.split(",")]
     print(f"{len(mine)} of {len(all_)} squares", flush=True)
     failed = 0

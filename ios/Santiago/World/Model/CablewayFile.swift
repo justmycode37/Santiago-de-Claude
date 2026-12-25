@@ -62,15 +62,15 @@ nonisolated struct CablewayFile: Sendable {
 
     private(set) var lines: [Line] = [], spots: [Spot] = []
     static let version: UInt32 = 2
-    /// What there can be: round Switzerland and its heights, as the file counts, and the most a rope is above or below its land and hangs through, and a foot is from its head (decimetres).
-    private static let there = [2_500_000...6_000_000, 22_500_000...24_000_000, 0...50_000], over = -500...5_000, sags = 0...5_000, leans = -1_000...1_000
+    /// What there can be: round Switzerland and its heights, as the file counts, and the most a rope is above or below its land and hangs through, and a foot is from its head (decimetres); its weight for each metre over its pull (1e-7/m).
+    private static let there = [2_500_000...6_000_000, 22_500_000...24_000_000, 0...50_000], over = -500...5_000, sags = 0...5_000, leans = -1_000...1_000, pulls = 0...100_000
 
     /// How the file counts (`scripts/cableway_file.py` writes it with the same, to the last bit): places in 2 millionths of a degree, heights in decimetres, and what can be calculated only by how far it is off.
     private enum Count {
         /// A degree to the east for one to the north; metres of a unit to the north; how much masts lean, of the rope's slope on them.
         static let across = 0.6845, metres = 0.22239, lean = 0.55
         /// To the next whole number; far out for what is none.
-        static func whole(_ v: Double) -> Int { Int(exactly: (v + 0.5).rounded(.down)) ?? 1 << 50 }
+        static func whole(_ v: Double) -> Int { let r = (v + 0.5).rounded(.down); return abs(r) < 0x1p50 ? Int(r) : 1 << 50 }
         static func along(_ a: SIMD3<Int>, _ b: SIMD3<Int>) -> SIMD3<Double> { [Double(b.x - a.x) * across * metres, Double(b.y - a.y) * metres, Double(b.z - a.z) / 10] }
         /// What a rope hangs between two places by its weight for each metre over its pull (1e-7/m).
         static func sag(_ a: SIMD3<Int>, _ b: SIMD3<Int>, _ pull: Int) -> Int { let d = along(a, b); return whole(Double(pull) * 1e-7 * (d.x * d.x + d.y * d.y + d.z * d.z) / 8 * 10) }
@@ -89,9 +89,12 @@ nonisolated struct CablewayFile: Sendable {
     init?(_ file: Data) {
         guard file.count > 12, file.starts(with: Array("SNCW".utf8)) else { return nil }
         let (version, size) = file.withUnsafeBytes { (UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self)), Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))) }
-        guard version == Self.version, size > 8, size < 8 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .lzma) as Data, raw.count == size,
-              raw.withUnsafeBytes({ read(Columns($0)) }) else { return nil }
+        guard version == Self.version, size > 8, size < 8 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .lzma) as Data, raw.count == size else { return nil }
+        self.init(unpacked: raw)
     }
+
+    /// The columns themselves, which `init(_:)` has unpacked.
+    init?(unpacked raw: Data) { guard raw.withUnsafeBytes({ read(Columns($0)) }) else { return nil } }
 
     /// The columns of the file one after the other, each with its length before it.
     private struct Columns {
@@ -151,7 +154,8 @@ nonisolated struct CablewayFile: Sendable {
         let along = column(m - 2 * n) { $0.signed() }, across = column(m - 2 * n) { $0.signed() }, land = column(m - 2 * n) { $0.signed() }
         let what = column(m) { $0.byte() }, over = column(m) { $0.signed() }, sags = column(m) { $0.signed() }, feet = column(m) { $0.signed() }, leans = column(m) { $0.signed() }
         // (a damaged file may well unpack: what no cableway can have is not calculated with)
-        guard c.isAtTheEnd, names.count == n, counts.allSatisfy({ $0 > 1 }), counts.reduce(0, +) == m, (lower + upper).allSatisfy({ $0 < 1 << 24 }), gauges.allSatisfy({ $0 <= 5_000 }), (cabins + seats).allSatisfy({ $0 <= 2_000 }) else { return false }
+        guard c.isAtTheEnd, names.count == n, counts.allSatisfy({ $0 > 1 }), counts.reduce(0, +) == m, (lower + upper).allSatisfy({ $0 < 1 << 24 }), gauges.allSatisfy({ $0 <= 5_000 }), (cabins + seats).allSatisfy({ $0 <= 2_000 }),
+              pulls.allSatisfy(Self.pulls.contains), over.allSatisfy(Self.over.contains), feet.allSatisfy(Self.leans.contains) else { return false }
         func isThere(_ p: SIMD3<Int>) -> Bool { (0..<3).allSatisfy { Self.there[$0].contains(p[$0]) } }
         spots.reserveCapacity(m)
         var first = SIMD3<Int>.zero, mid = 0, places: [SIMD3<Int>] = []
@@ -177,7 +181,7 @@ nonisolated struct CablewayFile: Sendable {
             let top = places.enumerated().map { SIMD3($1.x, $1.y, $1.z + over[start + $0]) }
             for j in 0..<count {
                 let k = start + j, p = places[j], foot = p.z + feet[k]
-                guard let spot = SpotKind(rawValue: what[k]), Self.over.contains(over[k]), Self.leans.contains(feet[k]), j > 0 && j < count - 1 || spot == .station else { return false }
+                guard let spot = SpotKind(rawValue: what[k]), j > 0 && j < count - 1 || spot == .station else { return false }
                 let sag = j == count - 1 ? 0 : sags[k] + Count.sag(top[j], top[j + 1], pulls[i]), lean = leans[k] + (spot.isMast && kind.rawValue < Kind.drag.rawValue ? Count.lean(top[j - 1], top[j], top[j + 1], foot: foot) : 0)
                 guard Self.sags.contains(sag), Self.leans.contains(lean) else { return false }
                 spots.append(Spot(point: .init(Int32(p.x * 8), Int32(p.y * 8), Int32(p.z * 10)), rope: Int32(top[j].z * 10), kind: spot, sag: Int32(sag * 10), lean: Int32(lean * 10), foot: Int32(foot * 10)))
@@ -191,66 +195,67 @@ nonisolated struct CablewayFile: Sendable {
     /// The app's; nil without an app round this.
     static func app() -> CablewayFile? {
         (Bundle.main.url(forResource: "cableways", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "cableways", withExtension: "bin"))
-            .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(CablewayFile.init)
+            .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap { CablewayFile($0) }
     }
 
     /// Metres a stop of the timetable may be from the end of its rope: it is put on the platform, on the building, at its door, or at the next lift's (Randolins: 317 m). Some lines also halt at a support (Belalp, Bluematt).
     static let farthest = (station: 350.0, support: 60.0)
-    /// Metres that two lines may be apart where a ride goes on from one to the other.
-    static let change = 150.0
+    /// Metres that two lines may be apart where a ride goes on from one to the other, and the least a ride goes: from a station to itself there is none.
+    static let change = 150.0, shortest = 30.0
 
-    /// Metres from a spot to a place.
-    private func metres(_ s: Int, _ c: CLLocationCoordinate2D) -> Double {
-        let p = spots[s].point
-        return hypot((Double(p.x) / 4e6 - c.longitude) * 111_320 * cos(c.latitude * .pi / 180), (Double(p.y) / 4e6 - c.latitude) * 111_195)
+    private static func metres(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+        hypot((a.longitude - b.longitude) * 111_320 * cos((a.latitude + b.latitude) / 2 * .pi / 180), (a.latitude - b.latitude) * 111_195)
     }
+    private func place(_ s: Int) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: Double(spots[s].point.y) / 4e6, longitude: Double(spots[s].point.x) / 4e6) }
 
     /// The line a ride between these two stations takes, in either direction, or between two of a longer line; nil: none is there.
-    /// Of two side by side it is the one whose stations are nearest, and one that carries people before one for goods.
+    /// Of two side by side it is the one whose stations are nearest, and one for goods only where none carries people.
     func line(near a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Int? {
-        // (what goes from a station to itself is no ride)
-        guard hypot((a.longitude - b.longitude) * 111_320 * cos(a.latitude * .pi / 180), (a.latitude - b.latitude) * 111_195) > 30 else { return nil }
+        guard Self.metres(a, b) > Self.shortest else { return nil }
         var best = Double.infinity, out: Int?
         for (i, l) in lines.enumerated() where l.kind != .drag {
             var from = (Double.infinity, -1), to = from
-            for s in l.spots {
+            for s in l.spots where spots[s].kind != .bend {
                 let isStation = spots[s].kind == .station, more = isStation ? 0 : 30.0, most = isStation ? Self.farthest.station : Self.farthest.support + more
-                let x = metres(s, a) + more, y = metres(s, b) + more
+                let p = place(s), x = Self.metres(p, a) + more, y = Self.metres(p, b) + more
                 if x < min(from.0, most) { from = (x, s) }
                 if y < min(to.0, most) { to = (y, s) }
             }
             guard from.1 != to.1, from.1 >= 0, to.1 >= 0 else { continue }
-            let far = from.0 + to.0 + (l.kind == .goods ? Self.farthest.station : 0)
+            let far = from.0 + to.0 + (l.kind == .goods ? 2 * Self.farthest.station : 0)
             if far < best { (best, out) = (far, i) }
         }
         return out
     }
 
-    /// The lines a ride takes one after the other: the one of `line(near:_:)`, or, where the timetable has one ride over several sections with ropes of their own (Lenk–Leiterli), two or three that begin where the last one ends. Empty: none are there.
+    /// The lines a ride takes one after the other: the one of `line(near:_:)`, or, where the timetable has one ride over several sections with ropes of their own (Lenk–Leiterli), two or three that begin where the last one ends;
+    /// each is ridden from one of its stations to another. Empty: none are there.
     func lines(near a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> [Int] {
         if let one = line(near: a, b) { return [one] }
-        let some = lines.indices.filter { lines[$0].kind.rawValue < Kind.drag.rawValue }
-        let stations = some.map { lines[$0].spots.filter { spots[$0].kind == .station } }
-        func near(_ c: CLLocationCoordinate2D) -> [(at: Int, far: Double)] {
-            some.indices.compactMap { i in stations[i].map { metres($0, c) }.min().flatMap { $0 < Self.farthest.station ? (i, $0) : nil } }
+        guard Self.metres(a, b) > Self.shortest else { return [] }
+        let stations = lines.indices.filter { lines[$0].kind.rawValue < Kind.drag.rawValue }.flatMap { i in lines[i].spots.filter { spots[$0].kind == .station }.map { (line: i, at: $0, place: place($0)) } }
+        func near(_ c: CLLocationCoordinate2D, _ most: Double) -> [(Int, Double)] { stations.indices.compactMap { let d = Self.metres(stations[$0].place, c); return d < most ? ($0, d) : nil } }
+        let start = near(a, Self.farthest.station), end = Dictionary(uniqueKeysWithValues: near(b, Self.farthest.station))
+        guard !start.isEmpty, !end.isEmpty else { return [] }
+        var best = Double.infinity, out: [Int] = [], changes: [Int: [(Int, Double)]] = [:]
+        /// On from a station where the last of these lines was entered, to the end with so many lines more.
+        func ride(from s: Int, _ taken: [Int], _ far: Double, more: Int) {
+            // (a line's stations follow each other)
+            func leave(_ t: Int) {
+                if more == 0 {
+                    if let last = end[t], far + last < best { (best, out) = (far + last, taken) }
+                    return
+                }
+                let next = changes[t] ?? near(stations[t].place, Self.change)
+                changes[t] = next
+                for (n, d) in next where far + d < best && !taken.contains(stations[n].line) { ride(from: n, taken + [stations[n].line], far + d, more: more - 1) }
+            }
+            var t = s - 1
+            while t >= 0, stations[t].line == stations[s].line { leave(t); t -= 1 }
+            t = s + 1
+            while t < stations.count, stations[t].line == stations[s].line { leave(t); t += 1 }
         }
-        func apart(_ i: Int, _ j: Int) -> Double {
-            stations[i].flatMap { s in stations[j].map { metres($0, CLLocationCoordinate2D(latitude: Double(spots[s].point.y) / 4e6, longitude: Double(spots[s].point.x) / 4e6)) } }.min() ?? .infinity
-        }
-        let from = near(a), to = near(b)
-        var best = Double.infinity, out: [Int] = []
-        for f in from { for t in to where t.at != f.at {
-            let far = f.far + t.far + apart(f.at, t.at)
-            if apart(f.at, t.at) < Self.change, far < best { (best, out) = (far, [some[f.at], some[t.at]]) }
-        } }
-        guard out.isEmpty else { return out }
-        for f in from {
-            let next = some.indices.filter { $0 != f.at && apart(f.at, $0) < Self.change }
-            for t in to where t.at != f.at { for k in next where k != t.at {
-                let last = apart(k, t.at), far = f.far + t.far + apart(f.at, k) + last
-                if last < Self.change, far < best { (best, out) = (far, [some[f.at], some[k], some[t.at]]) }
-            } }
-        }
+        for more in 1...2 where out.isEmpty { for (s, d) in start { ride(from: s, [stations[s].line], d, more: more) } }
         return out
     }
 

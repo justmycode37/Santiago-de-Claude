@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// Which place of the trip a picker edits.
-enum TripEnd: String, Identifiable {
-    case from, via, to
-    var id: String { rawValue }
+enum TripEnd: Hashable, Identifiable {
+    /// A via by its place among the trip's, from 0; the one past the last is one more.
+    case from, via(Int), to
+    var id: Self { self }
+    var isVia: Bool { if case .via = self { true } else { false } }
 }
 
 /// Picks one place of the trip: "Your location" for the start, a spot on the map, the saved and recent places, and what the search finds (a
@@ -14,6 +16,8 @@ struct PlacePicker: View {
     var stationsOnly = false
     /// Getting onto a friend's trip, from a start still to be picked.
     var asksForStart = false
+    /// "Pick a spot on the map": it sets the trip's own end, so only there.
+    var offersMap = true
     /// nil: your location.
     let onPick: (AppPlace?) -> Void
 
@@ -42,7 +46,7 @@ struct PlacePicker: View {
             .autocorrectionDisabled()
         }
         .onAppear {
-            if session == nil { session = search.makeSession(end == .from ? .from : end == .via ? .via : .to) }
+            if session == nil { session = search.makeSession(end == .from ? .from : end.isVia ? .via : .to) }
             #if DEBUG
             if case .pick(_, let typed) = JourneyScenes.sheet { text = typed }
             #endif
@@ -52,7 +56,7 @@ struct PlacePicker: View {
         .presentationDetents([.large])
     }
 
-    private var title: LocalizedStringKey { end == .from ? "Starting point" : end == .via ? "Via stop" : "Destination" }
+    private var title: LocalizedStringKey { end == .from ? "Starting point" : end.isVia ? "Via stop" : "Destination" }
     private var prompt: LocalizedStringKey {
         switch end {
         case .from: return asksForStart ? "Where do you start?" : "Search a start"
@@ -68,7 +72,7 @@ struct PlacePicker: View {
             row(Text("Your location"), icon: SearchIcon(symbol: "location")) { onPick(nil) }
         }
         // (a spot is no station)
-        if !stationsOnly { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
+        if !stationsOnly, offersMap { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
         let saved = search.saved.list.filter { fits($0.p.searchResult) }
         ForEach(saved) { s in
             let r = s.p.searchResult

@@ -14,6 +14,7 @@ from swiss_land import metres
 FILE, FACTS = src.ROOT / "ios/Santiago/Resources/Data/Map/cableways.bin", src.ROOT / "ios/scripts/cableway-facts.json"
 KINDS, SPOTS = "tram gondola chair mixed funitel drag goods".split(), "station tube lattice portal rock bend".split()
 TRAM, GONDOLA, CHAIR, MIXED, FUNITEL, DRAG, GOODS = range(7)
+BEND = 5
 # Metres from the rope down to the lowest of what hangs on it, and at least so much air below that.
 HANGS, AIR = {TRAM: 5.5, GONDOLA: 4.0, CHAIR: 3.2, MIXED: 4.0, FUNITEL: 5.0, DRAG: 1.8, GOODS: 1.0}, 0.3
 TALLEST = 105.0  # metres: Hohtälli's second mast is the tallest of the country, 94 m
@@ -192,34 +193,49 @@ def _least(of, v):
 
 class Rides:
     """As `CablewayFile.lines(near:_:)` finds them."""
-    STATION, SUPPORT, CHANGE = 350.0, 60.0, 150.0
+    STATION, SUPPORT, CHANGE, SHORTEST = 350.0, 60.0, 150.0, 30.0
 
     def __init__(self, lines):
-        self.lines, of = lines, np.repeat(np.arange(len(lines)), [len(l["spots"]) for l in lines])
+        of = np.repeat(np.arange(len(lines)), [len(l["spots"]) for l in lines])
         p, kinds = np.concatenate([l["spots"] for l in lines]), np.array([l["kind"] for l in lines])[of]
-        self.of, self.at, self.kinds, self.station = (v[kinds != DRAG] for v in (of, p[:, :2], kinds, p[:, 4] == 0))
+        ok = (kinds != DRAG) & (p[:, 4] != BEND)
+        self.of, self.at, self.kinds, self.station = (v[ok] for v in (of, p[:, :2], kinds, p[:, 4] == 0))
         some = self.station & (self.kinds < DRAG)
         self.ends, self.end_of = self.at[some], self.of[some]
+        self.others = [np.flatnonzero((self.end_of == i) & (np.arange(len(self.end_of)) != k)) for k, i in enumerate(self.end_of)]
 
     def one(self, a, b):
+        if np.hypot(*(a - b)) <= self.SHORTEST: return None
         best, out = math.inf, None
         more = np.where(self.station, 0, 30)
         x, y = (np.where(d < np.where(self.station, self.STATION, self.SUPPORT), d + more, np.inf) for d in (np.hypot(*(self.at - c).T) for c in (a, b)))
         for i in np.intersect1d(self.of[np.isfinite(x)], self.of[np.isfinite(y)]):
             on = np.flatnonzero(self.of == i)
             p, q = on[x[on].argmin()], on[y[on].argmin()]
-            far = x[p] + y[q] + (self.STATION if self.kinds[p] == GOODS else 0)
+            far = x[p] + y[q] + (2 * self.STATION if self.kinds[p] == GOODS else 0)
             if p != q and far < best: best, out = far, int(i)
         return out
 
+    def near(self, c, most):
+        d = np.hypot(*(self.ends - c).T)
+        return [(int(k), float(d[k])) for k in np.flatnonzero(d < most)]
+
     def __call__(self, a, b):
         if (one := self.one(a, b)) is not None: return [one]
-        near = lambda c: {int(i): float(d) for i, d in sorted(zip(self.end_of, np.hypot(*(self.ends - c).T)), key=lambda v: -v[1]) if d < self.STATION}
-        apart = lambda i: {int(j): float(d) for j, d in sorted(((j, np.hypot(*(self.ends[self.end_of == i] - p).T).min()) for j, p in zip(self.end_of, self.ends)), key=lambda v: -v[1]) if d < self.CHANGE and j != i}
-        start, end = near(a), near(b)
-        two = [(start[i] + d + end[j], [i, j]) for i in start for j, d in apart(i).items() if j in end]
-        three = [(start[i] + d + e + end[j], [i, k, j]) for i in start for k, d in apart(i).items() for j, e in apart(k).items() if j in end and j != i] if not two else []
-        return min(two or three, default=(0, []))[1]
+        if np.hypot(*(a - b)) <= self.SHORTEST: return []
+        end, best = dict(self.near(b, self.STATION)), (math.inf, [])
+
+        def ride(s, taken, far, more):
+            nonlocal best
+            for t in self.others[s]:
+                if more == 0:
+                    if t in end and far + end[t] < best[0]: best = far + end[t], taken
+                    continue
+                for n, d in self.near(self.ends[t], self.CHANGE):
+                    if far + d < best[0] and (i := int(self.end_of[n])) not in taken: ride(n, [*taken, i], far + d, more - 1)
+        for more in (1, 2):
+            for s, d in self.near(a, self.STATION) if end and not best[1] else (): ride(s, [int(self.end_of[s])], d, more)
+        return best[1]
 
 
 if __name__ == "__main__": main()
