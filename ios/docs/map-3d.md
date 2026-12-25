@@ -258,7 +258,7 @@ Names are ours too in the world ([below](#names)).
 
 ### Landmarks
 The buildings people know, modelled by hand in code, each replacing the ids it stands for (`replaces`), at three levels of detail,
-in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error.
+in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error. Well-known bridges are among them (group 8): their decks lie on the lines of `bridges.bin`, so what runs over them stays where it is.
 
 ### Bridges
 The terrain has no bridges: without them roads and rails dive into every valley. `scripts/make-bridges.py` reads the bridges of swissTLM3D once (66,472 pieces) and writes `Data/Map/bridges.bin` (1.5 MB, in the app, so there
