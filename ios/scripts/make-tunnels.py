@@ -531,6 +531,8 @@ def closed(f, walls):
     f["z0"] = float(np.interp(0, f["S"], f["z"])) + lift
     f["place"] = lambda v, w: (np.asarray(w, float), np.asarray(v, float))
     t = sorted(float((e - f["p"][:2]) @ f["right"]) for e in edges)
+    # (where the roof runs out into the slope there is no room for an opening)
+    if t[1] - t[0] < 2.8 or min(-t[0], t[1]) < 0.8: return "too narrow"
     if t[0] > -f["half"] or t[1] < f["half"]: f["half"] = f["wide"] = max(f["half"] * 0.5, min(-t[0], t[1]))
     f["ends"] = [(max(1.0, -t[0]), f["top"]), (max(1.0, t[1]), f["top"])]
     # (no opening is wider than the gallery before it)
@@ -713,6 +715,9 @@ def apart(some):
     gone = set()
     for i, j in sorted(cKDTree(p).query_pairs(22)):
         v = p[j] - p[i]
+        if i not in gone and j not in gone and r[i] @ r[j] < 0.85 and math.hypot(*v) < 3 and abs(some[i]["z"] - some[j]["z"]) < 3:
+            # (they part right at the mouth: the wall of the narrower would stand across the way of the other)
+            gone.add(min(i, j, key=lambda k: max(h["wide"] for h in some[k]["holes"]))); continue
         if i in gone or j in gone or r[i] @ r[j] < 0.85 or abs(v @ np.array([-r[i][1], r[i][0]])) > 4 or abs(some[i]["z"] - some[j]["z"]) > 3: continue
         a, b = reach(i, i), reach(i, j)
         if min(a[1], b[1]) - max(a[0], b[0]) > 1.5: gone.add(i if a[1] - a[0] < b[1] - b[0] - 0.1 else j); continue

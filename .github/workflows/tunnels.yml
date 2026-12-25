@@ -25,7 +25,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -q numpy scipy
       - name: Measure
-        run: mkdir -p kept/lines kept/land; time python -u ios/scripts/make-tunnels.py --cache kept/lines --kept kept/land --only ${{ matrix.of }}
+        run: mkdir -p kept/lines kept/land; time python -u ios/scripts/make-tunnels.py --cache kept/lines --kept kept/land --under --only ${{ matrix.of }}
       - uses: actions/upload-artifact@v4
         with: { name: "land-${{ matrix.of }}", path: kept, retention-days: 3 }
 
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: land-*, path: kept, merge-multiple: true }
       - name: Make
-        run: set -o pipefail; mkdir -p out; time python -u ios/scripts/make-tunnels.py --cache kept/lines --kept kept/land --out out/tunnels.bin 2>&1 | tee out/make.txt
+        run: set -o pipefail; mkdir -p out; time python -u ios/scripts/make-tunnels.py --cache kept/lines --kept kept/land --out out/tunnels.bin 2>&1 | tee out/make.txt & time python -u ios/scripts/make-tunnels.py --cache kept/lines --kept kept/land --under --out out/under.bin > out/make-under.txt 2>&1 & wait; ls -la out; cat out/make-under.txt
       - name: Prove
         run: |
           mkdir -p ~/Library/Caches/santiago-tunnels
