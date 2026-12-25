@@ -501,6 +501,13 @@ def simple(q, room):
     return q[sorted(keep)]
 
 
+def climb(way):
+    """How steep a way is at most, over some 6 m."""
+    s = run_of(way)
+    a = np.arange(0, max(1, s[-1] - 5), 2.0)
+    return float(np.max(np.abs(np.interp(a + 6, s, way[:, 2]) - np.interp(a, s, way[:, 2])) / np.minimum(6, np.maximum(1, s[-1] - a))))
+
+
 def underpasses(net, cache):
     """The same for underpasses, where the land lies over the lower way as if it were a tunnel: both mouths, or none. They are as high as what is over them lets them be."""
     m = [x for x in net.mouths() if x["sort"] != PATH and x["built"] == "Unterfuehrung"]
@@ -511,13 +518,19 @@ def underpasses(net, cache):
         s = np.arange(2, max(3.5, min(12, run_of(f["mouths"][0]["way"])[-1] - 2)), 1)
         over = float(np.nanmedian(at(f, s[:, None], np.linspace(-1.5, 1.5, 4))))
         f["clear"] = min(max(HIGH[x["sort"]] for x in f["mouths"]), over - 0.8)
-        words.append("open" if over < 1.5 else "too low" if f["clear"] < 2.4 else fit(f))
-    good = {tuple(np.round(x["p"][:2], 1)) for f, w in zip(some, words) if w == "fits" for x in f["mouths"]}
-    out = []
-    for f, w in zip(some, words):
-        if w != "fits": continue
-        f["mouths"] = [x for x in f["mouths"] if x["end"] == "far" or tuple(np.round(x["way"][-1][:2], 1)) in good]
-        if f["mouths"]: out.append(f)
+        words.append("open" if over < 1.5 else "too low" if f["clear"] < 2.4 else "too steep" if max(climb(x["way"]) for x in f["mouths"]) > 0.24 else fit(f))
+        # (a tube that stands before its slope is a tunnel's; here the step is another one's, as that of a ramp)
+        if words[-1] == "fits" and (abs(f["turn"]) > math.radians(60) or f["deep"] > 1.05): words[-1] = "too askew" if f["deep"] <= 1.05 else "before the step"
+    out, many = [f for f, w in zip(some, words) if w == "fits"], -1
+    while len(out) != many:
+        many = len(out)
+        pair(out)
+        # (what is built of it may be steep, too, or nothing)
+        good = [g["front"] for g in shaped(out) if len(g["holes"]) == len(openings(g["front"])) and max(climb(h["path"]) for h in g["holes"]) <= 0.24]
+        known, out = {tuple(np.round(x["p"][:2], 1)) for f in good for x in f["mouths"]}, []
+        for f in good:
+            f["mouths"] = [x for x in f["mouths"] if x["end"] == "far" or tuple(np.round(x["way"][-1][:2], 1)) in known]
+            if f["mouths"]: out.append(f)
     print("  underpasses:", len(m), "mouths on", len(some), "fronts:", dict(collections.Counter(words)), "with both mouths", len(out), flush=True)
     return out
 
@@ -844,7 +857,6 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("--cache", type=pathlib.Path, required=True)
     a.add_argument("--kept", type=pathlib.Path, default=pathlib.Path.home() / "Library/Caches/santiago-tunnels")
-    a.add_argument("--under", action="store_true")
     a.add_argument("--out", type=pathlib.Path, default=OUT)
     a.add_argument("--only", default="rail,road", help="measure the land of these only, and write nothing")
     o = a.parse_args()
@@ -889,7 +901,7 @@ def main():
         more = [frame(g) for g in fronts([x for (p, _), v in left.items() for x in v if p not in known])]
         measured(o.kept, more, "ends-" + name)
         word = [closed(f, walls) if any(m["strip"] for m in f["mouths"]) else fit(f) for f in more]
-        fits = stay + [f for f, w in zip(more, word) if w == "fits"] + (underpasses(net, o.kept) if o.under else [])
+        fits = stay + [f for f, w in zip(more, word) if w == "fits"] + underpasses(net, o.kept)
         pair(fits)
         print("  with", len(pieces), "pieces of galleries", len(stay), "of these fronts, and", dict(collections.Counter(word)), "at the ends of galleries", flush=True)
         out += shaped(fits)

@@ -129,12 +129,14 @@ struct TunnelTests {
             if c.roofs.isEmpty { whole += m.indices.count / 3; fronts += c.fronts.count }
         }
         for (lat, lon) in [(46.6655, 8.588), (47.3925, 8.5405), (46.7632, 8.6594), (46.989, 6.9126), (47.1637, 7.2597), (46.0707, 6.9492), (46.6805, 8.5926), (46.65, 8.59), (46.235, 8.03), (46.956, 8.616), (45.95, 7.2), (46.38, 10.03), (47.5432, 7.6141), (47.38, 8.53), (46.9396, 8.6166)] {
-            let place = CLLocationCoordinate2D(latitude: lat, longitude: lon), at = LocalFrame(place), square = try #require(i.cells[LandGrid.key(TunnelIndex.level, place)] ?? made.keys.min { a, b in LocalFrame.away(a, at) < LocalFrame.away(b, at) }.flatMap { i.cells[$0] })
+            let place = CLLocationCoordinate2D(latitude: lat, longitude: lon), at = LocalFrame(place)
+            // (the plane is where the ways are)
+            let sea = i.file.fronts.map { (away: simd_length(at.metres($0.place)), sea: $0.sea) }.min { $0.away < $1.away }!.sea
             let near = made.filter { LocalFrame.away($0.key, at) < TunnelPart.far.all }
             if case let n = near.values.reduce(0, { $0 + $1.few / 3 }), n > most.triangles { most = (n, near.count, "\(lat), \(lon)") }
             // From where an eye is that sees most: some hundred metres over it, and looking far.
             for zoom in [14.5, 16] { for bearing in stride(from: 0.0, to: 360, by: 45) {
-                let frame = WorldFrame(MapCamera(middle: place, zoom: zoom, pitch: 62, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: at, shift: (square.low + square.high) / 2, rise: 1)
+                let frame = WorldFrame(MapCamera(middle: place, zoom: zoom, pitch: 62, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: at, shift: sea, rise: 1)
                 var n = 0, squares = 0
                 for m in near.values {
                     let c = SIMD2(m.frame.x - at.x, at.y - m.frame.y) / at.metre, k = m.frame.metre / at.metre
@@ -357,18 +359,27 @@ struct TunnelTests {
 
     /// Who goes through a short tunnel or an underpass stands on its floor, and who crosses over it does not.
     @Test func whoGoesThroughIsBelow() throws {
-        let line = [SIMD3(0.0, 0, 0), SIMD3(0, 10, -0.5), SIMD3(5, 20, 0)], f = try #require(TunnelFile(try Self.file([Front(sea: 500, holes: [Hole(kind: 3 | 16 | 128, wide: 8.4, high: 4.5, tracks: [], line: line)]), Front(lat: 46.9, holes: [Hole(kind: 3)])])))
+        // From the south 20 m, and from a mouth 48 m further north 20 m back: 8 m between them the file does not have. Another whose other end nobody knows.
+        let far = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)).place(SIMD2(0, 48)), road = Hole(kind: 3 | 128, wide: 8.4, high: 4.5, tracks: [], line: [SIMD3(0, 0, 0), SIMD3(0, 10, -0.5), SIMD3(0, 20, 0)])
+        var back = road
+        back.line = [SIMD3(0, 0, 0), SIMD3(0, -20, 0.8)]
+        back.before = SIMD3(0, 8, 0)
+        let f = try #require(TunnelFile(try Self.file([Front(sea: 500, wings: [], holes: [road]), Front(lat: far.latitude, lon: far.longitude, sea: 500, turn: 180, wings: [], holes: [back]), Front(lat: 46.9, holes: [Hole(kind: 3)])])))
         let floors = TunnelIndex(f).floors, own = LocalFrame(f.fronts[0].place)
         func floor(_ x: Double, _ y: Double, _ toward: SIMD2<Double> = SIMD2(0, 1), _ way: WorldWay = .road) -> Double? { floors.floor(at: own.place(SIMD2(x, y)), toward: toward, on: way) }
-        #expect(abs(try #require(floor(0, 5)) - 499.75) < 0.02 && abs(try #require(floor(3, 5, SIMD2(0, -7))) - 499.75) < 0.02 && abs(try #require(floor(2.5, 15, SIMD2(1, 2), .path)) - 499.75) < 0.02)
+        for (x, y, sea) in [(0.0, 5.0, 499.75), (3, 15, 499.75), (-3, 24, 500.4), (0, 38, 500.4)] { #expect(abs(try #require(floor(x, y, SIMD2(0, y > 20 ? -7 : 7))) - sea) < 0.03, "\(y) m in") }
+        #expect(floor(0, 5, SIMD2(0, 1), .path) != nil, "on foot, too")
         #expect(floor(0, 5, SIMD2(1, 0)) == nil && floor(0, 5, .zero) == nil && floor(0, 5, SIMD2(0, 1), .rail) == nil, "across it, or not known where to, or no way for that")
-        #expect(floor(0, -1) == nil && floor(9, 5) == nil && floor(0, 40) == nil, "beside it")
-        #expect(floors.floor(at: LocalFrame(f.fronts[1].place).place(SIMD2(0, 5)), toward: SIMD2(0, 1), on: .road) == nil, "a long tunnel: its other end is not known")
+        #expect(floor(0, -1) == nil && floor(9, 5) == nil && floor(0, 50) == nil, "beside it")
+        #expect(floors.floor(at: LocalFrame(f.fronts[2].place).place(SIMD2(0, 5)), toward: SIMD2(0, 1), on: .road) == nil, "a long tunnel: its other end is not known")
+        // The 624 goes under Brig's station.
+        let brig = try #require(Self.whole).floors.floor(at: CLLocationCoordinate2D(latitude: 46.31963, longitude: 7.98647), toward: SIMD2(0, 1), on: .road)
+        #expect(abs(try #require(brig) - 672.1) < 0.6)
     }
 
     /// Underpasses come last in a square, so that they can be left out from afar.
     @Test func underpassesAreOnlyDrawnFromNear() throws {
-        let some = [Front(holes: [Hole(kind: 4 | 128, wide: 5, high: 3.5, tracks: [])]), Front(lat: 46.8005)], f = try #require(TunnelFile(try Self.file(some))), i = TunnelIndex(f), only = TunnelIndex(try #require(TunnelFile(try Self.file([some[1]]))))
+        let some = [Front(holes: [Hole(kind: 4 | 128, wide: 5, high: 3.5, tracks: [])]), Front(lat: 46.7995)], f = try #require(TunnelFile(try Self.file(some))), i = TunnelIndex(f), only = TunnelIndex(try #require(TunnelFile(try Self.file([some[1]]))))
         let k = try #require(i.cells.keys.first), m = TunnelMesh(i, k)
         #expect(i.cells.count == 1 && m.few == TunnelMesh(only, k).indices.count && m.few < m.indices.count && m.few % 3 == 0)
         let at = LocalFrame(f.fronts[0].place), frame = WorldFrame(MapCamera(middle: f.fronts[0].place, zoom: 16, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), anchor: at, shift: 700, rise: 1)

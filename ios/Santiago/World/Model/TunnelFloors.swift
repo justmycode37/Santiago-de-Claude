@@ -13,20 +13,41 @@ nonisolated struct TunnelFloors: Sendable {
     /// Metres the ways of the maps and the survey's may be apart.
     static let room = 2.0
 
+    /// Metres that may be missing between what the file has of a floor from both mouths.
+    static let gap = 12.0
+
     init(_ file: TunnelFile) {
-        for f in file.fronts {
+        /// A floor from its mouth inwards, and which way it goes at its inner end.
+        struct Half { var line: [SIMD3<Double>], toward: SIMD2<Double>, half: Double, way: TunnelFile.Way, front: Int }
+        var some: [Half] = [], ends: [SIMD2<Int32>: [Int]] = [:]
+        for (i, f) in file.fronts.enumerated() {
             let own = LocalFrame(f.place), at = Self.frame.metres(f.place), scale = own.metre / Self.frame.metre
-            for h in file.holes[f.holes] where h.isThrough {
-                let line = file.points[h.line], half = (h.wide / 2 + Self.room) * scale
-                for (a, b) in zip(line, line.dropFirst()) {
-                    let p = at + SIMD2(a.x, a.y) * scale, q = at + SIMD2(b.x, b.y) * scale, long = simd_distance(p, q)
-                    guard long > 0.01 else { continue }
-                    let piece = Piece(from: p, along: (q - p) / long, long: long, sea: f.sea + a.z, rise: (b.z - a.z) / long, half: half, way: h.way)
-                    let low = Self.square(simd_min(p, q) - half), high = Self.square(simd_max(p, q) + half)
-                    for x in low.x...high.x { for y in low.y...high.y { cells[SIMD2(x, y), default: []].append(piece) } }
-                }
+            for h in file.holes[f.holes] {
+                let line = file.points[h.line].map { SIMD3(at.x + $0.x * scale, at.y + $0.y * scale, f.sea + $0.z) }
+                guard line.count > 1, case let a = line[line.count - 2], case let b = line[line.count - 1], case let d = SIMD2(b.x - a.x, b.y - a.y), simd_length(d) > 0.01 else { continue }
+                ends[Self.square(SIMD2(b.x, b.y)), default: []].append(some.count)
+                some.append(Half(line: line, toward: simd_normalize(d), half: (h.wide / 2 + Self.room) * scale, way: h.way, front: i))
             }
         }
+        for (i, h) in some.enumerated() {
+            // The half that comes towards it from the other mouth.
+            let e = h.line[h.line.count - 1], end = SIMD2(e.x, e.y), low = Self.square(end - Self.gap), high = Self.square(end + Self.gap)
+            var other: (i: Int, away: Double)?
+            for x in low.x...high.x { for y in low.y...high.y { for j in ends[SIMD2(x, y)] ?? [] {
+                let o = some[j], q = o.line[o.line.count - 1], away = simd_distance(SIMD2(q.x, q.y), end)
+                guard o.front != h.front, o.way.isRail == h.way.isRail, away < min(Self.gap, other?.away ?? .infinity), abs(q.z - e.z) < 1.5, simd_dot(o.toward, h.toward) < -0.7 else { continue }
+                other = (j, away)
+            } } }
+            guard let other else { continue }
+            for (a, b) in zip(h.line, h.line.dropFirst()) { add(a, b, h.half, h.way) }
+            if i < other.i { add(e, some[other.i].line[some[other.i].line.count - 1], h.half, h.way) }
+        }
+    }
+    private mutating func add(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ half: Double, _ way: TunnelFile.Way) {
+        let p = SIMD2(a.x, a.y), q = SIMD2(b.x, b.y), long = simd_distance(p, q)
+        guard long > 0.05 else { return }
+        let low = Self.square(simd_min(p, q) - half), high = Self.square(simd_max(p, q) + half), piece = Piece(from: p, along: (q - p) / long, long: long, sea: a.z, rise: (b.z - a.z) / long, half: half, way: way)
+        for x in low.x...high.x { for y in low.y...high.y { cells[SIMD2(x, y), default: []].append(piece) } }
     }
     private static func square(_ p: SIMD2<Double>) -> SIMD2<Int32> { SIMD2(Int32((p.x / cell).rounded(.down)), Int32((p.y / cell).rounded(.down))) }
 
