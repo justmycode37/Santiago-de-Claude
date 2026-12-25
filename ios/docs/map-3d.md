@@ -79,6 +79,7 @@ The whole world has one look: every shape, height and place is true, and every e
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
 | Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
+| Cableways | swissTLM3D's ropes with their supports, how far they hang from swissSURFACE3D, read once by `scripts/make-cableways.py` | in the app, `cableways.bin` (148 KB), see `docs/cableways.md`; only the data so far, nothing is drawn from it yet |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
@@ -94,7 +95,11 @@ fades the world into haze, and the finest level is capped by region.
 **403 means "no tile" and "refused" alike**: an empty tile is only remembered while a file of the same folder that is always there answers 200, and not for ever.
 
 **Land and trees lie in folders with a date** (`DatedSet`). The app knows one of each, and at every start asks the service for the newest (`layer.json` of the land names day and version,
-`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is.
+`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is. What was kept from the last start counts only if its day and version are such as the list can name.
+
+**The buildings' two sets** are asked for in the same way (`BuildingSets.ask`), and only an answer with both counts. A set counts, as it comes and as it was kept, only on swisstopo's server and at the level the
+app knows, with cells no smaller than 1/2048° and all of it between 3° and 14° east and 43° and 51° north (`BuildingSet.isPlausible`): the older set may shrink as the newer one grows, but not to cells of which a view
+would hold far too many. A list that is said to be on another server is not asked for.
 
 ## Modules (`ios/Santiago/World/`)
 

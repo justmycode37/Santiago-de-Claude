@@ -43,6 +43,17 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual([picked.from.title, "\(picked.at)"], ["Home", "\(t.journey.dep)"], "a start picked is told")
     }
 
+    /// From on board it is looked for early enough to walk to the platform of the stop passed last.
+    func testAJourneyFromOnBoardIsFoundAgain() {
+        var leg = Fx.ride("ic", line: Fx.ic, headsign: "Zug", from: Fx.call(1, "Bern", dep: Fx.at(10)), to: Fx.call(2, "Zug", arr: Fx.at(60)))
+        leg.ride.onboard = true
+        let t = JourneyTimeline(Journey(Fx.journey("on", [leg])), destination: "Home")
+        let s = t.shown(from: home, to: home, arriveBy: false, options: nil)
+        XCTAssertEqual(s.at, Int(Fx.at(5)))
+        XCTAssertEqual([s.from.title, s.from.kanteID], ["Bern", "st:Parentch:1:sloid:7000"], "not from where the trip began")
+        XCTAssertEqual(timeline().shown(from: home, to: home, arriveBy: false, options: nil).from, home)
+    }
+
     func testALinkToWhereTheSenderIsEndsAtTheStop() {
         let t = timeline(), all = t.forAll(t.shown(from: home, to: me, arriveBy: true, options: nil))
         XCTAssertEqual([all.to.title, "\(all.at)"], ["Zürich HB", "\(Fx.at(67))"])
@@ -251,5 +262,14 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(shown(FareQuote(full: 9, halfFare: nil), nil, nil), ["CHF 9", "Full fare · 2nd class", "false"])
         XCTAssertEqual(shown(nil, 56, nil), ["CHF 56", "Full fare · Saved price", "true"])
         for bad in [#"{"currency":"EUR","fares":{"2nd":{"full":5}}}"#, #"{"currency":"CHF","fares":{"2nd":{"full":-5}}}"#, "x"] { XCTAssertNil(FareQuote(answer: Data(bad.utf8))) }
+    }
+
+    func testAnAmountOfAnySizeIsSaid() {
+        for (amount, text) in [(0, "CHF 0"), (-0.0, "CHF 0"), (12, "CHF 12"), (12.4, "CHF 12.40"), (25.5, "CHF 25.50"), (19.999, "CHF 20.00"), (6520, "CHF 6520")] as [(Double, String)] {
+            XCTAssertEqual(FareQuote.money(amount), text)
+        }
+        for amount in [1e19, 1e300, -1e300, .infinity, .nan] as [Double] { XCTAssertTrue(FareQuote.money(amount).hasPrefix("CHF "), "\(amount)") }
+        let huge = FareQuote(answer: Data(#"{"currency":"CHF","fares":{"2nd":{"full":1e300}}}"#.utf8))
+        XCTAssertEqual(huge?.text(halfFare: false)?.price.hasPrefix("CHF 1"), true)
     }
 }

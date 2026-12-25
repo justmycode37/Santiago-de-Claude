@@ -33,8 +33,10 @@ nonisolated final class DatedSet: Sendable {
     init(_ name: String, built: Place, list: URL, patience: Double, defaults: @escaping @Sendable () -> UserDefaults = { .standard }, read: @escaping @Sendable (Data) -> Place?, file: @escaping @Sendable (Place) -> URL?) {
         (self.list, self.read, self.file, self.patience, self.defaults, key) = (list, read, file, patience, defaults, "santiago.world.\(name)")
         let kept = defaults().data(forKey: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }?.place
-        // (an app that is newer than what was kept knows better)
-        start = kept.flatMap { $0.day >= built.day ? $0 : nil } ?? built
+        // (an app that is newer than what was kept knows better; and what was kept has to be such as a list can name)
+        start = kept.flatMap { p in
+            p.day >= built.day && p.day <= 99_999_999 && p.version.isEmpty == built.version.isEmpty && p.version.allSatisfy { $0.isNumber || $0 == "." } ? p : nil
+        } ?? built
         state = OSAllocatedUnfairLock(initialState: State(now: start, next: .distantPast))
     }
 

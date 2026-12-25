@@ -7,11 +7,15 @@ nonisolated enum LiftRadar {
     static let stale = 12 * 3600.0, keep = 3600.0, retry = 300.0
 
     struct Resort: Sendable, Hashable { var id: String, country: String, at: SportPoint, area: String? }
-    struct Lift: Sendable, Hashable { var name: String, type: String, status: String }
+    struct Lift: Sendable, Hashable {
+        var name: String, type: String, status: String
+        /// When its report was made.
+        var at: Date?
+    }
     struct Report: Sendable { var updated: Date, lifts: [Lift] }
 
-    /// The states of an area's lifts, in its order: open, closed, or not known.
-    struct Status: Sendable, Hashable { var open: [Bool?], updated: Date }
+    /// The states of an area's lifts, in its order: open, closed, or not known; when each was told, and the oldest of the reports.
+    struct Status: Sendable, Hashable { var open: [Bool?], at: [Date?] = [], updated: Date }
 
     static func isFresh(_ updated: Date, now: Date) -> Bool { now.timeIntervalSince(updated) < stale }
 
@@ -147,8 +151,16 @@ nonisolated enum LiftRadar {
     static func status(_ lifts: [SportLift], _ reports: [Report], now: Date) -> Status? {
         let fresh = reports.filter { isFresh($0.updated, now: now) }
         guard let oldest = fresh.map(\.updated).min() else { return nil }
-        let theirs = agreed(fresh.map(\.lifts))
-        return Status(open: match(lifts, theirs).map { $0.flatMap { theirs[$0].status == "open" ? true : theirs[$0].status == "closed" ? false : nil } }, updated: oldest)
+        let theirs = agreed(fresh.map { report in
+            report.lifts.map { lift in
+                var lift = lift
+                lift.at = report.updated
+                return lift
+            }
+        })
+        let match = match(lifts, theirs)
+        return Status(open: match.map { $0.flatMap { theirs[$0].status == "open" ? true : theirs[$0].status == "closed" ? false : nil } },
+                      at: match.map { $0.flatMap { theirs[$0].at } }, updated: oldest)
     }
 
     /// The lifts of all reports. Where two resorts tell of the same lift, closed counts: rather a way round than one that ends at a
@@ -157,9 +169,9 @@ nonisolated enum LiftRadar {
         let named = reports.enumerated().flatMap { r, lifts in lifts.map { (report: r, words: words($0.name), family: family[$0.type], lift: $0) } }
         let closed = named.filter { $0.lift.status == "closed" && !$0.words.isEmpty }
         return named.map { n in
-            guard n.lift.status == "open", closed.contains(where: { $0.report != n.report && $0.words == n.words && ($0.family == nil || n.family == nil || $0.family == n.family) }) else { return n.lift }
+            guard n.lift.status == "open", let other = closed.first(where: { $0.report != n.report && $0.words == n.words && ($0.family == nil || n.family == nil || $0.family == n.family) }) else { return n.lift }
             var lift = n.lift
-            lift.status = "closed"
+            (lift.status, lift.at) = ("closed", other.lift.at)
             return lift
         }
     }

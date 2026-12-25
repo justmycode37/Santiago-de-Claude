@@ -65,4 +65,6 @@ nonisolated enum MapKept {
 
     /// The place's own name: another one a few kilometres on.
     static func key(_ c: CLLocationCoordinate2D) -> String { "place|\(Int((c.latitude * 40).rounded()))|\(Int((c.longitude * 30).rounded()))" }
+    /// Whether what is kept under this name is the map round a place, not that of a journey.
+    static func isPlace(_ name: String) -> Bool { name.hasPrefix("place|") }
 }

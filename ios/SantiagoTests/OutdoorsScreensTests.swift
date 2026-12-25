@@ -138,7 +138,7 @@ final class OutdoorsScreensTests: XCTestCase {
         XCTAssertFalse(states.answered.contains(area.id))
         await states.status(of: area)
         XCTAssertTrue(states.answered.contains(area.id))
-        XCTAssertEqual(states.summary(area)?.text, "1 of 2 lifts open")
+        XCTAssertEqual(states.summary(area)?.text, "1 of 2 reported lifts open")
         XCTAssertEqual(states.isOpen(area.id, 0), false)
         XCTAssertEqual(states.isOpen(area.id, 1), true)
         XCTAssertNil(states.isOpen(area.id, 2))

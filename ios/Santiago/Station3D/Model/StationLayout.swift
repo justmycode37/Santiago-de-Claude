@@ -10,7 +10,7 @@ nonisolated enum StationLayout {
     /// The file a station's layout is in.
     static func pack(ofUic uic: String) -> String { "layouts/\(uic.prefix(5)).json" }
 
-    enum Failure: Error { case noStation }
+    enum Failure: Error { case noStation, noLevel }
 
     /// A tuple of the packed format: mixed numbers, strings and nested lists.
     private enum Item: Decodable {
@@ -99,6 +99,9 @@ nonisolated enum StationLayout {
         dec.userInfo[Pack.wanted] = uic
         let pack = try dec.decode(Pack.self, from: data)
         guard let s = pack.station else { throw Failure.noStation }
+        // (the steps of a stair are counted from its levels)
+        guard s.levels.allSatisfy({ Station3D.Bounds.isLevel($0) }),
+              s.stairs.allSatisfy({ Station3D.Bounds.isLevel($0[0].number) && Station3D.Bounds.isLevel($0[1].number) }) else { throw Failure.noLevel }
         func zAt(_ level: Double) -> Double { level * 4.5 }
         func has(_ tag: String) -> Bool { s.evidence.contains(tag) }
         let sources = s.outlineSources ?? []

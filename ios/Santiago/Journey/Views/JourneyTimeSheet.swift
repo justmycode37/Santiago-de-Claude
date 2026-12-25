@@ -18,7 +18,7 @@ struct JourneyTimeSheet: View {
     @State private var isTouched = false
 
     /// The app's language with a day of 24 hours, as every other time in the app is written.
-    private static var locale: Locale {
+    static var locale: Locale {
         var parts = Locale.Components(locale: AppText.locale)
         parts.hourCycle = .zeroToTwentyThree
         return Locale(components: parts)
