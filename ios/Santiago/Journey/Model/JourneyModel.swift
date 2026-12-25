@@ -329,6 +329,13 @@ nonisolated struct Journey: Identifiable, Sendable {
         Set(api.alerts.filter { $0.kind == .longWalk && $0.hasLeg && Int($0.leg) < api.legs.count }
             .compactMap { api.legs[Int($0.leg)].walkLeg?.kind })
     }
+    /// Of these walks only: there may be several to and from a via, and each is long or not by itself.
+    func longWalks(_ walks: [Kante_V1_Walk]) -> Set<Kante_V1_WalkKind> {
+        Set(api.alerts.lazy.filter { $0.kind == .longWalk && $0.hasLeg && Int($0.leg) < api.legs.count }.compactMap { a in
+            guard let w = api.legs[Int(a.leg)].walkLeg, (w.kind != .toVia && w.kind != .fromVia) || walks.contains(where: { $0.dep == w.dep }) else { return nil }
+            return w.kind
+        })
+    }
 
     /// The first time of the journey as a headline: "14:05 – 15:10 · IC 8 → Tram 6".
     var headline: String {

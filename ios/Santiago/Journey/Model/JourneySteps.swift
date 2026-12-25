@@ -10,6 +10,8 @@ nonisolated struct StepPlace: Sendable, Equatable { var i: Int; var kmIn: Double
 nonisolated struct JourneyStep: Sendable {
     enum Kind: Sendable { case walk, change, ride, arrive }
     enum ViaWalk: Sendable { case to, from }
+    /// A via this step is at: which (`JourneyVia.number`), and its place among the ride's stops, or the walk to or from it.
+    struct ViaAt: Sendable, Equatable { var n: Int; var stop: Int?; var walk: ViaWalk? }
     struct Got: Sendable { var at: Double; var coordinate: CLLocationCoordinate2D }
     struct Reroute: Sendable { var eta: Double; var sPerM: Double }
 
@@ -23,6 +25,9 @@ nonisolated struct JourneyStep: Sendable {
     /// The rides before and after it on the trip, none across the via's stay.
     var prevRide: Int?
     var nextRide: Int?
+
+    /// The vias it is at, in a journey planned through several; nil with one, which is looked for (`spot`).
+    var vias: [ViaAt]?
 
     // A walk or a change:
     var via: ViaWalk?
@@ -102,6 +107,7 @@ nonisolated struct JourneyTimeline: Sendable {
     private(set) var journey: Journey
     private(set) var rides: [JourneyRide]
     var steps: [JourneyStep] = []
+    /// The first via, with those after it.
     var via: JourneyVia?
     /// The extra change time of Settings, minutes.
     var extraMin: Int
@@ -167,7 +173,8 @@ nonisolated struct JourneyTimeline: Sendable {
         func toVia() {
             var st = walkStep(pending, t0: pending.start ?? last.map { rides[$0].to.planned(arrival: true) ?? t0 } ?? t0)
             st.via = .to
-            st.toName = via?.place.title ?? pending.walks.last?.to.name ?? String(localized: "Via")
+            // (of several: named once it is known which)
+            st.toName = (via?.more.isEmpty == false ? nil : via?.place.title) ?? pending.walks.last?.to.name ?? String(localized: "Via")
             st.from = last
             st.off = last.map { rideSteps[$0].arrAt!.coordinate }
             steps.append(st)
@@ -228,6 +235,51 @@ nonisolated struct JourneyTimeline: Sendable {
             steps[i].prevRide = steps[i].via == .from ? nil : steps[..<i].last { $0.kind == .ride }?.ride
             steps[i].nextRide = steps[i].via == .to ? nil : steps[(i + 1)...].first { $0.kind == .ride }?.ride
         }
+        if let via, !via.more.isEmpty { place(via.all) }
+    }
+
+    /// Finds several vias one after the other: a place by its walks, a station by them or where the journey stops there.
+    private mutating func place(_ vias: [JourneyVia]) {
+        for i in steps.indices { steps[i].vias = [] }
+        var from = 0, past = -1
+        /// Whether step `i` is a walk to or from via `j`: none of them is nearer to that end.
+        func isWalk(_ i: Int, _ j: Int) -> Bool {
+            guard steps.indices.contains(i), let walk = steps[i].via, let p = walk == .to ? steps[i].walks.last?.to : steps[i].walks.first?.from, p.hasPos else { return false }
+            let far = vias.map { OutsideModel.distanceM(p.pos.coordinate, $0.place.coordinate) }
+            return far.allSatisfy { far[j] <= $0 }
+        }
+        func stopOf(_ v: JourneyVia) -> (i: Int, stop: Int?)? {
+            guard let id = v.place.station else { return nil }
+            for i in steps.indices where i >= from {
+                let st = steps[i]
+                if st.kind == .change, rides[st.from!].to.quay.stationID == id || rides[st.next!].from.quay.stationID == id
+                    || st.walks.contains(where: { $0.to.hasQuay && $0.to.quay.stationID == id }) { return (i, nil) }
+                guard st.kind == .ride else { continue }
+                let stops = rides[st.ride!].stops
+                guard let k = stops.indices.first(where: { (i > from || $0 > past) && stops[$0].quay.stationID == id }) else { continue }
+                // (only ridden past, with a stay to come; or the change after this ride has it)
+                let isLast = k == stops.count - 1
+                if v.stayS > 0 && k > 0 && !isLast || isLast && steps.indices.contains(i + 1) && steps[i + 1].kind == .change { continue }
+                return (i, k)
+            }
+            return nil
+        }
+        for (j, v) in vias.enumerated() {
+            let walk = steps.indices.first { $0 >= from && isWalk($0, j) }, stop = stopOf(v)
+            // (a stop well before those walks: they are a later visit's)
+            if let w = walk, stop.map({ $0.i >= w - 1 }) ?? true {
+                steps[w].vias!.append(.init(n: v.number, walk: steps[w].via))
+                (from, past) = (w + 1, -1)
+                guard steps[w].via == .to else { continue }
+                steps[w].toName = v.place.title
+                guard steps.indices.contains(w + 1), steps[w + 1].via == .from, isWalk(w + 1, j) else { continue }
+                steps[w + 1].vias!.append(.init(n: v.number, walk: .from))
+                from = w + 2
+            } else if let stop {
+                steps[stop.i].vias!.append(.init(n: v.number, stop: stop.stop))
+                (from, past) = (stop.i, stop.stop ?? -1)
+            }
+        }
     }
 
     /// The walk's time and way, as the engine has them for its last leg.
@@ -267,7 +319,9 @@ nonisolated struct JourneyTimeline: Sendable {
             // when a walk that starts at a ride's end can start
             func off(_ n: Int) -> Double? {
                 let t = i > 0 && steps[i - 1].kind == .ride && steps[i - 1].ride == n ? there ?? rides[n].to.live(arrival: true) : rides[n].to.live(arrival: true)
-                return t.map { $0 + st.waitS }
+                // (or where a stay at the ride's last stop comes before the walk to the next via)
+                let stay = st.waitS == 0 && st.via == .to && i > 0 && steps[i - 1].kind == .ride ? stayAtStop(i - 1, last: true) : 0
+                return t.map { $0 + st.waitS + stay }
             }
             switch st.kind {
             case .ride:
@@ -282,7 +336,7 @@ nonisolated struct JourneyTimeline: Sendable {
                     if st.isFinal || st.via == .to, let n = st.from { st.t0 = off(n) }
                     st.t1 = r.eta
                 } else if st.via == .from, let there {
-                    let free = there + Double(via?.stayS ?? 0)
+                    let free = there + walkStay(st)
                     if st.isFinal { (st.t0, st.t1) = (free, minute(free + st.footS)) } else {
                         let t1 = max(st.walks.last.map { Double($0.arr) } ?? st.t1 ?? 0, free + st.footS)
                         (st.t0, st.t1) = (t1 - st.footS, t1)
@@ -338,18 +392,18 @@ nonisolated struct JourneyTimeline: Sendable {
         let before = stay > 0 ? steps[..<i].lastIndex { $0.kind == .ride && $0.ride == st.prevRide } : nil
         let arr = before.flatMap { endAt($0, place: place, now: now) } ?? live
         // (the stay is after the walk where the via is the stop you change to)
-        let after = stay > 0 && !viaOnGettingOff(st), end = after ? endAt(i, place: place, now: now) : nil
-        let there = end.map { min($0, st.got?.at ?? .infinity) }
+        let after = stay > 0 && !isOnGettingOff(st, vias(at: st).last), end = after ? endAt(i, place: place, now: now) : nil
+        let there = end.map { walkedTo(st, off: arr, end: min($0, st.got?.at ?? .infinity)) }
         let s: Double
         if st.reroute == nil, !after || (end == st.t1 && there == end) { s = dep - arr - stay - st.footS }
-        else if after, let there, let end { s = dep - max(there + stay, end) }
+        else if after, let there, let end { s = dep - max(there + stay - stayBefore(st), end) }
         else if let r = st.reroute { s = dep - r.eta - max(0, arr + stay - now) } else { return nil }
         return Spare(s, estimated: st.estimated, extraMin: extraMin, isPlanned: rides[st.from!].isPlannedChange(to: rides[st.next!]))
     }
 
-    // MARK: The via
+    // MARK: The vias
 
-    /// Where the via is: a walk to or from it, the change at its station, or a stop of a ride (`stop`: its place among the ride's stops).
+    /// Where a via is: a walk to or from it, the change at its station, or a stop of a ride (`stop`: its place among the ride's stops).
     struct ViaSpot: Equatable, Sendable { var i: Int; var stop: Int?; var walk: JourneyStep.ViaWalk? }
 
     private static func isAt(_ c: Kante_V1_StopCall, _ station: String) -> Bool { c.quay.stationID == station && !c.skipped }
@@ -357,17 +411,55 @@ nonisolated struct JourneyTimeline: Sendable {
         st.kind == .change && (Self.isAt(rides[st.from!].to, station) || Self.isAt(rides[st.next!].from, station)
             || st.walks.contains { $0.to.hasQuay && $0.to.quay.stationID == station })
     }
-    /// The stay is where you get off, before the walk of the change.
-    private func viaOnGettingOff(_ st: JourneyStep) -> Bool { rides[st.from!].to.quay.stationID == via?.place.kanteID || st.minutes == 0 }
-
-    /// The seconds the via's stay takes of a change (0 at any other).
-    func viaStay(at i: Int) -> Int {
-        guard let via, let id = via.place.kanteID, !id.isEmpty, isChange(steps[i], at: id) else { return 0 }
-        return via.stayS
+    /// The vias at a step; with one via: that one, wherever it is.
+    func vias(at st: JourneyStep) -> [JourneyVia] {
+        guard let via else { return [] }
+        return st.vias?.compactMap { via.numbered($0.n) } ?? [via]
     }
+    /// The stay is where you get off, before the walk of the change.
+    func isOnGettingOff(_ st: JourneyStep, _ via: JourneyVia?) -> Bool { rides[st.from!].to.quay.stationID == via?.place.kanteID || st.minutes == 0 }
 
-    var viaSpot: ViaSpot? {
-        guard let via else { return nil }
+    /// The seconds the vias' stays take of a change (0 at any other).
+    func viaStay(at i: Int) -> Int {
+        vias(at: steps[i]).reduce(0) { sum, v in
+            guard let id = v.place.kanteID, !id.isEmpty, isChange(steps[i], at: id) else { return sum }
+            return sum + v.stayS
+        }
+    }
+    /// The part of it where you get off, before the walk to another via at this change.
+    private func stayBefore(_ st: JourneyStep) -> Double {
+        guard st.vias != nil else { return 0 }
+        return vias(at: st).reduce(0) { $0 + ($1.place.kanteID?.isEmpty == false && isOnGettingOff(st, $1) ? Double($1.stayS) : 0) }
+    }
+    /// When they are at the via this change walks to: at its `end`, but not before the stay where they got off (at `off`) and the walk.
+    private func walkedTo(_ st: JourneyStep, off: Double, end: Double) -> Double {
+        let stay = stayBefore(st)
+        return stay > 0 && st.got == nil ? max(end, off + stay + st.footS) : end
+    }
+    /// The stay at the first or the last stop of ride step `i`, in a journey through several vias.
+    private func stayAtStop(_ i: Int, last: Bool) -> Double {
+        guard let at = steps[i].vias, let via else { return 0 }
+        let k = last ? rides[steps[i].ride!].stops.count - 1 : 0
+        return at.reduce(0) { $0 + ($1.stop == k ? Double(via.numbered($1.n)?.stayS ?? 0) : 0) }
+    }
+    /// The stay before a walk on from a via, or after one there.
+    func walkStay(_ st: JourneyStep) -> Double { Double(vias(at: st).first?.stayS ?? 0) }
+
+    /// Where the first via is.
+    var viaSpot: ViaSpot? { via.flatMap { spot($0.number) } }
+
+    /// Where the via of number `n` is; nil where the journey does not go through it (any more).
+    func spot(_ n: Int) -> ViaSpot? {
+        guard let via = via?.numbered(n) else { return nil }
+        if steps.first?.vias != nil {
+            for (i, st) in steps.enumerated() {
+                guard let at = st.vias?.first(where: { $0.n == n }) else { continue }
+                // (left out by the live data)
+                if at.walk == nil, let id = via.place.kanteID, !(st.kind == .change ? isChange(st, at: id) : at.stop.map { rides[st.ride!].stops.indices.contains($0) && Self.isAt(rides[st.ride!].stops[$0], id) } ?? false) { return nil }
+                return ViaSpot(i: i, stop: at.stop, walk: at.walk)
+            }
+            return nil
+        }
         if let i = steps.firstIndex(where: { $0.via == .to }) { return ViaSpot(i: i, walk: .to) }
         if let i = steps.firstIndex(where: { $0.via == .from }) { return ViaSpot(i: i, walk: .from) }
         guard let station = via.place.station else { return nil }
@@ -378,23 +470,29 @@ nonisolated struct JourneyTimeline: Sendable {
         return nil
     }
 
-    /// Where the via's own row goes: after or before step `i`; `seated`: the ride goes through it, and you stay on.
-    var viaMark: (i: Int, seated: Bool, after: Bool)? {
-        guard let v = viaSpot else { return nil }
-        let ride = steps[v.i].ride.map { rides[$0] }, seated = ride != nil && v.stop! > 0 && v.stop! < ride!.stops.count - 1
-        return (v.i, seated, seated || v.walk == .to || (ride != nil && v.stop != 0))
+    /// Where a via stands among the lines: after or before step `i`; `seated`: the ride goes through it, and you stay on.
+    struct ViaMark: Sendable { var via: JourneyVia; var i: Int; var seated: Bool; var after: Bool }
+    var viaMarks: [ViaMark] {
+        (via?.all ?? []).compactMap { via in
+            guard let v = spot(via.number) else { return nil }
+            let ride = steps[v.i].ride.map { rides[$0] }, seated = ride != nil && v.stop! > 0 && v.stop! < ride!.stops.count - 1
+            return ViaMark(via: via, i: v.i, seated: seated, after: seated || v.walk == .to || (ride != nil && v.stop != 0))
+        }
     }
 
-    /// When the traveller gets to the via, and the step that brings them there (`ends`: with its end).
-    func viaArrival(place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) -> (i: Int, t: Double, ends: Bool)? {
-        guard let v = viaSpot, let via else { return nil }
+    /// When the traveller gets to a via (the first, or the one of number `n`), and the step that brings them there (`ends`: with its end).
+    func viaArrival(_ n: Int? = nil, place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) -> (i: Int, t: Double, ends: Bool)? {
+        guard let via = via.flatMap({ $0.numbered(n ?? $0.number) }), let v = spot(via.number) else { return nil }
         let st = steps[v.i], stay = Double(via.stayS), prev = v.i > 0 ? v.i - 1 : nil
         func end(_ i: Int) -> Double? { steps[i].got?.at ?? endAt(i, place: place, now: now) }
         func out(_ i: Int, _ t: Double?, _ ends: Bool = true) -> (i: Int, t: Double, ends: Bool)? { t.map { (i, $0, ends) } }
         switch (v.walk, st.kind) {
         case (.to, _): return out(v.i, end(v.i))
         case (.from, _): return prev.map { out($0, end($0)) } ?? out(v.i, st.t0.map { $0 - stay }, false)
-        case (nil, .change): return viaOnGettingOff(st) ? out(v.i, prev.flatMap(end) ?? st.t0, false) : out(v.i, end(v.i))
+        case (nil, .change):
+            let off = prev.flatMap(end) ?? st.t0
+            if isOnGettingOff(st, via) { return out(v.i, off, false) }
+            return out(v.i, end(v.i).map { on in off.map { walkedTo(st, off: $0, end: on) } ?? on })
         case (nil, .ride):
             if v.stop == rides[st.ride!].stops.count - 1 { return out(v.i, end(v.i)) }
             if v.stop != 0 { return nil }
@@ -415,10 +513,11 @@ nonisolated struct JourneyTimeline: Sendable {
     /// The time to spare for the ride after the via's stay.
     func viaSpare(at i: Int, place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) -> Spare? {
         guard let r = viaOnward(i), let dep = rides[r].from.live(arrival: false) else { return nil }
-        let st = steps[i], stay = Double(via?.stayS ?? 0)
+        let st = steps[i], stay = walkStay(st), more = steps.firstIndex { $0.ride == r }.map { stayAtStop($0, last: false) } ?? 0
         guard let ref = st.via == .to ? endAt(i, place: place, now: now) : i > 0 ? endAt(i - 1, place: place, now: now) : nil else { return nil }
         let at = st.via == .to ? ref + stay : st.reroute.map { $0.eta + max(0, ref + stay - now) } ?? ref + stay + st.footS
-        return Spare(dep - at, estimated: st.estimated, extraMin: extraMin)
+        // (with a stay at the stop walked to, where that is the next via)
+        return Spare(dep - at - more, estimated: st.estimated, extraMin: extraMin)
     }
 
     // MARK: A moved platform
