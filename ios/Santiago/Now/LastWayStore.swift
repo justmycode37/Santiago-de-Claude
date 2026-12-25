@@ -10,8 +10,10 @@ final class LastWayStore {
     private(set) var here: LastWay?
     /// From where the journey on show goes.
     private(set) var there: (journey: String, way: LastWay)?
-    /// It is evening, and Home is set: a good fix is needed, also while the phone lies still and on every page.
+    /// It is evening, and Home is set: a good fix is needed, also while the phone lies still and on every page. At home only one now and then.
     private(set) var needsPlace = false
+    /// Where they were near Home, and when that was known last.
+    @ObservationIgnored private var atHome: (place: LatLon, time: Double)?
 
     /// Where they are and what they are doing, as far as it matters here.
     struct Place {
@@ -71,7 +73,8 @@ final class LastWayStore {
 
     /// While the app is on screen.
     func run() async {
-        isOpen = true
+        // (they may have gone out meanwhile)
+        (isOpen, atHome) = (true, nil)
         defer { isOpen = false }
         while !Task.isCancelled {
             look()
@@ -92,15 +95,19 @@ final class LastWayStore {
         guard isOpen else { return }
         let t = now(), s = t.timeIntervalSince1970
         guard let home, let date = LastConnection.evening(of: t) else { return quiet() }
-        if !needsPlace { needsPlace = true }
         let p = place(), to = home.p.at
-        // (home already, or on the way there: nobody is to be reminded any more)
+        if let here = p.here { atHome = here.metres(to: to) < LastWay.nearM ? (here, s) : nil }
+        let isAtHome = atHome.map { $0.place.metres(to: to) < LastWay.nearM && abs(s - $0.time) < LastWayAsks.againS } == true
+        if needsPlace == isAtHome { needsPlace = !isAtHome }
+        // (home already, or on the way there: nobody is to be reminded any more; and none of the way to where Home was)
         let isGoingHome = [p.here, p.isUnderWay ? p.destination : nil].compactMap(\.self).contains { $0.metres(to: to) < LastWay.nearM }
-        if let r = reminders.lastWay, isGoingHome || r.isOver(now: s) { reminders.dropLastWay() }
+        if let r = reminders.lastWay, isGoingHome || r.isOver(now: s) || r.way.to.map({ $0 != to }) == true { reminders.dropLastWay() }
         guard let from = p.here, !LastWay.isQuiet(here: from, home: to, destination: p.destination, isUnderWay: p.isUnderWay, speed: LastWay.speed(p.fixes, now: s)) else { return set(nil) }
         ask(\.asks.here, from: from, home: home, date: date, now: s) { [weak self] in self?.look() }
         let last = asks.here.last
         set(last)
+        // (without its line nothing could take the reminder back)
+        if asks.here.hasNone { reminders.dropLastWay() }
         guard let last else { return }
         reminders.heard(of: last)
         if let r = reminders.lastWay, r.comes <= s, !reminders.isDenied { told.hasCome(r) }
@@ -114,6 +121,7 @@ final class LastWayStore {
     /// No evening, or no Home: what was heard is of no use any more.
     private func quiet() {
         set(nil)
+        atHome = nil
         if needsPlace { needsPlace = false }
         asks.here.forget()
         if home == nil || reminders.lastWay?.isOver(now: now().timeIntervalSince1970) == true { reminders.dropLastWay() }
@@ -121,12 +129,15 @@ final class LastWayStore {
 
     // MARK: From where a journey goes
 
-    /// While the journey's page is on show. `end`: when it is there by now.
-    func watchThere(_ journey: String, end: () -> Double?) async {
-        watched = journey
-        defer { if watched == journey { (watched, there) = (nil, nil) } }
+    /// While a journey's page is on show. `journey`: the one it shows by now, under its own id (a new one with new live times), and when it is there.
+    func watchThere(_ journey: () -> (id: String, end: Double?)?) async {
+        var id: String?
+        defer { if watched == id { (watched, there) = (nil, nil) } }
         while !Task.isCancelled {
-            lookThere(journey, end: end())
+            if let j = journey() {
+                (id, watched) = (j.id, j.id)
+                lookThere(j.id, end: j.end)
+            }
             try? await Task.sleep(for: .seconds(Self.everyS))
         }
     }
@@ -163,7 +174,7 @@ final class LastWayStore {
             do {
                 let found = try await Self.find(planner, { shelter() }, from: from, to: to, id: id, date: date, options: settings.planOptions, lessOutside: settings.lessOutside)
                 // (near enough to walk home: no last way)
-                answer = .found(found.walk.map { $0.durationS <= most } == true ? nil : found.last.map { LastWay($0, from: from, asked: s) })
+                answer = .found(found.walk.map { $0.durationS <= most } == true ? nil : found.last.map { LastWay($0, from: from, to: to, asked: s) })
             } catch { answer = .failed(isDown: (error as? KanteError)?.reason == .down) }
             if self?[keyPath: slot].answered(turn, answer) == true { then() }
         }
@@ -179,6 +190,7 @@ final class LastWayStore {
     /// The trip home, leaving in time for it. From its notification too: the app may have been started for that.
     func open() {
         guard let home else { return }
+        search.attach(app) // (no page has done it yet where the notification has started the app)
         let s = now().timeIntervalSince1970, from = app.location.goodFix.map { LatLon($0.coordinate) }
         search.planFromHere(to: home.p.searchResult.appPlace, leaving: (here ?? reminders.lastWay?.way)?.departure(from: from, now: s))
     }

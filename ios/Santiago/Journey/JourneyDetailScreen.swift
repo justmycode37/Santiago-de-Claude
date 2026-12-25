@@ -47,7 +47,7 @@ struct JourneyDetailScreen: View {
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
                 .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
-                .task(id: scene == .active ? j.id : nil) { if scene == .active { await lastWay?.watchThere(journeyID) { [store] in store.journey(id: journeyID).flatMap { store.timelines[$0.id]?.end } } } }
+                .task(id: scene == .active ? j.id : nil) { if scene == .active { await lastWay?.watchThere { [store] in store.journey(id: journeyID).map { ($0.id, store.timelines[$0.id]?.end) } } } }
             } else {
                 SheetNote("This journey is no longer offered", detail: Text("Go back and choose another one."), symbol: "tram")
                     .frame(maxHeight: .infinity, alignment: .top)
