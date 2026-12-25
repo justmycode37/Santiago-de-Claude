@@ -227,6 +227,10 @@ nonisolated struct MapPlace: Identifiable, Hashable, Sendable {
 
 nonisolated enum PlaceParsing {
     struct UnsafeName: Error {}
+    struct NoRank: Error {}
+
+    /// Ranks a kind of place may have: far more than there are, and few enough to count with (`MapPlace.order`).
+    static let ranks = 0...1000
 
     /// A build's version or a tile's key as a file name: letters, digits, `-`, `_` and `.` (never first), at most 64.
     /// Both come from the network and name files in the cache folder: anything else ("..", a "/") could leave it.
@@ -237,10 +241,11 @@ nonisolated enum PlaceParsing {
         }
     }
 
-    /// The index; refused when its version or one of its tiles is not a plain file name.
+    /// The index; refused when its version or one of its tiles is not a plain file name, or a rank is none.
     static func index(_ data: Data) throws -> PlaceIndex {
         let index = try JSONDecoder().decode(PlaceIndex.self, from: data)
         guard isFileName(index.version), index.version != "index.json", index.tiles.allSatisfy({ isFileName($0.key) }) else { throw UnsafeName() }
+        guard index.cats.allSatisfy({ ranks.contains($0.rank) }) else { throw NoRank() }
         return index
     }
 

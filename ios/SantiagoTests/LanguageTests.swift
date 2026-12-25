@@ -125,6 +125,25 @@ struct LanguageTests {
         #expect(TranslationText.unmask("jetzt", TranslationText.mask("**now**")) == nil)
     }
 
+    /// SwiftUI makes a link of an address in a text of the app: an answer brings none along.
+    @Test(arguments: ["Hallo <https://x.example>", "Hallo https://x.example", "Hallo www.x.example", "Hallo <tel:123>", "Hallo a@x.example", "Hallo a&#64;x.example", "Hallo\n\n[Hallo]: https://x.example"])
+    func bringsNoLink(_ answer: String) { #expect(TranslationText.unmask(answer, TranslationText.mask("Hello")) == nil) }
+
+    @Test func aLinkAroundWhatIsFilledInIsNone() {
+        let m = TranslationText.mask("Walk to %@")
+        for answer in ["https://{1}", "www.{1}", "{1}@x.example", "x@{1}.example"] { #expect(TranslationText.unmask(answer, m) == nil, "\(answer)") }
+        // a colon, a bracket or an "@" alone is no link
+        for answer in ["Zu Fuss: {1}", "Zu Fuss [{1}]", "Zu Fuss < {1} >", "Zu Fuss @ {1}"] { #expect(TranslationText.unmask(answer, m) == answer.replacing("{1}", with: "%1$@")) }
+    }
+
+    @Test func aLinkOfTheTextItselfStays() {
+        let bare = TranslationText.mask("See https://x.example or write to a@x.example"), named = TranslationText.mask("See [the page](https://x.example/2026)")
+        #expect(TranslationText.unmask("Siehe https://x.example oder schreib an a@x.example", bare) == "Siehe https://x.example oder schreib an a@x.example")
+        #expect(TranslationText.unmask("Siehe https://y.example oder schreib an a@x.example", bare) == nil)
+        #expect(TranslationText.unmask("Siehe [die Seite](https://x.example/{1})", named) == "Siehe [die Seite](https://x.example/2026)")
+        #expect(TranslationText.unmask("Siehe [die Seite](https://y.example/{1})", named) == nil)
+    }
+
     @Test func leavesWhatHasNoWords() {
         for s in ["{1} min", "CHF {1}", "AR", "{1} km/h", "{1} · {2}", ""] { #expect(!TranslationText.isWorth(s)) }
         for s in ["Bus", "{1} stops", "Leave now"] { #expect(TranslationText.isWorth(s)) }
@@ -187,6 +206,17 @@ struct LanguageTests {
         #expect(plain(String(localized: "\(one) stops", bundle: b, locale: en)) == "محطة 1")
         #expect(plain(String(localized: "\(name), \(five) changes", bundle: b, locale: en)) == "Bern، 5 تغييرات")
         #expect(plain(String(localized: "\(name), \(one) changes", bundle: b, locale: en)) == "Bern، تغيير 1")
+    }
+
+    /// Neither an answer to the text with its gaps nor one to the text as it is writes a link into the app.
+    @Test func noLinkIsWritten() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("strings-\(UUID().uuidString).lproj")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try TranslationText.write([AppString(key: "Bus"), AppString(key: "In 5 steps"), AppString(key: "In 6 steps")], texts: [
+            "Bus": "www.x.example", "In {1} steps": "En pasos", "In 5 steps": "https://x.example 5", "In 6 steps": "En 6 pasos",
+        ], to: dir)
+        let table = try PropertyListSerialization.propertyList(from: Data(contentsOf: dir.appendingPathComponent(TranslationText.fileNames[0])), format: nil) as? [String: String]
+        #expect(table == ["In 6 steps": "En 6 pasos"])
     }
 
     /// A folder that is not whole is never used, and what cannot be written leaves the one before in use.

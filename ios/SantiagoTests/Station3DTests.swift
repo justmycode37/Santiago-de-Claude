@@ -52,6 +52,43 @@ final class Station3DTests: XCTestCase {
         XCTAssertEqual(back.y, -50, accuracy: 1e-6)
     }
 
+    func testNumbersOfAStation() {
+        XCTAssertTrue(F.isPlausible)
+        // far more than any station has
+        var large = F
+        large.graph.nodes[0] = .init(4000, -4000, 20)
+        large.levels.append(.init(id: 1.5, z: 300, name: "Half a floor up", sh: 2))
+        large.graph.edges[0].len = 9000
+        XCTAssertTrue(large.isPlausible)
+        for bad in [Double.nan, .infinity, -.infinity, 1e19] {
+            var a = F, b = F, c = F, d = F
+            a.graph.nodes[0].x = bad; b.stops[0].level = bad; c.graph.edges[0].len = bad; d.levels[2].z = bad
+            for m in [a, b, c, d] { XCTAssertFalse(m.isPlausible, "\(bad)") }
+        }
+        // two floors at one height number have no height between them
+        var twice = F
+        twice.levels[1].id = -1
+        XCTAssertFalse(twice.isPlausible)
+        // lines short in their file and long in the grids they are looked up in: a few from end to end touch more cells than ten of the largest stations
+        XCTAssertEqual(Station3D.Bounds.cells(of: [.init(0, 0), .init(12, 6)]), 6)
+        XCTAssertEqual(Station3D.Bounds.cells(of: [.init(0, 0), .init(6, 0), .init(6, 6)], closed: true), 8)
+        var across = F
+        across.graph.nodes[0] = .init(4000, -4000, 0)
+        XCTAssertTrue(across.isPlausible)
+        across.graph.edges += [across.graph.edges[0], across.graph.edges[0]]
+        XCTAssertFalse(across.isPlausible)
+    }
+
+    func testASectorAtNoNodeIsNone() throws {
+        XCTAssertEqual(StationRouter.sectorsOf(F, "1").map(\.name), ["A", "B", "C"])
+        var m = F
+        m.key = "_sectors" // (the prepared graph is kept by the key)
+        m.sectors = [.init(ref: "1", name: "A", xy: nil, node: 999_999), .init(ref: "1", name: "B", xy: nil, node: 10), .init(ref: "1", name: "C", xy: nil, node: -1)]
+        XCTAssertEqual(StationRouter.sectorsOf(m, "1").map(\.name), ["B"])
+        let r = try XCTUnwrap(StationRouter.route(m, from: .stop(.init(uic: "0000001", ref: "1A-C")), to: entrance, prefs: prefs))
+        XCTAssertEqual(r.nodes.first, 10)
+    }
+
     func testClosureDays() {
         let c = Station3D.Closure(from: "2026-12-01", until: "2026-12-14")
         XCTAssertFalse(c.active(on: "2026-11-30"))

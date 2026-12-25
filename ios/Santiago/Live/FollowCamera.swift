@@ -142,7 +142,7 @@ final class FollowCamera {
         let to = FollowCam.Aim(center: center, zoom: z, bearing: turn, pitch: pitch)
         guard first || FollowCam.shouldMove(from: aim, to: to) else { return }
         aim = to
-        app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: wasUnseen ? 0 : first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self)
+        app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: wasUnseen ? 0 : first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self, over: here.position)
         wasUnseen = false
     }
 

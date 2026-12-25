@@ -66,7 +66,14 @@ The whole world has one look: every shape, height and place is true, and every e
   down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
   land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
   the land between; a camera that jumps has the end's height at once.
-- The eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
+- **Along with something the plane goes with that** (`WorldAnchor.follow`): with the height the followed vehicle is drawn at (`VehicleLayer.Scene.lead`: its ride's heights, so rails, deck or tunnel; the land where nothing
+  else is known), in the same frame. It is with it on a steady climb, calm over bumps, and takes some 1.2 s over to a height that is another at once, as when finer land has come. In a tunnel whose heights are not
+  known yet it stays where it is, not up on the mountain. (Up to version 9 it stood still from the moment fine land was there: up the Stoos funicular, 700 m, the car was out of the picture, and in the Gotthard the tilt fell to 15°. The scene `world-climb` shows both rides, `FollowClimbTests` measures them.)
+  A followed trip looks ahead of the traveller: the plane is as high as the land under *them* (`MapModel.setCamera(…, over:)`).
+- **What follows keeps its tilt.** Where land would come in the camera's way (a wall behind it, the mountain over a tunnel) it goes back along its own line of sight until it is 40 m above it (`WorldAnchor.back`), looking
+  four seconds ahead, over 1.5 s, and comes back as near as it was chosen after that (with Reduce Motion too): so what is followed stays in the middle. Seen again after a while, the map is there at once, plane and distance, as soon as
+  the vehicle's height is known (`MapWorld.leap`). `MapDolly.lift` is how far it is back; the zoom that was chosen is not touched.
+- Else the eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
   tilt gives way: the eye is lifted to 15 m above it, softly (0.08 s up, 0.4 s back down), and never drawn inside it.
 - Taps, long presses, "pick a spot", markers and names meet the land by ray and height (`MapHost`'s projection), as MapLibre's own conversions only know the plane.
 - `World` lives outside the layer object: a change of style (light, dark) takes custom layers with it, and a new one is put in after `didFinishLoadingStyle`.
@@ -79,6 +86,7 @@ The whole world has one look: every shape, height and place is true, and every e
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
 | Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
+| Cableways | swissTLM3D's ropes with their supports, how far they hang from swissSURFACE3D, read once by `scripts/make-cableways.py` | in the app, `cableways.bin` (148 KB), see `docs/cableways.md`; only the data so far, nothing is drawn from it yet |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
@@ -94,7 +102,11 @@ fades the world into haze, and the finest level is capped by region.
 **403 means "no tile" and "refused" alike**: an empty tile is only remembered while a file of the same folder that is always there answers 200, and not for ever.
 
 **Land and trees lie in folders with a date** (`DatedSet`). The app knows one of each, and at every start asks the service for the newest (`layer.json` of the land names day and version,
-`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is.
+`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is. What was kept from the last start counts only if its day and version are such as the list can name.
+
+**The buildings' two sets** are asked for in the same way (`BuildingSets.ask`), and only an answer with both counts. A set counts, as it comes and as it was kept, only on swisstopo's server and at the level the
+app knows, with cells no smaller than 1/2048° and all of it between 3° and 14° east and 43° and 51° north (`BuildingSet.isPlausible`): the older set may shrink as the newer one grows, but not to cells of which a view
+would hold far too many. A list that is said to be on another server is not asked for.
 
 ## Modules (`ios/Santiago/World/`)
 
@@ -253,7 +265,7 @@ Names are ours too in the world ([below](#names)).
 
 ### Landmarks
 The buildings people know, modelled by hand in code, each replacing the ids it stands for (`replaces`), at three levels of detail,
-in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error.
+in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error. Well-known bridges are among them (group 8): their decks lie on the lines of `bridges.bin`, so what runs over them stays where it is.
 
 ### Bridges
 The terrain has no bridges: without them roads and rails dive into every valley. `scripts/make-bridges.py` reads the bridges of swissTLM3D once (66,472 pieces) and writes `Data/Map/bridges.bin` (1.5 MB, in the app, so there

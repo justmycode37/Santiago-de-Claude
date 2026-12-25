@@ -67,6 +67,18 @@ final class SharedPlaceTests: XCTestCase {
             let shared = t(s)
             XCTAssertLessThan(cpuSeconds { _ = SharedPlace(shared) }, 1.5)
         }
+        // a long row of signs that does not end the text
+        let row = String(repeating: ";", count: 3999) + "a", link = "https://a.ch/?q=" + String(repeating: ";", count: 3900) + "a"
+        let points = "https://a.ch/" + String(repeating: ".", count: 3900) + "a"
+        for shared in [Shared(title: row, text: row, url: link), t(points), u(points)] {
+            XCTAssertLessThan(cpuSeconds { _ = SharedPlace(shared) }, 0.2)
+        }
+    }
+
+    func testTheSignsAtTheEndAreLeftOut() {
+        XCTAssertEqual(SharedPlace(t("Bern, ;;–- "))?.q, "Bern")
+        XCTAssertEqual(SharedPlace(t("Bern;;, Bar -;"))?.q, "Bern;;, Bar")
+        XCTAssertEqual(SharedPlace(t("\(mg)46.948,7.4474?!.."))?.at, LatLon(lat: 46.948, lon: 7.4474))
     }
 
     func testLinksIntoTheApp() {

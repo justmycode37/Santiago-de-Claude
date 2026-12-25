@@ -57,6 +57,7 @@ final class NowStore {
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
         kept = .read(defaults)
+        NowKept.dropGone(defaults, now: min(now(), Date()).timeIntervalSince1970) // (at a simulated later day none goes)
     }
 
     var isOnline: Bool { online() }
