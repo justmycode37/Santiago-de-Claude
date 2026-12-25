@@ -362,6 +362,8 @@ def main():
     ap.add_argument("--label-a", default="Base")
     ap.add_argument("--label-b", default="New")
     ap.add_argument("--rounds", type=int, default=10)
+    ap.add_argument("--step", action="append", default=[], help="Optional extra progression step as label=/path/to/Santiago.app (3 warm + 3 cold)")
+    ap.add_argument("--step-rounds", type=int, default=3)
     ap.add_argument("--summary", default="", help="Markdown output path (e.g. $GITHUB_STEP_SUMMARY)")
     ap.add_argument("--json-out", default="bench-start-results.json")
     args = ap.parse_args()
@@ -468,10 +470,62 @@ def main():
         emit_ab_table("Cold Start A/B", cold_a, cold_b, args.label_a, args.label_b, lines)
         if early_a or early_b:
             emit_ab_table("Warm Early-Map-Tap (+150 ms) A/B", early_a, early_b, args.label_a, args.label_b, lines)
+        emit_span_breakdown(f"Warm Start ({args.label_a})", warm_a, lines)
+        emit_span_breakdown(f"Cold Start ({args.label_a})", cold_a, lines)
         emit_span_breakdown(f"Warm Start ({args.label_b})", warm_b, lines)
         emit_span_breakdown(f"Cold Start ({args.label_b})", cold_b, lines)
         emit_audit(args.label_a, audit_a, lines)
         emit_audit(args.label_b, audit_b, lines)
+
+    if args.step:
+        step_results = []
+        lines.append("### Step-by-Step Progression Across Commits")
+        lines.append("")
+        lines.append("| Step | Warm Own→FF (med) | Warm Inter (med) | Warm >16ms Blks | Warm Max Blk | Now Cards F1 | Now Deps F1 | Cold Own→FF (med) | Map Open Content F1 |")
+        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+        if is_ab:
+            def row_from(label, w, c):
+                w_ff = percentile([x for x in (extract_metric(r, "mark:first_frame_commit") for r in w) if x is not None], 0.5)
+                w_in = percentile([x for x in (extract_metric(r, "mark:first_interactive") for r in w) if x is not None], 0.5)
+                w_b16 = percentile([x for x in (extract_metric(r, "mt_blocks_over_16ms") for r in w) if x is not None], 0.5)
+                w_mb = percentile([x for x in (extract_metric(r, "mt_max_block_ms") for r in w) if x is not None], 0.5)
+                w_nc = percentile([x for x in (extract_metric(r, "now_cards_on_frame1") for r in w) if x is not None], 0.5)
+                w_nd = percentile([x for x in (extract_metric(r, "now_departures_on_frame1") for r in w) if x is not None], 0.5)
+                c_ff = percentile([x for x in (extract_metric(r, "mark:first_frame_commit") for r in c) if x is not None], 0.5)
+                m_c = percentile([x for x in (extract_metric(r, "map_open_had_content_frame1") for r in w) if x is not None], 0.5)
+                return f"| {label} | {fmt(w_ff, ' ms')} | {fmt(w_in, ' ms')} | {fmt(w_b16, '', 1)} | {fmt(w_mb, ' ms')} | {fmt(w_nc, '', 2)} | {fmt(w_nd, '', 2)} | {fmt(c_ff, ' ms')} | {fmt(m_c, '', 2)} |"
+            lines.append(row_from(args.label_a, warm_a, cold_a))
+        for spec in args.step:
+            if "=" not in spec:
+                continue
+            slabel, spath = spec.split("=", 1)
+            scache = os.path.join(tmp, f"step-{len(step_results)}")
+            sdefs = os.path.join(tmp, f"step-{len(step_results)}.plist")
+            print(f"Benchmarking step {slabel}...", flush=True)
+            seed_warm_state(args.sim, spath, scache, sdefs)
+            sw, sc = [], []
+            for _ in range(args.step_rounds):
+                r = run_once(args.sim, spath, extra_args=["-santiago.start-bench-map"], install=False, cold=False, warm_cache_dir=scache, warm_defaults_path=sdefs)
+                if r:
+                    sw.append(r)
+            for _ in range(args.step_rounds):
+                r = run_once(args.sim, spath, extra_args=["-santiago.start-bench-map"], install=False, cold=True, warm_defaults_path=sdefs)
+                if r:
+                    sc.append(r)
+            step_results.append({"label": slabel, "warm": sw, "cold": sc})
+            w_ff = percentile([x for x in (extract_metric(r, "mark:first_frame_commit") for r in sw) if x is not None], 0.5)
+            w_in = percentile([x for x in (extract_metric(r, "mark:first_interactive") for r in sw) if x is not None], 0.5)
+            w_b16 = percentile([x for x in (extract_metric(r, "mt_blocks_over_16ms") for r in sw) if x is not None], 0.5)
+            w_mb = percentile([x for x in (extract_metric(r, "mt_max_block_ms") for r in sw) if x is not None], 0.5)
+            w_nc = percentile([x for x in (extract_metric(r, "now_cards_on_frame1") for r in sw) if x is not None], 0.5)
+            w_nd = percentile([x for x in (extract_metric(r, "now_departures_on_frame1") for r in sw) if x is not None], 0.5)
+            c_ff = percentile([x for x in (extract_metric(r, "mark:first_frame_commit") for r in sc) if x is not None], 0.5)
+            m_c = percentile([x for x in (extract_metric(r, "map_open_had_content_frame1") for r in sw) if x is not None], 0.5)
+            lines.append(f"| {slabel} | {fmt(w_ff, ' ms')} | {fmt(w_in, ' ms')} | {fmt(w_b16, '', 1)} | {fmt(w_mb, ' ms')} | {fmt(w_nc, '', 2)} | {fmt(w_nd, '', 2)} | {fmt(c_ff, ' ms')} | {fmt(m_c, '', 2)} |")
+        if is_ab:
+            lines.append(row_from(args.label_b, warm_b, cold_b))
+        lines.append("")
+        raw["steps"] = step_results
 
     with open(args.json_out, "w", encoding="utf-8") as f:
         json.dump(raw, f, indent=2)

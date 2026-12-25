@@ -86,6 +86,7 @@ struct RootView: View {
             let style = MapStyle(MapTheme(dark: scheme == .dark, satellite: app.map.style == .satellite, textScale: 1))
             MapStyle.preload(style)
             MapSnapshot.preload(style: style, near: app.map.start.center, zoom: app.map.start.zoom)
+            if app.map.in3D { WorldGPU.prewarm() }
             // Keep the first 3 s after launch completely free of MapLibre main-thread stalls; pre-warm the map once idle if the user uses it.
             #if DEBUG
             let worldBehindScene = ["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(DebugScene.requested?.name ?? "")

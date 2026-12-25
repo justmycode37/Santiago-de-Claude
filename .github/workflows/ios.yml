@@ -155,17 +155,19 @@ jobs:
           key: ios-packages-${{ hashFiles('ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Parse options
         run: |
-          base=""; rounds="10"
+          base=""; rounds="10"; steps=""
           IFS=';' read -ra parts <<< "$BENCH_OPTS"
           for p in "${parts[@]}"; do
             p="${p#"${p%%[![:space:]]*}"}"; p="${p%"${p##*[![:space:]]}"}"
             case "$p" in
               base=*) base="${p#base=}" ;;
               rounds=*) rounds="${p#rounds=}" ;;
+              steps=*) steps="${p#steps=}" ;;
             esac
           done
           echo "BASE_REF=$base" >> "$GITHUB_ENV"
           echo "ROUNDS=$rounds" >> "$GITHUB_ENV"
+          echo "STEPS=$steps" >> "$GITHUB_ENV"
       - name: Build Release (HEAD)
         run: |
           set -o pipefail
@@ -178,12 +180,36 @@ jobs:
         run: |
           set -o pipefail
           git worktree add --detach base-src "$BASE_REF"
-          mkdir -p dd-base
+          mkdir -p dd-base base-app
           cp -R dd/SourcePackages dd-base/SourcePackages
           xcodebuild -project base-src/ios/Santiago.xcodeproj -scheme Santiago -configuration Release -derivedDataPath dd-base \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > build-base.txt 2>&1 \
             || { grep -E "error:" build-base.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
           grep -E "\.swift.*warning:" build-base.txt | sort -u | head -30 || true
+          cp -R dd-base/Build/Products/Release-iphonesimulator/Santiago.app base-app/Santiago.app
+      - name: Build Release (Steps, when requested)
+        if: ${{ env.STEPS != '' }}
+        run: |
+          set -o pipefail
+          mkdir -p step-apps
+          IFS=',' read -ra refs <<< "$STEPS"
+          if [ -n "$BASE_REF" ]; then
+            src_dir="base-src"; dd_dir="dd-base"
+          else
+            src_dir="step-src"; dd_dir="dd-step"
+            mkdir -p "$dd_dir"
+            cp -R dd/SourcePackages "$dd_dir/SourcePackages"
+            git worktree add --detach "$src_dir" "${refs[0]}"
+          fi
+          idx=0
+          for ref in "${refs[@]}"; do
+            idx=$((idx + 1))
+            git -C "$src_dir" checkout --detach "$ref"
+            xcodebuild -project "$src_dir/ios/Santiago.xcodeproj" -scheme Santiago -configuration Release -derivedDataPath "$dd_dir" \
+              -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > "build-step-$idx.txt" 2>&1 \
+              || { grep -E "error:" "build-step-$idx.txt" | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+            cp -R "$dd_dir/Build/Products/Release-iphonesimulator/Santiago.app" "step-apps/$idx-$ref.app"
+          done
       - name: Boot simulator
         run: |
           device=$(xcrun simctl list devicetypes | grep -Eo 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-15\b' | head -1 || true)
@@ -195,14 +221,25 @@ jobs:
       - name: Benchmark
         run: |
           rounds="${ROUNDS:-10}"
+          step_args=()
+          if [ -n "$STEPS" ]; then
+            IFS=',' read -ra refs <<< "$STEPS"
+            idx=0
+            for ref in "${refs[@]}"; do
+              idx=$((idx + 1))
+              step_args+=(--step "$ref=step-apps/$idx-$ref.app")
+            done
+          fi
           if [ -n "$BASE_REF" ]; then
             python3 ios/scripts/bench-start.py --sim "$SIM" \
-              --app-a dd-base/Build/Products/Release-iphonesimulator/Santiago.app --label-a "$BASE_REF" \
+              --app-a base-app/Santiago.app --label-a "$BASE_REF" \
               --app-b dd/Build/Products/Release-iphonesimulator/Santiago.app --label-b "HEAD" \
+              ${step_args[@]+"${step_args[@]}"} \
               --rounds "$rounds" --summary "$GITHUB_STEP_SUMMARY" --json-out bench-start-results.json
           else
             python3 ios/scripts/bench-start.py --sim "$SIM" \
               --app dd/Build/Products/Release-iphonesimulator/Santiago.app \
+              ${step_args[@]+"${step_args[@]}"} \
               --rounds "$rounds" --summary "$GITHUB_STEP_SUMMARY" --json-out bench-start-results.json
           fi
       - uses: actions/upload-artifact@v4
