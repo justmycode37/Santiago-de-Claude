@@ -49,8 +49,8 @@ struct BridgeTests {
         return Data("SNBR".utf8) + Data(word(UInt32(version)) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
     static func index(_ pieces: [Piece], _ bodies: [Body] = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies)))) }
-    static func mesh(_ i: BridgeIndex, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
-        BridgeMesh(i, BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
+    static func mesh(_ i: BridgeIndex, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], isWhole: Bool = true, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
+        BridgeMesh(i, BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without, isWhole: isWhole) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
     }
     /// Every corner in metres round `middle` and above the sea.
     static func corners(_ m: BridgeMesh) -> [(p: SIMD3<Double>, v: BridgeMesh.Vertex)] {
@@ -374,6 +374,32 @@ struct BridgeTests {
         #expect(u.wait(6, [], now: 30) == 16)
         u.made(6, b, [7])
         #expect(u.wait(6, [7], now: 40) == nil && u.wait(6, [], now: 40) == 0)
+    }
+
+    /// What is only seen near by is made as one comes near, once: not again when one goes away and comes back.
+    @Test func aSquareGetsItsParapetsAsOneComesNear() throws {
+        let a = [TileKey(14, 1, 1)], b = [TileKey(15, 2, 2)]
+        var u = BridgeUpkeep()
+        let far = u.look(1, a, [], isWhole: false, now: 1)
+        #expect(far)
+        u.made(1, a, [], isWhole: false)
+        #expect(u.wait(1, [], isWhole: false, now: 1.1) == nil && u.wait(1, [], isWhole: true, now: 1.1) == 0)
+        let near = u.look(1, a, [], isWhole: true, now: 1.1)
+        #expect(near)
+        u.made(1, a, [], isWhole: true)
+        #expect(u.wait(1, [], isWhole: false, now: 2) == nil && u.wait(1, [], isWhole: true, now: 2) == nil)
+        let awayAndBack = [u.look(2, a, [], isWhole: false, now: 3), u.look(3, a, [], isWhole: true, now: 4)]
+        #expect(awayAndBack == [false, false])
+        // (other land came under it while it was far away)
+        let other = u.look(4, b, [], isWhole: false, now: 5)
+        #expect(other)
+        u.made(4, b, [], isWhole: false)
+        #expect(u.wait(4, [], isWhole: true, now: 6) == 0)
+
+        // From afar it is the same bridge, without what has no size there.
+        let i = try Self.index([Self.across]), all = try Self.mesh(i, Self.valley), bare = try Self.mesh(i, isWhole: false, Self.valley)
+        #expect(bare.part(.solid).count == all.part(.solid).count && bare.indices.count == bare.part(.solid).count && !all.part(.near).isEmpty && !all.part(.laid).isEmpty)
+        #expect(bare.low.z >= all.low.z && bare.vertices.count < all.vertices.count)
     }
 
     /// Once the land under a square has settled, `BridgeUpkeep` returns 0 immediately instead of waiting out the 1 s streaming debounce, while still debouncing unsettled land and respecting failure backoff.
@@ -1551,7 +1577,7 @@ struct BridgeTests {
             guard away < 6000 else { continue }
             for isLong in [true, false] where away < (isLong ? 6000 : 1500) {
                 // (flat land below all of them: so every one has all of its piers, more than on the real land)
-                let m = BridgeMesh(i, k, isLong: isLong) { _, _ in c.low - 6 }
+                let m = BridgeMesh(i, k, isLong: isLong, isWhole: away < BridgePart.whole) { _, _ in c.low - 6 }
                 bytes += m.vertices.count * MemoryLayout<BridgeMesh.Vertex>.stride + m.indices.count * 4
                 for l in BridgeMesh.Layer.allCases where away < (l == .solid ? 6000 : l == .laid ? BridgePart.laid : l == .veil ? BridgePart.veil : BridgePart.near) { n[l.rawValue] += m.part(l).count / 3 }
             }

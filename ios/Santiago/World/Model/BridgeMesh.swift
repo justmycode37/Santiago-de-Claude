@@ -78,10 +78,11 @@ nonisolated struct BridgeMesh {
     ///   - isLong: the long ones, or the others
     ///   - swaps: what something else may stand for, the first eight digits of the ids: these are there both ways (`Swap`)
     ///   - without: what it stands for from the beginning
-    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], land: @escaping Land) {
+    ///   - isWhole: false: only its first layer, which is all there is to see from afar
+    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], isWhole: Bool = true, land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
-        (self.index, self.land) = (index, land)
+        (self.index, self.land, self.isWhole) = (index, land, isWhole)
         guard let cell = index.cells[key] else { return }
         let file = index.file
         let bare = self
@@ -118,6 +119,8 @@ nonisolated struct BridgeMesh {
 
     /// What is the same for all bridges of the square.
     private struct Plan { var joints: BridgeJoints, on: [Int: [Int]], isLong: Bool }
+    /// Whether what is only seen near by is made, too: parapets, how a road goes over into the land, the shade under a deck.
+    let isWhole: Bool
 
     /// These bodies and pieces, but for those something else stands for: with a piece its whole body goes, and what else lies on that is a deck of its own.
     private mutating func add(_ bodies: [Int], _ pieces: [Int], _ plan: Plan, without: Set<UInt32>) {
@@ -292,12 +295,25 @@ nonisolated struct BridgeMesh {
 
         /// The same line with points at these distances, too.
         mutating func add(_ at: [Double]) {
-            for s in at where s > 0.05 && s < length - 0.05 {
-                guard let i = along.firstIndex(where: { $0 >= s }), i > 0, along[i] - s > 0.05, s - along[i - 1] > 0.05 else { continue }
-                let new = self.at(s)
-                points.insert(new.p, at: i)
-                sides.insert(new.sides, at: i)
-                along.insert(s, at: i)
+            let new = at.filter { $0 > 0.05 && $0 < length - 0.05 }.sorted()
+            guard !new.isEmpty else { return }
+            let (p, s, l) = (points, sides, along)
+            (points, sides, along) = ([p[0]], [s[0]], [0])
+            var k = 0
+            for i in p.indices.dropFirst() {
+                while k < new.count, new[k] < l[i] {
+                    let x = new[k]
+                    k += 1
+                    // (never two at one place)
+                    guard l[i] - x > 0.05, x - along.last! > 0.05 else { continue }
+                    let t = (x - l[i - 1]) / (l[i] - l[i - 1])
+                    points.append(p[i - 1] + (p[i] - p[i - 1]) * t)
+                    sides.append(s[i - 1] + (s[i] - s[i - 1]) * t)
+                    along.append(x)
+                }
+                points.append(p[i])
+                sides.append(s[i])
+                along.append(l[i])
             }
         }
     }

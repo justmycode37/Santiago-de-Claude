@@ -449,7 +449,7 @@ nonisolated extension BridgeMesh {
     /// Under a deck that is not high it is darker, softly to its sides: that says how high it is.
     mutating func contact(_ line: Line, _ s: Stand) {
         let l = line.length, n = max(2, Int((l / 11).rounded(.up)))
-        guard line.points.count > 1, s.most > 0.2 else { return }
+        guard isWhole, line.points.count > 1, s.most > 0.2 else { return }
         layer = .laid
         defer { layer = .solid }
         var last: Int?

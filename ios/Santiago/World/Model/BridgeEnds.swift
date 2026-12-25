@@ -7,6 +7,7 @@ nonisolated extension BridgeMesh {
 
     /// What runs on the deck goes on a little on the land and fades there into the ground's own picture of it: so one becomes the other without a cut, whichever is a little wider, whiter or further to the side.
     mutating func apron(_ d: Drawn, _ e: Int, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double) {
+        guard isWhole else { return }
         let whole = d.line.length, at = d.line.at(e == 0 ? 0 : whole), back = min(8, whole), before = d.line.at(e == 0 ? back : whole - back), sign = e == 0 ? -1.0 : 1
         let isShort = tone == BridgeFile.Way.path.rawValue || tone == BridgeFile.Way.stairs.rawValue || tone == Self.body
         // (it goes on in the bend it comes in)
@@ -127,7 +128,7 @@ nonisolated extension BridgeMesh {
     private struct Fence { var high: Double, thick: Double }
 
     mutating func fences(_ d: Drawn, _ rest: Rest, _ kind: Kind, _ structure: BridgeFile.Structure, own: (Int) -> Bool) {
-        guard d.line.length > 3, d.left.count > 1 else { return }
+        guard isWhole, d.line.length > 3, d.left.count > 1 else { return }
         let fence = kind.isWalled || structure == .arch && kind.isRail ? Fence(high: 0.95, thick: 0.28) : Fence(high: 1.05, thick: 0)
         for edge in [d.left, d.right] {
             var line = edge
