@@ -181,8 +181,9 @@ final class SettingsStore {
         self.defaults = defaults
         let data = defaults.data(forKey: Self.key), read = data.flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
         settings = read ?? Settings()
+        Stored.dropOldCopy(defaults, Self.key)
         // (one value that cannot be read is left out by itself; here none could be: the next change must not write over them)
-        if let data, read == nil { defaults.set(data, forKey: Stored.damaged(Self.key)) }
+        if let data, read == nil { Stored.putAside(data, defaults, Self.key) }
     }
 
     private func save() {

@@ -435,20 +435,25 @@ nonisolated enum Stored {
     private static let copyS = 30 * 86_400.0
     private static func since(_ key: String) -> String { damaged(key) + ".since" }
 
-    private static func putAside(_ data: Data, _ defaults: UserDefaults, _ key: String, now: Double) {
+    /// What was kept under `key` and cannot be read, before something else takes its place.
+    static func putAside(_ data: Data, _ defaults: UserDefaults, _ key: String, now: Double = Date().timeIntervalSince1970) {
         defaults.set(data, forKey: damaged(key))
         defaults.set(now, forKey: since(key))
     }
-    /// (one from before the time was kept with it counts from now, and so does one from a time that is still to come)
-    private static func dropOldCopy(_ defaults: UserDefaults, _ key: String, now: Double) {
+    /// As a store is made: its copy goes once its time is up. (One from before the time was kept with it counts from now, and so does one from a
+    /// time that is still to come.)
+    static func dropOldCopy(_ defaults: UserDefaults, _ key: String, now: Double = Date().timeIntervalSince1970) {
         let at = (defaults.object(forKey: since(key)) as? Double) ?? .infinity
         if defaults.object(forKey: damaged(key)) == nil {
             if at != .infinity { defaults.removeObject(forKey: since(key)) }
         } else if !(at <= now) {
             defaults.set(now, forKey: since(key))
         } else if now - at > copyS {
-            for k in [damaged(key), since(key)] { defaults.removeObject(forKey: k) }
+            dropCopy(defaults, key)
         }
+    }
+    static func dropCopy(_ defaults: UserDefaults, _ key: String) {
+        for k in [damaged(key), since(key)] { defaults.removeObject(forKey: k) }
     }
 
     static func write<T: Codable>(_ items: [T], defaults: UserDefaults, key: String) {

@@ -35,6 +35,23 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(SettingsStore(defaults: d).settings.wheelchair)
     }
 
+    func testWhatIsPutAsideStaysForAMonth() {
+        let d = defaults(), broken = Data("{not json".utf8), aside = Stored.damaged(SettingsStore.key)
+        d.set(broken, forKey: SettingsStore.key)
+        SettingsStore(defaults: d).settings.wheelchair = true
+        let saved = d.data(forKey: SettingsStore.key)
+        func start(after days: Double) -> Settings {
+            d.set(Date().timeIntervalSince1970 - days * 86_400, forKey: aside + ".since")
+            return SettingsStore(defaults: d).settings
+        }
+        XCTAssertTrue(start(after: 29).wheelchair)
+        XCTAssertEqual(d.data(forKey: aside), broken)
+        XCTAssertTrue(start(after: 31).wheelchair)
+        XCTAssertNil(d.object(forKey: aside))
+        XCTAssertNil(d.object(forKey: aside + ".since"))
+        XCTAssertEqual(d.data(forKey: SettingsStore.key), saved, "the settings are as they were")
+    }
+
     func testOneValueThatCannotBeReadLeavesTheOthers() {
         let d = defaults()
         d.set(Data(#"{"wheelchair":true,"walkKmh":"fast","modes":["train","rocket"],"language":"de"}"#.utf8), forKey: SettingsStore.key)
