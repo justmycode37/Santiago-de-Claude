@@ -319,6 +319,20 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(app.showsStrip(isUnderWay: false), "it is the field of the search")
     }
 
+    func testMenuStaysInactiveUntilOpenedOrDragged() {
+        let byTap = MenuState()
+        XCTAssertFalse(byTap.isActive)
+        XCTAssertFalse(byTap.isOpen)
+        byTap.open()
+        XCTAssertTrue(byTap.isActive)
+        XCTAssertTrue(byTap.isOpen)
+
+        let bySwipe = MenuState()
+        XCTAssertFalse(bySwipe.isActive)
+        bySwipe.fingerDown()
+        XCTAssertTrue(bySwipe.isActive)
+    }
+
     /// VoiceOver finds the page in front, and the menu only while it is open.
     func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)

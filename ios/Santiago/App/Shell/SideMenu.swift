@@ -12,22 +12,24 @@ struct SideMenu: View {
     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
         let _ = StartBench.mark("side_menu_body_first")
-        ZStack {
-            Group {
-                Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { menu.close() }
-                    .accessibilityHidden(true)
-                if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
+        if menu.isActive {
+            ZStack {
+                Group {
+                    Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { menu.close() }
+                        .accessibilityHidden(true)
+                    if !MenuPart.list.isLeftOut { SideMenuList(menu: menu, foot: foot).modifier(MenuFade(menu: menu, slides: true)) }
+                }
+                .modifier(OnPhoto())
+                if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 } }.modifier(MenuFade(menu: menu, from: 0.5)) }
             }
-            .modifier(OnPhoto())
-            if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 } }.modifier(MenuFade(menu: menu, from: 0.5)) }
+            .allowsHitTesting(menu.isOpen)
+            .accessibilityHidden(!menu.isOpen)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { menu.close() }
         }
-        .allowsHitTesting(menu.isOpen)
-        .accessibilityHidden(!menu.isOpen)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape) { menu.close() }
     }
 }
 

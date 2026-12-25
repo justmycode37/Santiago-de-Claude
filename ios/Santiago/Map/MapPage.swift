@@ -38,9 +38,6 @@ struct MapPage: View {
             .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: away, initial: true) { _, now in app.map.away = now }
-            .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
-            // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)
-            .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
             // (not on the way: a trip goes through one tunnel after the other)

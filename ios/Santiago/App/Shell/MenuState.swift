@@ -9,6 +9,8 @@ final class MenuState {
     private(set) var progress: CGFloat = 0
     /// It is in, or on its way in.
     private(set) var isOpen = false
+    /// Becomes true on the first open or swipe; while false at launch, closed menu views and blur masks are not mounted.
+    private(set) var isActive = false
     /// Whether it would be in if the finger let go here without a flick: flips as the finger passes that point, either way. (What is
     /// felt there is `turn`, which does not tremble with the finger. Written only when it flips: who reads it is not drawn again at every frame.)
     private(set) var wouldOpen = false
@@ -22,15 +24,28 @@ final class MenuState {
     static let motion = Animation.smooth(duration: 0.34)
 
     /// A button, or a tap beside it.
-    func open() { Haptics.answer(.snap); settle(true) }
+    func open() {
+        Haptics.answer(.snap)
+        if !isActive {
+            (isActive, isOpen, wouldOpen) = (true, true, true)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isOpen else { return }
+                withAnimation(Self.motion) { self.progress = 1 }
+            }
+            return
+        }
+        settle(true)
+    }
     func close() { if isOpen || progress > 0 { Haptics.answer(.snap); settle(false) } }
 
     func fingerDown() {
+        if !isActive { isActive = true }
         (start, turn) = (progress, HapticPoint(turn.at, slack: turn.slack, isPast: progress > turn.at))
         Haptics.prepare(.snap)
     }
     func finger(moved: CGFloat, isRightToLeft: Bool) {
         progress = MenuProgress.at(start, moved: moved, isRightToLeft: isRightToLeft)
+        if progress > 0, !isActive { isActive = true }
         let now = MenuProgress.opens(progress, speed: 0, isRightToLeft: isRightToLeft)
         if now != wouldOpen { wouldOpen = now }
         if turn.passes(progress) { Haptics.play(.snap) }
@@ -42,13 +57,17 @@ final class MenuState {
     }
 
     private func settle(_ open: Bool) {
+        if open, !isActive { isActive = true }
         if wouldOpen != open { wouldOpen = open }
         withAnimation(Self.motion) { (isOpen, progress) = (open, open ? 1 : 0) }
     }
 
     #if DEBUG
     /// Half way, for a picture.
-    func hold(at p: CGFloat) { (isOpen, progress) = (p > 0.5, p) }
+    func hold(at p: CGFloat) {
+        if p > 0, !isActive { isActive = true }
+        (isOpen, progress) = (p > 0.5, p)
+    }
     #endif
 }
 

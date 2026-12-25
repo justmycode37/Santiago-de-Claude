@@ -6,11 +6,24 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
+    @Environment(PlacesStore.self) private var places
+    @Environment(LiveVehiclesStore.self) private var live
 
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    /// Off-screen pages mount lazily on first visit (or quiet idle for the map) and stay alive once mounted (docs/layout.md).
+    @State private var mapMounted = false
+    @State private var exploreMounted = false
+
+    private var wantsMap: Bool {
+        app.page == .map || !app.mapPath.isEmpty || search.list != nil || search.pickingOnMap != nil
+    }
+    private var wantsExplore: Bool {
+        app.page == .explore || !app.paths[.explore].isEmpty
+    }
 
     /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
     private var hasWhiteClock: Bool {
@@ -47,10 +60,39 @@ struct RootView: View {
         .onAppear {
             StartBench.span("root_on_appear") {
                 search.attach(app)
+                search.use(places)
+                search.openLine = { [live, app] line in
+                    live.show(line: line)
+                    app.open(.line)
+                }
                 search.hasEvents = { [addons] in addons.isEnabled(.events) }
                 app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
                 app.started()
+                if wantsMap { mapMounted = true }
+                if wantsExplore { exploreMounted = true }
             }
+        }
+        .onChange(of: wantsMap) { _, on in if on, !mapMounted { mapMounted = true } }
+        .onChange(of: wantsExplore) { _, on in if on, !exploreMounted { exploreMounted = true } }
+        .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
+        .onChange(of: app.location.isAuthorized) { _, may in
+            if !may, app.location.location == nil { app.map.forgetPlace() }
+        }
+        .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
+        .task {
+            // Keep the first 3 s after launch completely free of MapLibre main-thread stalls; pre-warm the map once idle if the user uses it.
+            #if DEBUG
+            let worldBehindScene = ["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(DebugScene.requested?.name ?? "")
+            if worldBehindScene {
+                try? await Task.sleep(for: .milliseconds(100))
+                if !Task.isCancelled { mapMounted = true }
+                return
+            }
+            #endif
+            guard !mapMounted else { return }
+            try? await Task.sleep(for: .milliseconds(3400))
+            guard !Task.isCancelled, !mapMounted, UIApplication.shared.applicationState == .active else { return }
+            if app.map.usesMap || app.map.wantsBackgroundMount { mapMounted = true }
         }
         .background { if StartBench.isEnabled { StartBenchHost() } }
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
@@ -67,9 +109,13 @@ struct RootView: View {
 
     private var pages: some View {
         ZStack {
-            page(.map) { MapPage() }
+            if mapMounted || wantsMap {
+                page(.map) { MapPage() }
+            }
             page(.now) { PageStack(page: .now) { NowPage() } }
-            page(.explore) { PageStack(page: .explore) { ExplorePage() } }
+            if exploreMounted || wantsExplore {
+                page(.explore) { PageStack(page: .explore) { ExplorePage() } }
+            }
         }
     }
 

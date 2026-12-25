@@ -212,6 +212,12 @@ final class MapModel {
     @ObservationIgnored private(set) var wasLookedAt = false
     /// In this start, or in the one before.
     var usesMap: Bool { wasLookedAt || hasBegun && ahead.wasUsed }
+    /// Read-only check for whether the map should quietly mount behind another page once the startup window settles.
+    var wantsBackgroundMount: Bool {
+        let p = ProcessInfo.processInfo
+        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical)
+    }
+
     /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who has looked at the map,
     /// or who uses it when the background came before it was done: not at each return.
     func mayMake3DAhead() -> Bool {
