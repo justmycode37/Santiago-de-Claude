@@ -1671,11 +1671,15 @@ extension MapHost: MLNMapViewDelegate {
         world?.drawn(whole: fullyRendered)
         // (not all of it: the first trains come long before the last tile. Without its style yet it has drawn nothing)
         if !model.hasDrawn, mapView.style != nil { model.hasDrawn = true }
+        // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well. When that comes
+        // the flat map may be at work again under it, and nobody sees that: once whole is enough)
+        if view.curtain != nil {
+            if fullyRendered { view.mapWasWhole = true }
+            if view.mapWasWhole, world?.isBare != true { view.lift() }
+        }
         guard fullyRendered else { return }
         isDrawn = true
         WorldStages.reach("map whole")
-        // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well)
-        if world?.isBare != true { view.lift() }
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }

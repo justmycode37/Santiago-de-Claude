@@ -619,14 +619,16 @@ struct MapHostTests {
             model.fit([Self.c(7.43, 46.94), Self.c(7.45, 46.95)])
             #expect(abs(host.frame.center.longitude - 7.44) < 0.05 || abs(map.centerCoordinate.longitude - 7.44) < 0.05)
             #expect(host.view.curtain != nil)
-            // (a frame of a flat map that is whole)
-            host.mapViewDidFinishRenderingFrame(map, fullyRendered: true)
-            #expect(host.view.curtain != nil, "the world's ground is bare")
             world.isBare = false
             host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
-            #expect(host.view.curtain != nil, "the flat map is not whole")
+            #expect(host.view.curtain != nil, "the flat map was not whole yet")
+            world.isBare = true
             host.mapViewDidFinishRenderingFrame(map, fullyRendered: true)
-            #expect(host.view.curtain == nil)
+            #expect(host.view.curtain != nil, "the world's ground is bare")
+            // (the flat map is at work again under the world: the ground alone counts now)
+            world.isBare = false
+            host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
+            #expect(host.view.curtain == nil, "the ground is there")
         }
     }
 
