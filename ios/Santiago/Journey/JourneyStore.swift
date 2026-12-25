@@ -448,6 +448,8 @@ final class JourneyStore {
         vagueStart = detour?.from == nil && app.from == nil && !app.location.isCurrent ? app.location.location : nil
         if vagueStart != nil { app.location.renew() }
         if app.from != nil || detour?.from != nil, start.isSame(as: end) {
+            // (they got off where the trip goes: it stays as it is)
+            if let back, back.isFollowed { return goBack(to: back) }
             if detour != nil { return take(nil, isAutomatic: isAutomatic) }
             show(nil)
             fail(JourneyTrip.Message.sameEnds)
@@ -477,6 +479,8 @@ final class JourneyStore {
         var detourKey: TripKey?
         /// Nobody asked for the plan: nothing is said where it comes to nothing.
         var isQuiet = false
+        /// Of a trip that is followed: gone back to as well where the answer is that there is no way.
+        var isFollowed = false
     }
     private var kept: Kept? { phase == .loaded ? pageNow : nil }
     /// The page as it is, whatever is on it.
@@ -531,18 +535,21 @@ final class JourneyStore {
 
     /// Plans the followed trip on ("Replan" while following it), leaving now and with the settings as they are, whatever is
     /// on the page: it comes back to this trip.
-    /// Without an answer all stays as it was (`wentBack`).
+    /// Without an answer, or where there is no way, all stays as it was (`wentBack`).
     /// - Parameters:
     ///   - trip: from where they are, by what is still ahead (`FollowedTrip.ahead`)
     ///   - isFromHere: they are on the way, at a place GPS has told
-    func replan(_ trip: FollowedTrip, isFromHere: Bool) {
-        let back = pageNow
+    ///   - leaving: the journey has not begun, and leaves then: the time that was asked for stays, or is this where that was "now" or the page is on another trip
+    func replan(_ trip: FollowedTrip, isFromHere: Bool, leaving: Double? = nil) {
+        var back = pageNow
+        back.isFollowed = true
+        let wanted = leaving.map { isOnPage(trip) && !query.isNow ? query : TimeQuery(date: Date(timeIntervalSince1970: $0)) }
         put(trip)
         // (neither their position nor the trip's start is known: there is nothing to plan from)
         if app.origin == nil, detour?.from == nil { return goBack(to: back) }
         // (another way for them, not the link's journey or onto their friend's trip again)
         forgetLink()
-        query = TimeQuery()
+        query = wanted ?? TimeQuery()
         // (the way down to the valley is behind them, or they never took it)
         if isFromHere, detour?.from != nil { detourKey = nil }
         plan(keepSelection: false, back: back)
@@ -618,6 +625,7 @@ final class JourneyStore {
             guard started == generation, !Task.isCancelled else { return }
             // (what is known live of a journey the engine has no more is not to be had again)
             if let k = kept, !known.contains(where: { $0.id == k.id }), let t = timelines[k.id] { lines[k.id] = t }
+            if out.result == nil, let back, back.isFollowed { return goBack(to: back) }
             detour = planned.detour
             if out.result == nil, isBackFromDetour(noRoute: true) { return }
             (plannedFrom, plannedTo, plannedOwn) = (planned.from, planned.to, planned.own)
@@ -1177,10 +1185,10 @@ final class JourneyStore {
 
     /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed. From where it starts, the walk
     /// to its first stop with it (a saved one, which may be opened anywhere, is from that stop).
-    /// - Parameter followed: the trip it is for: its ends, whatever is on the page
+    /// - Parameter followed: the trip it is for: its ends, whatever is on the page. (On from a vehicle the page still says where the trip began.)
     func keepable(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> SharedJourney {
         var s = shown(t)
-        if let followed { (s.from, s.to) = (followed.from ?? s.from, followed.to) }
+        if let followed { (s.from, s.to) = (t.boarded ?? followed.from ?? s.from, followed.to) }
         s.options = sharedBySender == nil ? nil : s.options
         s.description = t.description
         return s

@@ -64,9 +64,9 @@ struct TripEditor: View {
         VStack(spacing: 0) {
             row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.originID == nil)
             line
-            ForEach(store.viaRows) { v in
+            ForEach(store.vias.rows) { v in
                 row(.via(v.i), name: v.via.place.title, detail: store.vias.count > 1 ? JourneyVia.stayText(v.via.stayS, chip: true) : nil, isPlaceholder: false,
-                    clear: { change { store.removeVia(at: v.i) } })
+                    clear: { change { $0.drop(at: v.i) } })
                     .modifier(ViaMoves(i: v.i, change: change))
                 line
             }
@@ -74,9 +74,9 @@ struct TripEditor: View {
         }
     }
 
-    private func change(_ vias: () -> Void) {
+    private func change(_ edit: (inout [JourneyVia]) -> Void) {
         Haptics.play(.select)
-        vias()
+        edit(&store.vias)
         app.planTripAgain()
     }
 
@@ -134,8 +134,8 @@ struct TripEditor: View {
 
     /// What VoiceOver can do with a stop on the way, among several: on its name, not on the ✕ beside it.
     @ViewBuilder private func moves(_ i: Int) -> some View {
-        if i > 0 { Button("Move the via stop up") { change { store.moveVia(at: i, to: i - 1) } } }
-        if i < store.vias.count - 1 { Button("Move the via stop down") { change { store.moveVia(at: i, to: i + 1) } } }
+        if i > 0 { Button("Move the via stop up") { change { $0.move(at: i, to: i - 1) } } }
+        if i < store.vias.count - 1 { Button("Move the via stop down") { change { $0.move(at: i, to: i + 1) } } }
     }
 
     /// Santiago's pins: the outlined one for the start, the filled one for the destination.
@@ -275,7 +275,7 @@ private nonisolated struct ViaDrag: Codable, Transferable {
 /// One of several stops on the way: held, it is dragged to another's place, or moved from its menu; with VoiceOver by its actions (`moves`).
 private struct ViaMoves: ViewModifier {
     let i: Int
-    let change: (() -> Void) -> Void
+    let change: ((inout [JourneyVia]) -> Void) -> Void
     @Environment(JourneyStore.self) private var store
     @State private var isTarget = false
 
@@ -289,13 +289,13 @@ private struct ViaMoves: ViewModifier {
                 .dropDestination(for: ViaDrag.self) { drags, _ in
                     // (the list may have changed under the finger)
                     guard let d = drags.first, d.i != i, store.vias.indices.contains(d.i), store.vias[d.i].place.title == d.title else { return false }
-                    change { store.moveVia(at: d.i, to: i) }
+                    change { $0.move(at: d.i, to: i) }
                     return true
                 } isTargeted: { isTarget = $0 }
                 .contextMenu {
-                    if i > 0 { Button("Move up", systemImage: "arrow.up") { change { store.moveVia(at: i, to: i - 1) } } }
-                    if i < last { Button("Move down", systemImage: "arrow.down") { change { store.moveVia(at: i, to: i + 1) } } }
-                    Button("Remove", systemImage: "trash", role: .destructive) { change { store.removeVia(at: i) } }
+                    if i > 0 { Button("Move up", systemImage: "arrow.up") { change { $0.move(at: i, to: i - 1) } } }
+                    if i < last { Button("Move down", systemImage: "arrow.down") { change { $0.move(at: i, to: i + 1) } } }
+                    Button("Remove", systemImage: "trash", role: .destructive) { change { $0.drop(at: i) } }
                 }
         }
     }
@@ -313,24 +313,9 @@ private struct TripOptionsSheet: View {
     var body: some View {
         NavigationStack {
             GroupedList {
-                if let via = store.via {
-                    if via.more.isEmpty {
-                        Section { stay(at: 0, of: via, Text("Minimum stay at the via stop")) } header: { Text(verbatim: via.place.title).textCase(nil) }
-                    } else {
-                        Section {
-                            ForEach(store.viaRows) { v in
-                                stay(at: v.i, of: v.via, Text(verbatim: v.via.place.title))
-                                    .accessibilityLabel(Text(verbatim: v.via.place.title))
-                                    .accessibilityHint("Minimum stay at the via stop")
-                                    .accessibilityActions {
-                                        if v.i > 0 { Button("Move the via stop up") { change { store.moveVia(at: v.i, to: v.i - 1) } } }
-                                        if v.i < store.vias.count - 1 { Button("Move the via stop down") { change { store.moveVia(at: v.i, to: v.i + 1) } } }
-                                    }
-                            }
-                            .onMove { from, to in change { store.moveVias(from, to: to) } }
-                            .onDelete { at in change { at.sorted(by: >).forEach(store.removeVia) } }
-                        } header: { Text("Via stops").textCase(nil) } footer: { Text("Hold a stop and drag it to change the order.") }
-                    }
+                ViaStays(vias: store.vias) { vias in
+                    store.vias = vias
+                    app.planTripAgain()
                 }
                 Section {
                     Toggle("Less outside", isOn: Binding(get: { settings.settings.lessOutside }, set: {
@@ -354,19 +339,6 @@ private struct TripOptionsSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private func change(_ vias: () -> Void) {
-        Haptics.play(.select)
-        vias()
-        app.planTripAgain()
-    }
-
-    private func stay(at i: Int, of via: JourneyVia, _ label: Text) -> some View {
-        let others = store.vias.reduce(0) { $0 + $1.stayS } - via.stayS
-        return Picker(selection: Binding(get: { store.vias.indices.contains(i) ? store.vias[i].stayS : 0 }, set: { s in change { store.setStay(s, at: i) } })) {
-            ForEach(JourneyVia.stays(with: via.stayS, room: JourneyVia.longestStay - others), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
-        } label: { label }
     }
 }
 

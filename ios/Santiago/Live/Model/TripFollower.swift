@@ -450,9 +450,10 @@ nonisolated struct TripFollower: Sendable {
         return s.behind || (onBoard && via.place.station == nil && s.since != nil)
     }
     private static let atViaM = 30.0
-    /// They are at one of several vias, a place that is no stop: the engine plans nothing through it from so near.
-    func isAtVia(_ been: Int, now: Double) -> Bool {
-        guard let all = trip.via?.all, all.count > 1, all.indices.contains(been), all[been].place.station == nil, hasPosition(now: now), let position else { return false }
+    /// They are at one of several vias, a place that is no stop: the engine plans nothing through it from so near. `amongOthers`: there will be
+    /// others beside it.
+    func isAtVia(_ been: Int, amongOthers: Bool = false, now: Double) -> Bool {
+        guard let all = trip.via?.all, all.count > 1 || amongOthers, all.indices.contains(been), all[been].place.station == nil, hasPosition(now: now), let position else { return false }
         return OutsideModel.distanceM(position, all[been].place.coordinate) < Self.atViaM
     }
 

@@ -161,6 +161,28 @@
         }
       }
     },
+    "%@ are behind you, so they were taken off the trip.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ liegen hinter Ihnen und wurden deshalb aus der Reise entfernt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sont derrière vous et ont donc été retirés du trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sono alle Sue spalle e sono state quindi tolte dal viaggio."
+          }
+        }
+      }
+    },
     "%@ are closed, reopens on %@.": {
       "localizations": {
         "de": {
@@ -641,6 +663,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ è alla stessa fermata"
+          }
+        }
+      }
+    },
+    "%@ is behind you, so it was taken off the trip.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ liegt hinter Ihnen und wurde deshalb aus der Reise entfernt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est derrière vous et a donc été retiré du trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ è alle Sue spalle ed è stata quindi tolta dal viaggio."
           }
         }
       }
@@ -9821,6 +9865,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modifica l’ora: %@"
+          }
+        }
+      }
+    },
+    "Change the via stops": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via-Halte ändern"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier les arrêts via"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modificare le fermate via"
           }
         }
       }

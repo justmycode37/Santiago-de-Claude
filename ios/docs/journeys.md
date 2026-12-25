@@ -78,7 +78,7 @@ The model, by what it answers:
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
-- **Up to three stops on the way** (`JourneyVia`, `JourneyStore+Vias.swift`): `via` is the first and has those after it (`all`, `JourneyVia.chain`), so what
+- **Up to three stops on the way** (`JourneyVia`, `store.vias`; changed as a list by `ViaRows.swift`, shown as one by `ViaStays`): `via` is the first and has those after it (`all`, `JourneyVia.chain`), so what
   keeps, saves, shares or follows a trip has them all; each has a stay, together 12 h at most. In a journey a via is named by its count from the last (`number`):
   the ones already visited go from the front. A change can have two of them. The engine's short link holds one only, so a trip with more is always
   shared with the long one (`fitsRecord`, five fields per via). On the trip's card each has a row; "+ Via" adds one while there are fewer than three; they
@@ -87,6 +87,7 @@ The model, by what it answers:
   says which rule it is (`JourneyPlanner.viaRefusal`), without "Try again". A plan with several may take 30 s.
 - `replan(_:place:here:been:)` from under way: leaving now, without the vias that are behind (`been`, from the first). Like a refresh it leaves the journeys as
   they were where no answer comes, and says so in `notice`.
+- On the way they are changed from the followed journey ([live.md](live.md)).
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
