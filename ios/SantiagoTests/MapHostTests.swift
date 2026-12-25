@@ -540,7 +540,10 @@ struct MapHostTests {
         var drove: () -> Void = {}
         /// What the ways' heights are, when they are known, and the metres that were asked for.
         var ways: WayHeights?, asked: [Double] = []
-        func heights(of ride: RideWay, near metres: Double) -> RideHeights? { asked.append(metres); return ways.map { RideHeights(ride, now: $0) } }
+        func heights(of ride: RideWay, near metres: Double) -> RideHeights? { asked.append(metres); return hangs?(ride) ?? ways.map { RideHeights(ride, now: $0) } }
+        /// Those of what hangs on a rope, and where that is only a mark.
+        var hangs: ((RideWay) -> RideHeights?)?, marks: ((CLLocationCoordinate2D, SIMD2<Double>) -> Double?)?
+        func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? { marks?(c, toward).map { ($0, 0) } ?? land(at: c).map { ($0, 1) } }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         var labels: [CGRect] = [], signs: [WorldSign] = [], reserved: [CGRect] = []

@@ -284,7 +284,7 @@ final class WorldMap: MapWorld {
         default: .road
         }
         // (seen from so far that it is only a mark: how it hangs is `heights(of:near:)`'s)
-        if mode == .cableway || mode == .lift, let sea = CablewayRopes.shared.index?.rope(at: c, toward: toward, room: 40) { return (sea - CablewayArm.plain, 0) }
+        if mode == .cableway || mode == .lift, let sea = CablewayRopes.shared.index?.floor(at: c, toward: toward) { return (sea, 0) }
         guard let way else { return world.height(at: c).map { ($0, world.before(at: c)) } }
         if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return (h, 0) }
         return world.way(at: c, toward: toward, on: way).map { ($0.height, $0.before) }

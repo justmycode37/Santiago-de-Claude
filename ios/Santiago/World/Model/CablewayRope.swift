@@ -193,6 +193,8 @@ nonisolated extension CablewayIndex {
         }
         return best?.sea
     }
+    /// How high the floor of a cabin hangs there that is only a mark, seen from far away: its place is the timetable's, which may be beside the rope.
+    func floor(at c: CLLocationCoordinate2D, toward: SIMD2<Double>) -> Double? { rope(at: c, toward: toward, room: 40).map { $0 - CablewayArm.plain } }
 }
 
 /// How far below its rope a cabin's floor hangs.

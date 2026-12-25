@@ -189,9 +189,38 @@ struct CablewayRideTests {
         #expect(cabin.hangs && cabin.arm > 3)
     }
 
+    /// The camera goes along with a cabin as with all that climbs (`FollowClimbTests`), here over the app's own coarse land: the plane is where it hangs, it stays in the middle at the tilt that was chosen, and the
+    /// camera goes back from rock beside the valley and comes near again once, not to and fro.
+    @Test(arguments: [("Stechelberg – Mürren", UInt32(8530988), UInt32(8530989), 700.0), ("Stand – Titlis", 8530927, 8508493, 500)]) func aFollowedCabinStaysInTheMiddle(_ name: String, _ lower: UInt32, _ upper: UInt32, _ climbs: Double) throws {
+        let index = try #require(Self.whole), line = try #require(index.file.lines.first { $0.stops.0 == lower && $0.stops.1 == upper }), spots = index.file.spots[line.spots]
+        let a = BridgeFile.place(spots.first!.point), b = BridgeFile.place(spots.last!.point), ride = try #require(CablewayRide.all([a, b], on: index).first)
+        let overview = try LandTests.overview()
+        var keys: Set<TileKey> = [], sheets: [LandSheet] = []
+        for p in [a, b] { for x in [-0.03, 0, 0.03] { for y in [-0.04, 0, 0.04] { keys.insert(LandGrid.key(9, CLLocationCoordinate2D(latitude: p.latitude + x, longitude: p.longitude + y))) } } }
+        for k in keys { if let t = try overview.tile(k), let s = LandSheet(k, try LandMesh(QuantizedMesh(t), k).blob()) { sheets.append(s) } }
+        let way = (0...Int(ride.length / WayHeights.step)).map { ride.at(Double($0) * WayHeights.step) }
+        let up = FollowClimbTests.Climb(places: way.map { $0.place }, sea: way.map { $0.sea - CablewayArm.plain }, near: RideHeightsTests.Land(), far: BridgeLand(sheets)), speed = 8.0
+        for c in [up, up.back] {
+            let f = FollowClimbTests.film(c, speed: speed, zoom: 16)
+            print("CABIN", name, f)
+            #expect(f.climbs > climbs && f.off < 4 && f.tilt > 44.9 && f.raised < 1 && f.apart < 4, "\(name): \(f)")
+            for heading in stride(from: 0.0, to: 360, by: 45) {
+                let backs = stride(from: 0.0, to: c.metres - speed, by: speed / 2).map { (m: Double) -> Double in
+                    let p = c.at(m), q = LiveGeo.xy(c.at(m + speed).place, from: p.place)
+                    return WorldAnchor.back(MapShot(center: p.place, zoom: 17, heading: heading, pitch: 45), height: 874, plane: p.sea, pace: SIMD2(q.x, q.y), land: c.land)
+                }
+                let goes = zip(backs, backs.dropFirst()).count { $0 == 0 && $1 > 0 }
+                if goes > 0 { print("CABIN", name, heading, "back", backs.max()!, "times", goes) }
+                #expect(goes <= 1, "\(name), \(heading)°: \(backs)")
+            }
+        }
+    }
+
+    private static let whole = CablewayFile.whole.map { CablewayIndex($0) }
+
     /// All cableways of the timetable: a ride from one end to the other is on their rope.
     @Test func everyCablewayOfTheTimetableIsFound() throws {
-        let file = try #require(CablewayFile.whole), index = CablewayIndex(file)
+        let index = try #require(Self.whole), file = index.file
         #expect(index.ropes.count { $0 == nil } == 0)
         var found = 0, all = 0
         for (i, l) in file.lines.enumerated() where l.stops.0 > 0 && l.stops.1 > 0 {
