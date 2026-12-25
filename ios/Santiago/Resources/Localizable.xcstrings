@@ -7562,7 +7562,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meilleure station de départ"
+            "value": "Meilleure station de vallée"
           }
         },
         "it": {
@@ -29745,7 +29745,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucune station de départ n’est connue ici."
+            "value": "Aucune station de vallée n’est connue ici."
           }
         },
         "it": {
