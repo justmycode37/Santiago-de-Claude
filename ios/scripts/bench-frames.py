@@ -12,7 +12,7 @@ import sys
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("SANTIAGO_REPO", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..")))
 BENCH_SRC = os.path.join(SCRIPT_DIR, "bench-frames")
-SKIP_WORLD_MODEL = {"TunnelHeights.swift", "Traffic.swift", "VehicleModel.swift", "WorldLines.swift"}
+SKIP_WORLD_MODEL = {"TunnelHeights.swift", "Traffic.swift", "VehicleModel.swift", "WorldLines.swift", "CablewayRide.swift"}
 
 
 def build_ref(work: str, tag: str, git_ref: str):
@@ -51,10 +51,13 @@ def build_ref(work: str, tag: str, git_ref: str):
         "Map/Model/MapProjection.swift",
         "Map/Model/MapZoom.swift",
         "Map/Model/MapBand.swift",
+        "Map/Model/MapDolly.swift",
         "Map/Model/SignGround.swift",
         "Live/Model/LiveGeo.swift",
     ]:
-        shutil.copy2(os.path.join(s_dir, rel), os.path.join(src_dir, os.path.basename(rel)))
+        sp = os.path.join(s_dir, rel)
+        if os.path.exists(sp):
+            shutil.copy2(sp, os.path.join(src_dir, os.path.basename(rel)))
 
     world_root = os.path.join(s_dir, "World")
     for sub in sorted(os.listdir(world_root)):

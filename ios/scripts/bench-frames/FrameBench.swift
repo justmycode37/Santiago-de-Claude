@@ -277,6 +277,7 @@ struct PathMetrics: Encodable {
     let land: LandPart
     let landmarks: LandmarkPart
     let bridges: BridgePart
+    let cableways: CablewayPart
     let stations: StationPart
     let stops: StationPart
     let buildings: BuildingPart
@@ -303,6 +304,7 @@ struct PathMetrics: Encodable {
         self.land = LandPart(pictures: 64 << 20)
         self.landmarks = LandmarkPart()
         self.bridges = BridgePart()
+        self.cableways = CablewayPart()
         let alpha = StationAlphabet()
         self.stations = StationPart(alphabet: alpha)
         self.stops = StationPart.stops(alpha)
@@ -319,6 +321,7 @@ struct PathMetrics: Encodable {
         r.add(land)
         r.add(landmarks)
         r.add(bridges)
+        r.add(cableways)
         r.add(stations)
         r.add(stops)
         r.add(buildings)
