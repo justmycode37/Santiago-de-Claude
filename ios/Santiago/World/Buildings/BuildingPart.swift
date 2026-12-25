@@ -49,8 +49,11 @@ final class BuildingPart: WorldPart {
     private var needsWish = true
     var isReady: Bool { !misses && !needsWish }
     /// `low`: how much of their height the houses still lack.
-    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0 }
+    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0, hasCanopy: Bool = false }
     private var draws: [Draw] = []
+    /// Reusable scratch buffers for `choose` so frames allocate nothing.
+    private var seenScratch: [(away: Double, triangles: SIMD4<Int32>)] = []
+    private var nearScratch: [Double] = []
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
@@ -88,17 +91,24 @@ final class BuildingPart: WorldPart {
             let box = c.box(frame)
             guard frame.sees(low: box.low, high: box.high) else { continue }
             let t = Float(c.fade.share(now))
-            let each = c.canopies.reduce(c.parts.count) { $0 + ($1 ? 3 : 0) }
+            var each = c.parts.count, hasCanopy = false
+            for has in c.canopies where has { each += 3; hasCanopy = true }
             if let l = c.fade.level {
                 let new = c.fade.coming(now, isCalm: world.isCalm)
                 calls += each
-                draws.append(Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low)))
+                draws.append(Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low), hasCanopy: hasCanopy))
                 triangles += Int(c.triangles[l.rawValue])
             }
-            if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
+            if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1, hasCanopy: hasCanopy)); triangles += Int(c.triangles[l.rawValue]) }
         }
         // (once more for what is under roofs, `cover`)
-        if world.vehicles > 0 { for d in draws where d.cell.canopies.contains(true) { for (p, has) in zip(d.cell.parts, d.cell.canopies) where has { triangles += Int(d.cell.span(p, d.level).count) / 3 } } }
+        if world.vehicles > 0 {
+            for d in draws where d.hasCanopy {
+                for i in d.cell.parts.indices where d.cell.canopies[i] {
+                    triangles += Int(d.cell.span(d.cell.parts[i], d.level).count) / 3
+                }
+            }
+        }
         world.triangles += triangles
         world.calls += calls
         // (a level that was due during another change comes after it)
@@ -133,19 +143,20 @@ final class BuildingPart: WorldPart {
         let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
         let isLoading = world.feed.isBusy
-        var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
+        seenScratch.removeAll(keepingCapacity: true)
+        nearScratch.removeAll(keepingCapacity: true)
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
             // (also those that are left out for being too many: there may be room for them again)
             guard frame.sees(low: box.low, high: box.high) else { continue }
-            if c.away <= reach { near.append(c.away) }
-            if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
+            if c.away <= reach { nearScratch.append(c.away) }
+            if !c.fade.isGone(now) { seenScratch.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
+        crowd = BuildingDetail.within(&nearScratch, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
-        tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
+        tight = BuildingDetail.tight(seenScratch, focal: frame.focal, most: most, now: tight)
         for c in store.cells.values {
             let stands = c.fade.level != nil
             // (what is there stays a little longer than what is not there comes)
@@ -206,13 +217,13 @@ final class BuildingPart: WorldPart {
     /// Only the roofs without walls: few cells have any.
     private func canopies(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, copies: Int) {
         var isSet = false
-        for d in draws where d.cell.canopies.contains(true) {
+        for d in draws where d.hasCanopy {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
             bind(e, frame, d)
             var shown = d.shown
             e.setFragmentBytes(&shown, length: 4, index: 2)
-            for (p, has) in zip(d.cell.parts, d.cell.canopies) where has {
-                let s = d.cell.span(p, d.level)
+            for i in d.cell.parts.indices where d.cell.canopies[i] {
+                let p = d.cell.parts[i], s = d.cell.span(p, d.level)
                 guard s.count > 0 else { continue }
                 part(e, d.cell, p)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: Int(s.count), indexType: .uint16, indexBuffer: d.cell.slice.buffer, indexBufferOffset: d.cell.indices + Int(s.start) * 2, instanceCount: copies)

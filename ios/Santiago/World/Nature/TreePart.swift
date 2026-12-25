@@ -48,7 +48,7 @@ final class TreePart: WorldPart {
     private var spans: [(first: Int, count: Int, points: Int, each: Int)] = []
     private var source: Int?, map: Int?
     private var wishes: [TileQueue.Wish] = [], wanted: Set<TileKey> = [], told = 0.0
-    private var mapWishes: [TileKey: Float] = [:], mapWanted: Set<TileKey> = [], mapTold = 0.0
+    private var mapWishes: [TileKey: Float] = [:], mapWanted: Set<TileKey> = [], mapWishList: [TileQueue.Wish] = [], mapTold = 0.0
     private var seen: [Seen] = [], draws: [Draw] = []
     private var lastMotion = (x: 0.0, y: 0.0, time: -1.0), panDir = SIMD2<Double>.zero
     private var placing = 0
@@ -158,9 +158,20 @@ final class TreePart: WorldPart {
         world.calls += draws.reduce(0) { $0 + ($1.form < Self.forms.count ? 2 : 1) }
 
         let same = wishes.count == wanted.count && wishes.allSatisfy { wanted.contains($0.key) }
-        if let source, !same || (!wishes.isEmpty && frame.time - told > 1) { (wanted, told) = (Set(wishes.map(\.key)), frame.time); feed.want(source, wishes) }
+        if let source, !same || (!wishes.isEmpty && frame.time - told > 1) {
+            wanted.removeAll(keepingCapacity: true)
+            for w in wishes { wanted.insert(w.key) }
+            told = frame.time
+            feed.want(source, wishes)
+        }
         let known = mapWishes.count == mapWanted.count && mapWishes.keys.allSatisfy { mapWanted.contains($0) }
-        if let map, !known || (!mapWishes.isEmpty && frame.time - mapTold > 1) { (mapWanted, mapTold) = (Set(mapWishes.keys), frame.time); feed.want(map, mapWishes.map { TileQueue.Wish(key: $0.key, rank: $0.value) }) }
+        if let map, !known || (!mapWishes.isEmpty && frame.time - mapTold > 1) {
+            mapWanted.removeAll(keepingCapacity: true)
+            mapWishList.removeAll(keepingCapacity: true)
+            for (k, r) in mapWishes { mapWanted.insert(k); mapWishList.append(TileQueue.Wish(key: k, rank: r)) }
+            mapTold = frame.time
+            feed.want(map, mapWishList)
+        }
         return moving
     }
 
@@ -300,7 +311,11 @@ final class TreePart: WorldPart {
         for d in draws {
             guard let slice = d.grove.slice, pass == .solid || d.form < Self.forms.count else { continue }
             let kind = pass == .decal ? 2 : d.form == Self.forms.count ? 1 : 0
-            if kind != now { e.setRenderPipelineState([near, far, shade][kind]); now = kind }
+            if kind != now {
+                let p = kind == 0 ? near : kind == 1 ? far : shade
+                e.setRenderPipelineState(p)
+                now = kind
+            }
             e.setVertexBufferOffset(d.uniform, index: 3)
             e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 4)
             if pass == .decal { e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.count); continue }

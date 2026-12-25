@@ -12,6 +12,7 @@ final class LandPart: WorldPart, WorldGround {
     private var uniforms = 0
     private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], told = 0.0
+    private var filteredWishes: [TileQueue.Wish] = [], nextWanted: Set<TileKey> = [], keepEarly: Set<TileKey> = []
     private var asked = 0.0, seen = -1
     private var groundDeferred = false
     /// Cached `(key, rect)` pairs for `tree.wishes` in the current frame, populated lazily on first `isSettled` call.
@@ -103,11 +104,21 @@ final class LandPart: WorldPart, WorldGround {
         var landAsked = false
         if let source, due {
             (asked, seen) = (frame.time, store.version)
-            let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
-            if keys != wanted || frame.time - told > 1 {
-                store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
-                (wanted, told) = (keys, frame.time)
-                feed.want(source, list)
+            filteredWishes.removeAll(keepingCapacity: true)
+            nextWanted.removeAll(keepingCapacity: true)
+            if !isFull {
+                for w in tree.wishes where !store.isComing(w.key) {
+                    filteredWishes.append(w)
+                    nextWanted.insert(w.key)
+                }
+            }
+            if nextWanted != wanted || frame.time - told > 1 {
+                keepEarly.removeAll(keepingCapacity: true)
+                for w in tree.wishes { keepEarly.insert(w.key) }
+                store.pruneEarly(keeping: keepEarly)
+                swap(&wanted, &nextWanted)
+                told = frame.time
+                feed.want(source, filteredWishes)
                 landAsked = true
             }
         }

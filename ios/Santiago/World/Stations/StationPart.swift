@@ -373,7 +373,8 @@ final class StationPart: WorldPart, WorldRails {
     var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
         let details = near.reduce(0) { n, s in
             let m = s.station.mesh
-            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 3) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
+            let detailCount = s.detail > 0 ? (m.wells.isEmpty ? 0 : 1) + (m.letters.isEmpty ? 0 : 1) + (m.glass.isEmpty ? 0 : 1) + (m.wires.isEmpty ? 0 : 1) : 0
+            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 3) + detailCount
         }
         return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
     }

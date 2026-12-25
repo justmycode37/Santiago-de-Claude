@@ -26,9 +26,19 @@ nonisolated enum BuildingDetail {
     /// How far away cells are drawn for them to be `most` at most, metres; infinite when all may be.
     /// - Parameter now: what it was: it goes out again only when there is clearly room
     static func within(_ away: [Double], most: Int, now: Double) -> Double {
-        let there = away.count { $0 <= now }
+        var copy = away
+        return within(&copy, most: most, now: now)
+    }
+
+    /// Zero-allocation in-place overload for per-frame `BuildingPart.choose`.
+    static func within(_ away: inout [Double], most: Int, now: Double) -> Double {
+        var there = 0
+        for a in away where a <= now { there += 1 }
         if there <= most, now == .infinity || there > most * 3 / 4 { return now }
-        return away.count <= most ? .infinity : most > 0 ? away.sorted()[most - 1] : 0
+        guard away.count > most else { return .infinity }
+        guard most > 0 else { return 0 }
+        away.sort()
+        return away[most - 1]
     }
 
     /// How much sooner the coarser levels have to come for the cells in view to stay within `most` triangles.
