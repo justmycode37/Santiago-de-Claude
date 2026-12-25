@@ -13,6 +13,13 @@ enum ExploreScenes {
         "explore-waiting": { app, at in isWaiting = true; show(app, at, Addon.allCases) },
         // explore-open:0, the first of today's opened, once it is known how long the way is
         "explore-open": { app, i in opens = Int(i) ?? 0; show(app, "", Addon.allCases) },
+        // explore-scrolled:180, so many points down; explore-scrolled:0,150: the cover between two photos
+        "explore-scrolled": { app, by in
+            show(app, "2026-12-28T09:00", Addon.allCases)
+            try? await Task.sleep(for: .seconds(12))
+            let by = by.split(separator: ",").compactMap { Double($0) }
+            ExploreMeter.scroll(down: by.first ?? 180, across: by.count > 1 ? by[1] : 0)
+        },
         // how fast it moves and what it costs, written over it
         "explore-meter": { app, _ in
             app.page = .now

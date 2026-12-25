@@ -104,4 +104,5 @@ Settings › Privacy says all of this.
 
 For pictures with other photos: `-santiago.explore-photos <folder>` with a `photos.json` of its own; `-santiago.explore-turns YES` lets the cover turn by itself.
 
-Scenes: `explore`, `explore:2027-07-15T09:00`, `explore-first` (no add-ons), `explore-waiting` (the grey rows, held), `explore-list:hikes` (`ski`, `mtb`, `trips`).
+Scenes: `explore`, `explore:2027-07-15T09:00`, `explore-first` (no add-ons), `explore-waiting` (the grey rows, held), `explore-list:hikes` (`ski`, `mtb`, `trips`), `explore-open:0` (a suggestion opened),
+`explore-scrolled:180` (the page so far down; `0,150`: between two photos of the cover), `explore-meter` (late frames and memory).

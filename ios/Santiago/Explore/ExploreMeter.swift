@@ -12,8 +12,7 @@ final class ExploreMeter: NSObject {
     func run(before: UInt64) async {
         func mb(_ b: UInt64) -> String { "\(b / 1_000_000) MB" }
         var lines = ["before \(mb(before)), open \(mb(WorldWatch.memory()))"]
-        guard let window = Self.window, let cover = Self.scrolls(window).first(where: { $0.contentSize.width > $0.bounds.width * 1.5 && $0.bounds.height > 380 }),
-              let page = sequence(first: cover.superview, next: { $0?.superview }).compactMap({ $0 as? UIScrollView }).first else { return show("no cover") }
+        guard let (cover, page) = Self.parts else { return show("no cover") }
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
@@ -46,6 +45,20 @@ final class ExploreMeter: NSObject {
         if let last { times.append(l.timestamp - last); cpu.append(work - worked) }
         (last, worked, every) = (l.timestamp, work, l.duration)
         move?(CACurrentMediaTime() - began)
+    }
+
+    /// The cover's scroll view, and the page's around it.
+    private static var parts: (cover: UIScrollView, page: UIScrollView)? {
+        guard let window, let cover = scrolls(window).first(where: { $0.contentSize.width > $0.bounds.width * 1.5 && $0.bounds.height > 380 }),
+              let page = sequence(first: cover.superview, next: { $0?.superview }).compactMap({ $0 as? UIScrollView }).first else { return nil }
+        return (cover, page)
+    }
+
+    /// The page scrolled so far down, and the cover swiped so far, for a picture of what is between two.
+    static func scroll(down: CGFloat, across: CGFloat) {
+        guard let (cover, page) = parts else { return }
+        cover.contentOffset.x += across
+        page.contentOffset.y += down
     }
 
     private static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
