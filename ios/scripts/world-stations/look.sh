@@ -10,7 +10,7 @@ skip=""; [ -f "$work/built" ] && [ -z "$(find -L "$here/Santiago/World" "$here/S
 if [ -z "$skip" ]; then
 rm -rf "$W" "$T"; mkdir -p "$W/Model" "$T"
 # (without the tunnels' heights, the rides and the names: they need the timetable's types and the flat map's, which the world itself does not)
-for f in "$here"/Santiago/World/Model/*; do case "$f" in */TunnelHeights.swift|*/NamePicture.swift) ;; *) ln -s "$f" "$W/Model/" ;; esac; done
+for f in "$here"/Santiago/World/Model/*; do case "$f" in */TunnelHeights.swift|*/CablewayRide.swift|*/NamePicture.swift) ;; *) ln -s "$f" "$W/Model/" ;; esac; done
 for f in "$here"/Santiago/World/*/*.swift; do case "$f" in */Model/*|*/WorldLayer.swift|*/WorldScenes.swift|*/WorldRides.swift|*/Names/*) ;; *) ln -s "$f" "$W/" ;; esac; done
 for f in StationTests WorldPicture RepoFiles; do ln -s "$here/SantiagoTests/$f.swift" "$T/"; done
 cat > "$work/Package.swift" <<'PKG'

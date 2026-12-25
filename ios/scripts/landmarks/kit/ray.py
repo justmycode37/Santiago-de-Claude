@@ -24,6 +24,20 @@ class Scene:
     def blocked(s, o, d): return np.concatenate(s._run('blocked', o, d))
 
 
+class Eyes:
+    """Where somebody stands who looks up at something from the land under it (triangles), 1.7 m over it, wherever that is: of a bridge, whose feet stand at many heights."""
+    def __init__(s, land, high=1.7): s.scene = Scene(land + [0, 0, high]); n = np.cross(land[:, 1] - land[:, 0], land[:, 2] - land[:, 0]); s.up = n * np.sign(n[:, 2:])
+
+    def along(s, o, d, far, most=3):
+        """The places for rays from below that begin at o, are `far` metres long and look along -d: wherever such a ray comes out of the land raised to one's eyes, at most `most` times; and its beginning, if it never does: beyond the land's edge, in the air."""
+        p, left, out = o - d * far, np.full(len(o), float(far)), []; free = np.ones(len(o), bool); D = np.broadcast_to(d, o.shape); i = np.arange(len(o))
+        for _ in range(2 * most):                               # (from the far end down to the viewer; what is met from below is where it goes into a hill)
+            j, t, _, _ = s.scene.hit(p[i], D[i]); k = (j >= 0) & (t < left[i]); i, j, t = i[k], j[k], t[k]
+            if not len(i): break
+            p[i] += d * (t + 1e-3)[:, None]; left[i] -= t + 1e-3; down = s.up[j] @ d < 0; free[i] = ~down; out.append(p[i[down]] - d * 2e-3)
+        return np.concatenate([o[free], *out])
+
+
 def _piece(i):
     scene, what, o, d, chunk = _now; o, d = np.ascontiguousarray(o[i:i + chunk]), np.ascontiguousarray(d[i:i + chunk])
     if what == 'blocked': return scene.run(o, d, query='OCCLUDED') != -1

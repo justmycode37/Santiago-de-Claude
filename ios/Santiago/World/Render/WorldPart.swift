@@ -169,14 +169,15 @@ final class WorldContext {
     /// (Whoever knows it to be in a tunnel asks for that first: there may well be a bridge over it.)
     /// - Parameter toward: where it goes, metres east and north, of any length; zero: not known
     func way(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? {
+        if way == .rope { return CablewayRopes.shared.index?.rope(at: p, toward: toward).map { ($0, 0) } ?? height(at: p).map { ($0, before(at: p)) } }
         if way == .rail, let r = rails?.rail(at: p) { return r }
         if let d = decks?.deck(at: p, toward: toward, on: way) { return d }
         return height(at: p).map { ($0, before(at: p)) }
     }
 }
 
-/// Trains, trams and funiculars; buses and cars; on foot.
-nonisolated enum WorldWay: Sendable { case rail, road, path }
+/// Trains, trams and funiculars; buses and cars; on foot; and what hangs on a cableway's rope.
+nonisolated enum WorldWay: Sendable { case rail, road, path, rope }
 
 /// Where rails lie higher or lower than the drawn land.
 protocol WorldRails: AnyObject {
