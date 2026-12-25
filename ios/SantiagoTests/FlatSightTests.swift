@@ -3,6 +3,7 @@ import CoreLocation
 import Foundation
 import ImageIO
 import Metal
+import QuartzCore
 import simd
 import Synchronization
 import Testing
@@ -215,6 +216,44 @@ import UniformTypeIdentifiers
         }
         #expect(isDone && told == [true, false, true] && r.blend == 1)
         #expect(bare.allSatisfy { $0 < 12 }, "bare in \(bare.count) of \(frames), the last \(bare.last ?? 0)")
+        r.context.feed.rest()
+    }
+
+    /// 3D is left: the flat map, hidden until then, needs some frames to have all of itself again. The world stays until it has, flat as it is, and goes in the end though that never comes.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: [true, false]) func theWorldStaysUntilTheFlatMapIsBack(comesBack: Bool) async throws {
+        let gate = Gate()
+        guard let p = try await world(photos: gate) else { return }
+        let r = p.renderer, draws = p.flat
+        var shows = true, isThere = true
+        r.covering = { shows = !$0; if $0 { isThere = false } }
+        r.flatReturns = 1e6
+        p.flat = { e, c in if shows, isThere { draws?(e, c) } }
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) { gate.letOne(); return !shows && r.context.ground?.pictures == .all })
+        p.flatIsWhole = false
+        let flat = p.camera(46.948, 7.449, 16, 0, 80)
+        await p.draw(flat)
+        for _ in 0..<2000 where !shows { try await Task.sleep(for: .milliseconds(1)) }
+        // (a frame begun before it was asked for is none with all of it)
+        r.drawn(whole: true)
+        for _ in 0..<20 {
+            await p.draw(flat)
+            #expect(r.blend == 1 && barest(p).share > 0.42, "nothing is under it yet")
+        }
+        #expect(shows, "it is asked for")
+        if comesBack {
+            (isThere, p.flatIsWhole) = (true, true)
+            var least = 1.0
+            let isGone = await p.rest(flat, within: Self.long) { least = min(least, barest(p).share); return r.blend == 0 }
+            #expect(isGone && least > 0.42, "\(least)")
+        } else {
+            // (the app was away: the time counts from its return)
+            r.isBack(at: CACurrentMediaTime() + 1e6)
+            r.flatReturns = 0
+            for _ in 0..<5 { await p.draw(flat) }
+            #expect(r.blend == 1)
+            r.isBack(at: 0)
+            #expect(await p.rest(flat, within: Self.long) { r.blend == 0 })
+        }
         r.context.feed.rest()
     }
 
