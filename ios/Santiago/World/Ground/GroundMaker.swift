@@ -67,7 +67,7 @@ final class GroundMaker {
 
     nonisolated struct StyleHashes: Equatable, Sendable { let light: UInt64, dark: UInt64 }
 
-    private nonisolated static let pageCacheFormat = 3
+    private nonisolated static let pageCacheFormat = 4
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
     private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(folder: URL?, hashes: StyleHashes)?>(initialState: nil)
 

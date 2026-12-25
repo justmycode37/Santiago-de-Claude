@@ -297,7 +297,7 @@ nonisolated struct BridgeIndex: Sendable {
     /// The pieces by where they are, to look a place up in: squares of some 300 by 450 m, one list for all of them. (An array for each square, in a dictionary, has to be
     /// allocated and grown tens of thousands of times, and the world waits for this.)
     private struct Near {
-        private static let shift: Int32 = 14
+        static let shift: Int32 = 14
         private var first = SIMD2<Int32>.zero, wide = 0, tall = 0
         /// Where each square's pieces begin in `all`, and after the last where they end.
         private var starts: [Int32] = [], all: [Int32] = []
@@ -327,6 +327,16 @@ nonisolated struct BridgeIndex: Sendable {
             let s = p &>> Self.shift &- first, x = Int(s.x), y = Int(s.y)
             guard x >= 0, y >= 0, x < wide, y < tall else { return [] }
             return all[Int(starts[y * wide + x])..<Int(starts[y * wide + x + 1])]
+        }
+        /// The same for all squares of a box, given by its lowest and its highest corner, with the square.
+        func each(_ low: SIMD2<Int32>, _ high: SIMD2<Int32>, _ body: (Int32, SIMD2<Int32>) -> Void) {
+            let a = low &>> Self.shift, b = high &>> Self.shift
+            for y in stride(from: a.y, through: b.y, by: 1) { for x in stride(from: a.x, through: b.x, by: 1) {
+                let s = SIMD2(x, y) &- first
+                guard s.x >= 0, s.y >= 0, s.x < wide, s.y < tall else { continue }
+                let k = Int(s.y) * wide + Int(s.x)
+                for i in Int(starts[k])..<Int(starts[k + 1]) { body(all[i], SIMD2(x, y)) }
+            } }
         }
     }
     private(set) var cells: [TileKey: Cell] = [:]
@@ -422,15 +432,35 @@ nonisolated struct BridgeIndex: Sendable {
         }
     }
 
-    /// Metres before an end on the land along which a deck comes down (or up) to it.
-    static let ease = 9.0
+    /// Calls `body` with each piece that may reach into a box, given by two of its corners: for who has many places to ask about there.
+    func pieces(from a: CLLocationCoordinate2D, to b: CLLocationCoordinate2D, _ body: (Int) -> Void) {
+        func at(_ p: CLLocationCoordinate2D) -> SIMD2<Int32> { SIMD2(Int32(p.longitude * 4e6), Int32(p.latitude * 4e6)) }
+        let one = at(a), two = at(b), from = simd_min(one, two), to = simd_max(one, two)
+        // (in several of the grid's squares it comes with the first that both have)
+        near.each(from, to) { i, square in
+            let i = Int(i)
+            if low[i].x <= to.x, low[i].y <= to.y, high[i].x >= from.x, high[i].y >= from.y, simd_max(low[i], from) &>> Near.shift == square { body(i) }
+        }
+    }
 
     /// Metres a deck is drawn higher (or lower) here than it was measured: near its end it comes to the land. - Parameter land: metres above the sea
     func gap(_ s: Spot, _ land: (CLLocationCoordinate2D) -> Double?) -> Double {
-        guard s.toLand < Self.ease, !file.stays(s.piece) else { return 0 }
+        guard s.toLand < BridgeMesh.farthest, !file.stays(s.piece) else { return 0 }
         let r = file.pieces[s.piece].points, end = file.points[s.end == 0 ? r.lowerBound : r.upperBound - 1]
         guard let l = land(BridgeFile.place(end)) else { return 0 }
-        return BridgeMesh.comes(l + 0.06 - Double(end.z) / 100) * (1 - BridgeMesh.eased(s.toLand, s.length))
+        let z = Double(end.z) / 100
+        let gap = BridgeMesh.comes(BridgeMesh.bank(z, under: l) { land(behind(s, $0)) } + 0.06 - z)
+        return gap * (1 - BridgeMesh.eased(s.toLand, s.length, gap))
+    }
+
+    /// The place so many metres behind the end of its deck that is nearer.
+    private func behind(_ s: Spot, _ metres: Double) -> CLLocationCoordinate2D {
+        let r = file.pieces[s.piece].points, k = s.end == 0 ? r.lowerBound : r.upperBound - 1, end = BridgeFile.place(file.points[k])
+        guard r.count > 1 else { return end }
+        let before = BridgeFile.place(file.points[s.end == 0 ? k + 1 : k - 1]), wide = cos(end.latitude * .pi / 180), d = SIMD2((end.longitude - before.longitude) * wide, end.latitude - before.latitude), l = simd_length(d)
+        guard l > 0 else { return end }
+        let far = d / l * (metres / 111_320)
+        return CLLocationCoordinate2D(latitude: end.latitude + far.y, longitude: end.longitude + far.x / wide)
     }
 
     /// Metres above the sea of what is on a deck: where the bank covers the deck's end it is on the bank.
@@ -457,7 +487,7 @@ nonisolated struct BridgeIndex: Sendable {
     func road(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, height: Double) -> ClosedRange<Double>? {
         var all: [ClosedRange<Double>] = [], own: ClosedRange<Double>?, least = (Double.infinity, Double.infinity)
         each(at: p, toward: toward, room: 8) { s in
-            let piece = file.pieces[s.piece], half = Double(piece.width) / 2 + BridgeMesh.margin(piece.way), isRoad = BridgeFile.Ways.roads.has(piece.way)
+            let piece = file.pieces[s.piece], half = Double(piece.width) / 2 + Double(max(piece.margins.x, piece.margins.y)), isRoad = BridgeFile.Ways.roads.has(piece.way)
             // (beyond its end is the land)
             guard isRoad || piece.way == .tram, abs(s.height - height) < 2, s.toLand > 0, s.along > 0.6 else { return }
             all.append(s.right - half...s.right + half)
