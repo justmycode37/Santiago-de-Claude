@@ -31,6 +31,8 @@ final class ExploreMeter: NSObject {
         page.contentOffset.y = top
         link.invalidate()
         lines.append("after \(Self.memory)")
+        // (a page left in the moment in which its scroll view was set from outside can stand still half-way, and keep its photos)
+        try? await Task.sleep(for: .milliseconds(300))
         behind()
         try? await Task.sleep(for: .seconds(6))
         lines.append("behind the map \(Self.memory)")
