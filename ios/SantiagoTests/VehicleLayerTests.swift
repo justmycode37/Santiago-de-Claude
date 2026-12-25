@@ -491,7 +491,13 @@ struct VehicleLayerTests {
         model.takeCamera(follower) {}
         model.goAlong(zoom: zoom, by: follower) { Self.hb }
         #expect(await until { world.leads.last == .at(1500) })
-        guard zoom > 15 else { return }
+        guard zoom > 15 else { // (a badge: on the rails as soon as they are known, and nowhere until then)
+            source.layout.tunnels = RailTunnels(trains: [[Self.at(-1000, 0), Self.at(1000, 0)]])
+            #expect(await until { world.leads.last == .unknown })
+            world.rails = 700
+            #expect(await until { world.leads.last == .at(700) })
+            return
+        }
         world.ways = WayHeights([Float](repeating: 700, count: 90), under: [Bool](repeating: true, count: 90), version: 1)
         #expect(await until { world.leads.last == .at(700) })
         // (and no more once it is let go)

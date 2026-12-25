@@ -172,6 +172,18 @@ nonisolated struct FollowClimbTests {
         #expect(a.frame(for: at, scale: 3, time: 90, step: 0) { _ in 500 }.0.shift == 900)
     }
 
+    /// The train climbed 400 m while nobody saw the map, and the first frame after that may come soon after the last one: the plane stays until its height is known, and is there at once then.
+    @Test func seenAgainItIsThereAtOnce() {
+        var a = Self.resting()
+        #expect(abs(Self.plane(&a, seconds: 2) { .at(500 + $0) }.last! - 502) < 0.1)
+        a.leap()
+        let p = Self.plane(&a, from: 2, seconds: 1) { $0 < 2.5 ? .unknown : .at(900 + $0) }
+        // (but for some tenths of a metre, until it knows how steeply it goes on: as at any start)
+        let off = p[31...].enumerated().map { abs($1 - (902 + Double($0 + 32) / 60)) }.max()!
+        #expect(p[..<28].allSatisfy { abs($0 - 502) < 0.1 } && off < 0.6, "\(off) m")
+        print("AGAIN", off)
+    }
+
     // MARK: Out of the way of a mountain
 
     @Test func theCameraGoesBackOnlyFromLandInItsWay() {
@@ -188,7 +200,36 @@ nonisolated struct FollowClimbTests {
         #expect(back(16, pitch: 0) { _ in 1400 } == 0)
     }
 
+    /// Numbers that are none move nothing; a camera far out goes no further than the map does; and for what stands still one look a step is enough.
+    @Test func oddNumbersAreNoMountain() {
+        var a = Self.resting()
+        #expect(Self.plane(&a, seconds: 2) { .at($0 < 0.5 ? 500 : $0 < 1 ? .nan : .infinity) }.allSatisfy { abs($0 - 500) < 0.01 })
+        #expect(abs(Self.plane(&a, from: 2, seconds: 3) { _ in .at(510) }.last! - 510) < 0.1)
+        var looks = 0
+        func back(zoom: Double = 16, height: Double = 874, plane: Double = 500, pace: SIMD2<Double> = .zero, _ sea: Double?) -> Double {
+            looks = 0
+            return WorldAnchor.back(MapShot(center: Self.home, zoom: zoom, heading: 0, pitch: 45), height: height, plane: plane, pace: pace) { _ in looks += 1; return sea }
+        }
+        #expect(back(.nan) == 0 && back(.infinity) == 0 && back(nil) == 0 && back(height: 0, 1500) == 0 && back(plane: .nan, 1500) == 0)
+        #expect(back(500) == 0 && looks == 1)
+        #expect(back(pace: SIMD2(0, 20), 500) == 0 && looks == 5)
+        #expect(back(zoom: 6.5, plane: -1e6, 1e6) == 0.5 && back(plane: -1e6, 1e6) == 5)
+    }
+
     // MARK: A trip, and the traveller's own dot
+
+    /// Its end, without a finger and in 3D: the plane stays, the picture with it, and at rest the land in the middle becomes the map's, as for any free map.
+    @Test func aTripsEndLetsTheMapRest() throws {
+        var a = Self.resting()
+        let at = Self.camera(), here = LocalFrame(Self.home).place(SIMD2(0, -60))
+        func land(_ c: CLLocationCoordinate2D) -> Double? { 500 + 0.3 * LocalFrame(Self.home).metres(c).y }
+        a.fly(to: land(here)!, at: 0, takes: 1, evenly: true, over: here)
+        for i in 1...90 { _ = a.frame(for: at, scale: 3, time: Double(i) / 60, step: 1 / 60, land: land) }
+        #expect(abs(a.shift - 482) < 0.1 && a.rest(at, land: land) == nil)
+        a.follow(.none)
+        #expect(abs(a.frame(for: at, scale: 3, time: 1.6, step: 0.1, land: land).0.shift - 482) < 0.1)
+        #expect(a.rest(at, land: land) != nil)
+    }
 
     /// Both are sent on from second to second (`MapHost.perform`, evenly). The camera of a trip looks ahead: the plane is as high as the land under the traveller, not as the land they come to, so
     /// that they are where they belong on the screen, also while they stand.
