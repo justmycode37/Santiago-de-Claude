@@ -370,7 +370,7 @@ actor GroundDrawing {
     nonisolated final class RuleMemo<Value> {
         private struct Key8: Hashable { var a = SIMD4<Int32>(repeating: -1), b = SIMD4<Int32>(repeating: -1), kind: UInt8 = 0 }
         private enum Mode: UInt8 { case constant, one, small, many }
-        private static var maxFlatValues: Int { 1024 }
+        private static var maxFlatValues: Int { 256 }
         private static var maxDictEntries: Int { 4096 }
 
         private let mode: Mode, key0: UInt32, usesType: Bool
