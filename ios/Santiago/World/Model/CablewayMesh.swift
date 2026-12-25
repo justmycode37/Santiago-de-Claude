@@ -16,7 +16,8 @@ nonisolated struct CablewayMesh: Sendable {
         var turn: UInt8
         /// A `Tone`, and `near`, `tall`.
         var look: UInt8
-        var spare: UInt16 = 0
+        /// Metres its mast is seen from (`Mast.reach`): on the way there it fades.
+        var reach: UInt16 = 0
         static let fine = 0.02
         /// Seen from near only: it gets thinner until there is nothing left. The same from further away: part of a large one.
         static let near: UInt8 = 128, tall: UInt8 = 64
@@ -152,9 +153,8 @@ nonisolated struct CablewayMesh: Sendable {
             corners.append(Corner(x: Float(q.x), y: Float(q.y), z: Float(p.z + up - base), look: k < points.count - 1 ? look | Corner.goesOn : look))
         }
         while corners.count % Self.chunk != 0 { corners.append(corners.last!) }
+        // (of 8 pieces the last corner has a chunk to itself. That has no piece, but the last one of the chunk before goes there)
         for c in stride(from: first, to: corners.count, by: Self.chunk) {
-            // (a chunk of nothing but the last corner has no piece)
-            guard corners[c].look & Corner.goesOn != 0 else { corners.removeLast(corners.count - c); break }
             let own = corners[c...min(c + Self.chunk, corners.count - 1)].map { SIMD3($0.x, $0.y, $0.z) }
             let low = own.reduce(own[0], simd_min), high = own.reduce(own[0], simd_max), m = (low + high) / 2
             chunks.append(Chunk(x: m.x, y: m.y, z: m.z, reach: simd_distance(low, high) / 2))
@@ -175,7 +175,8 @@ nonisolated struct CablewayMesh: Sendable {
         var tilt = 0.0, head = 0.0, isSlim = false
         var boxes: [Beam] = [], rounds: [Beam] = [], plain: [Beam] = []
         enum Way { case across, along }
-        enum Seen { case near, always, far }
+        /// `full`: as `near`, but as large as it is all the way, until the one that is `far` takes its place.
+        enum Seen { case near, full, always, far }
 
         func beam(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ from: SIMD2<Double>, _ to: SIMD2<Double>, _ way: Way, _ tone: Tone, _ look: UInt8) -> Beam {
             let a = SIMD3(a.x, a.y + tilt * (head - a.z), a.z), b = SIMD3(b.x, b.y + tilt * (head - b.z), b.z)
@@ -189,9 +190,9 @@ nonisolated struct CablewayMesh: Sendable {
         ///   - from: half of its width and thickness where it begins, and `to` where it ends (nil: the same)
         ///   - way: which way it is wide
         mutating func box(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ from: SIMD2<Double>, to: SIMD2<Double>? = nil, _ way: Way, _ tone: Tone = .steel, _ seen: Seen = .near, isTall: Bool = false) {
-            let new = beam(a, b, from, to ?? from, way, tone, (seen == .near ? Beam.near : 0) | (isTall ? Beam.tall : 0) | (isSlim ? Beam.slim : 0))
+            let new = beam(a, b, from, to ?? from, way, tone, (seen == .near ? Beam.near : 0) | (isTall ? Beam.tall : 0))
             if seen != .far { boxes.append(new) }
-            if seen != .near { plain.append(new) }
+            if seen == .always || seen == .far { plain.append(new) }
         }
         mutating func tube(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ from: Double, to: Double, _ tone: Tone = .steel) {
             rounds.append(beam(a, b, SIMD2(from, from), SIMD2(to, to), .across, tone, 0))
@@ -229,9 +230,10 @@ nonisolated struct CablewayMesh: Sendable {
             saddles(&m, s, half, steep, 1.6)
         }
         let first = Int32(beams.count), boxes = first..<first + Int32(m.boxes.count), rounds = boxes.upperBound..<boxes.upperBound + Int32(m.rounds.count), plain = rounds.upperBound..<rounds.upperBound + Int32(m.plain.count)
-        beams += m.boxes + m.rounds + m.plain
+        let reach = Float(isSlim ? min(7000 * Self.slim, 700 + high * 120) : min(7000, 900 + high * (isLarge ? 300 : 180)))
+        beams += (m.boxes + m.rounds + m.plain).map { var b = $0; (b.reach, b.look) = (UInt16(reach), b.look | (isSlim ? Beam.slim : 0)); return b }
         masts.append(Mast(x: Float(m.middle.x), y: Float(m.middle.y), low: Float(min(s.ground, s.foot) - 1 - base), high: Float(max(s.rope, s.ground) + 2.5 - base), wide: Float(wide + abs(s.lean)),
-                          reach: Float(isSlim ? min(7000 * Self.slim, 700 + high * 120) : min(7000, 900 + high * (isLarge ? 300 : 180))), boxes: boxes, rounds: rounds, plain: plain, near: isLarge ? Self.near.tall : isSlim ? Self.near.slim : 1))
+                          reach: reach, boxes: boxes, rounds: rounds, plain: plain, near: isLarge ? Self.near.tall : isSlim ? Self.near.slim : 1))
     }
 
     /// One round mast, stouter the higher it is, with a crossarm at its head and a train of sheaves under each rope.
@@ -240,7 +242,7 @@ nonisolated struct CablewayMesh: Sendable {
         m.box(SIMD3(0, 0, s.foot - Self.deep), SIMD3(0, 0, s.foot + 0.35), SIMD2(foot + 0.45, foot + 0.45), .across, .concrete)
         m.tube(SIMD3(0, 0, s.foot - 0.5), SIMD3(0, 0, arm + 0.3), foot, to: head)
         let (tall, thin) = isSlim ? (0.12, 0.07) : (min(0.42, 0.22 + 0.005 * high), 0.15)
-        for side in [-1.0, 1] { m.box(SIMD3(0, 0, arm), SIMD3((half + 0.1) * side, 0, arm + 0.04), SIMD2(tall * 0.8, tall), to: SIMD2(thin, thin), .along) }
+        for side in [-1.0, 1] { m.box(SIMD3(0, 0, arm), SIMD3((half + 0.1) * side, 0, arm + 0.04), SIMD2(tall * 0.8, tall), to: SIMD2(thin, thin), .along, .steel, .full) }
         m.box(SIMD3(-half - 0.1, 0, arm), SIMD3(half + 0.1, 0, arm), SIMD2((tall * 0.8 + thin) / 2, (tall + thin) / 2), .along, .steel, .far)
         trains(&m, s, half, steep, isSlim ? 0.7 : min(2.6, 1.3 + 0.03 * high))
         if !isSlim { frames(&m, s.rope, half, 1.35, arm) }

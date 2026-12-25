@@ -29,7 +29,13 @@ final class CablewayPart: WorldPart {
     static let far = (all: 7000.0, light: 4000.0), near = (all: 900.0, light: 500.0)
     /// Metres from which on a cableway is also the line a map has for it, more and more; that goes on until the ground's picture has one (`GroundPages.painted`), some 14 km on most phones and never further than this.
     static let marked = 1500.0, most3D = 15_000.0
+    /// Metres a cableway may lie above the land in the middle of the map.
+    private static let highest = 3500.0
+    /// How much is there of the line the map has for a lift of its own (`SportMapLayer`), by the map's zoom: from afar all of it; from near its ropes are there (`slim`: those of drag lifts from nearer), and the line would lie on the land under them.
+    nonisolated static func line(at zoom: Double, isSlim: Bool) -> Double { let t = min(1, max(0, (zoom - (isSlim ? 13 - log2(CablewayMesh.slim) : 13)) / 1.5)); return 1 - t * t * (3 - 2 * t) }
     nonisolated static let sides = 8
+    /// The share of the way to where a mast ends on which nothing of it fades.
+    nonisolated static let solidly = 0.7
     /// Metres the camera goes on before it is made anew.
     static let hop = 1200.0
     /// Triangles of it at most: with more the smallest parts are seen from nearer only.
@@ -52,9 +58,9 @@ final class CablewayPart: WorldPart {
         self.world = world
         guard let index = ropes.index, !solid.isEmpty else { return false }
         let far = world.quality.isLight ? Self.far.light : Self.far.all, k = frame.anchor.metre, eye = SIMD2(frame.anchor.x + frame.eye.x * k, frame.anchor.y - frame.eye.y * k)
-        // (the land in the middle of the map is as high as the plane: good enough to say how high the camera is)
+        // (the land in the middle of the map is as high as the plane: mountains round a valley come that much closer to the eye)
         let marks = min(Self.most3D, GroundPages.painted(frame, sharp: (world.ground as? LandPart)?.picture.sharp ?? 2))
-        guard frame.rise > 0, frame.eye.z < marks + 500 else { return false }
+        guard frame.rise > 0, frame.eye.z < marks + Self.highest else { return false }
         let gone = standing.map { simd_distance(SIMD2($0.mesh.frame.x, $0.mesh.frame.y), eye) / k } ?? .infinity
         if gone > Self.hop, !isMaking, frame.time - triedAt > 0.5 { make(index, frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y)), frame.time, world) }
         // (what is still there of another neighbourhood is out of sight; so is what lies on the flat map)
@@ -99,13 +105,13 @@ final class CablewayPart: WorldPart {
     }
     @inline(__always) private func choose(_ t: CablewayMesh.Mast, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, far: Double, near: Double) {
         let p = SIMD3(Double(t.x) * k + at.x, Double(t.y) * k + at.y, 0), low = Double(t.low) * rise + at.z, high = Double(t.high) * rise + at.z, wide = Double(t.wide) * k, eye = frame.eye
-        let up = max(0, low, -high), away = (p.x * p.x + p.y * p.y + up * up).squareRoot()
-        guard away < min(far, Double(t.reach)), frame.sees(low: eye + SIMD3(p.x - wide, p.y - wide, low), high: eye + SIMD3(p.x + wide, p.y + wide, high)) else { return }
-        if away < near * t.near {
+        let up = max(0, low, -high), away = (p.x * p.x + p.y * p.y + up * up).squareRoot(), end = min(far, Double(t.reach))
+        guard away < end, frame.sees(low: eye + SIMD3(p.x - wide, p.y - wide, low), high: eye + SIMD3(p.x + wide, p.y + wide, high)) else { return }
+        if away < min(near * t.near, end * Self.solidly) {
             chosen[0].append(contentsOf: UInt32(t.boxes.lowerBound)..<UInt32(t.boxes.upperBound))
             chosen[1].append(contentsOf: UInt32(t.rounds.lowerBound)..<UInt32(t.rounds.upperBound))
         } else {
-            chosen[shown == 1 && away < far * 0.7 ? 0 : 2].append(contentsOf: UInt32(t.plain.lowerBound)..<UInt32(t.plain.upperBound))
+            chosen[shown == 1 && away < end * Self.solidly ? 0 : 2].append(contentsOf: UInt32(t.plain.lowerBound)..<UInt32(t.plain.upperBound))
         }
     }
     @inline(__always) private func choose(_ m: CablewayMesh, _ i: Int, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, from: Double, to: Double) {
@@ -124,8 +130,9 @@ final class CablewayPart: WorldPart {
         Task { [weak self, era] in
             let m = await Self.made(index, eye, near, far)
             guard let self else { return }
-            isMaking = false
+            // (given up meanwhile: another one may be in the making)
             guard era == self.era else { return }
+            isMaking = false
             if let new = Self.write(m, gpu) {
                 if let old = standing {
                     gpu.arena.give(old.slice, after: gpu.ring.frame)

@@ -1,7 +1,7 @@
 /// Cableways: their supports of beams, each made into a bar with four sides or eight here, and their ropes as lines as wide as they are, never thinner than a pixel but paler instead.
 enum CablewayShader {
     static let source = """
-    struct Beam { packed_float3 a, b; uchar4 half4; uchar turn, look; ushort spare; };
+    struct Beam { packed_float3 a, b; uchar4 half4; uchar turn, look; ushort reach; };
     struct Corner { packed_float3 p; uint look; };
     static_assert(sizeof(Beam) == \(MemoryLayout<CablewayMesh.Beam>.stride) && sizeof(Corner) == \(MemoryLayout<CablewayMesh.Corner>.stride), "as in Swift");
 
@@ -14,7 +14,7 @@ enum CablewayShader {
 
     // The bar a beam is, in the beam's own measure: its middle line, and which way it is wide and thick.
     struct Bar { float3 a, b, u, v; float2 from, to; };
-    // `Place.a`: metres to which the smallest parts are seen; `b`: to which anything is.
+    // `Place.a`: metres to which the smallest parts are seen; `b`: to which anything is, if its mast is not too low for that.
     inline Bar barOf(Beam b, constant World& w, constant Place& place, thread Out& o) {
         Bar r;
         r.a = b.a;
@@ -25,12 +25,13 @@ enum CablewayShader {
         r.v = cross(d, r.u);
         float away = length(place.at((r.a + r.b) / 2));
         // Never thinner than most of a pixel, or it would flicker; and what is only seen from near is gone before it is left out.
-        float least = 0.42 * away / w.focal, there = 1;
-        if (b.look & \(CablewayMesh.Beam.near)) { float to = place.a * (b.look & \(CablewayMesh.Beam.tall) ? \(Float(CablewayMesh.near.tall)) : b.look & \(CablewayMesh.Beam.slim) ? \(Float(CablewayMesh.near.slim)) : 1); there = 1 - smoothstep(0.7 * to, to, away); }
+        // (`end`: where `CablewayPart` leaves its mast out)
+        float least = 0.42 * away / w.focal, there = 1, end = min(place.b * (b.look & \(CablewayMesh.Beam.slim) ? \(Float(CablewayMesh.slim)) : 1), float(b.reach));
+        if (b.look & \(CablewayMesh.Beam.near)) { float to = min(place.a * (b.look & \(CablewayMesh.Beam.tall) ? \(Float(CablewayMesh.near.tall)) : b.look & \(CablewayMesh.Beam.slim) ? \(Float(CablewayMesh.near.slim)) : 1), \(Float(CablewayPart.solidly)) * end); there = 1 - smoothstep(0.7 * to, to, away); }
         float4 h = max(float4(b.half4) * \(Float(CablewayMesh.Beam.fine)), least) * there;
         r.from = h.xy;
         r.to = h.zw;
-        o.share = 1 - smoothstep(0.75, 1.0, away / place.b);
+        o.share = 1 - smoothstep(0.75, 1.0, away / end);
         o.tone = b.look & 15;
         return r;
     }
