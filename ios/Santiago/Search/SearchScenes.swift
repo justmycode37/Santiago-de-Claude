@@ -36,7 +36,8 @@ enum SearchScenes {
         "place": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name) },
         "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .full },
         // a sight, with no network needed (for SantiagoUITests)
-        "place-sight": { _, _ in
+        "place-sight": { app, _ in
+            app.settings.settings.liveVehicles = false
             let sight = KanteSearch.engineIcon("sight")
             var r = SearchResult(title: "Zytglogge", subtitle: "Attraction", kind: sight.kind ?? .other, origin: .kante, position: LatLon(lat: 46.9480, lon: 7.4478))
             (r.iconOverride, r.category) = (sight.icon, "Attraction")

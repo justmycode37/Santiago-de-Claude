@@ -170,7 +170,8 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
   before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
   through frosted glass. Only the route within 1.43 loading radii of the middle of the map goes in (as far as buildings
   stand, and the third of a radius the middle may move before it is worked out again), worked out off the frame (in
-  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. Its
+  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. A route drawn
+  again only because you are further along it keeps the mask: the lines are compared whole (`uncut`), not cut where you are. Its
   heights are put in the scale of its origin's latitude. With Zürich–Lausanne (224 km) shown, tilted over Bern at
   4× CPU slowdown, the mask's worst frame took 134–229 ms (the whole journey, again for every tile of the land); now
   1–5 ms, 0.1–0.2 ms a frame on average, and a rebuild 3–5 ms off the frame. The mask is one byte a pixel (R8), and is

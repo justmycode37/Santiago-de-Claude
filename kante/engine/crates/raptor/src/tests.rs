@@ -275,8 +275,9 @@ fn plan_key(q: &Query, js: &[Journey]) -> Vec<(Secs, Secs, u8)> {
     let plain = q.window == 0 && q.onboard.is_none();
     js.iter().map(|j| (if plain { 0 } else { j.dep }, j.arr, j.transfers)).collect()
 }
-fn live_times(tt: &Timetable, q: &Query, trip: TripIdx, date: Date, pos: usize) -> (Secs, Secs, bool) {
-    let shift = (time::service_day_start_unix(date) - time::service_day_start_unix(q.date)) as Secs;
+/// Seconds from the start of the query's day to the start of `date` (a time zone lookup: slow, so not asked for at every stop).
+fn day_shift(q: &Query, date: Date) -> Secs { (time::service_day_start_unix(date) - time::service_day_start_unix(q.date)) as Secs }
+fn live_times(tt: &Timetable, q: &Query, trip: TripIdx, date: Date, shift: Secs, pos: usize) -> (Secs, Secs, bool) {
     let l = q.live.and_then(|l| l.trip(date, trip));
     (
         tt.arr(trip, pos) + shift + l.map_or(0, |l| l.arr_delay_at(pos)),
@@ -315,8 +316,9 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                 let p = tt.trips[trip as usize].pattern;
                 let (stops, flags) = (tt.pattern_stops(p), tt.pattern_flags(p));
                 ok(tt.trip_active(trip, date) && (q.modes & tt.trip_line(trip).mode.bit() != 0 || onboard) && from_pos <= to_pos && (to_pos as usize) < stops.len(), "ride meta")?;
+                let shift = day_shift(q, date);
                 let ((_, ldep, skip_from), (larr, _, skip_to)) =
-                    (live_times(tt, q, trip, date, from_pos as usize), live_times(tt, q, trip, date, to_pos as usize));
+                    (live_times(tt, q, trip, date, shift, from_pos as usize), live_times(tt, q, trip, date, shift, to_pos as usize));
                 if onboard {
                     let ob = q.onboard.ok_or("onboard")?;
                     ok(li == 0 && ob.trip == trip && ob.date == date && ob.next_pos == from_pos && dep == q.from && j.dep == q.from && arr == larr.max(q.from), "onboard")?;
@@ -1010,16 +1012,16 @@ fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize,
     for (s, &a) in acc.iter().enumerate() {
         if a != INF { propagate(&mut ready[0], 0, s as StopIdx, tau + a); }
     }
+    let days = [-1, 0, 1].map(|d| (q.date + d, day_shift(q, q.date + d)));
     let (mut front, mut best) = (Vec::new(), INF);
     for k in 1..=k_max {
-        for d in -1..=1 {
-            let date = q.date + d;
+        for (date, shift) in days {
             for t in 0..tt.trips.len() as TripIdx {
                 if !tt.trip_active(t, date) || q.modes & tt.trip_line(t).mode.bit() == 0 { continue; }
                 let p = tt.trips[t as usize].pattern;
                 let (stops, flags) = (tt.pattern_stops(p), tt.pattern_flags(p));
                 for i in 0..stops.len() - 1 {
-                    let (s, (_, dep, skip)) = (stops[i] as usize, live_times(tt, q, t, date, i));
+                    let (s, (_, dep, skip)) = (stops[i] as usize, live_times(tt, q, t, date, shift, i));
                     if flags[i] & FLAG_NO_PICKUP != 0 || skip { continue; }
                     for l in 0..nl {
                         let r0 = ready[0][l][s];
@@ -1033,7 +1035,7 @@ fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize,
                         if !ok { continue; }
                         let mut lay = l;
                         for j in i + 1..stops.len() {
-                            let (sj, (arr, dep, skip)) = (stops[j], live_times(tt, q, t, date, j));
+                            let (sj, (arr, dep, skip)) = (stops[j], live_times(tt, q, t, date, shift, j));
                             if flags[j] & FLAG_NO_DROPOFF == 0 && !skip { propagate(&mut ride[k], lay, sj, arr); }
                             if k >= 2 && lay == 0 && j + 1 < stops.len() && flags[j] & FLAG_NO_PICKUP == 0 && !skip && dep >= ready[0][0][sj as usize] {
                                 break;
@@ -1085,6 +1087,7 @@ fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize,
 
 fn oracle_range(tt: &Timetable, q: &Query) -> Vec<(Secs, usize, Secs)> {
     let mut taus = Vec::new();
+    let days = [-1, 0, 1].map(|d| (q.date + d, day_shift(q, q.date + d)));
     let mut starts: Vec<(StopIdx, Secs)> = q.access.to_vec();
     if let Some(v) = q.via.first() {
         let w0 = via_walks(q).0;
@@ -1100,9 +1103,9 @@ fn oracle_range(tt: &Timetable, q: &Query) -> Vec<(Secs, usize, Secs)> {
         for &(p, pos) in tt.stop_patterns(s) {
             let pat = &tt.patterns[p as usize];
             for t in pat.trips_off..pat.trips_off + pat.n_trips {
-                for d in -1..=1 {
-                    if tt.trip_active(t, q.date + d) {
-                        let dep = live_times(tt, q, t, q.date + d, pos as usize).1;
+                for (date, shift) in days {
+                    if tt.trip_active(t, date) {
+                        let dep = live_times(tt, q, t, date, shift, pos as usize).1;
                         for &a in &ways {
                             if dep - a >= q.from && dep - a <= q.from + q.window { taus.push(dep - a); }
                         }

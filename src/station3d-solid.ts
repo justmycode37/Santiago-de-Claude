@@ -566,7 +566,10 @@ export async function open(opts: SolidOptions) {
     addLines(world, fp, cutaway(lineMat({ color: P.outline, transparent: true, opacity: 0.4, depthWrite: false })));
     singlePass(world);
     scene.add(world);
-    if (route) drawRoute();
+    if (route) {
+      buildSmooth();
+      drawRoute();
+    }
   }
   const routeThrough = (r: StationSolidRoom) => !!route && route.points.some((p, i) => {
     if (Math.round(p[2]) !== r.level) return false;
@@ -1005,7 +1008,7 @@ export async function open(opts: SolidOptions) {
     const had = focus;
     setFocus();
     routeGroup = dropGroup(routeGroup);
-    if (!first && (had || focus || route || stale)) build(); else if (route) drawRoute();
+    if (!first && (had || focus || route || stale)) build();
     syncAmbient();
     labelsDirty = true;
     return route;
@@ -1044,6 +1047,7 @@ export async function open(opts: SolidOptions) {
     const inB = (q: Boxed) => inBox4(x, y, q.b) && inRing(x, y, q.ring);
     return c.floors.some((q) => inB(q) && !q.holes.some((h) => inRing(x, y, h))) && !c.shops.some(inB);
   }
+  // (from the route and what build() has just put up: called there only, so a train drawn later costs none of it)
   function buildSmooth() {
     smooth = null;
     if (!route || route.same) return;
@@ -1176,7 +1180,6 @@ export async function open(opts: SolidOptions) {
   }
   function drawRoute() {
     dropGroup(routeGroup);
-    buildSmooth();
     routeGroup = new Group();
     if (pov) {
       floorLine(routeGroup);

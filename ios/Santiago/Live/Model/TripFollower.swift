@@ -381,6 +381,55 @@ nonisolated struct TripFollower: Sendable {
         return (trip.steps[t.i].kind == .ride && t.missed == nil && t.kmIn > 0, bearing)
     }
 
+    /// Where the camera finds them; nil: nobody knows, or a ride goes on where no fix comes, and the map stays as it is.
+    func here(now: Double) -> FollowCam.Here? {
+        guard let p = shownPosition(now: now), (taken?.accuracy ?? accuracy) < T.usableAcc else { return nil }
+        var here = FollowCam.Here(position: p)
+        let clock = timeProgress(now: now)
+        guard hasPosition(now: now) else {
+            // (a phone that lies still tells no new place, nor one underground; whether they ride says the clock: `track` is forgotten by now)
+            if let clock, trip.steps[clock.i].kind == .ride { return nil }
+            here.isOld = true
+            if clock == nil { here.bearing = wayFrom(p) }
+            return here
+        }
+        // (before it begins they are at most on its first walk: who lives beside its line does not ride yet, nor go where its last walk goes)
+        let hasJoined = track.map { $0.onRoute && (clock != nil || ($0.i == 0 && trip.steps[0].isFoot)) } ?? false
+        guard hasJoined, let t = track, let h = heading(now: now) else {
+            // (long before the trip too: Start goes to where they are)
+            if clock == nil, !hasJoined { here.bearing = wayFrom(p) }
+            return here
+        }
+        (here.onRide, here.bearing) = (h.onRide, h.bearing)
+        if h.onRide { here.span = span(t.i) }
+        return here
+    }
+
+    /// Where the trip begins, or by the clock has come to, and which way it goes there: for the camera while nobody knows where they are.
+    func hereByClock(now: Double) -> FollowCam.Here? {
+        let at = timeProgress(now: now) ?? (i: 0, kmIn: 0, ended: false)
+        guard layout.steps.indices.contains(at.i), case let line = layout.steps[at.i].line, let p = line.point(atKm: at.kmIn) else { return nil }
+        var here = FollowCam.Here(position: p, bearing: FollowCam.lineBearing(line, atKm: at.kmIn))
+        if trip.steps[at.i].kind == .ride, at.kmIn > 0 { (here.onRide, here.span) = (true, span(at.i)) }
+        return here
+    }
+
+    private func span(_ i: Int) -> (metres: Double, stops: Int)? {
+        let st = trip.steps[i]
+        guard let a = st.depAt?.coordinate, let b = st.arrAt?.coordinate else { return nil }
+        return (LiveGeo.distM(a, b), st.stopAt.count)
+    }
+
+    /// Which way the trip goes for somebody at `p` who is not on it yet: along it where they stand at its first walk, or where its first ride begins, else towards it.
+    private func wayFrom(_ p: CLLocationCoordinate2D) -> Double? {
+        guard let first = trip.steps.indices.first else { return nil }
+        let line = layout.steps[first].line
+        guard let on = line.project(p) else { return nil }
+        guard on.d > Self.atWayM || (!trip.steps[first].isFoot && on.km * 1000 > Self.atWayM) else { return FollowCam.lineBearing(line, atKm: on.km) }
+        return line.point(atKm: 0).map { LiveGeo.bearing(p, $0) }
+    }
+    private static let atWayM = 60.0
+
     // MARK: The vias
 
     /// Where GPS last had them surely on the way.
