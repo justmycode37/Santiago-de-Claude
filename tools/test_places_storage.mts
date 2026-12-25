@@ -84,7 +84,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     icon: 'pharmacy', category: 'Pharmacy', tag: 'amenity:pharmacy', prominence: 30, ...extra,
   });
   const byTag = [pharmacy(4, 'Pharmacy', 7.4484, { prominence: 2 }),
-    pharmacy(8, 'Apotheke Bubenberg', 7.4494, { prominence: 54, info: { openingHours: 'Mo-Su 08:00-20:00', website: 'bubenberg.ch',
+    pharmacy(8, 'Apotheke Bubenberg', 7.4494, { prominence: 54, info: { openingHours: '24/7', website: 'bubenberg.ch',
       image: 'https://commons.wikimedia.org/x.jpg', phone: '+41 31 000 00 00', wheelchair: 'yes', wikidata: 'Q1' } }),
     pharmacy(12, 'Pharmacy (Amavita)', 7.4479, { prominence: 5 }), pharmacy(16, 'Apotheke Weit', 7.4534)];
   const PHOTON = { features: [{ geometry: { coordinates: [7.447, 46.948] }, properties: { osm_type: 'N', osm_id: 1, osm_key: 'amenity',
@@ -121,7 +121,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     }
     if (url.includes('api.openstreetmap.org/api/0.6/ways')) return { ok: false, status: 404, json: async () => null };
     if (url.includes('api.openstreetmap.org'))
-      return okJson({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } },
+      return okJson({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su,PH 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } },
         { type: 'node', id: 2, tags: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } }] });
     const wd = { entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } }, Q12: { claims: { P154: [{ mainsnak: { datavalue: { value: 'Bijou.svg' } } }] } } } };
     return okJson(url.includes('photon.komoot.io') ? PHOTON : url.includes('wikidata.org') ? wd : {});
@@ -165,9 +165,9 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     const a = await srch('apotheke'), q = searches[0], best = a.results.find((r: { title: string }) => r.title === 'Apotheke Bubenberg');
     const eng1 = !calls.some((c) => /photon|openstreetmap|wikidata/.test(c.url)) && engineCalls().length === 2 && JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]'
       && q.radiusM === 1500 && q.limit === 40 && q.named === 40 && q.q === '' && !q.within && a.category === 'Pharmacies' && best?.id === 'poi:8' && best.kind === 'health'
-      && best.address === 'Marktgasse 2, Bern' && best.category === 'Pharmacy' && best.hours === 'Mo-Su 08:00-20:00' && best.website === 'https://bubenberg.ch'
+      && best.address === 'Marktgasse 2, Bern' && best.category === 'Pharmacy' && best.hours === '24/7' && best.website === 'https://bubenberg.ch'
       && best.photo === 'https://commons.wikimedia.org/x.jpg' && best.phone === '+41 31 000 00 00' && best.wheelchair === 'yes' && best.score === 5.4
-      && best.details === true && best.openNow != null && JSON.stringify(a.results.map((r: { id: string }) => r.id)) === '["poi:8","poi:12","poi:4","poi:16"]'
+      && best.details === true && best.openNow === true && JSON.stringify(a.results.map((r: { id: string }) => r.id)) === '["poi:8","poi:12","poi:4","poi:16"]'
       && a.results[1].unnamed && a.results[2].unnamed && !a.results[0].unnamed && searches.length === 2 && searches[1].radiusM === 6000 && searches[1].tags.length === 2;
     byTag.push(...[30, 31, 32].map((i) => pharmacy(i, `Apotheke ${i}`, 7.45)));
     const n1 = (await srch('pharmacy', { center: [7.46, 46.95] }), searches.length);
