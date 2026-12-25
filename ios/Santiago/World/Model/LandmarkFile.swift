@@ -138,6 +138,10 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
         let replaces: [String]
         /// Where the drawn land is lowered or raised for it.
         let ground: [Ground]?
+        /// It stands for bridges of the survey: the houses under it are there as well, and none of them is the one it stands for.
+        let bridge: Bool?
+        /// Where the plain buildings go by their place, too, if the survey has other numbers today.
+        func covers(_ place: Footprint?) -> Footprint? { bridge == true ? nil : place }
         var origin: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
     }
 
