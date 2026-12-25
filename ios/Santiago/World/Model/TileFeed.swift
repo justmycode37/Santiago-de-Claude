@@ -72,8 +72,9 @@ final class TileFeed {
     static let uploads = 1_000_000
     /// Main-thread time ceiling (seconds) for handing over ready tiles before 3D is visible (checked between items; always delivers at least one).
     static let defaultDeliverBudget = 0.0008
-    /// Stricter main-thread time ceiling (seconds) while 3D is visible so bursts of off-main tiles (e.g. cached land during a pan) stay within the 0.3 ms prepare budget.
-    static let seenDeliverBudget = 0.00025
+    /// Safety ceiling (seconds) on synchronous main-thread uploading items while 3D is visible (non-uploading land/ground items always pass in the same frame).
+    static let seenDeliverBudget = 0.001
+    private static let staleRank: Float = 1_000_000
     var deliverBudget = TileFeed.defaultDeliverBudget
     /// No tile is nearly as large, bytes: what is comes from somebody else.
     private nonisolated static let largest = 40_000_000
@@ -203,9 +204,31 @@ final class TileFeed {
 
     /// What a part wants from now on and does not have: in place of what it wanted before.
     func want(_ source: Int, _ list: [TileQueue.Wish]) {
-        // (what already waits to be handed over is not asked for again)
-        let here = Set(ready.lazy.filter { $0.job.source == source }.map(\.job.key))
-        queue.want(source, here.isEmpty ? list : list.filter { !here.contains($0.key) })
+        // (what already waits to be handed over is not asked for again, and takes the present wish's rank or moves behind active wishes)
+        if !ready.isEmpty {
+            let here = Set(ready.lazy.filter { $0.job.source == source }.map(\.job.key))
+            if !here.isEmpty {
+                var fresh: [TileKey: Float] = [:]
+                fresh.reserveCapacity(here.count)
+                var filtered: [TileQueue.Wish] = []
+                filtered.reserveCapacity(list.count)
+                for w in list {
+                    if here.contains(w.key) { fresh[w.key] = w.rank } else { filtered.append(w) }
+                }
+                for i in ready.indices where ready[i].job.source == source {
+                    if let r = fresh[ready[i].job.key] {
+                        ready[i].rank = r
+                    } else if ready[i].rank < Self.staleRank {
+                        ready[i].rank += Self.staleRank
+                    }
+                }
+                queue.want(source, filtered)
+            } else {
+                queue.want(source, list)
+            }
+        } else {
+            queue.want(source, list)
+        }
         cancel()
         // (after the frame, once for all parts)
         guard !isPumping else { return }
@@ -283,8 +306,9 @@ final class TileFeed {
 
     /// How many tiles the last frame was handed.
     private(set) var delivered = 0
-    /// Hands over what is ready, in a frame, highest priority first, bounded by `budget` wall time (checked between items, always letting at least one through).
-    /// When `most` is non-nil (e.g. `TileFeed.uploads` while 3D is visible), items with `countsTowardUpload` also respect that byte cap without blocking off-main/non-uploading sources behind them.
+    /// Hands over what is ready, in a frame, highest priority first.
+    /// - When `most` is nil (pre-show): bounded by `budget` wall time across all items (checked between items, always letting at least one through), with no byte cap.
+    /// - When `most` is non-nil (visible 3D): synchronous uploading items (`countsTowardUpload`) respect both `most` (1 MB) and `budget` (1.0 ms safety ceiling), while non-uploading items (land, bare ground) always pass in the same frame even behind a slow head item.
     /// - Returns: whether there is more
     @discardableResult func deliver(_ most: Int? = nil, budget: Double? = nil) -> Bool {
         guard !ready.isEmpty else { delivered = 0; return false }
@@ -292,18 +316,27 @@ final class TileFeed {
         ready = []
         if batch.count > 1 { batch.sort { $0.rank < $1.rank } }
         let limit = budget ?? deliverBudget, started = clock()
-        var bytes = 0, count = 0, kept: [(job: TileQueue.Job, blob: TileBlob?, rank: Float)] = []
+        var bytes = 0, count = 0, uploaded = 0, kept: [(job: TileQueue.Job, blob: TileBlob?, rank: Float)] = []
         for i in batch.indices {
             let item = batch[i]
-            if count > 0, clock() - started >= limit {
-                kept.append(contentsOf: batch[i...])
-                break
-            }
             let src = sources[item.job.source]
             let cost = src.source.countsTowardUpload ? (item.blob?.bytes ?? 0) : 0
-            if most.map({ cost > 0 && bytes > 0 && bytes + cost > $0 }) ?? false {
-                kept.append(item)
+            if let most {
+                if cost > 0 {
+                    if uploaded > 0 && (bytes + cost > most || clock() - started >= limit) {
+                        kept.append(item)
+                        continue
+                    }
+                    bytes += cost
+                    uploaded += 1
+                }
+                count += 1
+                src.take(item.job.key, item.blob)
             } else {
+                if count > 0, clock() - started >= limit {
+                    kept.append(contentsOf: batch[i...])
+                    break
+                }
                 bytes += cost
                 count += 1
                 src.take(item.job.key, item.blob)
