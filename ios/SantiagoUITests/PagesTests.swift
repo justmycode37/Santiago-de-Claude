@@ -15,7 +15,7 @@ final class PagesTests: XCTestCase {
         XCTAssertTrue(work.waitForExistence(timeout: 10))
         app.buttons["Explore"].tap()
         sleep(1)
-        app.buttons["Day trips"].tap()
+        tapDayTrips(app)
         XCTAssertTrue(app.staticTexts["Day trips"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["Now"].tap()
         sleep(1)
@@ -23,6 +23,16 @@ final class PagesTests: XCTestCase {
         let destination = app.buttons["Destination"]
         let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Bundesplatz 3'"), object: destination)
         XCTAssertEqual(XCTWaiter.wait(for: [said], timeout: 10), .completed, "the timetable was still open, and took the tap")
+    }
+
+    /// The last tile, below the cover: scrolled clear of the strip and the tabs, which would take the tap.
+    @MainActor private func tapDayTrips(_ app: XCUIApplication) {
+        let tile = app.buttons["Day trips"]
+        for _ in 1...4 where tile.frame.midY > app.frame.height * 0.7 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(1)
+        }
+        tile.tap()
     }
 
     /// docs/design.md, "Layout"
@@ -50,8 +60,8 @@ final class PagesTests: XCTestCase {
         explore.tap()
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         sleep(1)
-        tile.tap()
-        let row = app.buttons["Place 6"] // (the scene has a list of its own; this one is still on the screen after the swipe)
+        tapDayTrips(app)
+        let row = app.buttons["Place 3"] // (the scene has a list of its own, under a photo; this one is still on the screen after the swipe)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         sleep(1)
         let top = row.frame.minY
