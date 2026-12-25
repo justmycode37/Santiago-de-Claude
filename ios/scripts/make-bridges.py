@@ -13,7 +13,7 @@ The file: `bridge_file.py`; `BridgeFile` in the app reads it. Checked by `prove-
 
 Usage: python ios/scripts/make-bridges.py --cache folder       (numpy, scipy, DracoPy; the first time 160 MB of tiles and, of 800 MB of lines, another 150 MB are put into the folder)
 """
-import argparse, collections, functools, glob, inspect, json, math, pathlib, pickle, struct, sys, time, urllib.parse, zlib
+import argparse, collections, functools, glob, inspect, json, math, pathlib, struct, sys, time, urllib.parse, zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -177,9 +177,12 @@ def strands(lonlath, faces, wide, run_on):
 
 def pieces(cache):
     """Every piece once: number, UUID, kind, width, name, line (longitude, latitude, height)."""
-    kept = pathlib.Path(cache) / "pieces.pickle"
-    if kept.exists():
-        return [(n, u, TRAM if k == NARROW and w < 1.6 else k, w, name, l if k in (PATH, STAIRS) else unhooked(l, w)) for n, u, k, w, name, l in pickle.loads(kept.read_bytes())]
+    by = [inspect.getsource(w) for w in (sys.modules["build_bridges"], read, strands, is_tangled, _pieces)]
+    some = bridge_sources.kept(pathlib.Path(cache) / "pieces.pickle", (BOX, by), lambda: _pieces(cache))
+    return [(n, u, TRAM if k == NARROW and w < 1.6 else k, w, name, l if k in (PATH, STAIRS) else unhooked(l, w)) for n, u, k, w, name, l in some]
+
+
+def _pieces(cache):
     fetch = TileFetch(cache, BASE)
     urls = tile_leaves(fetch, BASE, [math.radians(v) for v in BOX])
     with ThreadPoolExecutor(4) as p:
@@ -201,8 +204,7 @@ def pieces(cache):
             out.append((number, uuid, k, wide or 2.5, name, l))
     print(f"{tangled} meshes with several lines in them, {lost} without any")
     out.sort(key=lambda x: (x[2] in (RAIL, NARROW, TRAM), x[0]))
-    kept.write_bytes(pickle.dumps(out))
-    return pieces(cache)
+    return out
 
 
 def flat_all(lines):
