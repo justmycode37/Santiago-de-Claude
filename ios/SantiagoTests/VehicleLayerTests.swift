@@ -589,13 +589,22 @@ struct VehicleLayerTests {
         model.add(StopsMapLayer(app: app, store: store))
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
-        func near() -> [PlacedMarker] { host.surfaces.flatMap { $0.markers.values.filter { $0.marker.zooms.from >= 14 } } }
+        /// Those that are not there from zoom `from` out.
+        func near(_ from: Double = 14) -> [PlacedMarker] { host.surfaces.flatMap { $0.markers.values.filter { $0.marker.zooms.from >= from - StopIndex.Detail.slack } } }
         #expect(await until { near().contains { $0.isThere && $0.marker.name != nil } })
         model.setCamera(center: Self.hb, zoom: 12, heading: 0, pitch: 0, duration: 2)
         var seen: (all: Int, there: Int)?
-        #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 13.9 { seen = (near().count, near().count { $0.isThere }) }; return seen != nil })
+        #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 13.85 { seen = (near().count, near().count { $0.isThere }) }; return seen != nil })
         let s = try #require(seen)
         #expect(s.all > 0 && s.there == 0, "\(s.there) of \(s.all) are still there on the way")
+        // The many platforms of a large station go sooner, all but the one with its name.
+        model.setCamera(center: Self.hb, zoom: 17.5, heading: 0, pitch: 0, duration: 0)
+        #expect(await until { near(17).count { $0.isThere } > 10 })
+        model.setCamera(center: Self.hb, zoom: 15, heading: 0, pitch: 0, duration: 2)
+        seen = nil
+        #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 16.8 { seen = (near(17).count, near(17).count { $0.isThere }) }; return seen != nil })
+        let edges = try #require(seen)
+        #expect(edges.all > 10 && edges.there == 0, "\(edges.there) of \(edges.all) edges are still there on the way")
     }
 
     /// A train of which some cars are left out, as it would lie in another one, is out of the picture when all others are; one that reaches behind the camera is in it.

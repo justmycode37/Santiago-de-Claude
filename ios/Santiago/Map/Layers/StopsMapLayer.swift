@@ -9,7 +9,7 @@ final class StopsMapLayer: MapLayer {
     /// What the other layers leave of them (`MapSurface.setStops`).
     private var left = MapStops.all
     private var openID: String?
-    private var detail: StopIndex.Detail?
+    private var last = StopIndex.Last()
 
     init(app: AppModel, store: StopStore) {
         self.app = app
@@ -28,14 +28,20 @@ final class StopsMapLayer: MapLayer {
         Task { await store.load() }
     }
 
-    func detach() { surface = nil }
+    func detach() {
+        surface = nil
+        last.clear()
+    }
     func cameraSettled(_ viewport: MapViewport) { draw() }
 
     private func draw() {
         guard let surface, let view = surface.viewport, let index = store.index else { return }
-        let z = view.zoom, box = view.bounds.padded(0.15), detail = StopIndex.Detail(zoom: z, after: self.detail), near = detail.edges
-        self.detail = detail
-        guard left == .all || (left == .edges && near) else { surface.setMarkers([]); return }
+        let z = view.zoom, box = view.bounds.padded(0.15), detail = last.detail(zoom: z, in: box), near = detail.edges
+        guard left == .all || (left == .edges && near) else {
+            last.clear()
+            surface.setMarkers([])
+            return
+        }
         let shown = index.select(in: box, zoom: z, detail: detail), perMetre = 1 / MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
         var out: [MapMarker] = []
         for (n, e) in shown.enumerated() {
@@ -45,7 +51,7 @@ final class StopsMapLayer: MapLayer {
             var style = MapNameStyle(size: rail ? 13 : 11, weight: rail ? .semibold : .medium, ink: 0x176B87, darkInk: 0x65B5CE, maxWidth: 130, lines: 2,
                                      sides: [.right, .below, .left, .above])
             // (which stops there are is chosen when the map comes to rest: zoomed out quickly, those that are not there from so far away would lie in a heap until then)
-            let zooms = openID == id ? ZoomSpan.all : ZoomSpan(from: e.minZoom - StopIndex.Detail.slack)
+            let zooms = openID == id ? ZoomSpan.all : ZoomSpan(from: StopIndex.Detail.from(e, isAlone: true))
             var signShown = true
             if near {
                 // each edge with its number; the stop's own sign only where it stands clear of them
@@ -62,9 +68,11 @@ final class StopsMapLayer: MapLayer {
                     m.band = .stops
                     m.order = 0.3
                     m.rank = .stop
-                    m.zooms = zooms
+                    // (a large station's many would lie in a heap: one is enough on the way)
+                    let isAlone = !signShown && k == closest
+                    m.zooms = isAlone ? zooms : ZoomSpan(from: StopIndex.Detail.from(e, isAlone: false))
                     m.spoken = edge.ref.isEmpty ? stop.name : "\(stop.name), \(e.mode.noun) \(edge.ref)"
-                    if !signShown, k == closest, let name {
+                    if isAlone, let name {
                         style.sides = [.below, .right, .left, .above]
                         m.name = name
                         m.isStation = rail

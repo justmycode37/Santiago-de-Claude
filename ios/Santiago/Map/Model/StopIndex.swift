@@ -42,6 +42,8 @@ nonisolated struct StopIndex: Sendable {
         /// Each edge.
         private(set) var edges: Bool
         static let slack = 0.1
+        /// From which zoom one edge of a stop is drawn on the way out, until the map comes to rest: only the one that stands for the stop, with its name, for as long as the stop itself.
+        static func from(_ e: Entry, isAlone: Bool) -> Double { (isAlone ? e.minZoom : StopIndex.edgeZoom) - slack }
         private static let steps = [9.0, 10, 11, 12, 13, 14]
 
         init(zoom: Double, after was: Detail? = nil) {
@@ -49,6 +51,18 @@ nonisolated struct StopIndex: Sendable {
             signs = zoom >= StopIndex.signZoom - (was?.signs == true ? Self.slack : 0.01)
             edges = zoom >= StopIndex.edgeZoom - (was?.edges == true ? Self.slack : 0.01) // (where `fit` stops)
         }
+    }
+
+    /// What was drawn last, and where. It counts only as long as the map goes on from there: at another place nothing is there yet that could stay.
+    struct Last {
+        private var was: (detail: Detail, box: GeoBox)?
+        mutating func detail(zoom: Double, in box: GeoBox) -> Detail {
+            let d = Detail(zoom: zoom, after: was.flatMap { $0.box.intersects(box) ? $0.detail : nil })
+            was = (d, box)
+            return d
+        }
+        /// Nothing is drawn.
+        mutating func clear() { was = nil }
     }
 
     init(_ pack: PlatformPack) {

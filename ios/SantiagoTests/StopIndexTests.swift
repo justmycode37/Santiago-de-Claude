@@ -75,6 +75,24 @@ struct StopIndexTests {
         #expect(!StopIndex.Detail(zoom: 15.45, after: far).signs && !StopIndex.Detail(zoom: 16.95, after: far).edges)
     }
 
+    /// What stays is what was there: not on a map that comes to another place, nor after nothing was drawn.
+    @Test func anotherPlaceBeginsAnew() {
+        let bern = box(46.9488, 7.4391, zoom: 15.5), zurich = box(47.3785, 8.5385, zoom: 15.5)
+        var last = StopIndex.Last()
+        #expect(last.detail(zoom: 15.5, in: bern).signs && last.detail(zoom: 15.45, in: bern).signs)
+        #expect(!last.detail(zoom: 15.45, in: zurich).signs)
+        #expect(last.detail(zoom: 15.5, in: bern).signs)
+        last.clear()
+        #expect(!last.detail(zoom: 15.45, in: bern).signs)
+    }
+
+    /// Zoomed out quickly, a station is one sign on the way and not all of its platforms in a heap.
+    @Test func edgesGoBeforeTheirStop() throws {
+        let i = try #require(Self.index), hb = try #require(i.entries.first { $0.minZoom == 9 })
+        #expect(StopIndex.Detail.from(hb, isAlone: true) < 9 && StopIndex.Detail.from(hb, isAlone: false) > 16.8)
+        #expect(StopIndex.Detail(zoom: StopIndex.Detail.from(hb, isAlone: false), after: StopIndex.Detail(zoom: 17)).edges)
+    }
+
     @Test func theMoreImportantGoesFirst() {
         #expect(StopIndex.minZoom(.train, edges: 12) < StopIndex.minZoom(.train, edges: 2))
         #expect(StopIndex.minZoom(.train, edges: 1) < StopIndex.minZoom(.tram, edges: 8))
