@@ -110,6 +110,7 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 | Apple (MapKit) | the tour | a square in Bern, always the same |
 
 What transport.opendata.ch answers about fares, api3.geo.admin.ch about hikes and liftradar.eu is cached in memory only, until the app is ended, and no cookie is taken (`MemoryHTTP`).
+An answer of theirs over 8 MB (about fares 16 MB) is not read to its end and counts as none, as does one of Google Translate over 8 MB.
 
 An event's text is translated by iOS (`translationPresentation`), not by a request of the app; Apple promises "on the device" for `TranslationSession`, not for this sheet, so no
 text says so. Links (sbb.ch, maps.apple.com …) open only on a tap.

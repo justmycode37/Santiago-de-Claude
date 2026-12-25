@@ -601,6 +601,28 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertFalse(lifts.isClosed("test", 0))
     }
 
+    /// The list of resorts, or a report, that is given up as too long.
+    func testAnAnswerThatIsTooLongSaysNothingOfTheLifts() async throws {
+        let answers = [
+            "json/index.json": #"{"resorts":[{"id":"r1","country":"ch","location":{"lat":46.01,"lon":8.0}}]}"#,
+            "json/ch/r1.json": #"{"details":"details/r1.json"}"#,
+        ]
+        for long in ["json/index.json", "details/r1.json"] {
+            let lifts = LiftStates(defaults: defaults, now: { Self.noon }) { url in
+                let path = String(url.absoluteString.dropFirst(LiftRadar.home.absoluteString.count))
+                guard path != long, let a = answers[path] else { throw URLError(.dataLengthExceedsMaximum) }
+                return Data(a.utf8)
+            }
+            let s = await store(here: Here(nil), lifts: lifts)
+            lifts.isOn = true
+            let loaded = await s.load("test"), area = try XCTUnwrap(loaded)
+            _ = await lifts.status(of: area)
+            XCTAssertTrue(lifts.answered.contains("test"), long)
+            XCTAssertNil(lifts.openCount(area), long)
+            XCTAssertFalse(lifts.isClosed("test", 0), long)
+        }
+    }
+
     /// Two resorts tell of the same lift, and the one that has it open answers first.
     func testAClosedLiftIsClosedWhoeverAnswersFirst() async throws {
         let answers = [
@@ -935,5 +957,11 @@ final class OutdoorsStoresTests: XCTestCase {
         offline.openList()
         await wait("the failure") { offline.emptyNote != nil }
         XCTAssertEqual(offline.emptyNote, "Could not reach swisstopo. Check the connection and try again.")
+
+        let long = hikes { _ in throw URLError(.dataLengthExceedsMaximum) }
+        long.query = "x"
+        long.openList()
+        await wait("the failure") { long.emptyNote != nil }
+        XCTAssertEqual(long.emptyNote, offline.emptyNote, "an answer given up as too long is none")
     }
 }

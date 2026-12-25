@@ -40,8 +40,8 @@ final class LiftStates {
 
     nonisolated static func ask(_ url: URL) async throws -> Data {
         guard LiftRadar.isOwn(url) else { throw URLError(.badURL) }
-        let (data, response) = try await MemoryHTTP.session.data(for: URLRequest(url: url, timeoutInterval: 8))
-        guard response.isOK, data.count <= SportParsing.maxBytes else { throw URLError(.badServerResponse) }
+        let (data, response) = try await MemoryHTTP.session.data(for: URLRequest(url: url, timeoutInterval: 8), upTo: SportParsing.maxBytes)
+        guard response.isOK else { throw URLError(.badServerResponse) }
         return data
     }
 

@@ -44,7 +44,7 @@ final class LanguageStore {
             let config = URLSessionConfiguration.ephemeral
             config.httpShouldSetCookies = false
             let session = URLSession(configuration: config)
-            self.send = { try await session.data(for: $0) }
+            self.send = { try await session.data(for: $0, upTo: 8 << 20) } // (an answer has 100 short texts at most, some tens of kB)
         }
         watch?.cameBack = { [weak self] in self?.woke() }
     }

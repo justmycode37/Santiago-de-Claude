@@ -1429,8 +1429,10 @@ final class JourneyStore {
     }
 
     nonisolated static let fetch: @Sendable (URLRequest) async throws -> Data? = { request in
-        let (data, response) = try await MemoryHTTP.session.data(for: request)
-        return (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } == true ? data : nil
+        do {
+            let (data, response) = try await MemoryHTTP.session.data(for: request, upTo: TrainFormationStore.maxBytes)
+            return (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } == true ? data : nil
+        } catch URLError.dataLengthExceedsMaximum { return nil } // (an answer without a fare, not a network that failed: it is not asked for again)
     }
 }
 
