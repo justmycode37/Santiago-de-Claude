@@ -48,7 +48,11 @@ nonisolated extension TripFollower {
 
     /// Following ends by itself: this long after arriving, or once the trip is long over.
     static let arrivedS = 600.0
-    func isOver(arrivedAt: Double?, now: Double) -> Bool { now > trip.end + T.liveS || arrivedAt.map { now - $0 > Self.arrivedS } == true }
+    /// - Parameter askedAt: when its live times were last asked for, with or without an answer. Before that the clock alone does not end it: the train may
+    ///   have become later while the app was closed or asleep.
+    func isOver(arrivedAt: Double?, askedAt: Double = .infinity, now: Double) -> Bool {
+        min(now, askedAt) > trip.end + T.liveS || arrivedAt.map { now - $0 > Self.arrivedS } == true
+    }
     /// The screen stays on from five minutes before the start, while they walk, wait, change and are soon to get off, until they are there, or shortly
     /// after the trip should have ended. On a ride with a while to go the phone locks as it always does: it is in a pocket or on the table, and the
     /// alarm for their stop comes there too. (On purpose not as on the web, where the screen stays on all along, from half an hour before the

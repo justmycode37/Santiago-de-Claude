@@ -77,6 +77,8 @@ final class TrackingStore {
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private let tasks = OneByOne()
     @ObservationIgnored private var nextPoll: ContinuousClock.Instant?
+    /// When the live times were asked for that have come, or have not, by now.
+    @ObservationIgnored private var askedAt = -Double.infinity
     /// Counts the sessions: an answer for an earlier one is not for this one.
     @ObservationIgnored private var session = 0
     /// Counts the journeys followed, also those planned on from another: an answer for the one before is not for this one.
@@ -84,10 +86,12 @@ final class TrackingStore {
     @ObservationIgnored private let defaults: UserDefaults
     /// The followed journey as it is kept on the device; from its start on, for the sheet may be on another trip later.
     @ObservationIgnored private var kept: KeptTrip?
-    /// The journey left off is being looked for. Ending it, or starting another one, ends that too.
-    @ObservationIgnored private var isResuming = false
     /// What of the journey was last kept: it is kept again as soon as something of that is another.
     @ObservationIgnored private var keptState: KeptState?
+    /// The journey left off is being looked for. Ending it, or starting another one, ends that too.
+    @ObservationIgnored private var isResuming = false
+    /// It should be over, and is asked for once more before it is forgotten.
+    @ObservationIgnored private var isHearing = false
     /// "Find another way" on a notification, with the app ended: as soon as the journey is followed again …
     @ObservationIgnored private var wantsAnotherWay = false
     /// … and they are found, or at this time.
@@ -156,7 +160,7 @@ final class TrackingStore {
         stop()
         session += 1
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self.findS : nil // (not for another one than that)
-        (leftOff, isGone, isResuming, wantsAnotherWay, feel) = (nil, false, false, false, TripFeel())
+        (leftOff, isGone, isResuming, isHearing, wantsAnotherWay, feel) = (nil, false, false, false, false, TripFeel())
         reminders.run(reminders.rules.dropSnoozed(of: t))
         own = resumed?.id == id ? resumed?.trip : app.journeys.followed(id)
         resumed = nil
@@ -197,7 +201,7 @@ final class TrackingStore {
         ids.insert(id)
         journeyID = id
         app.journeys.followedID = id
-        (drawnVersion, nextPoll, tripAt) = (nil, nil, 0)
+        (drawnVersion, nextPoll, tripAt, askedAt) = (nil, nil, 0, -.infinity)
         round += 1
         for name in ["trips", "walk", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
         dropLateWays()
@@ -213,10 +217,6 @@ final class TrackingStore {
 
     // MARK: After the app was ended
 
-    /// So long is a position waited for before another way is looked for.
-    private static let findS = 10.0
-
-    /// The app was started, or is back in front: a journey was followed when it ended, and is not over. Its alarms stay until they say whether it goes on.
     /// What makes the followed journey another one to go on with.
     private struct KeptState: Equatable {
         var version: Int, minutes: [Int], troubles: [RideTrouble?], heard: Int
@@ -238,10 +238,41 @@ final class TrackingStore {
         kept?.keep(defaults)
     }
 
+    /// So long is a position waited for before another way is looked for.
+    private static let findS = 10.0
+
+    /// The app was started, or is back in front: a journey was followed when it ended, and is not over. Its alarms stay until they say whether it goes on.
     func lookBack() {
-        guard !isTracking, !isResuming else { return }
-        guard let k = leftOff ?? KeptTrip(defaults), k.isUnderWay(now: now) else { return forget() }
-        if leftOff == nil { leftOff = k }
+        guard !isTracking, !isResuming, !isHearing else { return }
+        guard let k = leftOff ?? KeptTrip(defaults) else { return forget() }
+        if k.isUnderWay(now: now) {
+            if leftOff == nil { leftOff = k }
+            return
+        }
+        guard k.plan != nil else { return forget() }
+        isHearing = true
+        Task {
+            let later = await heardOut(k)
+            guard isHearing else { return } // (ended, or another one started meanwhile)
+            isHearing = false
+            guard !isResuming else { return }
+            guard let later else { return forget() }
+            later.keep(defaults)
+            leftOff = later
+        }
+    }
+    /// `k`, which should be over by what was heard last, with its times as they are now: the train may have become later while the app was closed.
+    /// nil: it is over, or nobody says otherwise.
+    private func heardOut(_ k: KeptTrip) async -> KeptTrip? {
+        if k.isUnderWay(now: now) { return k }
+        guard var t = k.plan?.timeline(to: JourneyEnd.shown(k.journey.to.title)) else { return nil }
+        let engine = engine
+        let answers = await Self.all(t.toAsk(now: now, isFollowed: true)) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
+        t.take(answers.map { (ask: $0.0, trip: $0.1) }, at: Date(timeIntervalSince1970: now))
+        guard t.end > now else { return nil }
+        var k = k
+        (k.end, k.plan) = (t.end, KeptJourney(t, withLive: true) ?? k.plan)
+        return k
     }
     /// It goes on. Where it is not found, its alarms stay.
     /// - Parameter findsAnotherWay: with another way from where they are
@@ -249,9 +280,12 @@ final class TrackingStore {
         guard !isTracking else { return }
         if findsAnotherWay { wantsAnotherWay = true }
         guard !isResuming else { return }
-        guard let k = leftOff ?? KeptTrip(defaults), k.isUnderWay(now: now) else { return forget() }
+        guard let k = leftOff ?? KeptTrip(defaults), k.plan != nil || k.isUnderWay(now: now) else { return forget() }
         (leftOff, isGone, isResuming) = (nil, false, true)
         Task {
+            let later = await heardOut(k)
+            guard isResuming else { return }
+            guard let k = later else { return forget() }
             let found = await reopen(k)
             guard isResuming else { return } // (ended, or another one started meanwhile)
             isResuming = false
@@ -268,7 +302,7 @@ final class TrackingStore {
     func forget() {
         guard !isTracking else { return }
         KeptTrip.forget(defaults)
-        (leftOff, isGone, isResuming, wantsAnotherWay) = (nil, false, false, false)
+        (leftOff, isGone, isResuming, isHearing, wantsAnotherWay) = (nil, false, false, false, false)
         reminders.run(reminders.rules.stop())
         Task { [reminders] in await reminders.removeStrays() }
     }
@@ -333,7 +367,7 @@ final class TrackingStore {
         guard let f = follower, let journeyID else { return }
         let now = now
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
-        if f.isOver(arrivedAt: arrivedAt, now: now) { return stop() }
+        if f.isOver(arrivedAt: arrivedAt, askedAt: askedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(isHidden: isHidden, isPrecise: app.location.isPrecise, now: now))
         keepsScreenOn = f.keepsScreenOn(isSaving: ProcessInfo.processInfo.isLowPowerModeEnabled, now: now)
 
@@ -449,11 +483,12 @@ final class TrackingStore {
         guard let f = follower, !tasks.isRunning("trips") else { return }
         nextPoll = .now + .seconds(JourneyTimeline.pollS)
         network.asked(at: .now)
-        let asks = f.trip.toAsk(now: now), engine = engine
-        guard !asks.isEmpty else { return }
+        let asks = f.trip.toAsk(now: now, isFollowed: true), engine = engine, at = now
+        guard !asks.isEmpty else { askedAt = at; return }
         run("trips") { [weak self] isMine in
             let answers = await Self.all(asks) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
             guard isMine(), let self, follower != nil else { return }
+            askedAt = at
             if answers.contains(where: { $0.1 != nil }) { network.answered() }
             _ = follower!.took(answers.map { (ask: $0.0, trip: $0.1) }, now: now)
             update(isNews: true)

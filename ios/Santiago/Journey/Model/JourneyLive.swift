@@ -46,10 +46,16 @@ nonisolated extension JourneyTimeline {
     struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
     typealias LiveAnswer = (ask: LiveAsk, trip: Kante_V1_Trip?)
     /// The trips to ask for again: of the rides that are not over for two minutes yet.
-    /// - Parameter isEarly: also long before the start
-    func toAsk(now: Double, isEarly: Bool = false) -> [LiveAsk] {
-        guard isLiveTime(now: now) || (isEarly && now < start) else { return [] }
-        return rides.enumerated().filter { ($0.element.to.live(arrival: true) ?? 0) > now - 120 }.flatMap { i, r in
+    /// - Parameters:
+    ///   - isEarly: also long before the start
+    ///   - isFollowed: they are on it: also those that should be over by what was heard last, but before that. They may have become later since,
+    ///     in a tunnel or while the app was closed.
+    func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false) -> [LiveAsk] {
+        guard isLiveTime(now: now) || (isEarly && now < start) || (isFollowed && now >= end) else { return [] }
+        return rides.enumerated().filter { _, r in
+            let there = r.to.live(arrival: true) ?? 0
+            return there > now - 120 || (isFollowed && r.live.contains { $0.at.timeIntervalSince1970 < there })
+        }.flatMap { i, r in
             r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }
         }
     }
@@ -79,12 +85,6 @@ nonisolated extension JourneyTimeline {
 
     // MARK: Walks
 
-    /// The request that routes a walk again between the platforms as they are now: `limitS` keeps a change within its time.
-    func walkRequest(_ i: Int, options: Kante_V1_PlanOptions, time: UInt32? = nil) -> Kante_V1_WalkRequest? {
-        let st = steps[i]
-        guard st.isFoot, let a = st.lines.first?.first, let b = st.lines.last?.last else { return nil }
-        var r = Kante_V1_WalkRequest()
-        r.from.pos = Kante_V1_Coord(a)
     /// A platform at one end of walk `i` is another one than planned.
     func hasMovedPlatform(_ i: Int) -> Bool {
         func hasMoved(_ now: Kante_V1_Quay, _ was: Kante_V1_Quay?) -> Bool { now.label != was?.label || now.pos != was?.pos }
@@ -92,6 +92,12 @@ nonisolated extension JourneyTimeline {
             || steps[i].nextRide.map { hasMoved(rides[$0].from.quay, rides[$0].legs.first?.from.quay) } == true
     }
 
+    /// The request that routes a walk again between the platforms as they are now: `limitS` keeps a change within its time.
+    func walkRequest(_ i: Int, options: Kante_V1_PlanOptions, time: UInt32? = nil) -> Kante_V1_WalkRequest? {
+        let st = steps[i]
+        guard st.isFoot, let a = st.lines.first?.first, let b = st.lines.last?.last else { return nil }
+        var r = Kante_V1_WalkRequest()
+        r.from.pos = Kante_V1_Coord(a)
         r.to.pos = Kante_V1_Coord(st.isFinal || st.via == .to ? st.end ?? b : b)
         if st.reroute == nil, let n = st.prevRide, let q = rides[n].stops.last?.quay.id, !q.isEmpty { r.from.quay = q }
         if let n = st.nextRide, let q = rides[n].stops.first?.quay.id, !q.isEmpty { r.to.quay = q }
