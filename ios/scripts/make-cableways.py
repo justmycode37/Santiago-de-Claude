@@ -64,7 +64,7 @@ def gone(ropes, mapped):
     """Why a rope is not to be drawn, for each that is out of use or taken down: the survey says so; OpenStreetMap has a line there and none that runs; or it is a drag lift that no map but the survey's has (of 100 others 97 are there)."""
     at, out = Index([m["line"] for m in mapped]), {}
     for r in ropes:
-        there = [mapped[k]["runs"] for k in at.near(r["points"]) if share(r["points"], mapped[k]["line"])[0] > 0.6]
+        there = [mapped[k]["runs"] for k in at.near(r["points"]) if share(r["points"], mapped[k]["line"])[0] > 0.5]
         if r["closed"]: out[r["id"]] = "the survey has them as out of service"
         elif there and not any(there): out[r["id"]] = "OpenStreetMap has them as disused, abandoned or razed"
         elif not there and OF_TLM[r["kind"]] == DRAG: out[r["id"]] = "drag lifts that OpenStreetMap does not have"

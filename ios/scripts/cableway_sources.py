@@ -3,8 +3,8 @@
 - BAV, "Seilbahnen mit Bundeskonzession": the lines with a federal licence, their stations with the timetable's numbers, their supports (places, no heights).
 - swissTLM3D, `TLM_UEBRIGE_BAHN`: all ropes, those with a cantonal licence, drag lifts and ropeways for goods too, each point with the surveyed height of the rope.
 - OpenStreetMap: persons in a cabin, capacity, supports, and what is out of use, by Overpass.
-- The timetable's stops: `platforms.js` of the web app."""
-import io, json, os, pathlib, sqlite3, struct, sys, time, urllib.parse, urllib.request, zipfile
+- The timetable's stops: `platforms.js` of the web app; and the rides of the year's timetable (GTFS of opentransportdata.swiss) to check with."""
+import csv, io, json, os, pathlib, shutil, sqlite3, struct, sys, tempfile, time, urllib.parse, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
@@ -15,8 +15,10 @@ from swiss_land import land, metres
 
 AGENT = {"User-Agent": "MapClient/1.0"}
 BAV = "https://data.geo.admin.ch/ch.bav.seilbahnen-bundeskonzession/seilbahnen-bundeskonzession/seilbahnen-bundeskonzession_2056_de.gpkg"
+TIMETABLE = "https://data.opentransportdata.swiss/en/dataset/timetable-2027-gtfs2020/permalink"
 OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
-QUERY = """[out:json][timeout:300];area["ISO3166-1"="CH"][admin_level=2]->.ch;(way(area.ch)[~"^(disused:|abandoned:|razed:|demolished:|removed:)?aerialway$"~"."];node(area.ch)["aerialway"="pylon"];);out body geom;"""
+# (a box and not the country's own area: the survey goes a little beyond the border too)
+QUERY = """[out:json][timeout:300][bbox:45.8,5.9,47.85,10.55];(way[~"^(disused:|abandoned:|razed:|demolished:|removed:)?aerialway$"~"."];node["aerialway"="pylon"];);out body geom;"""
 FOLDER = pathlib.Path.home() / "Library/Caches/santiago-cableways"
 
 
@@ -141,6 +143,34 @@ def stops():
     found = [(int(k), v[0], v[2][0][0] / 1e5, v[2][0][1] / 1e5) for k, v in all_.items() if v[1] == "c" and v[2]]
     e, n = metres([f[2] for f in found], [f[3] for f in found])
     return [(k, name, np.array([x, y])) for (k, name, *_), x, y in zip(found, e, n)]
+
+
+def _rides():
+    """(140 MB are fetched and not kept)"""
+    with tempfile.TemporaryFile() as f:
+        with urllib.request.urlopen(urllib.request.Request(TIMETABLE, headers=AGENT), timeout=60) as r: shutil.copyfileobj(r, f)
+        z = zipfile.ZipFile(f)
+        rows = lambda name: csv.DictReader(io.TextIOWrapper(z.open(name), "utf-8-sig"))
+        routes = {r["route_id"]: r["route_long_name"] or r["route_short_name"] for r in rows("routes.txt") if r["route_type"] in ("1300", "1301", "1303")}
+        trips = {b'"' + r["trip_id"].encode(): r["route_id"] for r in rows("trips.txt") if r["route_id"] in routes}
+        calls = {}
+        with z.open("stop_times.txt") as lines:
+            for l in lines:
+                trip, _, rest = l.partition(b'",')
+                if trip in trips: calls.setdefault(trip, []).append((int(rest.split(b'","')[3]), rest.split(b'","')[2].decode()))
+        stops = {r["stop_id"]: (r["stop_name"], float(r["stop_lon"]), float(r["stop_lat"]), int(r["didok"] or 0) if r["didok"].isdigit() else 0) for r in rows("stops.txt")}
+    out = {}
+    for t, c in calls.items():
+        s = [stops[k] for _, k in sorted(c)]
+        for a, b in zip(s, s[1:]):
+            key = min((a, b), (b, a))
+            out[key] = out.get(key, 0) + 1
+    return json.dumps([dict(a=a, b=b, trips=n) for (a, b), n in sorted(out.items())], ensure_ascii=False).encode()
+
+
+def rides():
+    """What the timetable's cableways ride: pairs of stops that follow each other (name, longitude, latitude, number), and how many trips do."""
+    return json.loads(_kept("rides-2027.json", _rides).read_text())
 
 
 def funiculars():
