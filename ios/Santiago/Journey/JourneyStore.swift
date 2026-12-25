@@ -356,12 +356,22 @@ final class JourneyStore {
     /// A new position is there: a trip that was planned from one of before, or from a first guess, is planned again from the first good one.
     /// Where that gets no answer the list from close by stays, and it is said; from further off nobody could follow it.
     func positionCame() {
+        startsHere()
         guard let old = vagueStart, app.location.isCurrent, let new = app.location.location else { return }
         vagueStart = nil
         guard followedID == nil, app.from == nil, app.to != nil, planKey == wantedKey, StartPosition.plansAgain(from: old, at: new) else { return }
         plan(keepSelection: app.path.contains { if case .journeyDetail = $0 { true } else { false } }, // (one that is being read stays)
              back: StartPosition.staysUseful(from: old, at: new) ? kept : nil, isAutomatic: phase == .loading ? isAutomatic : true)
         asked = nil
+    }
+
+    /// A journey that was kept is found by where they stood then. Now that it is there, "Your location" is where they are: a new plan goes from there.
+    private func startsHere() {
+        guard phase == .loaded, app.from?.kind == .currentLocation, app.location.location != nil else { return }
+        let isPlanned = planKey == wantedKey, isLinked = linkKey == tripKey
+        app.from = nil
+        if isPlanned { planKey = wantedKey }
+        if isLinked { linkKey = tripKey }
     }
 
     private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
@@ -1164,7 +1174,10 @@ final class JourneyStore {
         var waited = -1
         while phase == .loading, waited != generation { waited = generation; await settled() }
         guard app.to?.id == s.to.place.id, app.from?.id == s.from.place.id else { return .unanswered }
-        if phase == .loaded, let j = JourneyPlanning.find(.init(rides: s.rides), in: all, arriveBy: s.arriveBy) { return .found(j) }
+        if phase == .loaded, let j = JourneyPlanning.find(.init(rides: s.rides), in: all, arriveBy: s.arriveBy) {
+            startsHere()
+            return .found(j)
+        }
         if let kept, phase != .idle, app.paths.everywhere.contains(.journeys), let j = await show(kept, of: s) { return .found(j) }
         return phase == .loaded || phase == .noRoute ? .gone : .unanswered
     }
@@ -1216,6 +1229,7 @@ final class JourneyStore {
         }
         app.showJourneys([.journeys, .journeyDetail(j.id)])
         return j
+        startsHere()
     }
 
     private func trip(_ s: SharedJourney) {
