@@ -134,6 +134,8 @@ nonisolated struct LiveLine: Sendable {
         self.points = points
         self.cum = LiveGeo.cumKm(points)
     }
+    /// One that is measured otherwise than by its own length: `cum` as another way's, which it stands for.
+    init(_ points: [CLLocationCoordinate2D], cum: [Double]) { (self.points, self.cum) = (points, cum) }
 
     var lengthKm: Double { cum.last ?? 0 }
     var isEmpty: Bool { points.isEmpty }

@@ -4,8 +4,10 @@
 # UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
 # feature, the world's Metal and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
 # The rules of the translations (check-strings.mjs) are checked first.
-# Usage: ios/scripts/test-logic.sh [swift test arguments, e.g. --filter JourneyTests]
+# Usage: ios/scripts/test-logic.sh [--asan] [swift test arguments, e.g. --filter JourneyTests]
 set -euo pipefail
+asan=0
+if [ "${1:-}" = "--asan" ]; then asan=1; shift; fi
 here="$(cd "$(dirname "$0")/.." && pwd)"
 strings=0; node "$here/scripts/check-strings.mjs" || strings=$?
 work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
@@ -50,19 +52,45 @@ cd "$work"
 # The whole output goes to a file; shown are what failed (or, when it did not build, the errors) and both summaries: the
 # XCTest one comes long before the end, so a plain `tail` would hide it.
 log="$work/test.log"; ok=0
+# Those that draw the world or wait for its tiles run after all the others, one by one. They live on the main thread: all at once each of them only waits for the
+# others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
+# (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
+one='(FlatSight|GroundShelf|Station|Traffic|TrafficModels|VehicleRoster|World(Line|Load|Names|Render|Rest|Sleep|Tile))Tests(/|$)'
+xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
+both() {
+  local ok=0 ran all which extra=()
+  if [ "${asan:-0}" = 1 ]; then
+    extra=(--sanitize=address --scratch-path "$work/.build-asan")
+  fi
+  swift test ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
+  # (it did not build: there is nothing new to run)
+  [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
+  ran=$(xctests)
+  swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
+  # None may be left out by both.
+  case $# in 0) which=. ;; 2) [ "$1" = --filter ] || return $ok; which=$2 ;; *) return $ok ;; esac
+  ran=$((ran + $(xctests) + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
+  all=$(swift test list --skip-build ${extra[@]+"${extra[@]}"} 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
+  [ "$ran" = "$all" ] || { echo "error: $ran tests ran, there are $all"; return 1; }
+  return $ok
+}
+export -f both xctests; export one log asan work
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
 # (whichever place is free first; 75 is lockf's word for a taken one)
+if [ "$asan" = 1 ]; then
+  export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}"
+fi
 while :; do
   for n in 1 2; do
-    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
+    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 bash -c 'both "$@"' both "$@" > "$log" 2>&1 || ok=$?
     [ $ok = 75 ] || break 2
   done
   sleep 3
 done
-grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
-grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
-grep -E "Test run with" "$log" | tail -1 || true
+grep -aE "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
+grep -aE "Executed [0-9]+ tests?" "$log" | grep -av "Executed 0 tests" | tail -1 || true
+grep -aE "Test run with" "$log" || true
 # (a test that this Mac cannot do passes without having looked at anything: it says so)
 grep -aE "^NOT TESTED" "$log" | sort | uniq -c || true
 [ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"

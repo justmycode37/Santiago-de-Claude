@@ -40,6 +40,8 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
     var count: Int { 1 << level }
     var width: Double { (east - west) / Double(count) }
     var height: Double { (north - south) / Double(count) }
+    /// The 8-digit release date in `base`, e.g. 20261116.
+    var day: Int { base.split(separator: "/").compactMap { $0.count == 8 ? Int($0) : nil }.last ?? 0 }
 
     func cell(at p: CLLocationCoordinate2D) -> BuildingCell? {
         let x = Int(((p.longitude - west) / width).rounded(.down)), y = Int(((p.latitude - south) / height).rounded(.down))
@@ -74,17 +76,77 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
 
     /// The same, only their columns and rows.
     func each(in corners: [CLLocationCoordinate2D], _ found: (_ x: Int, _ y: Int) -> Void) {
-        let p = corners.map { SIMD2(($0.longitude - west) / width, ($0.latitude - south) / height) }, last = Double(count)
-        guard p.count > 2, let low = p.map(\.y).min(), let high = p.map(\.y).max(), high > 0, low < last else { return }
+        let n = corners.count
+        guard n > 2 else { return }
+        let invW = 1.0 / width, invH = 1.0 / height, w0 = west, s0 = south, last = Double(count)
+        // Fast stack path for the common 4-corner frustum quadrilateral (zero heap allocation).
+        var low = Double.infinity, high = -Double.infinity
+        if n == 4 {
+            let p0 = SIMD2((corners[0].longitude - w0) * invW, (corners[0].latitude - s0) * invH)
+            let p1 = SIMD2((corners[1].longitude - w0) * invW, (corners[1].latitude - s0) * invH)
+            let p2 = SIMD2((corners[2].longitude - w0) * invW, (corners[2].latitude - s0) * invH)
+            let p3 = SIMD2((corners[3].longitude - w0) * invW, (corners[3].latitude - s0) * invH)
+            low = min(min(p0.y, p1.y), min(p2.y, p3.y))
+            high = max(max(p0.y, p1.y), max(p2.y, p3.y))
+            guard high > 0, low < last else { return }
+            let yStart = Int(max(0, low)), yEnd = Int(min(last - 1, high))
+            @inline(__always) func edge(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ y0: Double, _ y1: Double, _ from: inout Double, _ to: inout Double) {
+                if a.y >= y0 && a.y <= y1 {
+                    if a.x < from { from = a.x }
+                    if a.x > to { to = a.x }
+                }
+                let dy = b.y - a.y
+                if (a.y - y0) * (b.y - y0) < 0 {
+                    let x = a.x + (b.x - a.x) * (y0 - a.y) / dy
+                    if x < from { from = x }
+                    if x > to { to = x }
+                }
+                if (a.y - y1) * (b.y - y1) < 0 {
+                    let x = a.x + (b.x - a.x) * (y1 - a.y) / dy
+                    if x < from { from = x }
+                    if x > to { to = x }
+                }
+            }
+            for y in yStart...yEnd {
+                let y0 = Double(y), y1 = Double(y + 1)
+                var from = Double.infinity, to = -Double.infinity
+                edge(p0, p1, y0, y1, &from, &to)
+                edge(p1, p2, y0, y1, &from, &to)
+                edge(p2, p3, y0, y1, &from, &to)
+                edge(p3, p0, y0, y1, &from, &to)
+                guard to >= 0, from < last, from <= to else { continue }
+                for x in Int(max(0, from))...Int(min(last - 1, to)) { found(x, y) }
+            }
+            return
+        }
+        var p = [SIMD2<Double>]()
+        p.reserveCapacity(n)
+        for c in corners {
+            let v = SIMD2((c.longitude - w0) * invW, (c.latitude - s0) * invH)
+            if v.y < low { low = v.y }
+            if v.y > high { high = v.y }
+            p.append(v)
+        }
+        guard high > 0, low < last else { return }
         for y in Int(max(0, low))...Int(min(last - 1, high)) {
-            // Where the area is within this row: its corners there, and where its edges cross the row's two borders.
+            let y0 = Double(y), y1 = Double(y + 1)
             var from = Double.infinity, to = -Double.infinity
-            for i in p.indices {
-                let a = p[i], b = p[(i + 1) % p.count]
-                if a.y >= Double(y), a.y <= Double(y + 1) { (from, to) = (min(from, a.x), max(to, a.x)) }
-                for border in [Double(y), Double(y + 1)] where (a.y - border) * (b.y - border) < 0 {
-                    let x = a.x + (b.x - a.x) * (border - a.y) / (b.y - a.y)
-                    (from, to) = (min(from, x), max(to, x))
+            for i in 0..<n {
+                let a = p[i], b = p[i + 1 < n ? i + 1 : 0]
+                if a.y >= y0 && a.y <= y1 {
+                    if a.x < from { from = a.x }
+                    if a.x > to { to = a.x }
+                }
+                let dy = b.y - a.y
+                if (a.y - y0) * (b.y - y0) < 0 {
+                    let x = a.x + (b.x - a.x) * (y0 - a.y) / dy
+                    if x < from { from = x }
+                    if x > to { to = x }
+                }
+                if (a.y - y1) * (b.y - y1) < 0 {
+                    let x = a.x + (b.x - a.x) * (y1 - a.y) / dy
+                    if x < from { from = x }
+                    if x > to { to = x }
                 }
             }
             guard to >= 0, from < last, from <= to else { continue }
@@ -149,14 +211,15 @@ nonisolated enum BuildingChoice {
 
     /// A set's cells as a frame sees them, without a projection for each: over a few kilometres degrees are metres.
     struct Ground {
-        private let corner: SIMD2<Double>, step: SIMD2<Double>, eye: SIMD2<Double>, middle: SIMD2<Double>, down: Double
+        private let corner: SIMD2<Double>, step: SIMD2<Double>, eye: SIMD2<Double>, middle: SIMD2<Double>, down: Double, groundZ: Double
 
         /// - Parameter land: the height of the land, metres above the sea: one for all, as it only says what comes first
         init(_ s: BuildingSet, _ f: WorldFrame, land: Double) {
             let p = f.middle, d = 0.01, a = f.anchor.metres(p), b = f.anchor.metres(CLLocationCoordinate2D(latitude: p.latitude + d, longitude: p.longitude + d)), degree = (b - a) / d
             step = SIMD2(s.width, s.height) * degree
             corner = a + SIMD2(s.west - p.longitude, s.south - p.latitude) * degree
-            (eye, middle, down) = (SIMD2(f.eye.x, f.eye.y), a, f.eye.z - f.up(land))
+            let z = f.up(land)
+            (eye, middle, down, groundZ) = (SIMD2(f.eye.x, f.eye.y), a, f.eye.z - z, z)
         }
 
         /// Metres to the nearest point of a cell: from the eye, and over the ground from the middle of the map.
@@ -164,29 +227,49 @@ nonisolated enum BuildingChoice {
             let low = corner + step * SIMD2(Double(x), Double(y)), high = low + step
             return ((simd_length_squared(simd_clamp(eye, low, high) - eye) + down * down).squareRoot(), simd_length(simd_clamp(middle, low, high) - middle))
         }
+
+        /// Cell midpoint in frame metres (east, north, groundZ).
+        func midpoint(_ x: Int, _ y: Int) -> SIMD3<Double> {
+            let m = corner + step * SIMD2(Double(x) + 0.5, Double(y) + 0.5)
+            return SIMD3(m.x, m.y, groundZ)
+        }
     }
 
-    /// What to ask for, the nearest first: every cell that is seen and not known yet, and those round the middle.
+    /// What to ask for, the nearest and most central first: every cell that exists, is seen and not known yet, and those round the middle after.
     static func wishes(_ f: WorldFrame, _ sets: [BuildingSet], _ limits: Limits, reach: Double, land: Double, isKnown: (TileKey) -> Bool) -> [TileQueue.Wish] {
         let corners = seen(f, reach: reach, low: 150)
-        var out: [TileQueue.Wish] = []
+        let index = WorldIndex.app
+        var bestRank: [TileKey: Float] = [:]
+        bestRank.reserveCapacity(min(limits.most, 512))
         for s in sets {
+            let day = s.day
             let ground = Ground(s, f, land: land)
-            // (a thousand cells are seen, and nearly all of them are there: so first whether it is known. What is just beside the picture comes
-            // after what is in it: the map may turn. Of two wishes for one the later counts)
-            s.each(round: f.middle, radius: round) { x, y in
-                let key = TileKey(s.level, x, y)
-                guard !isKnown(key) else { return }
-                let away = ground.away(x, y)
-                if away.middle <= round, away.eye <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away.eye) * 4)) }
-            }
             s.each(in: corners) { x, y in
+                if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
                 let key = TileKey(s.level, x, y)
                 guard !isKnown(key) else { return }
                 let away = ground.away(x, y).eye
-                if away <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away))) }
+                guard away <= reach else { return }
+                let mid = ground.midpoint(x, y)
+                let side: Double
+                if let p = f.point(mid) {
+                    let nx = abs(Double(p.x) / Double(f.size.width) * 2 - 1)
+                    let ny = abs(Double(p.y) / Double(f.size.height) * 2 - 1)
+                    side = min(1, max(nx, ny))
+                } else { side = 1 }
+                let r = TileQueue.rank(away: away, side: side)
+                if let old = bestRank[key], old <= r { return }
+                bestRank[key] = r
+            }
+            s.each(round: f.middle, radius: round) { x, y in
+                if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
+                let key = TileKey(s.level, x, y)
+                guard bestRank[key] == nil, !isKnown(key) else { return }
+                let away = ground.away(x, y)
+                if away.middle <= round, away.eye <= reach { bestRank[key] = 25_000 + Float(away.eye) }
             }
         }
+        var out = bestRank.map { TileQueue.Wish(key: $0.key, rank: $0.value) }
         guard out.count > limits.most else { return out }
         out.sort { $0.rank < $1.rank }
         return Array(out.prefix(limits.most))

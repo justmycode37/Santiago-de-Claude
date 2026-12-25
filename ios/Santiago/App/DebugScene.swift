@@ -44,8 +44,8 @@ enum DebugScene {
     static func run(_ app: AppModel) async {
         guard let requested else { return }
         noteWhetherCovered()
-        // (at another time, for what runs only by day: `-- -santiago.time 2026-12-28T17:00`)
-        if let at = UserDefaults.standard.string(forKey: "santiago.time").flatMap(AppClock.parse) { AppClock.shared.start(at: at) }
+        // (at another time, when more runs than now: `-- -santiago.at 2026-12-28T17:30`)
+        if let at = UserDefaults.standard.string(forKey: "santiago.at").flatMap(AppClock.parse) { AppClock.shared.start(at: at) }
         // as --lang says, whatever an earlier picture chose; one that is not the app's own has to be chosen
         app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
         try? await Task.sleep(for: .milliseconds(700)) // the shell is up

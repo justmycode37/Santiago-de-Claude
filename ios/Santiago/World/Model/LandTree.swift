@@ -4,7 +4,12 @@ import simd
 
 /// A tile of the land that is on the graphics chip, as the choice of what is drawn sees it.
 nonisolated struct LandSlot: Sendable {
-    let sheet: LandSheet
+    let key: TileKey
+    let rect: MercatorRect
+    let low: Float, range: Float
+    let parts: [LandMesh.Part]
+    /// The decoded mesh for height queries; populated asynchronously off the main thread on warm GPU-cache starts.
+    var sheet: LandSheet?
     /// How far down its height the line between its northern and its southern children lies: not quite the middle on Mercator's map.
     let waist: Double
     /// How far it is from the tile above it.
@@ -13,11 +18,33 @@ nonisolated struct LandSlot: Sendable {
     var place: Int
     /// When it begins to show, seconds.
     var born: Double
+    /// Monotonic identity assigned by `LandStore` so reused places and retained overview slots distinguish stale background work.
+    let serial: UInt64
 
-    init(_ sheet: LandSheet, steps: LandSheet.Steps, place: Int, born: Double) {
-        (self.sheet, self.steps, self.place, self.born) = (sheet, steps, place, born)
+    init(_ sheet: LandSheet, steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0) {
+        self.key = sheet.key
+        self.rect = sheet.rect
+        self.low = sheet.low
+        self.range = sheet.range
+        self.parts = sheet.parts
+        self.sheet = sheet
+        (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let k = sheet.key, n = Double(1 << Int(k.level)), r = sheet.rect
         waist = (LocalFrame.y((Double(k.y) + 0.5) / n * 180 - 90) - r.north) / r.height
+    }
+
+    /// Fast initializer from pre-baked GPU-layout disk cache; `sheet` is attached off the main thread right after upload.
+    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0) {
+        let r = LandGrid.rect(key)
+        self.key = key
+        self.rect = r
+        self.low = low
+        self.range = range
+        self.parts = parts
+        self.sheet = nil
+        (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
+        let n = Double(1 << Int(key.level))
+        waist = (LocalFrame.y((Double(key.y) + 0.5) / n * 180 - 90) - r.north) / r.height
     }
 }
 
@@ -66,8 +93,11 @@ nonisolated struct LandTree: Sendable {
     /// How fast the picture goes by: how many times its height above the map the eye moves in a second. Nobody sees the finest land then, and it would come too late.
     private(set) var haste = 0.0
     private var last = (x: 0.0, y: 0.0, time: -1.0)
+    private var panDir = SIMD2<Double>.zero
 
     private var stack: [TileKey] = []
+    /// Reusable stack for virtual multi-level descent so all required terrain levels load in parallel instead of level-by-level.
+    private var predictStack: [(key: TileKey, low: Float, high: Float, maxDepth: Int)] = []
 
     /// How far from the eye tiles of a level are used, metres.
     /// - Parameter error: points the coarser level may be off
@@ -79,11 +109,43 @@ nonisolated struct LandTree: Sendable {
     private mutating func measure(_ f: WorldFrame) {
         let x = f.anchor.x + f.eye.x * f.anchor.metre, y = f.anchor.y - f.eye.y * f.anchor.metre, step = f.time - last.time
         // (after a rest nothing is known yet; twice in one moment says nothing)
-        if step > 0.25 || last.time < 0 { haste = 0 } else if step > 0.001 {
-            let (dx, dy) = (x - last.x, y - last.y), now = (dx * dx + dy * dy).squareRoot() / f.anchor.metre / step / max(50, f.eye.z)
+        if step > 0.25 || last.time < 0 {
+            haste = 0
+            panDir = .zero
+        } else if step > 0.001 {
+            let d = SIMD2((x - last.x) / f.anchor.metre, -(y - last.y) / f.anchor.metre)
+            let len = simd_length(d)
+            let now = len / step / max(50, f.eye.z)
             haste += (now - haste) * min(1, step * 12)
+            if len / step > 15 {
+                let dir = d / max(len, 1e-6)
+                panDir = simd_length_squared(panDir) < 0.01 ? dir : simd_normalize(panDir * 0.8 + dir * 0.2)
+            } else { panDir *= 0.85 }
         } else { return }
         last = (x, y, f.time)
+    }
+
+    /// Coarse-first, center-first, pan-ahead priority for a terrain tile.
+    /// Speculatively predicted deeper tiles (`isPredicted == true`) rank behind near buildings so terrain prediction never starves first houses.
+    @inline(__always) private func landRank(_ level: Int, away d: Double, box: Box, frame: WorldFrame, isPredicted: Bool = false) -> Float {
+        if level <= 9 { return Float(level - Self.first) * 4 + Float(min(d, 50_000)) * 0.0001 }
+        let mid = (box.low + box.high) * 0.5
+        let side: Double
+        if let p = frame.point(mid) {
+            let nx = abs(Double(p.x) / Double(frame.size.width) * 2 - 1)
+            let ny = abs(Double(p.y) / Double(frame.size.height) * 2 - 1)
+            side = min(1, max(nx, ny))
+        } else { side = 1 }
+        var ahead = 0.0
+        if simd_length_squared(panDir) > 0.04 {
+            let to = SIMD2(mid.x - frame.eye.x, mid.y - frame.eye.y)
+            let len = simd_length(to)
+            if len > 1 { ahead = simd_dot(to / len, panDir) }
+        }
+        let r = Double(TileQueue.rank(away: min(d, 8000), side: side, ahead: ahead))
+        if isPredicted { return Float(6000 + Double(level - 10) * 300 + r * 0.25) }
+        if level <= 14 { return Float(50 + Double(level - 10) * 110 + r * 0.05) }
+        return Float(1600 + Double(level - 15) * 400 + r * 0.20)
     }
 
     /// - Parameters:
@@ -91,24 +153,32 @@ nonisolated struct LandTree: Sendable {
     ///   - slots: the tiles that are there
     ///   - empty: tiles that do not exist
     ///   - isLight: fewer triangles (`Budget.Quality.isLight`)
-    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>) {
+    ///   - allowPredict: whether to predict deeper levels whose parents are not yet loaded (false when `LandStore.isEarlyFull`)
+    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         visited.removeAll(keepingCapacity: true)
         wishes.removeAll(keepingCapacity: true)
         stack.removeAll(keepingCapacity: true)
+        predictStack.removeAll(keepingCapacity: true)
         (triangles, tiles, moving) = (0, 0, false)
         measure(frame)
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor, rise = frame.rise
+        let land = DatedSet.land.now, landTable = WorldIndex.app?.landTable(day: land.day, version: land.version)
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {
             let k = TileKey(Self.first, x, y)
-            if slots[k] != nil { stack.append(k) } else if !empty.contains(k) { wishes.append(TileQueue.Wish(key: k, rank: 0)) }
+            if slots[k] != nil {
+                stack.append(k)
+            } else if !empty.contains(k) {
+                wishes.append(TileQueue.Wish(key: k, rank: 0))
+                predictStack.append((k, 150, 4700, 10))
+            }
         } }
 
         while let key = stack.popLast(), let slot = slots[key] {
             visited.append(slot.place)
-            let level = Int(key.level), sheet = slot.sheet, rect = sheet.rect, mine = Self.reach(level, error: off, focal: frame.focal), next = mine / 2
+            let level = Int(key.level), rect = slot.rect, mine = Self.reach(level, error: off, focal: frame.focal), next = mine / 2
             let west = (rect.west - anchor.x) / anchor.metre, north = (anchor.y - rect.north) / anchor.metre
             let wide = rect.width / anchor.metre, tall = rect.height / anchor.metre
             let square = Square(west: west, north: north, wide: wide, tall: tall)
@@ -118,23 +188,27 @@ nonisolated struct LandTree: Sendable {
             for q in 0..<4 {
                 let (x, y) = (q & 1, q >> 1), child = LandGrid.child(key, q), there = slots[child]
                 var low = Float.infinity, high = -Float.infinity
-                if let there { (low, high) = (there.sheet.low, there.sheet.low + there.sheet.range) } else {
+                if let there { (low, high) = (there.low, there.low + there.range) } else {
                     // (by where their triangles reach, not by their number: a lake is two triangles, and two of its quarters have none of their own)
                     let edge = Float(slot.waist) * LandMesh.full
-                    for i in 0..<16 { let part = sheet.parts[i]; if part.count > 0 && (x == 0 ? part.west < LandMesh.full / 2 : part.east > LandMesh.full / 2) && (y == 0 ? part.north < edge : part.south > edge) {
+                    for i in 0..<16 { let part = slot.parts[i]; if part.count > 0 && (x == 0 ? part.west < LandMesh.full / 2 : part.east > LandMesh.full / 2) && (y == 0 ? part.north < edge : part.south > edge) {
                         low = min(low, part.low)
                         high = max(high, part.high)
                     } }
-                    if low > high { (low, high) = (sheet.low, sheet.low + sheet.range) }
+                    if low > high { (low, high) = (slot.low, slot.low + slot.range) }
                     // (what the finer one will add)
                     let more = Float(LandGrid.nominal(level))
                     (low, high) = (low - more, high + more)
                 }
                 let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : slot.waist, x == 0 ? 0.5 : 1, y == 0 ? slot.waist : 1, low, high), d = b.away(eye)
                 guard b.isSeen(frame, d) else { continue }
-                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child) {
+                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child), (child.level < 10 || landTable?.contains(child) != false) {
                     if there != nil { stack.append(child); continue }
-                    wishes.append(TileQueue.Wish(key: child, rank: TileQueue.rank(away: d) * Float(level) / 18))
+                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame)))
+                    if level + 1 < Self.last {
+                        let limit = level >= 9 ? Self.last : 10
+                        predictStack.append((child, max(150, low), min(4700, high), limit))
+                    }
                 }
                 own |= 1 << q
             }
@@ -146,7 +220,7 @@ nonisolated struct LandTree: Sendable {
             var p = LandPlace()
             p.place = SIMD4(Float(west - eye.x), Float(north - eye.y), Float(wide), Float(tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, LandGrid.nominal(level) * 1.5)
-            p.heights = SIMD4(Float(frame.up(Double(sheet.low)) - eye.z), sheet.range * Float(rise), Float(rise), Float(hang * rise))
+            p.heights = SIMD4(Float(frame.up(Double(slot.low)) - eye.z), slot.range * Float(rise), Float(rise), Float(hang * rise))
             p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), 0)
 
             if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil) } else {
@@ -156,6 +230,35 @@ nonisolated struct LandTree: Sendable {
                 }
             }
         }
+
+        // Breadth-first virtual descent for missing subtrees so coarse z10..z14 levels across the whole view are queued before deep z15..z18 tiles fill `maxWishes`.
+        if allowPredict, !predictStack.isEmpty {
+            let maxWishes = 192
+            var head = 0
+            while head < predictStack.count, wishes.count < maxWishes {
+                let item = predictStack[head]
+                head += 1
+                let key = item.key, level = Int(key.level)
+                guard level < item.maxDepth else { continue }
+                let rect = LandGrid.rect(key), next = Self.reach(level, error: off, focal: frame.focal) / 2
+                let n = Double(1 << level)
+                let waist = (LocalFrame.y((Double(key.y) + 0.5) / n * 180 - 90) - rect.north) / rect.height
+                let square = Square(west: (rect.west - anchor.x) / anchor.metre, north: (anchor.y - rect.north) / anchor.metre, wide: rect.width / anchor.metre, tall: rect.height / anchor.metre)
+                for q in 0..<4 {
+                    let child = LandGrid.child(key, q)
+                    guard slots[child] == nil, !empty.contains(child), LandGrid.exists(child), (child.level < 10 || landTable?.contains(child) != false) else { continue }
+                    let (x, y) = (q & 1, q >> 1)
+                    let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : waist, x == 0 ? 0.5 : 1, y == 0 ? waist : 1, item.low, item.high)
+                    let d = b.away(eye)
+                    guard d < next, b.isSeen(frame, d) else { continue }
+                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame, isPredicted: true)))
+                    if level + 1 < item.maxDepth, wishes.count < maxWishes {
+                        predictStack.append((child, item.low, item.high, item.maxDepth))
+                    }
+                }
+            }
+        }
+
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
         let before = strain, load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
         if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
@@ -169,7 +272,7 @@ nonisolated struct LandTree: Sendable {
         places.append(p)
         var first = 0, count = 0
         for i in 0...17 {
-            let part = i < 17 ? slot.sheet.parts[i] : LandMesh.Part()
+            let part = i < 17 ? slot.parts[i] : LandMesh.Part()
             if i < 17 {
                 guard part.count > 0 else { continue }
                 if i < 16 {

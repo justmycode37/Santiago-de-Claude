@@ -22,17 +22,28 @@ nonisolated struct EncodedPath: Hashable, Sendable {
     let text: String
     /// Where beside that line it is driven.
     let side: TrackSide?
+    /// That line, where it is known already: a train's over the points to its platform (`TrackNet`). It follows from the other two.
+    private let laid: LiveLine?
     private let hash: Int
 
-    init(_ text: String, side: TrackSide? = nil) {
+    init(_ text: String, side: TrackSide? = nil, laid: LiveLine? = nil) {
         self.text = text
         self.side = side
+        self.laid = laid
         var h = Hasher()
         h.combine(text)
         h.combine(side)
         hash = h.finalize()
     }
 
+    /// What is driven on.
+    var line: LiveLine {
+        if let laid { return laid }
+        let points = Polyline.decode(text, precision: Polyline.hopPrecision)
+        return side?.line(points) ?? LiveLine(points)
+    }
+
+    static func == (a: EncodedPath, b: EncodedPath) -> Bool { a.hash == b.hash && a.side == b.side && a.text == b.text }
     func hash(into h: inout Hasher) { h.combine(hash) }
 }
 
@@ -43,6 +54,15 @@ nonisolated struct HopWayData: Sendable, Equatable {
     var start = 0.0
     var end = 1.0
     var motion: HopMotion?
+    /// A train's tracks before it, up to where it starts, and beyond its end (`TrackNet`): one that turns round at a stop, begins or ends there stands on them with half its length. nil: not known.
+    var beyond: Beyond?
+
+    /// (one object for all that tell of the way: a hop is copied many times in a frame)
+    final class Beyond: Sendable, Equatable {
+        let start: EncodedPath, end: EncodedPath
+        init(start: EncodedPath, end: EncodedPath) { (self.start, self.end) = (start, end) }
+        static func == (a: Beyond, b: Beyond) -> Bool { a === b || a.start == b.start && a.end == b.end }
+    }
 
     init(path: String? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {
         self.path = path.map { EncodedPath($0) }
@@ -51,10 +71,9 @@ nonisolated struct HopWayData: Sendable, Equatable {
         self.motion = motion
     }
 
-    /// Of a vehicle on its way between two stops (nil: not known which).
-    init(_ w: Kante_V1_HopWay, _ mode: Kante_V1_Mode = .unspecified, from: CLLocationCoordinate2D? = nil, to: CLLocationCoordinate2D? = nil) {
+    init(_ w: Kante_V1_HopWay, _ mode: Kante_V1_Mode = .unspecified) {
         if w.hasSpan { start = Double(w.span.start); end = Double(w.span.end) }
-        path = w.hasPath && !w.path.isEmpty ? EncodedPath(w.path, side: .of(mode, from: start <= 0 ? from : nil, to: end >= 1 ? to : nil)) : nil
+        path = w.hasPath && !w.path.isEmpty ? EncodedPath(w.path, side: .of(mode)) : nil
         if w.hasMotion { motion = HopMotion(accel: Double(w.motion.accel), brake: Double(w.motion.brake), cruise: Double(w.motion.cruise), lenM: Double(w.motion.lenM)) }
     }
 }
@@ -111,12 +130,12 @@ nonisolated struct VehicleHop: Sendable {
         nextSeq = Int(v.nextSeq)
         frac = Double(v.frac)
         self.t = t
-        way = v.hasWay ? HopWayData(v.way, v.line.mode, from: from, to: to) : nil
+        way = v.hasWay ? HopWayData(v.way, v.line.mode) : nil
         point = v.hasPoint && !v.point.isZero ? v.point.coordinate : nil
         onward = v.hasOnward && v.onward.hasTo ? OnwardHop(nextSeq: Int(v.onward.nextSeq), to: v.onward.to.coordinate, dep: Double(v.onward.dep),
-                                                           arr: Double(v.onward.arr), way: v.onward.hasWay ? HopWayData(v.onward.way, v.line.mode, from: to, to: v.onward.to.coordinate) : HopWayData()) : nil
+                                                           arr: Double(v.onward.arr), way: v.onward.hasWay ? HopWayData(v.onward.way, v.line.mode) : HopWayData()) : nil
         mode = v.line.mode
-        behind = v.hasBehind ? HopWayData(v.behind, v.line.mode, to: from) : nil
+        behind = v.hasBehind ? HopWayData(v.behind, v.line.mode) : nil
         lineName = v.line.name
     }
 }
@@ -131,7 +150,7 @@ nonisolated final class HopPaths {
 
     func line(_ path: EncodedPath) -> LiveLine {
         if let l = lines[path] { return l }
-        let points = Polyline.decode(path.text, precision: Polyline.hopPrecision), l = path.side?.line(points) ?? LiveLine(points)
+        let l = path.line
         lines[path] = l
         order.append(path)
         if order.count > capacity { lines[order.removeFirst()] = nil }
@@ -255,15 +274,29 @@ nonisolated enum VehicleMotion {
         var speed: Double
         /// The hop it was shown on before this one.
         var before: VehicleHop?
+        /// It goes over to another track: seconds since that began. It fades out where it is and in where it is to be, and is never seen in between; meanwhile the camera that goes with it glides there.
+        var change: Double?
+        fileprivate var left: CLLocationCoordinate2D?
+        /// How much of it is there, 0…1.
+        var strength: Double { change.map { abs(1 - 2 * $0 / VehicleMotion.changeS) } ?? 1 }
+        /// Where the camera looks that goes with it.
+        var eye: CLLocationCoordinate2D {
+            guard let change, let left else { return coordinate }
+            let u = clamp01(2 * change / VehicleMotion.changeS - 1), k = u * u * (3 - 2 * u)
+            return CLLocationCoordinate2D(latitude: left.latitude + (coordinate.latitude - left.latitude) * k, longitude: left.longitude + (coordinate.longitude - left.longitude) * k)
+        }
     }
 
     static let glideS = 3.0, jumpS = 60.0
+    /// How long a train takes to go and to come on another track, and how far off its place another track is (m); further than `far` the camera does not glide there, but looks there at once while nothing of the train is seen.
+    static let changeS = 0.6, beside = 2.0, far = 300.0
     static let accelMax = 2.0, brakeInto = 1.2 // m/s²: the most its shown speed changes; how it brakes into a place it is to reach
 
     /// One hop, and driven on the same lines: a share of it is one place.
     static func isSameWay(_ a: VehicleHop, _ b: VehicleHop) -> Bool {
         a.nextSeq == b.nextSeq && a.standing == b.standing && a.goesOn == b.goesOn && same(a.from, b.from) && same(a.to, b.to) && a.way?.path == b.way?.path && span(a.way) == span(b.way)
-            && a.behind?.path == b.behind?.path && a.onward?.way.path == b.onward?.way.path && a.point.map { p in b.point.map { same(p, $0) } ?? false } ?? (b.point == nil)
+            && a.behind?.path == b.behind?.path && a.onward?.way.path == b.onward?.way.path
+            && a.way?.beyond == b.way?.beyond && a.behind?.beyond == b.behind?.beyond && a.onward?.way.beyond == b.onward?.way.beyond && a.point.map { p in b.point.map { same(p, $0) } ?? false } ?? (b.point == nil)
     }
 
     /// Metres of a hop's whole way (its motion's `lenM`, else as sent and drawn, else as the crow flies).
@@ -275,11 +308,27 @@ nonisolated enum VehicleMotion {
         }
         return max(1, LiveGeo.distM(v.from, v.to))
     }
+    /// Of the whole way, as the part of it that was sent is drawn.
+    private static func drawnLen(_ w: HopWayData?, paths: HopPaths) -> Double? {
+        guard let w, let path = w.path, w.end > w.start, case let l = paths.line(path).lengthKm, l > 0 else { return nil }
+        return l * 1000 / (w.end - w.start)
+    }
 
     /// How far along its trip a vehicle shown on a hop a share `f` along is: heading for stop n, n − ½ … n; standing at n, n.
     private static func progress(_ x: VehicleHop, _ f: Double) -> Double { Double(x.nextSeq) - (x.standing ? 0 : 0.5 * (1 - f)) }
 
     private static func same(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool { a.latitude == b.latitude && a.longitude == b.longitude }
+
+    /// Whether two answers tell of the same hop. A train's platform may be another one from one answer to the next, and with it the place it leaves or reaches: that is the same hop.
+    private static func sameHop(_ a: VehicleHop, _ b: VehicleHop) -> Bool {
+        a.nextSeq == b.nextSeq && a.standing == b.standing && (same(a.from, b.from) && same(a.to, b.to) || a.mode == .rail && isStation(a.from, b.from) && isStation(a.to, b.to))
+    }
+    /// Whether the hop `b` begins at the stop where `a` ends, or stands there.
+    private static func follows(_ b: VehicleHop, _ a: VehicleHop) -> Bool {
+        same(a.to, b.from) || a.mode == .rail && a.nextSeq + (b.standing ? 0 : 1) == b.nextSeq && isStation(a.to, b.from)
+    }
+    /// Two platforms of one station, for stops that are known to be the same.
+    private static func isStation(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool { LiveGeo.distM(a, b) < 1000 }
 
     /// Where vehicle `answer` (the newest answer) is shown at `tNow` (the engine's clock), `dt` seconds after the last time
     /// it was shown as `s`. A newer answer is followed, not jumped to: on the same hop; into the stop at the end of the hop
@@ -287,8 +336,39 @@ nonisolated enum VehicleMotion {
     /// what is shown (a delay, an answer worked out a moment before the last) is waited for: a vehicle shown never goes
     /// back along its way. What is shown has a speed of its own, which changes no faster than a vehicle speeds up or brakes:
     /// it never halts or sets off at once, and it comes to a stand at every stop (the end of each hop).
+    /// A train that is to be on another track than it is shown on, as its platform is another one now, stays on its own to the stop and changes there (`Shown.change`).
     static func show(_ s: Shown?, answer: VehicleHop, at tNow: Double, dt rawDt: Double, paths: HopPaths) -> Shown {
         let dt = s == nil ? 0 : min(1, max(0, rawDt))
+        var (new, off) = next(s, answer: answer, at: tNow, dt: dt, paths: paths)
+        guard let s, off > beside || s.change != nil else { return new }
+        var c = s.change ?? 0
+        guard off > beside else {
+            c = max(c, changeS - c) + dt
+            if c < changeS { (new.change, new.left) = (c, s.left) }
+            return new
+        }
+        if c > changeS / 2 { c = changeS - c }
+        // (it begins to go from the next picture on, however long ago the last one was)
+        if s.change != nil { c += dt }
+        if c >= changeS / 2 {
+            // (what it came on is another track: its rear end is on the way the newest answer has)
+            (new.change, new.left, new.before) = (changeS / 2, off > far ? nil : s.coordinate, nil)
+            return new
+        }
+        // Until it is gone it goes on as it did, but not out of a stop.
+        var on = s
+        if s.hop.standing || s.f >= 1 { on.speed = 0 } else {
+            var hop = s.hop
+            hop.onward = nil
+            on = next(s, answer: hop, at: tNow, dt: dt, paths: paths).shown
+            on.hop.onward = s.hop.onward
+        }
+        (on.change, on.left) = (c, nil)
+        return on
+    }
+
+    /// Where it is shown next, and for a train how many metres beside where it is shown now that begins.
+    private static func next(_ s: Shown?, answer: VehicleHop, at tNow: Double, dt: Double, paths: HopPaths) -> (shown: Shown, off: Double) {
         let v = hopAt(answer, tNow, paths: paths)
         // shares of the way's length (so a newer answer with other times or motion for the same hop moves nothing by
         // itself), and how fast that share grows (a second on)
@@ -296,7 +376,6 @@ nonisolated enum VehicleMotion {
         func rate(_ x: VehicleHop) -> Double { max(0, share(x, tNow + 1) - share(x, tNow)) }
         // on average (a hop given no time, as measured times can leave one: as if driven at 25 m/s, not leapt)
         func pace(_ x: VehicleHop) -> Double { 1 / max(x.arr - x.dep, wayLenM(x, paths: paths) / 25, 1) }
-        func sameHop(_ a: VehicleHop, _ b: VehicleHop) -> Bool { a.nextSeq == b.nextSeq && same(a.from, b.from) && same(a.to, b.to) }
 
         // what it follows: on hop `rec` towards share `goal` going on at `goalRate` (shares a second); `jumped`: put there
         var rec = v, goal = 0.0, goalRate = 0.0, from = s?.f ?? 0, speed = s?.speed ?? 0, jumped = false
@@ -305,15 +384,30 @@ nonisolated enum VehicleMotion {
                 if !v.standing { goal = share(v, tNow); goalRate = rate(v) }
                 // the way as it was first sent while it still reaches well past the vehicle: kept (another part sent for
                 // another box is the same way, give or take a metre: none of that shows)
-                if let was = s.hop.way?.path, v.way?.path != was, wayLeft(s.hop, s.f, paths: paths) > 0.4 {
+                // (but for a train whose platform at the next stop is known only now, or is another one: it is led there while that is still far ahead)
+                // (at the end of its last hop it takes the one of the newest answer, if that is known up to there: it stands there for good, and changes its track now)
+                if let was = s.hop.way?.path, v.way?.path != was, s.f < 1 || (v.way?.end ?? 0) < 1, wayLeft(s.hop, s.f, paths: paths) > 0.4, !isLedOn(s, to: v, paths: paths) {
                     rec.way = s.hop.way
                     rec.way?.motion = v.way?.motion ?? s.hop.way?.motion
+                    // (what it came on and what it goes on to belong to the track it is on)
+                    if v.mode == .rail, v.way?.path?.side != was.side {
+                        rec.behind = s.hop.behind
+                        rec.onward?.way = s.hop.onward?.way ?? HopWayData()
+                    }
+                } else if v.mode == .rail, !v.standing, v.way?.path != s.hop.way?.path {
+                    // (to another platform the way may be some metres longer or shorter: it goes on from where it is)
+                    if let a = drawnLen(s.hop.way, paths: paths), let b = drawnLen(v.way, paths: paths), case let k = a / b, abs(k - 1) > 1e-6 {
+                        func off(_ f: Double) -> Double { LiveGeo.distM(point(v, share: f, paths: paths), s.coordinate) }
+                        from = [s.f, clamp01(s.f * k), clamp01(1 - (1 - s.f) * k)].min { off($0) < off($1) } ?? s.f
+                    }
                 }
-            } else if !s.hop.standing, s.f < 1, v.standing ? s.hop.nextSeq == v.nextSeq : same(s.hop.to, v.from) {
+            } else if v.standing, !s.hop.standing, s.f >= 1, s.hop.nextSeq == v.nextSeq {
+                // it has come to its stop
+            } else if !s.hop.standing, s.f < 1, v.standing ? s.hop.nextSeq == v.nextSeq : follows(v, s.hop) {
                 rec = s.hop; goal = 1; goalRate = 0 // the answer has it at (or already past) the stop its hop leads to: into it first
-            } else if !v.standing, s.hop.standing || s.f >= 1, same(s.hop.to, v.from) {
+            } else if !v.standing, s.hop.standing || s.f >= 1, follows(v, s.hop) {
                 from = 0; goal = share(v, tNow); goalRate = rate(v) // it has left the stop it is shown at: out of it
-            } else if v.standing, !s.hop.standing, same(s.hop.from, v.from) {
+            } else if v.standing, !s.hop.standing, follows(s.hop, v) {
                 rec = s.hop; goal = s.f // shown leaving a stop that a newer answer has it still standing at (a delay): it stops
             } else {
                 jumped = true
@@ -322,9 +416,10 @@ nonisolated enum VehicleMotion {
             jumped = true
         }
         // never back along its way: an answer behind what is shown is waited for, the vehicle coming to a stand
-        if let s, progress(rec, jumped ? (rec.standing ? 0 : share(rec, tNow)) : goal) < progress(s.hop, s.f) - 1e-9 {
+        if let s, progress(rec, jumped ? (rec.standing ? 0 : share(rec, tNow)) : goal) < progress(s.hop, sameHop(s.hop, rec) ? from : s.f) - 1e-9 {
             rec = s.hop; from = s.f; goal = s.f; goalRate = 0; jumped = false
         }
+        let start = from
         var f: Double
         if rec.standing {
             f = 0
@@ -360,17 +455,33 @@ nonisolated enum VehicleMotion {
         var before: VehicleHop?
         if let s {
             if sameHop(s.hop, rec) { before = s.before }
-            else if !s.hop.standing, same(s.hop.to, rec.from) { before = s.hop }
-            else if s.hop.standing, same(s.hop.from, rec.from) { before = s.before }
+            else if follows(rec, s.hop) { before = s.hop.standing ? s.before : s.hop }
         }
         let at = rec.standing ? standing(rec, paths: paths) : point(rec, share: f, paths: paths)
-        return Shown(hop: rec, f: f, coordinate: at, speed: speed, before: before)
+        var off = 0.0
+        if let s, !jumped, v.mode == .rail, rec.standing || rec.standing != s.hop.standing || rec.way?.path != s.hop.way?.path {
+            off = LiveGeo.distM(rec.standing ? at : point(rec, share: start, paths: paths), s.coordinate)
+        }
+        return (Shown(hop: rec, f: f, coordinate: at, speed: speed, before: before), off)
     }
+
+    /// The way it is shown on and the one of a newer answer lead to two tracks of a stop, but are the same all along the train and for a while before it.
+    private static func isLedOn(_ s: Shown, to v: VehicleHop, paths: HopPaths) -> Bool {
+        guard let was = s.hop.way, let new = v.way, was.path?.side != new.path?.side else { return false }
+        let len = wayLenM(v, paths: paths), at = s.f * len, a = was.path?.side, b = new.path?.side
+        // (a part of the way sent for another box may end just before the train)
+        guard new.start <= was.start || at - new.start * len > longest, new.end >= was.end || wayLeft(v, s.f, paths: paths) > 0.4 else { return false }
+        let x = TrackNet.led(was.start, was.end, of: len), y = TrackNet.led(new.start, new.end, of: len)
+        return (a?.from == b?.from || at > max(x.from, y.from) + longest / 2) && (a?.to == b?.to || len - at > max(x.to, y.to) + longest / 2)
+    }
+    /// Metres of the longest trains.
+    private static let longest = 400.0
 
     /// Where one that stands at a stop is: where the way it came on ends, or the one it leaves on begins.
     static func standing(_ v: VehicleHop, paths: HopPaths) -> CLLocationCoordinate2D {
-        if let w = v.behind, w.end >= 1, let path = w.path, path.side != nil, let p = paths.line(path).points.last { return p }
-        if let w = v.onward?.way, w.start <= 0, let path = w.path, path.side != nil, let p = paths.line(path).points.first { return p }
+        func isOwn(_ p: EncodedPath) -> Bool { p.side != nil || v.mode == .rail }
+        if let w = v.behind, w.end >= 1, let path = w.path, isOwn(path), let p = paths.line(path).points.last { return p }
+        if let w = v.onward?.way, w.start <= 0, let path = w.path, isOwn(path), let p = paths.line(path).points.first { return p }
         return v.point ?? v.from
     }
 

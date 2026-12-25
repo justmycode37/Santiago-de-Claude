@@ -131,7 +131,7 @@ final class PlaceSearchTests: XCTestCase {
         XCTAssertEqual(best.info[PlaceInfo.phone], "+41 31 000 00 00")
         XCTAssertEqual(best.score, 5.4)
         XCTAssertTrue(best.enriched)
-        XCTAssertNotNil(best.openNow)
+        XCTAssertEqual(best.openNow, true, "round the clock: open also on a public holiday")
     }
 
     func testAskedOnceWhenThereAreEnoughAndKept() async throws {

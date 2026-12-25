@@ -84,11 +84,12 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var tripTask: Task<Void, Never>?
     @ObservationIgnored private var active = true
     @ObservationIgnored private let makes = VehicleMakes()
+    @ObservationIgnored private let ways: TrackWays
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
     /// - Parameter kante: nil: the engine the app asks
-    init(app: AppModel, kante: KanteClient? = nil, clock: EngineClock = EngineClock()) {
-        self.clock = clock
+    init(app: AppModel, kante: KanteClient? = nil, clock: EngineClock = EngineClock(), ways: TrackWays = .app) {
+        (self.clock, self.ways) = (clock, ways)
         self.app = app
         self.kante = kante ?? app.kante
     }
@@ -209,7 +210,7 @@ final class LiveVehiclesStore {
                         fails = 0
                         stopPolling()
                         lastStreamAnswer = AppClock.now
-                        apply(answer)
+                        await apply(answer, id)
                     }
                 } catch {
                     // (refused or failed: polled meanwhile, and asked again)
@@ -228,19 +229,24 @@ final class LiveVehiclesStore {
             guard id == generation, !Task.isCancelled else { return }
             fails += 1
             startPolling(box, id) // (stopped again by the stream's first answer)
-            try? await Task.sleep(for: .seconds(min(60, 2 * pow(2, Double(min(fails - 1, 5))))))
+            try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: 60)))
         }
     }
 
     private func startPolling(_ box: LiveBox, _ id: Int) {
-        guard pollTask == nil else { return }
+        // (`runStream` of a box that was given up before it had begun still comes here: it would take the place of the one that is wanted, and nobody would ask)
+        guard !Task.isCancelled, id == generation, pollTask == nil else { return }
         pollTask = Task { [weak self] in
+            var fails = 0
             while !Task.isCancelled {
                 guard let self, id == generation else { return }
                 var request = Kante_V1_VehiclesRequest()
                 request.bbox = box.proto
-                if let answer = try? await kante.vehicles(request), id == generation, !Task.isCancelled { apply(answer) }
-                try? await Task.sleep(for: .seconds(Self.pollSeconds))
+                let answer = try? await kante.vehicles(request)
+                guard id == generation, !Task.isCancelled else { return }
+                fails = answer == nil ? fails + 1 : 0
+                if let answer { await apply(answer, id) }
+                try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: Self.pollSeconds)))
             }
         }
     }
@@ -252,10 +258,9 @@ final class LiveVehiclesStore {
 
     // MARK: Answers
 
-    private func apply(_ answer: Kante_V1_VehiclesResponse) {
+    private func apply(_ answer: Kante_V1_VehiclesResponse, _ id: Int) async {
         let now = AppClock.now
         lastAnswer = now
-        if line != nil, !lineAnswered { lineAnswered = true }
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { v in
@@ -273,10 +278,21 @@ final class LiveVehiclesStore {
             }
             list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
         }
+        let hops = list.map { VehicleHop($0, t: t) }
+        guard hops.contains(where: { $0.mode == .rail }) else { return show(list, hops) }
+        // A train goes over the points to its platform from the first moment it is seen. The others do not wait for that when the map has none yet.
+        if vehicles.isEmpty, case let others = zip(list, hops).filter({ $1.mode != .rail }), !others.isEmpty { show(others.map(\.0), others.map(\.1)) }
+        let laid = await ways.lay(hops)
+        guard id == generation, !Task.isCancelled else { return }
+        show(list, laid)
+    }
+
+    private func show(_ list: [Kante_V1_Vehicle], _ hops: [VehicleHop]) {
+        if line != nil, !lineAnswered { lineAnswered = true }
         for v in list { answers[v.tripKey] = v }
-        vehicles = MapVehicle.merge(vehicles, list.map { v in
+        vehicles = MapVehicle.merge(vehicles, zip(list, hops).map { v, hop in
             let l = v.line, at = (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate
-            return MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.plain(mode: l.mode, category: l.category, operator: l.operator, name: l.name),
+            return MapVehicle(id: v.tripKey, hop: hop, make: makes.plain(mode: l.mode, category: l.category, operator: l.operator, name: l.name),
                        model: makes.of(mode: l.mode, category: l.category, operator: l.operator, name: l.name, near: at, trip: v.tripKey),
                        line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
                        live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)

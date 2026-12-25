@@ -92,7 +92,7 @@ when the map settles or its theme changes. See [map.md](map.md).
 ## Scenes for pictures
 
 In debug builds `DebugScene` reads `SANTIAGO_SCENE` and takes the app to a screen, so `scripts/dev.sh shot <scene> out.png`
-photographs it. Every screen a feature adds gets a scene. `-- -santiago.time 2026-12-28T17:00` runs it at another time: at night there are few vehicles.
+photographs it. Every screen a feature adds gets a scene. `-- -santiago.at 2026-12-28T17:30` runs it at another time: at night there are few vehicles.
 
 ## Working on it
 

@@ -1,7 +1,6 @@
 #if DEBUG
 import CoreLocation
 import MapLibre
-import os
 import QuartzCore
 import SwiftUI
 
@@ -32,6 +31,23 @@ enum WorldScenes {
             app.map.isAway = false
             while ring.frame < slept + 1 { try? await Task.sleep(for: .milliseconds(1)) }
             DispatchQueue.main.async { CATransaction.flush(); Thread.sleep(forTimeInterval: 120) }
+        },
+        // 3D is left in the two ways there are, once all of it is there: `world-leave:46.948,7.447,15.5,50,0`. Zoomed out until the map hardly tilts any more, back again, and then by the button.
+        "world-leave": { app, at in
+            app.homeDetent = .low
+            app.settings.settings.liveVehicles = false
+            let c = camera(at)
+            app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
+            for _ in 0..<300 where renderer(app).map({ !$0.isWhole || $0.blend < 1 }) ?? true { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(1))
+            WorldStages.reach("zooming out")
+            app.map.setCamera(zoom: 12, duration: 1.5)
+            try? await Task.sleep(for: .seconds(3.5))
+            WorldStages.reach("zooming in")
+            app.map.setCamera(zoom: c.zoom, duration: 1.5)
+            try? await Task.sleep(for: .seconds(3.5))
+            WorldStages.reach("3D off")
+            app.map.toggle3D()
         },
         "world-meter": { app, at in await meter(app, at) },
         // (the same without the map's names, to see what they cost)
@@ -75,7 +91,7 @@ enum WorldScenes {
                 return "hiding \(gone.text)\nshowing \(TileLog.take().text)"
             }
             let first = TileLog.take().text
-            let byZoom = await tried { host.showsFlat = !$0 }
+            let byZoom = await tried { (host.showsFlat, host.showsFlatNames) = (!$0, !$0) }
             let layers = host.view.map.style?.layers ?? [], were = layers.map(\.isVisible)
             let bySight = await tried { hides in
                 for (l, was) in zip(layers, were) { l.isVisible = was && !hides }

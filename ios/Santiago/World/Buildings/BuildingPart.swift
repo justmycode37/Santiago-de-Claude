@@ -112,9 +112,15 @@ final class BuildingPart: WorldPart {
         store.move(to: new, gpu)
     }
 
-    /// What the vehicles, who come after, need of the draws and the triangles; in steps, or the houses at the edge would come and go with every bus.
+    /// What the vehicles, who come after, need of the draws and the triangles; in steps, and fewer only when it is well below, or the houses at the edge would come and go with every bus.
     private var reserve = (calls: 0, triangles: 0)
-    private func reserve(_ world: WorldContext) -> (calls: Int, triangles: Int) { ((world.vehicleCalls + 19) / 20 * 20, (world.vehicles + 19_999) / 20_000 * 20_000) }
+    private func reserve(_ world: WorldContext) -> (calls: Int, triangles: Int) {
+        func held(_ now: Int, _ was: Int, step: Int) -> Int {
+            let needs = (now + step - 1) / step * step
+            return needs > was || needs < was - step || now == 0 ? needs : was
+        }
+        return (held(world.vehicleCalls, reserve.calls, step: 20), held(world.vehicles, reserve.triangles, step: 20_000))
+    }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time

@@ -511,12 +511,12 @@ struct WorldTileTests {
     /// Without a network a map that stands still is told when the last try is over: what waited for it goes on without. And a flat map loads nothing more.
     @Test func theEndIsToldAlsoWithoutANetwork() async throws {
         let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), fetch: { _ in throw URLError(.notConnectedToInternet) })
-        var told = 0
-        feed.arrived = { told += 1 }
+        var isOver = false
+        feed.arrived = { isOver = isOver || !feed.isBusy }
         let n = feed.add(Numbers()) { _, _ in Issue.record("there is none") }
         feed.want(n, (0..<20).map { .init(key: TileKey(0, $0, 0), rank: Float($0)) })
-        for _ in 0..<400 where told == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(told > 0 && !feed.isBusy && feed.counts.failed >= 10)
+        for _ in 0..<4000 where !isOver { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(isOver && !feed.isBusy && feed.counts.failed >= 10)
         feed.rest()
         let failed = feed.counts.failed
         feed.again()
