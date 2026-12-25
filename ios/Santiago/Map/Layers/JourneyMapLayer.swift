@@ -90,7 +90,7 @@ final class JourneyMapLayer: MapLayer {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
             // (not `mapProgress`, which would have all of this read again every second: `advance` follows that)
             if isFollowed { (progress, rerouted) = (tracking.follower?.mapProgress(now: tracking.now), tracking.mapWays) }
-            drawing.show(journey, rerouted: rerouted, progress: progress)
+            drawing.show(journey, rerouted: rerouted, fromTraveller: isFollowed ? tracking.mapFromTraveller : [], progress: progress)
             _ = drawing.go(to: progress, metresPerPoint: surface?.camera.metresPerPoint ?? 0)
             if isFollowed, let parts {
                 app.map.keeper.journey(journey.id) {

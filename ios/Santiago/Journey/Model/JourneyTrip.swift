@@ -8,9 +8,9 @@ nonisolated extension JourneyEnd {
     init(_ p: AppPlace) {
         self.init(title: p.kind == .currentLocation ? Self.yourLocation : p.name, subtitle: p.subtitle, at: p.coordinate, kanteID: p.kanteID)
     }
-    /// It as a place to travel from or to.
+    /// It as a place to travel from or to. One that was where they stood is that again, not a place they chose: a new way starts where they are by then.
     var place: AppPlace {
-        AppPlace(id: station ?? kanteID ?? "\(title)|\(latitude),\(longitude)", name: title, subtitle: subtitle, coordinate: coordinate, kind: station == nil ? .pin : .stop, kanteID: kanteID)
+        title == Self.yourLocation && kanteID == nil ? .currentLocation(coordinate) : AppPlace(id: station ?? kanteID ?? "\(title)|\(latitude),\(longitude)", name: title, subtitle: subtitle, coordinate: coordinate, kind: station == nil ? .pin : .stop, kanteID: kanteID)
     }
 }
 
@@ -133,9 +133,9 @@ nonisolated struct WalkWatch: Sendable {
     /// The ends the walk on show was routed for.
     private var routed: [Int: Ends] = [:]
 
-    /// The walks as the engine planned them.
+    /// The walks as they are. One to a platform that has moved, and that has no way yet, is due at once.
     init(_ t: JourneyTimeline) {
-        for i in t.steps.indices where t.steps[i].isFoot {
+        for i in t.steps.indices where t.steps[i].isFoot && !(t.steps[i].parts == nil && !t.steps[i].routed && t.hasMovedPlatform(i)) {
             asked[i] = Self.state(t, i)
             routed[i] = asked[i]?.ends
         }

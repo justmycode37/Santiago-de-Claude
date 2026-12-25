@@ -109,6 +109,23 @@ struct WorldDiaryTests {
         #expect(!run(60, late: 2, isLeast: true), "one in five late is seen, but is no reason")
     }
 
+    /// A screen of 120 Hz while the camera goes along with a vehicle, 60 times a second: nothing is late, no detail goes, and the map stays in 3D.
+    @Test func followingIsNotSlow() {
+        func run(asked: Double) -> (step: Int, isEnough: Bool) {
+            var b = Budget(), p = WorldPatience(), isEnough = false
+            let due = Budget.due(screen: 1 / 120, asked: asked)
+            for _ in 0..<60 * 30 {
+                b.frame(interval: 1 / 60, due: due)
+                isEnough = p.frame(interval: 1 / 60, due: due, isLeast: b.isLeast) || isEnough
+            }
+            return (b.step, isEnough)
+        }
+        let along = run(asked: 1 / 60), finger = run(asked: 0)
+        #expect(along.step == 0 && !along.isEnough)
+        #expect(finger.step == Budget.steps.count - 1 && finger.isEnough, "a finger asks for all the screen can do")
+        #expect(Budget.due(screen: nil, asked: 0) == 1 / 60 && Budget.due(screen: 1 / 60, asked: 1 / 120) == 1 / 60)
+    }
+
     /// Something that is not there at once: houses on their way.
     @MainActor private final class Slow: WorldPart {
         var isReady = false, isBare = false

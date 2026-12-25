@@ -316,7 +316,7 @@ nonisolated extension TripFollower {
         for a in answers { watch.answered(a.step, a.walk, in: &trip, speed: options.paceMps) }
         relaid()
         for a in answers where trip.steps[a.step].reroute != nil { rerouteTimes(a.step, now: now) }
-        trip.applyLiveTimes(at: track?.snap.place, now: now)
+        if answers.contains(where: { $0.walk != nil }) || hasRideAhead(now: now) { trip.applyLiveTimes(at: track?.snap.place, now: now) }
     }
     /// What the 3D station's model is asked for walk `i`, as it is now; nil: none is, or the walk is one from where they are.
     func stationAsk(_ i: Int, prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk? {
