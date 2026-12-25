@@ -118,25 +118,35 @@ struct TunnelTests {
         #expect(i.cells.values.reduce(0) { $0 + $1.fronts.count } == f.fronts.count && i.cells.values.reduce(0) { $0 + $1.roofs.count } == f.roofs.count)
     }
 
-    /// What they cost: all within 4.5 km of the densest places, which is more than any picture has.
+    /// What they cost: all but underpasses within 4.5 km of the densest places, and what is drawn of all of it in a view there, whichever way one looks.
     @Test func theyAreLight() throws {
         let i = try #require(Self.whole)
-        var most = (triangles: 0, squares: 0, at: ""), whole = 0, fronts = 0
-        var made: [TileKey: Int] = [:]
+        var most = (triangles: 0, squares: 0, at: ""), view = most, whole = 0, fronts = 0
+        var made: [TileKey: TunnelMesh] = [:]
         for (k, c) in i.cells {
-            made[k] = TunnelMesh(i, k).indices.count / 3
-            if c.roofs.isEmpty { whole += made[k]!; fronts += c.fronts.count }
+            let m = TunnelMesh(i, k)
+            made[k] = m
+            if c.roofs.isEmpty { whole += m.indices.count / 3; fronts += c.fronts.count }
         }
-        for (lat, lon) in [(46.6655, 8.588), (47.3925, 8.5405), (46.7632, 8.6594), (46.989, 6.9126), (47.1637, 7.2597), (46.0707, 6.9492), (46.6805, 8.5926), (46.65, 8.59), (46.235, 8.03), (46.956, 8.616), (45.95, 7.2), (46.38, 10.03)] {
-            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-            let near = made.filter { k, _ in
-                let r = GroundPages.rect(k), dx = max(0, max(r.west - at.x, at.x - r.east)) / at.metre, dy = max(0, max(r.north - at.y, at.y - r.south)) / at.metre
-                return hypot(dx, dy) < TunnelPart.far.all
-            }
-            if case let n = near.values.reduce(0, +), n > most.triangles { most = (n, near.count, "\(lat), \(lon)") }
+        for (lat, lon) in [(46.6655, 8.588), (47.3925, 8.5405), (46.7632, 8.6594), (46.989, 6.9126), (47.1637, 7.2597), (46.0707, 6.9492), (46.6805, 8.5926), (46.65, 8.59), (46.235, 8.03), (46.956, 8.616), (45.95, 7.2), (46.38, 10.03), (47.5432, 7.6141), (47.38, 8.53), (46.9396, 8.6166)] {
+            let place = CLLocationCoordinate2D(latitude: lat, longitude: lon), at = LocalFrame(place), square = try #require(i.cells[LandGrid.key(TunnelIndex.level, place)] ?? made.keys.min { a, b in LocalFrame.away(a, at) < LocalFrame.away(b, at) }.flatMap { i.cells[$0] })
+            let near = made.filter { LocalFrame.away($0.key, at) < TunnelPart.far.all }
+            if case let n = near.values.reduce(0, { $0 + $1.few / 3 }), n > most.triangles { most = (n, near.count, "\(lat), \(lon)") }
+            // From where an eye is that sees most: some hundred metres over it, and looking far.
+            for zoom in [14.5, 16] { for bearing in stride(from: 0.0, to: 360, by: 45) {
+                let frame = WorldFrame(MapCamera(middle: place, zoom: zoom, pitch: 62, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: at, shift: (square.low + square.high) / 2, rise: 1)
+                var n = 0, squares = 0
+                for m in near.values {
+                    let c = SIMD2(m.frame.x - at.x, at.y - m.frame.y) / at.metre, k = m.frame.metre / at.metre
+                    let count = TunnelPart.count(m.indices.count, few: m.few, low: SIMD3(c.x + m.low.x * k, c.y + m.low.y * k, frame.up(m.low.z)), high: SIMD3(c.x + m.high.x * k, c.y + m.high.y * k, frame.up(m.high.z)), frame)
+                    if count > 0 { n += count / 3; squares += 1 }
+                }
+                if n > view.triangles { view = (n, squares, "\(lat), \(lon), zoom \(zoom), to \(bearing)") }
+            } }
         }
-        print("tunnels: \(whole / fronts) triangles a front, \(most) round the densest places, \(made.values.reduce(0, +)) in all")
+        print("tunnels: \(whole / fronts) triangles a front, \(most) round the densest places without underpasses, \(view) in the fullest view, \(made.values.reduce(0) { $0 + $1.indices.count / 3 }) in all")
         #expect(whole / fronts < 220 && most.triangles < 25_000, "\(most)")
+        #expect(view.triangles < 25_000 && view.squares <= 8, "\(view)")
     }
 
     // MARK: The land and the front
@@ -185,7 +195,7 @@ struct TunnelTests {
         }
         return best
     }
-    /// Where a plain one stands, and a few of those that are not: in the slope and askew, before it, two holes in one front. The one with the least of a number, among those whose other end is not seen.
+    /// Where a plain one stands, and a few of those that are not: in the slope and askew, before it, two holes in one front, a box, one with hardly a wall beside it, an underpass. The one with the least of a number, among those whose other end is not seen.
     private static func number(_ which: Int, _ file: TunnelFile, _ f: TunnelFile.Front) -> Double {
         let holes = file.holes[f.holes], one = holes[holes.startIndex]
         // (nor at the edge of a tile: there the land of this one ends)
@@ -196,12 +206,15 @@ struct TunnelTests {
         case 1: return holes.count == 1 && one.deep < 1.05 ? -abs(TunnelMouth(file, f, one)?.lean ?? 0) : 9
         case 2: return one.deep < 30 ? -one.deep : 9
         case 3: return holes.count == 2 ? f.fill - Double(f.wings.count) : 99
-        default: return holes.count == 1 && !one.isArch && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
+        case 4: return holes.count == 1 && !one.isArch && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
+        // (another front stands close beside it, so its wall ends right beside the opening)
+        case 5: return holes.count == 1 && one.deep < 1.05 ? TunnelMouth(file, f, one).map { min($0.walls.left, $0.walls.right) - $0.half } ?? 99 : 99
+        default: return one.isUnderpass && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
         }
     }
 
     /// One looks in: nothing of the land is in the opening, neither before it nor behind it, and the way in is no higher than its floor. All round it nothing is open, under a rock neither.
-    @Test(arguments: 0..<5, [0.3, 25]) func theLandOpens(which: Int, over: Double) throws {
+    @Test(arguments: 0..<7, [0.3, 25]) func theLandOpens(which: Int, over: Double) throws {
         let index = try #require(Self.whole), file = index.file, all = file.fronts.map { Self.number(which, file, $0) }
         let n = all.indices.min { all[$0] < all[$1] }!, f = file.fronts[n], b = try built(index, n, over: over), name = "\(which), \(over): \(f.place)"
         #expect(isWhole(b.mesh) && b.mesh.drawn < Int(b.mesh.parts[16].first), "\(name)")
@@ -342,6 +355,27 @@ struct TunnelTests {
         #expect(TunnelGround.joined([2...3, 0...1, 0.5...1.5]) == [0...1.5, 2...3])
     }
 
+    /// Who goes through a short tunnel or an underpass stands on its floor, and who crosses over it does not.
+    @Test func whoGoesThroughIsBelow() throws {
+        let line = [SIMD3(0.0, 0, 0), SIMD3(0, 10, -0.5), SIMD3(5, 20, 0)], f = try #require(TunnelFile(try Self.file([Front(sea: 500, holes: [Hole(kind: 3 | 16 | 128, wide: 8.4, high: 4.5, tracks: [], line: line)]), Front(lat: 46.9, holes: [Hole(kind: 3)])])))
+        let floors = TunnelIndex(f).floors, own = LocalFrame(f.fronts[0].place)
+        func floor(_ x: Double, _ y: Double, _ toward: SIMD2<Double> = SIMD2(0, 1), _ way: WorldWay = .road) -> Double? { floors.floor(at: own.place(SIMD2(x, y)), toward: toward, on: way) }
+        #expect(abs(try #require(floor(0, 5)) - 499.75) < 0.02 && abs(try #require(floor(3, 5, SIMD2(0, -7))) - 499.75) < 0.02 && abs(try #require(floor(2.5, 15, SIMD2(1, 2), .path)) - 499.75) < 0.02)
+        #expect(floor(0, 5, SIMD2(1, 0)) == nil && floor(0, 5, .zero) == nil && floor(0, 5, SIMD2(0, 1), .rail) == nil, "across it, or not known where to, or no way for that")
+        #expect(floor(0, -1) == nil && floor(9, 5) == nil && floor(0, 40) == nil, "beside it")
+        #expect(floors.floor(at: LocalFrame(f.fronts[1].place).place(SIMD2(0, 5)), toward: SIMD2(0, 1), on: .road) == nil, "a long tunnel: its other end is not known")
+    }
+
+    /// Underpasses come last in a square, so that they can be left out from afar.
+    @Test func underpassesAreOnlyDrawnFromNear() throws {
+        let some = [Front(holes: [Hole(kind: 4 | 128, wide: 5, high: 3.5, tracks: [])]), Front(lat: 46.8005)], f = try #require(TunnelFile(try Self.file(some))), i = TunnelIndex(f), only = TunnelIndex(try #require(TunnelFile(try Self.file([some[1]]))))
+        let k = try #require(i.cells.keys.first), m = TunnelMesh(i, k)
+        #expect(i.cells.count == 1 && m.few == TunnelMesh(only, k).indices.count && m.few < m.indices.count && m.few % 3 == 0)
+        let at = LocalFrame(f.fronts[0].place), frame = WorldFrame(MapCamera(middle: f.fronts[0].place, zoom: 16, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), anchor: at, shift: 700, rise: 1)
+        func count(_ y: Double) -> Int { TunnelPart.count(m.indices.count, few: m.few, low: SIMD3(-50, y, 0), high: SIMD3(50, y + 50, 20), frame) }
+        #expect(count(0) == m.indices.count && count(3500) == m.few && count(-9000) == 0)
+    }
+
     // MARK: The picture
 
     /// The part builds, draws a square once it is made, in one call, and gives its memory back.
@@ -362,5 +396,43 @@ struct TunnelTests {
         await p.draw(p.camera(47.4, 9.4, 18, 60))
         part.shrink()
         #expect(part.numbers.bytes == 0)
+    }
+
+    /// `TUNNEL_LOOK`: "name light|dark latitude,longitude,zoom,pitch,bearing", one after a semicolon: the real places, as the app draws them, into the folder `TUNNEL_SHOTS`.
+    @MainActor @Test func pictures() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let list = environment["TUNNEL_LOOK"], let folder = environment["TUNNEL_SHOTS"] else { return }
+        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources")
+        GroundDrawing.folder = resources.appending(path: "Data/Map")
+        let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tunnels/world")), part = TunnelPart()
+        let p = try #require(await WorldPicture(size: CGSize(width: 402, height: 560), scale: 2, feed: feed) { r in
+            r.add(LandPart()); r.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
+            r.add(BridgePart { (try? Data(contentsOf: resources.appending(path: "Data/Map/bridges.bin"))).flatMap { BridgeFile($0) } }); r.add(part); r.add(BuildingPart()); r.add(TreePart())
+        })
+        for t in p.renderer.troubles { print("TROUBLE \(t.prefix(1500))") }
+        for row in list.split(separator: ";") {
+            let w = row.split(separator: " ").map(String.init), n = w[2].split(separator: ",").compactMap { Double($0) }
+            p.renderer.context.look = w[1] == "dark" ? .dark : .light
+            let camera = p.camera(n[0], n[1], n[2], n[3], n[4]), began = Date()
+            // (done once nothing more has come for a while)
+            var quiet = 0, last = -1, gpu: [Double] = []
+            while quiet < 30, Date().timeIntervalSince(began) < 150 {
+                gpu.append(await p.draw(camera).gpu)
+                try await Task.sleep(for: .milliseconds(60))
+                let c = feed.counts, now = c.disk + c.network + c.empty + part.numbers.drawn
+                quiet = now == last && p.renderer.context.ground?.isThere == true && !feed.isBusy ? quiet + 1 : 0
+                last = now
+            }
+            p.write("\(folder)/\(w[0]).png")
+            print("LOOK \(w[0]) \(part.numbers) gpu \(gpu.suffix(20).min() ?? 0) \(feed.counts) \(Int(Date().timeIntervalSince(began))) s")
+        }
+    }
+}
+
+private extension LocalFrame {
+    /// Metres from a frame's middle to a square.
+    static func away(_ k: TileKey, _ at: LocalFrame) -> Double {
+        let r = GroundPages.rect(k), dx = max(0, max(r.west - at.x, at.x - r.east)) / at.metre, dy = max(0, max(r.north - at.y, at.y - r.south)) / at.metre
+        return hypot(dx, dy)
     }
 }

@@ -39,6 +39,8 @@ nonisolated struct TunnelMouth: Sendable {
     var rise: Double { (line[1].z - line[0].z) / max(0.1, simd_distance(SIMD2(line[0].x, line[0].y), SIMD2(line[1].x, line[1].y))) }
     /// Metres above its floor up to which something is built before the land that is left out: the front's wall, or the tube's outside with the slope round it.
     var crown: Double { isFree ? hole.high + 0.4 : front.top - 0.15 - line[0].z }
+    /// How far the front's wall reaches from its middle to both sides.
+    var walls: (left: Double, right: Double) { (middle + front.left, front.rightEnd - middle) }
     /// How much wider than the way in the land is left out where a free tube goes into the slope.
     static let collar = 1.3
     /// A place so far along the way in from the front and so far to the right, both along the front's own lie.
@@ -133,11 +135,16 @@ nonisolated extension TunnelIndex {
         let before = long >= least ? told : start - (long > 1 ? (start - told) / long : m.way) * least
         // (a road may well be steep, but not on the last step before the front)
         let slope = long > 3 ? (start - told) / long * max(-0.25, min(0.25, (m.line[0].z - m.hole.before.z) / long)) : m.way * m.rise
-        let near = min(m.step, 0.35)
+        let near = min(m.step, 0.35), walls = m.walls
+        // (never wider than the wall that stands before the step: where two fronts share the room between them that ends close beside the opening)
+        let left = min(half, max(m.half - 0.1, walls.left - LandCut.ramp)), right = min(half, max(m.half - 0.1, walls.right - LandCut.ramp))
         /// Where the land's step is left out: between its foot and its head, a little wider than the way in.
-        func mouth(_ at: Double) -> [SIMD2<Double>] { [m.place(at - 0.02, -half - 0.6), m.place(at - 0.02, half + 0.6), m.place(at + LandCut.ramp + 0.05, half + 0.6), m.place(at + LandCut.ramp + 0.05, -half - 0.6)] }
+        func mouth(_ at: Double) -> [SIMD2<Double>] {
+            let (l, r) = (min(half + 0.6, walls.left + 0.02), min(half + 0.6, walls.right + 0.02)), end = at + LandCut.ramp + 0.05
+            return [m.place(at - 0.02, -l), m.place(at - 0.02, r), m.place(end, r), m.place(end, -l)]
+        }
         var out: [LandCut?] = []
-        out.append(LandCut(most: sea + m.line[0].z, least: nil, frame, [before - m.front.right * half, before + m.front.right * half, m.place(near, half), m.place(near, -half)], from: start, slope: slope, mouth: m.isFree ? [] : mouth(near), crown: sea + m.line[0].z + m.crown))
+        out.append(LandCut(most: sea + m.line[0].z, least: nil, frame, [before - m.front.right * left, before + m.front.right * right, m.place(near, right), m.place(near, -left)], from: start, slope: slope, mouth: m.isFree ? [] : mouth(near), crown: sea + m.line[0].z + m.crown))
         guard m.isFree else { return out.compactMap(\.self) }
         // The tube stands before the slope: no land in it, as far as one looks in, piece by piece along its line.
         let some = pieces(m.line, min(m.step, TunnelMouth.inside + 1)), wide = m.hole.wide / 2 + room

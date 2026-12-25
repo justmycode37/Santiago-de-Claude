@@ -222,9 +222,10 @@ nonisolated struct TunnelFile: Sendable {
     }
     private static func isInTheCountry(_ p: SIMD3<Int>) -> Bool { (23_000_000...43_000_000).contains(p.x) && (182_000_000...192_000_000).contains(p.y) && (10_000...470_000).contains(p.z) }
 
-    /// The app's; nil without an app round this.
+    /// The app's; without an app round this the repo's, if a test says where that is.
     static func app() -> TunnelFile? {
-        (Bundle.main.url(forResource: "tunnels", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "tunnels", withExtension: "bin"))
+        (Bundle.main.url(forResource: "tunnels", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "tunnels", withExtension: "bin")
+            ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/tunnels.bin") })
             .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(TunnelFile.init)
     }
 }
@@ -241,12 +242,13 @@ nonisolated struct TunnelIndex: Sendable {
     }
     private(set) var cells: [TileKey: Cell] = [:]
     private var near: [SIMD2<Int32>: [Int32]] = [:], nearRoofs: [SIMD2<Int32>: [Int32]] = [:]
+    let floors: TunnelFloors
 
     /// The app's, read once, by whoever is first.
     static let app = TunnelFile.app().map(TunnelIndex.init)
 
     init(_ file: TunnelFile) {
-        self.file = file
+        (self.file, floors) = (file, TunnelFloors(file))
         for (i, f) in file.fronts.enumerated() { put(f.place, f.sea, \.near) { $0.fronts.append(Int32(i)); return Int32(i) } }
         for (i, r) in file.roofs.enumerated() { put(r.place, r.sea, \.nearRoofs) { $0.roofs.append(Int32(i)); return Int32(i) } }
     }

@@ -28,6 +28,8 @@ nonisolated struct TunnelMesh {
     /// Metres above the sea of the square's middle, and of a vertex's unit.
     private(set) var base = 0.0, step = 0.05
     private(set) var vertices: [Vertex] = [], indices: [UInt32] = []
+    /// How many of the indices, from the first on, are not of underpasses: those are small, and only drawn from near.
+    private(set) var few = 0
     /// Metres round the square's middle, and above the sea: what it fills.
     private(set) var low = SIMD3<Double>(repeating: .infinity), high = SIMD3<Double>(repeating: -.infinity)
     var isEmpty: Bool { indices.isEmpty }
@@ -40,8 +42,11 @@ nonisolated struct TunnelMesh {
     init(_ index: TunnelIndex, _ key: TileKey) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
-        for i in index.cells[key]?.fronts ?? [] { front(index.file, index.file.fronts[Int(i)]) }
+        let fronts = (index.cells[key]?.fronts ?? []).map { index.file.fronts[Int($0)] }, isSmall = fronts.map { index.file.holes[$0.holes].allSatisfy(\.isUnderpass) }
+        for (f, small) in zip(fronts, isSmall) where !small { front(index.file, f) }
         for i in index.cells[key]?.roofs ?? [] { roof(index.file, index.file.roofs[Int(i)]) }
+        few = indices.count
+        for (f, small) in zip(fronts, isSmall) where small { front(index.file, f) }
         pack()
     }
 
