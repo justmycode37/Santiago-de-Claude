@@ -54,8 +54,8 @@ nonisolated struct BridgeMesh {
             let b = file.bodies[Int(i)], line = Line(b.points.map { point(file.spines[$0]) }, b.points.map { SIMD2(Double(file.sides[$0].x), Double(file.sides[$0].y)) / 100 })
             guard (line.length >= Self.long) == isLong else { continue }
             let widest = line.sides.reduce(0.0) { max($0, $1.x + $1.y) }
-            deck(line, b.goesOn, tone: Self.body, width: widest, thick: min(1.4, 0.45 + line.length * 0.03), under: true, sink: 0.14, stays: b.isFunicular)
-            stand(line, b.structure, isPath: false, isRail: false, thick: min(1.4, 0.45 + line.length * 0.03) + 0.14, own: { file.pieces[$0].body == Int(i) })
+            deck(line, b.goesOn, tone: Self.body, width: widest, thick: min(1.4, 0.45 + line.length * 0.03), under: true, sink: 0.25, stays: b.isFunicular)
+            stand(line, b.structure, isPath: false, isRail: false, thick: min(1.4, 0.45 + line.length * 0.03) + 0.25, own: { file.pieces[$0].body == Int(i) })
         }
         let joints = BridgeJoints(index: index) { [frame] i in
             let p = file.pieces[i], half = Double(p.width) / 2 + Self.margin(p.way)
