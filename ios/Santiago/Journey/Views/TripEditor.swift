@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The trip on its card at the top of the screen (src/app/trip-ends.ts): where from, by which stop, where to, and under it when,
-/// the stop on the way and the options. Every change plans again. What it opens is presented by the sheet (`TripSheets`).
+/// The trip on its card at the top of the screen (src/app/trip-ends.ts): where from, by which stops, where to, and under it when,
+/// the stops on the way and the options. Every change plans again. What it opens is presented by the sheet (`TripSheets`).
 ///
 /// The same on the timetable's page, where the ends are on a card, and on glass over the map (`TripCard`).
 struct TripEditor: View {
@@ -57,19 +57,27 @@ struct TripEditor: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 10)
-        .animation(.snappy(duration: 0.25), value: store.via == nil)
+        .animation(.snappy(duration: 0.25), value: store.vias.count)
     }
 
     private var rows: some View {
         VStack(spacing: 0) {
             row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.originID == nil)
             line
-            if let via = store.via {
-                row(.via, name: via.place.title, isPlaceholder: false, clear: { Haptics.play(.select); store.via = nil; app.planTripAgain() })
+            ForEach(store.viaRows) { v in
+                row(.via(v.i), name: v.via.place.title, detail: store.vias.count > 1 ? JourneyVia.stayText(v.via.stayS, chip: true) : nil, isPlaceholder: false,
+                    clear: { change { store.removeVia(at: v.i) } })
+                    .modifier(ViaMoves(i: v.i, change: change))
                 line
             }
             row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil, clear: app.to == nil ? nil : { clear() })
         }
+    }
+
+    private func change(_ vias: () -> Void) {
+        Haptics.play(.select)
+        vias()
+        app.planTripAgain()
     }
 
     private var swapButton: some View {
@@ -89,14 +97,18 @@ struct TripEditor: View {
     private var line: some View { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 34) }
 
     /// One end: it opens the search; the small ✕ at its end empties it.
-    private func row(_ end: TripEnd, name: String, isPlaceholder: Bool, clear: (() -> Void)? = nil) -> some View {
+    private func row(_ end: TripEnd, name: String, detail: String? = nil, isPlaceholder: Bool, clear: (() -> Void)? = nil) -> some View {
         let weight: Font.Weight = end == .to && !isPlaceholder ? .semibold : .regular
         return HStack(spacing: 0) {
             Button { app.tripSheet = .end(end) } label: {
                 HStack(spacing: 12) {
                     mark(end).frame(width: 22)
-                    Text(verbatim: name).font(.body.weight(weight)).foregroundStyle(isPlaceholder ? Color.secondary : Color.primary)
-                        .lineLimit(size.isAccessibilitySize ? 2 : 1).multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: name).font(.body.weight(weight)).foregroundStyle(isPlaceholder ? Color.secondary : Color.primary)
+                            .lineLimit(size.isAccessibilitySize ? 2 : 1).multilineTextAlignment(.leading)
+                        if let detail { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                    .padding(.vertical, detail == nil ? 0 : 5)
                     Spacer(minLength: 0)
                 }
                 .frame(minHeight: 46)
@@ -104,8 +116,8 @@ struct TripEditor: View {
             }
             .buttonStyle(PressFade())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(end == .from ? "Starting point" : end == .via ? "Via stop" : "Destination")
-            .accessibilityValue(Text(verbatim: name))
+            .accessibilityLabel(end == .from ? "Starting point" : end.isVia ? "Via stop" : "Destination")
+            .accessibilityValue(Text(verbatim: [name, detail].compactMap { $0 }.joined(separator: ", ")))
             .accessibilityHint("Opens the search")
             .accessibilityAddTraits(.isButton)
             if let clear {
@@ -113,7 +125,8 @@ struct TripEditor: View {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(PressFade())
-                .accessibilityLabel(end == .via ? "Remove the via stop" : "Clear the destination")
+                .accessibilityLabel(end.isVia ? "Remove the via stop" : "Clear the destination")
+                .accessibilityValue(Text(verbatim: end.isVia ? name : ""))
             }
         }
     }
@@ -150,12 +163,13 @@ struct TripEditor: View {
         WrapLayout(spacing: 8, lineSpacing: 8) {
             word(Text(verbatim: store.query.title), isOpening: true) { app.tripSheet = .time }
                 .accessibilityLabel(Text("Change the time: \(store.query.title)"))
-            if let via = store.via {
+            if let via = store.via, via.more.isEmpty {
                 word(Text(verbatim: JourneyVia.stayText(via.stayS, chip: true)), isOpening: true) { app.tripSheet = .options }
                     .accessibilityLabel("Minimum stay at the via stop")
                     .accessibilityValue(Text(verbatim: JourneyVia.stayText(via.stayS)))
-            } else if app.to != nil, store.features.contains("via"), store.join == nil {
-                word(Text("Via"), symbol: "plus") { app.tripSheet = .end(.via) }
+            }
+            if store.takesAnotherVia {
+                word(Text("Via"), symbol: "plus") { app.tripSheet = .end(.via(store.vias.count)) }
                     .accessibilityLabel("Add a via stop")
             }
             word(Text("Options")) { app.tripSheet = .options }
@@ -229,7 +243,7 @@ struct TripSheets: ViewModifier {
             }) { sheet in
                 switch sheet {
                 case .end(let end):
-                    PlacePicker(end: end, stationsOnly: end == .via && !store.features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
+                    PlacePicker(end: end, stationsOnly: end.isVia && !store.features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
                 case .time:
                     JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { Haptics.play(.select); store.query = $0; app.planTripAgain() }
                 case .options:
@@ -244,7 +258,40 @@ struct TripSheets: ViewModifier {
     }
 }
 
-/// The trip's options: the stay at the stop on the way, less outside, and the way to the walking settings.
+/// One of several stops on the way: held, it is dragged to another's place, or moved from its menu; with VoiceOver by its actions.
+private struct ViaMoves: ViewModifier {
+    let i: Int
+    let change: (() -> Void) -> Void
+    @Environment(JourneyStore.self) private var store
+    @State private var isTarget = false
+
+    func body(content: Content) -> some View {
+        let last = store.vias.count - 1
+        if last < 1 { content } else {
+            content
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary).opacity(isTarget ? 1 : 0))
+                .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .onDrag { store.draggedVia = i; return NSItemProvider(object: store.vias[i].place.title as NSString) }
+                .onDrop(of: [.text], isTargeted: $isTarget) { _ in
+                    guard let from = store.draggedVia, from != i else { return false }
+                    store.draggedVia = nil
+                    change { store.moveVia(at: from, to: i) }
+                    return true
+                }
+                .contextMenu {
+                    if i > 0 { Button("Move up", systemImage: "arrow.up") { change { store.moveVia(at: i, to: i - 1) } } }
+                    if i < last { Button("Move down", systemImage: "arrow.down") { change { store.moveVia(at: i, to: i + 1) } } }
+                    Button("Remove", systemImage: "trash", role: .destructive) { change { store.removeVia(at: i) } }
+                }
+                .accessibilityActions {
+                    if i > 0 { Button("Move the via stop up") { change { store.moveVia(at: i, to: i - 1) } } }
+                    if i < last { Button("Move the via stop down") { change { store.moveVia(at: i, to: i + 1) } } }
+                }
+        }
+    }
+}
+
+/// The trip's options: the stops on the way with the stay at each, less outside, and the way to the walking settings.
 private struct TripOptionsSheet: View {
     let openSettings: () -> Void
 
@@ -257,11 +304,23 @@ private struct TripOptionsSheet: View {
         NavigationStack {
             GroupedList {
                 if let via = store.via {
-                    Section {
-                        Picker("Minimum stay at the via stop", selection: Binding(get: { store.via?.stayS ?? 0 }, set: { Haptics.play(.select); store.via?.stayS = $0; app.planTripAgain() })) {
-                            ForEach(JourneyVia.stays(with: via.stayS), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
-                        }
-                    } header: { Text(verbatim: via.place.title).textCase(nil) }
+                    if via.more.isEmpty {
+                        Section { stay(at: 0, of: via, Text("Minimum stay at the via stop")) } header: { Text(verbatim: via.place.title).textCase(nil) }
+                    } else {
+                        Section {
+                            ForEach(store.viaRows) { v in
+                                stay(at: v.i, of: v.via, Text(verbatim: v.via.place.title))
+                                    .accessibilityLabel(Text(verbatim: v.via.place.title))
+                                    .accessibilityHint("Minimum stay at the via stop")
+                                    .accessibilityActions {
+                                        if v.i > 0 { Button("Move the via stop up") { change { store.moveVia(at: v.i, to: v.i - 1) } } }
+                                        if v.i < store.vias.count - 1 { Button("Move the via stop down") { change { store.moveVia(at: v.i, to: v.i + 1) } } }
+                                    }
+                            }
+                            .onMove { from, to in change { store.moveVias(from, to: to) } }
+                            .onDelete { at in change { at.sorted(by: >).forEach(store.removeVia) } }
+                        } header: { Text("Via stops").textCase(nil) } footer: { Text("Hold a stop and drag it to change the order.") }
+                    }
                 }
                 Section {
                     Toggle("Less outside", isOn: Binding(get: { settings.settings.lessOutside }, set: {
@@ -285,6 +344,19 @@ private struct TripOptionsSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func change(_ vias: () -> Void) {
+        Haptics.play(.select)
+        vias()
+        app.planTripAgain()
+    }
+
+    private func stay(at i: Int, of via: JourneyVia, _ label: Text) -> some View {
+        let others = store.vias.reduce(0) { $0 + $1.stayS } - via.stayS
+        return Picker(selection: Binding(get: { store.vias.indices.contains(i) ? store.vias[i].stayS : 0 }, set: { s in change { store.setStay(s, at: i) } })) {
+            ForEach(JourneyVia.stays(with: via.stayS, room: JourneyVia.longestStay - others), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
+        } label: { label }
     }
 }
 
