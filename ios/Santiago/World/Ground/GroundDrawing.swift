@@ -9,23 +9,23 @@ actor GroundDrawing {
     /// A tile read, and which of its areas and lines each layer of the style takes: light and dark have layers of their own.
     private final class Read {
         let tile: VectorTile
-        /// For the pages with and without open underpasses.
+        /// For the pages with and without open underpasses. `takes` does not key on zoom because no layer filter depends on zoom.
         struct Kind: Hashable { var dark: Bool, hasOpen: Bool }
-        struct BoundKey: Hashable { var dark: Bool, zoomBits: UInt64, hasOpen: Bool }
+        struct PaintKey: Hashable { var dark: Bool, zoomBits: UInt64, hasOpen: Bool }
         var takes: [Kind: [Int: [Int32]]] = [:], used = 0
-        var boundPaint: [BoundKey: [Int: BoundPaintPair]] = [:]
-        var valueIndices: [String: ValueIndex] = [:]
+        var paintMemo: [PaintKey: [Int: PaintMemoPair]] = [:]
+        var hasBridge: Bool?
         struct Parts { var points: [SIMD2<Int32>] = [], lines: [Range<Int>] = [] }
         /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open.
         private(set) var left: [Int32: Parts] = [:], open: [Int32: Parts] = [:]
         private var isLookedAt = false
         init(_ t: VectorTile) { tile = t }
 
-        func valueIndex(for name: String, _ layer: VectorTile.Layer) -> ValueIndex {
-            if let cached = valueIndices[name] { return cached }
-            let made = ValueIndex(layer.values)
-            valueIndices[name] = made
-            return made
+        func transportHasBridge(_ layer: VectorTile.Layer) -> Bool {
+            if let h = hasBridge { return h }
+            let h = layer.values.contains(.text("bridge"))
+            hasBridge = h
+            return h
         }
 
         func look(_ decks: BridgeIndex, _ key: TileKey) {
@@ -178,23 +178,21 @@ actor GroundDrawing {
             if Task.isCancelled { return }
             guard let read = tile(l.source), let layer = read.tile.layers[l.from] else { continue }
             let isWay = decks != nil && l.from == "transportation", hasOpen = isWay && !read.open.isEmpty
-            let kind = Read.Kind(dark: dark, hasOpen: hasOpen), valIdx = read.valueIndex(for: l.from, layer)
+            let kind = Read.Kind(dark: dark, hasOpen: hasOpen)
             let takes = read.takes[kind]?[i] ?? {
-                let mf = l.filter.map { BoundRule.bind($0, zoom: zoom, layer: layer, valIdx: valIdx, hideBrunnel: false) }
-                let of = hasOpen ? l.filter.map { BoundRule.bind($0, zoom: zoom, layer: layer, valIdx: valIdx, hideBrunnel: true) } : nil
-                let built = Self.buildTakes(l, layer: layer, read: read, zoom: zoom, hasOpen: hasOpen, mainFilter: mf, openFilter: of)
+                let built = Self.buildTakes(l, layer: layer, read: read, zoom: zoom, hasOpen: hasOpen)
                 read.takes[kind, default: [:]][i] = built
                 return built
             }()
             guard !takes.isEmpty else { continue }
             let scale = side * times / Double(layer.extent), room = 40.0
-            let bKey = Read.BoundKey(dark: dark, zoomBits: zoomBits, hasOpen: hasOpen)
-            var pair: BoundPaintPair? = read.boundPaint[bKey]?[i]
-            if let p = pair, p.main.isZeroOpacity && (p.open?.isZeroOpacity ?? true) { continue }
+            let pKey = Read.PaintKey(dark: dark, zoomBits: zoomBits, hasOpen: hasOpen)
+            var pair: PaintMemoPair? = read.paintMemo[pKey]?[i]
+            if let p = pair, p.isConstantSkip { continue }
 
             var lineStateSet = false
             let bend = l.bend / metres, tight = 3.0 / metres
-            let brunnelKey: UInt32? = (decks != nil && isWay && valIdx.hasBridge) ? layer.keys["brunnel"] : nil
+            let brunnelKey: UInt32? = (decks != nil && isWay && read.transportHasBridge(layer)) ? layer.keys["brunnel"] : nil
             @inline(__always) func at(_ p: SIMD2<Int32>) -> CGPoint { CGPoint(x: Double(p.x) * scale - cornerX, y: Double(p.y) * scale - cornerY) }
 
             layer.tags.withUnsafeBufferPointer { tagsBuf in
@@ -207,11 +205,11 @@ actor GroundDrawing {
                         guard highX > -room, highY > -room, lowX < fullD + room, lowY < fullD + room else { continue }
 
                         if pair == nil {
-                            let main = BoundPaint(l, zoom: zoom, layer: layer, valIdx: valIdx, hideBrunnel: false)
-                            let openB = hasOpen ? BoundPaint(l, zoom: zoom, layer: layer, valIdx: valIdx, hideBrunnel: true) : nil
-                            let made = BoundPaintPair(main: main, open: openB)
-                            read.boundPaint[bKey, default: [:]][i] = made; pair = made
-                            if main.isZeroOpacity && (openB?.isZeroOpacity ?? true) { break }
+                            let rules = Self.paintRules(l)
+                            let main = RuleMemo<RawPaint>(rules: rules, zoom: zoom, layer: layer, isOpen: false)
+                            let openM = hasOpen ? RuleMemo<RawPaint>(rules: rules, zoom: zoom, layer: layer, isOpen: true) : nil
+                            let made = PaintMemoPair(main: main, open: openM)
+                            read.paintMemo[pKey, default: [:]][i] = made; pair = made
                         }
                         let okTags = f.tags.lowerBound >= 0 && f.tags.upperBound <= tagsCount && f.tags.lowerBound <= f.tags.upperBound
                         let safeLo = okTags ? f.tags.lowerBound : 0, safeHi = okTags ? f.tags.upperBound : 0
@@ -219,7 +217,7 @@ actor GroundDrawing {
                         // (what a deck carries is painted on that; a bridge that is not drawn for itself stays in the picture, or the road would stop at the river)
                         var lines = layer.lines[f.lines], from = layer.points
                         if let decks, let bk = brunnelKey {
-                            let bvi = BoundRule.findVal(bk, tagsP, safeLo, safeHi, valsCount)
+                            let bvi = Self.findVal(bk, tagsP, safeLo, safeHi, valsCount)
                             if bvi >= 0 && valsBuf[bvi] == .text("bridge") {
                                 lines = bare(f, layer, decks, page, up)[...]
                                 if lines.isEmpty { continue }
@@ -230,29 +228,26 @@ actor GroundDrawing {
                             (from, lines) = (left.points, left.lines[...]); if lines.isEmpty { continue }
                         }
 
-                        let bl = (isOpen ? pair!.open : nil) ?? pair!.main
-                        let ctx = EvalCtx(f: f, layer: layer, zoom: zoom, isOpen: isOpen, tagsP: tagsP, tLo: safeLo, tHi: safeHi, vals: valsBuf)
-                        guard case var .colour(v) = bl.colour.eval(ctx) else { continue }
-                        v.w *= Float(bl.opacity.eval(ctx).number ?? 1)
-                        var width = 0.0
+                        let memo = (isOpen ? pair!.open : nil) ?? pair!.main
+                        let rp = memo.get(f, tagsP: tagsP, tLo: safeLo, tHi: safeHi, valCount: valsCount) {
+                            Self.evalRawPaint(l, GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: isOpen))
+                        }
+                        if rp.skip {
+                            if pair!.isConstantSkip { break }
+                            continue
+                        }
+                        var v = rp.colour, width = 0.0
                         if !l.isArea {
-                            width = (bl.width.eval(ctx).number ?? 0) * points
-                            if let wide = bl.metres?.eval(ctx).number { width = max(l.thinnest, wide / metres + l.more) }
-                            if let rw = bl.roundWidth, bl.roundFilter?.eval(ctx).isTrue ?? true,
-                               let inner = rw.eval(ctx).number, inner > 0 { width = inner * points + l.more }
+                            width = rp.baseWidth
+                            if let wide = rp.metres { width = max(l.thinnest, wide / metres + l.more) }
+                            if let inner = rp.roundInner { width = inner * points + l.more }
                             // (never thinner for it than a line that is still seen: from afar it stays as the flat map has it)
                             if let widest = l.widest { width = min(width, max(widest / metres, 1.8)) }
                             // (a soft line is as much lighter as it is wider)
-                            let blur = (bl.blur.eval(ctx).number ?? 0) * points
-                            if blur > 1.5 { v.w *= Float(width / (width + blur)) }
-                            guard width > 0.05 else { continue }
-                        }
-                        guard v.w > 0.01 else { continue }
-                        if !l.isArea {
+                            if rp.blur > 1.5 { v.w *= Float(width / (width + rp.blur)) }
+                            guard width > 0.05, v.w > 0.01 else { continue }
                             dashBuf.removeAll(keepingCapacity: true)
-                            if let dRule = bl.dash, case let .list(d) = dRule.eval(ctx) {
-                                for item in d { if let num = item.number { dashBuf.append(CGFloat(max(0.1, num * width))) } }
-                            }
+                            if let d = rp.dash { for num in d { dashBuf.append(CGFloat(max(0.1, num * width))) } }
                         }
 
                         c.beginPath()
@@ -264,7 +259,7 @@ actor GroundDrawing {
                             var last = from[points.lowerBound]
                             for j in points.dropFirst() {
                                 let p = from[j], d = p &- last
-                                if j < points.upperBound - 1, Double(max(abs(d.x), abs(d.y))) * scale < 0.35 { continue }
+                                if j < points.upperBound - 1, Double(max(d.x.magnitude, d.y.magnitude)) * scale < 0.35 { continue }
                                 c.addLine(to: at(p))
                                 last = p
                             }
@@ -292,235 +287,192 @@ actor GroundDrawing {
         }
     }
 
-    private static func buildTakes(_ l: GroundStyle.Layer, layer: VectorTile.Layer, read: Read, zoom: Double, hasOpen: Bool, mainFilter: BoundRule?, openFilter: BoundRule?) -> [Int32] {
-        if case let .constant(v)? = mainFilter, !v.isTrue, (!hasOpen || { if case let .constant(ov)? = openFilter { !ov.isTrue } else { false } }()) { return [] }
+    private static func buildTakes(_ l: GroundStyle.Layer, layer: VectorTile.Layer, read: Read, zoom: Double, hasOpen: Bool) -> [Int32] {
         let features = layer.features
+        let mainMemo = l.filter.map { RuleMemo<Bool>(rules: [$0], zoom: zoom, layer: layer, isOpen: false) }
+        let openMemo = hasOpen ? l.filter.map { RuleMemo<Bool>(rules: [$0], zoom: zoom, layer: layer, isOpen: true) } : nil
         var list: [Int32] = []
-        list.reserveCapacity((mainFilter == nil && !l.isArea && !hasOpen) ? features.count : (features.count / 4))
+        list.reserveCapacity((l.filter == nil && !l.isArea && !hasOpen) ? features.count : (features.count / 4))
         layer.tags.withUnsafeBufferPointer { tagsBuf in
-            layer.values.withUnsafeBufferPointer { valsBuf in
-                let tagsP = tagsBuf.baseAddress, tagsCount = tagsBuf.count
-                for k in 0..<features.count {
-                    let f = features[k]
-                    if l.isArea && f.kind != .area { continue }
-                    let ok = f.tags.lowerBound >= 0 && f.tags.upperBound <= tagsCount && f.tags.lowerBound <= f.tags.upperBound
-                    let lo = ok ? f.tags.lowerBound : 0, hi = ok ? f.tags.upperBound : 0
-                    if mainFilter?.eval(EvalCtx(f: f, layer: layer, zoom: zoom, isOpen: false, tagsP: tagsP, tLo: lo, tHi: hi, vals: valsBuf)).isTrue ?? true { list.append(Int32(k)) }
-                    if hasOpen && read.open[Int32(k)] != nil, openFilter?.eval(EvalCtx(f: f, layer: layer, zoom: zoom, isOpen: true, tagsP: tagsP, tLo: lo, tHi: hi, vals: valsBuf)).isTrue ?? true { list.append(~Int32(k)) }
+            let tagsP = tagsBuf.baseAddress, tagsCount = tagsBuf.count, valCount = layer.values.count
+            for k in 0..<features.count {
+                let f = features[k]
+                if l.isArea && f.kind != .area { continue }
+                let ok = f.tags.lowerBound >= 0 && f.tags.upperBound <= tagsCount && f.tags.lowerBound <= f.tags.upperBound
+                let lo = ok ? f.tags.lowerBound : 0, hi = ok ? f.tags.upperBound : 0
+                let keepMain = mainMemo?.get(f, tagsP: tagsP, tLo: lo, tHi: hi, valCount: valCount) {
+                    l.filter!.value(GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: false)).isTrue
+                } ?? true
+                if keepMain { list.append(Int32(k)) }
+                if !keepMain && !hasOpen && (mainMemo?.isConstant ?? false) { break }
+                if hasOpen && read.open[Int32(k)] != nil {
+                    let keepOpen = openMemo?.get(f, tagsP: tagsP, tLo: lo, tHi: hi, valCount: valCount) {
+                        l.filter!.value(GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: true)).isTrue
+                    } ?? true
+                    if keepOpen { list.append(~Int32(k)) }
                 }
             }
         }
         return list
     }
 
-    // MARK: Pre-bound style rules
+    // MARK: Rule memoization (calls GroundStyle.Rule.value on cache misses)
 
-    private struct ValueIndex {
-        /// MapValue -> unique index in `layer.values`, or `-1` if duplicated.
-        let map: [MapValue: Int32], count: Int, hasNone: Bool, hasBridge: Bool
-        init(_ values: [MapValue]) {
-            var m: [MapValue: Int32] = [:], foundNone = false, foundBridge = false
-            m.reserveCapacity(values.count)
-            for (i, v) in values.enumerated() {
-                if v == .none { foundNone = true } else if v == .text("bridge") { foundBridge = true }
-                m[v] = m[v] == nil ? Int32(i) : -1
+    nonisolated static func findVal(_ keyID: UInt32, _ tagsP: UnsafePointer<UInt32>?, _ tLo: Int, _ tHi: Int, _ valCount: Int) -> Int {
+        guard let p = tagsP else { return -1 }
+        var i = tLo
+        while i &+ 1 < tHi { if p[i] == keyID { let v = Int(p[i &+ 1]); return v < valCount ? v : -1 }; i &+= 2 }
+        return -1
+    }
+
+    nonisolated struct RawPaint: Equatable {
+        var skip = false
+        var colour: SIMD4<Float> = .zero
+        var baseWidth = 0.0, blur = 0.0
+        var metres: Double? = nil, roundInner: Double? = nil
+        var dash: [Double]? = nil
+        static let skipped = RawPaint(skip: true)
+    }
+
+    private struct PaintMemoPair {
+        let main: RuleMemo<RawPaint>, open: RuleMemo<RawPaint>?
+        var isConstantSkip: Bool {
+            main.isConstant && (main.cachedConstant?.skip ?? false) && (open.map { $0.isConstant && ($0.cachedConstant?.skip ?? false) } ?? true)
+        }
+    }
+
+    nonisolated static func paintRules(_ l: GroundStyle.Layer) -> [GroundStyle.Rule] {
+        var rules = [l.colour, l.opacity]
+        if !l.isArea {
+            rules.append(l.width); rules.append(l.blur)
+            if let d = l.dash { rules.append(d) }
+            if let m = l.metres { rules.append(m) }
+            if let r = l.round { if let f = r.filter { rules.append(f) }; rules.append(r.width) }
+        }
+        return rules
+    }
+
+    nonisolated static func evalRawPaint(_ l: GroundStyle.Layer, _ scene: GroundStyle.Scene) -> RawPaint {
+        guard case var .colour(v) = l.colour.value(scene) else { return .skipped }
+        v.w *= Float(l.opacity.value(scene).number ?? 1)
+        guard v.w > 0.01 else { return .skipped }
+        if l.isArea { return RawPaint(colour: v) }
+        let baseWidth = (l.width.value(scene).number ?? 0) * points
+        let wide = l.metres?.value(scene).number
+        let roundInner: Double? = if let r = l.round, r.filter?.value(scene).isTrue ?? true, let inner = r.width.value(scene).number, inner > 0 { inner } else { nil }
+        let blur = (l.blur.value(scene).number ?? 0) * points
+        var dash: [Double]? = nil
+        if case let .list(d)? = l.dash?.value(scene) { dash = d.compactMap(\.number) }
+        return RawPaint(colour: v, baseWidth: baseWidth, blur: blur, metres: wide, roundInner: roundInner, dash: dash)
+    }
+
+    /// Memoizes `GroundStyle.Rule.value` by the tag value indices of only the keys the rules read (and `feature.kind` if `$type` is used).
+    nonisolated final class RuleMemo<Value> {
+        private struct Key8: Hashable { var a = SIMD4<Int32>(repeating: -1), b = SIMD4<Int32>(repeating: -1), kind: UInt8 = 0 }
+        private enum Mode: UInt8 { case constant, one, small, many }
+        private static var maxFlatValues: Int { 1024 }
+        private static var maxDictEntries: Int { 4096 }
+
+        private let mode: Mode, key0: UInt32, usesType: Bool
+        private let keys: [UInt32], slots: [Int8]
+        private var constVal: Value?
+        private var flat: [Value?] = []
+        private var dict8: [Key8: Value] = [:]
+        private var dictN: [[Int32]: Value] = [:]
+
+        var isConstant: Bool { mode == .constant }
+        var cachedConstant: Value? { constVal }
+
+        init(rules: [GroundStyle.Rule], zoom: Double, layer: VectorTile.Layer, isOpen: Bool) {
+            var seenKeys: Set<UInt32> = [], collected: [UInt32] = [], needsType = false
+            for r in rules { Self.collect(r, zoom: zoom, layer: layer, hideBrunnel: isOpen, seen: &seenKeys, keys: &collected, usesType: &needsType) }
+            (keys, usesType, key0) = (collected, needsType, collected.first ?? 0)
+            if collected.isEmpty && !needsType {
+                (mode, slots) = (.constant, [])
+            } else if collected.count == 1 && !needsType && layer.values.count <= Self.maxFlatValues {
+                (mode, slots, flat) = (.one, [], [Value?](repeating: nil, count: layer.values.count + 1))
+            } else if collected.count <= 8 && (collected.isEmpty || Int(collected.max()!) < 64) {
+                mode = .small
+                if collected.isEmpty {
+                    slots = []
+                } else {
+                    var s = [Int8](repeating: -1, count: Int(collected.max()!) + 1)
+                    for (idx, kid) in collected.enumerated() { s[Int(kid)] = Int8(idx) }
+                    slots = s
+                }
+            } else {
+                (mode, slots) = (.many, [])
             }
-            (map, count, hasNone, hasBridge) = (m, values.count, foundNone, foundBridge)
-        }
-    }
-
-    private struct BoundPaintPair { let main: BoundPaint, open: BoundPaint? }
-
-    private struct BoundPaint {
-        let colour, opacity, width, blur: BoundRule
-        let dash, metres, roundFilter, roundWidth: BoundRule?
-        let isZeroOpacity: Bool
-        init(_ l: GroundStyle.Layer, zoom: Double, layer: VectorTile.Layer, valIdx: ValueIndex, hideBrunnel: Bool) {
-            func b(_ r: GroundStyle.Rule) -> BoundRule { BoundRule.bind(r, zoom: zoom, layer: layer, valIdx: valIdx, hideBrunnel: hideBrunnel) }
-            (colour, opacity) = (b(l.colour), b(l.opacity))
-            if l.isArea { (width, blur, dash, metres, roundFilter, roundWidth) = (.constant(.number(0)), .constant(.number(0)), nil, nil, nil, nil) }
-            else { (width, blur, dash, metres, roundFilter, roundWidth) = (b(l.width), b(l.blur), l.dash.map(b), l.metres.map(b), l.round?.filter.map(b), l.round.map { b($0.width) }) }
-            if case let .constant(op) = opacity, (op.number ?? 1) <= 0.01 { isZeroOpacity = true }
-            else if case let .constant(.colour(col)) = colour, col.w <= 0.01 { isZeroOpacity = true }
-            else { isZeroOpacity = false }
-        }
-    }
-
-    private struct EvalCtx {
-        let f: VectorTile.Feature, layer: VectorTile.Layer, zoom: Double, isOpen: Bool
-        let tagsP: UnsafePointer<UInt32>?, tLo: Int, tHi: Int, vals: UnsafeBufferPointer<MapValue>
-    }
-
-    private indirect enum BoundRule {
-        case constant(MapValue), get(UInt32), has(UInt32), eq(UInt32, Int32, BoundRule, BoundRule)
-        case lut(UInt32, [MapValue], MapValue), match(UInt32, [Int32], Int32, [BoundRule])
-        case typeMask(UInt8), lerp(BoundRule, BoundRule, Double)
-        case all([BoundRule]), any([BoundRule]), not(BoundRule), equal(BoundRule, BoundRule), fallback(GroundStyle.Rule)
-
-        private static let maxLUTValues = 256
-        var isConstant: Bool { if case .constant = self { true } else { false } }
-        var isGuaranteedFlag: Bool {
-            switch self { case .has, .typeMask, .all, .any, .not, .equal: true; case let .constant(v): if case .flag = v { true } else { false }; default: false }
         }
 
-        @inline(__always) static func findVal(_ keyID: UInt32, _ tagsP: UnsafePointer<UInt32>?, _ tLo: Int, _ tHi: Int, _ valCount: Int) -> Int {
-            guard let p = tagsP else { return -1 }
-            var i = tLo
-            while i &+ 1 < tHi { if p[i] == keyID { let v = Int(p[i &+ 1]); return v < valCount ? v : -1 }; i &+= 2 }
-            return -1
-        }
-
-        static func bind(_ rule: GroundStyle.Rule, zoom: Double, layer: VectorTile.Layer, valIdx: ValueIndex, hideBrunnel: Bool) -> BoundRule {
-            func b(_ r: GroundStyle.Rule) -> BoundRule { bind(r, zoom: zoom, layer: layer, valIdx: valIdx, hideBrunnel: hideBrunnel) }
+        private static func collect(_ rule: GroundStyle.Rule, zoom: Double, layer: VectorTile.Layer, hideBrunnel: Bool, seen: inout Set<UInt32>, keys: inout [UInt32], usesType: inout Bool) {
+            func walk(_ r: GroundStyle.Rule) { collect(r, zoom: zoom, layer: layer, hideBrunnel: hideBrunnel, seen: &seen, keys: &keys, usesType: &usesType) }
+            func walkCurve(_ list: [(Double, GroundStyle.Rule)]) {
+                guard let first = list.first, let last = list.last else { return }
+                if zoom <= first.0 { walk(first.1) }
+                else if zoom >= last.0 { walk(last.1) }
+                else { let i = list.lastIndex { $0.0 <= zoom } ?? 0; walk(list[i].1); if i + 1 < list.count { walk(list[i + 1].1) } }
+            }
             switch rule {
-            case let .value(v): return .constant(v)
-            case .zoom: return .constant(.number(zoom))
-            case let .get(k):
-                return (hideBrunnel && k == "brunnel") ? .constant(.none) : (layer.keys[k].map(BoundRule.get) ?? .constant(.none))
-            case let .has(k):
-                guard !(hideBrunnel && k == "brunnel"), let keyID = layer.keys[k] else { return .constant(.flag(false)) }
-                if !valIdx.hasNone { return .has(keyID) }
-                return valIdx.count <= maxLUTValues ? .lut(keyID, layer.values.map { .flag($0 != .none) }, .flag(false)) : .not(.equal(.get(keyID), .constant(.none)))
-            case let .not(sub):
-                let r = b(sub)
-                if case let .constant(v) = r { return .constant(.flag(!v.isTrue)) }
-                if case let .typeMask(m) = r { return .typeMask(m ^ 0b1110) }
-                if case let .lut(k, t, m) = r { return .lut(k, t.map { .flag(!$0.isTrue) }, .flag(!m.isTrue)) }
-                return .not(r)
-            case let .all(list):
-                var out: [BoundRule] = []
-                for sub in list {
-                    let r = b(sub)
-                    if case let .constant(v) = r { if !v.isTrue { return .constant(.flag(false)) }; continue }
-                    out.append(r)
-                }
-                return out.isEmpty ? .constant(.flag(true)) : (out.count == 1 && out[0].isGuaranteedFlag ? out[0] : .all(out))
-            case let .any(list):
-                var out: [BoundRule] = []
-                for sub in list {
-                    let r = b(sub)
-                    if case let .constant(v) = r { if v.isTrue { return .constant(.flag(true)) }; continue }
-                    out.append(r)
-                }
-                return out.isEmpty ? .constant(.flag(false)) : (out.count == 1 && out[0].isGuaranteedFlag ? out[0] : .any(out))
-            case let .equal(a, rhs):
-                let ba = b(a), bb = b(rhs)
-                if case let .constant(va) = ba, case let .constant(vb) = bb { return .constant(.flag(va == vb)) }
-                func mask(_ v: MapValue) -> UInt8 { guard case let .text(s) = v else { return 0 }; return s == "Point" ? 2 : s == "LineString" ? 4 : s == "Polygon" ? 8 : 0 }
-                if case .type = a, case let .constant(vb) = bb { return .typeMask(mask(vb)) }
-                if case .type = rhs, case let .constant(va) = ba { return .typeMask(mask(va)) }
-                func eqKey(_ k: UInt32, _ t: MapValue) -> BoundRule {
-                    if t == .none {
-                        if !valIdx.hasNone { return .not(.has(k)) }
-                        return valIdx.count <= maxLUTValues ? .lut(k, layer.values.map { .flag($0 == .none) }, .flag(true)) : .equal(.get(k), .constant(.none))
-                    }
-                    guard let idx = valIdx.map[t] else { return .constant(.flag(false)) }
-                    if idx >= 0 { return .eq(k, idx, .constant(.flag(true)), .constant(.flag(false))) }
-                    return valIdx.count <= maxLUTValues ? .lut(k, layer.values.map { .flag($0 == t) }, .flag(false)) : .equal(.get(k), .constant(t))
-                }
-                if case let .get(k) = ba, case let .constant(t) = bb { return eqKey(k, t) }
-                if case let .get(k) = bb, case let .constant(t) = ba { return eqKey(k, t) }
-                return .equal(ba, bb)
+            case .value, .zoom: break
+            case .type: usesType = true
+            case let .get(k), let .has(k):
+                if !(hideBrunnel && k == "brunnel"), let kid = layer.keys[k], seen.insert(kid).inserted { keys.append(kid) }
+            case let .match(v, table, otherwise): walk(v); for r in table.values { walk(r) }; walk(otherwise)
+            case let .choice(list, otherwise): for (test, v) in list { walk(test); walk(v) }; walk(otherwise)
             case let .steps(x, list):
-                guard case let .constant(xv) = b(x) else { return .fallback(rule) }
-                let at = xv.number ?? 0
-                return (list.last { $0.0 <= at } ?? list.first).map { b($0.1) } ?? .constant(.none)
-            case let .curve(x, base, list):
-                guard let first = list.first, let last = list.last else { return .constant(.none) }
-                guard case let .constant(xv) = b(x) else { return .fallback(rule) }
-                let at = xv.number ?? 0
-                if at <= first.0 { return b(first.1) }
-                if at >= last.0 { return b(last.1) }
-                let i = list.lastIndex { $0.0 <= at } ?? 0, (a, s) = (list[i], list[i + 1]), wide = s.0 - a.0
-                let t = base == 1 ? (at - a.0) / wide : (pow(base, at - a.0) - 1) / (pow(base, wide) - 1)
-                return mergeLerp(b(a.1), b(s.1), t)
-            case let .match(x, table, otherwise):
-                let bx = b(x)
-                if case let .constant(xv) = bx { return b(table[xv] ?? otherwise) }
-                if case let .get(k) = bx { return bindMatchKey(k, origRule: rule, table: table, otherwise: otherwise, zoom: zoom, layer: layer, valIdx: valIdx, hideBrunnel: hideBrunnel) }
-                return .fallback(rule)
-            default:
-                return .fallback(rule)
+                if case .zoom = x { if let active = (list.last { $0.0 <= zoom } ?? list.first)?.1 { walk(active) } }
+                else { walk(x); for (_, r) in list { walk(r) } }
+            case let .curve(x, _, list):
+                if case .zoom = x { walkCurve(list) } else { walk(x); for (_, r) in list { walk(r) } }
+            case let .bent(x, _, list):
+                if case .zoom = x {
+                    if let k = list.lastIndex(where: { $0.0 <= zoom }), k + 1 < list.count { walk(list[k].1); walk(list[k + 1].1) } else { walkCurve(list) }
+                } else { walk(x); for (_, r) in list { walk(r) } }
+            case let .all(l), let .any(l), let .join(l): for r in l { walk(r) }
+            case let .not(r), let .toNumber(r), let .toText(r), let .kind(r), let .length(r): walk(r)
+            case let .equal(a, b), let .greater(a, b), let .rest(a, b): walk(a); walk(b)
             }
         }
 
-        private static func bindMatchKey(
-            _ k: UInt32, origRule: GroundStyle.Rule, table: [MapValue: GroundStyle.Rule], otherwise: GroundStyle.Rule,
-            zoom: Double, layer: VectorTile.Layer, valIdx: ValueIndex, hideBrunnel: Bool
-        ) -> BoundRule {
-            func b(_ r: GroundStyle.Rule) -> BoundRule { bind(r, zoom: zoom, layer: layer, valIdx: valIdx, hideBrunnel: hideBrunnel) }
-            var hits: [(idx: Int32, key: MapValue, rule: GroundStyle.Rule)] = []
-            for (tk, tr) in table { if let idx = valIdx.map[tk] { hits.append((idx, tk, tr)) } }
-            let noneRule = table[.none]
-            if hits.isEmpty && noneRule == nil { return b(otherwise) }
-            if hits.count == 1 && noneRule == nil && hits[0].idx >= 0 {
-                let bh = b(hits[0].rule), bm = b(otherwise)
-                if case let .constant(hv) = bh, case let .constant(mv) = bm, hv == mv { return .constant(mv) }
-                return .eq(k, hits[0].idx, bh, bm)
-            }
-            guard valIdx.count <= maxLUTValues else { return .fallback(origRule) }
-            let bOther = b(otherwise), bMiss = noneRule.map(b) ?? bOther
-            var boundHits: [(idx: Int32, key: MapValue, rule: BoundRule)] = []
-            boundHits.reserveCapacity(hits.count)
-            var allConst = bOther.isConstant && bMiss.isConstant
-            for h in hits { let br = b(h.rule); if !br.isConstant { allConst = false }; boundHits.append((h.idx, h.key, br)) }
-            let n = valIdx.count
-            if allConst, case let .constant(ov) = bOther, case let .constant(mv) = bMiss {
-                var tableOut = [MapValue](repeating: ov, count: n), allSame = (ov == mv)
-                for h in boundHits {
-                    guard case let .constant(bv) = h.rule else { continue }
-                    if allSame && bv != mv { allSame = false }
-                    if h.idx >= 0 { tableOut[Int(h.idx)] = bv } else { for vi in 0..<n where layer.values[vi] == h.key { tableOut[vi] = bv } }
+        @inline(__always) func get(_ f: VectorTile.Feature, tagsP: UnsafePointer<UInt32>?, tLo: Int, tHi: Int, valCount: Int, compute: () -> Value) -> Value {
+            switch mode {
+            case .constant:
+                if let v = constVal { return v }
+                let v = compute(); constVal = v; return v
+            case .one:
+                let slot = GroundDrawing.findVal(key0, tagsP, tLo, tHi, valCount) &+ 1
+                if let v = flat[slot] { return v }
+                let v = compute(); flat[slot] = v; return v
+            case .small:
+                var k = Key8(kind: usesType ? f.kind.rawValue : 0)
+                if !slots.isEmpty, let p = tagsP {
+                    let sc = slots.count
+                    var seen: UInt8 = 0, i = tLo
+                    while i &+ 1 < tHi {
+                        let kid = Int(p[i])
+                        if kid < sc {
+                            let s = Int(slots[kid])
+                            if s >= 0 {
+                                let bit = UInt8(1) &<< UInt8(s)
+                                if (seen & bit) == 0 {
+                                    seen |= bit
+                                    let vi = Int(p[i &+ 1]), val: Int32 = vi < valCount ? Int32(vi) : -1
+                                    if s < 4 { k.a[s] = val } else { k.b[s &- 4] = val }
+                                }
+                            }
+                        }
+                        i &+= 2
+                    }
                 }
-                return allSame ? .constant(mv) : .lut(k, tableOut, mv)
-            }
-            var branches: [BoundRule] = [bOther]
-            let missIdx: Int32 = noneRule != nil ? { branches.append(bMiss); return 1 }() : 0
-            var idxLUT = [Int32](repeating: 0, count: n)
-            for h in boundHits {
-                let bi = Int32(branches.count); branches.append(h.rule)
-                if h.idx >= 0 { idxLUT[Int(h.idx)] = bi } else { for vi in 0..<n where layer.values[vi] == h.key { idxLUT[vi] = bi } }
-            }
-            return .match(k, idxLUT, missIdx, branches)
-        }
-
-        private static func mergeLerp(_ ba: BoundRule, _ bb: BoundRule, _ t: Double) -> BoundRule {
-            if case let .constant(va) = ba, case let .constant(vb) = bb { return .constant(evalLerp(va, vb, t)) }
-            if case let .lut(ka, la, ma) = ba, case let .lut(kb, lb, mb) = bb, ka == kb, la.count == lb.count {
-                return .lut(ka, (0..<la.count).map { evalLerp(la[$0], lb[$0], t) }, evalLerp(ma, mb, t))
-            }
-            if case let .lut(ka, la, ma) = ba, case let .constant(vb) = bb { return .lut(ka, la.map { evalLerp($0, vb, t) }, evalLerp(ma, vb, t)) }
-            if case let .constant(va) = ba, case let .lut(kb, lb, mb) = bb { return .lut(kb, lb.map { evalLerp(va, $0, t) }, evalLerp(va, mb, t)) }
-            return .lerp(ba, bb, t)
-        }
-
-        @inline(__always) private static func evalLerp(_ a: MapValue, _ b: MapValue, _ t: Double) -> MapValue {
-            switch (a, b) {
-            case let (.number(p), .number(q)): return .number(p + (q - p) * t)
-            case let (.colour(p), .colour(q)): return .colour(p + (q - p) * Float(t))
-            default: return a
-            }
-        }
-
-        func eval(_ c: EvalCtx) -> MapValue {
-            switch self {
-            case let .constant(v): return v
-            case let .get(k): let vi = Self.findVal(k, c.tagsP, c.tLo, c.tHi, c.vals.count); return vi >= 0 ? c.vals[vi] : .none
-            case let .has(k): return .flag(Self.findVal(k, c.tagsP, c.tLo, c.tHi, c.vals.count) >= 0)
-            case let .eq(k, idx, hit, miss):
-                return (Self.findVal(k, c.tagsP, c.tLo, c.tHi, c.vals.count) == Int(idx) ? hit : miss).eval(c)
-            case let .lut(k, table, miss):
-                let vi = Self.findVal(k, c.tagsP, c.tLo, c.tHi, c.vals.count); return vi >= 0 ? table[vi] : miss
-            case let .match(k, idxLUT, miss, branches):
-                let vi = Self.findVal(k, c.tagsP, c.tLo, c.tHi, c.vals.count)
-                return branches[Int(vi >= 0 ? idxLUT[vi] : miss)].eval(c)
-            case let .typeMask(m): return .flag((m & (1 << c.f.kind.rawValue)) != 0)
-            case let .lerp(a, b, t): return Self.evalLerp(a.eval(c), b.eval(c), t)
-            case let .all(l): for r in l where !r.eval(c).isTrue { return .flag(false) }; return .flag(true)
-            case let .any(l): for r in l where r.eval(c).isTrue { return .flag(true) }; return .flag(false)
-            case let .not(r): return .flag(!r.eval(c).isTrue)
-            case let .equal(a, b): return .flag(a.eval(c) == b.eval(c))
-            case let .fallback(orig): return orig.value(GroundStyle.Scene(zoom: c.zoom, layer: c.layer, feature: c.f, isOpen: c.isOpen))
+                if let v = dict8[k] { return v }
+                let v = compute(); if dict8.count < Self.maxDictEntries { dict8[k] = v }; return v
+            case .many:
+                var key = [Int32](repeating: -1, count: keys.count + (usesType ? 1 : 0))
+                for s in 0..<keys.count { key[s] = Int32(GroundDrawing.findVal(keys[s], tagsP, tLo, tHi, valCount)) }
+                if usesType { key[keys.count] = Int32(f.kind.rawValue) }
+                if let v = dictN[key] { return v }
+                let v = compute(); if dictN.count < Self.maxDictEntries { dictN[key] = v }; return v
             }
         }
     }
