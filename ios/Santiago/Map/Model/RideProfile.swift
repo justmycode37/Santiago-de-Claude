@@ -241,22 +241,28 @@ nonisolated enum RideProfile {
     /// Whether a track that the survey has in a tunnel lies open in what is drawn: no train fits under land that is less than 3 m over its rails, as at a portal or in a cut. (Zürich Stadelhofen's track 3 is none of these: the drawn hill is 9 to 14 m over it.)
     private static func isOpen(_ t: RideTrack, _ g: RideGround, _ i: Int, _ h: Double) -> Bool { g.land(t.places[i]).map { $0.off < 1.5 && $0.sea - h < 3 } ?? false }
 
+    /// For how many places a street may be without its deck: 20 m.
+    private static let gap = 4
+
     /// Without a survey: the land and the decks, as one line that takes the fewest steps. What goes under a bridge stays under it.
     private static func free(_ t: RideTrack, _ g: RideGround, _ part: Range<Int>, _ onRails: Bool) -> [Double] {
-        struct State { var sea: Double, cost: Double, from: Int32 }
+        /// `held`: for how many places it has been without the deck it keeps the height of; nil: it lies on the land.
+        struct State { var sea: Double, cost: Double, from: Int32, held: Int? }
         var states: [State] = [], ranges: [Range<Int>] = []
         let easy = steepest(t.mode) * WayHeights.step + 0.3
         for i in part {
             let from = ranges.last ?? 0..<0, first = states.count
-            func add(_ sea: Double, _ own: Double) {
+            func add(_ sea: Double, _ own: Double, held: Int? = nil) {
                 var best = from.isEmpty ? own : .infinity, back: Int32 = -1
                 for j in from { let c = states[j].cost + own + 4 * max(0, abs(sea - states[j].sea) - easy); if c < best { (best, back) = (c, Int32(j)) } }
-                states.append(State(sea: sea, cost: best, from: back))
+                states.append(State(sea: sea, cost: best, from: back, held: held))
             }
             var isCarried = false
             // (a wide road's lanes lie metres beside its middle)
-            g.decks(t.places[i], t.toward[i], t.mode) { h, beside in isCarried = true; add(h, min(0.6, beside * 0.06)) }
+            g.decks(t.places[i], t.toward[i], t.mode) { h, beside in isCarried = true; add(h, min(0.6, beside * 0.06), held: 0) }
             if let l = g.land(t.places[i]) { add(l.sea, isCarried ? 1.2 : 0) }
+            // Where the drawn street leaves its deck for some metres it stays as high. That costs more than the land, so it is only for what comes to a deck again: whoever goes down does so where the deck ends.
+            if !isCarried { for j in from { if let held = states[j].held, held < gap { states.append(State(sea: states[j].sea, cost: states[j].cost + 1.5, from: Int32(j), held: held + 1)) } } }
             // (no land yet: what comes after does not hang on it)
             ranges.append(first..<states.count)
         }
