@@ -17,9 +17,9 @@ struct BridgeTests {
         var line: [SIMD3<Double>]
         var left = 6.0, right = 6.0
     }
-    /// (in the middle of a square: some 850 m to its edges)
     /// All of Switzerland, read once.
-    static let whole = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")).flatMap { BridgeFile($0) }.map { BridgeIndex($0) }
+    static let whole = BridgeFile.whole.map { BridgeIndex($0) }
+    /// (in the middle of a square: some 850 m to its edges)
     static let middle = CLLocationCoordinate2D(latitude: 46.9427, longitude: 7.4597), frame = LocalFrame(middle)
 
     /// As `make-bridges.py` writes it. Lines in metres round `middle` and above the sea.
@@ -177,6 +177,28 @@ struct BridgeTests {
         let at = try #require(all.min { abs($0) < abs($1) })
         let under = try feet([long, Piece(way: 0, width: 3, id: 2, line: [SIMD3(at, -20, 526), SIMD3(at, 20, 526)])])
         #expect(under.count == all.count - 1)
+    }
+
+    /// A dam between two bridges is closed: both its sides and both its ends go down into the land all along, and it stands on no piers.
+    @Test func aDamIsClosed() throws {
+        let line = [SIMD3(-35.0, 0, 540), SIMD3(35, 0, 540)], track = { (y: Double, id: UInt32) in Piece(way: 0, structure: 6, joined: 3, width: 3, id: id, body: 1, isCut: true, line: line.map { $0 + SIMD3(0, y, 0) }) }
+        let c = Self.corners(try Self.mesh(try Self.index([track(4, 1), track(-4, 2)], [Body(structure: 6, joined: 3, line: line)])) { _ in 534 }).filter { $0.v.tone == BridgeMesh.body && $0.p.z < 533 }
+        #expect(!c.isEmpty && c.allSatisfy { abs(abs($0.p.y) - 5.7) < 0.1 })
+        for y in [-5.7, 5.7] {
+            let x = c.filter { abs($0.p.y - y) < 0.1 }.map(\.p.x).sorted()
+            #expect(abs(x.first! + 35) < 0.1 && abs(x.last! - 35) < 0.1 && zip(x, x.dropFirst()).allSatisfy { $1 - $0 < 4.5 })
+        }
+    }
+
+    /// The tracks at Zug, by the station, go on level between their two bridges, where the land's model lacks the dam they lie on.
+    @Test func theTracksAtZugStayUp() throws {
+        let i = try #require(Self.whole), d = SIMD2(0.956, 0.292)
+        for (lon, lat) in [(8.51282, 47.17277), (8.51282, 47.17281), (8.51282, 47.17287)] {
+            let s = try #require(i.on(.rails, at: CLLocationCoordinate2D(latitude: lat, longitude: lon), toward: d), "\(lat)")
+            #expect(abs(s.height - 424.3) < 0.6 && i.file.pieces[s.piece].structure == .dam)
+        }
+        // (a funicular goes on along its viaduct, also at the stop in Orselina)
+        #expect(!i.file.pieces.contains { $0.structure == .dam && $0.isFunicular })
     }
 
     /// An arch leaves room to look through between its posts, and those are on the land.
@@ -427,57 +449,78 @@ struct BridgeTests {
 
     /// In all of Switzerland no joint takes away what lies under the middle of a deck.
     @Test func noJointLeavesAHole() throws {
-        let i = try #require(Self.whole), f = i.file
+        let (asked, holes) = Self.holes(in: try #require(Self.whole))
+        // (a metre and a half is left at the worst, at a few crossings of many roads)
+        #expect(asked > 100_000 && holes.allSatisfy { $0.n <= 3 }, "\(holes.count) decks: \(holes.sorted { $0.n > $1.n }.prefix(12).map { "\(String($0.id, radix: 16)) \(Double($0.n) / 2) m at \($0.at.latitude), \($0.at.longitude)" })")
+    }
+
+    /// Every half metre of the first and last 40 m of each deck of a road that is joined there: how many places were asked for, and the decks with places that no deck's top covers.
+    /// On all cores, and in loops without closures: this is also run without the compiler's optimisation.
+    nonisolated private static func holes(in i: BridgeIndex) -> (asked: Int, holes: [(id: UInt32, n: Int, at: CLLocationCoordinate2D)]) {
+        struct Ask { var at: SIMD2<Double>, z: Double, id: UInt32, place: CLLocationCoordinate2D, isEnd: Bool }
+        let f = i.file, unit = 4e7 / 1.5
         // (Mercator's square in some 1.5 m: straight lines stay straight, and what lies in a triangle stays in it)
-        let unit = 4e7 / 1.5
-        func flat(_ m: BridgeMesh, _ p: SIMD2<Double>) -> SIMD2<Double> { SIMD2(m.frame.x + p.x * m.frame.metre, m.frame.y - p.y * m.frame.metre) * unit }
+        func flat(_ p: CLLocationCoordinate2D) -> SIMD2<Double> { SIMD2(LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)) * unit }
         func box(_ p: SIMD2<Double>) -> SIMD2<Int32> { SIMD2(Int32((p.x / 4).rounded(.down)), Int32((p.y / 4).rounded(.down))) }
-        var asked: [(at: SIMD2<Double>, z: Double, id: UInt32, place: CLLocationCoordinate2D, isEnd: Bool)] = [], boxes: Set<SIMD2<Int32>> = []
-        for p in f.pieces where BridgeJoints.has(p.way) {
-            for e in 0..<2 where e == 0 ? p.goesOn.first : p.goesOn.last {
-                var run = 0.0, last: CLLocationCoordinate2D?
-                for k in e == 0 ? Array(p.points) : p.points.reversed() {
-                    let a = BridgeFile.place(f.points[k]), z = Double(f.points[k].z) / 100
-                    if let l = last, run < 40 {
-                        let long = LiveGeo.distM(l, a), from = asked.last!.z
-                        for s in stride(from: 0.5, through: max(0.5, min(long, 40 - run)), by: 0.5) where s < long {
-                            let q = CLLocationCoordinate2D(latitude: l.latitude + (a.latitude - l.latitude) * s / long, longitude: l.longitude + (a.longitude - l.longitude) * s / long)
-                            asked.append((SIMD2(LocalFrame.x(q.longitude), LocalFrame.y(q.latitude)) * unit, from + (z - from) * s / long, p.id, q, false))
+        /// What `body` makes of each of so many parts, on all cores.
+        func shared<T>(_ parts: Int, _ body: (Int) -> T) -> [T] {
+            var out = [T?](repeating: nil, count: parts)
+            let lock = NSLock()
+            DispatchQueue.concurrentPerform(iterations: parts) { k in let made = body(k); lock.withLock { out[k] = made } }
+            return out.map { $0! }
+        }
+        let parts = 64, asked = shared(parts) { part -> [Ask] in
+            var asked: [Ask] = []
+            for n in stride(from: part, to: f.pieces.count, by: parts) where BridgeJoints.has(f.pieces[n].way) {
+                let p = f.pieces[n]
+                for e in 0..<2 where e == 0 ? p.goesOn.first : p.goesOn.last {
+                    var run = 0.0, last: (at: CLLocationCoordinate2D, z: Double)?
+                    for k in e == 0 ? Array(p.points) : p.points.reversed() where run < 40 {
+                        let a = BridgeFile.place(f.points[k]), z = Double(f.points[k].z) / 100
+                        if let l = last {
+                            let long = LiveGeo.distM(l.at, a)
+                            for s in stride(from: 0.5, through: max(0.5, min(long, 40 - run)), by: 0.5) where s < long {
+                                let q = CLLocationCoordinate2D(latitude: l.at.latitude + (a.latitude - l.at.latitude) * s / long, longitude: l.at.longitude + (a.longitude - l.at.longitude) * s / long)
+                                asked.append(Ask(at: flat(q), z: l.z + (z - l.z) * s / long, id: p.id, place: q, isEnd: false))
+                            }
+                            run += long
                         }
-                        run += long
+                        if run < 40 { asked.append(Ask(at: flat(a), z: z, id: p.id, place: a, isEnd: last == nil)) }
+                        last = (a, z)
                     }
-                    if run < 40 { asked.append((SIMD2(LocalFrame.x(a.longitude), LocalFrame.y(a.latitude)) * unit, z, p.id, a, last == nil)) }
-                    last = a
                 }
             }
+            return asked
+        }.flatMap { $0 }
+        var boxes: [SIMD2<Int32>: [Int]] = [:]
+        for n in asked.indices { boxes[box(asked[n].at), default: []].append(n) }
+        let squares = Array(i.cells), found = shared(squares.count) { [boxes] k -> [Int] in
+            var found: [Int] = []
+            for isLong in [true, false] {
+                let low = Double(squares[k].value.low) - 6, m = BridgeMesh(i, squares[k].key, isLong: isLong) { _, _ in low }
+                func at(_ v: BridgeMesh.Vertex) -> SIMD3<Double> { SIMD3((m.frame.x + Double(v.x) * m.step * m.frame.metre) * unit, (m.frame.y - Double(v.y) * m.step * m.frame.metre) * unit, m.base + Double(v.z) * m.step) }
+                for t in stride(from: 0, to: m.indices.count, by: 3) {
+                    let v = (m.vertices[Int(m.indices[t])], m.vertices[Int(m.indices[t + 1])], m.vertices[Int(m.indices[t + 2])])
+                    guard v.0.nz > 60, v.1.nz > 60, v.2.nz > 60, v.0.tone != BridgeMesh.body else { continue }
+                    let a = at(v.0), b = at(v.1), c = at(v.2), least = simd_min(simd_min(a, b), c), most = simd_max(simd_max(a, b), c), low = box(SIMD2(least.x, least.y)), high = box(SIMD2(most.x, most.y))
+                    let u = b - a, w = c - a, d = u.x * w.y - u.y * w.x
+                    guard abs(d) > 1e-9 else { continue }
+                    for y in low.y...high.y { for x in low.x...high.x { for n in boxes[SIMD2(x, y)] ?? [] {
+                        let q = asked[n].at - SIMD2(a.x, a.y), s = (q.x * w.y - q.y * w.x) / d, r = (u.x * q.y - u.y * q.x) / d
+                        if s > -0.01, r > -0.01, s + r < 1.01, abs(a.z + u.z * s + w.z * r - asked[n].z) < 1.5 { found.append(n) }
+                    } } }
+                }
+            }
+            return found
         }
-        for a in asked { boxes.insert(box(a.at)) }
-        var over: [SIMD2<Int32>: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)]] = [:]
-        for (key, c) in i.cells { for isLong in [true, false] {
-            let m = BridgeMesh(i, key, isLong: isLong) { _, _ in Double(c.low) - 6 }
-            // (loops without closures: this is also run without the compiler's optimisation)
-            for t in stride(from: 0, to: m.indices.count, by: 3) {
-                let v = (m.vertices[Int(m.indices[t])], m.vertices[Int(m.indices[t + 1])], m.vertices[Int(m.indices[t + 2])])
-                guard v.0.nz > 60, v.1.nz > 60, v.2.nz > 60, v.0.tone != BridgeMesh.body else { continue }
-                func at(_ v: BridgeMesh.Vertex) -> SIMD3<Double> { let q = flat(m, SIMD2(Double(v.x), Double(v.y)) * m.step); return SIMD3(q.x, q.y, m.base + Double(v.z) * m.step) }
-                let p = (at(v.0), at(v.1), at(v.2)), a = simd_min(simd_min(p.0, p.1), p.2), b = simd_max(simd_max(p.0, p.1), p.2), low = box(SIMD2(a.x, a.y)), high = box(SIMD2(b.x, b.y))
-                for y in low.y...high.y { for x in low.x...high.x where boxes.contains(SIMD2(x, y)) { over[SIMD2(x, y), default: []].append(p) } }
-            }
-        } }
-        var holes: [UInt32: (n: Int, at: CLLocationCoordinate2D)] = [:], tip = 0
-        for a in asked {
-            let isCovered = (over[box(a.at)] ?? []).contains { t in
-                let u = t.1 - t.0, v = t.2 - t.0, d = u.x * v.y - u.y * v.x, q = a.at - SIMD2(t.0.x, t.0.y)
-                guard abs(d) > 1e-9 else { return false }
-                let s = (q.x * v.y - q.y * v.x) / d, r = (u.x * q.y - u.y * q.x) / d
-                return s > -0.01 && r > -0.01 && s + r < 1.01 && abs(t.0.z + u.z * s + v.z * r - a.z) < 1.5
-            }
+        var isCovered = [Bool](repeating: false, count: asked.count), holes: [UInt32: (n: Int, at: CLLocationCoordinate2D)] = [:], tip = 0
+        for l in found { for n in l { isCovered[n] = true } }
+        for (a, isCovered) in zip(asked, isCovered) {
             // (a line that ends past the other edge of the road it comes to, by 2 m at the most, stands out no more: that is no hole)
             tip = isCovered ? 0 : a.isEnd ? 1 : tip > 0 ? tip + 1 : 0
             if !isCovered, tip == 0 || tip > 5 { holes[a.id, default: (0, a.place)].n += tip == 6 ? 6 : 1 }
         }
-        // (a metre and a half is left at the worst, at a few crossings of many roads)
-        #expect(asked.count > 100_000 && holes.allSatisfy { $0.value.n <= 3 }, "\(holes.count) decks: \(holes.sorted { $0.value.n > $1.value.n }.prefix(12).map { "\(String($0.key, radix: 16)) \(Double($0.value.n) / 2) m at \($0.value.at.latitude), \($0.value.at.longitude)" })")
+        return (asked.count, holes.map { ($0.key, $0.value.n, $0.value.at) })
     }
 
     /// Two that go on into each other have one cut, also round a corner, and also where the survey's lines lie on each other for some metres.
