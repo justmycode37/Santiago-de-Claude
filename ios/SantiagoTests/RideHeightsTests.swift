@@ -212,7 +212,6 @@ nonisolated struct RideHeightsTests {
         }
     }
 
-    /// Only between two decks a street stays up without one, and for no more than 20 m: over land at 500 m, decks at 509 m but for a gap.
     /// The buses 61 and 759 up the ramp from the south and round the ring: for 35 m no deck is in reach of the street their way follows.
     @Test func aBusStaysOnItsRampAtGlatt() throws {
         let bridges = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
@@ -231,6 +230,8 @@ nonisolated struct RideHeightsTests {
         }
         #expect(on > 60 && without >= 5, "\(on) \(without)")
     }
+
+    /// Only between two decks a street stays up without one, and for no more than 40 m: over land at 500 m, decks at 509 m but for a gap.
     @Test func onlyAShortGapIsBridged() throws {
         let t = try Self.way(1000, .bus)
         func heights(_ deck: @escaping @Sendable (Double) -> Double?) throws -> (Double) -> Double {
