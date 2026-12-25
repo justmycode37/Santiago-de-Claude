@@ -66,6 +66,8 @@ final class StationPart: WorldPart, WorldRails {
     /// Stops of trams, buses and boats, kept without heights: laid on the land, again when finer land has come, and seen from less far.
     private let onLand: Bool
     private var reach: Double { onLand ? 800 : StationDetail.reach.none }
+    /// What the clocks of those made from now on show: in films made frame by frame the time of their journey.
+    var clock = (hour: 10, minute: 8)
     /// Optional memory cap override and background-build hook for deterministic tests.
     var memoryLimit: Int?
     var beforeMake: (@Sendable (Int) async -> Void)?
@@ -276,7 +278,7 @@ final class StationPart: WorldPart, WorldRails {
     private func bring(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ land: [LandSheet]?, _ version: Int) async {
         let file = read.file
         if let hook = beforeMake { await hook(row) }
-        guard let made = await Self.make(row, file, alphabet.letters, read.apart, land) else { broken.insert(row); return }
+        guard let made = await Self.make(row, file, alphabet.letters, read.apart, land, clock) else { broken.insert(row); return }
         guard let mesh = made.mesh else { early[row] = version; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
         sizes[row] = head.bytes
@@ -323,7 +325,7 @@ final class StationPart: WorldPart, WorldRails {
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?, rails: StationRails?)? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?, _ clock: (hour: Int, minute: Int)) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?, rails: StationRails?)? {
         guard var plan = try? file.plan(row) else { return nil }
         let r = file.rows[row]
         var level = r.level
@@ -337,7 +339,7 @@ final class StationPart: WorldPart, WorldRails {
             func at(_ i: Int) -> SIMD2<Double> { let p = b.points[Int(b.corners[i])]; return SIMD2(Double(p.x), Double(p.y)) }
             return (at(k), at(k + 1), at(k + 2))
         } })
-        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart), level, place, land == nil ? StationRails(plan.tracks, frame: r.frame, level: level) : nil)
+        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart, clock: clock), level, place, land == nil ? StationRails(plan.tracks, frame: r.frame, level: level) : nil)
     }
 
     @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {

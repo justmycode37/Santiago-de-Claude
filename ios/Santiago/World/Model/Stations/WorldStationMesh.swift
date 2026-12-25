@@ -59,10 +59,10 @@ nonisolated struct WorldStationMesh: Sendable {
 
     static let piece: Float = 110
 
-    init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = []) {
+    init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = [], clock: (hour: Int, minute: Int) = (10, 8)) {
         step = max(0.02, reach / 32_000)
         var b = Builder(step: step, letters: letters)
-        b.apart = apart
+        (b.apart, b.clock) = (apart, clock)
         b.build(plan)
         // The solid triangles, piece by piece and level by level, so that neighbours at the same level are one draw.
         let cells = b.cells()
@@ -565,7 +565,9 @@ private nonisolated struct Builder {
         }
     }
 
-    /// The clock: a white face to both sides, its marks and hands at eight past ten.
+    /// What its clocks show.
+    var clock = (hour: 10, minute: 8)
+    /// A clock: a white face to both sides, its marks and hands.
     private mutating func disc(_ at: P, _ n: P, _ r: Float) {
         let side = simd_cross(P(0, 0, 1), n), k = 20
         for s: Float in [-1, 1] {
@@ -578,7 +580,7 @@ private nonisolated struct Builder {
                 quad(o + d * from - e, o + d * to - e, o + d * to + e, o + d * from + e)
             }
             for i in 0..<12 { hand(Float(i) * 30, r * 0.8, r * 0.95, 0.035) }
-            hand(304, -0.05, r * 0.6, 0.05); hand(48, -0.05, r * 0.88, 0.04)
+            hand((Float(clock.hour) + Float(clock.minute) / 60) * 30, -0.05, r * 0.6, 0.05); hand(Float(clock.minute) * 6, -0.05, r * 0.88, 0.04)
         }
         tone = .post
         for i in 0..<k { let a = Float(i) / Float(k) * 2 * .pi, b = Float(i + 1) / Float(k) * 2 * .pi, p = (side * cos(a) + P(0, 0, sin(a))) * r, q = (side * cos(b) + P(0, 0, sin(b))) * r; quad(at + p - n * 0.07, at + q - n * 0.07, at + q + n * 0.07, at + p + n * 0.07) }

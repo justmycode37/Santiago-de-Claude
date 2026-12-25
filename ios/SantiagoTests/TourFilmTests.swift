@@ -1,0 +1,408 @@
+// LOGIC_TEST
+import AVFoundation
+import CoreImage
+import CoreLocation
+import Foundation
+import Metal
+import simd
+import Testing
+import VideoToolbox
+@testable import Santiago
+
+/// Makes the pictures and the films of the tour, frame by frame, with the app's own world and vehicles (`ios/scripts/tour-film.sh`, docs/tour.md). Nothing here is a test: without
+/// `TOUR_FILM`, the file that says which shots there are, it does nothing.
+struct TourFilmTests {
+    private static let environment = ProcessInfo.processInfo.environment
+
+    /// One shot. What moves is given at some seconds, `[second, …]`, and goes softly from one to the next.
+    struct Shot: Decodable {
+        var name: String
+        var dark: Bool?
+        /// Where the track is taken, and the compass direction the metres along it count in.
+        var at: [Double]
+        var toward: Double
+        var trains: [Train]?
+        /// Of the camera and of what it looks at: metres along the track, metres to its right, metres above the rails. `rides`: along counts from the first train's front.
+        var eye: [[Double]]
+        var look: [[Double]]
+        var rides: Bool?
+        /// Degrees from top to bottom.
+        var lens: [[Double]]
+        /// Where the sun stands: compass direction and height, degrees; what of the world it throws shadows in: a square round `[along, right, up]`, so many metres wide; how dark they are.
+        var sun: [Double]?, lit: [Double]?, shade: Double?
+        /// Where no trees are drawn: `[along, right, metres round it]`.
+        var bare: [[Double]]?
+        /// How much of `forward` there is (`WorldUniforms`).
+        var forward: Double?
+        /// Nearer than the first the picture gets soft, from the second on as soft as it gets, by the third: pixels of an iPhone Pro Max. And how high a lake stands, metres above the sea.
+        var blur: [Double]?, water: Double?
+        /// Metres the land lies lower.
+        var sink: Double?
+        /// A ring on the platform before a door: `[along, right, up, metres wide]`, and `[second, how much of it there is]`.
+        var ring: [Double]?, rings: [[Double]]?
+        /// What the clocks show: `[hour, minute]`. And how much paler what is far off is, 0…1.
+        var clock: [Int]?, pale: Double?
+        var seconds: Double?, still: [Double]?
+    }
+    struct Train: Decodable {
+        var formation: String
+        /// Where its front is: `[second, metres along]`.
+        var front: [[Double]]
+        /// Another track beside it: a place on that one. `against`: it goes the other way.
+        var at: [Double]?, against: Bool?
+        /// Metres it is lifted, where the land lies a little over the rails.
+        var up: Double?
+    }
+    struct Plan: Decodable {
+        var width: Double?, height: Double?
+        var scale: Int?, down: Int?, fps: Int?, megabits: Double?, within: Double?
+        /// Pixels of the sun's picture each way.
+        var sun: Int?
+        var shots: [Shot]
+    }
+
+    /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
+    @MainActor private struct Side { var picture: WorldPicture, traffic: TrafficPart, trees: TreePart, stations: StationPart }
+
+    @Test @MainActor func film() async throws {
+        guard let path = Self.environment["TOUR_FILM"], let folder = Self.environment["TOUR_FILM_OUT"] else { return }
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let file = URL(fileURLWithPath: path), waits = Self.environment["TOUR_FILM_WAITS"] != nil
+        func read() throws -> (plan: Plan, at: Date) { (try JSONDecoder().decode(Plan.self, from: Data(contentsOf: file)), try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date ?? .distantPast) }
+        var (plan, at) = try read()
+        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), data = resources.appending(path: "Data/Map")
+        GroundDrawing.folder = data
+        let tracks = try #require(RailTracks(Data(contentsOf: data.appending(path: "rails.bin")))), fleet = try #require(VehicleRoster.shared)
+        let stations = try StationFile(Data(contentsOf: resources.appending(path: "Stations/stations.bin"))), stops = try? StationFile(Data(contentsOf: resources.appending(path: "Stations/stops.bin")))
+        var feeds: [TileFeed] = []
+        func side(_ size: CGSize, _ scale: Int, room: Int) async -> Side? {
+            let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tour-film/world"))
+            feeds.append(feed)
+            let traffic = TrafficPart(roster: { fleet }, files: { try? Data(contentsOf: resources.appending(path: "Vehicles/\($0).svm")) })
+            traffic.blend = { 1 }
+            traffic.isFilm = true
+            let trees = TreePart()
+            trees.isFilm = true
+            let large = StationPart(file: { stations })
+            return await WorldPicture(size: size, scale: scale, feed: feed) {
+                $0.add(LandPart(pictures: room))
+                $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
+                let bridges = BridgePart { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } }
+                bridges.isFilm = true
+                $0.add(bridges)
+                $0.add(large)
+                if let stops { $0.add(StationPart(file: { stops }, apart: { [] }, onLand: true)) }
+                $0.add(BuildingPart())
+                $0.add(trees)
+                $0.add(traffic)
+            }.map { Side(picture: $0, traffic: traffic, trees: trees, stations: large) }
+        }
+        let size = CGSize(width: plan.width ?? 880, height: plan.height ?? 1912), scale = plan.scale ?? 3, down = plan.down ?? 2, across = plan.sun ?? 4096
+        let main = try #require(await side(size, scale, room: 256 << 20)), sun = try #require(await side(CGSize(width: across, height: across), 1, room: 64 << 20)), sides = [main, sun]
+        let finish = try #require(TourFilmFinish(main.picture.renderer.gpu.device)), writer = FilmWriter(main.picture.renderer.gpu.device, width: main.picture.picture.width / down, height: main.picture.picture.height / down)
+        for t in sides.flatMap(\.picture.renderer.troubles) { print("TROUBLE \(t.prefix(800))") }
+        // (`TOUR_FILM_WAITS`: when all is made it waits for the file to be written again, for trying things out; without shots it ends)
+        while !plan.shots.isEmpty {
+        for shot in plan.shots {
+            let began = Date()
+            guard let way = FilmTrack(tracks, at: shot.at, toward: shot.toward) else { print("NO FORM: no track at \(shot.name)"); continue }
+            let isDark = shot.dark == true
+            var look: WorldLook = isDark ? .dark : .light
+            let from = shot.sun ?? [320, 38], h = from[0] * .pi / 180, high = from[1] * .pi / 180, toSun = SIMD3(sin(h) * cos(high), cos(h) * cos(high), sin(high))
+            look.sun = SIMD3<Float>(toSun)
+            for s in sides { (s.picture.renderer.context.look, s.picture.renderer.plane, s.picture.renderer.forward) = (look, way.sea(0), Float(shot.forward ?? 0.25)) }
+            for s in sides { s.picture.renderer.sink = Float(shot.sink ?? 0) }
+            if let c = shot.clock { for s in sides { s.stations.clock = (c[0], c[1]) } }
+            for s in sides { s.trees.bare = (shot.bare ?? []).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
+            let trains = (shot.trains ?? []).compactMap { t -> (Train, FilmTrack, VehicleMake)? in
+                guard let make = fleet.make(t.formation) else { print("NO FORMATION \(t.formation)"); return nil }
+                let own = t.at.flatMap { FilmTrack(tracks, at: $0, toward: shot.toward + (t.against == true ? 180 : 0)) } ?? way
+                return (t, own, make)
+            }
+            /// Where all is at a moment: both cameras, and the lamps.
+            func stage(_ t: Double) -> (cameras: [MapCamera], lamps: () -> [TourFilmFinish.Lamp], ring: () -> SIMD4<Float>?) {
+                let front = shot.rides == true ? trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0 : 0
+                func place(_ k: [Double], _ from: Double) -> (at: CLLocationCoordinate2D, sea: Double) { way.place(from + k[0], right: k[1], up: k[2]) }
+                let eye = place(FilmTrack.key(shot.eye, t), front), to = place(FilmTrack.key(shot.look, t), front)
+                let ahead = trains.first.map { FilmTrack.key($0.0.front, t, isEven: true)[0] } ?? 0, lit = shot.lit ?? [ahead - 10, 0, 0, 260], middle = place(lit, shot.lit == nil ? 0 : front), wide = lit[3], far = 650.0
+                let zero = LocalFrame(middle.at), up = (at: zero.place(SIMD2(toSun.x, toSun.y) * far), sea: middle.sea + toSun.z * far), plane = way.sea(0)
+                let cameras = [MapCamera(eye: eye, look: to, plane: plane, lens: FilmTrack.key(shot.lens, t)[0], size: size),
+                               MapCamera(eye: up, look: middle, plane: plane, lens: 2 * atan(wide / 2 / far) * 180 / .pi, size: CGSize(width: across, height: across))]
+                var fronts: [(at: CLLocationCoordinate2D, sea: Double, toward: SIMD3<Float>)] = []
+                for (i, s) in sides.enumerated() {
+                    let list = Traffic()
+                    list.begin(round: middle.at)
+                    for (train, own, make) in trains {
+                        let cars = own.coaches(make, front: FilmTrack.key(train.front, t, isEven: true)[0], up: train.up ?? 0, round: list.zero, s.picture.renderer.context)
+                        list.add(cars)
+                        if i == 0, let c = cars.last {
+                            let u = simd_normalize(c.front - c.rear), l = simd_normalize(SIMD3(-u.y, u.x, 0))
+                            for side in [-0.85, 0.85] as [Float] {
+                                let p = c.front + l * side + SIMD3(0, 0, 1.15) + u * 0.1
+                                fronts.append((list.zero.place(SIMD2(Double(p.x), Double(p.y))), Double(p.z), simd_normalize(u - SIMD3(0, 0, 0.05))))
+                            }
+                        }
+                    }
+                    s.traffic.drive(list)
+                }
+                return (cameras, {
+                    guard isDark, let f = main.picture.renderer.frame else { return [] }
+                    return fronts.map { TourFilmFinish.Lamp(at: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye), toward: $0.toward) }
+                }, {
+                    guard let k = shot.ring, let f = main.picture.renderer.frame else { return nil }
+                    let p = way.place(k[0], right: k[1], up: k[2])
+                    return SIMD4(SIMD3<Float>(f.metres(p.at, height: p.sea) - f.eye), Float(k[3]))
+                })
+            }
+            func frame(_ t: Double, within: Double) async -> (isWhole: Bool, lamps: [TourFilmFinish.Lamp], ring: SIMD4<Float>?) {
+                // (what is loaded for the first frame moves nothing: the trains are laid anew once the rails are there)
+                var all = true
+                for (i, s) in sides.enumerated() {
+                    await s.picture.draw(stage(t).cameras[i])
+                    if within > 0, !s.picture.renderer.isWhole { all = await s.picture.rest(stage(t).cameras[i], within: within, isStill: within > 20) { s.picture.renderer.isWhole } && all }
+                }
+                let now = stage(t)
+                for (i, s) in sides.enumerated() { await s.picture.draw(now.cameras[i]) }
+                return (all, now.lamps(), now.ring())
+            }
+            func finished(_ t: Double, _ lamps: [TourFilmFinish.Lamp], _ ring: SIMD4<Float>?, _ out: any MTLTexture) async {
+                await finish.draw(main.picture, sun: sun.picture, lamps: lamps, shade: Float(shot.shade ?? (isDark ? 0.62 : 0.5)), lamplight: isDark ? 1 : 0,
+                                  lens: shot.blur.map { .init(from: Float($0[0]), to: Float($0[1]), wide: Float($0[2] * 2)) } ?? .init(), water: shot.water, pale: Float(shot.pale ?? 0), ring: ring, ringed: Float(shot.rings.map { FilmTrack.key($0, t)[0] } ?? 1), time: t, into: out, down: down)
+            }
+            let r = main.picture.renderer, end = "\(isDark ? "-dark" : "")"
+            if let stills = shot.still ?? (shot.seconds == nil ? [0] : nil) {
+                for t in stills {
+                    _ = await frame(t, within: plan.within ?? 25)
+                    let f = await frame(t, within: 1)
+                    let name = "\(shot.name)\(stills.count > 1 ? "-\(Int(t * 10))" : "")\(end).png"
+                    guard let b = writer.buffer() else { continue }
+                    await finished(t, f.lamps, f.ring, b.texture)
+                    try writer.still(b.pixels, to: "\(folder)/\(name)")
+                    print("\(Date.now.formatted(date: .omitted, time: .standard)) STILL \(name) \(f.isWhole ? "" : "NOT WHOLE ")calls \(r.context.calls) triangles \(r.context.triangles) trains \(main.traffic.counts) lost \(r.gpu.ring.failures) \(sides.map { "\($0.picture.renderer.isWhole)" }) busy \(r.context.feed.isBusy) track \(way.reach) \(Int(Date().timeIntervalSince(began))) s")
+                }
+            }
+            if let seconds = shot.seconds, shot.still == nil {
+                let fps = plan.fps ?? 60, count = Int((seconds * Double(fps)).rounded())
+                // Once along the whole way, so that nothing comes in later than it is seen.
+                for t in stride(from: 0, through: seconds, by: 0.5) { _ = await frame(t, within: 45) }
+                let file = "\(folder)/\(shot.name)\(end).mov"
+                try writer.begin(file, fps: fps, megabits: plan.megabits ?? 80)
+                var late = 0
+                for i in 0..<count {
+                    let t = Double(i) / Double(fps), f = await frame(t, within: 10)
+                    if !f.isWhole { late += 1 }
+                    guard let b = writer.buffer() else { print("TROUBLE no buffer"); break }
+                    await finished(t, f.lamps, f.ring, b.texture)
+                    if i == 0 { try writer.still(b.pixels, to: "\(folder)/\(shot.name)\(end).png") }
+                    try await writer.add(b.pixels, i)
+                }
+                let bytes = try await writer.end()
+                print("FILM \(file.split(separator: "/").last!) \(count) frames, \(late) not whole, \(bytes / 1024) kB, \(Int(Date().timeIntervalSince(began))) s")
+            }
+        }
+        guard waits else { break }
+        print("FILM waits")
+        var next: (plan: Plan, at: Date)?
+        while next == nil { try await Task.sleep(for: .milliseconds(300)); next = (try? read()).flatMap { $0.at > at ? $0 : nil } }
+        (plan, at) = next!
+        }
+        for f in feeds { f.rest() }
+    }
+}
+
+extension MapCamera {
+    /// From one place to another, both with their heights above the sea: also up at the sky, as no map can.
+    init(eye: (at: CLLocationCoordinate2D, sea: Double), look: (at: CLLocationCoordinate2D, sea: Double), plane: Double, lens: Double, size: CGSize) {
+        let at = LocalFrame(look.at), m = at.metres(eye.at), d = SIMD3(m.x, m.y, eye.sea - look.sea), far = simd_length(d)
+        let pitch = acos(d.z / far) * 180 / .pi, bearing = atan2(-m.x, -m.y) * 180 / .pi
+        let f = 1 / tan(lens * .pi / 360), away = Double(size.height) / 2 * f, points = away / far
+        let world = points / at.metre, zoom = log2(world / 512)
+        let near = 1.0, end = away * 100
+        let glass = simd_double4x4(SIMD4(f * Double(size.height / size.width), 0, 0, 0), SIMD4(0, -f, 0, 0), SIMD4(0, 0, (end + near) / (near - end), -1), SIMD4(0, 0, 2 * end * near / (near - end), 0))
+        func turn(_ degrees: Double, _ axis: SIMD3<Double>) -> simd_double4x4 { simd_double4x4(simd_quatd(angle: degrees * .pi / 180, axis: axis)) }
+        func move(_ x: Double, _ y: Double, _ z: Double) -> simd_double4x4 { simd_double4x4(SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(x, y, z, 1)) }
+        self.init(middle: look.at, zoom: zoom, pitch: min(80, pitch), bearing: bearing, fieldOfView: lens, size: size,
+                  projection: glass * move(0, 0, -away) * turn(pitch, SIMD3(1, 0, 0)) * turn(-bearing, SIMD3(0, 0, 1)) * move(-at.x * world, -at.y * world, -(look.sea - plane) * points)
+                      * simd_double4x4(diagonal: SIMD4(1, 1, points, 1)))
+    }
+}
+
+/// Some kilometres of one track, measured along it, with its heights: what trains run on and the camera goes beside.
+struct FilmTrack {
+    private let zero: LocalFrame
+    /// A point each metre, the first `back` metres before the place it was asked for at. `soft`: without the small bends, for the camera.
+    private var points: [SIMD3<Double>] = [], soft: [SIMD3<Double>] = [], back = 0.0
+
+    init?(_ tracks: RailTracks, at: [Double], toward: Double, reach: Double = 2500) {
+        let c = CLLocationCoordinate2D(latitude: at[0], longitude: at[1]), h = toward * .pi / 180, way = SIMD2(sin(h), cos(h))
+        zero = LocalFrame(c)
+        guard let first = tracks.places(near: c, room: 120).first(where: { !tracks.kind(of: $0.line).contains(.funicular) && abs(simd_dot($0.toward, way)) > 0.5 }) else { return nil }
+        // Every line that begins or ends somewhere.
+        var ends: [SIMD2<Int32>: [Int32]] = [:]
+        for l in 0..<Int32(tracks.count) { let p = tracks.points(of: l); for e in [p.first!, p.last!] { ends[SIMD2(e.x, e.y), default: []].append(l) } }
+        let zero = zero
+        func metres(_ p: SIMD3<Int32>) -> SIMD3<Double> { SIMD3(zero.metres(CLLocationCoordinate2D(latitude: Double(p.y) / 1e6, longitude: Double(p.x) / 1e6)), Double(p.z) / 20) }
+        func walk(_ ahead: Bool) -> [SIMD3<Double>] {
+            var line = first.line, p = Array(tracks.points(of: line)), along = simd_dot(first.toward, way) > 0
+            if along != ahead { p.reverse() }
+            var i = along == ahead ? first.point + 1 : p.count - 1 - first.point
+            var out = [SIMD3<Double>](), length = 0.0
+            let a = metres(tracks.points(of: line)[tracks.points(of: line).startIndex + first.point]), b = metres(tracks.points(of: line)[tracks.points(of: line).startIndex + first.point + 1])
+            out.append(a + (b - a) * first.t)
+            while length < reach {
+                while i < p.count { let m = metres(p[i]); let d = simd_distance(m, out.last!); if d > 0.05 { length += d; out.append(m) }; i += 1 }
+                guard out.count > 1 else { break }
+                let end = p.last!, going = simd_normalize(out[out.count - 1] - out[out.count - 2])
+                // (the straightest one on)
+                var best: (line: Int32, points: [SIMD3<Int32>], turn: Double)?
+                for l in ends[SIMD2(end.x, end.y)] ?? [] where l != line {
+                    var q = Array(tracks.points(of: l))
+                    if SIMD2(q[0].x, q[0].y) != SIMD2(end.x, end.y) { q.reverse() }
+                    guard q.count > 1 else { continue }
+                    let t = simd_dot(simd_normalize(metres(q[1]) - metres(q[0])), going)
+                    if t > 0.8, t > best?.turn ?? 0 { best = (l, q, t) }
+                }
+                guard let best else { break }
+                (line, p, i, along) = (best.line, best.points, 1, true)
+            }
+            return out
+        }
+        let before = walk(false), after = walk(true), all = before.reversed() + after.dropFirst()
+        guard all.count > 2 else { return nil }
+        // Each metre.
+        var s = 0.0, next = 0.0, even: [SIMD3<Double>] = []
+        let length = zip(before, before.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
+        for (a, b) in zip(all, all.dropFirst()) {
+            let d = simd_distance(a, b)
+            while next <= s + d { even.append(a + (b - a) * ((next - s) / d)); next += 1 }
+            s += d
+        }
+        back = length
+        points = Self.smooth(even, 4)
+        soft = Self.smooth(even, 30)
+    }
+
+    private static func smooth(_ p: [SIMD3<Double>], _ by: Double) -> [SIMD3<Double>] {
+        let n = Int(by * 3), w = (-n...n).map { exp(-Double($0 * $0) / (2 * by * by)) }
+        return p.indices.map { i in
+            var sum = SIMD3<Double>.zero, all = 0.0
+            // (as many on both sides, or its ends would creep in)
+            let k = min(n, i, p.count - 1 - i)
+            for j in -k...k { let q = w[j + n]; sum += p[i + j] * q; all += q }
+            return sum / all
+        }
+    }
+    private func at(_ s: Double, _ p: [SIMD3<Double>]) -> SIMD3<Double> {
+        // (beyond its ends it goes on straight)
+        let i = Int(min(max(0, s + back), Double(p.count - 2)))
+        return p[i] + (p[i + 1] - p[i]) * (s + back - Double(i))
+    }
+    /// Metres of it before and after the place it was asked for at.
+    var reach: String { "\(Int(back))+\(points.count - 1 - Int(back))" }
+
+    func sea(_ s: Double) -> Double { at(s, soft).z }
+    func place(_ s: Double, right: Double, up: Double) -> (at: CLLocationCoordinate2D, sea: Double) {
+        let m = at(s, soft), d = at(s + 5, soft) - at(s - 5, soft), way = simd_normalize(SIMD2(d.x, d.y)), q = SIMD2(m.x, m.y) + SIMD2(way.y, -way.x) * right
+        return (zero.place(q), m.z + up)
+    }
+
+    /// Each car on its stretch of the track, as `VehicleLayer` lays them.
+    func coaches(_ make: VehicleMake, front: Double, up: Double, round to: LocalFrame, _ world: WorldContext) -> [Traffic.Coach] {
+        var out: [Traffic.Coach] = [], s = front - make.length
+        for (i, look) in make.looks.enumerated() {
+            let a = at(s, points), b = at(s + make.parts[i], points), toward = SIMD2(b.x - a.x, b.y - a.y)
+            func put(_ m: SIMD3<Double>) -> SIMD3<Float> { SIMD3<Float>(SIMD3(to.metres(zero.place(SIMD2(m.x, m.y))), m.z + up)) }
+            func before(_ m: SIMD3<Double>) -> Float {
+                guard let on = world.way(at: zero.place(SIMD2(m.x, m.y)), toward: toward, on: .rail) else { return 5 }
+                let deep = on.height - m.z
+                return deep > 0 && deep < 3 ? min(5, on.before + 2 * Float(deep)) : on.before
+            }
+            var c = Traffic.Coach(rear: put(a), width: Float(look.width), front: put(b), height: Float(look.height), colour: Traffic.colour(look.colour, 1), flags: Traffic.Coach.model(look), before: max(before(a), before(b)))
+            if i == make.looks.count - 1 { c.flags |= Traffic.Coach.cabFront } else if look.isJoined { c.link = Float(make.gap) }
+            if i == 0 { c.flags |= make.cabs == 2 ? Traffic.Coach.cabRear | Traffic.Coach.tail : Traffic.Coach.tail }
+            out.append(c)
+            s += make.parts[i] + make.gap
+        }
+        return out
+    }
+
+    /// What there is at a moment: softly from one to the next, at rest at both ends. - Parameter isEven: it comes in and goes out at its pace, as a train that drives by
+    static func key(_ keys: [[Double]], _ t: Double, isEven: Bool = false) -> [Double] {
+        guard keys.count > 1, t > keys[0][0] || isEven else { return Array(keys[0].dropFirst()) }
+        let n = keys.count, i = max(0, min(n - 2, (keys.lastIndex { $0[0] <= t } ?? 0))), a = keys[i], b = keys[i + 1], d = b[0] - a[0], raw = (t - a[0]) / d, u = isEven ? raw : min(1, raw)
+        func slope(_ k: Int, _ c: Int) -> Double {
+            func between(_ x: Int) -> Double { (keys[x + 1][c] - keys[x][c]) / (keys[x + 1][0] - keys[x][0]) }
+            if k == 0 { return isEven ? between(0) : 0 }
+            if k == n - 1 { return isEven ? between(n - 2) : 0 }
+            let p = between(k - 1), q = between(k)
+            return p * q <= 0 ? 0 : 2 * p * q / (p + q)
+        }
+        return (1..<a.count).map { c in
+            if u < 0 || u > 1 { return u < 0 ? a[c] + slope(i, c) * (t - a[0]) : b[c] + slope(i + 1, c) * (t - b[0]) }
+            let u2 = u * u, u3 = u2 * u
+            return (2 * u3 - 3 * u2 + 1) * a[c] + (u3 - 2 * u2 + u) * d * slope(i, c) + (3 * u2 - 2 * u3) * b[c] + (u3 - u2) * d * slope(i + 1, c)
+        }
+    }
+}
+
+/// Out of the graphics chip into a film, picture by picture, ten bits a colour: a sky has no steps then.
+@MainActor final class FilmWriter {
+    private let device: any MTLDevice, width: Int, height: Int
+    private var cache: CVMetalTextureCache?, pool: CVPixelBufferPool?
+    private var writer: AVAssetWriter?, input: AVAssetWriterInput?, adaptor: AVAssetWriterInputPixelBufferAdaptor?, fps = 60
+    private let context = CIContext(options: [.cacheIntermediates: false])
+
+    init(_ device: any MTLDevice, width: Int, height: Int) {
+        (self.device, self.width, self.height) = (device, width, height)
+        CVMetalTextureCacheCreate(nil, nil, device, nil, &cache)
+        CVPixelBufferPoolCreate(nil, nil, [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_ARGB2101010LEPacked, kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
+                                           kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pool)
+    }
+
+    func buffer() -> (pixels: CVPixelBuffer, texture: any MTLTexture)? {
+        var b: CVPixelBuffer?, t: CVMetalTexture?
+        guard let pool, let cache, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &b) == kCVReturnSuccess, let b else { return nil }
+        CVBufferSetAttachment(b, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(b, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate)
+        CVBufferSetAttachment(b, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+        let usage = [kCVMetalTextureUsage: MTLTextureUsage([.shaderRead, .shaderWrite]).rawValue] as CFDictionary
+        guard CVMetalTextureCacheCreateTextureFromImage(nil, cache, b, usage, .bgr10a2Unorm, width, height, 0, &t) == kCVReturnSuccess, let t, let texture = CVMetalTextureGetTexture(t) else { return nil }
+        return (b, texture)
+    }
+
+    func still(_ b: CVPixelBuffer, to path: String) throws {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        try context.writePNGRepresentation(of: CIImage(cvPixelBuffer: b, options: [.colorSpace: space]), to: URL(fileURLWithPath: path), format: .RGBA8, colorSpace: space)
+    }
+
+    func begin(_ path: String, fps: Int, megabits: Double) throws {
+        let url = URL(fileURLWithPath: path)
+        try? FileManager.default.removeItem(at: url)
+        let w = try AVAssetWriter(outputURL: url, fileType: .mov)
+        w.shouldOptimizeForNetworkUse = true
+        let i = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: Int(megabits * 1e6), AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String, AVVideoExpectedSourceFrameRateKey: fps,
+                                              AVVideoMaxKeyFrameIntervalKey: fps * 4, AVVideoAllowFrameReorderingKey: true] as [String: Any],
+        ])
+        i.expectsMediaDataInRealTime = false
+        adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: nil)
+        w.add(i)
+        guard w.startWriting() else { throw w.error ?? CocoaError(.fileWriteUnknown) }
+        w.startSession(atSourceTime: .zero)
+        (writer, input, self.fps) = (w, i, fps)
+    }
+    func add(_ b: CVPixelBuffer, _ i: Int) async throws {
+        while input?.isReadyForMoreMediaData == false { try await Task.sleep(for: .milliseconds(2)) }
+        guard adaptor?.append(b, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps))) == true else { throw writer?.error ?? CocoaError(.fileWriteUnknown) }
+    }
+    /// - Returns: its bytes
+    func end() async throws -> Int {
+        guard let writer else { return 0 }
+        input?.markAsFinished()
+        await writer.finishWriting()
+        if let e = writer.error { throw e }
+        return (try? FileManager.default.attributesOfItem(atPath: writer.outputURL.path)[.size] as? Int) ?? 0
+    }
+}

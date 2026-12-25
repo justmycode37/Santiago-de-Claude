@@ -1,0 +1,291 @@
+// LOGIC_TEST
+import CoreGraphics
+import CoreVideo
+import Foundation
+import Metal
+import simd
+@testable import Santiago
+
+/// What the tour's films have more than the map: shadows (the same world drawn once more, from the sun), the soft shade where things stand on others, a sky that gets deeper upwards, and at night the light of the
+/// train's lamps. Out of the pictures the world's renderer makes, and how far away all in them is.
+@MainActor final class TourFilmFinish {
+    struct Lamp { var at: SIMD3<Float>, toward: SIMD3<Float> }
+    /// `Finish` in the shaders.
+    struct Lens { var from: Float = 0, to: Float = 0, wide: Float = 0 }
+    /// `Finish` in the shaders.
+    private struct Values {
+        var from = SIMD4<Float>(), right = SIMD4<Float>(), down = SIMD4<Float>()
+        /// From metres round the eye to the sun's picture.
+        var sun = matrix_identity_float4x4
+        /// w: how much darker shade is.
+        var toSun = SIMD4<Float>()
+        var low = SIMD4<Float>(), high = SIMD4<Float>()
+        /// x: metres a texel of the sun's picture is, y: 1 at night, z: how much light a lamp gives, w: focal
+        var more = SIMD4<Float>()
+        /// Four lamps, each its place (w: 1 if there is one) and where it shines.
+        var lamps = simd_float4x4(), others = simd_float4x4()
+        var clip = matrix_identity_float4x4
+        /// x: how high water stands, from the eye, y: 1 if there is any, z: seconds
+        var water = SIMD4<Float>()
+        /// Nearer than x it gets softer, from y on by z pixels. w: how much paler what is far off is.
+        var lens = SIMD4<Float>()
+        /// The ring before a door, from the eye, w: metres wide; how much of it there is.
+        var ring = SIMD4<Float>(), ringed = SIMD4<Float>()
+    }
+
+    private let device: any MTLDevice, light: any MTLComputePipelineState, small: any MTLComputePipelineState, glow: any MTLComputePipelineState, near: any MTLComputePipelineState
+    private var full: (any MTLTexture)?, first: (any MTLTexture)?, warm: (any MTLTexture)?
+
+    init?(_ device: any MTLDevice) {
+        self.device = device
+        do {
+            let l = try device.makeLibrary(source: Self.source, options: nil)
+            light = try device.makeComputePipelineState(function: l.makeFunction(name: "light")!)
+            near = try device.makeComputePipelineState(function: l.makeFunction(name: "near")!)
+            glow = try device.makeComputePipelineState(function: l.makeFunction(name: "glow")!)
+            small = try device.makeComputePipelineState(function: l.makeFunction(name: "small")!)
+        } catch { print("TROUBLE \(error)"); return nil }
+    }
+
+    /// - Parameter out: smaller by a whole number
+    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, pale: Float = 0, ring: SIMD4<Float>? = nil, ringed: Float = 1, time: Double = 0, into out: any MTLTexture, down: Int) async {
+        guard let (_, away) = main.renderer.drawing, let f = main.renderer.frame, let c = main.queue.makeCommandBuffer() else { return }
+        let look = main.renderer.context.look, picture = main.picture
+        if full?.width != picture.width || full?.height != picture.height {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: picture.width, height: picture.height, mipmapped: false)
+            (d.usage, d.storageMode) = ([.shaderRead, .shaderWrite], .private)
+            full = device.makeTexture(descriptor: d)
+            first = device.makeTexture(descriptor: d)
+            // (what glows, a quarter as large, and each of its levels half of the one before)
+            let w = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: picture.width / 4, height: picture.height / 4, mipmapped: true)
+            (w.usage, w.storageMode) = ([.shaderRead, .shaderWrite], .private)
+            warm = device.makeTexture(descriptor: w)
+        }
+        guard let full, let first, let warm else { return }
+        let soft = WorldSoftness(clip: f.clip, part: SIMD2(1, 1), size: SIMD2(Float(picture.width), Float(picture.height)), focal: Float(f.focal * f.scale), blend: 1, taps: 0)
+        var v = Values()
+        (v.from, v.right, v.down, v.clip) = (soft.from, soft.right, soft.down, f.clip)
+        v.toSun = SIMD4(look.sun, 0)
+        v.more = SIMD4(1, look.isDark ? 1 : 0, lamplight, Float(f.focal * f.scale))
+        func rgb(_ hex: UInt32) -> SIMD4<Float> { SIMD4(WorldLook.rgb(hex), 1) }
+        (v.low, v.high) = look.isDark ? (rgb(0x4A525A), rgb(0x171A1F)) : (rgb(0xF1F4F6), rgb(0xBFD4E1))
+        if let sun, let s = sun.renderer.frame, sun.renderer.drawing != nil {
+            // From the one eye's metres to the other's: both count from places of their own.
+            let k = f.anchor.metre / s.anchor.metre
+            let at = SIMD2(f.anchor.x - s.anchor.x, s.anchor.y - f.anchor.y) / s.anchor.metre + SIMD2(f.eye.x, f.eye.y) * k - SIMD2(s.eye.x, s.eye.y)
+            let move = simd_float4x4(SIMD4(Float(k), 0, 0, 0), SIMD4(0, Float(k), 0, 0), SIMD4(0, 0, 1, 0), SIMD4(Float(at.x), Float(at.y), Float(f.eye.z + f.shift - s.eye.z - s.shift), 1))
+            v.sun = s.clip * move
+            v.toSun.w = shade
+            v.more.x = Float(simd_length(s.eye) / (s.focal * s.scale))
+        }
+        v.lens = SIMD4(lens.from, lens.to, lens.wide * Float(picture.width) / 2640, pale)
+        if let water { v.water = SIMD4(Float(water - f.shift - f.eye.z), 1, Float(time), 0) }
+        for (i, l) in lamps.prefix(4).enumerated() {
+            let k = i % 2 * 2
+            if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, 1), SIMD4(l.toward, 0)) } else { (v.others[k], v.others[k + 1]) = (SIMD4(l.at, 1), SIMD4(l.toward, 0)) }
+        }
+        if let ring { (v.ring, v.ringed.x) = (ring, ringed) }
+        func run(_ p: any MTLComputePipelineState, _ size: any MTLTexture, _ textures: [(any MTLTexture)?]) {
+            guard let e = c.makeComputeCommandEncoder() else { return }
+            e.setComputePipelineState(p)
+            for (i, t) in textures.enumerated() { e.setTexture(t, index: i) }
+            e.setBytes(&v, length: MemoryLayout<Values>.stride, index: 0)
+            var down = Int32(down)
+            e.setBytes(&down, length: 4, index: 1)
+            e.dispatchThreads(MTLSize(width: size.width, height: size.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+            e.endEncoding()
+        }
+        run(light, full, [picture, away, sun?.renderer.drawing?.away ?? away, lens.wide > 0 ? first : full])
+        if lens.wide > 0 { run(near, full, [first, away, full]) }
+        run(glow, warm, [full, warm])
+        if let b = c.makeBlitCommandEncoder() { b.generateMipmaps(for: warm); b.endEncoding() }
+        run(small, out, [full, away, out, warm])
+        await withCheckedContinuation { done in
+            c.addCompletedHandler { if let e = $0.error { print("TROUBLE \(e)") }; done.resume() }
+            c.commit()
+        }
+    }
+
+    private static let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct Finish { float4 from, right, down; float4x4 sun; float4 toSun, low, high, more; float4 lamps[8]; float4x4 clip; float4 water, lens, ring, ringed; };
+    constexpr sampler one(filter::nearest, address::clamp_to_edge), even(filter::linear, address::clamp_to_edge);
+    inline float2 seed(int i, float of, float turn) { float a = 2.39996 * i + turn; return float2(cos(a), sin(a)) * sqrt((i + 0.5) / of); }
+    // (evenly over the picture, and no pattern the eye finds)
+    inline float noise(float2 p) { return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715)))); }
+
+    /// How much of the sun gets to a place, metres round the eye.
+    inline float lit(constant Finish& f, depth2d<float> map, float3 p, float3 n, float turn) {
+        float texel = f.more.x;
+        p += n * 0.05 + f.toSun.xyz * (0.22 + 2 * texel);
+        float4 at = f.sun * float4(p, 1);
+        float2 uv = float2(at.x / at.w, -at.y / at.w) * 0.5 + 0.5;
+        float2 edge = min(uv, 1 - uv);
+        if (edge.x <= 0.002 || edge.y <= 0.002) return 1;
+        float one_ = 1 / (texel * map.get_width()), before = 0, count = 0;
+        // What stands before it, and how far: from further up the shade is softer.
+        for (int i = 0; i < 20; i++) {
+            float z = map.sample(one, uv + seed(i, 20, turn) * 0.9 * one_), d = z > 0 ? at.w - 1 / z : 0;
+            if (d > 0.12) { before += d; count += 1; }
+        }
+        if (count == 0) return 1;
+        float wide = clamp(before / count * 0.03, 0.12, 1.6), sum = 0;
+        for (int i = 0; i < 40; i++) {
+            float z = map.sample(one, uv + seed(i, 40, turn) * wide * one_), d = z > 0 ? at.w - 1 / z : 0;
+            sum += smoothstep(0.06, 0.16 + wide * 0.3, d);
+        }
+        float rim = smoothstep(0.002, 0.08, min(edge.x, edge.y));
+        return 1 - sum / 40 * rim;
+    }
+
+    kernel void light(uint2 g [[thread_position_in_grid]], texture2d<float> picture [[texture(0)]], depth2d<float> depth [[texture(1)]], depth2d<float> map [[texture(2)]],
+                      texture2d<float, access::write> out [[texture(3)]], constant Finish& f [[buffer(0)]]) {
+        float2 size = float2(picture.get_width(), picture.get_height()), px = 1 / size, uv = (float2(g) + 0.5) * px;
+        float3 c = picture.read(g).rgb;
+        bool night = f.more.y > 0;
+        float z = depth.read(g);
+        float3 ray = normalize((f.from + uv.x * f.right + uv.y * f.down).xyz);
+        if (z <= 1e-7) {
+            float up = saturate(ray.z / 0.62);
+            float3 sky = mix(f.low.rgb, f.high.rgb, smoothstep(0.0, 1.0, pow(up, 0.8)));
+            // (an edge has some of what stands before it)
+            out.write(float4(sky, 0), g);
+            return;
+        }
+        auto place = [&](float2 at) -> float3 { return (f.from + at.x * f.right + at.y * f.down).xyz / max(depth.sample(one, at), 1e-7); };
+        float3 p = place(uv);
+        // Which way it looks: from the nearer neighbour on each side.
+        float3 e = place(uv + float2(px.x, 0)) - p, w = p - place(uv - float2(px.x, 0)), s = place(uv + float2(0, px.y)) - p, o = p - place(uv - float2(0, px.y));
+        float3 a = dot(e, e) < dot(w, w) ? e : w, b = dot(s, s) < dot(o, o) ? s : o, n = normalize(cross(b, a));
+        if (dot(n, p) > 0) n = -n;
+        float turn = noise(float2(g)) * 6.2832, away = length(p), focal = f.more.w / max(away, 0.1);
+        // Where things meet it is darker, at two sizes: a wheel on its rail, a house on its street.
+        float dark = 0;
+        for (int k = 0; k < 2; k++) {
+            float reach = k == 0 ? 0.9 : 6.0 + away * 0.01, wide = min(reach * focal, 240.0), sum = 0;
+            if (wide < 1.5) continue;
+            const int taps = 28;
+            for (int i = 0; i < taps; i++) {
+                float2 at = uv + seed(i, taps, turn + k) * wide * px;
+                if (any(at < 0) || any(at > 1)) continue;
+                float3 v = place(at) - p;
+                float d = length(v);
+                if (d > reach || d < 1e-3) continue;
+                sum += max(0.0, dot(n, v) / d - 0.12) * (1 - d * d / (reach * reach));
+            }
+            dark += sum / taps * (k == 0 ? 0.9 : 1.5);
+        }
+        float open = 1 - min(0.55, dark * (night ? 1.1 : 0.85));
+        // The sun, or the moon: what looks away from it has itself before it.
+        float sun = f.toSun.w > 0 ? lit(f, map, p, n, turn) : 1, lost = f.toSun.w * (1 - sun) * exp(-away / 2500);
+        c *= mix(float3(1), night ? float3(0.35, 0.38, 0.45) : float3(0.40, 0.46, 0.56), lost) * mix(night ? float3(0.0) : float3(0.12, 0.15, 0.20), float3(1), open);
+        // Behind the panes of a train and of a house there is light: they are the only things in the night with that tone.
+        float lamp = 0;
+        if (night) {
+            float3 q = picture.read(g).rgb;
+            lamp = smoothstep(0.045, 0.085, q.r - q.b) * (1 - smoothstep(0.07, 0.12, q.r - q.g)) * smoothstep(0.0, 0.025, q.g - q.b) * smoothstep(0.12, 0.2, q.g);
+            // (the driver sits in the dark)
+            for (int i = 0; i < 8; i += 2) if (f.lamps[i].w > 0 && distance(p, f.lamps[i].xyz) < 5 && dot(n, f.lamps[i + 1].xyz) > 0.35) { if (q.g < 0.6) c *= 1 - 0.75 * lamp; lamp = 0; }
+            c = mix(c, float3(1.0, 0.86, 0.62) * (0.35 + 1.5 * q.g), lamp * 0.9);
+        }
+        if (!night) c = mix(c, 1 - (1 - mix(float3(dot(c, float3(0.3, 0.59, 0.11))) * float3(0.985, 1.0, 1.0), c, 0.45)) * 0.5, f.lens.w * smoothstep(120, 500, away));
+        // Far off a mountain keeps its light and its shade.
+        if (!night) c = 0.93 + (c - 0.93) * (1 + 0.7 * smoothstep(500, 2500, away));
+        // Still water has what is behind it upside down in it, softly, and the more the flatter one looks at it.
+        if (f.water.y > 0 && abs(p.z - f.water.x) < 1.0 + away * 0.002 && n.z > 0.95 && picture.read(g).b - picture.read(g).r > 0.015) {
+            float3 sum = 0, d = p / away;
+            const int rays = 6;
+            for (int i = 0; i < rays; i++) {
+                float2 k = seed(i, rays, turn), wave = float2(sin(p.x * 0.9 + p.y * 0.35 + f.water.z * 1.3), sin(p.y * 0.8 - p.x * 0.3 + f.water.z)) * 0.004;
+                float3 r = normalize(float3(d.xy + k * 0.004 + wave, -d.z * (1 + 0.30 * k.y) + 0.002));
+                float up = saturate(r.z / 0.62), t = 1.5, before = 0;
+                float3 hit = mix(f.low.rgb, f.high.rgb, smoothstep(0.0, 1.0, pow(up, 0.8)));
+                for (int s = 0; s < 64; s++, before = t, t *= 1.15) {
+                    float3 q = p + r * t;
+                    float4 at = f.clip * float4(q, 1);
+                    if (at.w <= 1) break;
+                    float2 o = float2(at.x / at.w, -at.y / at.w) * 0.5 + 0.5;
+                    if (any(o < 0) || any(o > 1)) break;
+                    float there = depth.sample(one, o);
+                    if (there <= 1e-7) continue;
+                    float deep = at.w - 1 / there;
+                    if (deep > 0 && deep < max(3.0, (t - before) * 1.6)) { hit = picture.sample(even, o).rgb; break; }
+                }
+                sum += hit;
+            }
+            c = mix(c, sum / rays * (night ? 1.0 : 0.97), 0.18 + 0.5 * pow(1 - abs(d.z), 4.0));
+        }
+        // Far things take the air's colour, a mountain more than the hill before it.
+        c = mix(c, night ? float3(0.165, 0.18, 0.20) : float3(0.90, 0.93, 0.955), 0.55 * (1 - exp(-pow(away / 11000, 1.2))));
+        // The lamps ahead of a train.
+        for (int i = 0; i < 8; i += 2) if (f.lamps[i].w > 0 && f.more.z > 0) {
+            float3 v = p - f.lamps[i].xyz;
+            float d = max(length(v), 0.3), on = dot(v / d, f.lamps[i + 1].xyz);
+            float beam = smoothstep(0.72, 0.985, on) / (1 + d * d * 0.0011) * saturate(0.55 + dot(n, -v / d) * 1.4) * smoothstep(0.0, 3.0, d);
+            c += float3(1.0, 0.93, 0.78) * beam * f.more.z * (0.05 + c * 0.9);
+        }
+        if (night) c = c * 1.14 + 0.006;
+        // The ring on the platform, before the door to get in at.
+        // (where the ray meets its plane: the platform itself is drawn a little nearer than it is, `forward`)
+        float3 q = ray * (f.ring.z / min(ray.z, -1e-4));
+        if (f.ringed.x > 0 && ray.z < 0 && n.z > 0.6 && away > length(q) - 2.5) {
+            float d = distance(q.xy, f.ring.xy) / (f.ring.w / 2), edge = 0.02 + away * 0.0006;
+            float line = smoothstep(0.80 - edge, 0.80 + edge, d) * (1 - smoothstep(1 - edge, 1 + edge, d)), in = 1 - smoothstep(0.80 - edge, 0.80 + edge, d);
+            float3 petrol = night ? float3(0.40, 0.71, 0.81) : float3(0.09, 0.42, 0.53);
+            c = mix(c, petrol, (line + in * 0.18) * f.ringed.x);
+        }
+        out.write(float4(c, lamp), g);
+    }
+
+    // What is close to the lens is soft, as in any film: the eye goes to the train.
+    inline float softOf(constant Finish& f, float z) { return z > 1e-7 ? smoothstep(f.lens.x, f.lens.y, 1 / z) * f.lens.z : 0; }
+    kernel void near(uint2 g [[thread_position_in_grid]], texture2d<float> first [[texture(0)]], depth2d<float> depth [[texture(1)]], texture2d<float, access::write> out [[texture(2)]], constant Finish& f [[buffer(0)]]) {
+        float2 px = 1 / float2(first.get_width(), first.get_height()), uv = (float2(g) + 0.5) * px;
+        float4 c = first.read(g), sum = c; float all = 1, turn = noise(float2(g)) * 6.2832;
+        for (int i = 0; i < 44; i++) {
+            float2 k = seed(i, 44, turn) * f.lens.z, at = uv + k * px;
+            float w = smoothstep(length(k) - 1.5, length(k) + 1.5, softOf(f, depth.sample(one, at)));
+            sum += first.sample(even, at) * w; all += w;
+        }
+        out.write(sum / all, g);
+    }
+
+    kernel void glow(uint2 g [[thread_position_in_grid]], texture2d<float> full [[texture(0)]], texture2d<float, access::write> out [[texture(1)]]) {
+        float3 sum = 0;
+        for (uint y = 0; y < 4; y++) for (uint x = 0; x < 4; x++) { float4 c = full.read(g * 4 + uint2(x, y)); sum += c.rgb * c.a; }
+        out.write(float4(sum / 16, 1), g);
+    }
+
+    kernel void small(uint2 g [[thread_position_in_grid]], texture2d<float> full [[texture(0)]], depth2d<float> depth [[texture(1)]], texture2d<float, access::write> out [[texture(2)]],
+                      texture2d<float> warm [[texture(3)]], constant Finish& f [[buffer(0)]], constant int& down [[buffer(1)]]) {
+        float2 size = float2(full.get_width(), full.get_height()), middle = (float2(g) + 0.5) * down;
+        float3 sum = 0; float all = 0;
+        for (int y = -down; y < down * 2; y++) for (int x = -down; x < down * 2; x++) {
+            float2 at = float2(int2(g) * down + int2(x, y)) + 0.5, d = abs(at - middle) / down;
+            float2 k = select(max(0.0, 1.5 - d) * max(0.0, 1.5 - d) * 0.5, 0.75 - d * d, d < 0.5);
+            float w = (k.x - 0.04) * (k.y - 0.04);
+            sum += full.read(uint2(clamp(at, 0.5, size - 0.5))).rgb * w; all += w;
+        }
+        float3 c = sum / all;
+        if (f.more.y > 0) {
+            constexpr sampler wide(filter::linear, mip_filter::linear, address::clamp_to_edge);
+            float2 uv = middle / size;
+            for (int k = 1; k < 6; k++) c += warm.sample(wide, uv, level(k)).rgb * 0.11;
+        }
+        // What a lamp looks like when it looks at one: a small sun with a wide, faint rim, as much of it as nothing stands before.
+        if (f.more.z > 0) for (int i = 0; i < 8; i += 2) if (f.lamps[i].w > 0) {
+            float3 l = f.lamps[i].xyz;
+            float4 at = f.clip * float4(l, 1);
+            if (at.w < 1) continue;
+            float2 uv = float2(at.x / at.w, -at.y / at.w) * 0.5 + 0.5;
+            float facing = smoothstep(0.1, 0.9, dot(normalize(-l), f.lamps[i + 1].xyz)), seen = 0;
+            for (int k = 0; k < 24; k++) { float z = depth.sample(one, uv + seed(k, 24, 0) * 0.35 * f.more.w / at.w / size); seen += z < 1 / max(at.w - 1.2, 0.1) ? 1.0 / 24 : 0; }
+            float d = length((uv * size - middle) / f.more.w * at.w);
+            c += float3(1.0, 0.92, 0.76) * f.more.z * facing * seen * (0.85 * exp(-d * d * 14) + 0.26 * exp(-d * 1.3));
+        }
+        c = saturate(c);
+        out.write(float4(c, 1), g);
+    }
+    """
+}
