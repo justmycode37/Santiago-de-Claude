@@ -57,6 +57,8 @@ final class HikeStore {
     private(set) var underway: HikeNow?
     /// You are where the hike shown is: the position is wanted as exactly as it goes (`Outdoors.locationNeeds`).
     private(set) var isAround = false
+    /// The app may know exactly where you are (`know`).
+    @ObservationIgnored private var mayKnow = true
     /// The trail of the hike shown and the walk along it so far. Only in memory; kept when the page is closed, for when it is opened again.
     @ObservationIgnored private var trek: (hike: Hike, line: HikeLine, walk: HikeWalk?)?
     /// The walking speed of Settings, and the time.
@@ -241,13 +243,21 @@ final class HikeStore {
 
     private func setOut(on hike: Hike) {
         if trek?.hike.id != hike.id || trek?.hike.points != hike.points { (trek, isAround) = (HikeLine(hike).map { (hike, $0, nil) }, false) }
-        for fix in recentFixes() { step(fix) }
+        if mayKnow { for fix in recentFixes() { step(fix) } }
         look(at: now())
+    }
+
+    /// Whether the app may know exactly where you are. Not any more, the walk is forgotten too, as the position is (`LocationService.forget`).
+    func know(_ may: Bool) {
+        mayKnow = may
+        guard !may else { return }
+        trek?.walk = nil
+        (underway, isAround) = (nil, false)
     }
 
     /// Every fix, also those that come with the phone locked while a journey is followed.
     func position(_ fix: LiveFix) {
-        guard shown != nil, trek != nil else { return }
+        guard mayKnow, shown != nil, trek != nil else { return }
         step(fix)
         look(at: now())
     }
@@ -262,7 +272,7 @@ final class HikeStore {
     /// The time goes on, also where no fix comes: the arrival moves, or it is no longer known where you are. Says whether a fix is missing.
     @discardableResult func look(at time: Date) -> Bool {
         var next: HikeNow?
-        if let shown, let t = trek, let walk = t.walk { next = .of(shown, t.line, walk, profile: profile, walkKmh: walkKmh(), now: time) }
+        if shown != nil, let t = trek, let walk = t.walk { next = .of(t.line, walk, profile: profile, walkKmh: walkKmh(), now: time) }
         if next != underway { underway = next }
         return next == .waiting
     }
