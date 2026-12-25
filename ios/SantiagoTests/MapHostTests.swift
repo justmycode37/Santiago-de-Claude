@@ -551,6 +551,10 @@ struct MapHostTests {
         var flights: [(to: CLLocationCoordinate2D, takes: Double)] = [], sleeps: [Bool] = []
         func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { flights.append((c, takes)) }
         func asleep(_ now: Bool) { sleeps.append(now) }
+        /// What the camera goes along with, and how far it has to go back.
+        var leads: [WorldLead] = [], mountain = 0.0
+        func goAlong(with l: WorldLead) { if leads.last != l { leads.append(l) } }
+        func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { mountain }
         var whole = true, asks = 0, whenAsked: (Int) -> Void = { _ in }, behinds: [Bool] = []
         var isWhole: Bool { asks += 1; whenAsked(asks); return whole }
         var isBare = false
@@ -1144,6 +1148,30 @@ struct MapHostTests {
             #expect(await until { host.beat == 0 })
             model.giveUp3D()
             #expect(!model.in3D && model.fall == .slow)
+        }
+    }
+
+    /// What is followed in 3D keeps its tilt, whatever land comes near: the camera goes back instead, and is as near as before after that. The world hears how high it stands, and when it is let go.
+    @Test func whatIsFollowedKeepsItsTilt() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let world = World("world", most: 20)
+            host.world = world
+            model.in3D = true
+            let follower = NSObject()
+            model.takeCamera(follower) {}
+            model.goAlong(zoom: 16, by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
+            host.stood(.at(640))
+            #expect(world.leads.last == .at(640))
+            world.mountain = 1
+            #expect(await until { abs(host.frame.zoom - 15) < 0.01 })
+            #expect(abs(host.frame.pitch - 45) < 0.1 && LiveGeo.distM(host.frame.center, Self.hb) < 1)
+            world.mountain = 0
+            #expect(await until { abs(host.frame.zoom - 16) < 0.01 })
+            model.releaseCamera(follower)
+            #expect(world.leads.last == WorldLead.none)
+            #expect(await until { host.frame.pitch < 25 })
         }
     }
 

@@ -354,11 +354,12 @@ final class MapModel {
     ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
     ///   - pitch: 0 is how the map lies: flat, in 3D as `MapTilt` has it
     ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
+    ///   - over: where that stands which it follows, if the camera looks at another place, as at the way ahead: in 3D the map is as high as the land there
     func setCamera(center: CLLocationCoordinate2D? = nil, zoom: Double? = nil, distance: Double? = nil, heading: Double? = nil,
-                   pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth, by follower: AnyObject? = nil) {
+                   pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth, by follower: AnyObject? = nil, over: CLLocationCoordinate2D? = nil) {
         if let follower { guard hasCamera(follower) else { return } } else { moves += 1; endFollowing() }
         viewChosen = true
-        run { $0.move(center: center, zoom: zoom, distance: distance, heading: heading, pitch: pitch, duration: duration, curve: curve) }
+        run { $0.move(center: center, zoom: zoom, distance: distance, heading: heading, pitch: pitch, duration: duration, curve: curve, over: over) }
     }
 
     /// Between looking straight down and across the land.

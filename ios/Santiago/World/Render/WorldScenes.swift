@@ -96,6 +96,9 @@ enum WorldScenes {
                 try? await Task.sleep(for: .seconds(2))
             }
         },
+        // A made-up vehicle climbs and the camera goes along with it, with the numbers on the map: `world-climb:stoos,16` (the funicular, 700 m up in two minutes) or
+        // `world-climb:goeschenen,16` (the railway through the Schöllenen gorge, 330 m up in five minutes, through tunnels). It stands for 15 s first; a third number: seconds that are over already.
+        "world-climb": { app, at in await climb(app, at) },
         "world-traffic-meter": { app, at in await trafficMeter(app, at) },
         // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins, `_` for a space).
         "world-cabins": { app, at in
@@ -192,6 +195,16 @@ enum WorldScenes {
         func said(_ v: [Double]) -> String { [0.5, 0.95, 0.99].map { String(format: "%.3f", WorldNumbers.share(v, $0) * 1000) }.joined(separator: " / ") + String(format: " ms, mean %.3f", v.reduce(0, +) / Double(max(1, v.count)) * 1000) }
         let written = "names " + said(names.map(\.busy)) + "\n  by the clock " + said(names.map(\.wall))
         note.text = text(n) + "\n" + written + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
+    }
+
+    private static func climb(_ app: AppModel, _ at: String) async {
+        let n = at.split(separator: ","), isRail = n.first == "goeschenen", zoom = n.dropFirst().first.flatMap { Double($0) } ?? 16
+        let ride = ClimbingRide(isRail: isRail, over: n.dropFirst(2).first.flatMap { Double($0) } ?? 0), start = ride.place() ?? ride.start
+        app.map.add(VehicleLayer(source: ride))
+        await show(app, "\(start.latitude),\(start.longitude),\(zoom),45,0")
+        count(app)
+        app.map.takeCamera(ride) {}
+        app.map.goAlong(zoom: zoom, by: ride) { ride.place() }
     }
 
     private static func trafficMeter(_ app: AppModel, _ at: String) async {
@@ -308,6 +321,41 @@ private final class CabinFleet: VehicleSource {
         }
     }
     func engineNow() -> Double { 0 }
+    func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
+    func vehicleTapped(_ id: String) {}
+}
+
+/// One vehicle on a real way that climbs, for `world-climb`.
+private final class ClimbingRide: VehicleSource {
+    let vehicles: [MapVehicle], layout = VehicleLayout(), start: CLLocationCoordinate2D
+    let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = true
+    var focusedVehicle: String? { vehicles[0].id }
+    private let began = Date(), over: Double, last: Double
+    private static let zero = 1000.0
+
+    init(isRail: Bool, over: Double) {
+        let path = isRail
+            ? "axs{G_ims@y@sEI[We@][[I[Ao@Hm@NcC`Aq@^u@p@g@t@c@x@]`Ao@pBUf@o@v@c@XUJu@Nm@?i@KcBo@e@Gg@AmC^iHtAw@TURW^Wj@g@z@YVaFhDc@b@gEnDm@hAYx@]`CWbAg@|@_DbDy@lBu@p@_Aj@gAb@aEViEAwAXiBr@wAv@Y\\Sh@W`@gAV{@^YRyCxCUHg@CyAg@eDqDQKaAQeAc@_AcAo@eBk@_AgEcE{AgAW]y@cB}AyDa@{@U_@QK]Oa@E_BT_@?WEsBq@}A_@yCe@]Cs@By@?c@G"
+            : "ktv}G{_|s@eVyHiKmDi@MmCaAuBk@_KoD_JwC"
+        // (both are kept from the top down)
+        let points = Array(EncodedPath(path).line.points.reversed()), metres = LiveLine(points).lengthKm * 1000, speed = isRail ? 12.0 : 10.0
+        var line = Kante_V1_Line()
+        (line.mode, line.category, line.name) = (isRail ? .rail : .funicular, isRail ? "R" : "FUN", isRail ? "R44" : "")
+        let motion = HopMotion(accel: 1, brake: 1, cruise: speed, lenM: metres), dep = Self.zero + 15
+        var hop = VehicleHop(from: points[0], to: points[points.count - 1], dep: dep, arr: dep + metres / speed + speed, nextSeq: 2, frac: 0, t: Self.zero,
+                             way: HopWayData(path: Polyline.encode(points, precision: 5), motion: motion), point: nil, onward: nil, mode: line.mode)
+        hop.lineName = line.name
+        vehicles = [MapVehicle(id: "climb", hop: hop, make: .of(mode: line.mode, category: line.category, operator: isRail ? "Matterhorn Gotthard Bahn" : "Stoosbahnen", name: line.name), line: ShownLine(line, to: ""),
+                               headsign: "", live: true, extra: false)]
+        (start, self.over, last) = (points[0], over, dep + metres / speed + speed - 0.5)
+        Task { [layout] in layout.tunnels = await RailTunnels.load() }
+    }
+
+    func place() -> CLLocationCoordinate2D? {
+        layout.step(one: vehicles[0], at: engineNow(), clock: CACurrentMediaTime())
+        return layout.middle(of: vehicles[0])
+    }
+    func engineNow() -> Double { min(last, Self.zero + over + Date().timeIntervalSince(began)) }
     func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
     func vehicleTapped(_ id: String) {}
 }

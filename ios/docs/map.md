@@ -87,7 +87,7 @@ app.map.releaseCamera(self)                                                     
 ```
 
 `goAlong` is for what moves by itself and is drawn frame by frame (a vehicle). It stands still on the screen while the ground goes by; where it turns
-out to be somewhere else than thought, the camera eases over; let go, it comes softly to a stand. While nobody sees the map (`isSeen`) nothing is asked or moved; after that it is in its place at once.
+out to be somewhere else than thought, the camera eases over; let go, it comes softly to a stand. In 3D it goes up and down with it, and the tilt stays ([map-3d.md](map-3d.md), "Along with something"). While nobody sees the map (`isSeen`) nothing is asked or moved; after that it is in its place at once.
 
 `app.map.isCovered` says that nobody sees the map (the sheet pulled all the way up, Settings, the AR camera): what moves on
 it stands still meanwhile. `MapPage` sets it.

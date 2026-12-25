@@ -10,6 +10,8 @@ nonisolated struct MapCamera: Sendable, Equatable {
     var zoom: Double
     /// Degrees.
     var pitch: Double, bearing: Double, fieldOfView: Double
+    /// Degrees MapLibre's camera sees from the top of the map to its bottom.
+    static let view = 36.86989764584402
     /// Points.
     var size: CGSize
     /// From the world's points (512·2^zoom round the earth, y to the south) and metres of height to clip space.
@@ -21,7 +23,7 @@ nonisolated struct MapCamera: Sendable, Equatable {
     }
 
     /// The camera MapLibre makes of the same numbers, without one: for tests.
-    init(middle: CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double, fieldOfView: Double = 36.86989764584402, size: CGSize) {
+    init(middle: CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double, fieldOfView: Double = MapCamera.view, size: CGSize) {
         (self.middle, self.zoom, self.pitch, self.bearing, self.fieldOfView, self.size) = (middle, zoom, pitch, bearing, fieldOfView, size)
         let f = 1 / tan(fieldOfView * .pi / 360), away = Double(size.height) / 2 * f, world = 512 * pow(2, zoom)
         let near = 1.0, far = away * 100, at = LocalFrame(middle)
@@ -188,10 +190,50 @@ nonisolated struct WorldPlace {
     var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
 }
 
+/// What the camera goes along with stands so high: the map's plane goes with that (`WorldAnchor.follow`).
+nonisolated enum WorldLead: Sendable, Equatable {
+    /// With nothing: the plane stands still while the map moves.
+    case none
+    /// Metres above the sea, as it is drawn: rails, a deck, a tunnel's floor.
+    case at(Double)
+    /// On the land in the middle of the map.
+    case land
+    /// Somewhere nobody knows the height of yet, as in a tunnel whose rails are still being read: the plane stays where it is.
+    case unknown
+}
+
+/// The plane on its way with something that climbs and descends: with it on a steady climb, calm over bumps, and softly over to a height that is another at once (finer land has come, or its rails
+/// are known now).
+nonisolated private struct WorldRider {
+    private var goal: Double, rate = 0.0, easing = Easing<SIMD2<Double>>(takes: WorldRider.over)
+    /// Seconds it takes over to another height; and in which it knows how steeply it goes.
+    private static let over = 1.2, learns = 0.5
+    /// Metres a second no climb is faster than, not even a cable car's: more is another height at once.
+    private static let fastest = 12.0
+
+    init(from shift: Double, to height: Double) { goal = height; easing.left.x = shift - height }
+
+    /// How far it still is from there, metres.
+    var left: Double { abs(easing.left.x) }
+
+    mutating func step(to height: Double, _ dt: Double) -> Double {
+        guard dt > 1e-4 else { return goal + easing.left.x }
+        let seen = (height - goal) / dt, was = rate
+        if abs(seen) <= Self.fastest { rate += (seen - rate) * (1 - exp(-dt / Self.learns)) }
+        easing.step(dt)
+        easing.left.x += goal + was * dt - height
+        easing.pace.x += was - rate
+        goal = height
+        return height + easing.left.x
+    }
+}
+
 /// What stays from frame to frame: the anchor, and how high above the sea the map's plane is.
 ///
 /// The land in the middle of the screen lies on the plane, so what one looks at is where the flat map has it. While a finger
-/// moves the map the plane stands still, or the land would slip away under it. `rest` puts it right after that.
+/// moves the map the plane stands still, or the land would slip away under it. `rest` puts it right after that. While the camera
+/// goes along with something the plane goes with the height of that (`follow`): left where it began, a climb of 300 m would take a
+/// train out of the picture and bring the mountain up to the eye.
 nonisolated struct WorldAnchor: Sendable {
     private(set) var frame: LocalFrame?
     private(set) var shift = 0.0, raised = 0.0
@@ -202,6 +244,11 @@ nonisolated struct WorldAnchor: Sendable {
     /// How much of its height the world has, 0…1, besides what the tilt says: it grows out of a flat map that lies tilted already.
     var grown = 1.0
     private func rise(_ c: MapCamera) -> Double { grown * WorldFrame.rise(pitch: c.pitch) }
+    /// What the camera goes along with, frame by frame.
+    private(set) var lead = WorldLead.none
+    private var rider: WorldRider?
+    /// What a camera that is sent on from second to second follows stands here, not in the middle of the map: a followed trip looks ahead.
+    private var stand: CLLocationCoordinate2D?
     /// The height in the middle is not finely known yet: the plane goes along with what is known of it.
     private(set) var isLoose = true
 
@@ -222,22 +269,30 @@ nonisolated struct WorldAnchor: Sendable {
     ///   - evenly: for a camera that follows, from second to second
     ///   - isShown: the world is seen. Else the plane is where it ends from the start (it may have been left kilometres higher or lower), and
     ///     goes along with what becomes known of the land there
-    ///   - place: where it ends
+    ///   - place: where it ends; evenly: where that stands which it follows, and the plane stays with the land there
     mutating func fly(to height: Double, at time: Double, takes: Double, evenly: Bool = false, isShown: Bool = true, over place: CLLocationCoordinate2D? = nil) {
+        (rider, stand) = (nil, evenly ? place : nil)
         guard takes > 0 else { (shift, flight, due, isLoose, known) = (height, nil, nil, true, true); return }
         let isSeen = isShown && known
         flight = (isSeen ? shift : nil, height, place, time, takes, evenly)
         if !isSeen { (shift, due, known) = (height, nil, true) }
     }
     /// It goes somewhere, and how high the land is there is not known yet: the plane follows as that comes.
-    mutating func lose() { (flight, due, isLoose) = (nil, nil, true) }
+    mutating func lose() { (flight, due, stand, isLoose) = (nil, nil, nil, true) }
 
-    /// The plane goes with the height it is told for the map's middle, in every frame; and stays where that has brought it (`rest` puts it on the land then).
-    mutating func goAlong() { if flight == nil { (due, isLoose) = (nil, true) } }
-    mutating func hold() { (flight, isLoose) = (nil, false) }
+    /// The camera goes along with something in each frame, or (`none`) with nothing any more: then the plane stays where it is until `rest`.
+    mutating func follow(_ l: WorldLead) {
+        guard l != lead else { return }
+        if lead == .none { (flight, due, stand, rider) = (nil, nil, nil, nil) }
+        if l == .none { (rider, isLoose) = (nil, false) }
+        lead = l
+    }
+
+    /// Where the plane is, or is on its way to.
+    var plane: Double { if case .at(let h) = lead { h } else { flight?.to ?? shift } }
 
     /// The flight was broken off: the plane stays where it is. `rest` puts it right once the finger is off.
-    mutating func stop() { if flight != nil { (flight, isLoose) = (nil, false) } }
+    mutating func stop() { stand = nil; if flight != nil { (flight, isLoose) = (nil, false) } }
 
     /// - Parameter land: the height of the land at a place, metres above the sea; nil where it is not known yet
     /// - Parameter isClear: whether the land in the middle is known finely enough. Coarse land is off by hundreds of metres: from there the
@@ -262,7 +317,21 @@ nonisolated struct WorldAnchor: Sendable {
                 shift = isShown && !isFlat ? shift + (goal - shift) * (1 - exp(-min(step, 0.1) / 0.1)) : goal
             }
             if t >= 1 { (flight, isLoose) = (nil, true) }
-        } else if let h = land(camera.middle) {
+        } else if lead != .none {
+            let goal: Double? = switch lead { case .at(let h): h; case .land: land(camera.middle); default: nil }
+            if let goal {
+                // (nobody saw where it was: it is there at once)
+                if isFlat || leapt || !known || !isShown || step == 0 || step >= 1 { (shift, known, rider) = (goal, true, WorldRider(from: goal, to: goal)) } else {
+                    var r = rider ?? WorldRider(from: shift, to: goal)
+                    shift = r.step(to: goal, min(step, 0.1))
+                    rider = r
+                    // (while the camera moves the next frame comes by itself)
+                    if place.latitude == camera.middle.latitude, place.longitude == camera.middle.longitude { stray = r.left }
+                }
+                isLoose = false
+            }
+        } else if let h = land(stand ?? camera.middle) {
+            if isFlat { stand = nil }
             if leapt || !known || !isShown { isLoose = true }
             if isFlat || leapt || !known || !isShown { (shift, known) = (h, true) } else if isLoose { shift += (h - shift) * (1 - exp(-min(step, 0.1) / 0.1)) }
             stray = isLoose ? abs(h - shift) : 0
@@ -286,7 +355,7 @@ nonisolated struct WorldAnchor: Sendable {
     /// plane go with it, so that the picture stays the same to the pixel. The caller moves the map there without an animation.
     /// - Returns: nil: it is right as it is, or the middle is sky
     mutating func rest(_ camera: MapCamera, land: (CLLocationCoordinate2D) -> Double?) -> Rest? {
-        guard let at = frame, flight == nil, !isLoose, grown == 1, camera.pitch > WorldFrame.flat else { return nil }
+        guard let at = frame, flight == nil, lead == .none, stand == nil, !isLoose, grown == 1, camera.pitch > WorldFrame.flat else { return nil }
         let f = WorldFrame(camera, anchor: at, shift: shift)
         // (the middle of the map, wherever on the screen edges set aside put it)
         guard let p = f.point(SIMD3(at.metres(camera.middle), 0)), let hit = f.meet(p, land: land) else { return nil }
@@ -316,4 +385,35 @@ nonisolated struct WorldAnchor: Sendable {
         while free + 1 <= most, clears(free + 1) { free += 1 }
         return min(most, free)
     }
+
+    /// How much further away than wished, in steps of zoom, a camera has to look at what it follows for its eye to be above the land: 0 nearly always. In a tunnel, or with a wall of rock behind
+    /// it, it goes back along its own line of sight, so that the tilt stays and what is followed stays in the middle.
+    /// - Parameters:
+    ///   - shot: as it is wished
+    ///   - height: points the map is high
+    ///   - view: degrees it sees of them
+    ///   - plane: how high above the sea that stands which it looks at, metres
+    ///   - pace: where that goes, metres a second to the east and to the north: what comes in the next seconds counts already
+    static func back(_ shot: MapShot, height: Double, view: Double = MapCamera.view, plane: Double, pace: SIMD2<Double> = .zero, land: (CLLocationCoordinate2D) -> Double?) -> Double {
+        let p = shot.pitch * .pi / 180, b = shot.heading * .pi / 180, rise = WorldFrame.rise(pitch: shot.pitch), at = LocalFrame(shot.center)
+        guard rise > 0 else { return 0 }
+        // (what the map really sees of its height; `MapZoom.distance` counts with less, as the web app does)
+        let away = height / 2 / tan(view * .pi / 360) * MapZoom.metresPerPoint(zoom: shot.zoom, latitude: shot.center.latitude)
+        func clears(_ steps: Double) -> Bool {
+            let far = away * pow(2, steps), up = far * cos(p), eye = SIMD2(-sin(b), -cos(b)) * far * sin(p)
+            // (near the ground, less: from there the houses are looked at from between them)
+            let room = max(clearance, min(roomBehind, up / 4))
+            return coming.allSatisfy { t in land(at.place(eye + pace * t)).map { up >= ($0 - plane + room) * rise } ?? true }
+        }
+        guard !clears(0) else { return 0 }
+        var out = 0.25
+        while out < furthest, !clears(out) { out += 0.25 }
+        var low = out - 0.25
+        for _ in 0..<4 { let m = (low + out) / 2; if clears(m) { out = m } else { low = m } }
+        return out
+    }
+    /// Seconds from now at which the land under the eye is looked at.
+    private static let coming = [0.0, 1, 2, 3, 4]
+    /// Metres it keeps above the land then, and the most steps of zoom it goes back.
+    private static let roomBehind = 40.0, furthest = 5.0
 }

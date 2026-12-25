@@ -475,6 +475,30 @@ struct VehicleLayerTests {
         #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 0 })
     }
 
+    /// The one the camera goes along with says how high it stands as it is drawn, body or badge: on its rails, in its tunnel, and not up on the land over that.
+    @Test(arguments: [17, 14.5]) func whoIsFollowedSaysHowHighItStands(zoom: Double) async throws {
+        await start(["a": Self.hb], mode: .rail, zoom: zoom, pitch: 45)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = screen.bounds
+        window.addSubview(screen)
+        window.isHidden = false
+        defer { screen.removeFromSuperview(); window.isHidden = true }
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (1500, 1, 1)
+        host.world = world
+        source.focusedVehicle = "a"
+        let follower = NSObject()
+        model.takeCamera(follower) {}
+        model.goAlong(zoom: zoom, by: follower) { Self.hb }
+        #expect(await until { world.leads.last == .at(1500) })
+        guard zoom > 15 else { return }
+        world.ways = WayHeights([Float](repeating: 700, count: 90), under: [Bool](repeating: true, count: 90), version: 1)
+        #expect(await until { world.leads.last == .at(700) })
+        // (and no more once it is let go)
+        model.releaseCamera(follower)
+        #expect(await until { world.leads.last == WorldLead.none })
+    }
+
     /// The same for a tap and the badge, which are the map's.
     @Test func aTapFindsThemAtTheHeightOfTheirWay() async throws {
         let c = Self.at(0, 60)
