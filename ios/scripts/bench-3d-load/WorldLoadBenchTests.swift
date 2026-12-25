@@ -881,6 +881,36 @@ import UniformTypeIdentifiers
         await wifi.setLiveRecord(false)
         await wifi.setSimulateDelay(true)
 
+        // Fast settled light + dark PNG dump mode (used for old-vs-old noise floor and new-vs-old visual diff).
+        if env["WORLD_BENCH_PICTURES_ONLY"] == "1", let picDir = env["WORLD_BENCH_PICTURES_DIR"], !picDir.isEmpty {
+            try? FileManager.default.createDirectory(atPath: picDir, withIntermediateDirectories: true)
+            await net.setSimulateDelay(false)
+            for city in cities {
+                let cache = FileManager.default.temporaryDirectory.appending(path: "wb-pic-\(label)-\(city.name)-\(UUID().uuidString)")
+                defer { try? FileManager.default.removeItem(at: cache) }
+                await net.resetRun()
+                let rig = try #require(await Rig(cacheFolder: cache, fetch: netFetch))
+                _ = try await measureView(rig, spec: city, net: net, maxSeconds: 30)
+                let picCam = city.make(size: Self.viewSize)
+                try? await Task.sleep(for: .milliseconds(350))
+                _ = await rig.draw(picCam)
+                _ = await rig.draw(picCam)
+                rig.savePNG(to: "\(picDir)/\(label)-\(city.name)-light.png")
+                rig.renderer.context.look = .dark
+                _ = try await measureView(rig, spec: city, net: net, maxSeconds: 30)
+                try? await Task.sleep(for: .milliseconds(350))
+                _ = await rig.draw(picCam)
+                _ = await rig.draw(picCam)
+                rig.savePNG(to: "\(picDir)/\(label)-\(city.name)-dark.png")
+                rig.shutdown()
+            }
+            return
+        }
+
+        let measureCold = env["WORLD_BENCH_COLD"] != "0"
+        let measureWarm = env["WORLD_BENCH_WARM"] != "0"
+        let measureFlightFlag = env["WORLD_BENCH_FLIGHT"] != "0"
+
         var coldByCity: [String: [Metric]] = [:]
         var wifiByCity: [String: [Metric]] = [:]
         var warmByCity: [String: [Metric]] = [:]
@@ -891,32 +921,19 @@ import UniformTypeIdentifiers
                 let cache = FileManager.default.temporaryDirectory.appending(path: "wb-\(label)-\(city.name)-r\(r)-\(UUID().uuidString)")
                 defer { try? FileManager.default.removeItem(at: cache) }
                 do {
+                    await net.setSimulateDelay(measureCold)
                     await net.resetRun()
                     let coldRig = try #require(await Rig(cacheFolder: cache, fetch: netFetch))
                     let cold = try await measureView(coldRig, spec: city, net: net)
                     coldRig.shutdown()
-                    coldByCity[city.name, default: []].append(cold)
+                    if measureCold { coldByCity[city.name, default: []].append(cold) }
                 }
 
-                // Wait for background disk writes (including GPU ASTC readback + LZ4 pack) to flush before measuring warm disk reads.
-                try? await Task.sleep(for: .milliseconds(800))
-                do {
+                if measureWarm {
+                    // Wait for background disk writes (including GPU ASTC readback + LZ4 pack) to flush before measuring warm disk reads.
+                    try? await Task.sleep(for: .milliseconds(800))
                     let warmRig = try #require(await Rig(cacheFolder: cache, fetch: offlineFetch))
                     let warm = try await measureView(warmRig, spec: city, net: nil)
-                    if r == 0, let picDir = env["WORLD_BENCH_PICTURES_DIR"], !picDir.isEmpty {
-                        try? FileManager.default.createDirectory(atPath: picDir, withIntermediateDirectories: true)
-                        let picCam = city.make(size: Self.viewSize)
-                        try? await Task.sleep(for: .milliseconds(350))
-                        _ = await warmRig.draw(picCam)
-                        _ = await warmRig.draw(picCam)
-                        warmRig.savePNG(to: "\(picDir)/\(label)-\(city.name)-light.png")
-                        warmRig.renderer.context.look = .dark
-                        _ = try await measureView(warmRig, spec: city, net: nil, maxSeconds: 30)
-                        try? await Task.sleep(for: .milliseconds(350))
-                        _ = await warmRig.draw(picCam)
-                        _ = await warmRig.draw(picCam)
-                        warmRig.savePNG(to: "\(picDir)/\(label)-\(city.name)-dark.png")
-                    }
                     warmRig.shutdown()
                     warmByCity[city.name, default: []].append(warm)
                 }
@@ -932,15 +949,17 @@ import UniformTypeIdentifiers
                 }
             }
         }
+        await net.setSimulateDelay(true)
 
         print("\n=== BENCH [\(label)] rounds=\(rounds) loadavg=\(Self.loadAvg()) ===")
         print("| Place | Mode | Build | Land | 3D shown | Ground cov | Ground rdy | First house | Near houses | Full (spread) | CPU | Reqs (200/403) | Wire MB | GPU/RSS MB | Pages CPU | Prep p50/p99/max |")
         print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         for city in cities {
-            var modes: [(String, [Metric])] = [("cold 4G", coldByCity[city.name] ?? [])]
+            var modes: [(String, [Metric])] = []
+            if measureCold { modes.append(("cold 4G", coldByCity[city.name] ?? [])) }
             if measureWifi { modes.append(("cold Wi-Fi", wifiByCity[city.name] ?? [])) }
-            modes.append(("warm disk", warmByCity[city.name] ?? []))
-            for (mode, list) in modes {
+            if measureWarm { modes.append(("warm disk", warmByCity[city.name] ?? [])) }
+            for (mode, list) in modes where !list.isEmpty {
                 let bld = Self.med(list.map(\.tBuild)).m
                 let l = Self.med(list.map(\.tLand)).m
                 let sh = Self.med(list.map(\.tShown)).m
@@ -1005,13 +1024,15 @@ import UniformTypeIdentifiers
         }
 
         // Measure `prepare` p50/p95/p99/max while flying over land that is still cold-loading.
-        let flightCache = FileManager.default.temporaryDirectory.appending(path: "wb-flight-\(label)-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: flightCache) }
-        await net.resetRun()
-        let flightRig = try #require(await Rig(cacheFolder: flightCache, fetch: netFetch))
-        let fl = try await Self.measureFlight(flightRig, from: Self.zurich)
-        flightRig.shutdown()
-        print(String(format: "FLIGHT_ROW\t%@\t%.3f\t%.3f\t%.3f\t%.3f", label as NSString, fl.p50, fl.p95, fl.p99, fl.max))
+        if measureFlightFlag {
+            let flightCache = FileManager.default.temporaryDirectory.appending(path: "wb-flight-\(label)-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: flightCache) }
+            await net.resetRun()
+            let flightRig = try #require(await Rig(cacheFolder: flightCache, fetch: netFetch))
+            let fl = try await Self.measureFlight(flightRig, from: Self.zurich)
+            flightRig.shutdown()
+            print(String(format: "FLIGHT_ROW\t%@\t%.3f\t%.3f\t%.3f\t%.3f", label as NSString, fl.p50, fl.p95, fl.p99, fl.max))
+        }
         } // end if WORLD_BENCH_SKIP_VIEWS != 1
 
         // Measure 180° turns (right after whole & ~2 s before whole) and tilt-up, cold 4G + warm disk (`WORLD_BENCH_TURN=1`).

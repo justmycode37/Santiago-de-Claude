@@ -1,4 +1,4 @@
-name: 3D Load Bundled Verify & A/B Benchmark
+name: 3D Load Split Verify & A/B (PR #498)
 
 on:
   push:
@@ -6,14 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       base_sha:
-        description: "Base git commit or ref (default: origin/native-ios-dev)"
-        default: "origin/native-ios-dev"
-      run_cure3:
-        description: "Run Cure 3 logic+ASan and 5-round A/B"
-        default: "true"
-      run_3dload:
-        description: "Run ios3/3d-loading logic+ASan, 5-round A/B, warm jumps, and light/dark PNGs"
-        default: "true"
+        description: "Base commit (exact native-ios-dev ancestor in PR #498)"
+        default: "672279cfb"
+      new_sha:
+        description: "New commit (ios3/3d-loading head)"
+        default: "679e17867"
       view_rounds:
         description: "Alternating view rounds"
         default: "5"
@@ -30,12 +27,51 @@ concurrency:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  BASE_REF: ${{ inputs.base_sha || '672279cfb' }}
+  NEW_REF: ${{ inputs.new_sha || '679e17867' }}
 
 jobs:
-  verify-and-bench:
-    name: Bundled Logic, ASan & 3D Load A/B (macos-26)
+  logic-asan:
+    name: (a) Logic & ASan on ios3/3d-loading
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Run full logic suite and ASan DecodeSafetyTests
+        run: |
+          set +e
+          git fetch --no-tags origin native-ios-dev ios3/3d-loading
+          NEW_SHA="$(git rev-parse "$NEW_REF")"
+          mkdir -p bench-out/logic
+          WT="$RUNNER_TEMP/wt-3dload"
+          git worktree add --detach "$WT" "$NEW_SHA"
+          echo "=== Testing $NEW_SHA ==="
+          (cd "$WT" && ios/scripts/test-logic.sh) | tee bench-out/logic/logic.txt; ok1=${PIPESTATUS[0]}
+          LDIR="${TMPDIR%/}/santiago-logic-$(echo "$WT/ios" | shasum | cut -c1-8)"
+          cp "$LDIR/test.log" bench-out/logic/logic-full.txt 2>/dev/null || true
+          (cd "$WT" && ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests) | tee bench-out/logic/asan.txt; ok2=${PIPESTATUS[0]}
+          git worktree remove --force "$WT" || rm -rf "$WT"
+          { echo "### Logic (exit=$ok1) & ASan (exit=$ok2) on \`$NEW_SHA\`"; echo '```'; cat bench-out/logic/logic.txt; echo "--- ASan ---"; cat bench-out/logic/asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "ok1=$ok1 ok2=$ok2"
+          [ "$ok1" = "0" ] && [ "$ok2" = "0" ]
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logic-asan-results
+          path: |
+            bench-out/logic/logic.txt
+            bench-out/logic/logic-full.txt
+            bench-out/logic/asan.txt
+          retention-days: 5
+
+  ab-cold-4g:
+    name: (b) A/B Cold 4G (5 rounds)
+    runs-on: macos-26
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,8 +82,6 @@ jobs:
           echo "CPU: $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
           echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
           echo "Metal: $(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "nil")')"
-          git fetch --no-tags origin native-ios-dev neon/cure-3 ios3/3d-loading
-          mkdir -p bench-out/cure3 bench-out/3dload
 
       - name: Cache recorded swisstopo tile responses
         uses: actions/cache@v6
@@ -55,87 +89,75 @@ jobs:
           path: ~/Library/Caches/santiago-world-bench/recorded-net
           key: bench-3d-load-recorded-net-v1
 
-      - name: Step 1 - Logic + ASan on neon/cure-3
-        if: ${{ inputs.run_cure3 != 'false' }}
-        run: |
-          set +e
-          WT="$RUNNER_TEMP/wt-cure3"
-          git worktree add --detach "$WT" origin/neon/cure-3
-          echo "=== neon/cure-3 SHA: $(git -C "$WT" rev-parse HEAD) ==="
-          (cd "$WT" && ios/scripts/test-logic.sh) | tee bench-out/cure3/logic.txt; ok1=${PIPESTATUS[0]}
-          LDIR="${TMPDIR%/}/santiago-logic-$(echo "$WT/ios" | shasum | cut -c1-8)"
-          cp "$LDIR/test.log" bench-out/cure3/logic-full.txt 2>/dev/null || true
-          (cd "$WT" && ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests) | tee bench-out/cure3/asan.txt; ok2=${PIPESTATUS[0]}
-          git worktree remove --force "$WT" || rm -rf "$WT"
-          { echo "### neon/cure-3 Logic (exit=$ok1) & ASan (exit=$ok2)"; echo '```'; cat bench-out/cure3/logic.txt; echo "--- ASan ---"; cat bench-out/cure3/asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          echo "cure3_logic_ok=$ok1" >> "$GITHUB_ENV"
-          echo "cure3_asan_ok=$ok2" >> "$GITHUB_ENV"
-
-      - name: Step 2 - 5-round A/B on neon/cure-3 vs native-ios-dev
-        if: ${{ inputs.run_cure3 != 'false' }}
+      - name: Run 5-round alternating Cold 4G A/B
         env:
-          BASE_REF: ${{ inputs.base_sha || 'origin/native-ios-dev' }}
+          VIEW_ROUNDS: ${{ inputs.view_rounds || '5' }}
+        run: |
+          set -o pipefail
+          chmod +x ios/scripts/bench-3d-load/bench-ab.sh
+          git fetch --no-tags origin native-ios-dev ios3/3d-loading
+          BASE_SHA="$(git rev-parse "$BASE_REF")"
+          NEW_SHA="$(git rev-parse "$NEW_REF")"
+          mkdir -p bench-out/cold
+          BENCH_MODE=cold BENCH_OUT_DIR="$PWD/bench-out/cold" \
+            ios/scripts/bench-3d-load/bench-ab.sh "$BASE_SHA" "$NEW_SHA" "3dload" "$VIEW_ROUNDS" 0 | tee bench-out/cold/full.txt
+          [ -f bench-out/cold/summary.md ] && cat bench-out/cold/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ab-cold-4g-results
+          path: |
+            bench-out/cold/*.md
+            bench-out/cold/*.tsv
+            bench-out/cold/*.txt
+            bench-out/cold/build-*.log
+          retention-days: 5
+
+  ab-warm-turns-jumps-pics:
+    name: (c) A/B Warm, Turns, Jumps & Light/Dark Pictures
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Runner hardware
+        run: |
+          echo "CPU: $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
+          echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
+          echo "Metal: $(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "nil")')"
+
+      - name: Cache recorded swisstopo tile responses
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-world-bench/recorded-net
+          key: bench-3d-load-recorded-net-v1
+
+      - name: Run Old-vs-Old & New-vs-Old Pictures + Warm + Jumps + Turns A/B
+        env:
           VIEW_ROUNDS: ${{ inputs.view_rounds || '5' }}
           TURN_ROUNDS: ${{ inputs.turn_rounds || '3' }}
         run: |
           set -o pipefail
-          chmod +x ios/scripts/bench-3d-load/bench-ab.sh
+          chmod +x ios/scripts/bench-3d-load/bench-ab.sh ios/scripts/bench-3d-load/diff-pics.swift
+          git fetch --no-tags origin native-ios-dev ios3/3d-loading
           BASE_SHA="$(git rev-parse "$BASE_REF")"
-          NEW_SHA="$(git rev-parse origin/neon/cure-3)"
-          BENCH_OUT_DIR="$PWD/bench-out/cure3" WORLD_BENCH_JUMP=0 BENCH_PICTURES=0 \
-            ios/scripts/bench-3d-load/bench-ab.sh "$BASE_SHA" "$NEW_SHA" "cure3" "$VIEW_ROUNDS" "$TURN_ROUNDS" | tee bench-out/cure3/full.txt
-          [ -f bench-out/cure3/summary.md ] && cat bench-out/cure3/summary.md >> "$GITHUB_STEP_SUMMARY"
+          NEW_SHA="$(git rev-parse "$NEW_REF")"
+          mkdir -p bench-out/warm
+          BENCH_MODE=warm-turns-pics BENCH_OUT_DIR="$PWD/bench-out/warm" \
+            ios/scripts/bench-3d-load/bench-ab.sh "$BASE_SHA" "$NEW_SHA" "3dload" "$VIEW_ROUNDS" "$TURN_ROUNDS" | tee bench-out/warm/full.txt
+          [ -f bench-out/warm/summary.md ] && cat bench-out/warm/summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Step 3 - Logic + ASan on ios3/3d-loading
-        if: ${{ inputs.run_3dload != 'false' }}
-        run: |
-          set +e
-          WT="$RUNNER_TEMP/wt-3dload"
-          git worktree add --detach "$WT" origin/ios3/3d-loading
-          echo "=== ios3/3d-loading SHA: $(git -C "$WT" rev-parse HEAD) ==="
-          (cd "$WT" && ios/scripts/test-logic.sh) | tee bench-out/3dload/logic.txt; ok1=${PIPESTATUS[0]}
-          LDIR="${TMPDIR%/}/santiago-logic-$(echo "$WT/ios" | shasum | cut -c1-8)"
-          cp "$LDIR/test.log" bench-out/3dload/logic-full.txt 2>/dev/null || true
-          (cd "$WT" && ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests) | tee bench-out/3dload/asan.txt; ok2=${PIPESTATUS[0]}
-          git worktree remove --force "$WT" || rm -rf "$WT"
-          { echo "### ios3/3d-loading Logic (exit=$ok1) & ASan (exit=$ok2)"; echo '```'; cat bench-out/3dload/logic.txt; echo "--- ASan ---"; cat bench-out/3dload/asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          echo "load3_logic_ok=$ok1" >> "$GITHUB_ENV"
-          echo "load3_asan_ok=$ok2" >> "$GITHUB_ENV"
-
-      - name: Step 4 - 5-round A/B + warm jumps + light/dark PNGs on ios3/3d-loading vs native-ios-dev
-        if: ${{ inputs.run_3dload != 'false' }}
-        env:
-          BASE_REF: ${{ inputs.base_sha || 'origin/native-ios-dev' }}
-          VIEW_ROUNDS: ${{ inputs.view_rounds || '5' }}
-          TURN_ROUNDS: ${{ inputs.turn_rounds || '3' }}
-        run: |
-          set +e
-          chmod +x ios/scripts/bench-3d-load/bench-ab.sh
-          BASE_SHA="$(git rev-parse "$BASE_REF")"
-          NEW_SHA="$(git rev-parse origin/ios3/3d-loading)"
-          BENCH_OUT_DIR="$PWD/bench-out/3dload" WORLD_BENCH_JUMP=1 BENCH_PICTURES=1 \
-            ios/scripts/bench-3d-load/bench-ab.sh "$BASE_SHA" "$NEW_SHA" "3dload" "$VIEW_ROUNDS" "$TURN_ROUNDS" | tee bench-out/3dload/full.txt; ok=${PIPESTATUS[0]}
-          [ -f bench-out/3dload/summary.md ] && cat bench-out/3dload/summary.md >> "$GITHUB_STEP_SUMMARY"
-          echo "load3_bench_ok=$ok" >> "$GITHUB_ENV"
-
-      - name: Upload all logs, summaries, TSVs, and PNGs
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-3d-load-results
+          name: ab-warm-turns-jumps-pics-results
           path: |
-            bench-out/cure3/*.txt
-            bench-out/cure3/*.md
-            bench-out/cure3/*.tsv
-            bench-out/cure3/build-*.log
-            bench-out/3dload/*.txt
-            bench-out/3dload/*.md
-            bench-out/3dload/*.tsv
-            bench-out/3dload/build-*.log
-            bench-out/3dload/pictures/*.png
+            bench-out/warm/*.md
+            bench-out/warm/*.tsv
+            bench-out/warm/*.txt
+            bench-out/warm/build-*.log
+            bench-out/warm/pictures/*.png
           retention-days: 5
-
-      - name: Final status gate
-        run: |
-          echo "cure3_logic_ok=${cure3_logic_ok:-0} cure3_asan_ok=${cure3_asan_ok:-0} load3_logic_ok=${load3_logic_ok:-0} load3_asan_ok=${load3_asan_ok:-0} load3_bench_ok=${load3_bench_ok:-0}"
-          [ "${cure3_logic_ok:-0}" = "0" ] && [ "${cure3_asan_ok:-0}" = "0" ] && [ "${load3_logic_ok:-0}" = "0" ] && [ "${load3_asan_ok:-0}" = "0" ] && [ "${load3_bench_ok:-0}" = "0" ]
