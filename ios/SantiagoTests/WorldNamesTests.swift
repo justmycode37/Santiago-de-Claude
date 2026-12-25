@@ -423,7 +423,11 @@ struct WorldNamesTests {
         let p = try #require(made), r = p.renderer
         r.fades = true
         _ = part.stand(beside: [WorldSign(at: Self.valley, area: CGRect(x: -30, y: 3, width: 60, height: 8))], labels: [])
-        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)) { r.blend == 1 && Self.letters(p, at: -13) > 0.4 })
+        // (until they are the world's altogether: before that the flat map's never went, and the world's would only go again. No flat map draws here, and its time does not run out)
+        var isOurs = false
+        r.naming = { isOurs = $0 }
+        r.returns = 1000
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)) { isOurs && Self.letters(p, at: -13) > 0.4 })
         #expect(Self.letters(p, at: 13) < 0.1)
         // (from 6° down the flat map's may be there: `WorldRenderer.hides`)
         #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 6)) { Self.letters(p, at: 0) > 0.4 && Self.letters(p, at: -13) < 0.1 }, "\(Self.letters(p, at: 0)) \(Self.letters(p, at: -13))")
