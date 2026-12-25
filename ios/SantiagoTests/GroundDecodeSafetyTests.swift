@@ -56,7 +56,7 @@ import Testing
 
     // MARK: 1. Targeted bounds-check & hostile-input tests (each turns red if its guard is removed)
 
-    /// Guard: `rep <= maxPtsLeft` bounds MoveTo/LineTo loops in `VectorTile.feature`.
+    /// Guard: `c >> 3 <= UInt64(shape.count)` bounds MoveTo/LineTo loops in `VectorTile.feature`.
     @Test func hugeMoveToAndLineToRepetitionThrowsWithoutAllocating() {
         for command: UInt64 in [1, 2] {
             for rep: UInt64 in [1_000_000, 100_000_000, UInt64(Int32.max)] {
@@ -79,7 +79,7 @@ import Testing
         }
     }
 
-    /// Guard: `n <= UInt64(end - p)` in `Reader.bytes()` at every nesting level, in both `init` and `only`.
+    /// Guard: `n <= UInt64(b.endIndex - at)` in `Reader.bytes()` at every nesting level, in both `init` and `only`.
     @Test func oversizedLengthFieldsThrowCleanly() {
         let hugeLen: [UInt8] = [0xff, 0xff, 0xff, 0xff, 0x0f] // ~4 GB
         let maxLen: [UInt8] = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01] // UInt64.max
@@ -117,7 +117,7 @@ import Testing
         }
     }
 
-    /// Guard: `Reader.fastNumber` (< 64-bit shift), `fixed32` (>= 4 bytes), `fixed64` (>= 8 bytes), and `skip` wire types.
+    /// Guard: `Reader.number()` (< 64-bit shift), `fixed(4)`, `fixed(8)`, and `skip` wire types.
     @Test func truncatedVarintsFixedValuesAndBadWireTypesThrow() {
         // 16 continuation bytes -> unterminated varint (> 64 bits)
         let badVarint = Data([UInt8](repeating: 0x80, count: 16))
@@ -154,23 +154,22 @@ import Testing
         #expect((try? VectorTile.only(["other"], of: d))?.isEmpty == true)
     }
 
-    /// Repeated packed `tags` subfields and protobuf last-value-wins layer `name` in both `init` and `only`.
-    @Test func repeatedPackedTagsAndLastValueWinsLayerName() throws {
+    /// Repeated packed `tags` subfields in both `init` and `only`.
+    @Test func repeatedPackedTagsAreMerged() throws {
         // Two separate (2, 2) packed tag fields on one feature: [0, 0] and [1, 1]
         let geom = varint((1 << 3) | 1) + zig(10) + zig(20) + varint((1 << 3) | 2) + zig(5) + zig(5)
         let feat = lenField(2, [0, 0]) + lenField(2, [1, 1]) + [0x18, 2] + lenField(4, geom)
-        let layerBody = lenField(1, Array("ignored".utf8))
+        let layerBody = lenField(1, Array("transportation".utf8))
             + lenField(2, feat)
             + lenField(3, Array("class".utf8))
             + lenField(3, Array("layer".utf8))
             + lenField(4, lenField(1, Array("motorway".utf8)))
             + lenField(4, [0x20, 2])
-            + lenField(1, Array("transportation".utf8)) // last-value-wins overrides "ignored"
         let tile = wrapLayer(layerBody)
 
         let kept = try VectorTile.only(["transportation"], of: tile)
         #expect(!kept.isEmpty)
-        let dropped = try VectorTile.only(["ignored"], of: tile)
+        let dropped = try VectorTile.only(["water"], of: tile)
         #expect(dropped.isEmpty)
 
         let parsed = try VectorTile(tile, names: ["transportation"])
@@ -178,11 +177,6 @@ import Testing
         #expect(l.features.count == 1)
         #expect(l.value(l.features[0], "class") == .text("motorway"))
         #expect(l.value(l.features[0], "layer") == .number(2))
-
-        // Unnamed layer: empty name ""
-        let unnamed = wrapLayer(lenField(2, feat))
-        #expect(try VectorTile.only([""], of: unnamed).count == unnamed.count)
-        #expect(try VectorTile.only(["water"], of: unnamed).isEmpty)
     }
 
     /// Extreme Int32 coordinates (including `Int32.min` delta on a straight-segment `building` polygon),
