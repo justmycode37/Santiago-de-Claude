@@ -14,6 +14,9 @@ final class SheetPullTests: XCTestCase {
     /// (the strip behind the sheet has one of that name too, a cross)
     private var end: XCUIElement { app.buttons.matching(NSPredicate(format: "label == 'End following' AND identifier != 'xmark'")).firstMatch }
 
+    /// The sheet's upper edge.
+    private var edge: CGFloat { app.buttons["Sheet Grabber"].frame.minY }
+
     @MainActor private func open(_ scene: String) {
         app.launchEnvironment["SANTIAGO_SCENE"] = scene
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
@@ -22,6 +25,11 @@ final class SheetPullTests: XCTestCase {
     @MainActor private func drag(_ from: CGFloat, _ to: CGFloat) {
         let origin = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
         origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)))
+    }
+    /// (by its edge: just under the middle of the screen)
+    @MainActor private func pullUp() {
+        drag(app.frame.height * 0.518, 90)
+        XCTAssertTrue(until { edge < app.frame.height * 0.3 }, "the sheet is not up: \(edge)")
     }
     @MainActor private func keepPicture(_ name: String) {
         let picture = XCTAttachment(screenshot: app.screenshot())
@@ -33,15 +41,13 @@ final class SheetPullTests: XCTestCase {
         open("tracking-pull:Thun>Winterthur")
         try XCTSkipUnless(step.waitForExistence(timeout: 90), "no journey came")
         rest(of: step)
-        let screen = app.frame, was = step.frame.midY
+        let screen = app.frame
         XCTAssertTrue((screen.height * 0.5..<end.frame.minY).contains(step.frame.minY), "it opens at the step under way, which is at \(step.frame)")
 
-        // (the sheet's top edge, where it is pulled: just under the middle of the screen)
-        drag(screen.height * 0.518, 90)
-        XCTAssertTrue(until { step.frame.midY < was - 100 }, "the sheet is not up")
+        pullUp()
         rest(of: step)
         XCTAssertTrue((60...screen.height * 0.8).contains(step.frame.midY), "the step under way is at \(step.frame)")
-        XCTAssertTrue(!start.exists || start.frame.maxY < 100, "and the start of the journey above the screen: \(start.frame)")
+        XCTAssertTrue(!start.exists || start.frame.maxY < edge, "and the start of the journey above the sheet: \(start.frame)")
         keepPicture("up")
     }
 
@@ -57,7 +63,13 @@ final class SheetPullTests: XCTestCase {
         XCTAssertLessThan(goal.frame.maxY, foot.minY, "the last step is seen above the buttons")
         XCTAssertGreaterThan(goal.frame.minY, screen.height * 0.5)
         XCTAssertEqual(buttons.frame.midY, foot.midY, accuracy: 2)
+        XCTAssertEqual(edge, screen.height * 0.5, accuracy: 40, "the sheet has stayed")
         keepPicture("end")
+
+        // (not back at the walk, which they are on)
+        pullUp()
+        rest(of: goal)
+        XCTAssertTrue((edge..<foot.minY).contains(goal.frame.minY), "pulled up it is where they read, but the last step is at \(goal.frame)")
     }
 
     @MainActor func testASwipeOnTheLowestHeightLeadsIntoTheJourney() throws {
