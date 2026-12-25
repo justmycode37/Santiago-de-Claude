@@ -114,9 +114,12 @@ nonisolated struct JourneyRide: Sendable {
 
     /// Writes what `trip` (leg `n`'s, asked for since) says of the ride's stops. Where the ride goes on as another trip
     /// the arrival stays the one trip's and the departure the other's, and no time goes back behind the one before it.
-    mutating func apply(_ trip: Kante_V1_Trip, leg n: Int) {
-        guard legs.indices.contains(n) else { return }
-        for c in trip.calls where !c.skipped && c.seq > legs[n].from.seq && c.seq < legs[n].to.seq && seqIndex[n][c.seq] == nil { insert(c, leg: n) }
+    /// - Returns: the places in `stops` where one has come in, one after the other
+    @discardableResult
+    mutating func apply(_ trip: Kante_V1_Trip, leg n: Int) -> [Int] {
+        guard legs.indices.contains(n) else { return [] }
+        var new: [Int] = []
+        for c in trip.calls where !c.skipped && c.seq > legs[n].from.seq && c.seq < legs[n].to.seq && seqIndex[n][c.seq] == nil { if let k = insert(c, leg: n) { new.append(k) } }
         for c in trip.calls {
             guard let k = seqIndex[n][c.seq] else { continue }
             stops[k].take(c, arrival: !(n > 0 && c.seq == legs[n].from.seq), departure: !(n < legs.count - 1 && c.seq == legs[n].to.seq))
@@ -126,15 +129,17 @@ nonisolated struct JourneyRide: Sendable {
             if stops[k].hasArr { last = max(last, stops[k].arr); stops[k].arr = last }
             if stops[k].hasDep { last = max(last, stops[k].dep); stops[k].dep = last }
         }
+        return new
     }
 
     /// A stop the vehicle makes after all: left out when the trip was planned, or added on the day.
-    private mutating func insert(_ c: Kante_V1_StopCall, leg n: Int) {
-        guard let before = seqIndex[n].filter({ $0.key < c.seq }).max(by: { $0.key < $1.key }) else { return }
+    private mutating func insert(_ c: Kante_V1_StopCall, leg n: Int) -> Int? {
+        guard let before = seqIndex[n].filter({ $0.key < c.seq }).max(by: { $0.key < $1.key }) else { return nil }
         let k = before.value + 1
         for i in seqIndex.indices { seqIndex[i] = seqIndex[i].mapValues { $0 >= k ? $0 + 1 : $0 } }
         seqIndex[n][c.seq] = k
         stops.insert(c, at: k)
+        return k
     }
 
     /// The way of leg `n` with the place of its calls in it (by `seq`): the live trip's where it has one, else the plan's.

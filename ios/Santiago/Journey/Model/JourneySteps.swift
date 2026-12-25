@@ -298,8 +298,14 @@ nonisolated struct JourneyTimeline: Sendable {
     mutating func apply(_ trip: Kante_V1_Trip, ride: Int, leg n: Int, at: Date) {
         guard rides.indices.contains(ride), rides[ride].live.indices.contains(n) else { return }
         rides[ride].live[n] = RideLive(trip: trip, at: at)
-        rides[ride].apply(trip, leg: n)
+        for k in rides[ride].apply(trip, leg: n) { shiftVias(ride: ride, from: k) }
         sync(ride)
+    }
+    /// A stop has come in at place `k` of a ride: the vias found at a stop after it (`place`) are one further on.
+    private mutating func shiftVias(ride: Int, from k: Int) {
+        for i in steps.indices where steps[i].kind == .ride && steps[i].ride == ride {
+            for v in (steps[i].vias ?? []).indices { if let s = steps[i].vias![v].stop, s >= k { steps[i].vias![v].stop = s + 1 } }
+        }
     }
     mutating func noteFailure(ride: Int, leg n: Int) {
         guard rides.indices.contains(ride), rides[ride].live.indices.contains(n) else { return }

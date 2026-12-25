@@ -69,8 +69,6 @@ final class JourneyStore {
     var stepWanted: StepFocus?
     /// What the map was last fitted to (`JourneyFit`); nil once a step had the camera.
     @ObservationIgnored var fitted: String?
-    /// The stop on the way that is being dragged to another's place, on the trip's card.
-    @ObservationIgnored var draggedVia: Int?
     /// The ends of a trip that was just asked for, and the stop on the way: the map goes there while it is planned. nil: it is the same way again, or the app plans
     /// by itself (back in front, a better position).
     @ObservationIgnored private(set) var asked: [CLLocationCoordinate2D]?
