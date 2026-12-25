@@ -17458,8 +17458,7 @@
             "value": "Gratis"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Free Wi-Fi": {
       "extractionState": "manual",
@@ -17571,7 +17570,8 @@
             "value": "Gratis"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "French": {
       "extractionState": "manual",
@@ -19726,29 +19726,6 @@
           }
         }
       }
-    },
-    "Height": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Höhe"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Altitude"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Altitudine"
-          }
-        }
-      },
-      "extractionState": "manual"
     },
     "Height profile from %@ m to %@ m": {
       "localizations": {
