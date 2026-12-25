@@ -29250,6 +29250,28 @@
         }
       }
     },
+    "No way home is found any more tonight. Your reminder is off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für heute Nacht wird kein Heimweg mehr gefunden. Ihre Erinnerung ist aus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun retour n’est plus trouvé pour cette nuit. Votre rappel est désactivé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per stanotte non si trova più un rientro. Il promemoria è disattivato."
+          }
+        }
+      }
+    },
     "No way on from %@": {
       "localizations": {
         "de": {

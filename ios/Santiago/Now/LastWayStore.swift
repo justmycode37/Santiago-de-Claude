@@ -106,12 +106,16 @@ final class LastWayStore {
         ask(\.asks.here, from: from, home: home, date: date, now: s) { [weak self] in self?.look() }
         let last = asks.here.last
         set(last)
-        // (without its line nothing could take the reminder back)
-        if asks.here.hasNone { reminders.dropLastWay() }
+        // (without its line nothing could take the reminder back; who counts on it hears that nothing goes)
+        if let none = asks.here.none, reminders.lastWay != nil {
+            reminders.dropLastWay()
+            if none == .nothingGoes { say(String(localized: "No way home is found any more tonight. Your reminder is off.")) }
+        }
         guard let last else { return }
+        let booked = reminders.lastWay.flatMap { $0.comes > s ? $0.way : nil }
         reminders.heard(of: last)
         if let r = reminders.lastWay, r.comes <= s, !reminders.isDenied { told.hasCome(r) }
-        switch told.news(last, now: s) {
+        switch told.news(last, now: s, booked: booked) {
         case .leaveBy(let t): say(String(localized: "Last way home: leave by \(Guidance.clock(t))"))
         case .hasLeft(let t): say(String(localized: "The last way home has already left, at \(Guidance.clock(t))"))
         case nil: break
@@ -149,9 +153,9 @@ final class LastWayStore {
         if let home, let end, let from = app.journeys.plannedTo.map({ LatLon($0.coordinate) }), let date = LastConnection.evening(of: Date(timeIntervalSince1970: end)),
            from.metres(to: home.p.at) >= LastWay.nearM {
             ask(\.asks.there, from: from, home: home, date: date, now: now().timeIntervalSince1970) { [weak self] in
-                if let self, watched == journey { show(asks.there.last, of: journey) }
+                if let self, watched == journey { show(asks.there.last(from: from), of: journey) }
             }
-            way = asks.there.last
+            way = asks.there.last(from: from) // (not that of the journey before, to somewhere else)
         }
         show(way, of: journey)
     }
@@ -174,7 +178,7 @@ final class LastWayStore {
             do {
                 let found = try await Self.find(planner, { shelter() }, from: from, to: to, id: id, date: date, options: settings.planOptions, lessOutside: settings.lessOutside)
                 // (near enough to walk home: no last way)
-                answer = .found(found.walk.map { $0.durationS <= most } == true ? nil : found.last.map { LastWay($0, from: from, to: to, asked: s) })
+                answer = found.walk.map { $0.durationS <= most } == true ? .walk : .found(found.last.map { LastWay($0, from: from, to: to, asked: s) })
             } catch { answer = .failed(isDown: (error as? KanteError)?.reason == .down) }
             if self?[keyPath: slot].answered(turn, answer) == true { then() }
         }

@@ -153,6 +153,21 @@ final class LastWayStoreTests: XCTestCase {
         look()
         await until("it is taken back") { notices.body == nil }
         XCTAssertNil(live.reminders.lastWay)
+        look()
+        XCTAssertEqual(said, ["No way home is found any more tonight. Your reminder is off."], "who counts on it hears of it, once")
+    }
+
+    func testWhereItsTrainIsCancelledAndTheOneBeforeHasLeftItIsSaid() async throws {
+        await open()
+        await until("it is known") { store.here != nil }
+        _ = await live.reminders.remind(of: try XCTUnwrap(store.here))
+        engine.answer = .success([way("23:20")])
+        now = at("23:25")
+        look()
+        await until("it is said") { !said.isEmpty }
+        look()
+        XCTAssertNil(notices.body)
+        XCTAssertEqual(said, ["The last way home has already left, at 23:20"])
     }
 
     func testTheReminderGoesWithTheHomeItWasFor() async throws {
@@ -217,6 +232,15 @@ final class LastWayStoreTests: XCTestCase {
         let watching = Task { await store.watchThere { (journey.id, self.at("22:30").timeIntervalSince1970) } }
         await until("the way back is known") { store.there != nil }
         XCTAssertEqual(store.there(journey)?.leave, at("00:01").timeIntervalSince1970)
+        // (a journey to somewhere else: nothing is known of there yet)
+        app.to = AppPlace(id: "lake", name: "Lake", subtitle: nil, coordinate: .init(latitude: 46.85, longitude: 7.5), kind: .pin)
+        app.journeys.plan()
+        await until("the other trip is planned") { app.journeys.plannedTo?.coordinate.latitude == 46.85 }
+        engine.answer = .failure(KanteError(reason: .down))
+        let before = engine.asked.count
+        store.lookThere("other", end: at("22:30").timeIntervalSince1970)
+        XCTAssertNil(store.there)
+        await until("it is asked for") { engine.asked.count > before }
         watching.cancel()
         await watching.value
         XCTAssertNil(store.there)
