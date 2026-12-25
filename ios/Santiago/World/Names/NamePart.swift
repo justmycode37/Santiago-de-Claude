@@ -196,10 +196,20 @@ final class NamePart: WorldPart {
         }
     }
 
+    /// Core ASCII/Latin-1 (`0-255`) glyph ranges for swisstopo's four used map fonts, pre-warmed at low priority behind ground `base` tiles
+    /// on first start and retained on disk (`GlyphSource.limit = 20 MB`) so only a brand-new install waits on fonts (never bundled in repo).
+    static let coreGlyphs: [TileKey] = (0..<4).map { TileKey($0, 0, 0) }
+    private static let coreGlyphRank: Float = TileQueue.urgentGroundRank + 100
+
     private func load(_ feed: TileFeed) {
         guard tiles == nil else { return }
         tiles = feed.add(VectorSource(name: "base")) { [weak self] key, blob in NameCost.time { self?.blobs.came(key, blob); self?.version += 1 } }
-        letters = feed.add(GlyphSource()) { [weak self] key, blob in NameCost.time { self?.glyphs.came(key, blob); self?.version += 1 } }
+        let l = feed.add(GlyphSource()) { [weak self] key, blob in NameCost.time { self?.glyphs.came(key, blob); self?.version += 1 } }
+        letters = l
+        if !feed.isConstrained {
+            let warm = Self.coreGlyphs.filter { !glyphs.knows($0) }
+            if !warm.isEmpty { feed.want(l, warm.map { TileQueue.Wish(key: $0, rank: Self.coreGlyphRank) }) }
+        }
     }
 
     private func want(_ a: NameMaker.Answer, _ feed: TileFeed) {
@@ -211,9 +221,12 @@ final class NamePart: WorldPart {
         if blobs.there.count > 120 { blobs.keep(a.used) }
         // (some may have come during the answer)
         let missing = a.missing.filter { !glyphs.knows($0) }
-        if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty {
+        let warm = feed.isConstrained ? [] : Self.coreGlyphs.filter { !glyphs.knows($0) && !missing.contains($0) }
+        if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty || !warm.isEmpty {
             wantedGlyphs = missing
-            feed.want(letters, missing.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) })
+            let wishes = missing.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) }
+                + warm.map { TileQueue.Wish(key: $0, rank: Self.coreGlyphRank) }
+            feed.want(letters, wishes)
         }
     }
 

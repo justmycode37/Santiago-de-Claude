@@ -4068,6 +4068,52 @@ import Testing
         #expect(diskBytes == sentinel, "newer tile on disk must always win over bundled ground-overview.bin")
         feed.rest(); feed2.rest()
     }
+
+    /// `NamePart` pre-warms the 4 core `0-255` swisstopo glyph ranges at low priority on Frame 1 (kept on disk, never bundled) and skips speculative pre-warm in Low Data Mode.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func namePartPrewarmsCoreGlyphRangesBehindBaseAndSkipsLowData() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 50, bearing: 0, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+
+        // 1. Normal mode: Frame 1 immediately queues the 4 core `0-255` font ranges even before any `base` tile arrives.
+        let requested = OSAllocatedUnfairLock(initialState: Set<String>())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "glyph-warm-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            if url.path.contains("/fonts/") { requested.withLock { _ = $0.insert(url.path) } }
+            return (Data(), 404)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = NamePart()
+        try await part.build(gpu)
+        _ = part.prepare(frame, ctx)
+        for _ in 0..<200 where requested.withLock({ $0.count }) < NamePart.coreGlyphs.count {
+            feed.deliver()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(requested.withLock { $0.count } == NamePart.coreGlyphs.count, "Frame 1 must pre-warm all \(NamePart.coreGlyphs.count) core 0-255 glyph ranges")
+        feed.rest()
+
+        // 2. Low Data Mode (`isConstrained = true`): must NOT speculatively pre-warm fonts before labels ask.
+        let leanRequested = OSAllocatedUnfairLock(initialState: Set<String>())
+        let leanFolder = FileManager.default.temporaryDirectory.appending(path: "glyph-warm-lean-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: leanFolder) }
+        let leanFeed = TileFeed(folder: leanFolder, fetch: { url in
+            if url.path.contains("/fonts/") { leanRequested.withLock { _ = $0.insert(url.path) } }
+            return (Data(), 404)
+        })
+        leanFeed.isConstrained = true
+        let leanCtx = WorldContext(gpu: gpu, feed: leanFeed)
+        leanCtx.lean = true
+        let leanPart = NamePart()
+        try await leanPart.build(gpu)
+        _ = leanPart.prepare(frame, leanCtx)
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(leanRequested.withLock { $0.isEmpty }, "Low Data Mode must not speculatively pre-warm font ranges")
+        leanFeed.rest()
+    }
 }
 
 private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {
