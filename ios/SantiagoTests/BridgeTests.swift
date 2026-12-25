@@ -280,11 +280,15 @@ struct BridgeTests {
         let m = try Self.mesh(i, swaps: [1, 2], Self.valley), all = Self.corners(m), laid = 3 | BridgeMesh.laid
         func on(_ r: [Range<Int>]) -> [SIMD3<Double>] { r[BridgeMesh.Layer.laid.rawValue].map { all[Int(m.indices[$0])] }.filter { $0.v.tone == laid }.map(\.p) }
         let road = on(m.runs[0])
-        #expect(m.swaps.count == 2 && road.contains { $0.x < -67 } && road.contains { $0.x > 67 } && road.allSatisfy { abs($0.x) > 59.9 && $0.z > 539.9 && $0.z < 540.2 })
+        #expect(m.swaps.count == 2 && road.contains { $0.x < -67 } && road.contains { $0.x > 67 })
+        #expect(road.allSatisfy { abs($0.x) > 59.9 && $0.z > 539.9 && $0.z < 540.2 })
         #expect(m.runs.dropFirst().allSatisfy { on($0).isEmpty } && m.swaps.allSatisfy { m.runs[$0.gone].allSatisfy(\.isEmpty) })
         // The decks end just where it begins, at its height: so the model's does, which lies on the same line.
-        let ends = m.swaps.flatMap { m.runs[$0.plain][0] }.map { all[Int(m.indices[$0])] }.filter { $0.v.tone == 3 && abs(abs($0.p.x) - 60) < 0.05 }.map(\.p.z).max()!
-        #expect(abs(ends - road.filter { abs(abs($0.x) - 60) < 0.05 }.map(\.z).max()!) < 0.03)
+        func isEnd(_ p: SIMD3<Double>) -> Bool { abs(abs(p.x) - 60) < 0.05 }
+        var deck = -Double.infinity
+        for s in m.swaps { for k in m.runs[s.plain][0] { let c = all[Int(m.indices[k])]; if c.v.tone == 3, isEnd(c.p) { deck = max(deck, c.p.z) } } }
+        let begins = try #require(road.filter(isEnd).map(\.z).max())
+        #expect(abs(deck - begins) < 0.03)
         // The same is left where the model is there from the beginning.
         let gone = try Self.mesh(i, without: [1, 2], Self.valley), left = Self.corners(gone)
         #expect(gone.swaps.isEmpty && gone.part(.laid).count == gone.indices.count && gone.indices.count == road.count && left.allSatisfy { abs($0.p.x) > 59.9 })
@@ -342,7 +346,7 @@ struct BridgeTests {
             guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
             return (url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99) <= 9 ? (tile, 200) : (Data(), 403)
         })
-        let ctx = WorldContext(gpu: gpu, feed: feed), land = LandPart(pictures: 24 << 20), bridges = BridgePart(stands: { isKnown ? [BuildingMesh.key(id)] : [] }) { BridgeFile(data) }
+        let ctx = WorldContext(gpu: gpu, feed: feed), land = LandPart(pictures: 24 << 20), bridges = BridgePart(file: { BridgeFile(data) }, stands: { isKnown ? [BuildingMesh.key(id)] : [] })
         try await land.build(gpu)
         ctx.ground = land
         try await bridges.build(gpu)
@@ -1514,6 +1518,54 @@ struct BridgeTests {
         let fence = Self.layer(m, .near).filter { $0.v.tone == BridgeMesh.fence }.map(\.p)
         for p in fence where p.x > -70 && p.x < 110 && p.y < 0 { #expect(top(p.x, p.y + 1.2).isEmpty || top(p.x, p.y - 1.2).isEmpty, "a parapet stands on the road at \(p.x), \(p.y)") }
         for x in stride(from: 5.0, through: 100, by: 5) { let e = edge(x); #expect(fence.contains { abs($0.x - x) < 6 && abs($0.y + e) < 1 }, "one could fall at \(x)") }
+    }
+
+    /// Where slip roads run out on real bridges (at Vevey, at Villeneuve, in Basel and in Zürich), no parapet stands on what one drives on, and their lanes are on one height with the carriageway.
+    @Test(arguments: [0xB9ECC9C9, 0xF1B8F06B, 0xCC535F38, 0x8109AD8B, 0x218B2C50] as [UInt32]) func noParapetStandsOnARoad(id: UInt32) throws {
+        let i = try #require(Self.whole), f = i.file, n = try #require(f.pieces.firstIndex { $0.id == id }), r = f.pieces[n].points
+        let ends = [f.points[r.lowerBound], f.points[r.upperBound - 1]].map { BridgeFile.place($0) }, far = 0.0025
+        var near: Set<Int> = []
+        for p in ends { i.pieces(from: .init(latitude: p.latitude - far, longitude: p.longitude - far), to: .init(latitude: p.latitude + far, longitude: p.longitude + far)) { near.insert($0) } }
+        let squares = i.cells.filter { c in c.value.pieces.contains { near.contains(Int($0)) } }
+        var low = Double.infinity
+        for c in squares.values { low = min(low, c.low - 6) }
+        var made: [BridgeMesh] = []
+        for k in squares.keys { for isLong in [true, false] { made.append(BridgeMesh(i, k, isLong: isLong) { [low] _, _ in low }) } }
+        let hook = try #require(made.flatMap(\.hooks).first { $0.piece == n }), frame = LocalFrame(ends[hook.end])
+        // (metres round the end of the survey's line)
+        func at(_ m: BridgeMesh, _ v: BridgeMesh.Vertex) -> SIMD3<Double> {
+            let one = m.step * m.frame.metre, x = m.frame.x + Double(v.x) * one, y = m.frame.y - Double(v.y) * one, z = m.base + Double(v.z) * m.step
+            return SIMD3((x - frame.x) / frame.metre, (frame.y - y) / frame.metre, z)
+        }
+        var decks: [[SIMD3<Double>]] = [], fence: [(p: SIMD3<Double>, out: SIMD2<Double>)] = []
+        for m in made {
+            for t in stride(from: 0, to: m.part(.solid).upperBound, by: 3) {
+                let v = (0..<3).map { m.vertices[Int(m.indices[t + $0])] }
+                guard v.allSatisfy({ $0.nz > 60 && $0.tone < BridgeMesh.body }) else { continue }
+                let p = v.map { at(m, $0) }
+                if p.contains(where: { simd_length(SIMD2($0.x, $0.y)) < 160 }) { decks.append(p) }
+            }
+            for k in Set(m.part(.near).map { m.indices[$0] }) {
+                let v = m.vertices[Int(k)], p = at(m, v)
+                if v.tone == BridgeMesh.fence, v.edge == 0, abs(Int(v.nz)) < 10, simd_length(SIMD2(p.x, p.y)) < 140 { fence.append((p, SIMD2(Double(v.nx), Double(v.ny)) / 127)) }
+            }
+        }
+        func isOnRoad(_ q: SIMD2<Double>, _ z: Double) -> Bool {
+            decks.contains { t in
+                let a = t[0], u = t[1] - a, w = t[2] - a, d = u.x * w.y - u.y * w.x, v = q - SIMD2(a.x, a.y)
+                guard abs(d) > 1e-6 else { return false }
+                let s = (v.x * w.y - v.y * w.x) / d, r = (u.x * v.y - u.y * v.x) / d
+                return s >= 0 && r >= 0 && s + r <= 1 && abs(a.z + u.z * s + w.z * r - z) < 0.5
+            }
+        }
+        #expect(fence.count > 40)
+        // (its two sides: 0.6 m further out on the one and 1.2 m on the other is more than it is wide)
+        var bad: [String] = []
+        for f in fence {
+            let q = SIMD2(f.p.x, f.p.y)
+            if isOnRoad(q + f.out * 0.6, f.p.z), isOnRoad(q - f.out * 1.2, f.p.z) { bad.append("\(Int(q.x)), \(Int(q.y))") }
+        }
+        #expect(bad.isEmpty, "\(bad.count) of \(fence.count): \(bad.prefix(8))")
     }
 
     /// Two that go on into each other have one cut, also round a corner, and also where the survey's lines lie on each other for some metres.

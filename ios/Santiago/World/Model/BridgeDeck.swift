@@ -193,7 +193,7 @@ nonisolated extension BridgeMesh {
         if shape == .box { for e in 0..<2 where e == 0 ? goesOn.first : goesOn.last {
             let k = first + (e == 0 ? 0 : (n - 1) * rows), at = line.at(e == 0 ? 0 : whole), off = SIMD3(at.d.x, at.d.y, 0) * (e == 0 ? -1 : 1)
             let c = [6, 13, 7, 14].map { corners[k + $0] }
-            face(c[0].p, c[1].p, c[2].p, c[3].p, off, high: (c[0].high, c[1].high, c[2].high, c[3].high))
+            face(c[0].p, c[1].p, c[2].p, c[3].p, off, high: (Double(c[0].high), Double(c[1].high), Double(c[2].high), Double(c[3].high)))
         } }
         // Where nothing goes on it ends in a wall, down into the land also where that falls away beside it.
         for e in 0..<2 where isClosed && !(e == 0 ? goesOn.first : goesOn.last) {

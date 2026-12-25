@@ -61,7 +61,18 @@ nonisolated struct BridgeMesh {
 
     let index: BridgeIndex
     private let land: Land
-    struct Corner { var p: SIMD3<Double>, n: SIMD3<Double>, tone: UInt8, beside = 0.0, edge = 0.0, high = 0.0 }
+    /// (28 bytes, to a tenth of a millimetre: there are ten thousands of them, and they are copied as their list grows)
+    struct Corner {
+        private var x: Float, y: Float, z: Float
+        private(set) var beside: Float, edge: Float, high: Float
+        private(set) var nx: Int8, ny: Int8, nz: Int8, tone: UInt8
+        init(p: SIMD3<Double>, n: SIMD3<Double>, tone: UInt8, beside: Double = 0, edge: Double = 0, high: Double = 0) {
+            (x, y, z, self.tone) = (Float(p.x), Float(p.y), Float(p.z), tone)
+            (self.beside, self.edge, self.high) = (Float(beside), Float(edge), Float(high))
+            (nx, ny, nz) = (Int8(n.x * 127), Int8(n.y * 127), Int8(n.z * 127))
+        }
+        var p: SIMD3<Double> { SIMD3(Double(x), Double(y), Double(z)) }
+    }
     var corners: [Corner] = []
     /// Where the triangles go that are made now.
     var layer = Layer.solid
@@ -360,10 +371,12 @@ nonisolated struct BridgeMesh {
         base = ((low.z + high.z) / 2).rounded()
         let far = max(simd_reduce_max(simd_max(simd_abs(SIMD2(low.x, low.y)), simd_abs(SIMD2(high.x, high.y)))), (high.z - low.z) / 2 + 1)
         step = max(0.02, far / 32_000)
-        func small(_ v: Double, _ by: Double) -> Int16 { Int16(max(-32_767, min(32_767, (v / by).rounded()))) }
+        let per = 1 / step, base = base
+        func small(_ v: Double) -> Int16 { Int16(max(-32_767, min(32_767, v.rounded()))) }
         vertices = corners.map { c in
-            Vertex(x: small(c.p.x, step), y: small(c.p.y, step), z: small(c.p.z - base, step), beside: small(c.beside, 0.01), nx: Int8(c.n.x * 127), ny: Int8(c.n.y * 127), nz: Int8(c.n.z * 127),
-                   tone: c.tone, edge: UInt16(min(65_535, max(0, c.edge * 100))), high: small(c.high, c.tone >= Self.laid ? 0.01 : 0.1))
+            let p = c.p
+            return Vertex(x: small(p.x * per), y: small(p.y * per), z: small((p.z - base) * per), beside: small(Double(c.beside) * 100), nx: c.nx, ny: c.ny, nz: c.nz,
+                          tone: c.tone, edge: UInt16(min(65_535, max(0, (c.edge * 100).rounded()))), high: small(Double(c.high) * (c.tone >= Self.laid ? 100 : 10)))
         }
         (corners, others, laned) = ([], [:], [])
     }
@@ -372,9 +385,12 @@ nonisolated struct BridgeMesh {
 /// The land under a square's bridges: the tiles that are there, the finest first.
 nonisolated struct BridgeLand: Sendable {
     private var tiles: [TileKey: LandSheet] = [:], first = 0, last = 0
+    /// Those that have a finer one over a part of them.
+    private var under: Set<TileKey> = []
     init(_ sheets: [LandSheet]) {
         for s in sheets { tiles[s.key] = s }
         (first, last) = (sheets.map { Int($0.key.level) }.min() ?? 0, sheets.map { Int($0.key.level) }.max() ?? -1)
+        for s in sheets { var k = s.key; while k.level > first { k = LandGrid.parent(k); if !under.insert(k).inserted { break } } }
     }
     var isEmpty: Bool { tiles.isEmpty }
     /// Metres above the sea, and how far off that may be.
@@ -388,13 +404,25 @@ nonisolated struct BridgeLand: Sendable {
         return nil
     }
     /// Metres above the sea, at a place of Mercator's square.
-    func height(_ x: Double, _ y: Double) -> Double? {
+    func height(_ x: Double, _ y: Double) -> Double? { sheet(x, y)?.spot(mercator: x, y).map { Double($0.height) } }
+    private func sheet(_ x: Double, _ y: Double) -> LandSheet? {
         guard last >= first else { return nil }
         var k = LandGrid.key(last, CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: x * 360 - 180))
         while k.level >= first {
-            if let s = tiles[k] { return s.spot(mercator: x, y).map { Double($0.height) } }
+            if let s = tiles[k] { return s }
             k = LandGrid.parent(k)
         }
         return nil
+    }
+    /// The same for one thread that asks for one place after the other near by, as a mesh does ten thousand times: most lie on the tile the last one was on, and that one is found without a search.
+    func reader() -> BridgeMesh.Land {
+        var held: LandSheet?
+        return { x, y in
+            if let s = held, x > s.rect.west, x < s.rect.east, y > s.rect.north, y < s.rect.south { return s.spot(mercator: x, y).map { Double($0.height) } }
+            let s = sheet(x, y)
+            // (one with finer ones over it does not say which of them is there)
+            held = s.flatMap { under.contains($0.key) ? nil : $0 }
+            return s?.spot(mercator: x, y).map { Double($0.height) }
+        }
     }
 }
