@@ -13,6 +13,8 @@ enum NameShader {
         var came: Float, left: Float
         /// Metres it was above that when finer land came, and when these names did: from there it goes softly to its place (`SignGround`).
         var off: Float = 0, moved: Float = 0
+        /// Points it stands lower here than the flat map has it, for a stop's dot: `corner` has them in it.
+        var aside: Float = 0
         static let stays: Float = 1e9
     }
 
@@ -32,7 +34,7 @@ enum NameShader {
     nonisolated static let fade = 0.2
 
     static let source = """
-    struct Name { float2 corner, size, from, part; packed_float3 at; float came, left, off, moved; };
+    struct Name { float2 corner, size, from, part; packed_float3 at; float came, left, off, moved, aside; };
     struct Now { float2 pixels; float scale, blend, time, began, fade, takes; };
     struct Out { float4 at [[position]]; float2 uv; float4 place [[flat]]; float alpha [[flat]]; };
 
@@ -47,6 +49,8 @@ enum NameShader {
         float a = saturate((now.time - came) / now.fade) * saturate(1 - (now.time - left) / now.fade) * now.blend;
         if (a <= 0 || c.w < 1) return { float4(2, 2, 2, 1), float2(0), float4(0), 0 };
         float2 q = float2(v & 1, v >> 1), points = n.corner + q * n.size;
+        // (as the land sinks it goes to where the flat map writes it, and is there before that one's names come: or it would be read twice)
+        points.y -= n.aside * (1 - saturate(w.rise / 0.2));
         float2 at = c.xy / c.w + points * now.scale * float2(2, -2) / now.pixels;
         return { float4(at, 0, 1), n.from + q * n.part, float4(n.from, n.from + n.part), a };
     }

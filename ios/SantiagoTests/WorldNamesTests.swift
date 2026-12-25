@@ -417,6 +417,18 @@ struct WorldNamesTests {
         #expect(f.was > 0.4 && f.there < 0.1, "\(f)")
     }
 
+    /// Beside a dot a name stands higher or lower than the flat map writes it. When 3D is left it is where that one has it before that one's names come: else it was to be read twice.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameGoesBackToItsPlaceAsTheMapGetsFlat() async throws {
+        let part = NamePart(), made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made), r = p.renderer
+        r.fades = true
+        _ = part.stand(beside: [WorldSign(at: Self.valley, area: CGRect(x: -6, y: -6, width: 12, height: 12))], labels: [])
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)) { r.blend == 1 && Self.letters(p, at: -13) > 0.4 })
+        #expect(Self.letters(p, at: 13) < 0.1)
+        // (the flat map has not drawn a frame yet: they are the world's still)
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 2.5)) { Self.letters(p, at: 0) > 0.4 && Self.letters(p, at: -13) < 0.1 }, "\(Self.letters(p, at: 0)) \(Self.letters(p, at: -13))")
+    }
+
     /// The same name further along the street, or in a part of the map that is there already, takes nobody's place; close by it does. And far above, a street's name is not left standing.
     @Test func theSameNameFarAwayTakesNoPlace() throws {
         let street = Thing(layer: "transportation_name", points: [Self.at(-300, 0), Self.at(300, 0)], words: ["name:latin": "Fuhren", "class": "minor"]), near = Self.frame(zoom: 15.4, pitch: 45)

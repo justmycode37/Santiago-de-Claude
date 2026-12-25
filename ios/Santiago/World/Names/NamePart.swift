@@ -580,13 +580,13 @@ actor NameMaker {
         // (counted from a little before them, so that they are small numbers however long the app has run: who came before that has long been there)
         let began = f.time - 10, middle = LocalFrame(f.middle), whole = SIMD2(Float(wide), Float(high))
         let names = list.map { s in
-            let p = pictures[s.key]!, spot = spots[s.key]!.spot, m = middle.metres(s.name.at)
+            let p = pictures[s.key]!, spot = spots[s.key]!.spot, m = middle.metres(s.name.at), aside = p.lower[min(s.side, p.lower.count - 1)]
             spots[s.key]!.used = number
             func time(_ t: Double) -> Float { t < 0 ? -1 : Float(max(0, t - began)) }
-            return NameShader.Name(corner: SIMD2(Float(p.corner.x), Float(p.corner.y + p.lower[min(s.side, p.lower.count - 1)])), size: SIMD2<Float>(p.size),
+            return NameShader.Name(corner: SIMD2(Float(p.corner.x), Float(p.corner.y + aside)), size: SIMD2<Float>(p.size),
                                    from: SIMD2(Float(spot.x), Float(spot.y)) / whole, part: SIMD2(Float(spot.width), Float(spot.height)) / whole,
                                    x: Float(m.x), y: Float(m.y), z: Float(s.height), came: time(s.came), left: s.left.map(time) ?? NameShader.Name.stays,
-                                   off: Float(s.off), moved: s.off == 0 ? 0 : time(s.moved))
+                                   off: Float(s.off), moved: s.off == 0 ? 0 : time(s.moved), aside: Float(aside))
         }
         // (never of no bytes; of nothing but numbers, so it is copied as it is)
         let bytes = max(1, names.count) * MemoryLayout<NameShader.Name>.stride
