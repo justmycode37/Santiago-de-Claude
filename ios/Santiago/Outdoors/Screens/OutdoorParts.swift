@@ -66,7 +66,8 @@ struct OutdoorFacts: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: width), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 12) {
+        // (the figures of a row stay level where one of its labels takes two lines)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: width), spacing: 12, alignment: .bottomLeading)], alignment: .leading, spacing: 12) {
             ForEach(facts) { f in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(f.label).font(.caption).foregroundStyle(.secondary)
