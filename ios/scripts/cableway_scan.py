@@ -12,7 +12,7 @@ import numpy as np
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "landmarks")]
 import cableway_sources as src
-from swiss_land import degrees
+from swiss_land import degrees, land
 
 CELL, WIDE, ROUND = 2.0, 13.0, 9.0  # metres of a cell of the mask, on either side of the axis and round a support
 FOLDER = src.FOLDER / "scan"
@@ -45,16 +45,16 @@ def lowest(points, usual):
     return np.concatenate(out)
 
 
-def masks():
-    """Of each square kilometre with ropes in it: the height from which on a point is kept, for each cell."""
+def masks(most):
+    """Of each square kilometre with ropes of these kinds in it: the height from which on a point is kept, for each cell."""
     mk = maker()
-    ropes = [r for r in src.surveyed() if mk.OF_TLM.get(r["kind"], 9) <= mk.CHAIR and not r["closed"] and len(r["points"]) > 1]
+    ropes = [r for r in src.surveyed() if mk.OF_TLM.get(r["kind"], 9) <= most and not r["closed"] and len(r["points"]) > 1]
     lines = [(r["points"], mk.USUAL[mk.OF_TLM[r["kind"]]][4]) for r in ropes]
     # (what the survey does not have: all that is higher than a chair over the land)
     for f in mk.match(ropes, src.federal(), []):
         p = mk.along(f["line"], 60)
-        land = mk.land(p)
-        lines.append((np.column_stack([p, land + 11, land]), 2e-3))
+        low = land(p)
+        lines.append((np.column_stack([p, low + 11, low]), 2e-3))
     out, n = {}, int(1000 / CELL)
     for at in (lowest(*l) for l in lines):
         cell = np.floor(at[:, :2] / CELL).astype(np.int64)
@@ -120,10 +120,11 @@ def main():
     a.add_argument("--part", default="1/1")
     a.add_argument("--out", type=pathlib.Path, default=FOLDER)
     a.add_argument("--only", help="squares, as 2743-1235,2744-1235")
+    a.add_argument("--drags", action="store_true", help="round drag lifts too (with --only: they are in 700 squares more)")
     a = a.parse_args()
     k, of = map(int, a.part.split("/"))
     a.out.mkdir(parents=True, exist_ok=True)
-    all_ = masks()
+    all_ = masks(5 if a.drags else 2)
     mine = [t for t in sorted(all_)][k - 1::of] if not a.only else [t for t in all_ if f"{t[0]}-{t[1]}" in a.only.split(",")]
     print(f"{len(mine)} of {len(all_)} squares", flush=True)
     failed = 0

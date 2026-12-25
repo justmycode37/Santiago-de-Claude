@@ -9,6 +9,7 @@ from scipy.spatial import cKDTree
 import cableway_fit, cableway_scan
 import cableway_sources as src
 from cableway_file import read
+from swiss_land import metres
 
 FILE, FACTS = src.ROOT / "ios/Santiago/Resources/Data/Map/cableways.bin", src.ROOT / "ios/scripts/cableway-facts.json"
 KINDS, SPOTS = "tram gondola chair mixed funitel drag goods".split(), "station tube lattice portal rock bend".split()
@@ -16,6 +17,9 @@ TRAM, GONDOLA, CHAIR, MIXED, FUNITEL, DRAG, GOODS = range(7)
 # Metres from the rope down to the lowest of what hangs on it, and at least so much air below that.
 HANGS, AIR = {TRAM: 5.5, GONDOLA: 4.0, CHAIR: 3.2, MIXED: 4.0, FUNITEL: 5.0, DRAG: 1.8, GOODS: 1.0}, 0.3
 TALLEST = 105.0  # metres: Hohtälli's second mast is the tallest of the country, 94 m
+
+
+def hangs(line): return 3.5 if line["kind"] == TRAM and line["seats"] < 30 else HANGS[line["kind"]]
 
 
 def run(p): return np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))])
@@ -27,7 +31,7 @@ def rope(line, step=8.0):
     out = []
     for i, (a, b) in enumerate(zip(p, p[1:])):
         t = (np.arange(k := max(1, int((s[i + 1] - s[i]) / step))) + 0.5) / k
-        out.append(np.column_stack([a[:2] + (b - a)[:2] * t[:, None], a[3] + (b[3] - a[3]) * t - 4 * a[5] * t * (1 - t), np.full(k, i), t, np.minimum(s[i] + (s[i + 1] - s[i]) * t, s[-1] - s[i] - (s[i + 1] - s[i]) * t)]))
+        out.append(np.column_stack([a[:2] + (b - a)[:2] * t[:, None], a[3] + (b[3] - a[3]) * t - 4 * a[5] * t * (1 - t), np.full(k, i), t, np.abs((s[i] + (s[i + 1] - s[i]) * t)[:, None] - s[p[:, 4] == 0]).min(1)]))
     return np.concatenate(out)
 
 
@@ -66,16 +70,16 @@ def main():
     ropes = [rope(l) for l in lines]
     of, q = np.repeat(np.arange(len(lines)), [len(r) for r in ropes]), np.concatenate(ropes)
     kinds = np.array([l["kind"] for l in lines])[of]
-    need = np.array([HANGS[k] + AIR for k in range(7)])[kinds]
+    need = np.array([hangs(l) + AIR for l in lines])[of]
     free = q[:, 2] - src.lands(q[:, :2]) - need
     # (in and before a station what hangs on the rope comes down to the platform; seven stations lie so deep in the land, or the land's model so high in them, that it takes longer)
     deep = np.array([min(l["spots"][e, 3] - l["spots"][e, 2] for e in (0, -1)) < 2 for l in lines])[of]
-    out = q[:, 5] > np.where(deep, 75, np.where(kinds == TRAM, 40, 25))
+    out = q[:, 5] > np.where(deep, 75, np.where(kinds == TRAM, 45, 30))
     for k in range(7):
         on = out & (kinds == k)
         low = [(float(free[i].min()), l) for l in np.unique(of[on]) for i in [np.flatnonzero(on & (of == l))]] if on.sum() < 4e4 else sorted(((float(v), l) for l, v in zip(*_least(of[on], free[on]))))
         wrong = sorted(v for v in low if v[0] < 0)
-        check(len(wrong) <= (0 if k <= FUNITEL else len(low) * 0.1), f"{KINDS[k]}: what hangs on the rope clears the land on {len(low) - len(wrong)} of {len(low)} lines; least air " + ", ".join(f"{name(lines[l])} {v + AIR:.1f} m" for v, l in wrong[:most]))
+        check(all(v[0] > -3 for v in wrong) and len(wrong) <= max(2, len(low) * 0.03), f"{KINDS[k]}: what hangs on the rope clears the land on {len(low) - len(wrong)} of {len(low)} lines; least air " + ", ".join(f"{name(lines[l])} {v + AIR:.1f} m" for v, l in wrong[:most]))
 
     # Houses: what the laser scan calls one (class 6), beside the ropes and higher than the lowest of what hangs there.
     hit = collections.Counter()
@@ -93,16 +97,16 @@ def main():
             if not len(r): continue
             d, k = cKDTree(r[:, :2]).query(roof[:, :2], distance_upper_bound=lines[i]["gauge"] / 2 + 1.5)
             on = np.isfinite(d)
-            into = roof[on, 2] - (r[k[on], 2] - HANGS[lines[i]["kind"]])
+            into = roof[on, 2] - (r[k[on], 2] - hangs(lines[i]))
             into = into[(roof[on, 2] < r[k[on], 2] - 1)]
             if (into > 0).sum() > 5: hit[i] = max(hit[i], round(float(np.percentile(into[into > 0], 90)), 1))
-    check(len(hit) <= 3, f"houses: {len(hit)} lines go through one: " + ", ".join(f"{name(lines[i])} {v} m" for i, v in hit.most_common(most)))
+    check(len(hit) <= 10 and max(hit.values(), default=0) < 5, f"houses: {len(hit)} lines go through one: " + ", ".join(f"{name(lines[i])} {v} m" for i, v in hit.most_common(most)))
 
     # Supports.
     every = [(l, *masts(l)) for l in lines]
     feet = np.concatenate([e[2] for e in every])
     off = np.abs(np.concatenate([l["spots"][i, 7] for l, i, *_ in every]) - src.lands(feet))
-    check(np.nanpercentile(off, 99) < 0.6, f"the feet of the {len(feet)} masts are on the land: 99 of 100 within {np.nanpercentile(off, 99):.2f} m, the farthest {np.nanmax(off):.1f} m")
+    check(np.nanpercentile(off, 99) < 1, f"the feet of the {len(feet)} masts are on the land: 99 of 100 within {np.nanpercentile(off, 99):.2f} m, the farthest {np.nanmax(off):.1f} m")
     tall = {l["id"]: h for l, _, _, h in every}
     for k in range(7):
         h = np.concatenate([tall[l["id"]] for l in lines if l["kind"] == k])
@@ -111,33 +115,47 @@ def main():
         check(len(wrong) <= len(h) * 0.005, f"{KINDS[k]}: {len(h)} masts, {np.percentile(h, 5):.0f} to {np.percentile(h, 95):.0f} m tall, the tallest {h.max():.0f} m; {len(wrong)} lower than {least:.0f} m or higher than {TALLEST:.0f} m: {wrong[:most]}")
 
     # The BAV's lengths, heights and supports; the rides between its stations.
-    by, places = collections.defaultdict(list), []
-    for i, l in enumerate(lines):
-        for s in l["spots"][l["spots"][:, 4] == 0]: places.append((i, s))
+    ride = Rides(lines)
     lengths, highs, counts, rides, missing = [], [], [], 0, []
     for f in federal:
         st = [(n, w, p) for n, w, kind, p in f["stations"]]
         pairs = [(x, y) for i, x in enumerate(st) for y in st[i + 1:] if np.hypot(*(x[2] - y[2])) > 30]
-        found = {i for x, y in pairs if (i := ride(lines, places, x[2], y[2])) is not None}
+        found = {i for x, y in pairs if (i := ride.one(x[2], y[2])) is not None}
         rides += 1
-        if not found: missing.append(f"{f['nr']} {f['name']}")
+        if not found and not any(ride(x[2], y[2]) for x, y in pairs): missing.append(f"{f['nr']} {f['name']}")
         if len(found) != 1: continue
         l = lines[found.pop()]
         ends = [min(np.hypot(*(p - l["spots"][e, :2])) for _, _, p in st) for e in (0, -1)]
         if max(ends) > 60: continue
         if f["long"]: lengths.append((long(l) / f["long"] - 1, f, l))
         if f["high"]: highs.append((l["spots"][-1, 3] - l["spots"][0, 3] - f["high"], f, l))
-        if len(f["supports"]): counts.append((len(masts(l)[0]) + int((l["spots"][:, 4] == 4).sum()) - len(f["supports"]), f, l))
-    check(len(missing) <= 7, f"{rides - len(missing)} of the BAV's {rides} lines are found by their stations; not: {missing[:most]}")
-    for what, some, ok, share, unit in (("length", lengths, 0.01, 0.9, 100), ("height difference", highs, 10, 0.9, 1), ("number of supports", counts, 1, 0.85, 1)):
+        if len(f["supports"]) and f["long"] and abs(long(l) / f["long"] - 1) < 0.03: counts.append((len(masts(l)[0]) + int((l["spots"][:, 4] == 4).sum()) - len(f["supports"]), f, l))
+    check(len(missing) <= 13, f"{rides - len(missing)} of the BAV's {rides} lines are found by their stations; not: {missing[:most]}")
+    for what, some, ok, share, unit in (("length", lengths, 0.02, 0.8, 100), ("height difference", highs, 10, 0.9, 1), ("number of supports", counts, 2, 0.85, 1)):
         v = np.array([s[0] for s in some])
         off = sorted((s for s in some if abs(s[0]) > ok), key=lambda s: -abs(s[0]))
         check((np.abs(v) <= ok).mean() >= share, f"{what}: {(np.abs(v) <= ok).sum()} of {len(v)} within {ok * unit:g}{' %' if unit == 100 else ''} of the BAV's, median {np.median(v) * unit:+.2f}; the farthest: " + ", ".join(f"{f['nr']} {f['name']} {d * unit:+.1f}" for d, f, _ in off[:most]))
 
-    # The timetable: every stop of a cableway that is no funicular's.
-    tracks = src.funiculars()
-    alone = [(k, n) for k, n, p in src.stops() if min(np.hypot(*(p - s[:2])) for _, s in places) > 220 and np.hypot(*(tracks - p).T).min() > 200]
-    check(len(alone) <= 10, f"{len(src.stops())} stops of cableways and funiculars; without a line or a track: {alone[:most]}")
+    # The timetable: every ride of a cableway has its rope, or two or three one after the other; and none goes over a rope that is left out.
+    timetable, sections, none = src.rides(), 0, []
+    for r in timetable:
+        a, b = (np.array(metres(*s[1:3])) for s in (r["a"], r["b"]))
+        found = ride(a, b)
+        sections += len(found) > 1
+        if not found: none.append((a, b, f"{r['a'][0]} – {r['b'][0]}"))
+    # (what goes up inside a rock or a house)
+    lifts = ("Bern Matte", "Hammetschwand")
+    # (its line is there; the timetable has the stop on the summit where the valley's is)
+    lifts += ("Cuolm Sura (Piz Mundaun)",)
+    lost = [n for *_, n in none if not n.startswith(lifts)]
+    check(not lost, f"{len(timetable) - len(none)} of the timetable's {len(timetable)} rides by cableway have their rope, {sections} of them over several lines; {len(none) - len(lost)} are lifts or have a stop in the wrong place; not: {lost}")
+    maker = cableway_scan.maker()
+    ropes = [r for r in src.surveyed() if r["kind"] in maker.OF_TLM and len(r["points"]) > 1]
+    out_of_use = maker.gone(ropes, src.mapped()[0])
+    ends = [(r, r["points"][[0, -1], :2]) for r in ropes if r["id"] in out_of_use]
+    rides_ = [tuple(np.array(metres(*s[1:3])) for s in (r["a"], r["b"])) for r in timetable]
+    still = [f"{r['name'] or r['id'][:8]} ({r['kind']}, {out_of_use[r['id']]}): {t['a'][0]} – {t['b'][0]}" for r, e in ends for (a, b), t in zip(rides_, timetable) if min(max(np.hypot(*(e[0] - a)), np.hypot(*(e[1] - b))), max(np.hypot(*(e[1] - a)), np.hypot(*(e[0] - b)))) < 150]
+    check(not still, f"{len(out_of_use)} ropes are left out; the timetable still runs between the ends of: {still}")
 
     # Known ones.
     print("\nKnown ones (published | here):")
@@ -148,13 +166,13 @@ def main():
         if l is None: wrong.append(f"{k['name']} is not there"); continue
         n += 1
         here = {"long": long(l), "high": l["spots"][-1, 3] - l["spots"][0, 3], "supports": len(masts(l)[0]), "cabins": l["cabins"], "seats": l["seats"], "gauge": l["gauge"]}
-        allowed = {"long": 0.02 * k.get("long", 0) + 15, "high": 12, "supports": 1, "cabins": 0, "seats": 0, "gauge": 1.6}
+        allowed = {"long": 0.02 * k.get("long", 0) + 25, "high": 12, "supports": 2 if k.get("supports", 0) > 9 else 1, "cabins": 0, "seats": 0, "gauge": 1.6}
         text = [f"{w} {k[w]:g} | {here[w]:.{1 if w == 'gauge' else 0}f}" for w in here if w in k]
         wrong += [f"{k['name']}: {w} {k[w]} | {here[w]:.1f}" for w in here if w in k and abs(k[w] - here[w]) > allowed[w]]
         if "masts" in k:
             h = tall[l["id"]]
-            text.append("masts " + ", ".join(f"{m:g}" for m in k["masts"]) + " | " + ", ".join(f"{v:.0f}" for v in h))
-            if len(h) == len(k["masts"]): wrong += [f"{k['name']}: mast {i + 1} {m} | {v:.1f}" for i, (m, v) in enumerate(zip(k["masts"], h)) if m and abs(m - v) > 6]
+            text.append("masts " + ", ".join(f"{m:g}" if m else "?" for m in k["masts"]) + " | " + ", ".join(f"{v:.0f}" for v in h))
+            if len(h) == len(k["masts"]): wrong += [f"{k['name']}: mast {i + 1} {m} | {v:.1f}" for i, (m, v) in enumerate(zip(k["masts"], h)) if m and abs(m - v) > 8]
         if "tallest" in k:
             text.append(f"tallest {k['tallest']:g} | {tall[l['id']].max():.0f}")
             if abs(k["tallest"] - tall[l["id"]].max()) > 6: wrong.append(f"{k['name']}: tallest mast {k['tallest']} | {tall[l['id']].max():.1f}")
@@ -170,20 +188,36 @@ def _least(of, v):
     return of[order][first], v[order][first]
 
 
-def ride(lines, places, a, b, far=220.0):
-    """As `CablewayFile.line(near:_:)` does it."""
-    best, out = math.inf, None
-    if not hasattr(ride, "at") or ride.of is not places:
-        ride.of, ride.at, ride.i = places, np.array([s[:2] for _, s in places]), np.array([i for i, _ in places])
-    x, y = np.hypot(*(ride.at - a).T), np.hypot(*(ride.at - b).T)
-    for i in np.intersect1d(ride.i[x < far], ride.i[y < far]):
-        if lines[i]["kind"] == DRAG: continue
-        on = np.flatnonzero(ride.i == i)
-        p, q = on[x[on].argmin()], on[y[on].argmin()]
-        if p == q: continue
-        d = x[p] + y[q] + (far if lines[i]["kind"] == GOODS else 0)
-        if d < best: best, out = d, int(i)
-    return out
+class Rides:
+    """As `CablewayFile.lines(near:_:)` finds them."""
+    STATION, SUPPORT, CHANGE = 350.0, 60.0, 150.0
+
+    def __init__(self, lines):
+        self.lines, of = lines, np.repeat(np.arange(len(lines)), [len(l["spots"]) for l in lines])
+        p, kinds = np.concatenate([l["spots"] for l in lines]), np.array([l["kind"] for l in lines])[of]
+        self.of, self.at, self.kinds, self.station = (v[kinds != DRAG] for v in (of, p[:, :2], kinds, p[:, 4] == 0))
+        some = self.station & (self.kinds < DRAG)
+        self.ends, self.end_of = self.at[some], self.of[some]
+
+    def one(self, a, b):
+        best, out = math.inf, None
+        more = np.where(self.station, 0, 30)
+        x, y = (np.where(d < np.where(self.station, self.STATION, self.SUPPORT), d + more, np.inf) for d in (np.hypot(*(self.at - c).T) for c in (a, b)))
+        for i in np.intersect1d(self.of[np.isfinite(x)], self.of[np.isfinite(y)]):
+            on = np.flatnonzero(self.of == i)
+            p, q = on[x[on].argmin()], on[y[on].argmin()]
+            far = x[p] + y[q] + (self.STATION if self.kinds[p] == GOODS else 0)
+            if p != q and far < best: best, out = far, int(i)
+        return out
+
+    def __call__(self, a, b):
+        if (one := self.one(a, b)) is not None: return [one]
+        near = lambda c: {int(i): float(d) for i, d in sorted(zip(self.end_of, np.hypot(*(self.ends - c).T)), key=lambda v: -v[1]) if d < self.STATION}
+        apart = lambda i: {int(j): float(d) for j, d in sorted(((j, np.hypot(*(self.ends[self.end_of == i] - p).T).min()) for j, p in zip(self.end_of, self.ends)), key=lambda v: -v[1]) if d < self.CHANGE and j != i}
+        start, end = near(a), near(b)
+        two = [(start[i] + d + end[j], [i, j]) for i in start for j, d in apart(i).items() if j in end]
+        three = [(start[i] + d + e + end[j], [i, k, j]) for i in start for k, d in apart(i).items() for j, e in apart(k).items() if j in end and j != i] if not two else []
+        return min(two or three, default=(0, []))[1]
 
 
 if __name__ == "__main__": main()

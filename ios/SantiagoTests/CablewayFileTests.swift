@@ -54,6 +54,17 @@ struct CablewayFileTests {
         #expect(f.line(near: a, a) == nil && f.line(near: Self.at(47.0, 7.0), b) == nil)
     }
 
+    /// The timetable has one ride where one changes from rope to rope, and stops at a support; both ways.
+    @Test(arguments: [("Leiterli", 46.42887, 7.40895, "Lenk", 46.45302, 7.43702, 2), ("Belalp", 46.37170, 7.97456, "Erich/Tschuggen", 46.36484, 7.97976, 1),
+                      ("Blatten (Lötschen)", 46.41797, 7.80671, "Wiler (Lötschen)", 46.40858, 7.79286, 1)])
+    func aRideMayTakeSeveralLines(_ from: String, _ lat: Double, _ lon: Double, _ to: String, _ lat2: Double, _ lon2: Double, _ count: Int) throws {
+        let f = try #require(CablewayFile.whole), a = Self.at(lat, lon), b = Self.at(lat2, lon2)
+        let up = f.lines(near: a, b)
+        #expect(up.count == count && Set(up).count == count && f.lines(near: b, a) == up.reversed(), "\(from)–\(to): \(up.map { f.lines[$0].name })")
+        #expect((count == 1) == (f.line(near: a, b) != nil))
+        #expect(f.lines(near: Self.at(47.0, 7.0), b).isEmpty)
+    }
+
     /// Cut off anywhere, or with a wrong byte: no file, or one whose numbers can be; never a crash.
     @Test func aDamagedFileIsNone() throws {
         let whole = try RepoFiles.data("ios/Santiago/Resources/Data/Map/cableways.bin")

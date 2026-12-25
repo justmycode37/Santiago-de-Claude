@@ -194,27 +194,62 @@ nonisolated struct CablewayFile: Sendable {
             .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(CablewayFile.init)
     }
 
-    /// Metres a stop of the timetable may be from the end of its rope: it is put on the platform, on the building or at its door, and in a large station that is far.
-    static let farthest = 220.0
+    /// Metres a stop of the timetable may be from the end of its rope: it is put on the platform, on the building, at its door, or at the next lift's (Randolins: 317 m). Some lines also halt at a support (Belalp, Bluematt).
+    static let farthest = (station: 350.0, support: 60.0)
+    /// Metres that two lines may be apart where a ride goes on from one to the other.
+    static let change = 150.0
+
+    /// Metres from a spot to a place.
+    private func metres(_ s: Int, _ c: CLLocationCoordinate2D) -> Double {
+        let p = spots[s].point
+        return hypot((Double(p.x) / 4e6 - c.longitude) * 111_320 * cos(c.latitude * .pi / 180), (Double(p.y) / 4e6 - c.latitude) * 111_195)
+    }
 
     /// The line a ride between these two stations takes, in either direction, or between two of a longer line; nil: none is there.
     /// Of two side by side it is the one whose stations are nearest, and one that carries people before one for goods.
     func line(near a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Int? {
-        let wide = 111_320 * cos(a.latitude * .pi / 180)
-        func metres(_ p: BridgeFile.Point, _ c: CLLocationCoordinate2D) -> Double { hypot((Double(p.x) / 4e6 - c.longitude) * wide, (Double(p.y) / 4e6 - c.latitude) * 111_195) }
         // (what goes from a station to itself is no ride)
-        guard hypot((a.longitude - b.longitude) * wide, (a.latitude - b.latitude) * 111_195) > 30 else { return nil }
+        guard hypot((a.longitude - b.longitude) * 111_320 * cos(a.latitude * .pi / 180), (a.latitude - b.latitude) * 111_195) > 30 else { return nil }
         var best = Double.infinity, out: Int?
         for (i, l) in lines.enumerated() where l.kind != .drag {
             var from = (Double.infinity, -1), to = from
-            for s in l.spots where spots[s].kind == .station {
-                let p = spots[s].point, x = metres(p, a), y = metres(p, b)
-                if x < from.0 { from = (x, s) }
-                if y < to.0 { to = (y, s) }
+            for s in l.spots {
+                let isStation = spots[s].kind == .station, more = isStation ? 0 : 30.0, most = isStation ? Self.farthest.station : Self.farthest.support + more
+                let x = metres(s, a) + more, y = metres(s, b) + more
+                if x < min(from.0, most) { from = (x, s) }
+                if y < min(to.0, most) { to = (y, s) }
             }
-            guard from.1 != to.1, from.0 < Self.farthest, to.0 < Self.farthest else { continue }
-            let far = from.0 + to.0 + (l.kind == .goods ? Self.farthest : 0)
+            guard from.1 != to.1, from.1 >= 0, to.1 >= 0 else { continue }
+            let far = from.0 + to.0 + (l.kind == .goods ? Self.farthest.station : 0)
             if far < best { (best, out) = (far, i) }
+        }
+        return out
+    }
+
+    /// The lines a ride takes one after the other: the one of `line(near:_:)`, or, where the timetable has one ride over several sections with ropes of their own (Lenk–Leiterli), two or three that begin where the last one ends. Empty: none are there.
+    func lines(near a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> [Int] {
+        if let one = line(near: a, b) { return [one] }
+        let some = lines.indices.filter { lines[$0].kind.rawValue < Kind.drag.rawValue }
+        let stations = some.map { lines[$0].spots.filter { spots[$0].kind == .station } }
+        func near(_ c: CLLocationCoordinate2D) -> [(at: Int, far: Double)] {
+            some.indices.compactMap { i in stations[i].map { metres($0, c) }.min().flatMap { $0 < Self.farthest.station ? (i, $0) : nil } }
+        }
+        func apart(_ i: Int, _ j: Int) -> Double {
+            stations[i].flatMap { s in stations[j].map { metres($0, CLLocationCoordinate2D(latitude: Double(spots[s].point.y) / 4e6, longitude: Double(spots[s].point.x) / 4e6)) } }.min() ?? .infinity
+        }
+        let from = near(a), to = near(b)
+        var best = Double.infinity, out: [Int] = []
+        for f in from { for t in to where t.at != f.at {
+            let far = f.far + t.far + apart(f.at, t.at)
+            if apart(f.at, t.at) < Self.change, far < best { (best, out) = (far, [some[f.at], some[t.at]]) }
+        } }
+        guard out.isEmpty else { return out }
+        for f in from {
+            let next = some.indices.filter { $0 != f.at && apart(f.at, $0) < Self.change }
+            for t in to where t.at != f.at { for k in next where k != t.at {
+                let last = apart(k, t.at), far = f.far + t.far + apart(f.at, k) + last
+                if last < Self.change, far < best { (best, out) = (far, [some[f.at], some[k], some[t.at]]) }
+            } }
         }
         return out
     }
