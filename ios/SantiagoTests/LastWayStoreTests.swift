@@ -35,7 +35,7 @@ final class LastWayStoreTests: XCTestCase {
 
     private var app: AppModel!, search: SearchStore!, live: LiveServices!, store: LastWayStore!, defaults: UserDefaults!, run: Task<Void, Never>?
     private let engine = Engine(), notices = Notices(), suite = "last-way-store-tests"
-    private var now = Date.now, isOnline = true, place = LastWayStore.Place(), said: [String] = []
+    private var now = Date.now, isOnline = true, place = LastWayStore.Place(), goal: LatLon?, said: [String] = []
     private let here = LatLon(lat: 46.95, lon: 7.44), home = LatLon(lat: 46.75, lon: 7.63)
 
     override func setUp() async throws {
@@ -47,9 +47,11 @@ final class LastWayStoreTests: XCTestCase {
         live = LiveServices(app: app, notices: notices, defaults: defaults)
         now = at("22:00")
         place.here = here
+        // (the simulator's own position is none of these tests')
+        app.location.pretend(CLLocation(coordinate: here.coordinate, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
         engine.answer = .success([way("23:47"), way("00:11")])
         store = LastWayStore(app: app, search: search, live: live, engine: engine.engine, shelter: .empty, now: { [unowned self] in now }, online: { [unowned self] in isOnline },
-                             place: { [unowned self] in place }, say: { [unowned self] in said.append($0) })
+                             place: { [unowned self] in place }, goal: { [unowned self] in goal }, say: { [unowned self] in said.append($0) })
     }
     override func tearDown() async throws {
         run?.cancel()
@@ -224,18 +226,14 @@ final class LastWayStoreTests: XCTestCase {
     }
 
     func testFromWhereAJourneyGoes() async {
-        app.to = AppPlace(id: "cinema", name: "Cinema", subtitle: nil, coordinate: here.coordinate, kind: .pin)
-        app.journeys.plan()
-        await until("the trip is planned") { app.journeys.plannedTo != nil }
+        goal = here
         // (live times have given the journey another id than the page was opened with)
         let journey = Journey(way("22:20"))
         let watching = Task { await store.watchThere { (journey.id, self.at("22:30").timeIntervalSince1970) } }
         await until("the way back is known") { store.there != nil }
         XCTAssertEqual(store.there(journey)?.leave, at("00:01").timeIntervalSince1970)
         // (a journey to somewhere else: nothing is known of there yet)
-        app.to = AppPlace(id: "lake", name: "Lake", subtitle: nil, coordinate: .init(latitude: 46.85, longitude: 7.5), kind: .pin)
-        app.journeys.plan()
-        await until("the other trip is planned") { app.journeys.plannedTo?.coordinate.latitude == 46.85 }
+        goal = LatLon(lat: 46.85, lon: 7.5)
         engine.answer = .failure(KanteError(reason: .down))
         let before = engine.asked.count
         store.lookThere("other", end: at("22:30").timeIntervalSince1970)
