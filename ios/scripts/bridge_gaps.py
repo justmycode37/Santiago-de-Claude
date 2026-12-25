@@ -28,6 +28,9 @@ APART_BESIDE, OWN = 5.0, 15.0
 # What is lower than the way for longer than so many metres is no crossing: an embankment or a ramp the land's model does not have, or a line that is newer than it. The survey marks bridges of that length itself (looked at on aerial
 # pictures, 24 December 2026: of the 74 places with rails and more than 90 m one was a bridge, a tram's on a motorway's).
 WIDE = 70
+# Between two bridges of a railway its track goes on: where that is no longer than this and more than `CHECKED` metres over the land all along, there is a dam that the land's model lacks (Zug, 47.17280, 8.51278: 70 m, 6 m high),
+# and a train would go down to the street and up again. It gets a deck too, which the app closes down to the land. Longer ones come nearer to the land in between.
+BETWEEN = 100
 # Metres over the land up to which its end may be: the app brings it down to it, a road not too steeply; of rails there are few, and without a deck they fall into the underpass.
 HANGS, FALLS = 2.5, 1.5
 def ends_at_most(kind): return FALLS if kind in (MOTORWAY, ROAD, LANE) else HANGS
@@ -410,6 +413,12 @@ def lasting(v, n):
     return grey_opening(np.pad(v, n, mode="edge"), n)[n:-n]
 
 
+def between(on):
+    """The places of a way without a deck, from one deck to the next: [(first, last + 1)]."""
+    end = np.flatnonzero(np.diff(np.r_[True, on, True].astype(int)))
+    return [(a, b) for a, b in zip(end[::2], end[1::2]) if a and b < len(on)]
+
+
 def single(decks):
     """Of two at one place at the same height, as where a line's last step onto the next one is all the other one has, or in a set of points, the longer one."""
     longest, there, gone = sorted(range(len(decks)), key=lambda n: -run(decks[n][3])[-1]), [], set()
@@ -427,8 +436,8 @@ def single(decks):
 def cut(lines, places, decks, rails, kind, name):
     """A deck for each part of a way over which the land falls away and comes back: from where it leaves the way to where it is up again.
     - Parameter name: a file for the heights that are asked for
-    - Returns: [(id, kind, width, line)], and the runs with something left without one: {(line, first, last): word}"""
-    STEP = 2.0
+    - Returns: [(id, kind, width, line)], the runs with something left without one: {(line, first, last): word}, and the ids of those that are a dam"""
+    STEP, dams = 2.0, set()
     runs, left, out, beyond = hanging(places, decks.carried(lines, places.of, places.p, rails), WANTS), {}, [], []
     some = sorted({int(places.of[a]) for a, b in runs})
     ways, spans = go_on(lines, some, WIDE + 10), collections.defaultdict(list)
@@ -448,7 +457,7 @@ def cut(lines, places, decks, rails, kind, name):
             rows.append((i, before, long, s - before, mine))
             P.append(np.column_stack([np.interp(s, r, way[:, c]) for c in range(3)]))
             of.append(lines_at(way, before, whose, s))
-    if not rows: return out, left
+    if not rows: return out, left, dams
     at_, p = np.concatenate([[0], np.cumsum([len(q) for q in P])]), np.concatenate(P)
     over = np.nan_to_num(p[:, 2] - _heights(p, surface, name))
     # (each place with the line it is on, not the one the way began with: the next line's bridge is its own)
@@ -461,6 +470,10 @@ def cut(lines, places, decks, rails, kind, name):
         k = kind(lines, i)
         base = lasting(o, int(WIDE / step) | 1)
         base[shared[u:v]] = 0
+        for a, b in between(on) if rails else ():
+            if (b - a) * step > BETWEEN or o[a:b].min() < CHECKED: continue
+            base[a:b] = 0
+            if s[a] < long and s[b - 1] > 0: dams.add(int(lines.t["id"][i]))
         deep = o - base
         up = deep > MEETS
         done, steep = np.zeros(len(s), bool), []
@@ -509,7 +522,7 @@ def cut(lines, places, decks, rails, kind, name):
         for n in np.argsort([-run(b[3])[-1] for b in beyond]):
             if its[n] or any(np.hypot(*(middle[n] - q)[:2]) < 5 and abs(middle[n, 2] - q[2]) < 2 for q in taken): continue
             taken.append(middle[n]); out.append(beyond[n])
-    return single(out), left
+    return single(out), left, dams
 
 
 def climbing(rail, ids, lines, joined, high=CLIMBS):
@@ -726,6 +739,17 @@ def linked(road, kinds, widths, lines, joined):
             out.append((int(road.t["id"][some[m % len(some)]]), int(kinds[n]), widths[n], np.array([q, best[1]])))
             break
     return out
+
+
+def led_round(line, e, to):
+    """A road's line that ends beside a bridge, led on to it in one bend: the survey's link has a corner there, a road has none.
+    - Returns: how many of its points stay as they are, and the new ones after them (seen from its other end)"""
+    l = line if e else line[::-1]
+    s, whole = np.append(0, np.cumsum(np.hypot(*np.diff(l[:, :2], axis=0).T))), run(l)[-1]
+    back = min(1.5 * np.hypot(*(to - l[-1])[:2]), 14, whole / 2)
+    a, q, keep = at(l, [whole - back])[0], l[-1], int((s < whole - back - 0.3).sum())
+    t = np.linspace(0, 1, 7)[:, None]
+    return keep, a * (1 - t) ** 2 + q * 2 * t * (1 - t) + to * t ** 2
 
 
 def doubles(kinds, widths, lines, cut):

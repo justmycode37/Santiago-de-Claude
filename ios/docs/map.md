@@ -70,11 +70,11 @@ app.map.follow = .location                     // .none, .location, .heading
   (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
   2D again. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
 - `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
-  stops at. For a second after it the same is fitted again when the sheet comes up.
+  stops at. For a second after it the same is fitted again when the sheet comes up. The picture of what was seen goes as soon as the flat map has been whole once and, in 3D, the world has something everywhere (`MapWorld.isBare`: a flat map hidden under it is whole at once, and may be at work again when the ground comes), after 0.6 s in any case.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
   where it is not seen well from there (`MapModel.shows`), and not once the traveller has moved the map (`MapModel.moves`).
 - The map draws its first picture behind Now and sleeps then. The first position moves it, and wakes it for one more picture (`MapHost.open`).
-- With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do; but how the map lies changes at once there, too).
+- With Reduce Motion, moves are made at once, far away behind the same picture (a camera that follows still glides: it moves no more than you do; but how the map lies changes at once there, too).
 
 A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and
 3D buttons, another follower, a search that shows its places. Then it stops:
@@ -229,17 +229,25 @@ in each other:
   not clear which (a boarding point in the middle of a platform), or no points lead there, the engine's way stays. Where four lines meet the survey does not say whether it is a plain crossing (most are)
   or a double slip: leaving the straighter line there counts as 100 m, so points nearby are taken instead. A platform that changes when the train is near is reached at the stop: it stands on the track it came on,
   fades out and in again on the other one (0.6 s, `Shown.change`), and is never seen going sideways. Its times and its speed stay the engine's: the way along the points counts as long as the
-  engine's (2.4 % off at most). All of it is worked out away from the main thread before the train is shown; the survey goes after 90 s without a new way. The line of a journey takes the same way.
+  engine's (2.4 % off at most). All of it is worked out away from the main thread before the train is shown; the survey is read in the background as soon as the map shows vehicles and its first frame is drawn, and goes after 90 s without a new way or with the app. The line of a journey takes the same way.
   Beyond both ends of a way the net gives 210 m more of the same track (`HopWayData.beyond`): a train that turns round at a stop, begins or ends there has half its length on them, and takes its height
   from them too. Straight on at points, and straight on where the track ends.
-  Open: where tracks lie under others the nearest is taken, whatever its level (it should be the one level with the track 30 m back); and a way cut by the view counts as its beginning in `VehicleBodies.place`.
+  At a buffer (the survey's track ends and no other lies there) it also says how many metres are left. Some boarding points are at the buffers, as in the RBS station of Bern: a train comes to stand
+  before them and leaves from there (`VehicleBodies.within`), so that none stands beyond its track. It goes at half the pace of its times at first and comes to all of it within three times the metres
+  that are missing, or on a shorter way as far as there is room: seen to leave and to halt on time (1.7 s off at most in the first 5 m). Of a way shorter than that it stands beyond the other end, and the
+  next way, which knows of the same buffer, goes on from there. What it is kept back by is taken off before that: afterwards it would
+  go back through the buffer. The camera that goes with a vehicle, and the flat map while it is dragged, go by its middle as it is drawn; before zoom 15,
+  where it is a mark, by the place its times give (`VehicleLayout.drawsBodies`).
+  Where tracks lie under others it is the one of the level the way came along on (`TrackNet.under`): under Bern's platform 2 lies a tunnel.
+  At the border in Chiasso and Iselle the survey ends, not the track (`TrackNet.abroad`): of the 354 ends of tracks near a railway stop these are the only ones that are no end for its trains.
+  At Zürich HB's Museumstrasse the timetable has one point for each pair of tracks ("41/42", "43/44"), so twice an hour each way an S5 and an S9 stand in each other for a minute or two: it does not say which of the two is whose.
 - **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. Trams and metros have each of their tracks in the engine's data.
 - **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
   whether another's body or way is in it, round curves, over switches and crossings. The one behind, or the later one, waits and
   catches up; of three that wait in a ring one goes. Only pairs whose surrounding boxes touch are compared, and along a way boxes round
   each eight stretches leave out what is further off than the nearest: the result is the same as when all of it is measured.
 - **To the side**: two that come towards each other on one line, or lie closer than they are wide (ways are given to the metre), give way
-  by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right.
+  by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right. In 3D buses go over to their bridge's deck as well ([map-3d.md](map-3d.md), "Beside their way").
 - **Shorter**: what of a long train still lies in another is left out, whole carriages from an end. How many it has is not known anyway.
 - A train that turns round stands beyond the end of its way, on the track there, not folded onto it.
 - From further away bodies are drawn wider than they are, but never wider than their track or lane.
@@ -271,9 +279,10 @@ Every stop of the timetable with its platforms, bays and piers comes with the ap
 made by `scripts/build-platforms.sh` from the web app's data) and is read once, off the main actor.
 
 - `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
-  14; names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
+  14; names from 15.5, each edge with its number from 17 (`StopIndex`), and all of this stays until the map is
+  a tenth further away, because its zoom changes a little as it comes to lie on the land (`StopIndex.Detail`). Zoomed out quickly, small stops and all edges but the one with its stop's name go on the way. Where signs would lie on each other the
   more important one stays. Edges are drawn wherever the middle of their stop is, also out of view; the name then goes to
-  an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names.
+  an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names. Its limits by zoom hold for a tenth of a zoom, too (`StopIndex.Steady`).
 - A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).
 - `await app.stops?.nearestStops(to: here, count: 5)`: within a kilometre, by their nearest edge.
 - More (an edge's level, bearing, sectors, stops in a box): `await PlatformStore.shared.pack()`, see `PlatformPack.swift`.

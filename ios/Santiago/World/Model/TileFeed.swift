@@ -17,6 +17,12 @@ nonisolated protocol TileSource: Sendable {
     var countsTowardUpload: Bool { get }
     /// Primary network host used for per-host concurrency accounting and host-wide rate-limit pauses ("" when unspecified).
     var networkHost: String { get }
+    /// Whether this source paints the ground texture itself (so urgent bare-ground fetches get brief pipe priority over bulk 3D meshes).
+    var isGround: Bool { get }
+    /// Whether this source is the terrain mesh (`LandSource`), whose non-essential network bytes yield behind bare ground.
+    var isLand: Bool { get }
+    /// Whether the HTTP response uses `Content-Encoding: gzip` (~2:1, e.g. swisstopo `.pbf` vector tiles) so `data.count` is ~2x wire bytes.
+    var isCompressedOnWire: Bool { get }
     /// Answers that mean "there is nothing here".
     var empty: Set<Int> { get }
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
@@ -40,6 +46,9 @@ nonisolated extension TileSource {
     var isSlow: Bool { false }
     var countsTowardUpload: Bool { true }
     var networkHost: String { "" }
+    var isGround: Bool { false }
+    var isLand: Bool { false }
+    var isCompressedOnWire: Bool { false }
     var empty: Set<Int> { [204, 403, 404] }
     func proof(_ key: TileKey) -> URL? { nil }
     func refused(_ key: TileKey) {}
@@ -66,6 +75,13 @@ final class TileFeed {
     /// Local lane (disk + bundled) never waits behind network transfers; network lane multiplexes HTTP/2 and tightens in Low Data Mode.
     private static let maxLocal = 24, maxLocalSlow = 12
     private static let maxNetwork = 24, maxNetworkConstrained = 6
+    /// Per-host `3d.geo.admin.ch` caps (16 = 8f+8s normally; 10 = 8f+2s + land byte budget while ground is bare; see `docs/map-3d.md`).
+    private static let host3DFastCap = 8, host3DSlowCap = 8, host3DBareGroundSlowCap = 2
+    private static let host3DCap = host3DFastCap + host3DSlowCap, host3DBareGroundCap = host3DFastCap + host3DBareGroundSlowCap
+    private static let defaultGroundWireBytes = 80_000, defaultLandTileBytes = 65_000
+    /// Share of each arriving urgent ground tile's wire bytes credited back to the land byte ledger during ongoing bare ground (prevents pan/flight starvation).
+    static let defaultLandGroundCredit = 0.5
+    var landGroundCredit = TileFeed.defaultLandGroundCredit
 
     nonisolated let fetch: Fetch
     private let folder: URL, clock: () -> Double
@@ -75,18 +91,49 @@ final class TileFeed {
     /// What is on its way, and who waits for it: two parts that want the same tile of the same service (the ground, the names and the trees all read
     /// the map's own) load and decode it once.
     private struct Load: Hashable { var shelf: String, key: TileKey }
-    private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job], isLocal: Bool, isSlow: Bool, host: String)] = [:]
+    private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job], isLocal: Bool, isSlow: Bool, host: String, landEstBytes: Int)] = [:]
+    /// Active non-local loads that serve at least one `isGround` source (<= 8 entries, empty once ground finishes) for O(1) urgency checks.
+    private var groundLoads: Set<Load> = []
+    /// First-look terrain column under camera middle required by `WorldRenderer.isClear` (always exempt from the bare-ground land byte cap).
+    var essentialLand: Set<TileKey> = []
+    /// Network terrain size telemetry for the bare-ground land byte cap (<= 202 z6..z9 overview tiles; local/shelf reads are never throttled or charged).
+    private var overviewLandBytes: [TileKey: Int] = [:]
+    private var landLevelBytes: [Int: (total: Int, count: Int)] = [:]
+    private var groundWireSamples: (total: Int, count: Int) = (0, 0)
+    private var landLookDeliveredBytes = 0, landInFlightBytes = 0
     private var localRunning = 0, localSlowRunning = 0
     private var netRunning = 0, netSlowRunning = 0
     private var hostRunning: [String: Int] = [:], hostSlowRunning: [String: Int] = [:]
     private var networkHosts: [String] = []
     private var ready: [(job: TileQueue.Job, blob: TileBlob?, rank: Float)] = []
-    private var retry: Task<Void, Never>?, isPumping = false
+    private var retry: Task<Void, Never>?, urgentGroundTimer: Task<Void, Never>?, isPumping = false
+    /// Bounds bare-ground pipe trimming if a single ground request hangs (seconds after the last urgent ground tile arrived).
+    var groundPriorityTimeout = 2.0
+    private var urgentGroundActive = false, urgentGroundTimedOut = false, urgentGroundLastProgress = 0.0
+    private var urgentGroundTimerDeadline: Double?
+    /// Whether visible 3D ground still has bare areas; when false, urgent-ground pipe trimming ends immediately.
+    var isGroundBare = true {
+        didSet {
+            guard isGroundBare != oldValue else { return }
+            if !isGroundBare {
+                urgentGroundActive = false
+                urgentGroundTimedOut = false
+                urgentGroundTimer?.cancel()
+                urgentGroundTimer = nil
+                urgentGroundTimerDeadline = nil
+                guard !isPumping else { return }
+                isPumping = true
+                Task { isPumping = false; pump() }
+            }
+        }
+    }
     private let network = HostNetworkGate(total: TileFeed.maxNetwork)
     private let decoders: PriorityGate
     private let slow: PriorityGate
     private let proofs = TileProofs()
     private(set) var counts = Counts()
+    /// Monotonic counter incremented by `rest()` so delayed callbacks (e.g. `GroundMaker.flushPendingScan`) drop work from before a rest.
+    private(set) var restCount = 0
     /// Something is ready: the world wants a frame.
     var arrived: () -> Void = {}
     /// Low Data Mode: lowers network concurrency to respect constrained links.
@@ -143,6 +190,7 @@ final class TileFeed {
         sources.append((shelf, source, take))
         let idx = sources.count - 1
         if source.isSlow { queue.slow.insert(idx) }
+        if source.isGround { queue.urgentGroundSources.insert(idx) }
         if !source.networkHost.isEmpty { queue.host[idx] = source.networkHost }
         if !networkHosts.contains(source.networkHost) { networkHosts.append(source.networkHost) }
         return idx
@@ -162,13 +210,41 @@ final class TileFeed {
 
     /// Nobody sees the world: nothing more is loaded for it.
     func rest() {
+        restCount += 1
         queue.rest()
         cancel()
         retry?.cancel()
         retry = nil
+        urgentGroundTimer?.cancel()
+        urgentGroundTimer = nil
+        urgentGroundTimerDeadline = nil
+        urgentGroundActive = false
+        urgentGroundTimedOut = false
+        groundLoads.removeAll(keepingCapacity: true)
+        landInFlightBytes = 0
+        landLookDeliveredBytes = 0
+        landLevelBytes.removeAll(keepingCapacity: true)
+        groundWireSamples = (0, 0)
     }
 
-    private func releaseLane(isLocal: Bool, isSlow: Bool, host: String) {
+    private func isEssentialLand(_ key: TileKey) -> Bool {
+        key.level <= 9 || essentialLand.contains(key)
+    }
+
+    /// Running mean size of terrain tiles at `key.level` for this look, falling back to coarser loaded levels / bundled overview tile size.
+    private func estimatedLandBytes(for key: TileKey) -> Int {
+        let level = Int(key.level)
+        if let s = landLevelBytes[level], s.count > 0 { return max(1024, s.total / s.count) }
+        var l = level - 1
+        while l >= LandTree.first {
+            if let s = landLevelBytes[l], s.count > 0 { return max(1024, s.total / s.count) }
+            if l <= 9, let sz = overviewLandBytes[LandGrid.parent(key, up: level - l)] { return max(1024, sz) }
+            l -= 1
+        }
+        return Self.defaultLandTileBytes
+    }
+
+    private func releaseLane(isLocal: Bool, isSlow: Bool, host: String, landEstBytes: Int) {
         if isLocal {
             localRunning = max(0, localRunning - 1)
             if isSlow { localSlowRunning = max(0, localSlowRunning - 1) }
@@ -177,6 +253,7 @@ final class TileFeed {
             if isSlow { netSlowRunning = max(0, netSlowRunning - 1) }
             hostRunning[host] = max(0, (hostRunning[host] ?? 0) - 1)
             if isSlow { hostSlowRunning[host] = max(0, (hostSlowRunning[host] ?? 0) - 1) }
+            if landEstBytes > 0 { landInFlightBytes = max(0, landInFlightBytes - landEstBytes) }
         }
     }
 
@@ -190,9 +267,11 @@ final class TileFeed {
             if load.jobs.isEmpty {
                 load.task.cancel()
                 loads[what] = nil
-                releaseLane(isLocal: load.isLocal, isSlow: load.isSlow, host: load.host)
+                groundLoads.remove(what)
+                releaseLane(isLocal: load.isLocal, isSlow: load.isSlow, host: load.host, landEstBytes: load.landEstBytes)
             } else {
                 loads[what] = load
+                if !load.jobs.contains(where: { sources[$0.source].source.isGround }) { groundLoads.remove(what) }
             }
         }
     }
@@ -226,6 +305,9 @@ final class TileFeed {
     /// Something is being loaded, or waits to be handed over.
     var isBusy: Bool { !queue.running.isEmpty || !ready.isEmpty }
 
+    /// Whether the disk shelf for `source` is still completing its initial background scan (exposed for tests).
+    func isShelfScanning(_ source: Int) -> Bool { sources[source].shelf.isScanning }
+
     /// It was asked for in vain and has not come since, or its service wants no questions and it is not on the disk. (It is asked for again.)
     func hasFailed(_ job: TileQueue.Job) -> Bool { queue.hasFailed(job) || queue.isPaused(job) && !isLocalJob(job) }
     /// There may be such tiles: else nobody has to look for them.
@@ -250,25 +332,126 @@ final class TileFeed {
                 start(job, isLocal: true)
             }
         }
-        // 2. Network lane: seats counted per host so one host (e.g. 3d.geo.admin.ch) never occupies global seats while
-        // another host (vectortiles.geo.admin.ch) sits idle, and a quarter of shared hosts is reserved for slow (house) tiles.
+        // 2. Network lane: per-host seats with bare-ground trim and land byte budget on `3d.geo.admin.ch` (see `docs/map-3d.md`).
+        let activeUrgentGround = (!isConstrained && isGroundBare) ? groundLoads.count { what in
+            loads[what].map { load in
+                !load.isLocal && load.jobs.contains { job in
+                    sources[job.source].source.isGround && (queue.rank(of: job) ?? .infinity) < TileQueue.urgentGroundRank
+                }
+            } ?? false
+        } : 0
+        let queuedUrgentGround = (!isConstrained && isGroundBare) ? queue.runnableUrgentGroundCount(now: now) { !self.isLocalJob($0) } : 0
+        let rawUrgentGround = (activeUrgentGround + queuedUrgentGround) > 0
+        let hasUrgentGround: Bool
+        if rawUrgentGround {
+            if !urgentGroundActive {
+                urgentGroundActive = true
+                urgentGroundTimedOut = false
+                urgentGroundLastProgress = now
+                landLookDeliveredBytes = 0
+                landLevelBytes.removeAll(keepingCapacity: true)
+                groundWireSamples = (0, 0)
+            }
+            let deadline = urgentGroundLastProgress + groundPriorityTimeout
+            let remaining = deadline - now
+            if !urgentGroundTimedOut, remaining > 0 {
+                hasUrgentGround = true
+                if urgentGroundTimerDeadline != deadline {
+                    urgentGroundTimer?.cancel()
+                    urgentGroundTimerDeadline = deadline
+                    let waitSeconds = max(0.005, remaining + 0.002)
+                    urgentGroundTimer = Task { [weak self] in
+                        try? await Task.sleep(for: .seconds(waitSeconds))
+                        guard !Task.isCancelled, let self else { return }
+                        self.urgentGroundTimerDeadline = nil
+                        self.pump()
+                    }
+                }
+            } else {
+                urgentGroundTimedOut = true
+                hasUrgentGround = false
+                urgentGroundTimer?.cancel()
+                urgentGroundTimer = nil
+                urgentGroundTimerDeadline = nil
+            }
+        } else {
+            hasUrgentGround = false
+            urgentGroundActive = false
+            urgentGroundTimedOut = false
+            urgentGroundTimer?.cancel()
+            urgentGroundTimer = nil
+            urgentGroundTimerDeadline = nil
+        }
         let netCap = isConstrained ? Self.maxNetworkConstrained : Self.maxNetwork
         for host in networkHosts {
             let globalFree = max(0, netCap - netRunning)
             guard globalFree > 0 else { break }
-            let hostCap: Int
-            if host == "3d.geo.admin.ch" { hostCap = min(netCap, isConstrained ? 4 : 16) }
-            else if host.isEmpty { hostCap = netCap }
-            else { hostCap = min(netCap, isConstrained ? 3 : 8) }
+            let fullHostCap: Int
+            if host == "3d.geo.admin.ch" { fullHostCap = min(netCap, isConstrained ? 4 : Self.host3DCap) }
+            else if host.isEmpty { fullHostCap = netCap }
+            else { fullHostCap = min(netCap, isConstrained ? 3 : 8) }
+            let hostCap = (host == "3d.geo.admin.ch" && hasUrgentGround) ? min(netCap, Self.host3DBareGroundCap) : fullHostCap
             let hRunning = hostRunning[host] ?? 0
             let hSlow = hostSlowRunning[host] ?? 0
-            let hostFree = max(0, min(globalFree, hostCap - hRunning))
-            guard hostFree > 0 else { continue }
-            let hostMaxSlow = max(0, min(max(1, hostCap / 2) - hSlow, max(1, netCap / 2) - netSlowRunning))
+            let hFast = max(0, hRunning - hSlow)
+            let gateFree = max(0, min(globalFree, fullHostCap - hRunning))
+            guard gateFree > 0 else { continue }
+            let hostSlowCap = (hasUrgentGround && host == "3d.geo.admin.ch") ? Self.host3DBareGroundSlowCap : max(1, hostCap / 2)
+            let fastCap = max(0, hostCap - hostSlowCap)
+            let hostMaxSlow = max(0, min(gateFree, hostSlowCap - hSlow, max(1, netCap / 2) - netSlowRunning))
             let hasSlow = sources.contains { $0.source.networkHost == host && $0.source.isSlow }
-            let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, max(1, hostCap / 4) - hSlow)) : 0
-            for job in queue.start(now: now, upTo: hostFree, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { !self.isLocalJob($0) && self.sources[$0.source].source.networkHost == host }) {
-                start(job, isLocal: false)
+            let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, (hasUrgentGround && host == "3d.geo.admin.ch" ? hostSlowCap : max(1, hostCap / 4)) - hSlow)) : 0
+            // Never let pre-existing fast or slow transfers from before a trim starve the other lane's reserved seats, while staying within `fullHostCap`.
+            let fastFree = max(0, min(gateFree, fastCap - hFast))
+            let normalFree = max(0, min(gateFree, hostCap - hRunning))
+            let hostMaxFast = max(fastFree, normalFree)
+            let hostFree = min(gateFree, max(normalFree, fastFree + hostMinSlow))
+            guard hostFree > 0 else { continue }
+            let capLandBytes = hasUrgentGround && host == "3d.geo.admin.ch"
+            if !capLandBytes {
+                for job in queue.start(now: now, upTo: hostFree, maxFast: hostMaxFast, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { self.sources[$0.source].source.networkHost == host && !self.isLocalJob($0) }) {
+                    start(job, isLocal: false)
+                }
+            } else {
+                let remainingGround = activeUrgentGround + queuedUrgentGround
+                let meanGroundWire = groundWireSamples.count > 0 ? max(16_384, groundWireSamples.total / groundWireSamples.count) : Self.defaultGroundWireBytes
+                let landBudget = remainingGround * meanGroundWire
+                var landAllowance = max(0, landBudget - (landLookDeliveredBytes + landInFlightBytes))
+                var remFree = hostFree, remFast = hostMaxFast, remSlow = hostMaxSlow, remMinSlow = hostMinSlow
+                // Refill seats freed when non-essential land exceeds the updated allowance so essential/smaller tiles start in the same pump.
+                while remFree > 0 {
+                    let picked = queue.start(now: now, upTo: remFree, maxFast: remFast, maxSlow: remSlow, minSlow: remMinSlow, matching: { job in
+                        guard self.sources[job.source].source.networkHost == host, !self.isLocalJob(job) else { return false }
+                        if self.sources[job.source].source.isLand, !self.isEssentialLand(job.key) {
+                            return self.estimatedLandBytes(for: job.key) <= landAllowance
+                        }
+                        return true
+                    })
+                    guard !picked.isEmpty else { break }
+                    var startedAny = false, cancelledAny = false
+                    for job in picked {
+                        let src = sources[job.source].source
+                        if src.isLand, job.key.level > 9 {
+                            let est = estimatedLandBytes(for: job.key)
+                            if !isEssentialLand(job.key), est > landAllowance {
+                                queue.cancelled(job)
+                                cancelledAny = true
+                                continue
+                            }
+                            landAllowance = max(0, landAllowance - est)
+                        }
+                        start(job, isLocal: false)
+                        startedAny = true
+                        remFree -= 1
+                        if src.isSlow {
+                            remSlow = max(0, remSlow - 1)
+                            remMinSlow = max(0, remMinSlow - 1)
+                        } else {
+                            remFast = max(0, remFast - 1)
+                        }
+                    }
+                    if !cancelledAny || !startedAny { break }
+                }
             }
         }
 
@@ -285,12 +468,14 @@ final class TileFeed {
     private func start(_ job: TileQueue.Job, isLocal: Bool) {
         let (shelf, source, _) = sources[job.source]
         let what = Load(shelf: shelf.name, key: job.key)
-        if loads[what] != nil {
+        if let existing = loads[what] {
             loads[what]?.jobs.append(job)
+            if !existing.isLocal, source.isGround { groundLoads.insert(what) }
             return
         }
         let rank = queue.rank(of: job) ?? 1e6
         let isSlow = source.isSlow, host = source.networkHost
+        let landEstBytes = (!isLocal && source.isLand && job.key.level > 9) ? estimatedLandBytes(for: job.key) : 0
         if isLocal {
             localRunning += 1
             if isSlow { localSlowRunning += 1 }
@@ -299,42 +484,71 @@ final class TileFeed {
             if isSlow { netSlowRunning += 1 }
             hostRunning[host, default: 0] += 1
             if isSlow { hostSlowRunning[host, default: 0] += 1 }
+            if source.isGround { groundLoads.insert(what) }
+            if landEstBytes > 0 { landInFlightBytes += landEstBytes }
         }
         let fetch = self.fetch, decoderGate = isSlow ? slow : decoders
         let task = Task { [network, proofs] in
             await Self.load(job.key, rank, shelf, source, fetch, network, decoderGate, proofs)
         }
-        loads[what] = (task, [job], isLocal, isSlow, host)
+        loads[what] = (task, [job], isLocal, isSlow, host, landEstBytes)
         Task { [weak self] in
             let out = await task.value
             // (given up in the meantime, and perhaps begun anew)
             guard let self, let load = loads[what], load.task == task else { return }
             loads[what] = nil
-            releaseLane(isLocal: load.isLocal, isSlow: load.isSlow, host: load.host)
+            groundLoads.remove(what)
+            releaseLane(isLocal: load.isLocal, isSlow: load.isSlow, host: load.host, landEstBytes: load.landEstBytes)
             finished(load.jobs, out)
         }
     }
 
     /// - Parameter jobs: all that waited for it
     private func finished(_ jobs: [TileQueue.Job], _ out: Loaded) {
-        let outcome: TileQueue.Outcome, blob: TileBlob?, fromNetwork: Bool
+        let outcome: TileQueue.Outcome, blob: TileBlob?, fromNetwork: Bool, rawBytes: Int
         // (something else can come in its place: that is asked for in a frame, and others may be on their way for long. Not after each further try.)
         var isNews = false
         switch out {
-        case let .tile(b, decoded, net):
+        case let .tile(b, decoded, net, raw):
             if decoded { counts.network += 1; counts.decoded += 1 } else { counts.disk += 1 }
             counts.bytes += b.bytes
-            (outcome, blob, fromNetwork) = (.tile, b, net)
+            (outcome, blob, fromNetwork, rawBytes) = (.tile, b, net, raw)
         case let .empty(net):
             counts.empty += 1
-            (outcome, blob, fromNetwork) = (.empty, nil, net)
+            (outcome, blob, fromNetwork, rawBytes) = (.empty, nil, net, 0)
         case .failed, .unavailable, .busy:
             counts.failed += 1
             isNews = jobs.contains { !queue.hasFailed($0) }
-            (blob, fromNetwork) = (nil, true)
+            (blob, fromNetwork, rawBytes) = (nil, true, 0)
             outcome = switch out { case .unavailable: .unavailable; case let .busy(seconds): .busy(seconds); default: .failed }
         }
         let now = clock()
+        let groundProgressed: Bool = switch outcome { case .tile, .empty: true; default: false }
+        if rawBytes > 0, let first = jobs.first, sources[first.source].source.isLand {
+            // `3d.geo.admin.ch` serves `.terrain` uncompressed (no Content-Encoding: gzip), so `rawBytes` equals wire bytes.
+            if first.key.level <= 9 {
+                overviewLandBytes[first.key] = rawBytes
+            } else if fromNetwork {
+                let lvl = Int(first.key.level)
+                let cur = landLevelBytes[lvl] ?? (0, 0)
+                landLevelBytes[lvl] = (cur.total + rawBytes, cur.count + 1)
+                if urgentGroundActive, !urgentGroundTimedOut { landLookDeliveredBytes += rawBytes }
+            }
+        }
+        if fromNetwork, groundProgressed, urgentGroundActive, !urgentGroundTimedOut,
+           jobs.contains(where: { sources[$0.source].source.isGround && (queue.rank(of: $0) ?? .infinity) < TileQueue.urgentGroundRank }) {
+            urgentGroundLastProgress = now
+            let estWire: Int
+            if rawBytes > 0 {
+                // Only `isCompressedOnWire` sources (e.g. gzipped `.pbf` vector tiles, ~2:1) halve `rawBytes`; JPEGs stay unhalved.
+                let compressed = jobs.contains { sources[$0.source].source.isCompressedOnWire }
+                estWire = (compressed && rawBytes >= 4096) ? rawBytes / 2 : rawBytes
+                groundWireSamples = (groundWireSamples.total + estWire, groundWireSamples.count + 1)
+            } else {
+                estWire = groundWireSamples.count > 0 ? max(16_384, groundWireSamples.total / groundWireSamples.count) : Self.defaultGroundWireBytes
+            }
+            landLookDeliveredBytes = max(0, landLookDeliveredBytes - Int(Double(estWire) * landGroundCredit))
+        }
         var notify = false
         for job in jobs {
             let rank = queue.rank(of: job) ?? 1e6
@@ -349,21 +563,23 @@ final class TileFeed {
         if isNews || !isBusy { arrived() }
     }
 
-    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool, fromNetwork: Bool), empty(fromNetwork: Bool), failed, unavailable, busy(Double) }
+    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool, fromNetwork: Bool, rawBytes: Int), empty(fromNetwork: Bool), failed, unavailable, busy(Double) }
 
     @concurrent private nonisolated static func load(
         _ key: TileKey, _ rank: Float, _ shelf: TileShelf, _ source: any TileSource,
         _ fetch: @escaping Fetch, _ network: HostNetworkGate, _ decoders: PriorityGate, _ proofs: TileProofs
     ) async -> Loaded {
         switch shelf.read(key, isMapped: source.isMapped) {
-        case let .tile(blob): return .tile(blob, decoded: false, fromNetwork: false)
+        case let .tile(blob):
+            let overviewBytes = (source.isLand && key.level <= 9) ? (source.inside(key)?.count ?? blob.bytes) : 0
+            return .tile(blob, decoded: false, fromNetwork: false, rawBytes: overviewBytes)
         case .empty, .broken: return .empty(fromNetwork: false)
         case nil: break
         }
         do {
             if let data = source.inside(key) {
                 let blob = try await decoders.run(rank: rank) { try source.decode(data, key) }
-                return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: false)
+                return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: false, rawBytes: data.count)
             }
             guard let url = try await source.url(key) else { return .empty(fromNetwork: false) }
             let host = url.host ?? ""
@@ -382,21 +598,21 @@ final class TileFeed {
                 shelf.writeAsync(key, nil, isBroken: true)
                 return .empty(fromNetwork: true)
             }
-            return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: true)
+            return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: true, rawBytes: data.count)
         } catch let e as Busy { return .busy(e.seconds) } catch { return .failed }
     }
 
     /// Writes it, and for mapped sources (`land`) goes on with the mapped file so the system can purge it;
     /// for non-mapped sources writes asynchronously so delivery never waits on atomic disk writes.
-    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool, fromNetwork: Bool) -> Loaded {
+    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool, fromNetwork: Bool, rawBytes: Int) -> Loaded {
         if isMapped {
             shelf.write(key, blob)
             guard let blob else { return .empty(fromNetwork: fromNetwork) }
-            if case let .tile(kept) = shelf.read(key, isMapped: true) { return .tile(kept, decoded: true, fromNetwork: fromNetwork) }
-            return .tile(blob, decoded: true, fromNetwork: fromNetwork)
+            if case let .tile(kept) = shelf.read(key, isMapped: true) { return .tile(kept, decoded: true, fromNetwork: fromNetwork, rawBytes: rawBytes) }
+            return .tile(blob, decoded: true, fromNetwork: fromNetwork, rawBytes: rawBytes)
         }
         shelf.writeAsync(key, blob)
-        return blob.map { .tile($0, decoded: true, fromNetwork: fromNetwork) } ?? .empty(fromNetwork: fromNetwork)
+        return blob.map { .tile($0, decoded: true, fromNetwork: fromNetwork, rawBytes: rawBytes) } ?? .empty(fromNetwork: fromNetwork)
     }
 }
 
@@ -622,6 +838,7 @@ private nonisolated final class ShelfJournal: Sendable {
 
     func read(_ k: TileKey) -> TileShelf.Kept? { state.withLock { $0.pending[k]?.kept } }
     func has(_ k: TileKey) -> Bool { state.withLock { $0.pending[k] != nil || $0.written.contains(k) } }
+    var isEmpty: Bool { state.withLock { $0.pending.isEmpty && $0.written.isEmpty } }
     func isCurrent(_ k: TileKey, gen: UInt64) -> Bool { state.withLock { $0.latest[k] == gen } }
 
     func stage(_ k: TileKey, _ kept: TileShelf.Kept) -> UInt64 {
@@ -688,7 +905,7 @@ nonisolated final class TileShelf: Sendable {
     /// How long "there is nothing" is believed, seconds: a service sometimes says so in passing.
     private static let emptyFor = 14 * 86400.0, brokenFor = 86400.0
 
-    init(folder: URL, name: String, version: Int, limit: Int) {
+    init(folder: URL, name: String, version: Int, limit: Int, onIndexReady: (@Sendable () -> Void)? = nil) {
         self.name = "\(name)-\(version)"
         self.folder = folder.appending(path: self.name, directoryHint: .isDirectory)
         self.limit = limit
@@ -711,6 +928,7 @@ nonisolated final class TileShelf: Sendable {
                 if exists { s.index.formUnion(scanned); s.dirReady = true }
                 s.indexReady = true
             }
+            onIndexReady?()
         }
         // (what an older version of the app wrote goes, not in the frame that asks for this)
         Task.detached(priority: .utility) {
@@ -730,6 +948,7 @@ nonisolated final class TileShelf: Sendable {
     private func file(_ k: TileKey) -> URL { folder.appending(path: "\(k.level)-\(k.x)-\(k.y)", directoryHint: .notDirectory) }
 
     /// Fast O(1) presence hint: true = known on disk or staged, false = known absent, nil = initial scan still running.
+    var isScanning: Bool { state.withLock { !$0.indexReady } && journal.isEmpty }
     func isOnDisk(_ k: TileKey) -> Bool? {
         if journal.has(k) { return true }
         return state.withLock { s in s.indexReady ? s.index.contains(k) : nil }

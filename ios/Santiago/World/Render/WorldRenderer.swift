@@ -88,6 +88,8 @@ final class WorldRenderer {
     private var namesStand: Bool { names.isDone && told == .done }
     /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.
     private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
+    /// Somewhere the ground has nothing yet, as of the last frame (`MapWorld.isBare`).
+    var isBare: Bool { blend > 0 && context.sight.counts == 0 && parts.contains(where: \.isBare) }
     /// Nothing more happens without somebody who looks. (Without a network it still comes in with what it has where the land is good enough, a few seconds later: `WorldEntry.waits`.)
     /// - Parameter alone: nothing more comes from the network
     func isDone(alone: Bool) -> Bool { isWhole || alone && hasWhatThereIs && !comesIn }
@@ -122,7 +124,7 @@ final class WorldRenderer {
     }
 
     /// Points the land in the middle may be off for the world to come in.
-    private static let clear = 12.0
+    static let clear = 12.0
     /// Off for pictures: they are to show everything however slowly they are taken.
     var keepsUp = true
     /// Seconds the flat map takes to give way, and to come back.
@@ -250,7 +252,7 @@ final class WorldRenderer {
         var again = context.feed.deliver()
         let scale = Double(pixels.x) / Double(camera.size.width)
         // How many points the land in the middle may still be off: what is drawn there would move that much.
-        let points = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) / MapCamera.away(camera)
+        let points = MapCamera.pointsPerMetre(camera.middle.latitude, camera.zoom)
         let isClear = context.ground?.off(at: camera.middle).map { $0 * points < Self.clear } ?? false
         if growing < 1, blend > 0 { growing = min(1, growing + min(step, 0.05) / Self.grows) }
         anchor.grown = growing * growing * (3 - 2 * growing)

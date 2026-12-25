@@ -81,10 +81,13 @@ nonisolated struct FareQuote: Hashable, Sendable {
     }
 
     /// What stands over the ticket button: the live fare for whom it is asked, else the live one there is, else `saved`, the price of the last trip on
-    /// this way: "CHF 28", "Half Fare · Saved price".
-    static func shown(_ quote: FareQuote?, saved: Double?, halfFare: Bool) -> (price: String, rate: String, isSaved: Bool)? {
-        if let live = quote?.text(halfFare: halfFare) ?? quote?.text(halfFare: !halfFare) { return (live.price, live.rate, false) }
-        return saved.map { (money($0), "\(halfFare ? String(localized: "Half Fare") : String(localized: "Full fare")) · \(String(localized: "Saved price"))", true) }
+    /// this way: "CHF 28", "Half Fare · Saved price". Of whom nobody knows whether they have a Half Fare Travelcard (`halfFare` nil) both:
+    /// "CHF 74", "2nd class · CHF 37 with Half Fare"; sbb.ch shows everybody the half.
+    static func shown(_ quote: FareQuote?, saved: Double?, halfFare: Bool?) -> (price: String, rate: String, isSaved: Bool)? {
+        if halfFare == nil, let full = quote?.full, let half = quote?.halfFare { return (money(full), String(localized: "2nd class · \(money(half)) with Half Fare"), false) }
+        let reduced = halfFare == true
+        if let live = quote?.text(halfFare: reduced) ?? quote?.text(halfFare: !reduced) { return (live.price, live.rate, false) }
+        return saved.map { (money($0), "\(reduced ? String(localized: "Half Fare") : String(localized: "Full fare")) · \(String(localized: "Saved price"))", true) }
     }
 
     /// "CHF 12", "CHF 12.40".

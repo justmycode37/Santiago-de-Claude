@@ -18,7 +18,7 @@ final class LandmarkPart: WorldPart {
         init(_ e: LandmarkIndex.Entry) { (entry, frame, stretch) = (e, LocalFrame(e.origin), LandmarkFile.stretch(latitude: e.lat)) }
     }
     /// `Model` in the shader.
-    private struct Placing { var middle: SIMD4<Float>, scale: SIMD4<Float> }
+    struct Placing { var middle: SIMD4<Float>, scale: SIMD4<Float> }
     /// `Material` in the shader.
     private struct Tone { var colour: SIMD4<Float>, gloss: Float, course: Float, a: Float = 0, b: Float = 0 }
     private struct Draw { var it: Standing, mesh: Mesh, shown: Float }
@@ -182,7 +182,7 @@ final class LandmarkPart: WorldPart {
                 e.setVertexBuffer(tones, offset: 0, index: 5)
                 isSet = true
             }
-            var place = frame.standing(d.it.frame, height: Double(f.foot)), shown = d.shown
+            var place = frame.place(d.it.frame, height: Double(f.foot)), shown = d.shown
             var model = Placing(middle: SIMD4(f.middle.x, f.middle.y, f.middle.z - f.foot, 0), scale: SIMD4(Float(d.it.stretch.x), Float(d.it.stretch.y), f.step, 0))
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBytes(&model, length: MemoryLayout<Placing>.stride, index: 3)

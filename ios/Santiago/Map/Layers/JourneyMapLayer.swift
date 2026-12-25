@@ -25,6 +25,8 @@ final class JourneyMapLayer: MapLayer {
     private var isShowing = false
     /// You are where it starts: your dot is there, and no pin.
     private var isAtStart = false
+    /// What there is from near by stays as a tilted map comes to lie on the land.
+    private var steady = StopIndex.Steady()
 
     init(app: AppModel, tracking: TrackingStore) {
         self.app = app
@@ -45,7 +47,10 @@ final class JourneyMapLayer: MapLayer {
         }
     }
 
-    func detach() { surface = nil }
+    func detach() {
+        surface = nil
+        steady.clear()
+    }
     func cameraSettled(_ viewport: MapViewport) {
         _ = advance() // (from nearer, less of the way can be seen)
         findTunnels()
@@ -85,7 +90,7 @@ final class JourneyMapLayer: MapLayer {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
             // (not `mapProgress`, which would have all of this read again every second: `advance` follows that)
             if isFollowed { (progress, rerouted) = (tracking.follower?.mapProgress(now: tracking.now), tracking.mapWays) }
-            drawing.show(journey, rerouted: rerouted, progress: progress)
+            drawing.show(journey, rerouted: rerouted, fromTraveller: isFollowed ? tracking.mapFromTraveller : [], progress: progress)
             _ = drawing.go(to: progress, metresPerPoint: surface?.camera.metresPerPoint ?? 0)
             if isFollowed, let parts {
                 app.map.keeper.journey(journey.id) {
@@ -196,8 +201,12 @@ final class JourneyMapLayer: MapLayer {
 
     private func drawMarkers() {
         guard let surface else { return }
-        guard let parts, let view = surface.viewport else { surface.setMarkers([]); return }
-        let z = view.zoom, box = view.bounds.padded(0.2)
+        guard let parts, let view = surface.viewport else {
+            steady.clear()
+            surface.setMarkers([])
+            return
+        }
+        let box = view.bounds.padded(0.2), z = steady.zoom(view.zoom, in: box)
         var out: [MapMarker] = []
         func strength(_ step: Int, _ done: Bool = false, dim: Double = 0.4) -> Double { JourneyMapParts.strength(done: done, step: step, focus: focus, dim: dim) }
 
