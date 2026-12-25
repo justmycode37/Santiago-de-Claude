@@ -66,20 +66,26 @@ nonisolated final class Traffic {
     }
 
     /// The parts of a vehicle are laid by the map, on which a way up a mountain is shorter than it is: each gets the length it has there along its slope, and so do the gaps, and all close up towards the middle one.
-    /// So nothing is drawn out by a slope.
+    /// So nothing is drawn out by a slope. A gap is as steep as the parts it joins: where the ground has a step, the next part still stands on its own height.
     static func closeUp(_ c: inout [Coach]) {
         guard !c.isEmpty else { return }
         func flat(_ v: SIMD3<Float>) -> SIMD3<Float> { let l = simd_length(v); return l > 0 ? v * (simd_length(SIMD2(v.x, v.y)) / l) : v }
+        /// How steep a part is: metres up for each one along.
+        func steep(_ c: Coach) -> Float { let v = c.front - c.rear; return v.z / max(0.001, simd_length(SIMD2(v.x, v.y))) }
+        func gap(_ v: SIMD3<Float>, _ one: Coach, _ next: Coach) -> SIMD3<Float> {
+            let along = simd_length(SIMD2(v.x, v.y)), a = steep(one) * along, b = steep(next) * along, up = min(max(a, b), max(min(a, b), v.z))
+            return flat(SIMD3(v.x, v.y, up)) + SIMD3(0, 0, v.z - up)
+        }
         let k = c.count / 2, way = flat(c[k].front - c[k].rear), middle = (c[k].rear + c[k].front) / 2
         var (behind, ahead) = (c[k].rear, c[k].front)
         c[k].lies(from: middle - way / 2, to: middle + way / 2)
         for i in stride(from: k + 1, to: c.count, by: 1) {
-            let rear = c[i - 1].front + flat(c[i].rear - ahead), way = flat(c[i].front - c[i].rear)
+            let rear = c[i - 1].front + gap(c[i].rear - ahead, c[i - 1], c[i]), way = flat(c[i].front - c[i].rear)
             ahead = c[i].front
             c[i].lies(from: rear, to: rear + way)
         }
         for i in stride(from: k - 1, through: 0, by: -1) {
-            let front = c[i + 1].rear - flat(behind - c[i].front), way = flat(c[i].front - c[i].rear)
+            let front = c[i + 1].rear - gap(behind - c[i].front, c[i], c[i + 1]), way = flat(c[i].front - c[i].rear)
             behind = c[i].rear
             c[i].lies(from: front - way, to: front)
         }

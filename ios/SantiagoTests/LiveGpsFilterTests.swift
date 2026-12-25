@@ -126,6 +126,11 @@ final class LiveEngineClockTests: XCTestCase {
 }
 
 final class LiveStreamWatchTests: XCTestCase {
+    func testWhatFailedIsSoonAskedAgain() {
+        XCTAssertEqual((0...6).map { StreamWatch.pause(afterFails: $0, usual: 15) }, [15, 2, 4, 8, 15, 15, 15])
+        XCTAssertEqual([1, 5, 6, 1_000].map { StreamWatch.pause(afterFails: $0, usual: 60) }, [2, 32, 60, 60])
+    }
+
     func testAStreamThatSaysNothingStallsEvenWhilePollsAnswer() {
         let start = Date(timeIntervalSince1970: 1000)
         XCTAssertFalse(StreamWatch.stalled(lastStream: nil, started: start, now: start.addingTimeInterval(30)))

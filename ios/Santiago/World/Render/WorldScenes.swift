@@ -38,6 +38,23 @@ enum WorldScenes {
         "world-open": { app, at in await open(app, at) },
         // (the same, and the map moves on for 4 s from then on, some 300 points to the north and to the east and round by 20°)
         "world-open-moving": { app, at in await open(app, at, moves: true) },
+        // 3D is left in the two ways there are, once all of it is there: `world-leave:46.948,7.447,15.5,50,0`. Zoomed out until the map hardly tilts any more, back again, and then by the button.
+        "world-leave": { app, at in
+            app.detent = .peek
+            app.settings.settings.liveVehicles = false
+            let c = camera(at)
+            app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
+            for _ in 0..<300 where renderer(app).map({ !$0.isWhole || $0.blend < 1 }) ?? true { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(1))
+            WorldStages.reach("zooming out")
+            app.map.setCamera(zoom: 12, duration: 1.5)
+            try? await Task.sleep(for: .seconds(3.5))
+            WorldStages.reach("zooming in")
+            app.map.setCamera(zoom: c.zoom, duration: 1.5)
+            try? await Task.sleep(for: .seconds(3.5))
+            WorldStages.reach("3D off")
+            app.map.in3D = false
+        },
         // Now lies still while the world is made behind it: how many frames that gets, and how long the main thread stands still for them. In the log, second by second.
         "world-quiet": { app, _ in
             app.page = .now

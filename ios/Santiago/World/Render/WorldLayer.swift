@@ -119,7 +119,13 @@ final class WorldMap: MapWorld {
     private var isCovered = false
 
     init?(_ host: MapHost, device: (any MTLDevice)?) {
+        #if DEBUG
+        // (`-santiago.map.slow 1.5`: each answer of the network comes so many seconds later)
+        let late = UserDefaults.standard.double(forKey: "santiago.map.slow")
+        let door = late > 0 ? WorldDoor { url in try await Task.sleep(for: .seconds(late)); return try await TileFeed.web(url) } : WorldDoor()
+        #else
         let door = WorldDoor()
+        #endif
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed(fetch: door.fetch)) else { return nil }
         // (the map may not be in a window yet)
         let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
