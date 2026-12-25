@@ -8,6 +8,8 @@ nonisolated struct LandSlot: Sendable {
     let rect: MercatorRect
     let low: Float, range: Float
     let parts: [LandMesh.Part]
+    /// Total triangles across all 16 parts, computed once when the slot is created.
+    let triangles: Int
     /// The decoded mesh for height queries; populated asynchronously off the main thread on warm GPU-cache starts.
     var sheet: LandSheet?
     /// How far down its height the line between its northern and its southern children lies: not quite the middle on Mercator's map.
@@ -27,6 +29,7 @@ nonisolated struct LandSlot: Sendable {
         self.low = sheet.low
         self.range = sheet.range
         self.parts = sheet.parts
+        self.triangles = sheet.parts.reduce(0) { $0 + Int($1.count) / 3 }
         self.sheet = sheet
         (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let k = sheet.key, n = Double(1 << Int(k.level)), r = sheet.rect
@@ -41,6 +44,7 @@ nonisolated struct LandSlot: Sendable {
         self.low = low
         self.range = range
         self.parts = parts
+        self.triangles = parts.reduce(0) { $0 + Int($1.count) / 3 }
         self.sheet = nil
         (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let n = Double(1 << Int(key.level))
@@ -190,8 +194,6 @@ nonisolated struct LandTree: Sendable {
             let west = (rect.west - anchor.x) / anchor.metre, north = (anchor.y - rect.north) / anchor.metre
             let wide = rect.width / anchor.metre, tall = rect.height / anchor.metre
             let square = Square(west: west, north: north, wide: wide, tall: tall)
-            var slotTris = 0
-            for i in 0..<16 { slotTris += Int(slot.parts[i].count) / 3 }
 
             // Each quarter is drawn by a child, or by the tile itself.
             var own = 0
@@ -218,7 +220,7 @@ nonisolated struct LandTree: Sendable {
                     let rank = landRank(level + 1, away: d, box: b, frame: frame)
                     if level + 1 >= 11 { directWishes.append((wishes.count, level + 1, d)) }
                     wishes.append(TileQueue.Wish(key: child, rank: rank))
-                    let estChild = level >= 10 ? max(300, max(slotTris, qTris * 3)) : max(400, slotTris * 2)
+                    let estChild = max(300, min(slot.triangles, qTris * 4))
                     if level + 1 >= 10 { directProjectedAdd += max(250, estChild - qTris) }
                     if level + 1 < Self.last {
                         let limit = level >= 9 ? Self.last : 10
