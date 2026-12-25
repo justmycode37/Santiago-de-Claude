@@ -60,6 +60,9 @@ nonisolated struct BuildingSource: TileSource {
     /// The folder does not answer any more: the service has a newer one, or none for now.
     var lost: @Sendable () -> Void = {}
     let name = "buildings", limit = 150_000_000, maxBytes = 16_000_000, isSlow = true, networkHost = "3d.geo.admin.ch"
+    /// Mapped on disk and validated/copied into `WorldArena` off the main thread by `BuildingStore.putAsync`, so delivery is unthrottled.
+    var isMapped: Bool { true }
+    var countsTowardUpload: Bool { false }
     var version: Int { sets.day * 100 + BuildingMesh.version }
     func url(_ k: TileKey) -> URL? {
         guard let set = sets.set(of: k) else { return nil }

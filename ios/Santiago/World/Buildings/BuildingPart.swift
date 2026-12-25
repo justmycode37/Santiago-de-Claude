@@ -48,7 +48,7 @@ final class BuildingPart: WorldPart {
     private var misses = true
     /// The view moved, or all cells were cleared: `misses` is not known for this view until the next `wish`.
     private var needsWish = true
-    var isReady: Bool { !misses && !needsWish }
+    var isReady: Bool { !misses && !needsWish && !store.isBusy }
     /// Wishes chosen in the latest `wish` frame (exposed for tests).
     private(set) var lastWishes: [TileQueue.Wish] = []
     /// `low`: how much of their height the houses still lack.
@@ -63,9 +63,18 @@ final class BuildingPart: WorldPart {
             let sets = store.sets, fetch = feed.fetch
             source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self] key, blob in
                 guard let self, store.sets == sets else { return }
-                let now = ProcessInfo.processInfo.systemUptime
-                if !store.put(key, blob, gpu, now: now) { (full, gpu.arena.isRefused) = (now, true) }
-                isStale = true
+                store.putAsync(
+                    key, blob, gpu,
+                    now: { ProcessInfo.processInfo.systemUptime },
+                    onFull: { [weak self] in
+                        self?.full = ProcessInfo.processInfo.systemUptime
+                        gpu.arena.isRefused = true
+                    },
+                    done: { [weak self] in
+                        self?.isStale = true
+                        feed.arrived()
+                    }
+                )
             }
         }
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
@@ -83,8 +92,13 @@ final class BuildingPart: WorldPart {
         if cameraMoved { needsWish = true }
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
-        // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
+        // (ten times a second is often enough; on the very first empty-store frame, wish immediately instead of wasting a frame)
+        let wishNow = chosen == nil && store.cells.isEmpty
+        if waits, now - (chosen?.at ?? -1) >= 0.1 {
+            choose(frame, world)
+            if wishNow && isWishing { wish(frame, world) }
+            waits = true
+        } else {
             if isWishing { wish(frame, world) }
             if waits, !has { world.soon(0.1); waits = false }
         }

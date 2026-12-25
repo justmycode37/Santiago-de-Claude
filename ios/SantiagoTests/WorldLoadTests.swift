@@ -3671,6 +3671,61 @@ import Testing
         let remaining = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         for n in badNames { #expect(!remaining.contains(n), "tidy must clean up unparseable overflow filename \(n)") }
     }
+
+    /// Mapped `BuildingSource` (`isMapped == true, countsTowardUpload == false`), Frame-1 immediate `BuildingPart` wishes on empty store,
+    /// and `BuildingStore.putAsync` off-main copy with generation guard on `clear()` and damaged-blob rejection.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func buildingPartFrame1WishAndOffMainPutAsync() async throws {
+        let src = BuildingSource(sets: .built)
+        #expect(src.isMapped && !src.countsTowardUpload)
+
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bld-async-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        // 1. Frame-1 `BuildingPart.prepare` on an empty store immediately runs `wish()` on Frame 1 (no 1-frame delay).
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = BuildingPart(sets: .built)
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let cam = MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
+        let cmd = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd)
+        _ = part.prepare(WorldFrame(cam, anchor: LocalFrame(zurich), shift: 408, rise: 1, time: 1.0), ctx)
+        cmd.commit(); await cmd.completed()
+        #expect(!part.lastWishes.isEmpty, "BuildingPart must emit wishes on Frame 1 when store.cells is empty")
+        feed.rest()
+
+        // 2. `BuildingStore.putAsync` validates and copies a real building tile off-main and publishes `StandingCell`.
+        let b3dm = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630)
+        let key = TileKey(cell.level, Int(cell.key.x), Int(cell.key.y))
+        let mesh = try #require(try BuildingMesh(BuildingFile(b3dm), origin: cell.middle))
+        let blob = try mesh.blob()
+
+        let store = BuildingStore(sets: .built)
+        var doneCount = 0
+        store.putAsync(key, blob, gpu, now: { 1.0 }, onFull: { Issue.record("unexpected full") }) { doneCount += 1 }
+        #expect(store.isBusy && store.isKnown(key))
+        for _ in 0..<400 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(!store.isBusy && doneCount == 1 && store.cells[key] != nil && store.bytes == blob.bytes)
+
+        // 3. Damaged blob passed to `putAsync` marks `empty` and never leaks arena bytes.
+        let badKey = TileKey(cell.level, Int(cell.key.x) + 1, Int(cell.key.y))
+        var badWriter = TileBlob.Writer(); badWriter.add([UInt8](repeating: 0, count: 16))
+        let badBlob = try badWriter.blob()
+        let bytesBefore = store.bytes
+        store.putAsync(badKey, badBlob, gpu, now: { 2.0 }, onFull: {}) { doneCount += 1 }
+        for _ in 0..<400 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(store.empty.contains(badKey) && store.cells[badKey] == nil && store.bytes == bytesBefore)
+
+        // 4. Calling `clear(gpu)` while `putAsync` is in flight drops the stale result cleanly.
+        let key2 = TileKey(cell.level, Int(cell.key.x) + 2, Int(cell.key.y))
+        store.putAsync(key2, blob, gpu, now: { 3.0 }, onFull: {}) {}
+        store.clear(gpu)
+        for _ in 0..<400 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(store.cells[key2] == nil && store.bytes == 0)
+    }
 }
 
 private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {
