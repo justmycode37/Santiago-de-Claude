@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""Makes `Resources/Data/Map/tunnels.bin`: the mouths of the tunnels of Switzerland for the 3D map, where each one is, how wide and how high, and how the land lies round it.
+
+From swisstopo's swissTLM3D (`swiss_lines.py`): where a railway or a road goes from the open into a "Tunnel", a "Galerie" or an "Unterfuehrung", with its height there and on inside. Where exactly the front stands,
+and how high and how wide it is, comes from swisstopo's land as the app draws it (`swiss_mesh.py`): it has a step at nearly every mouth, from the road to the top of the front, sharp to a metre.
+
+The file is told in `write`; `TunnelFile` in the app reads it. Checked by `prove-tunnels.py`.
+
+Usage: python ios/scripts/make-tunnels.py --cache folder       (numpy, scipy; the folder is that of `make-bridges.py`, or 150 MB of lines are loaded into it; the land round the mouths is some 200 MB, asked for once)
+"""
+import argparse, collections, math, pathlib, struct, sys, zlib
+import numpy as np
+from scipy.spatial import cKDTree
+import swiss_lines, swiss_mesh
+from swiss_land import degrees
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+OUT = ROOT / "ios/Santiago/Resources/Data/Map/tunnels.bin"
+VERSION = 1
+COVERED = ["Tunnel", "Galerie", "Unterfuehrung"]
+# What goes in.
+RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH = range(6)
+# Metres one line of it takes inside, and the height that is free over it. (Usual ones: the survey has the kind of road and no width; a track's are those of the Swiss clearance, EBV O1/O2 and A.)
+WIDE = {RAIL: 5.4, NARROW: 4.4, MOTORWAY: 10.0, ROAD: 8.4, LANE: 5.0, PATH: 3.0}
+HIGH = {RAIL: 5.9, NARROW: 5.0, MOTORWAY: 5.6, ROAD: 5.0, LANE: 4.4, PATH: 2.8}
+# Metres before and behind the mouth, and to both sides of what goes in, at which the land is looked at.
+BEFORE, BEHIND, ASIDE = 26, 44, 9
+
+
+def sort_of(name, kind, means):
+    if name == "rail": return RAIL if kind.startswith("Normal") or "mit Normal" in kind else NARROW
+    return {"Autobahn": MOTORWAY, "Autostrasse": MOTORWAY, "10m Strasse": ROAD, "8m Strasse": ROAD, "6m Strasse": ROAD, "Raststaette": ROAD,
+            "Ausfahrt": ROAD, "Einfahrt": ROAD, "Zufahrt": ROAD, "4m Strasse": LANE, "3m Strasse": LANE, "Dienstzufahrt": LANE, "2m Weg": PATH}.get(kind)
+
+
+class Net:
+    """One kind of the survey's lines, as a net: which end meets which."""
+
+    def __init__(self, cache, name):
+        x = swiss_lines.Lines(cache, name)
+        built, many = x.word("KUNSTBAUTE"), x.t["counts"] > 1
+        self.name, covered = name, np.isin(built, COVERED) & many
+        q = np.rint(x.points[:, :2] * 10).astype(np.int64)
+        key = q[:, 0] << 32 | q[:, 1]
+        first, last = key[x.first[:-1]], key[np.maximum(x.first[1:] - 1, 0)]
+        # (only what is covered, what it leads to, and what that leads to: a hundredth of all roads)
+        keep = covered
+        for _ in range(2):
+            ends = np.unique(np.concatenate([first[keep], last[keep]]))
+            keep = many & (keep | np.isin(first, ends) | np.isin(last, ends))
+        some = np.flatnonzero(keep)
+        self.lines = [x[i] for i in some]
+        self.built, self.kind = built[some], x.word("OBJEKTART")[some]
+        self.means = x.word("VERKEHRSMI")[some] if name == "rail" else np.full(len(some), "")
+        self.rope = x.word("STANDSEILB")[some] == "Wahr" if name == "rail" else np.zeros(len(some), bool)
+        self.idle = x.word("AUSSER_BET")[some] == "Wahr" if name == "rail" else np.zeros(len(some), bool)
+        self.covered, self.id = covered[some], x.t["id"][some]
+        self.sort = [sort_of(name, k, m) for k, m in zip(self.kind, self.means)]
+        self.at = collections.defaultdict(list)
+        for i, (a, b) in enumerate(zip(first[some], last[some])):
+            self.at[a].append((i, 0))
+            self.at[b].append((i, 1))
+        self.ends = list(zip(first[some], last[some]))
+
+    def way(self, i, end, long, covered):
+        """The points from an end of a line on through it and what goes on straight behind it, as long as that is covered (or is not), up to so many metres; and what it ends at: "far", "open", "covered" or "dead"."""
+        out, run, seen = [], 0.0, {i}
+        while True:
+            q = self.lines[i] if end == 0 else self.lines[i][::-1]
+            out.extend(q if not out else q[1:])
+            run += float(np.hypot(*np.diff(q[:, :2], axis=0).T).sum())
+            if run >= long: return np.array(out), "far"
+            node, d = self.ends[i][1 - end], q[-1, :2] - q[max(0, len(q) - 3), :2]
+            best, others = None, False
+            for j, e in self.at[node]:
+                if j in seen: continue
+                if self.covered[j] != covered: others = True; continue
+                r = self.lines[j] if e == 0 else self.lines[j][::-1]
+                v = r[min(len(r) - 1, 2), :2] - r[0, :2]
+                c = float(d @ v) / max(1e-9, math.hypot(*d) * math.hypot(*v))
+                if c > (best[0] if best else 0.5): best = c, j, e
+            if best is None: return np.array(out), ("open" if covered else "covered") if others else "dead"
+            _, i, end = best
+            seen.add(i)
+
+    def mouths(self):
+        """Where a way goes from the open under something: the way in and the way out from there."""
+        out = []
+        for node, there in self.at.items():
+            inside, outside = [x for x in there if self.covered[x[0]]], [x for x in there if not self.covered[x[0]]]
+            if not inside or not outside: continue
+            for i, e in inside:
+                if self.sort[i] is None or self.idle[i]: continue
+                way, end = self.way(i, e, 60, True)
+                # (what the way goes on into outside: the straightest)
+                d = along(way, 6)[:2] - way[0, :2]
+                best = max(outside, key=lambda x: -float(d @ (along(self.lines[x[0]][::1 - 2 * x[1]], 6)[:2] - way[0, :2])))
+                before, _ = self.way(*best, 40, False)
+                out.append(dict(sort=self.sort[i], built=str(self.built[i]), way=way, end=end, before=before, id=int(self.id[i]), rope=bool(self.rope[i]), tram=str(self.means[i]) in ("Tram", "Metro"),
+                                bridge="Bruecke" in str(self.built[best[0]]) and "Unter" not in str(self.built[best[0]])))
+        return out
+
+
+def run_of(q): return np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))])
+
+
+def along(q, s):
+    """The place(s) so many metres along a line; beyond its end straight on."""
+    r, s = run_of(q), np.asarray(s, float)
+    p = np.stack([np.interp(s, r, q[:, c]) for c in range(3)], -1)
+    over = np.maximum(0, s - r[-1])
+    if np.any(over > 0) and r[-1] > 0:
+        k = max(0, int(np.searchsorted(r, r[-1] - 6)) - 1)
+        p = p + over[..., None] * (q[-1] - q[k]) / max(1e-6, r[-1] - r[k])
+    return p
+
+
+def fronts(all_):
+    """Mouths side by side that share one front: tracks of one tube, two tubes of a motorway, a road and its pavement."""
+    for m in all_:
+        d = along(m["way"], 7)[:2] - along(m["before"], 5)[:2]
+        m["d"], m["p"] = d / max(1e-9, math.hypot(*d)), m["way"][0]
+    p = np.array([m["p"] for m in all_])
+    tree, group = cKDTree(p[:, :2]), list(range(len(all_)))
+
+    def root(i):
+        while group[i] != i: i = group[i]
+        return i
+    for i, j in tree.query_pairs(34):
+        a, b = all_[i], all_[j]
+        if a["d"] @ b["d"] < 0.93 or abs(a["p"][2] - b["p"][2]) > 1.6: continue
+        d = a["d"] + b["d"]
+        d /= math.hypot(*d)
+        v = b["p"][:2] - a["p"][:2]
+        beside, ahead = abs(v[0] * d[1] - v[1] * d[0]), abs(v @ d)
+        room = beside - (WIDE[a["sort"]] + WIDE[b["sort"]]) / 2
+        if ahead < (7 if room < 1 else 5) and room < 6: group[root(i)] = root(j)
+    out = collections.defaultdict(list)
+    for i in range(len(all_)): out[root(i)].append(all_[i])
+    return list(out.values())
+
+
+def frame(group):
+    """The front's place and direction: in the middle of its mouths, looking in; `right` is to the right of who goes in."""
+    d = sum(m["d"] for m in group)
+    d = d / math.hypot(*d)
+    right = np.array([d[1], -d[0]])
+    p = np.mean([m["p"] for m in group], 0)
+    for m in group: m["t"], m["s"] = float((m["p"][:2] - p[:2]) @ right), float((m["p"][:2] - p[:2]) @ d)
+    group.sort(key=lambda m: m["t"])
+    # (the middle of what goes in, not of the lines)
+    low, high = min(m["t"] - WIDE[m["sort"]] / 2 for m in group), max(m["t"] + WIDE[m["sort"]] / 2 for m in group)
+    shift = (low + high) / 2
+    for m in group: m["t"] -= shift
+    return dict(p=np.array([*(p[:2] + right * shift), p[2]]), d=d, right=right, half=(high - low) / 2, mouths=group)
+
+
+def patches(some):
+    """Of each front the places at which the land is asked for, every metre: along the way in (`S`), and to both sides."""
+    S, out = np.arange(-BEFORE, BEHIND + 1.0), []
+    for f in some:
+        T = np.arange(-math.ceil(f["half"] + ASIDE), math.ceil(f["half"] + ASIDE) + 1.0)
+        f["S"], f["T"] = S, T
+        # (along the way itself, which may bend)
+        m = f["mouths"][len(f["mouths"]) // 2]
+        inside, outside = along(m["way"], np.maximum(0, S)), along(m["before"], np.maximum(0, -S))
+        line = np.where((S >= 0)[:, None], inside, outside)
+        f["z"] = line[:, 2]
+        side = m["t"]
+        t = np.gradient(line[:, :2], axis=0)
+        t /= np.maximum(1e-9, np.hypot(*t.T))[:, None]
+        r = np.column_stack([t[:, 1], -t[:, 0]])
+        f["line"], f["across"] = line, r
+        out.append((line[:, None, :2] + r[:, None] * (T[None, :, None] - side)).reshape(-1, 2))
+    return out
+
+
+def measured(cache, some, name):
+    """`land` of each front: metres the land lies over the road or the rails, by `S` and `T`."""
+    asked = patches(some)
+    h, at = swiss_mesh.kept(cache, name, np.concatenate(asked)), 0
+    for f, a in zip(some, asked):
+        g = h[at:at + len(a)].reshape(len(f["S"]), len(f["T"]))
+        at += len(a)
+        f["land"] = np.where(np.abs(g) > 9000, np.nan, g) - f["z"][:, None]
+
+
+def at(f, s, t, above=False):
+    """The land at places of a front's own net: metres over the road there, or over the road at the front (`above`)."""
+    s, t = np.broadcast_arrays(np.asarray(s, float), np.asarray(t, float))
+    g, x, y = f["land"], np.clip(s - f["S"][0], 0, len(f["S"]) - 1.001), np.clip(t - f["T"][0], 0, len(f["T"]) - 1.001)
+    i, j = x.astype(int), y.astype(int)
+    x, y = x - i, y - j
+    h = (g[i, j] * (1 - x) + g[i + 1, j] * x) * (1 - y) + (g[i, j + 1] * (1 - x) + g[i + 1, j + 1] * x) * y
+    return h + np.interp(s, f["S"], f["z"]) - f["z0"] if above else h
+
+
+def edge(f):
+    """Where the land steps up over what goes in, as a line: metres along the way in at the middle, and more for each metre to the right; and how far beside the survey's line the opening lies. None: it does not."""
+    S, T, g = f["S"], f["T"], f["land"]
+    high, best = 0.55 * f["high"], None
+    h = np.where(np.isnan(g), -99.0, g)
+    low = np.min([h[k:len(S) - 5 + k] for k in range(5)], 0)
+    # (over it, and not only a wall beside it: for the next four metres, too)
+    up = (h[2:-5] >= high) & (h[1:-6] < high) & (low[2:] > 0.55 * high)
+    first = up.argmax(0)
+    j = np.arange(len(T))
+    foot = np.where(up[first, j], S[1 + first] + (high - h[1 + first, j]) / np.maximum(1e-6, h[2 + first, j] - h[1 + first, j]), np.nan)
+    # (the survey's line may be metres beside the middle of the road: the opening goes where the land is open before it and closed behind)
+    for shift in (0, 1, -1, 2, -2, 3, -3, 4, -4):
+        some = np.abs(T - shift) <= max(1.6, f["half"] - 0.4)
+        share = np.isfinite(foot[some]).mean()
+        if share > (best[0] if best else 0.64) + 0.08: best = share, shift, some
+        if best and best[0] > 0.9: break
+    if best is None: return None
+    _, shift, some = best
+    some &= np.isfinite(foot)
+    t, s = T[some] - shift, foot[some]
+    if len(t) < 2: return None
+    # (the middle of all slopes between two: a tree or a niche moves it little)
+    i, j = np.triu_indices(len(t), 1)
+    far = np.abs(t[j] - t[i]) > 1.5
+    b = float(np.median((s[j] - s[i])[far] / (t[j] - t[i])[far])) if far.any() else 0.0
+    rough = lambda b: float(np.percentile(np.abs(s - b * t - np.median(s - b * t)), 80))
+    # (askew only where the land says so clearly: two tubes one behind the other, or a niche, are no slanting front)
+    if abs(b) < 0.08 or abs(b) > 1.9 or not (rough(b) < 0.8 or rough(b) < 0.35 * rough(0)): b = 0.0
+    off = np.sort(s - b * t)
+    a, f["rough"] = float(np.median(off)), rough(b)
+    if f["rough"] > 1.2:
+        # Where it steps up in two places: the first of them that is a good part of the opening.
+        n = [(np.abs(off - x) < 1.2).mean() for x in off]
+        a = float(next(x for x, k in zip(off, n) if k >= min(0.4, max(n))))
+        a = float(np.median(off[np.abs(off - a) < 1.2]))
+    # (the front stands before what steps up within its opening, by half a metre)
+    return max(a - 2.0, float(np.percentile(off, 15))) - 0.5, b, shift
+
+
+def fit(f):
+    """The front in the land: where it stands and which way it looks, how far it reaches and how high, what is to go before it and to be filled up behind."""
+    f["high"] = max(HIGH[m["sort"]] for m in f["mouths"])
+    f["z0"] = 0.0
+    e = edge(f)
+    if e is None: return "no step"
+    a, b, shift = e
+    turn = math.atan(b)
+    c, k = math.cos(turn), math.sin(turn)
+    f["a"], f["turn"], f["shift"] = a, turn, shift
+    half = f["half"]
+    # The floor is the land right before the front: the road is painted on that.
+    inner = np.linspace(-half + 0.5, half - 0.5, 7)
+    lie = at(f, a + inner * b - np.arange(1.5, 9, 1.5)[:, None], shift + inner)
+    f["lift"] = max(-1.0, min(1.0, float(np.nanmedian(lie))))
+    f["z0"] = float(np.interp(a, f["S"], f["z"])) + f["lift"]
+    # From metres along the front (to the right) and behind it to the land's net.
+    place = lambda v, w: (a + np.asarray(v) * k + np.asarray(w) * c, shift + np.asarray(v) * c - np.asarray(w) * k)
+    land = lambda v, w: at(f, *place(v, w), above=True)
+    f["place"], f["wide"] = place, half / c
+    half /= c
+    inner = np.linspace(-half, half, 9)
+    behind = np.nanmedian(land(inner, np.arange(0, 12.1, 0.5)[:, None]), 1)
+    # The top of the front: the land right behind it. (A face of rock goes on over it.)
+    top = float(np.nanmedian(land(inner, np.array([2.0, 2.5, 3.0])[:, None])))
+    f["rock"] = top
+    top = min(max(top + 0.3, f["high"] + 0.9), f["high"] + 4.5)
+    f["deep"] = 1.0
+    full = np.flatnonzero(behind >= top - 0.6)
+    if not len(full):
+        # (little earth over it)
+        top = f["high"] + 0.6
+        full = np.flatnonzero(behind >= top - 0.9)
+    if not len(full):
+        # The tube stands free before the slope that takes it in.
+        w = np.arange(1, 42.0)
+        over = np.nanmedian(at(f, f["a"] + w[:, None], shift + np.linspace(-half, half, 7) * c, above=True) - (np.interp(f["a"] + w, f["S"], f["z"]) + f["lift"] - f["z0"])[:, None], 1)
+        full = np.flatnonzero(over >= f["high"] + 0.3)
+        if not len(full): return "no cover"
+        f["deep"], full = float(w[full[0]]) + 0.5, [0]
+    f["top"], f["fill"] = top, float(full[0] * 0.5)
+    # To both sides as far as the land steps up there, too.
+    f["ends"] = []
+    for side in (-1, 1):
+        v = np.arange(half + 0.9, half + 7.5, 0.5)
+        low, up = land(side * v, -1.2), land(side * v, 2.0)
+        n = int(np.argmin(np.append((up - low > 1.6) & (low < top - 1.2), False)))
+        f["ends"].append((float(v[n - 1]), float(max(1.0, min(top, up[n - 1] + 0.3)))) if n else (half + 0.9, top))
+    f["wings"] = [wing(f, side) for side in (-1, 1)]
+    return "fits"
+
+
+def wing(f, side):
+    """The wall that holds the slope beside the way in, from the front outwards: where it begins and ends on the land's net, and how high it is there over the road. None: there is no such slope."""
+    half, b = f["half"], math.tan(f["turn"])
+    j = np.arange(0, 4.6, 0.5)
+    s0 = f["a"] + side * (half + 0.3) * b
+    s = s0 - np.arange(0.5, 21, 2.0)
+    t = side * (half + 0.3 + j)
+    h = at(f, s[:, None], f["shift"] + t) - f["lift"]
+    bank = (h > 0.9) & (at(f, s[:, None], f["shift"] + t + side) - f["lift"] > 1.5)
+    there, first = bank.any(1), bank.argmax(1)
+    n = int(np.argmin(np.append(there, False)))
+    if n < 3: return None
+    v, up = j[first[:n]], np.minimum(9, at(f, s[:n], f["shift"] + side * (half + 0.3 + j[first[:n]] + 1.3)) - f["lift"] + 0.25)
+    # (one straight wall: as long as the slope is no further than that from it)
+    while n >= 3:
+        line = v[0] + (v[n - 1] - v[0]) * np.arange(n) / (n - 1)
+        if np.abs(line - v[:n]).max() < 1.1: break
+        n -= 1
+    if n < 3: return None
+    return dict(s=(s0, float(s[n - 1])), t=(side * (half + 0.3 + float(v[0])), side * (half + 0.3 + float(v[n - 1]))), up=(float(max(1, up[0])), float(max(0.8, up[n - 1]))))
+
+
+def openings(f):
+    """What goes in by one hole: tracks side by side in one tube, or a road. Each with its middle beside the front's (metres to the right, before the front is turned), its width, and the tracks in it."""
+    out = []
+    for m in f["mouths"]:
+        w = WIDE[m["sort"]]
+        if out and m["t"] - w / 2 < out[-1]["to"] + 0.9 and out[-1]["to"] - out[-1]["from"] + w < 24:
+            out[-1]["to"] = max(out[-1]["to"], m["t"] + w / 2)
+            out[-1]["mouths"].append(m)
+        else: out.append(dict({"from": m["t"] - w / 2, "to": m["t"] + w / 2}, mouths=[m]))
+    for o in out:
+        o["t"], o["wide"] = (o["from"] + o["to"]) / 2, o["to"] - o["from"]
+        # (the widest of it says what it is)
+        o["main"] = max(o["mouths"], key=lambda m: WIDE[m["sort"]] - 1e-3 * abs(m["t"] - o["t"]))
+        o["high"] = max(HIGH[m["sort"]] for m in o["mouths"])
+    return out
+
+
+INSIDE = 36.0
+
+
+def tube(f, o):
+    """The middle of the floor from the front on inwards (east, north, height), as far as one looks in and the land is over it; and whether one sees through to the other end."""
+    m, b = o["main"], math.tan(f["turn"])
+    s0 = f["a"] + (o["t"] + 0.0) * b
+    beside = o["t"] - m["t"] + f["shift"]
+    whole = np.concatenate([m["before"][::-1][:-1], m["way"]])
+    zero = run_of(m["before"])[-1] + s0 - m["s"]
+
+    def at_(s):
+        p = along(whole, zero + np.asarray(s, float))
+        q = along(whole, zero + np.asarray(s, float) + 0.5)[:, :2] - along(whole, zero + np.asarray(s, float) - 0.5)[:, :2]
+        q /= np.maximum(1e-9, np.hypot(*q.T))[:, None]
+        return np.column_stack([p[:, 0] + q[:, 1] * beside, p[:, 1] - q[:, 0] * beside, p[:, 2] + f["lift"]])
+    # How far the land is over it.
+    s = np.arange(f["deep"] + 1, min(INSIDE, BEHIND - f["a"] - 2) + 0.1)
+    over = np.nanmin(at(f, s0 + s[:, None], f["shift"] + o["t"] + np.linspace(-o["wide"] / 2, o["wide"] / 2, 5)) - f["lift"], 1) - o["high"] - 0.15
+    bare = np.flatnonzero((over < 0) & (s > max(f["fill"], f["deep"]) + 1))
+    long, through = float(s[bare[0]] - 0.7) if len(bare) else INSIDE, False
+    # (the other end: both go to the middle)
+    rest = run_of(m["way"])[-1] - (s0 - m["s"])
+    if m["end"] == "open":
+        other = m.get("other")
+        if other is None: long = min(long, max(2.0, rest - 1.5))
+        else:
+            rest -= other
+            if rest / 2 + 0.05 <= long: long, through = rest / 2 + 0.05, True
+    elif m["end"] != "far": long = min(long, max(2.0, rest - 0.5))
+    if long < f["deep"] + 0.8: return None
+    n = max(2, int(math.ceil(long / 3)) + 1)
+    return simple(at_(np.linspace(0, long, n)), 0.08), through, at_
+
+
+def simple(q, room):
+    """Without the points the line does without."""
+    keep, todo = {0, len(q) - 1}, [(0, len(q) - 1)]
+    while todo:
+        a, b = todo.pop()
+        if b - a < 2: continue
+        t = np.linspace(0, 1, b - a + 1)[1:-1, None]
+        e = np.linalg.norm(q[a + 1:b] - (q[a] + (q[b] - q[a]) * t), axis=1)
+        k = int(e.argmax())
+        if e[k] > room: keep.add(a + 1 + k); todo += [(a, a + 1 + k), (a + 1 + k, b)]
+    return q[sorted(keep)]
+
+
+def pair(some):
+    """A short tunnel has two mouths: each is told how far the other's front stands inside of it."""
+    known = {}
+    for f in some:
+        for m in f["mouths"]: known[tuple(np.round(m["p"][:2], 1))] = f, m
+    for f in some:
+        for m in f["mouths"]:
+            if m["end"] != "open": continue
+            g, o = known.get(tuple(np.round(m["way"][-1][:2], 1)), (None, None))
+            if g is not None and g is not f: m["other"] = g["a"] + (o["t"] + g["shift"]) * math.tan(g["turn"]) - o["s"]
+
+
+def world(f, s, t):
+    """A place of a front's own net in LV95."""
+    side = f["mouths"][len(f["mouths"]) // 2]["t"]
+    s, t = np.broadcast_arrays(np.asarray(s, float), np.asarray(t, float))
+    p, r = ([np.interp(s, f["S"], f[k][:, c]) for c in (0, 1)] for k in ("line", "across"))
+    return np.stack([p[0] + r[0] * (t - side), p[1] + r[1] * (t - side)], -1)
+
+
+def ahead(f, o):
+    """How far before the front the land lies over the way in, metres: that goes."""
+    s0 = f["a"] + o["t"] * math.tan(f["turn"])
+    s = s0 - np.arange(0.5, min(22.0, BEFORE + s0 - 1), 1)
+    if not len(s): return 0.6
+    bad = np.nanmax(at(f, s[:, None], f["shift"] + o["t"] + np.linspace(-o["wide"] / 2 - 0.2, o["wide"] / 2 + 0.2, 7)) - f["lift"], 1) > 0.3
+    far, clean = 0, 0
+    for i, b in enumerate(bad):
+        clean = 0 if b else clean + 1
+        if b: far = i + 1
+        if clean == 3: break
+    return far + 0.6
+
+
+def is_arch(f, o):
+    """Whether the opening is round: those of railways, and of roads that go deep into the mountain. What was dug from above and covered, and galleries, are boxes. (Usual ones: no map says it.)"""
+    m = o["main"]
+    if m["built"] != "Tunnel": return False
+    if m["sort"] in (RAIL, NARROW): return True
+    return float(np.nanmedian(at(f, min(BEHIND - 1, f["a"] + 34), f["shift"] + np.linspace(-3, 3, 7)))) > 14
+
+
+def shaped(some):
+    """What is written of each front: all places in metres east and north of its middle, on Mercator's map as the app measures (`LocalFrame`), and up from its floor."""
+    out = []
+    for f in some:
+        half = f["wide"]
+        g = dict(o=world(f, *f["place"](0, 0)), u=world(f, *f["place"](half, 0)) - world(f, *f["place"](-half, 0)), top=f["top"], ends=f["ends"], fill=f["fill"], z=f["z0"], wings=[], holes=[], front=f)
+        for w in f["wings"]:
+            if w:
+                q = world(f, w["s"], w["t"])
+                low = np.interp(w["s"], f["S"], f["z"]) + f["lift"] - f["z0"]
+                g["wings"].append(np.column_stack([q, low + w["up"]]))
+        for o in openings(f):
+            t = tube(f, o)
+            if t is None: continue
+            path, through, at_ = t
+            far = ahead(f, o)
+            first = at_([-far])[0]
+            g["holes"].append(dict(path=path, first=first, through=through, arch=is_arch(f, o), sort=o["main"]["sort"], wide=o["wide"], high=o["high"], deep=f["deep"],
+                                   tracks=[m["t"] - o["t"] for m in o["mouths"]] if o["main"]["sort"] in (RAIL, NARROW) else [], bridge=any(m["bridge"] for m in o["mouths"])))
+        if g["holes"]: out.append(g)
+    return out
+
+
+UNIT = 4_000_000
+
+
+def write(some, to):
+    """"SNTN", a version and how long the rest is unpacked, then packed with raw deflate: the numbers of fronts, wings, holes, tracks and points, then the columns one after the other, each with its length before it.
+    Numbers are folded (`step`: with a sign), those of a place are the difference to the one before. Metres are centimetres, but for `fill`, `deep` (decimetres).
+    A front: its middle (quarters of a millionth of a degree east and north, centimetres above the sea), which way its right is (hundredths of a degree from the east to the north), its top, how far it reaches to the left and
+    to the right and how high it is there, how far behind it the land is to be filled up, how many wings and holes. A wing: its two ends (east, north, top). A hole: what goes in (bits 0-2), round (8), one sees through (16),
+    a bridge ends there (32); its width and height, how far behind the front the land begins, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor."""
+    lon, lat = degrees(*np.array([g["o"] for g in some]).T)
+    order = np.lexsort((lon, np.floor(lat * 40)))
+    some, lon, lat = [some[i] for i in order], lon[order], lat[order]
+    lon, lat = np.rint(lon * UNIT).astype(int), np.rint(lat * UNIT).astype(int)
+
+    def local(i, q):
+        """(as `LocalFrame.metres`)"""
+        q = np.atleast_2d(q)
+        a, b = degrees(q[:, 0], q[:, 1])
+        a0, b0 = lon[i] / UNIT, lat[i] / UNIT
+        k = 40_075_016.685578488 * math.cos(math.radians(b0))
+        y = lambda v: 0.5 - np.log((1 + np.sin(np.radians(v))) / (1 - np.sin(np.radians(v)))) / (4 * math.pi)
+        return np.column_stack([(a - a0) / 360 * k, (y(b0) - y(b)) * k])
+    cm = lambda v: int(round(float(v) * 100))
+    fold = lambda v: v * 2 if v >= 0 else -v * 2 - 1
+
+    def number(v):
+        out = bytearray()
+        while v > 127: out.append(v & 127 | 128); v >>= 7
+        out.append(v)
+        return out
+    names = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "many", "before", "beforeUp", "tracks", "way", "wayUp"]
+    col, last = {k: bytearray() for k in names}, dict(lon=0, lat=0, z=0)
+
+    def put(k, v):
+        if v < 0: raise ValueError(f"{k}: {v}")
+        col[k] += number(v)
+
+    def step(k, v): col[k] += number(fold(v))
+    count = dict(wings=0, holes=0, tracks=0, points=0)
+    for i, g in enumerate(some):
+        for k, v in (("lon", int(lon[i])), ("lat", int(lat[i])), ("z", cm(g["z"]))):
+            step(k, v - last[k])
+            last[k] = v
+        a = local(i, np.array([g["o"], g["o"] + g["u"]]))
+        u = a[1] - a[0]
+        put("turn", int(round(math.degrees(math.atan2(u[1], u[0])) * 100)) % 36000)
+        put("top", cm(g["top"]))
+        for k, (v, up) in zip(("left", "right"), g["ends"]):
+            put(k, cm(v))
+            put(k + "Up", cm(up))
+        put("fill", int(round(g["fill"] * 10)))
+        put("parts", len(g["wings"]) | len(g["holes"]) << 2)
+        for w in g["wings"]:
+            count["wings"] += 1
+            for (x, y), up in zip(local(i, w[:, :2]), w[:, 2]):
+                step("wingAt", cm(x)); step("wingAt", cm(y)); step("wingUp", cm(up))
+        for h in g["holes"]:
+            count["holes"] += 1
+            put("kind", h["sort"] | h["arch"] << 3 | h["through"] << 4 | h["bridge"] << 5)
+            put("wide", cm(h["wide"])); put("high", cm(h["high"])); put("deep", int(round(h["deep"] * 10)))
+            put("many", len(h["tracks"]) | len(h["path"]) << 3)
+            x, y = local(i, h["first"][:2])[0]
+            step("before", cm(x)); step("before", cm(y)); step("beforeUp", cm(h["first"][2] - g["z"]))
+            for t in h["tracks"]: step("tracks", cm(t)); count["tracks"] += 1
+            was = (0, 0, 0)
+            for (x, y), up in zip(local(i, h["path"][:, :2]), h["path"][:, 2] - g["z"]):
+                p = cm(x), cm(y), cm(up)
+                step("way", p[0] - was[0]); step("way", p[1] - was[1]); step("wayUp", p[2] - was[2])
+                was = p
+                count["points"] += 1
+    raw = struct.pack("<5I", len(some), *count.values()) + b"".join(struct.pack("<I", len(col[k])) + bytes(col[k]) for k in names)
+    z = zlib.compressobj(9, zlib.DEFLATED, -15)
+    packed = z.compress(raw) + z.flush()
+    to.write_bytes(b"SNTN" + struct.pack("<II", VERSION, len(raw)) + packed)
+    print(f"{len(some)} fronts, {count}: {to.stat().st_size / 1e3:.0f} kB")
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--cache", type=pathlib.Path, required=True)
+    a.add_argument("--kept", type=pathlib.Path, default=pathlib.Path.home() / "Library/Caches/santiago-tunnels")
+    a.add_argument("--only", default="rail,road", help="measure the land of these only, and write nothing")
+    o = a.parse_args()
+    o.kept.mkdir(parents=True, exist_ok=True)
+    swiss_lines.fetch(o.cache)
+    out = []
+    for name in o.only.split(","):
+        m = Net(o.cache, name).mouths()
+        m = [x for x in m if x["sort"] != PATH and x["built"] != "Unterfuehrung"]
+        some = [frame(g) for g in fronts(m)]
+        measured(o.kept, some, name)
+        word = [fit(f) for f in some]
+        fits = [f for f, w in zip(some, word) if w == "fits"]
+        pair(fits)
+        print(name, len(m), "mouths on", len(some), "fronts:", dict(collections.Counter(word)), flush=True)
+        out += shaped(fits)
+    if o.only == "rail,road": write(out, OUT)
+
+
+if __name__ == "__main__": main()
