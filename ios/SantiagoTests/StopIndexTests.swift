@@ -86,6 +86,18 @@ struct StopIndexTests {
         #expect(!last.detail(zoom: 15.45, in: bern).signs)
     }
 
+    /// A journey's names, arrows, door and levels begin at bare limits: they are held against a zoom that does not slip.
+    @Test func aSteadyZoomGoesOutLater() {
+        let bern = box(46.9488, 7.4391, zoom: 15.5), zurich = box(47.3785, 8.5385, zoom: 15.5)
+        var s = StopIndex.Steady()
+        // (15.42, asked twice: it does not go down step by step)
+        #expect([15.5, 15.47, 15.42, 15.42].map { s.zoom($0, in: bern) } == [15.5, 15.5, 15.5, 15.5])
+        #expect([15.39, 15.35, 15.45, 17].map { s.zoom($0, in: bern) } == [15.39, 15.39, 15.45, 17])
+        #expect(s.zoom(16.95, in: zurich) == 16.95)
+        s.clear()
+        #expect(s.zoom(16.9, in: zurich) == 16.9)
+    }
+
     /// Zoomed out quickly, a station is one sign on the way and not all of its platforms in a heap.
     @Test func edgesGoBeforeTheirStop() throws {
         let i = try #require(Self.index), hb = try #require(i.entries.first { $0.minZoom == 9 })
