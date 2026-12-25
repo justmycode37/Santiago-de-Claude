@@ -9,6 +9,8 @@ final class TunnelPart: WorldPart {
         var slice: WorldArena.Slice?, vertices = 0, count = 0, few = 0, base = 0.0, step = 0.0, low = SIMD3<Double>.zero, high = SIMD3<Double>.zero
         /// How much of it is there, 0…1.
         var shown = 0.0
+        /// Since when its land has been there, by the frames' clock.
+        var known: Double?
         var isGone = false, isMaking = false, isEmpty = false, used = 0
         init(_ f: LocalFrame) { frame = f }
     }
@@ -57,7 +59,11 @@ final class TunnelPart: WorldPart {
         let step = min(frame.step, 0.05) / Self.fade
         for (key, s) in standing {
             let isWanted = s.used == turn && s.slice != nil && (s.shown > 0 || isKnown(key, index, frame, world))
-            let goal = isWanted ? 1.0 : 0.0
+            // (new land takes a moment to come to its shape: a front does not stand in the air or in the slope meanwhile)
+            s.known = isWanted ? s.known ?? frame.time : nil
+            let isEarly = s.shown == 0 && s.known.map { frame.time - $0 < LandTree.fade } ?? false
+            if isEarly { moving = true }
+            let goal = isWanted && !isEarly ? 1.0 : 0.0
             if s.shown != goal { s.shown = goal > s.shown ? min(1, s.shown + step) : max(0, s.shown - step); moving = true }
             if s.used != turn, s.shown == 0 {
                 give(s, world)

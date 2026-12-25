@@ -71,7 +71,8 @@ nonisolated struct LandMesh: Sendable {
     }
 
     /// Of the surface's points and triangles: sorts them into parts and hangs the skirt round it. The last `hidden` triangles are not drawn.
-    init(low: Float, range: Float, _ surface: [Point], _ corners: [UInt32], hidden: Int = 0) {
+    /// - Parameter bare: rings, x and y as of the points, in which no skirt hangs: it would be a wall across a tunnel that goes on in the next tile
+    init(low: Float, range: Float, _ surface: [Point], _ corners: [UInt32], hidden: Int = 0, bare: [[SIMD2<Double>]] = []) {
         var points = surface
         let n = points.count
         (self.low, self.range) = (low, range)
@@ -109,13 +110,46 @@ nonisolated struct LandMesh: Sendable {
             guard line.count > 1 else { continue }
             let from = points.count
             for i in line { var p = points[i]; p.x |= Self.hang; points.append(p) }
+            let gaps = Self.gaps(bare, edge)
             for i in 0..<line.count - 1 {
                 let (a, b, c, d) = (UInt32(line[i]), UInt32(line[i + 1]), UInt32(from + i), UInt32(from + i + 1))
+                if !gaps.isEmpty {
+                    let (p, q) = (points[line[i]], points[line[i + 1]]), u = Double(edge < 2 ? p.x : p.y), v = Double(edge < 2 ? q.x : q.y)
+                    if gaps.contains(where: { $0.lowerBound < v && $0.upperBound > u }) {
+                        // What is left of it gets points of its own.
+                        for r in TunnelGround.without([u...v], gaps) where r.upperBound - r.lowerBound >= 1 {
+                            let n = UInt32(points.count)
+                            for t in [(r.lowerBound - u) / (v - u), (r.upperBound - u) / (v - u)] {
+                                let m = Self.between(p, q, t)
+                                points.append(m)
+                                points.append(Point(x: m.x | Self.hang, y: m.y, h: m.h, lean: m.lean))
+                            }
+                            triangles += [n, n + 1, n + 2, n + 2, n + 1, n + 3]
+                        }
+                        continue
+                    }
+                }
                 triangles += [a, c, b, b, c, d]
             }
         }
         parts[16] = Part(first: UInt32(first), count: UInt32(triangles.count - first), west: 0, north: 0, east: Self.full, south: Self.full, low: low, high: low + range)
         (self.points, self.triangles, self.parts) = (points, triangles, parts)
+    }
+    /// Where some rings lie over an edge of the tile (north, south, west, east), in order along it.
+    private static func gaps(_ rings: [[SIMD2<Double>]], _ edge: Int) -> [ClosedRange<Double>] {
+        let at = edge % 2 == 0 ? 0 : Double(full), (along, across) = edge < 2 ? (0, 1) : (1, 0)
+        return TunnelGround.joined(rings.flatMap { ring in
+            let hits = ring.indices.compactMap { i -> Double? in
+                let a = ring[i], b = ring[(i + 1) % ring.count]
+                return (a[across] > at) == (b[across] > at) ? nil : a[along] + (b[along] - a[along]) * (at - a[across]) / (b[across] - a[across])
+            }.sorted()
+            return stride(from: 0, to: hits.count - 1, by: 2).map { hits[$0]...hits[$0 + 1] }
+        })
+    }
+    private static func between(_ p: Point, _ q: Point, _ t: Double) -> Point {
+        func mix(_ a: Double, _ b: Double) -> Double { (a + (b - a) * t).rounded() }
+        return Point(x: UInt16(mix(Double(p.x), Double(q.x))), y: UInt16(mix(Double(p.y), Double(q.y))), h: UInt16(mix(Double(p.h), Double(q.h))),
+                     lean: SIMD2(Int8(mix(Double(p.lean.x), Double(q.lean.x))), Int8(mix(Double(p.lean.y), Double(q.lean.y)))))
     }
 
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff

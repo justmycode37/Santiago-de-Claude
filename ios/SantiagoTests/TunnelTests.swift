@@ -307,6 +307,36 @@ struct TunnelTests {
         #expect(asked == 1200 && seen == 0, "\(seen) of \(asked)")
     }
 
+    /// A tile's skirt hangs from its edge, on steep land by a hundred metres and more. Where a tube goes on in the next tile none does, in neither of the two; beside it nothing is missing.
+    @Test func noSkirtHangsAcrossATube() throws {
+        for level in [14, 15, 17] {
+            // A front ten metres before the northern edge of its tile, and the slope behind it.
+            let key = LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)), next = TileKey(level, Int(key.x), Int(key.y) + 1), edge = Double(Int(key.y) + 1) / Double(1 << level) * 180 - 90
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge - 10 / 111_190, lon: 8.2006)])))), own = LocalFrame(index.file.fronts[0].place)
+            for (k, side) in [(key, UInt16(0)), (next, 32767)] {
+                let r = LandGrid.rect(k)
+                let data = LandTests.tile(48, low: 690, high: 1100, normals: true) { _, y in let w = (own.y - (r.south - y * r.height)) / own.metre; return w < 0.5 ? 700 : min(1090, 708 + w * 0.6) }
+                let blob = try LandMesh(QuantizedMesh(data), k).blob(), mesh = try #require(LandMesh(LandCut.apply(index.cuts(in: r, level: level), tubes: index.tubes(in: r, level: level), to: blob, k)))
+                #expect(isWhole(mesh), "level \(level)")
+                let first = Int(mesh.parts[16].first), full = r.width / own.metre, front = (own.x - r.west) / own.metre
+                var long = 0.0, other = 0.0
+                for t in stride(from: first, to: first + Int(mesh.parts[16].count), by: 6) {
+                    let (a, b, c, d) = (mesh.points[Int(mesh.triangles[t])], mesh.points[Int(mesh.triangles[t + 2])], mesh.points[Int(mesh.triangles[t + 1])], mesh.points[Int(mesh.triangles[t + 5])])
+                    let hang = LandMesh.hang
+                    #expect(a.x < hang && c.x == a.x | hang && a.y == c.y && a.h == c.h)
+                    #expect(b.x < hang && d.x == b.x | hang && b.y == d.y && b.h == d.h)
+                    guard a.y == side, b.y == side else { other += Double(abs(Int(a.x) - Int(b.x)) + abs(Int(a.y) - Int(b.y))) / 32767; continue }
+                    let from = Double(a.x) / 32767 * full - front, to = Double(b.x) / 32767 * full - front
+                    #expect(from < to && (to < -2.7 || from > 2.7), "level \(level): a skirt from \(from) to \(to)")
+                    long += to - from
+                }
+                // (5.4 m wide it is, and a hand's breadth on both sides)
+                #expect(abs(full - long - 5.6) < 0.25 && abs(other - 3) < 1e-3, "level \(level): \(full - long) m without, \(other) of the other three edges")
+                #expect(LandCut.apply([], tubes: [], to: blob, k).data == blob.data)
+            }
+        }
+    }
+
     /// The land has a gallery's roof as its own, sharp at its edge. It goes: there is a way below it one sees from the open side, and over it a roof as high as before; looked at from above nothing is open.
     @Test func aGalleryIsOpenToOneSide() throws {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(corners: [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 30, 5, 30, 0, 5, 6, 7]])])))), r = index.file.roofs[0], own = LocalFrame(r.place)

@@ -61,14 +61,20 @@ nonisolated struct LandCut: Sendable {
     }
 
     /// The tile with the cuts that touch it, one after the other; most tiles come back as they are.
-    static func apply(_ cuts: [LandCut], to blob: TileBlob, _ key: TileKey) -> TileBlob {
+    /// - Parameter tubes: rings on Mercator's square; where one lies over the tile's edge no skirt hangs from it (`TunnelIndex.tubes`)
+    static func apply(_ cuts: [LandCut], tubes: [[SIMD2<Double>]] = [], to blob: TileBlob, _ key: TileKey) -> TileBlob {
         guard key.level >= first else { return blob }
-        let rect = LandGrid.rect(key), here = cuts.filter { $0.rect.meets(rect) }
-        guard !here.isEmpty, let mesh = LandMesh(blob) else { return blob }
+        let rect = LandGrid.rect(key), here = cuts.filter { $0.rect.meets(rect) }, corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height)
+        let bare = tubes.map { $0.map { ($0 - corner) / size * Double(LandMesh.full) } }.filter { ring in
+            // (what lies inside of the tile, or beside it, is not over its edge)
+            let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }, full = Double(LandMesh.full)
+            return low.x < full && low.y < full && high.x > 0 && high.y > 0 && (low.x < 0 || low.y < 0 || high.x > full || high.y > full)
+        }
+        guard !here.isEmpty || !bare.isEmpty, let mesh = LandMesh(blob) else { return blob }
         var c = Cutter(mesh, rect, near: here.map(\.rect))
         for cut in here { c.cut(cut, rect) }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
-        return (try? c.mesh().blob()) ?? blob
+        return (try? c.mesh(bare).blob()) ?? blob
     }
 }
 
@@ -123,7 +129,7 @@ private nonisolated struct Cutter {
         }
     }
 
-    func mesh() -> LandMesh {
+    func mesh(_ bare: [[SIMD2<Double>]]) -> LandMesh {
         let low = height.min() ?? 0, range = max(0.01, (height.max() ?? 0) - low)
         func whole(_ v: Double, _ most: Double) -> Double { max(0, min(most, v.rounded())) }
         let points = at.indices.map { i in
@@ -135,7 +141,7 @@ private nonisolated struct Cutter {
         func put(_ t: Three) { corners.append(UInt32(t.x)); corners.append(UInt32(t.y)); corners.append(UInt32(t.z)) }
         for (i, t) in triangles.enumerated() { if i < isHidden.count, isHidden[i] { out.append(t) } else { put(t) } }
         out.forEach(put)
-        return LandMesh(low: Float(low), range: Float(range), points, corners, hidden: out.count)
+        return LandMesh(low: Float(low), range: Float(range), points, corners, hidden: out.count, bare: bare)
     }
 
     /// Sets `some`: the triangles that come near a box.
