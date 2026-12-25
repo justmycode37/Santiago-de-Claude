@@ -105,9 +105,9 @@ nonisolated enum ExploreText {
         return day.formatted(style)
     }
 
-    /// One line that makes one look forward: the photo's own, where it is of that place and in the app's language, else what the data says.
+    /// One line that makes one look forward: the photo's own, where there is one of that place and in the app's language, else what the data says.
     static func line(_ s: Suggestion, _ pick: ExplorePhotos.Pick?, data: ExploreData, now: Date) -> String {
-        if let pick, pick.isOfPlace, let own = pick.photo.line[AppText.language.code], !own.isEmpty { return own }
+        if let own = pick?.line?[AppText.language.code], !own.isEmpty { return own }
         switch s.why {
         case .event(let start, let end, let venue): return [start > now ? SwissTime.clock(start) : end.map { String(localized: "until \(SwissTime.clock($0))") } ?? "", venue].filter { !$0.isEmpty }.joined(separator: " · ")
         case .lifts(_, let all):

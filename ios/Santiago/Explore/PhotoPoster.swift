@@ -4,6 +4,8 @@ import SwiftUI
 /// its own (`PhotoShade`), as far as white needs on this very photo. All of that is made into its picture beside the main thread (`PhotoFinish`).
 struct PhotoPoster<Words: View>: View {
     let photo: ExplorePhoto?
+    /// The place's own, for which `photo` stands until it is loaded: that is done here, as soon as this is on the screen or the next to come.
+    var next: ExplorePhoto?
     /// Where the words stand.
     var edge: VerticalEdge = .bottom
     /// It goes slower than its words as one swipes.
@@ -26,11 +28,20 @@ struct PhotoPoster<Words: View>: View {
     @State private var size = CGSize.zero
     @State private var wordsHeight: CGFloat = 0
     @State private var shown: Shown?
+    @State private var isNear = false
     private let gallery = ExploreGallery.shared
 
     private struct Shown {
         var file: String
         var image: CGImage
+        /// The new one lies over the last.
+        var turn: Int
+    }
+
+    private struct Ask: Equatable {
+        var file: String?
+        var isNear: Bool
+        var size: CGSize
     }
 
     /// All its picture depends on.
@@ -60,7 +71,25 @@ struct PhotoPoster<Words: View>: View {
                 if Words.self != EmptyView.self { words.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { wordsHeight = $0 } }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .onGeometryChange(for: Bool.self) { Self.isNear($0) } action: { isNear = $0 }
             .task(id: wanted) { await show() }
+            .task(id: Ask(file: next?.file, isNear: next != nil && isNear, size: size)) { await load() }
+    }
+
+    /// On the screen, or beside or below it so near that it comes next.
+    nonisolated private static func isNear(_ g: GeometryProxy) -> Bool {
+        let y = g.frame(in: .global), seen = g.bounds(of: .scrollView)
+        guard y.minY < 1100, y.maxY > -y.height else { return false }
+        return seen.map { $0.maxX > -g.size.width + 1 && $0.minX < g.size.width * 2 - 1 } ?? true
+    }
+
+    /// Once it is there the gallery picks it, and it comes as `photo`.
+    private func load() async {
+        guard let next, isNear, size.width > 1, size.height > 1 else { return }
+        // (not what is scrolled by)
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        _ = await gallery.picture(next, in: size, scale: scale, height: height)
     }
 
     private func show() async {
@@ -68,10 +97,16 @@ struct PhotoPoster<Words: View>: View {
         let wanted = wanted
         if shown?.file != photo.file, let soon = gallery.ready(photo, in: size, scale: scale, height: height), let image = await Self.finished(soon, wanted) {
             guard !Task.isCancelled else { return }
-            withAnimation(shown == nil || still ? nil : .easeInOut(duration: 0.5)) { shown = Shown(file: photo.file, image: image) }
+            change(to: image, of: photo)
         }
         guard let picture = await gallery.picture(photo, in: size, scale: scale, height: height), !Task.isCancelled, let image = await Self.finished(picture, wanted), !Task.isCancelled else { return }
-        withAnimation(shown?.file == photo.file ? nil : .easeInOut(duration: still ? 0.2 : 0.5)) { shown = Shown(file: photo.file, image: image) }
+        change(to: image, of: photo)
+    }
+
+    /// Another photo comes softly over the last one; the same one in another size is simply there.
+    private func change(to image: CGImage, of photo: ExplorePhoto) {
+        let isSame = shown?.file == photo.file
+        withAnimation(isSame ? nil : .easeInOut(duration: still ? 0.25 : photoFade)) { shown = Shown(file: photo.file, image: image, turn: (shown?.turn ?? 0) + (isSame ? 0 : 1)) }
     }
 
     /// The page's colour in numbers.
@@ -93,8 +128,10 @@ struct PhotoPoster<Words: View>: View {
             tone
             if let shown {
                 Image(decorative: shown.image, scale: 1).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
-                    .id(shown.file)
-                    .transition(.opacity)
+                    .id(shown.turn)
+                    // (the last one stays whole under it until it is covered: no colour shines through between them)
+                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.linear(duration: 0.1).delay(photoFade))))
+                    .zIndex(Double(shown.turn))
             }
         }
     }
@@ -123,6 +160,9 @@ struct PhotoPoster<Words: View>: View {
         }
     }
 }
+
+/// Seconds one photo takes to come over another.
+private let photoFade = 0.7
 
 extension View {
     /// Words on a photo go before they come under the clock; the photo goes on there alone.

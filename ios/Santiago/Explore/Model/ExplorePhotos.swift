@@ -62,6 +62,9 @@ nonisolated struct ExplorePhoto: Decodable, Hashable, Sendable {
         return URL(string: "https://thumb.wikimedia.org/wikipedia/commons/thumb/\(folder.prefix(1))/\(folder)/\(path)/\(w)px-\(path)")
     }
 
+    /// It can be shown at once, or nearly.
+    func isHere(_ there: Set<String>?) -> Bool { isBundled || there?.contains(file) ?? true }
+
     var page: URL? { URL(string: source) }
     /// "Zach Dischner, CC BY 2.0"
     var credit: String { [author, licence].filter { !$0.isEmpty }.joined(separator: ", ") }
@@ -78,6 +81,11 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
         var photo: ExplorePhoto
         /// It shows that very place. Else it stands for what one does there, and is said to.
         var isOfPlace: Bool
+        /// The place's own, while this one stands in: `next` is to be loaded, and not even `own` can be had when that is nil.
+        var next: ExplorePhoto?, own: ExplorePhoto?
+
+        /// What one will see there, by language: true of the place whatever photo is there just now.
+        var line: [String: String]? { (isOfPlace ? photo : own)?.line }
     }
 
     init(activities: [String: [ExplorePhoto]] = [:], places: [String: [ExplorePhoto]] = [:]) { (self.activities, self.places) = (activities, places) }
@@ -167,24 +175,37 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
 
     /// Of everything on the page in turn, each its own as far as there are enough. One that is still being asked about may go again: it has
     /// a photo of its kind until then.
-    /// - Parameter before: the last ones: a photo of a kind stays with its suggestion when others come and go
-    func picks(for list: [Suggestion], now: Date, before: [String: Pick] = [:], without: Set<String> = [], missing: Set<String> = []) -> [String: Pick] {
+    /// - Parameters:
+    ///   - before: the last ones: a photo of a kind stays with its suggestion when others come and go
+    ///   - there: those not in the app that are on this device; until it is, a place's own has one of its kind before it. nil: all
+    func picks(for list: [Suggestion], now: Date, before: [String: Pick] = [:], without: Set<String> = [], missing: Set<String> = [], there: Set<String>? = nil) -> [String: Pick] {
         let stay = Dictionary(list.compactMap { s in before[s.id].flatMap { $0.isOfPlace || missing.contains($0.photo.file) ? nil : (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
         // (their own first, so that none of them stands for another place at the same time)
         let own = Dictionary(list.compactMap { s in s.isAsked ? nil : ofPlace(s.photoKeys, s.day ?? now, missing: missing).map { (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
         var used = without.union(stay.values.map(\.photo.file)).union(own.values.map(\.file)), out: [String: Pick] = [:]
         for s in list {
-            let day = s.day ?? now
-            if let own = own[s.id] {
+            let day = s.day ?? now, own = own[s.id]
+            if let own, own.isHere(there) {
                 out[s.id] = Pick(photo: own, isOfPlace: true)
-            } else if let same = stay[s.id] {
-                out[s.id] = same
-            } else if let any = ofKind(s.photoKinds, day, without: used, missing: missing) {
-                out[s.id] = Pick(photo: any, isOfPlace: false)
+            } else if let any = stay[s.id]?.photo ?? ofKind(s.photoKinds, day, without: used, missing: missing) {
+                out[s.id] = Pick(photo: any, isOfPlace: false, next: own, own: s.isAsked ? nil : ofPlace(s.photoKeys, day))
+            } else if let own {
+                out[s.id] = Pick(photo: own, isOfPlace: true)
             }
             if let file = out[s.id]?.photo.file { used.insert(file) }
         }
         return out
+    }
+
+    /// For a row of a list: nil where the place has no photo of its own.
+    func pick(for r: ExploreRow, of list: ExploreList, _ day: Date, missing: Set<String> = [], there: Set<String>? = nil) -> Pick? {
+        let keys = r.photoKeys(list)
+        guard let best = ofPlace(keys, day) else { return nil }
+        let own = ofPlace(keys, day, missing: missing)
+        if let own, own.isHere(there) { return Pick(photo: own, isOfPlace: true) }
+        // (always the same one for the same place)
+        guard let any = ofKind(r.photoKinds(list), day, turn: r.id.utf8.reduce(0) { $0 + Int($1) }, missing: missing) else { return own.map { Pick(photo: $0, isOfPlace: true) } }
+        return Pick(photo: any, isOfPlace: false, next: own, own: best)
     }
 }
 
@@ -222,6 +243,8 @@ nonisolated extension Suggestion {
 }
 
 nonisolated extension ExploreRow {
+    func photoKinds(_ list: ExploreList) -> [String] { place.map { Suggestion.photoKinds(ofPlace: $0.kind) } ?? [list.photoKind] }
+
     func photoKeys(_ list: ExploreList) -> [String] {
         switch list {
         case .ski: ["ski/\(id)"]

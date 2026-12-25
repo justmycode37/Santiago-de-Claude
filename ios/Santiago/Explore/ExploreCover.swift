@@ -155,7 +155,7 @@ struct ExploreCard: View {
     }
 
     private var poster: some View {
-        PhotoPoster(photo: pick?.photo ?? fallback, isParallax: isLarge, clock: clock, meetsClock: true, softEnd: softEnd) {
+        PhotoPoster(photo: pick?.photo ?? fallback, next: pick?.next, isParallax: isLarge, clock: clock, meetsClock: true, softEnd: softEnd) {
             SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now), size: isLarge ? 46 : 28, room: room)
                 .redacted(reason: suggestion.isAsked ? .placeholder : [])
                 .padding(margins)

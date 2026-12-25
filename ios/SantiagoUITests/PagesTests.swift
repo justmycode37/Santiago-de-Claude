@@ -29,7 +29,7 @@ final class PagesTests: XCTestCase {
     @MainActor private func tapDayTrips(_ app: XCUIApplication) {
         let tile = app.buttons["Day trips"]
         for _ in 1...4 where tile.frame.midY > app.frame.height * 0.7 {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)), withVelocity: .slow, thenHoldForDuration: 0.3)
             sleep(1)
         }
         tile.tap()

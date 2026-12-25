@@ -77,6 +77,72 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertNil(file(["w.jpg", "s.jpg", "a.jpg", "b.jpg"]))
     }
 
+    /// Until the place's own is loaded one of its kind stands there, said to be an example, and the words are the place's from the start.
+    func testUntilItIsLoaded() throws {
+        let line = ["line": ["en": "High above the valley"]]
+        let p = try photos(activities: ["ski": [photo("a.jpg"), photo("b.jpg")], "castle": [photo("castle.jpg")]],
+                           places: ["ski/1": photo("own.jpg", ["bundled": false].merging(line) { $1 }), "ski/2": photo("in.jpg"), "trips/node/7": photo("chillon.jpg", ["bundled": false])])
+        let one = suggestion("ski:1", .lifts(open: nil, all: 4)), two = suggestion("ski:2", .lifts(open: nil, all: 4))
+        func see(_ x: ExplorePhotos.Pick?) -> [String?] { [x?.photo.file, x.map { "\($0.isOfPlace)" }, x?.next?.file] }
+        let first = p.picks(for: [one, two], now: winter, there: [])
+        XCTAssertEqual(see(first[one.id]), ["a.jpg", "false", "own.jpg"])
+        XCTAssertEqual(see(first[two.id]), ["in.jpg", "true", nil], "what the app has is there")
+        XCTAssertEqual(ExploreText.line(one, first[one.id], data: ExploreData(), now: winter), "High above the valley")
+        // the same one stands there while it is loaded, though another would be free by now, and when it cannot be had
+        let later = p.picks(for: [two, one], now: winter, before: first, without: ["b.jpg"], there: [])
+        XCTAssertEqual(see(later[one.id]), ["a.jpg", "false", "own.jpg"])
+        let never = p.picks(for: [one], now: winter, before: first, missing: ["own.jpg"], there: [])[one.id]
+        XCTAssertEqual(see(never), ["a.jpg", "false", nil])
+        XCTAssertEqual(never?.line?["en"], "High above the valley", "the place has not changed")
+        XCTAssertEqual(see(p.picks(for: [one], now: winter, before: first, there: ["own.jpg"])[one.id]), ["own.jpg", "true", nil])
+
+        // in a list the same, and without one of its own there is none
+        let row = ExploreRow(id: "1", title: "Elm", line: "")
+        XCTAssertEqual(p.pick(for: row, of: .ski, winter, there: [])?.next?.file, "own.jpg")
+        XCTAssertEqual(p.pick(for: row, of: .ski, winter, there: []), p.pick(for: row, of: .ski, winter, there: []))
+        XCTAssertEqual(see(p.pick(for: row, of: .ski, winter, missing: ["own.jpg"], there: [])).last, .some(nil))
+        XCTAssertEqual(p.pick(for: row, of: .ski, winter, missing: ["own.jpg"], there: [])?.isOfPlace, false)
+        XCTAssertEqual(see(p.pick(for: row, of: .ski, winter, there: ["own.jpg"])), ["own.jpg", "true", nil])
+        XCTAssertNil(p.pick(for: ExploreRow(id: "9", title: "Elm", line: ""), of: .ski, winter))
+    }
+
+    /// Commons is asked for two at a time, for none twice at once, never for what has gone by, and not at all for a while after "too much".
+    func testTheDoor() async throws {
+        let door = PhotoDoor(), now = OSAllocatedUnfairLock(initialState: (inside: [String](), most: 0, twice: false, done: 0))
+        await withTaskGroup(of: Void.self) { group in
+            for i in 0..<12 {
+                group.addTask {
+                    let name = "\(i / 2)"
+                    _ = await door.pass(name) {
+                        now.withLock { $0.twice = $0.twice || $0.inside.contains(name); $0.inside.append(name); $0.most = max($0.most, $0.inside.count) }
+                        try? await Task.sleep(for: .milliseconds(5))
+                        now.withLock { s in s.inside.remove(at: s.inside.firstIndex(of: name)!); s.done += 1 }
+                        return i
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(now.withLock { [$0.most, $0.done] }, [2, 12])
+        XCTAssertFalse(now.withLock { $0.twice })
+
+        // two are in, a third waits and goes
+        let open = AsyncStream.makeStream(of: Void.self), inside = AsyncStream.makeStream(of: Void.self)
+        let two = ["a", "b"].map { name in Task { await door.pass(name) { inside.continuation.yield(); for await _ in open.stream { break }; return 1 } } }
+        var came = inside.stream.makeAsyncIterator()
+        await came.next(); await came.next()
+        let third = Task { await door.pass("c") { XCTFail("nobody waits for it"); return 1 } }
+        third.cancel()
+        let none = await third.value
+        XCTAssertNil(none)
+        open.continuation.finish()
+        for t in two { let got = await t.value; XCTAssertEqual(got, 1) }
+
+        await door.close(for: .seconds(60))
+        let closed = await door.pass("d") { XCTFail("it is closed"); return 1 }
+        XCTAssertNil(closed)
+        XCTAssertEqual([nil, "120", "1", "9999", "Wed, 21 Oct"].map { PhotoDoor.pause($0) }, [60, 120, 10, 600, 60].map { .seconds($0) })
+    }
+
     /// One that may still go again has no photo of its own yet.
     func testOneThatIsStillAskedAbout() throws {
         let p = try photos(activities: ["ski": [photo("kind.jpg")]], places: ["ski/1": photo("own.jpg")])
@@ -115,6 +181,7 @@ final class ExplorePhotosTests: XCTestCase {
             XCTAssertTrue((0...1).contains(photo.focus.x) && (0...1).contains(photo.focus.y), photo.file)
             if photo.isBundled { XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: photo.file).path(percentEncoded: false)), "\(photo.file) is not there") } else { XCTAssertNotNil(photo.address(width: 960), photo.file) }
         }
+        XCTAssertEqual(p.activities.values.flatMap(\.self).filter { !$0.isBundled }.map(\.file), [], "these stand in for those that are loaded")
         for kind in ["ski", "hike", "mtb", "event", "trip"] { XCTAssertFalse(p.activities[kind]?.filter(\.isBundled).isEmpty ?? true, "no photo of \(kind) in the app") }
         let d = ExploreData { name in try? Data(contentsOf: folder.appending(path: "\(name).json")) }
         let known = Set(d.ski.map { "ski/\($0.id)" } + d.mtb.map { "mtb/\($0.id)" } + d.hikes.map { "hikes/\($0.id)" } + d.trips.map { "\($0.isOutside ? "sights" : "trips")/\($0.id)" })
@@ -226,18 +293,18 @@ final class ExplorePhotosTests: XCTestCase {
         var names = Set<String>()
         let all = (p.activities.values.flatMap(\.self) + p.places.values.flatMap(\.self)).filter { $0.isBundled && names.insert($0.file).inserted }
         XCTAssertFalse(all.isEmpty)
-        // (hundreds of pictures: four at a time)
+        // (hundreds of pictures: four at a time; looked at more finely than the shade was worked out, or a white railing would slip through)
         let wrong = OSAllocatedUnfairLock(initialState: [String]())
         DispatchQueue.concurrentPerform(iterations: 4) { part in
             for (i, photo) in all.enumerated() where i % 4 == part {
                 guard let source = CGImageSourceCreateWithURL(folder.appending(path: photo.file) as CFURL, nil) else { wrong.withLock { $0.append("\(photo.file) cannot be read") }; continue }
                 for place in places {
-                    let f = 180 / place.size.height, h = place.size.height
-                    guard let cut = PhotoCrop.cut(source, focus: photo.focus, to: CGSize(width: place.size.width * f, height: 180)), let ground = PhotoGround(cut) else { wrong.withLock { $0.append("\(photo.file), \(place.name): no picture") }; continue }
+                    let f = 400 / place.size.height, h = place.size.height
+                    guard let cut = PhotoCrop.cut(source, focus: photo.focus, to: CGSize(width: place.size.width * f, height: 400)), let ground = PhotoGround(cut) else { wrong.withLock { $0.append("\(photo.file), \(place.name): no picture") }; continue }
                     for (page, contrast) in place.end > 0 || place.isFromTop ? [(1.0, PhotoShade.words), (0.08, PhotoShade.strong)] : [(1.0, PhotoShade.words)] {
                         let end = place.end > 0 ? PhotoFinish.End(length: place.end, page: .init(red: page, green: page, blue: page)) : nil
                         let finish = PhotoFinish.of(ground, image: CGSize(width: cut.width, height: cut.height), in: place.size, words: place.words, isFromTop: place.isFromTop, clock: place.end > 0 ? 62 : 0, contrast: contrast, end: end)
-                        guard let made = finish.made(of: cut, in: place.size), let seen = PhotoGround(made, side: 180) else { wrong.withLock { $0.append("\(photo.file), \(place.name): not made") }; continue }
+                        guard let made = finish.made(of: cut, in: place.size), let seen = PhotoGround(made, side: 240) else { wrong.withLock { $0.append("\(photo.file), \(place.name): not made") }; continue }
                         let words = place.isFromTop ? CGRect(x: 0, y: 0, width: 1, height: place.words / h) : CGRect(x: 0, y: 1 - place.words / h, width: 1, height: (place.words - place.end) / h)
                         let light = seen.pixels(in: words).map { PhotoShade.luminance($0.red, $0.green, $0.blue) }.sorted(), got = PhotoShade.contrast(light[Int(Double(light.count - 1) * 0.98)])
                         if got < contrast { wrong.withLock { $0.append("\(photo.file), \(place.name): \(got), not \(contrast)") } }

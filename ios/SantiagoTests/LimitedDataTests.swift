@@ -41,5 +41,8 @@ final class LimitedDataTests: XCTestCase {
     func testNoFile() async throws {
         let none = try await load("404/40/1")
         XCTAssertNil(none)
+        var said: Int?
+        _ = try await session.data(of: URL(string: "https://photos.test/429/40/1")!, upTo: 120) { said = $0.statusCode }
+        XCTAssertEqual(said, 429, "whoever asked is told why")
     }
 }
