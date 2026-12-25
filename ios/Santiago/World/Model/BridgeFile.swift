@@ -15,7 +15,8 @@ nonisolated struct BridgeFile: Sendable {
         func has(_ w: Way) -> Bool { rawValue & 1 << w.rawValue != 0 }
         static let rails = Ways(.rail, .narrow, .tram), roads = Ways(.motorway, .road, .lane), paths = Ways(.path, .stairs, .lane, .road)
     }
-    enum Structure: UInt8, Sendable { case plain, beam, arch, truss, suspension, cable }
+    /// (a dam is no bridge: the track between two of them, where the land's model has it too low)
+    enum Structure: UInt8, Sendable { case plain, beam, arch, truss, suspension, cable, dam }
     /// Of each end, the first and the last.
     struct Ends: Equatable, Sendable { var first = false, last = false }
     /// One line of the survey: a track, a carriageway, a footpath.
