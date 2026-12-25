@@ -921,6 +921,7 @@ final class LiveSessionTests: XCTestCase {
         let there = scrolled(in: window), list = try XCTUnwrap(lists(in: window).max { $0.contentSize.height < $1.contentSize.height })
         list.delegate?.scrollViewWillBeginDragging?(list)
         list.contentOffset.y -= 150
+        try await Task.sleep(for: .milliseconds(200)) // (a finger that came and went at once is not noticed)
         list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false)
         try await Task.sleep(for: .milliseconds(200))
         app.detent = .large

@@ -48,6 +48,7 @@ struct TrackingScreen: View {
                     .scrollDisabled(isLow)
                     .sceneScroll()
                     .softEdges()
+                    .mask { UnderHead(hasHead: isPinned && !isWhole) }
                     .onScrollPhaseChange { _, phase in keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating }
                     .task(id: ask) { await go(list) }
                 }
@@ -174,6 +175,20 @@ private struct UnderNow: ViewModifier {
     func body(content: Content) -> some View {
         // (a sheet is 18 points taller than it is asked to be: `PresentationDetent.below`)
         content.opacity(low.map { CardFade.tall(app.sheetHeight - $0 - 18) } ?? 1).allowsHitTesting(!isUnseen).accessibilityHidden(isUnseen)
+    }
+}
+
+/// What is seen of the list: nothing of it behind what to do now, whose large words the system's soft edge alone would leave standing in others.
+private struct UnderHead: View {
+    let hasHead: Bool
+
+    var body: some View {
+        if hasHead {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
+                Color.black.ignoresSafeArea()
+            }
+        } else { Color.black.ignoresSafeArea() }
     }
 }
 
