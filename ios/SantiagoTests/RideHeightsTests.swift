@@ -350,7 +350,32 @@ nonisolated struct RideHeightsTests {
         let p = EncodedPath("p"), ride = RideWay(behind: p, now: p, next: nil, mode: .bus, length: 100, back: 100)
         func flat(_ x: Int8) -> WayHeights { WayHeights([Float](repeating: 5, count: 21), under: [Bool](repeating: false, count: 21), aside: [Int8](repeating: x, count: 21), version: 1) }
         let h = RideHeights(ride, now: flat(50), behind: flat(0))
+        #expect(second.aside(2, 100.9) == 0 && !WayHeights([10, 10], under: [false, false], version: 3, after: second, now: 101).hasAside, "nothing to the side is copied on")
+        #expect(abs(WayHeights([10], under: [false], aside: [50], version: 1).aside(2, 0) - 3) < 0.01)
+        #expect(h.hasAside(from: 30, to: 42) && h.hasAside(from: -12, to: 0) && !RideHeights(ride, now: flat(0), behind: flat(0)).hasAside)
         #expect(abs(h.aside(-0.01, now: 0) - 1.5) < 0.01 && abs(h.aside(0.01, now: 0) - 1.5) < 0.01 && abs(h.aside(60, now: 0) - 3) < 0.01 && h.aside(-60, now: 0) == 0)
+    }
+
+    /// A bus that stands where two ways meet on a bridge stays where it is when the heights of the other one come, whichever that is.
+    @Test func whatComesLateMovesNoBusThatIsThere() {
+        let p = EncodedPath("p"), ride = RideWay(behind: p, now: p, next: p, mode: .bus, length: 100, back: 100), n = 21
+        func way(_ x: Double, from before: [Float] = []) -> WayHeights {
+            before.isEmpty ? WayHeights([Float](repeating: 5, count: n), under: [], aside: [Int8](repeating: WayHeights.small(x), count: n), version: 1)
+                : WayHeights([Float](repeating: 5, count: n), under: [], aside: [Int8](repeating: WayHeights.small(x), count: n), version: 2, from: before, now: 10)
+        }
+        let old = way(3), new = way(3, from: [Float](repeating: 5, count: n)), all = stride(from: 9.99, through: 10.6, by: 0.05)
+        for t in all {
+            let next = RideHeights(ride, now: old, next: new), now = RideHeights(ride, now: new, behind: old)
+            for m in [80.0, 95, 99.9, 100.1, 105, 118] { #expect(abs(next.aside(m, now: t) - 3) < 0.03, "\(t) \(m) \(next.aside(m, now: t))") }
+            for m in [-20, -5, -0.1, 0.1, 5, 18] { #expect(abs(now.aside(m, now: t) - 3) < 0.03, "\(t) \(m) \(now.aside(m, now: t))") }
+        }
+        // where it has none it goes back from one to the other, both sides of the joint as one
+        let none = WayHeights([Float](repeating: 5, count: n), under: [], version: 2, from: [Float](repeating: 5, count: n), now: 10), h = RideHeights(ride, now: old, next: none)
+        #expect(abs(h.aside(99.99, now: 10) - 3) < 0.03 && abs(h.aside(99.99, now: 10.5) - 1.5) < 0.03)
+        for t in all { #expect(abs(h.aside(99.99, now: t) - h.aside(100.01, now: t)) < 0.03) }
+        // beyond an end of which nothing is known it holds as far as a bus is long, and no further
+        let alone = RideHeights(RideWay(behind: nil, now: p, next: nil, mode: .bus, length: 100, back: 0), now: old)
+        #expect(abs(alone.aside(115, now: 0) - 3) < 0.03 && alone.aside(165, now: 0) == 0 && alone.aside(-65, now: 0) == 0)
     }
 
     /// A tunnel in the survey (the line is Zürich Stadelhofen's track 3, the land made up): where the drawn land is hardly over the rails a train is not under the ground. Under a hill it is, as there in truth, and where the land is not known, or only roughly.

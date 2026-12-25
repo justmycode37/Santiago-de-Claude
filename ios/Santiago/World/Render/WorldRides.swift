@@ -163,16 +163,17 @@ final class WorldRides {
             let now = CACurrentMediaTime()
             if let old = p.heights { p.heights = WayHeights(h.heights, under: h.under, aside: h.aside, first: part.lowerBound, version: version, after: old, now: now) } else {
                 // (whoever comes from the part beside it stood on that one's until now)
-                var before = h.before, aside = [Int8](repeating: 0, count: part.count)
+                var before = h.before, aside: [Int8]?
                 for j in [i - 1, i + 1] {
                     guard let beside = w.parts[j]?.heights else { continue }
+                    aside = aside ?? [Int8](repeating: 0, count: part.count)
                     for k in part where abs(Double(k) * WayHeights.step - Self.middle(j)) < Self.reach {
                         let metres = Double(k) * WayHeights.step
                         before[k - part.lowerBound] = Float(beside.sea(metres, now))
-                        aside[k - part.lowerBound] = WayHeights.small(beside.aside(metres, now))
+                        aside![k - part.lowerBound] = WayHeights.small(beside.aside(metres, now))
                     }
                 }
-                p.heights = WayHeights(h.heights, under: h.under, aside: h.aside, first: part.lowerBound, version: version, from: before, aside: aside.contains { $0 != 0 } ? aside : [], now: now)
+                p.heights = WayHeights(h.heights, under: h.under, aside: h.aside, first: part.lowerBound, version: version, from: before, aside: aside, now: now)
             }
             (p.under, p.version) = (under.what, on)
             tell()
