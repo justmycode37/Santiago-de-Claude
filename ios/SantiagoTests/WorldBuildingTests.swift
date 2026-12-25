@@ -201,6 +201,16 @@ import Testing
         #expect(set(now, url: "https://example.com/20261116/sb3_0/tileset.json") == nil)
     }
 
+    /// A range that goes beyond the last number of its kind is one that ends beyond everything there is, so a file with it is refused.
+    @Test func aRangeBeyondAllNumbersIsOne() {
+        var s = BuildingMesh.Span(7..<12)
+        #expect(s.range == 7..<12)
+        (s.start, s.count) = (.max, 1)
+        #expect(s.range == 4_294_967_295..<4_294_967_296)
+        (s.start, s.count) = (.max, .max)
+        #expect(s.range.upperBound == 8_589_934_590)
+    }
+
     /// Something of ours stands there: the plain one goes by its number, and by its place where the survey numbers it anew.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func whatIsReplacedIsHidden() throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init))
