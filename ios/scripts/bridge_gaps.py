@@ -28,7 +28,7 @@ APART_BESIDE, OWN = 5.0, 15.0
 # What is lower than the way for longer than so many metres is no crossing: an embankment or a ramp the land's model does not have, or a line that is newer than it. The survey marks bridges of that length itself (looked at on aerial
 # pictures, 24 December 2026: of the 74 places with rails and more than 90 m one was a bridge, a tram's on a motorway's).
 WIDE = 70
-# Between two bridges of a railway its track goes on: where that is no longer than this and more than `CHECKED` metres over the land all along, there is a dam that the land's model lacks (Rotkreuz, 47.17280, 8.51278: 70 m, 6 m high),
+# Between two bridges of a railway its track goes on: where that is no longer than this and more than `CHECKED` metres over the land all along, there is a dam that the land's model lacks (Zug, 47.17280, 8.51278: 70 m, 6 m high),
 # and a train would go down to the street and up again. It gets a deck too, which the app closes down to the land. Longer ones come nearer to the land in between.
 BETWEEN = 100
 # Metres over the land up to which its end may be: the app brings it down to it, a road not too steeply; of rails there are few, and without a deck they fall into the underpass.
