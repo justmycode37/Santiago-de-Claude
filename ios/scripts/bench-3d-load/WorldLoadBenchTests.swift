@@ -4,11 +4,13 @@ import CoreLocation
 import CryptoKit
 import Darwin
 import Foundation
+import ImageIO
 import Metal
 import os
 import QuartzCore
 import simd
 import Testing
+import UniformTypeIdentifiers
 @testable import Santiago
 
 /// Standalone benchmark harness (kept in scratch, never committed to neon/load-2).
@@ -411,6 +413,18 @@ import Testing
         func shutdown() {
             feed.rest()
             renderer.sleep()
+        }
+
+        func savePNG(to path: String) {
+            let row = picture.width * 4
+            var v = [UInt8](repeating: 0, count: row * picture.height)
+            picture.getBytes(&v, bytesPerRow: row, from: MTLRegionMake2D(0, 0, picture.width, picture.height), mipmapLevel: 0)
+            let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+            guard let g = CGContext(data: &v, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: row, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info),
+                  let image = g.makeImage(),
+                  let to = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
+            CGImageDestinationAddImage(to, image, nil)
+            CGImageDestinationFinalize(to)
         }
 
         func isSettled() -> Bool {
@@ -884,11 +898,25 @@ import Testing
                     coldByCity[city.name, default: []].append(cold)
                 }
 
-                // Wait for background disk writes to flush before measuring genuine warm disk reads.
-                try? await Task.sleep(for: .milliseconds(500))
+                // Wait for background disk writes (including GPU ASTC readback + LZ4 pack) to flush before measuring warm disk reads.
+                try? await Task.sleep(for: .milliseconds(800))
                 do {
                     let warmRig = try #require(await Rig(cacheFolder: cache, fetch: offlineFetch))
                     let warm = try await measureView(warmRig, spec: city, net: nil)
+                    if r == 0, let picDir = env["WORLD_BENCH_PICTURES_DIR"], !picDir.isEmpty {
+                        try? FileManager.default.createDirectory(atPath: picDir, withIntermediateDirectories: true)
+                        let picCam = city.make(size: Self.viewSize)
+                        try? await Task.sleep(for: .milliseconds(350))
+                        _ = await warmRig.draw(picCam)
+                        _ = await warmRig.draw(picCam)
+                        warmRig.savePNG(to: "\(picDir)/\(label)-\(city.name)-light.png")
+                        warmRig.renderer.context.look = .dark
+                        _ = try await measureView(warmRig, spec: city, net: nil, maxSeconds: 30)
+                        try? await Task.sleep(for: .milliseconds(350))
+                        _ = await warmRig.draw(picCam)
+                        _ = await warmRig.draw(picCam)
+                        warmRig.savePNG(to: "\(picDir)/\(label)-\(city.name)-dark.png")
+                    }
                     warmRig.shutdown()
                     warmByCity[city.name, default: []].append(warm)
                 }
@@ -949,6 +977,30 @@ import Testing
             if let m = coldByCity[city.name]?.first {
                 print("  [\(city.name)]")
                 print(m.breakdown)
+            }
+        }
+
+        if env["WORLD_BENCH_JUMP"] == "1" {
+            let jumpCache = FileManager.default.temporaryDirectory.appending(path: "wb-jump-\(label)-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: jumpCache) }
+            await net.setSimulateDelay(false)
+            for seedCity in [Self.bern, Self.zurich] {
+                await net.resetRun()
+                let seedRig = try #require(await Rig(cacheFolder: jumpCache, fetch: netFetch))
+                _ = try await measureView(seedRig, spec: seedCity, net: net, maxSeconds: 30)
+                seedRig.shutdown()
+            }
+            try? await Task.sleep(for: .milliseconds(800))
+            await net.setSimulateDelay(true)
+            let jumpRig = try #require(await Rig(cacheFolder: jumpCache, fetch: offlineFetch))
+            _ = try await measureView(jumpRig, spec: Self.bern, net: nil, maxSeconds: 20)
+            let diskJump = try await measureView(jumpRig, spec: Self.zurich, net: nil, maxSeconds: 20)
+            let returnJump = try await measureView(jumpRig, spec: Self.bern, net: nil, maxSeconds: 20)
+            jumpRig.shutdown()
+            for (kind, m) in [("disk-jump", diskJump), ("return-jump", returnJump)] {
+                print(String(format: "JUMP_ROW\t%@\t%@\t%.4f\t%.4f\t%.4f\t%.4f\t%.4f\t%.4f\t%.3f\t%.2f",
+                             label as NSString, kind as NSString,
+                             m.tLand, m.tGroundCovered, m.tGroundReady, m.tFirstHouse, m.tNearHouses, m.tFull, m.prepP99Ms, m.gpuMB))
             }
         }
 

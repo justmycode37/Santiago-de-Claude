@@ -82,13 +82,18 @@ NEW_SRC="$WORK/src-new-$NEW_SHORT"
 NEW_PKG="$WORK/pkg-new-$NEW_SHORT"
 
 echo "=== Extracting base ($BASE_SHORT) and $NEW_LABEL ($NEW_SHORT) ==="
-extract_commit "$BASE_SHA" "$BASE_SRC"
-setup_pkg "$BASE_PKG" "$BASE_SRC"
+if [ ! -x "$BASE_PKG/.build/release/WorldBenchPackageTests.xctest/Contents/MacOS/WorldBenchPackageTests" ]; then
+  extract_commit "$BASE_SHA" "$BASE_SRC"
+  setup_pkg "$BASE_PKG" "$BASE_SRC"
+  echo "=== Building base ($BASE_SHORT) in release ==="
+  (cd "$BASE_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" swift build -c release --build-tests -Xswiftc -enable-testing) > "$OUT/build-base.log" 2>&1 || { tail -n 60 "$OUT/build-base.log"; exit 1; }
+else
+  echo "=== Reusing cached release build for base ($BASE_SHORT) ==="
+  ln -sf "$HERE/WorldLoadBenchTests.swift" "$BASE_PKG/Tests/SantiagoTests/WorldLoadBenchTests.swift"
+  (cd "$BASE_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" swift build -c release --build-tests -Xswiftc -enable-testing) > "$OUT/build-base.log" 2>&1 || { tail -n 60 "$OUT/build-base.log"; exit 1; }
+fi
 extract_commit "$NEW_SHA" "$NEW_SRC"
 setup_pkg "$NEW_PKG" "$NEW_SRC"
-
-echo "=== Building base ($BASE_SHORT) in release ==="
-(cd "$BASE_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" swift build -c release --build-tests -Xswiftc -enable-testing) > "$OUT/build-base.log" 2>&1 || { tail -n 60 "$OUT/build-base.log"; exit 1; }
 echo "=== Building $NEW_LABEL ($NEW_SHORT) in release ==="
 (cd "$NEW_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" swift build -c release --build-tests -Xswiftc -enable-testing) > "$OUT/build-$NEW_LABEL.log" 2>&1 || { tail -n 60 "$OUT/build-$NEW_LABEL.log"; exit 1; }
 
@@ -107,25 +112,30 @@ BD_NEW="$OUT/bd-new.txt"
 : > "$BD_NEW"
 
 LOAD_START="$(sysctl -n vm.loadavg)"
-echo "=== Alternating $VIEW_ROUNDS view rounds ($CITIES, cold 4G + warm disk + flight) ==="
+JUMP_FLAG="${WORLD_BENCH_JUMP:-0}"
+PIC_DIR=""
+[ "${BENCH_PICTURES:-0}" = "1" ] && PIC_DIR="$OUT/pictures"
+echo "=== Alternating $VIEW_ROUNDS view rounds ($CITIES, cold 4G + warm disk + jump=$JUMP_FLAG + flight) ==="
 for r in $(seq 1 "$VIEW_ROUNDS"); do
+  r_pic=""
+  [ "$r" = "1" ] && r_pic="$PIC_DIR"
   echo "--- View round $r/$VIEW_ROUNDS: base ($BASE_SHORT) load=$(sysctl -n vm.loadavg) ---"
   log_b="$OUT/view-base-r$r.log"
   (cd "$BASE_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" WORLD_LOAD_BENCH=1 WORLD_BENCH_SKIP_WARMUP=1 WORLD_BENCH_DIAG=1 \
-    WORLD_BENCH_CITY="$CITIES" WORLD_BENCH_WIFI=0 WORLD_BENCH_TURN=0 WORLD_BENCH_LEAP=0 \
-    WORLD_BENCH_LABEL="base" WORLD_BENCH_ROUNDS=1 \
+    WORLD_BENCH_CITY="$CITIES" WORLD_BENCH_WIFI=0 WORLD_BENCH_TURN=0 WORLD_BENCH_LEAP=0 WORLD_BENCH_JUMP="$JUMP_FLAG" \
+    WORLD_BENCH_PICTURES_DIR="$r_pic" WORLD_BENCH_LABEL="base" WORLD_BENCH_ROUNDS=1 \
     swift test --skip-build -c release --filter WorldLoadBenchTests) > "$log_b" 2>&1 || { tail -n 60 "$log_b"; exit 1; }
   [ "$r" = "1" ] && { grep -A 45 "STAGE BREAKDOWN" "$log_b" > "$BD_BASE" || true; }
-  grep -E "^(BENCH_ROW|FLIGHT_ROW)" "$log_b" >> "$ROWS"
+  grep -E "^(BENCH_ROW|FLIGHT_ROW|JUMP_ROW)" "$log_b" >> "$ROWS"
 
   echo "--- View round $r/$VIEW_ROUNDS: $NEW_LABEL ($NEW_SHORT) load=$(sysctl -n vm.loadavg) ---"
   log_n="$OUT/view-$NEW_LABEL-r$r.log"
   (cd "$NEW_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" WORLD_LOAD_BENCH=1 WORLD_BENCH_SKIP_WARMUP=1 WORLD_BENCH_DIAG=1 \
-    WORLD_BENCH_CITY="$CITIES" WORLD_BENCH_WIFI=0 WORLD_BENCH_TURN=0 WORLD_BENCH_LEAP=0 \
-    WORLD_BENCH_LABEL="$NEW_LABEL" WORLD_BENCH_ROUNDS=1 \
+    WORLD_BENCH_CITY="$CITIES" WORLD_BENCH_WIFI=0 WORLD_BENCH_TURN=0 WORLD_BENCH_LEAP=0 WORLD_BENCH_JUMP="$JUMP_FLAG" \
+    WORLD_BENCH_PICTURES_DIR="$r_pic" WORLD_BENCH_LABEL="$NEW_LABEL" WORLD_BENCH_ROUNDS=1 \
     swift test --skip-build -c release --filter WorldLoadBenchTests) > "$log_n" 2>&1 || { tail -n 60 "$log_n"; exit 1; }
   [ "$r" = "1" ] && { grep -A 45 "STAGE BREAKDOWN" "$log_n" > "$BD_NEW" || true; }
-  grep -E "^(BENCH_ROW|FLIGHT_ROW)" "$log_n" >> "$ROWS"
+  grep -E "^(BENCH_ROW|FLIGHT_ROW|JUMP_ROW)" "$log_n" >> "$ROWS"
 done
 
 if [ "$TURN_ROUNDS" -gt 0 ]; then
@@ -159,6 +169,7 @@ rows_path, base_lbl, new_lbl, base_sha, new_sha, v_rounds, t_rounds, load_s, loa
 data = defaultdict(list)
 flight = defaultdict(list)
 turn = defaultdict(list)
+jump = defaultdict(list)
 with open(rows_path) as f:
     for line in f:
         p = line.rstrip("\n").split("\t")
@@ -168,6 +179,8 @@ with open(rows_path) as f:
             flight[p[1]].append([float(x) for x in p[2:]])
         elif p[0] == "TURN_ROW":
             turn[(p[1], p[2], p[3], p[4])].append([float(x) for x in p[5:]])
+        elif p[0] == "JUMP_ROW":
+            jump[(p[1], p[2])].append([float(x) for x in p[3:]])
 
 def med(xs): return statistics.median(xs) if xs else 0.0
 def worst(xs): return max(xs) if xs else 0.0
@@ -221,6 +234,17 @@ if turn:
                 if not rs: continue
                 c = list(zip(*rs))
                 print(f"| {city} | {sc} | {mode} | {lbl} | {int(med(c[0]))} | {int(med(c[1]))} | {int(med(c[2]))} / {int(min(c[2]))} | {med(c[3]):.1f} | {int(med(c[4]))} | {int(med(c[5]))} | {int(med(c[6]))} | {med(c[7]):.2f}s / {worst(c[7]):.2f}s | {med(c[8]):.2f}s / {worst(c[8]):.2f}s | {med(c[9]):.2f}s / {worst(c[9]):.2f}s | {int(med(c[10]))} / {med(c[11]):.2f}MB | {med(c[12]):.2f}ms |")
+
+if jump:
+    print("\n### Warm Jumps (Bern -> cached Zürich disk-jump & return jump to Bern, median / worst)")
+    print("| Jump | Build | Land | Ground cov | Ground rdy | 1st house | Near houses | Complete (med/worst) | Prep p99 | GPU MB |")
+    print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for kind in ["disk-jump", "return-jump"]:
+        for lbl in [base_lbl, new_lbl]:
+            rs = jump[(lbl, kind)]
+            if not rs: continue
+            c = list(zip(*rs))
+            print(f"| {kind} | {lbl} | {med(c[0])*1000:.0f}ms | {med(c[1])*1000:.0f}ms | {med(c[2])*1000:.0f}ms | {med(c[3])*1000:.0f}ms | {med(c[4])*1000:.0f}ms | {med(c[5])*1000:.0f}ms / {worst(c[5])*1000:.0f}ms | {med(c[6]):.2f}ms | {med(c[7]):.1f} |")
 
 if flight:
     print("\n### Flight over cold-loading Zürich land (120 frames @ 60 Hz, median / worst)")
