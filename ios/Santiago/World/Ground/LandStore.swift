@@ -521,6 +521,8 @@ nonisolated struct LandSource: TileSource {
     /// (its heights are looked up in the tile itself for as long as it stands)
     var isMapped: Bool { true }
     var isLand: Bool { true }
+    /// `LandStore.put` uploads asynchronously off the main thread, so land tiles do not spend the synchronous main-thread upload budget.
+    var countsTowardUpload: Bool { false }
     func proof(_ key: TileKey) -> URL? { dated.proof }
     func refused(_ key: TileKey) { dated.lost(web) }
     func url(_ k: TileKey) -> URL? {
