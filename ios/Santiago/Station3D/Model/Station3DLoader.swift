@@ -47,6 +47,8 @@ nonisolated final class Station3DLoader: Sendable {
     private let session: URLSession
     private let directory: URL
     private let maxAge: TimeInterval = 7 * 24 * 3600
+    /// Bytes of one file (the largest, Bern's, has 0.6 MB).
+    static let maxBytes = 16 << 20
     /// Bytes on disk.
     private let limit: Int
     /// Does what nobody waits for, in the background (a test does it when it likes).
@@ -134,7 +136,7 @@ nonisolated final class Station3DLoader: Sendable {
 
     private func download<T: Sendable>(_ path: String, _ key: String, to file: URL, _ decode: @Sendable (Data) throws -> T?) async throws -> T {
         let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(from: Station3DCatalog.baseURL.appendingPathComponent(path)) }
+        do { (data, response) = try await session.data(for: URLRequest(url: Station3DCatalog.baseURL.appendingPathComponent(path)), upTo: Self.maxBytes) }
         catch let e as URLError where e.code != .cancelled { throw LoadError.offline }
         if let http = response as? HTTPURLResponse {
             if http.statusCode == 404 { throw LoadError.unknownStation }

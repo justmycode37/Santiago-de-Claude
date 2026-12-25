@@ -4,16 +4,17 @@ import XCTest
 
 /// The station loader keeps only files that decode as the station asked for.
 final class Station3DLoaderTests: XCTestCase {
-    /// Answers every request with the body and MIME type set here.
+    /// Answers every request with the body, status and MIME type set here.
     final class Stub: URLProtocol {
         nonisolated(unsafe) static var body = Data()
         nonisolated(unsafe) static var mime = "application/javascript"
+        nonisolated(unsafe) static var status = 200
         nonisolated(unsafe) static var requests = 0
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
             Stub.requests += 1
-            let r = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": Stub.mime])!
+            let r = HTTPURLResponse(url: request.url!, statusCode: Stub.status, httpVersion: nil, headerFields: ["Content-Type": Stub.mime])!
             client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Stub.body)
             client?.urlProtocolDidFinishLoading(self)
@@ -34,6 +35,7 @@ final class Station3DLoaderTests: XCTestCase {
         config.protocolClasses = [Stub.self]
         loader = Station3DLoader(session: URLSession(configuration: config), directory: dir)
         Stub.requests = 0
+        Stub.status = 200
         Stub.mime = "application/javascript"
     }
 
@@ -196,6 +198,26 @@ final class Station3DLoaderTests: XCTestCase {
         XCTAssertEqual(m.graph.edges.first?.len, 20.88)
         XCTAssertEqual(Stub.requests, 1)
         XCTAssertEqual(try Data(contentsOf: file), bern)
+    }
+
+    func testAFileOfAnyRealSizeIsReadAndALongerOneIsNot() async throws {
+        let file = dir.appendingPathComponent("bern.js"), most = Station3DLoader.maxBytes
+        // (what follows the station in its script is passed over)
+        Stub.body = bern + Data(repeating: 0x20, count: most + 1 - bern.count)
+        do { _ = try await loader.model("bern"); XCTFail("too long") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        Stub.body.removeLast()
+        let m = try await loader.model("bern")
+        XCTAssertEqual(m.key, "bern")
+        XCTAssertEqual(try Data(contentsOf: file).count, most)
+    }
+
+    func testNoFileIsNoStationAndABrokenServerSaysSo() async {
+        Stub.body = portal
+        for (status, want) in [(404, .unknownStation), (500, .download("HTTP 500")), (203, .download("HTTP 203"))] as [(Int, Station3DLoader.LoadError)] {
+            Stub.status = status
+            do { _ = try await loader.model("bern"); XCTFail("\(status)") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, want) }
+        }
     }
 
     /// A pack with one made-up layout: two levels and the stairs between them.

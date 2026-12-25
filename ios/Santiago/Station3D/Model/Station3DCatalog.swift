@@ -152,7 +152,8 @@ nonisolated enum Station3DCatalog {
         let file = refreshedFile
         if let made = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, -made.timeIntervalSinceNow < maxAge { return }
         func get<T: Decodable>(_ path: String, _ type: T.Type) async -> T? {
-            guard let (data, r) = try? await session.data(from: baseURL.appendingPathComponent(path)), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            // (the lists have 16 kB)
+            guard let (data, r) = try? await session.data(for: URLRequest(url: baseURL.appendingPathComponent(path)), upTo: 4 << 20), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             return try? StationScriptPayload.decode(type, from: data)
         }
         guard let uics = await get("index.js", [String: String].self), let layouts = await get("layouts/index.js", [String].self),

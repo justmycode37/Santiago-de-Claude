@@ -71,10 +71,13 @@ nonisolated struct SearchWeb: Sendable {
     /// The body of an answer with a status of 200 … 299.
     var get: @Sendable (_ url: URL, _ timeout: TimeInterval) async throws -> Data
 
+    /// Bytes of an answer. (Most have some 50 kB; what Wikidata knows of 40 cities is far more.)
+    static let maxBytes = 64 << 20
+
     static let live = SearchWeb { url, timeout in
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
-        let (data, response) = try await SearchHTTP.session.data(for: request)
+        let (data, response) = try await SearchHTTP.session.data(for: request, upTo: maxBytes)
         try SearchHTTP.check(response)
         return data
     }
