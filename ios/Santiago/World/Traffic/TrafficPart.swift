@@ -98,6 +98,9 @@ final class TrafficPart: WorldPart {
     /// From how many pixels a metre on cars get a shape of their own, and all of it: more while there are too many.
     private var reach = (shaped: ModelReach(), whole: ModelReach())
 
+    /// For films made frame by frame: what is hidden stays so.
+    var isFilm = false
+
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         (draw, isNew, world.vehicles, world.vehicleCalls) = (nil, false, 0, 0)
         groups.removeAll(keepingCapacity: true)
@@ -284,7 +287,7 @@ final class TrafficPart: WorldPart {
         }
         // First what is hidden, or one train would shine through another.
         e.setDepthStencilState(world.gpu.behind)
-        boxes(d.hidden, world.look.strong ? TrafficShader.strong : TrafficShader.hidden)
+        if !isFilm { boxes(d.hidden, world.look.strong ? TrafficShader.strong : TrafficShader.hidden) }
         if let shades, frame.rise > 0 {
             e.setDepthStencilState(world.gpu.tested)
             e.setRenderPipelineState(shades)
