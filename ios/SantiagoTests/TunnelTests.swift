@@ -185,7 +185,7 @@ struct TunnelTests {
         }
         return best
     }
-    /// Where a plain one stands, and a few of those that are not: in the slope and askew, before it, two holes in one front. The one with the least of a number, among those whose other end is not seen.
+    /// Where a plain one stands, and a few of those that are not: in the slope and askew, before it, two holes in one front, a box, one with hardly a wall beside it. The one with the least of a number, among those whose other end is not seen.
     private static func number(_ which: Int, _ file: TunnelFile, _ f: TunnelFile.Front) -> Double {
         let holes = file.holes[f.holes], one = holes[holes.startIndex]
         // (nor at the edge of a tile: there the land of this one ends)
@@ -196,12 +196,14 @@ struct TunnelTests {
         case 1: return holes.count == 1 && one.deep < 1.05 ? -abs(TunnelMouth(file, f, one)?.lean ?? 0) : 9
         case 2: return one.deep < 30 ? -one.deep : 9
         case 3: return holes.count == 2 ? f.fill - Double(f.wings.count) : 99
-        default: return holes.count == 1 && !one.isArch && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
+        case 4: return holes.count == 1 && !one.isArch && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
+        // (another front stands close beside it, so its wall ends right beside the opening)
+        default: return holes.count == 1 && one.deep < 1.05 ? TunnelMouth(file, f, one).map { min($0.walls.left, $0.walls.right) - $0.half } ?? 99 : 99
         }
     }
 
     /// One looks in: nothing of the land is in the opening, neither before it nor behind it, and the way in is no higher than its floor. All round it nothing is open, under a rock neither.
-    @Test(arguments: 0..<5, [0.3, 25]) func theLandOpens(which: Int, over: Double) throws {
+    @Test(arguments: 0..<6, [0.3, 25]) func theLandOpens(which: Int, over: Double) throws {
         let index = try #require(Self.whole), file = index.file, all = file.fronts.map { Self.number(which, file, $0) }
         let n = all.indices.min { all[$0] < all[$1] }!, f = file.fronts[n], b = try built(index, n, over: over), name = "\(which), \(over): \(f.place)"
         #expect(isWhole(b.mesh) && b.mesh.drawn < Int(b.mesh.parts[16].first), "\(name)")
@@ -362,5 +364,35 @@ struct TunnelTests {
         await p.draw(p.camera(47.4, 9.4, 18, 60))
         part.shrink()
         #expect(part.numbers.bytes == 0)
+    }
+
+    /// `TUNNEL_LOOK`: "name light|dark latitude,longitude,zoom,pitch,bearing", one after a semicolon: the real places, as the app draws them, into the folder `TUNNEL_SHOTS`.
+    @MainActor @Test func pictures() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let list = environment["TUNNEL_LOOK"], let folder = environment["TUNNEL_SHOTS"] else { return }
+        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources")
+        GroundDrawing.folder = resources.appending(path: "Data/Map")
+        let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tunnels/world")), part = TunnelPart()
+        let p = try #require(await WorldPicture(size: CGSize(width: 402, height: 560), scale: 2, feed: feed) { r in
+            r.add(LandPart()); r.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
+            r.add(BridgePart { (try? Data(contentsOf: resources.appending(path: "Data/Map/bridges.bin"))).flatMap { BridgeFile($0) } }); r.add(part); r.add(BuildingPart()); r.add(TreePart())
+        })
+        for t in p.renderer.troubles { print("TROUBLE \(t.prefix(1500))") }
+        for row in list.split(separator: ";") {
+            let w = row.split(separator: " ").map(String.init), n = w[2].split(separator: ",").compactMap { Double($0) }
+            p.renderer.context.look = w[1] == "dark" ? .dark : .light
+            let camera = p.camera(n[0], n[1], n[2], n[3], n[4]), began = Date()
+            // (done once nothing more has come for a while)
+            var quiet = 0, last = -1, gpu: [Double] = []
+            while quiet < 30, Date().timeIntervalSince(began) < 150 {
+                gpu.append(await p.draw(camera).gpu)
+                try await Task.sleep(for: .milliseconds(60))
+                let c = feed.counts, now = c.disk + c.network + c.empty + part.numbers.drawn
+                quiet = now == last && p.renderer.context.ground?.isThere == true && !feed.isBusy ? quiet + 1 : 0
+                last = now
+            }
+            p.write("\(folder)/\(w[0]).png")
+            print("LOOK \(w[0]) \(part.numbers) gpu \(gpu.suffix(20).min() ?? 0) \(feed.counts) \(Int(Date().timeIntervalSince(began))) s")
+        }
     }
 }

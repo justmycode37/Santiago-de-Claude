@@ -222,9 +222,10 @@ nonisolated struct TunnelFile: Sendable {
     }
     private static func isInTheCountry(_ p: SIMD3<Int>) -> Bool { (23_000_000...43_000_000).contains(p.x) && (182_000_000...192_000_000).contains(p.y) && (10_000...470_000).contains(p.z) }
 
-    /// The app's; nil without an app round this.
+    /// The app's; without an app round this the repo's, if a test says where that is.
     static func app() -> TunnelFile? {
-        (Bundle.main.url(forResource: "tunnels", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "tunnels", withExtension: "bin"))
+        (Bundle.main.url(forResource: "tunnels", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "tunnels", withExtension: "bin")
+            ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/tunnels.bin") })
             .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(TunnelFile.init)
     }
 }
