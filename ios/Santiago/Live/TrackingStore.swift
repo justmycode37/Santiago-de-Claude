@@ -441,6 +441,7 @@ final class TrackingStore {
             KeptTrip.settle()
         } else {
             reminders.run(reminders.rules.shown())
+            activity.mayAskAgain()
             nextPoll = nil
             goRound() // (it may be in a longer pause)
             tick()
