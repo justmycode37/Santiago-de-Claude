@@ -37,6 +37,11 @@ nonisolated enum TripList {
     /// - Parameter was: how it is at this height; nil: the sheet comes to it only now
     static func pins(head: CGFloat, sheet: CGFloat, was: Bool? = nil) -> Bool { was != false && head <= sheet * (was == true ? 0.65 : 0.5) }
 
+    /// Between the list's upper edge and the step it goes to: the ring in that one's first row stands clear of the edge, which fades.
+    static let room: CGFloat = 6
+    /// Where in the list, `height` of which is seen, a step's upper edge comes to stand (0: at the top, 1: at the foot).
+    static func top(seen height: CGFloat) -> CGFloat { height > room ? room / height : 0 }
+
     /// Between what to do now and a hint under it.
     static let gap: CGFloat = 20
     /// Whether the lowest height, where nothing scrolls, has room for both.
@@ -60,6 +65,8 @@ nonisolated final class TripListKeeper {
 
     /// A finger is on it, or it still runs from one.
     var isHeld = false { didSet { if isHeld != oldValue { touched = clock() } } }
+    /// So much of the list is seen.
+    var seen: CGFloat = 0
     /// Since the list last went anywhere by itself.
     private var touched: Double?
     /// The last it was asked for that it has done.
@@ -77,6 +84,8 @@ nonisolated final class TripListKeeper {
     }
 
     func went(to ask: TripList.Ask) { (touched, done) = (nil, ask) }
+    /// It stands where it went by itself, for this, and nobody has touched it since: so it stays at its step when what is over that becomes higher or lower.
+    func stands(at ask: TripList.Ask) -> Bool { touched == nil && !isHeld && done == ask }
     /// The sheet is another one, but the list is where they have it.
     func stays(at ask: TripList.Ask) { done = ask }
 
