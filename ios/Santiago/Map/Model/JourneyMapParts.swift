@@ -29,8 +29,11 @@ nonisolated struct JourneyMapParts: Sendable {
         var color: LineColor?
         /// What a ride goes with: its tunnels are those of its rails.
         var mode: LineMode?
+        /// It hangs on a cableway's rope.
+        var isOnRope = false
         var way: WorldWay {
-            switch mode {
+            if isOnRope { return .rope }
+            return switch mode {
             case .train, .tram, .cable: .rail
             case .bus: .road
             case .boat, nil: .path
@@ -131,7 +134,7 @@ nonisolated struct JourneyMapParts: Sendable {
             switch part {
             case .ride(let r):
                 let way = ways.ride(r, step: i), color = LineColors.color(for: r.line)
-                add(way, .ride, step: i, from: 0, color, r.line.mode)
+                add(way, .ride, step: i, from: 0, color, r.line.mode, isOnRope: r.mode == .cableway || r.mode == .lift)
                 ride(r, step: i, way: way, color: color, previous: previous)
                 previous = (i, r.to)
             case .walk(let w):
@@ -209,9 +212,9 @@ nonisolated struct JourneyMapParts: Sendable {
     // MARK: - What it is made of
 
     /// Adds a line that starts `from` kilometres into its step.
-    private mutating func add(_ way: Way, _ kind: Line.Kind, step: Int, from: Double, _ color: LineColor? = nil, _ mode: LineMode? = nil) {
+    private mutating func add(_ way: Way, _ kind: Line.Kind, step: Int, from: Double, _ color: LineColor? = nil, _ mode: LineMode? = nil, isOnRope: Bool = false) {
         guard way.coordinates.count > 1 else { return }
-        lines.append(Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: way.coordinates, from: from, measure: way.measure, color: color, mode: mode))
+        lines.append(Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: way.coordinates, from: from, measure: way.measure, color: color, mode: mode, isOnRope: isOnRope))
     }
 
     private mutating func ride(_ r: JourneyRide, step i: Int, way: Way, color: LineColor, previous: (step: Int, to: Kante_V1_StopCall)?) {

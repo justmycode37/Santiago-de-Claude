@@ -54,6 +54,8 @@ protocol MapWorld: AnyObject {
     func rest() -> (center: CLLocationCoordinate2D, zoom: Double)?
     /// The camera is on its way there, for so many seconds (0: it is there), evenly where it follows something.
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool)
+    /// What the camera goes along with hangs so high above the sea: the map's plane goes with it. nil: with the land, as ever.
+    func lead(_ sea: Double?)
     /// The map sleeps behind another page (`MapModel.isAsleep`), or is seen again.
     func asleep(_ now: Bool)
     /// Another page lies over a map that is awake still: what is missing in its picture comes all the same, until `isWhole`.
@@ -73,6 +75,7 @@ protocol MapWorld: AnyObject {
 }
 
 extension MapWorld {
+    func lead(_ sea: Double?) {}
     func behind(_ now: Bool) {}
     var isWhole: Bool { true }
     var isBare: Bool { false }

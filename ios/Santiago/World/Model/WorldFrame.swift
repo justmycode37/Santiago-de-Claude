@@ -232,6 +232,10 @@ nonisolated struct WorldAnchor: Sendable {
     /// It goes somewhere, and how high the land is there is not known yet: the plane follows as that comes.
     mutating func lose() { (flight, due, isLoose) = (nil, nil, true) }
 
+    /// The plane goes with the height it is told for the map's middle, in every frame; and stays where that has brought it (`rest` puts it on the land then).
+    mutating func goAlong() { if flight == nil { (due, isLoose) = (nil, true) } }
+    mutating func hold() { (flight, isLoose) = (nil, false) }
+
     /// The flight was broken off: the plane stays where it is. `rest` puts it right once the finger is off.
     mutating func stop() { if flight != nil { (flight, isLoose) = (nil, false) } }
 

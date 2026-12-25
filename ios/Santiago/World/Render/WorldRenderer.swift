@@ -256,7 +256,11 @@ final class WorldRenderer {
         let isClear = context.ground?.off(at: camera.middle).map { $0 * points < Self.clear } ?? false
         if growing < 1, blend > 0 { growing = min(1, growing + min(step, 0.05) / Self.grows) }
         anchor.grown = growing * growing * (3 - 2 * growing)
-        let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { self.context.height(at: $0) }
+        if led != nil { anchor.goAlong() }
+        let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { p in
+            if let led = self.led, p.latitude == camera.middle.latitude, p.longitude == camera.middle.longitude { return led }
+            return self.context.height(at: p)
+        }
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
@@ -489,6 +493,13 @@ final class WorldRenderer {
     func rest(_ camera: MapCamera) -> WorldAnchor.Rest? { anchor.rest(camera) { self.context.height(at: $0) } }
     /// The most the map may tilt for the eye to stay above the land.
     func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.height(at: $0) } }
+    /// What the camera goes along with is not on the land but so high above the sea (a cabin on its rope); nil: there is no such thing.
+    private var led: Double?
+    func lead(_ sea: Double?) {
+        if let sea, led == nil { anchor.fly(to: sea, at: CACurrentMediaTime(), takes: 0.9, isShown: blend > 0 && (frame?.rise ?? 0) > 0) }
+        if sea == nil, led != nil { anchor.hold() }
+        led = sea
+    }
     /// The camera goes there: the land's height goes along in one curve.
     func fly(to p: CLLocationCoordinate2D, takes: Double, evenly: Bool = false) {
         if let h = context.height(at: p) {

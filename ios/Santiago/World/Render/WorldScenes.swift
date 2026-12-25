@@ -97,6 +97,13 @@ enum WorldScenes {
             }
         },
         "world-traffic-meter": { app, at in await trafficMeter(app, at) },
+        // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins).
+        "world-cabins": { app, at in
+            await show(app, at)
+            await CablewayRopes.shared.load()
+            guard let index = CablewayRopes.shared.index else { return }
+            app.map.add(VehicleLayer(source: CabinFleet(index, round: camera(at).center, owner: at.split(separator: ",").dropFirst(5).first.map(String.init) ?? "")))
+        },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
         "world-hide": { app, at in
@@ -280,6 +287,29 @@ enum WorldScenes {
             note.text = lines.joined(separator: "\n")
         } }
     }
+}
+
+/// Cabins that are always at the same place, for pictures of what hangs on the ropes. They go by a straight line from station to station, as some do in the timetable.
+private final class CabinFleet: VehicleSource {
+    let vehicles: [MapVehicle], layout = VehicleLayout()
+    let isStale = false, focusedVehicle: String? = nil, openVehicle: String? = nil, showsAtAnyZoom = false
+
+    init(_ index: CablewayIndex, round middle: CLLocationCoordinate2D, owner: String) {
+        let makes = VehicleMakes(roster: { VehicleRoster.shared })
+        vehicles = index.near(middle, 5000).flatMap { i -> [MapVehicle] in
+            let l = index.file.lines[i]
+            guard l.kind != .drag, l.kind != .goods, let r = index.ropes[i] else { return [] }
+            let ends = [r.frame.place(r.spots[0].p), r.frame.place(r.spots[r.spots.count - 1].p)], speed = l.kind == .tram ? 9.0 : 5.5, category = l.kind == .tram ? "PB" : l.kind == .chair ? "SL" : "GB"
+            return [ends, ends.reversed()].enumerated().map { n, way in
+                let long = LiveGeo.distM(way[0], way[1]), path = HopWayData(path: Polyline.encode(way, precision: Polyline.hopPrecision), motion: HopMotion(accel: 0.5, brake: 0.5, cruise: speed, lenM: long)), id = "cabin\(i).\(n)"
+                let hop = VehicleHop(from: way[0], to: way[1], dep: -0.35 * long / speed, arr: 0.65 * long / speed, nextSeq: 1, frac: 0.35, t: 0, way: path, mode: .cableway)
+                return MapVehicle(id: id, hop: hop, make: makes.of(mode: .cableway, category: category, operator: owner, name: category, near: middle, trip: id), line: ShownLine(category: category, number: ""), headsign: l.name)
+            }
+        }
+    }
+    func engineNow() -> Double { 0 }
+    func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
+    func vehicleTapped(_ id: String) {}
 }
 
 /// What MapLibre does with its tiles.

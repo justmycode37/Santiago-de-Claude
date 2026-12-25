@@ -14,7 +14,7 @@ nonisolated final class Traffic {
         var flags: UInt32
         /// How much nearer to the eye than it is it counts as being, metres (`WorldContext.before`).
         var before: Float
-        /// Metres it goes on past its front, to the next part: what joins the two.
+        /// Metres it goes on past its front, to the next part: what joins the two. Below 0: it hangs in the air, and has no shade under it.
         var link: Float
         /// Metres from its rear to its doors on the right side; below 0: none.
         var doors: SIMD4<Float>

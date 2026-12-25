@@ -282,6 +282,8 @@ final class WorldMap: MapWorld {
         case .boat, .cableway, .lift: nil
         default: .road
         }
+        // (seen from so far that it is only a mark: how it hangs is `heights(of:near:)`'s)
+        if mode == .cableway || mode == .lift, let sea = CablewayRopes.shared.index?.rope(at: c, toward: toward, room: 40) { return (sea - CablewayArm.plain, 0) }
         guard let way else { return world.height(at: c).map { ($0, world.before(at: c)) } }
         if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return (h, 0) }
         return world.way(at: c, toward: toward, on: way).map { ($0.height, $0.before) }
@@ -296,7 +298,10 @@ final class WorldMap: MapWorld {
 
     /// (made only while somebody sees the world)
     private let rides = WorldRides()
-    func heights(of ride: RideWay, near metres: Double) -> RideHeights? { renderer.blend > 0 ? rides.heights(of: ride, near: metres, renderer.context) : nil }
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights? {
+        if ride.mode == .cableway || ride.mode == .lift { return renderer.blend > 0 ? CablewayRopes.shared.heights(of: ride) : nil }
+        return renderer.blend > 0 ? rides.heights(of: ride, near: metres, renderer.context) : nil
+    }
 
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
         guard renderer.blend > 0, let f = renderer.frame else { return false }
@@ -318,6 +323,7 @@ final class WorldMap: MapWorld {
     }
 
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
+    func lead(_ sea: Double?) { renderer.lead(sea) }
     func asleep(_ now: Bool) {
         guard now else { asksForFrame(always: true); return }
         renderer.isBehind = false
@@ -353,7 +359,8 @@ final class WorldMap: MapWorld {
             let s = p.shape
             guard let c = s.stroke?.resolvedColor(with: t.traits) else { return nil }
             // (the way itself, not its drawn part: the dots stay where they are as one goes along it)
-            let way = if case .line(let all) = s.geometry { WorldLine(ways: [all], trim: s.trim, tunnels: s.tunnels, on: s.on) } else {
+            // (what goes on a rope is drawn on it, wherever the timetable has its way)
+            let way = if case .line(let all) = s.geometry { WorldLine(ways: [s.on == .rope ? CablewayRopes.shared.index?.way(all) ?? all : all], trim: s.trim, tunnels: s.tunnels, on: s.on) } else {
                 WorldLine(ways: p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings)
             }
             var (r, g, b, a) = (CGFloat(), CGFloat(), CGFloat(), CGFloat())
@@ -364,5 +371,12 @@ final class WorldMap: MapWorld {
             }
         }
         asksForFrame(always: true)
+        guard CablewayRopes.shared.index == nil, !isWaitingForRopes, host?.shapes.contains(where: { $0.shape.on == .rope }) == true else { return }
+        isWaitingForRopes = true
+        Task { [weak self] in
+            await CablewayRopes.shared.load()
+            if CablewayRopes.shared.index != nil { self?.shapesChanged() }
+        }
     }
+    private var isWaitingForRopes = false
 }
