@@ -8,7 +8,8 @@ enum BridgeShader {
         float3 p, n;
         /// Metres to the right of the middle, and above the land.
         float beside, high;
-        float edge [[flat]];
+        // (the same on both sides of a deck; along it, it changes where that gets wider)
+        float edge;
         int tone [[flat]];
     };
 

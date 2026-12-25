@@ -11,7 +11,7 @@ nonisolated struct BridgeMesh {
     struct Vertex: BitwiseCopyable, Sendable {
         /// In `step` metres, round the square's middle.
         var x: Int16, y: Int16, z: Int16
-        /// Centimetres to the right of the middle of what runs there, and to its edge.
+        /// Centimetres to the right of the middle of what runs there (where a road gets wider: of its two sides), and from there to its edge.
         var beside: Int16
         var nx: Int8, ny: Int8, nz: Int8
         /// A `Way`, or `body`.
@@ -206,8 +206,8 @@ nonisolated struct BridgeMesh {
             let out = SIMD2(d.y, -d.x) * bent, side = SIMD3(d.y, -d.x, 0), high = clear(p)
             let left = line.sides[i].x, right = line.sides[i].y, round = min(0.3, (left + right) / 6)
             func add(_ x: Double, _ down: Double, _ n: SIMD3<Double>) {
-                // (what is painted along its edge stays there also where it gets wider)
-                corners.append((SIMD3(p.x + out.x * x, p.y + out.y * x, p.z - down), n, tone, x, max(0.1, (x < 0 ? left : right) - rim), high - down))
+                // (what is painted along its edge stays there also where one side gets wider: it is as far from the middle of both sides)
+                corners.append((SIMD3(p.x + out.x * x, p.y + out.y * x, p.z - down), n, tone, x + (left - right) / 2, max(0.1, (left + right) / 2 - rim), high - down))
             }
             if rows == 8 { add(-left + min(1, (left + right) / 6), thick, SIMD3(0, 0, -1)) }
             add(-left, rows == 8 ? thick * 0.6 : thick, simd_normalize(-side - SIMD3(0, 0, 0.35)))
