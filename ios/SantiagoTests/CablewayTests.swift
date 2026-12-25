@@ -119,7 +119,7 @@ struct CablewayTests {
         #expect(m.masts.count == 4)
         let mast = m.masts[2], shaft = Self.ends(m.beams[Int(mast.rounds.lowerBound)]), foot = Self.ends(m.beams[Int(mast.boxes.lowerBound)])
         #expect(abs(shaft.a.x - shaft.b.x) < 0.01 && abs(shaft.a.y - shaft.b.y) < 0.01 && abs(shaft.a.x - 500) < 0.3)
-        #expect(foot.a.z + m.base < 600 - 3 && foot.b.z + m.base > 600 && shaft.a.z + m.base < 600)
+        #expect(foot.a.z + m.base < 600 - 7 && foot.b.z + m.base > 600 && shaft.a.z + m.base < 600)
         // (its head is right under the rope)
         #expect(shaft.b.z + m.base < 620 && shaft.b.z + m.base > 618.5)
         // (the crossarm halves the angle of the line, and reaches both ropes)
@@ -143,6 +143,25 @@ struct CablewayTests {
         let deep = (along(shaft.a) - along(shaft.b)) / (shaft.b.z - shaft.a.z)
         #expect(abs(deep - 4 / 18.0) < 0.01 && abs(along(shaft.b)) < 0.4 && shaft.a.z + m.base < 602 && shaft.a.z + m.base > 600)
         for a in m.beams[Int(mast.boxes.lowerBound)..<Int(mast.boxes.upperBound)].map(Self.ends) where simd_distance(a.a.xy, a.b.xy) > 3 && abs(along(a.a) - along(a.b)) < 0.2 { #expect(abs(a.a.z - a.b.z) < 0.05) }
+    }
+
+    /// Under a tower at the edge of a cliff the land of one leg may be 32 m lower than in its middle (measured under all 711 of the file): each leg goes on along itself further than that, inside its concrete, and the tower is not left out as long as one sees it.
+    @Test func everyLegOfATowerComesDownToTheLand() throws {
+        let index = CablewayIndex(try #require(CablewayFile.whole)), all = index.ropes.indices.filter { index.ropes[$0]?.spots.contains { $0.kind == .lattice } == true }
+        var towers = 0, wrong = 0
+        for i in all {
+            let m = CablewayMesh(index, [i], round: index.ropes[i]?.frame ?? Self.frame), spots = try #require(index.ropes[i]).spots.filter { $0.kind != .bend }
+            // (a station may have no mast of its own: those that have are found by their place)
+            for t in m.masts where t.near > 1 {
+                let s = try #require(spots.min { simd_distance($0.p, SIMD2(Double(t.x), Double(t.y))) < simd_distance($1.p, SIMD2(Double(t.x), Double(t.y))) })
+                func long(_ r: Range<Int32>, _ tone: CablewayMesh.Tone) -> [CablewayMesh.Beam] { m.beams[Int(r.lowerBound)..<Int(r.upperBound)].filter { Double($0.az) + m.base < s.foot - 35 && $0.look & 15 == tone.rawValue } }
+                let near = long(t.boxes, .steel), far = long(t.plain, .steel), blocks = long(t.boxes, .concrete)
+                towers += 1
+                if near.count != 4 || far.count != 4 || blocks.count != 4 || !(near + blocks).allSatisfy({ $0.az >= t.low - 0.01 }) { wrong += 1; continue }
+                for (leg, block) in zip(near, blocks) where simd_distance(Self.ends(leg).a, Self.ends(block).a) > 0.01 || leg.wideA >= block.wideA { wrong += 1 }
+            }
+        }
+        #expect(towers > 600 && wrong == 0, "\(wrong) of \(towers)")
     }
 
     /// The first support of Schwägalp–Säntis is 55 m long, though its rope is 69 m above the land right below it.

@@ -72,8 +72,10 @@ nonisolated struct CablewayMesh: Sendable {
     let base: Double
     private(set) var beams: [Beam] = [], masts: [Mast] = [], corners: [Corner] = [], chunks: [Chunk] = [], lines: [Line] = []
 
-    /// Metres every foot goes into the ground as it was measured: the drawn land is off by less than that wherever one can see it.
-    static let deep = 4.0
+    /// Metres every foot goes into the ground as it was measured: the drawn land is off by less than that wherever one can see it, and on a steep slope the land at a mast's lower side is up to 6 m lower than in its middle.
+    static let deep = 8.0
+    /// The same of a tower, whose four legs stand far apart: at the edge of a cliff the land under one of them is up to 32 m lower than in the middle (docs/cableways.md). Each goes on along itself until it meets the land, which hides the rest.
+    static let deepest = 36.0
 
     /// - Parameters:
     ///   - lines: those of the index, by their numbers
@@ -96,7 +98,7 @@ nonisolated struct CablewayMesh: Sendable {
             var low = SIMD3<Float>(repeating: .infinity), high = -low
             for s in rope.spots {
                 let p = SIMD3<Float>(SIMD3(place(s.p, rope), s.rope - base)), room = SIMD3<Float>(repeating: Float(rope.half + 6 + abs(s.lean)))
-                (low, high) = (simd_min(low, p - room - SIMD3(0, 0, Float(max(s.sag, s.rope - min(s.ground, s.foot))))), simd_max(high, p + room))
+                (low, high) = (simd_min(low, p - room - SIMD3(0, 0, Float(max(s.sag, s.rope - min(s.ground, s.foot) + Self.deepest)))), simd_max(high, p + room))
             }
             self.lines.append(Line(low: low, high: high, masts: from.0..<masts.count, ropes: from.1..<mark, mark: mark..<chunks.count, isSlim: isSlim))
         }
@@ -232,7 +234,7 @@ nonisolated struct CablewayMesh: Sendable {
         let first = Int32(beams.count), boxes = first..<first + Int32(m.boxes.count), rounds = boxes.upperBound..<boxes.upperBound + Int32(m.rounds.count), plain = rounds.upperBound..<rounds.upperBound + Int32(m.plain.count)
         let reach = Float(isSlim ? min(7000 * Self.slim, 700 + high * 120) : min(7000, 900 + high * (isLarge ? 300 : 180)))
         beams += (m.boxes + m.rounds + m.plain).map { var b = $0; (b.reach, b.look) = (UInt16(reach), b.look | (isSlim ? Beam.slim : 0)); return b }
-        masts.append(Mast(x: Float(m.middle.x), y: Float(m.middle.y), low: Float(min(s.ground, s.foot) - 1 - base), high: Float(max(s.rope, s.ground) + 2.5 - base), wide: Float(wide + abs(s.lean)),
+        masts.append(Mast(x: Float(m.middle.x), y: Float(m.middle.y), low: Float(min(s.ground, s.foot) - (isLarge ? Self.deepest : Self.deep) - base), high: Float(max(s.rope, s.ground) + 2.5 - base), wide: Float(wide + abs(s.lean)),
                           reach: reach, boxes: boxes, rounds: rounds, plain: plain, near: isLarge ? Self.near.tall : isSlim ? Self.near.slim : 1))
     }
 
@@ -289,9 +291,11 @@ nonisolated struct CablewayMesh: Sendable {
     private func lattice(_ m: inout Maker, _ s: CablewayRope.Spot, _ high: Double, _ half: Double, _ steep: (before: Double, after: Double)) -> Double {
         let head = s.rope - 0.6, tall = max(1, head - s.foot), top = min(1.5, 0.8 + 0.008 * high), foot = top + 0.062 * tall, leg = min(0.32, 0.1 + 0.0028 * high), bar = leg * 0.5
         func wide(_ z: Double) -> Double { foot + (top - foot) * (z - s.foot) / tall }
+        let under = s.foot - Self.deepest, block = s.foot + 0.5, stout = min(leg + 0.4, leg * (1 + 0.25 * Self.deepest / tall))
         for (x, y) in [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)] {
-            m.box(SIMD3(x * foot, y * foot, s.foot - Self.deep), SIMD3(x * foot, y * foot, s.foot + 0.5), SIMD2(leg + 0.5, leg + 0.5), .across, .concrete, .near, isTall: true)
-            m.box(SIMD3(x * wide(s.foot - 1), y * wide(s.foot - 1), s.foot - 1), SIMD3(x * top, y * top, head), SIMD2(leg, leg), to: SIMD2(leg * 0.75, leg * 0.75), .across, .steel, .always)
+            // (the concrete leans as its leg does, so that this stays inside however far down the land is)
+            m.box(SIMD3(x * wide(under), y * wide(under), under), SIMD3(x * wide(block), y * wide(block), block), SIMD2(leg + 0.5, leg + 0.5), .across, .concrete, .near, isTall: true)
+            m.box(SIMD3(x * wide(under), y * wide(under), under), SIMD3(x * top, y * top, head), SIMD2(stout, stout), to: SIMD2(leg * 0.75, leg * 0.75), .across, .steel, .always)
         }
         // (each field is as high as it is wide, about: they get lower towards the head)
         let fields = min(9, max(2, Int((log(foot / top) / log(1.28)).rounded()))), less = pow(top / foot, 1 / Double(fields))
