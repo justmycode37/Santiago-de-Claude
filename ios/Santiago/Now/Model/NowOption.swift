@@ -52,7 +52,8 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
     /// that every countdown steps as the clock does (`MinuteTicks`). nil an hour or more before, when the time of day says more.
     static func minutes(_ leave: Double, now: Double) -> Int? {
         let s = (leave / 60).rounded(.down) * 60 - now
-        return s >= 3600 ? nil : max(0, Int((s / 60).rounded(.down)))
+        // (no time at all is not under an hour either: nobody is told to leave now for that)
+        return s < 3600 ? Int(max(0, (s / 60).rounded(.down))) : nil
     }
 
     /// Asked again after this long, and at once when none can be reached any more.

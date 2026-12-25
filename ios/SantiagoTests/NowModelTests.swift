@@ -109,6 +109,19 @@ final class NowModelTests: XCTestCase {
         XCTAssertNil(NowOption.minutes(3600, now: 0), "the time of day says more")
     }
 
+    func testMinutesOfTimesNoClockHas() {
+        XCTAssertEqual(NowOption.minutes(-1e300, now: 0), 0, "long gone")
+        XCTAssertEqual(NowOption.minutes(-Double.infinity, now: 0), 0)
+        XCTAssertEqual(NowOption.minutes(0, now: Double.infinity), 0)
+        XCTAssertNil(NowOption.minutes(1e300, now: 0))
+        XCTAssertNil(NowOption.minutes(Double.infinity, now: 0))
+        XCTAssertNil(NowOption.minutes(0, now: -1e300))
+        XCTAssertNil(NowOption.minutes(Double.nan, now: 0), "no time, no minutes")
+        XCTAssertNil(NowOption.minutes(0, now: Double.nan))
+        XCTAssertNil(NowOption.minutes(Double.infinity, now: Double.infinity))
+        XCTAssertEqual(NowOption.minutes(3599, now: 0), 59, "the last minute it counts")
+    }
+
     func testWhenItIsAskedAgain() {
         let all = [option(100, 900)]
         XCTAssertTrue(NowOption.isDue([], asked: nil, now: 0))
