@@ -290,7 +290,8 @@ final class VehicleLayer: MapLayer {
             if start >= placedUntil || placed.isEmpty {
                 placed = MapCost.time("v place") {
                     let slack = surface.isMoving ? 0 : VehicleLook.step * camera.metresPerPoint / (scene.tilted ? 2 : 1)
-                    return source.layout.place(list, clock: start, slack: slack, exact: source.focusedVehicle) { c, reach in
+                    let world = scene.world, decks = world.map { w in { (ride: RideWay, metres: Double) in w.heights(of: ride, near: metres) } }
+                    return source.layout.place(list, clock: start, slack: slack, exact: source.focusedVehicle, decks: decks) { c, reach in
                         // (tilted, the middle of a long one may lie far below the screen, or behind the camera, and its front be in view)
                         if scene.tilted, LiveGeo.distM(c, camera.center) < reach + screen.height * camera.metresPerPoint { return .yes }
                         // (its own height is known only once it is laid out: under a mountain it is anywhere from the map's plane up to the land)
