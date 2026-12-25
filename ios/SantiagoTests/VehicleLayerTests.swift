@@ -532,9 +532,18 @@ struct VehicleLayerTests {
         model.takeCamera(follower) {}
         model.goAlong(zoom: zoom, by: follower) { middle }
         let ride = try #require(CablewayRide.all([a, b], on: index).first), rope = ride.at(ride.length / 2).sea, arm = zoom > 15 ? make.arm : CablewayArm.plain
-        func lead() -> Double? { if case .at(let h)? = world.leads.last { h } else { nil } }
-        #expect(await until { lead().map { abs($0 - (rope - arm)) < 0.5 } ?? false }, "\(world.leads.suffix(3)), rope \(rope)")
+        func isOnIt(_ l: WorldLead) -> Bool { if case .at(let h) = l { abs(h - (rope - arm)) < 0.5 } else { false } }
+        #expect(await until { world.leads.last.map(isOnIt) ?? false }, "\(world.leads.suffix(3)), rope \(rope)")
         #expect(rope > 1100)
+        // (in every frame, not only when it changes: this one hardly moves. Hidden and seen again the host knows nothing of a height until it is said anew)
+        for hides in [false, true] {
+            model.isCovered = hides
+            try? await Task.sleep(for: .milliseconds(100))
+            world.leads = []
+            model.isCovered = false
+            #expect(await until { world.leads.last.map(isOnIt) ?? false }, "\(hides): \(world.leads.suffix(3))")
+            #expect(world.leads.allSatisfy { $0 == .unknown || isOnIt($0) }, "\(world.leads)")
+        }
         // (drawn on the same rope: larger than it is, its floor hangs lower by that much)
         if zoom > 15, let c = world.driven?.coaches.first { #expect(c.rear.z == c.front.z && Double(c.rear.z) < rope - arm + 0.5 && Double(c.rear.z) > rope - 3 * arm) }
         model.releaseCamera(follower)
