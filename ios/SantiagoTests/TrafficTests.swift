@@ -63,6 +63,24 @@ import Testing
         #expect(none.isEmpty)
     }
 
+    /// Where the ground has a step between two cars, each stays on its own height, and as far from the next one as on a level way.
+    @Test func aStepMovesNoCar() {
+        for (slope, step) in [(0, 1.5), (0, -2), (0.45, 1.5), (0.45, -1.5)] as [(Float, Float)] {
+            var c = Self.train(4, east: 0, north: 5, sea: 0)
+            for i in c.indices {
+                func sea(_ x: Float) -> Float { 500 + x * slope + (i >= 3 ? step : 0) + (i == 0 ? -step : 0) }
+                c[i].lies(from: SIMD3(c[i].rear.x, 5, sea(c[i].rear.x)), to: SIMD3(c[i].front.x, 5, sea(c[i].front.x)))
+            }
+            let before = c, flat = 1 / (1 + slope * slope).squareRoot()
+            Traffic.closeUp(&c)
+            for i in 1..<4 {
+                let gap = c[i].rear - c[i - 1].front, was = before[i].rear - before[i - 1].front
+                #expect(abs(gap.x - was.x * flat) < 0.001, "\(slope) \(step) \(i)")
+                #expect(abs(gap.z - was.x * slope * flat - (i == 2 ? 0 : step)) < 0.001, "\(slope) \(step) \(i)")
+            }
+        }
+    }
+
     /// The world is drawn for them only when there is something new to see.
     @Test func whatStandsStillAsksForNoFrame() {
         let t = Traffic(), part = TrafficPart()
@@ -246,7 +264,7 @@ import Testing
             list.begin(round: place)
             if let coach { list.add([coach]) }
             traffic.drive(list)
-            #expect(await picture.rest(camera) { part.numbers.standing > 0 && part.numbers.coming == 0 })
+            #expect(await picture.rest(camera, isStill: true) { part.numbers.standing > 0 && part.numbers.coming == 0 })
             for _ in 0..<3 { await picture.draw(camera) }
             let f = try #require(picture.renderer.frame)
             return picture.colour(try #require(f.point(f.metres(place, height: row.level + at.z))))
@@ -358,7 +376,9 @@ import Testing
         for (at, _) in roofs {
             // (what is seen through that point is a metre and a half further on)
             let sea = Float(s.row.level + at.z - 5.5), coach = Traffic.Coach(rear: SIMD3(-12, 1.5, sea), width: 3, front: SIMD3(12, 1.5, sea), height: 4, colour: Traffic.colour(0xE3000F, 1), before: 0.7)
-            let roof = try await s.colour(at, pitch: 45, nil), with = try await s.colour(at, pitch: 45, coach)
+            let roof = try await s.colour(at, pitch: 45, nil), alone = s.part.triangles, with = try await s.colour(at, pitch: 45, coach)
+            // (the roofs are gone through once more for those under them, and only for them)
+            #expect(s.part.triangles - alone == s.mesh.panes.count / 3)
             gains.append(Self.saturation(with) - Self.saturation(roof))
             s.picture.renderer.context.look.strong = true
             strong.append(Self.saturation(try await s.colour(at, pitch: 45, coach)) - Self.saturation(roof))

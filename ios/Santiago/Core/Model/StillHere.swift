@@ -28,6 +28,13 @@ nonisolated struct StillHere: Sendable {
     /// Without any: asked anew after `anewS`, and after `mostS` a rest as long (in a cellar none will come).
     static let anewS = 15.0, mostS = 30.0
 
+    /// Without "Precise Location": whether the rough place is asked for anew. A few times an hour is enough for it, also where none comes.
+    /// - Parameters:
+    ///   - age: how old it is, in seconds; nil: there is none
+    ///   - asked: seconds since it was last asked for
+    static func isRoughOld(age: Double?, asked: Double) -> Bool { (age ?? .infinity) > roughRenewS && asked >= roughRenewS }
+    static let roughRenewS = 300.0
+
     private var since: Double?, begun = 0.0, gaveUp: Double?
 
     /// What to do now; called every second or few. (`abs`: the clock may have been set, and then the time counts as passed)

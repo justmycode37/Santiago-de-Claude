@@ -47,11 +47,13 @@ enum DebugScene {
     static func run(_ app: AppModel) async {
         guard let requested else { return }
         noteWhetherCovered()
+        // (at another time, when more runs than now: `-- -santiago.at 2026-12-28T17:30`)
+        if let at = UserDefaults.standard.string(forKey: "santiago.at").flatMap(AppClock.parse) { AppClock.shared.start(at: at) }
         // as --lang says, whatever an earlier picture chose; one that is not the app's own has to be chosen
         app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
         try? await Task.sleep(for: .milliseconds(700)) // the pages are up
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
-        if ShellScenes.all[requested.name] == nil, !["world-open", "world-behind"].contains(requested.name) { app.page = .map } // (those of the shell choose their page)
+        if ShellScenes.all[requested.name] == nil, !["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(requested.name) { app.page = .map } // (those of the shell choose their page)
         await scene(app, requested.argument)
         // (the sheet at its lowest, whatever is in it: `-- -santiago.low YES`)
         guard UserDefaults.standard.bool(forKey: "santiago.low") else { return }

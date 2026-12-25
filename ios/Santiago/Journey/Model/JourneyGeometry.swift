@@ -55,6 +55,23 @@ nonisolated enum JourneyGeometry {
         return out
     }
 
+    /// Which points of that way (`ridePath`) its stops are, and where one boards there today; nil where a leg does not say.
+    static func rideStops(_ r: JourneyRide) -> [(index: Int, place: CLLocationCoordinate2D)]? {
+        var out: [(index: Int, place: CLLocationCoordinate2D)] = [], count = 0, last: CLLocationCoordinate2D?
+        for (n, leg) in r.legs.enumerated() {
+            let way = Polyline.decode(leg.path), at = leg.pathAt.map(Int.init), calls = [leg.from] + leg.intermediate + [leg.to]
+            guard way.count > 1, at.count == calls.count, at.allSatisfy(way.indices.contains) else { return nil }
+            let base = count - (last.map { $0.latitude == way[0].latitude && $0.longitude == way[0].longitude } ?? false ? 1 : 0)
+            for (i, c) in zip(at, calls) {
+                // (the ride's own stops know a platform that was changed since)
+                let c = r.seqIndex[n][c.seq].map { r.stops[$0] } ?? c
+                if !c.skipped, c.quay.hasPos, base + i > (out.last?.index ?? -1) { out.append((base + i, c.quay.pos.coordinate)) }
+            }
+            (count, last) = (base + way.count, way.last)
+        }
+        return out
+    }
+
     /// Every point of the journey, to fit the map to it.
     static func coordinates(of journey: Journey) -> [CLLocationCoordinate2D] {
         segments(of: journey).flatMap(\.coordinates)

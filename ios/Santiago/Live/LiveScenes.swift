@@ -32,6 +32,8 @@ enum LiveScenes {
         "tracking-arrived": { app, trip in await follow(app, trip.isEmpty ? "Bern>47.3745,8.5430" : trip) { t in t.steps.lastIndex { $0.isFoot }.map { ($0, 1) } } },
         "tracking-steps": { app, trip in sheet = .large; await all["tracking-ride"]!(app, trip) },
         "tracking-half": { app, trip in sheet = .half; await all["tracking-walk"]!(app, trip) },
+        // on its last ride, for a pull on the sheet's list (SantiagoUITests/SheetPullTests.swift)
+        "tracking-pull": { app, trip in sheet = .half; await follow(app, trip) { t in t.steps.lastIndex { $0.kind == .ride }.map { ($0, 0.4) } } },
         // (following goes on for ever: what comes on top of it, comes of itself)
         "tracking-offer": { app, trip in
             Task { try? await Task.sleep(for: .seconds(12)); tracking?.pretendOffer() }

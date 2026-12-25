@@ -10,6 +10,7 @@ final class LandPart: WorldPart, WorldGround {
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
+    private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1
     /// Points the land may be off when there is room for all of it.
@@ -21,6 +22,10 @@ final class LandPart: WorldPart, WorldGround {
     init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) { picture = GroundPicture(memory: pictures) }
 
     var isThere: Bool { !tree.runs.isEmpty }
+    /// Whether `build(_:)` precomputed both `land-gpu` and `ground-page` cache versions off-main (exposed for tests).
+    var hasPrecomputedCacheVersions: Bool { landGPUVersion != nil && picture.hasPrecomputedStyleHashes }
+    /// Wishes chosen in the latest `prepare` frame (exposed for tests).
+    var lastWishes: [TileQueue.Wish] { tree.wishes }
     /// How far the land that is drawn may be from the finest that is there: metres for each metre from the eye.
     private(set) var slack = 0.0
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
@@ -30,28 +35,41 @@ final class LandPart: WorldPart, WorldGround {
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
+        async let indexWarm: ()? = WorldIndex.app?.warm()
+        async let gpuVersion = LandStore.resolvedGPUVersion()
+        async let styleHashes = GroundMaker.resolvedStyleHashes()
         try picture.build(gpu)
         pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
+        _ = await indexWarm
+        landGPUVersion = await gpuVersion
+        picture.configure(styleHashes: await styleHashes)
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
         let feed = world.feed, gpu = world.gpu
+        if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if source == nil {
+            store.configureCache(folder: feed.folderURL, version: landGPUVersion)
             source = feed.add(LandSource()) { [weak self] key, blob in
                 guard let self else { return }
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
-        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty)
+        // (what is wanted changes slowly: asked ten times a second, or when something came; predict only on frames that actually ask)
+        let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
+        let predicting = due && !isFull && !store.isEarlyFull
+        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting)
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
-        // (what is wanted changes slowly: asked ten times a second, or when something came; never left out at the end)
-        let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
         if let source, due {
             (asked, seen) = (frame.time, store.version)
             let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
-            if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); feed.want(source, list) }
+            if keys != wanted || frame.time - told > 1 {
+                store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
+                (wanted, told) = (keys, frame.time)
+                feed.want(source, list)
+            }
         }
         let paints = picture.prepare(frame, world, store, isBusy: due)
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
@@ -93,6 +111,7 @@ final class LandPart: WorldPart, WorldGround {
     }
 
     var isReady: Bool { picture.isReady }
+    var isAtWork: Bool { store.isBusy || picture.isAtWork }
     var isBare: Bool { picture.isBare }
     func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu) } }
 

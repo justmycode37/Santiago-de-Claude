@@ -47,6 +47,12 @@ final class VehicleTops {
         return false
     }
 
+    /// The car is in the picture, drawn from its own a while ago: what it was drawn from is not the first to go.
+    func see(_ car: Int) {
+        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car), case .there = all[fleet.cars[car].file] else { return }
+        used[fleet.cars[car].file] = clock()
+    }
+
     /// Whether it will be there soon: the map asks again in its next frame.
     func isComing(_ car: Int) -> Bool {
         guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car) else { return false }
@@ -60,7 +66,7 @@ final class VehicleTops {
     func width(_ car: Int) -> Double { VehicleRoster.shared?.cars[car].width ?? 2.8 }
 
     /// Those not seen the longest go until so many bytes are left; those of the last picture stay.
-    private func keep(_ most: Int) {
+    func keep(_ most: Int) {
         let last = (used.values.max() ?? 0) - 1
         for (file, at) in used.sorted(by: { $0.value < $1.value }) where bytes > most && at < last {
             guard case .there(_, let size) = all[file] else { continue }

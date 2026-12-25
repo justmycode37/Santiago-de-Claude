@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 /// The Now page's scenes for `scripts/dev.sh shot`: cards with times counted from now, so that a picture is the same at any hour.
@@ -5,6 +6,8 @@ enum NowScenes {
     /// The cards of the scene asked for; nil: the page asks for its own.
     static func stand(_ app: AppModel, _ search: SearchStore) -> NowStore? {
         #if DEBUG
+        // (before the simulator's own place is there)
+        if let scene = DebugScene.requested?.name, let accuracy = ["now-rough": 3000.0, "now-missing": -1][scene] { place(app, accuracy: accuracy, isPrecise: scene != "now-rough") }
         guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder"].contains(scene) else { return nil }
         let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
         let here = LatLon(lat: 46.9490, lon: 7.4390)
@@ -34,9 +37,19 @@ enum NowScenes {
         "now-old": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-walk": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-late": { app, _ in SearchScenes.fill(); app.page = .now },
+        // "Precise Location" is off; and no place at all, which is said after half a minute
+        "now-rough": { app, _ in SearchScenes.fill(); app.page = .now },
+        "now-missing": { app, _ in SearchScenes.fill(); app.page = .now },
+        // the exact place is lost, as in a station's hall (what that changes is there after 45 s)
+        "now-lost": { app, _ in SearchScenes.fill(); app.page = .now; try? await Task.sleep(for: .seconds(6)); place(app, accuracy: 800) },
         // a reminder set for a trip whose page is closed
         "now-reminder": { app, _ in SearchScenes.fill(); app.page = .now; await LiveScenes.remind() },
     ]
+
+    private static func place(_ app: AppModel, accuracy: Double, isPrecise: Bool = true) {
+        app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9490, longitude: 7.4390), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: .now))
+        app.location.changed(.authorizedWhenInUse, isPrecise: isPrecise)
+    }
 
     private static func cards(_ scene: String) -> [NowStore.Card] {
         let now = AppClock.now.timeIntervalSince1970, asked = ["now-offline", "now-old"].contains(scene) ? now - 18 * 60 : now, isWalk = scene == "now-walk", isLate = scene == "now-late"

@@ -3,6 +3,7 @@ import CoreLocation
 import Foundation
 import ImageIO
 import Metal
+import QuartzCore
 import simd
 import Synchronization
 import Testing
@@ -41,15 +42,20 @@ import UniformTypeIdentifiers
 
     /// The photos come when a test lets them, not after some time: on a busy Mac that would be all at once.
     private nonisolated final class Gate: Sendable {
-        private struct State { var open = 0, waiting: [CheckedContinuation<Void, Never>] = [] }
+        private struct State { var open = 0, waiting: [CheckedContinuation<Void, Never>] = [], refused: [Int: Int] = [:] }
         private let state = Mutex(State())
         /// All come at once, but for the finest ones of the place in the middle: those cannot be had, and one page is lacking for good.
         let lacksOne: Bool
         init(lacksOne: Bool = false) { self.lacksOne = lacksOne }
+        /// How many times the same one was asked for in vain.
+        var refused: Int { state.withLock { $0.refused.values.max() ?? 0 } }
         func pass(_ level: Int, _ x: Int, _ y: Int) async throws {
             if lacksOne {
                 let at = LocalFrame(FlatSightTests.bern), n = Double(1 << level)
-                if level >= 17, x == Int(at.x * n), y == Int(at.y * n) { throw URLError(.notConnectedToInternet) }
+                if level >= 17, x == Int(at.x * n), y == Int(at.y * n) {
+                    state.withLock { $0.refused[level, default: 0] += 1 }
+                    throw URLError(.notConnectedToInternet)
+                }
                 return
             }
             await withCheckedContinuation { c in
@@ -90,9 +96,11 @@ import UniformTypeIdentifiers
     /// A flat map of red and blue fields.
     private static func isRed(_ p: SIMD2<Double>) -> Bool { (Int((p.x / side).rounded(.down)) + Int((p.y / side).rounded(.down))) & 1 == 0 }
 
+    /// - Parameter side: metres of a field
     /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
-    private func world(photos: Gate? = nil) async throws -> WorldPicture? {
-        let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)) }), gpu = p.renderer.gpu
+    /// - Parameter pictures: MB for the ground's pictures
+    private func world(photos: Gate? = nil, pictures: Int = 24, side: Double = side) async throws -> WorldPicture? {
+        let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: pictures << 20)) }), gpu = p.renderer.gpu
         await p.renderer.context.sight.build()
         guard p.renderer.context.sight.isPossible else {
             // (every phone's can: there a mistake in the program must not pass for a chip without it)
@@ -106,7 +114,7 @@ import UniformTypeIdentifiers
         vertex Out fieldsVertex(uint i [[vertex_id]]) { float2 p = float2(i == 1 ? 3 : -1, i == 2 ? 3 : -1); return { float4(p, 0, 1), float2(p.x + 1, 1 - p.y) / 2 }; }
         fragment float4 fieldsFragment(Out in [[stage_in]], constant float3x3& to [[buffer(0)]], constant float2& eye [[buffer(1)]]) {
             float3 q = to * float3(in.uv, 1);
-            int2 f = int2(floor((q.xy / q.z + eye) / \(Self.side)));
+            int2 f = int2(floor((q.xy / q.z + eye) / \(side)));
             return ((f.x + f.y) & 1) == 0 ? float4(0.8, 0.1, 0.1, 1) : float4(0.1, 0.1, 0.8, 1);
         }
         """
@@ -211,6 +219,44 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
+    /// 3D is left: the flat map, hidden until then, needs some frames to have all of itself again. The world stays until it has, flat as it is, and goes in the end though that never comes.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: [true, false]) func theWorldStaysUntilTheFlatMapIsBack(comesBack: Bool) async throws {
+        let gate = Gate()
+        guard let p = try await world(photos: gate) else { return }
+        let r = p.renderer, draws = p.flat
+        var shows = true, isThere = true
+        r.covering = { shows = !$0; if $0 { isThere = false } }
+        r.flatReturns = 1e6
+        p.flat = { e, c in if shows, isThere { draws?(e, c) } }
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) { gate.letOne(); return !shows && r.context.ground?.pictures == .all })
+        p.flatIsWhole = false
+        let flat = p.camera(46.948, 7.449, 16, 0, 80)
+        await p.draw(flat)
+        for _ in 0..<2000 where !shows { try await Task.sleep(for: .milliseconds(1)) }
+        // (a frame begun before it was asked for is none with all of it)
+        r.drawn(whole: true)
+        for _ in 0..<20 {
+            await p.draw(flat)
+            #expect(r.blend == 1 && barest(p).share > 0.42, "nothing is under it yet")
+        }
+        #expect(shows, "it is asked for")
+        if comesBack {
+            (isThere, p.flatIsWhole) = (true, true)
+            var least = 1.0
+            let isGone = await p.rest(flat, within: Self.long) { least = min(least, barest(p).share); return r.blend == 0 }
+            #expect(isGone && least > 0.42, "\(least)")
+        } else {
+            // (the app was away: the time counts from its return)
+            r.isBack(at: CACurrentMediaTime() + 1e6)
+            r.flatReturns = 0
+            for _ in 0..<5 { await p.draw(flat) }
+            #expect(r.blend == 1)
+            r.isBack(at: 0)
+            #expect(await p.rest(flat, within: Self.long) { r.blend == 0 })
+        }
+        r.context.feed.rest()
+    }
+
     /// How much of the screen has the flat map's colours and not the white of the photos; and the places without either.
     private func shown(_ p: WorldPicture) -> (flat: Double, bare: Int) {
         var all = 0, flat = 0, bare = 0
@@ -223,20 +269,45 @@ import UniformTypeIdentifiers
         return (Double(flat) / Double(all), bare)
     }
 
+    /// The land's heights come after the first frames, in which far too many pages are wanted: the ground is as sharp in the end as there is room for. (There is
+    /// for all of it: 32 pages of 33, one of them cannot be had.)
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: 1...4) func theGroundIsNotCoarserThanItNeedBe(_ run: Int) async throws {
+        guard let p = try await world(photos: Gate(lacksOne: true), pictures: 48) else { return }
+        let land = try #require(p.renderer.context.ground as? LandPart), camera = p.camera(46.948, 7.449, 15.5, 55, 80)
+        // (first it comes to rest, whatever it looks like then: a wrong one would else only be known after all the time there is. The lost page is asked for again now and then.)
+        let feed = p.renderer.context.feed, ring = p.renderer.context.gpu.ring
+        var last = -1, looks = 0, since = ContinuousClock.now
+        let rests = await p.rest(camera, within: Self.long) {
+            looks += 1
+            if ring.frame != last || land.isAtWork || feed.isBusy { (last, looks, since) = (ring.frame, 0, .now) }
+            return looks > 50 && since.duration(to: .now) > .milliseconds(300)
+        }
+        let q = land.picture.pages
+        #expect(rests && q.lacking <= 1 && q.bare == 0 && q.strain == 1, "at rest \(rests), \(land.picture.numbers), \(land.picture.pages.bare) bare, moving \(land.picture.pages.moving), at work \(land.isAtWork), feed \(p.renderer.context.feed.isBusy) \(p.renderer.context.feed.counts), \(land.picture.pages.wishes)")
+        p.renderer.context.feed.rest()
+    }
+
     /// Who goes nearer right after 3D has come sees the ground's own pages, however coarse, and not the picture of where they were before, drawn out over the land.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func thePictureOfBeforeIsNotDrawnOut() async throws {
-        guard let p = try await world(photos: Gate(lacksOne: true)) else { return }
+        let gate = Gate(lacksOne: true)
+        // (room for all pages: with less, all is coarser or not, as the photos come in, and with it which page is lacking)
+        guard let p = try await world(photos: gate, pictures: 64) else { return }
         let r = p.renderer, draws = p.flat, first = p.camera(46.948, 7.449, 15.5, 55, 80)
         var shows = true
         r.covering = { shows = !$0 }
         p.flat = { e, c in if shows { draws?(e, c) } }
-        #expect(await p.rest(first, within: Self.long) { !shows && r.blend == 1 })
         let land = try #require(r.context.ground as? LandPart)
+        // (all the others are there; or it was asked for four times, and nothing took its place)
+        _ = await p.rest(first, within: Self.long) { !shows && r.blend == 1 && land.picture.numbers.missing == 1 && land.picture.numbers.strain == 1 || gate.refused > 3 }
+        #expect(!shows && r.blend == 1 && land.picture.numbers.missing == 1)
         #expect(r.context.sight.view != nil && land.pictures == .most, "\(land.pictures)")
         #expect(r.context.sight.kept == 1, "the flat map is hidden, no more are taken")
         // (in steps, as under two fingers)
-        for i in 1...4 { await p.draw(p.camera(46.948, 7.449, 15.5 + Double(i) * 0.1, 55, 80)) }
-        #expect(!shows && !land.isBare && land.pictures != .all && r.context.sight.view != nil)
+        for i in 1...4 {
+            await p.draw(p.camera(46.948, 7.449, 15.5 + Double(i) * 0.1, 55, 80))
+            // (how many of the finer pages have come by then is a matter of the Mac's speed: what counts is that there is one everywhere, and not all of them)
+            #expect(!shows && !land.isBare && land.pictures != .all && r.context.sight.view != nil, "step \(i): \(land.pictures), bare \(land.isBare)")
+        }
         #expect(shown(p) == (0, 0))
         // A zoom level away nothing is left of it.
         await p.draw(p.camera(46.948, 7.449, 16.6, 55, 80))
@@ -255,6 +326,78 @@ import UniformTypeIdentifiers
         // (the land is as coarse as it was at first: a few places are a little beside theirs)
         #expect(try right(p) > 0.9)
         r.context.feed.rest()
+    }
+
+    /// What comes into view beside the picture has its colours, one after the other as in it, and softer the further out: no point of its edge is drawn out into a line, and
+    /// no field stands there that would be another place's.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func besideThePictureNothingIsDrawnOut() async throws {
+        guard let p = try await world(side: 7) else { return }
+        let r = p.renderer
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 45), within: Self.long) { r.blend == 1 && (r.frame?.rise ?? 0) >= WorldFrame.rise(pitch: 45) })
+        // (the map goes on without a whole picture, so the last one stays: a little further to the east its edge lies on the screen)
+        p.flatIsWhole = false
+        let there = p.camera(46.948, 7.4494, 16, 45)
+        for _ in 0..<4 { await p.draw(there) }
+        #expect(r.context.sight.counts > 0)
+        let from = 402 - 0.0004 / 360 * 512 * pow(2, 16.0)
+        /// How much the colour changes from one point to the next, so far beside the edge.
+        func change(_ past: ClosedRange<Double>) -> Double {
+            var all: [Double] = []
+            for y in stride(from: 380.0, through: 500, by: 3) { for x in stride(from: from + past.lowerBound, to: from + past.upperBound, by: 1) {
+                let a = p.colour(CGPoint(x: x, y: y)), b = p.colour(CGPoint(x: x + 1, y: y))
+                all.append(abs(a.x - a.z - b.x + b.z))
+            } }
+            return all.reduce(0, +) / Double(max(1, all.count))
+        }
+        let inside = change(-40 ... -5), near = change(3...12), far = change(26...35)
+        #expect(inside > 0.05, "\(inside)")
+        #expect(near > inside * 0.25, "\(near) of \(inside)")
+        #expect(far < near / 2, "\(far) of \(near)")
+        r.context.feed.rest()
+    }
+
+    /// On tilted land a pixel is some times as long as it is wide in the picture: its softness begins beside the edge and grows without a leap, or there would be a seam along it.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theSoftnessBesideThePictureGrowsWithoutASeam() async throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), side = 256, count = 4 * 200
+        // (each level of the picture has its number for a colour: what is read is how soft it is)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: side, height: side, mipmapped: true)
+        (d.usage, d.storageMode, d.pixelFormat) = (.shaderRead, .shared, .rgba16Float)
+        let picture = try #require(gpu.device.makeTexture(descriptor: d))
+        for level in 0..<picture.mipmapLevelCount {
+            let n = side >> level
+            picture.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: level, withBytes: [SIMD4<Float16>](repeating: SIMD4(repeating: Float16(level)), count: n * n), bytesPerRow: n * 8)
+        }
+        let library = try await gpu.library(GroundShader.source + """
+
+        kernel void softness(texture2d<float> sight [[texture(0)]], device float* out [[buffer(0)]], constant float4& d [[buffer(1)]], uint i [[thread_position_in_grid]]) {
+            float2 size = float2(sight.get_width(), sight.get_height());
+            out[i] = groundFlat(sight, float2(1, 0.4) + float2(float(i) / 4 / size.x, 0), d.xy / size, d.zw / size).r;
+        }
+        """)
+        let state = try await gpu.device.makeComputePipelineState(function: #require(library.makeFunction(name: "softness"))), queue = try #require(gpu.device.makeCommandQueue())
+        // (how many texels from one pixel to the next, across and down; and how soft that is by itself)
+        let all: [(steps: SIMD4<Float>, soft: Double)] = [(SIMD4(8, 0, 0, 2), 1), (SIMD4(0, 2, 8, 0), 1), (SIMD4(5, 5, -1.5, 1.5), 1.1), (SIMD4(4, 0, 0, 4), 2), (SIMD4(0, 0, 0, 2), 0), (SIMD4(repeating: 0), 0)]
+        for (steps, atTheEdge) in all {
+            let out = try #require(gpu.device.makeBuffer(length: count * 4, options: .storageModeShared)), c = try #require(queue.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder())
+            var given = steps
+            e.setComputePipelineState(state)
+            e.setTexture(picture, index: 0)
+            e.setBuffer(out, offset: 0, index: 0)
+            e.setBytes(&given, length: MemoryLayout<SIMD4<Float>>.size, index: 1)
+            e.dispatchThreads(MTLSize(width: count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+            e.endEncoding()
+            await withCheckedContinuation { done in
+                c.addCompletedHandler { _ in done.resume() }
+                c.commit()
+            }
+            #expect(c.error == nil)
+            let soft = UnsafeBufferPointer(start: out.contents().assumingMemoryBound(to: Float.self), count: count).map { Double($0) }
+            let leap = zip(soft, soft.dropFirst()).map { abs($1 - $0) }.max() ?? 9
+            #expect(abs(soft[0] - atTheEdge) < 0.3, "\(steps): \(soft[0])")
+            #expect(soft.allSatisfy(\.isFinite) && leap < 0.4, "\(steps): \(leap) levels at once")
+            // (200 texels beside it: 70 of them in one)
+            #expect(abs(soft[count - 1] - log2(70)) < 0.6, "\(steps): \(soft[count - 1])")
+        }
     }
 
     /// Another look: the old one's picture is not laid on the new one's land, nor is what the map still shows of the old one.

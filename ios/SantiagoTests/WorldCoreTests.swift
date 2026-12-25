@@ -9,6 +9,14 @@ import Testing
 
 /// The core of the world: where things land on the screen, what is loaded when, and when detail gives way.
 struct WorldFrameTests {
+    /// On a map that lies flat a bridge's deck stays above its underside; all else lies in the plane.
+    @Test func aDeckStaysAboveItsUnderside() {
+        let at = LocalFrame(zurich), flat = WorldFrame(camera(pitch: 0, bearing: 0), anchor: at, shift: 408), tilted = WorldFrame(camera(pitch: 60, bearing: 0), anchor: at, shift: 408)
+        let stands = flat.standing(at, height: 408), lies = flat.place(at, height: 408)
+        #expect(lies.rise == 0 && stands.rise > 0 && stands.rise <= 0.01 && stands.offset == lies.offset)
+        #expect(tilted.standing(at, height: 408).rise == tilted.place(at, height: 408).rise && tilted.rise > 0.01)
+    }
+
     private let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402), size = CGSize(width: 402, height: 874)
 
     private func camera(pitch: Double, bearing: Double, zoom: Double = 16) -> MapCamera { MapCamera(middle: zurich, zoom: zoom, pitch: pitch, bearing: bearing, size: size) }
@@ -511,12 +519,12 @@ struct WorldTileTests {
     /// Without a network a map that stands still is told when the last try is over: what waited for it goes on without. And a flat map loads nothing more.
     @Test func theEndIsToldAlsoWithoutANetwork() async throws {
         let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), fetch: { _ in throw URLError(.notConnectedToInternet) })
-        var told = 0
-        feed.arrived = { told += 1 }
+        var isOver = false
+        feed.arrived = { isOver = isOver || !feed.isBusy }
         let n = feed.add(Numbers()) { _, _ in Issue.record("there is none") }
         feed.want(n, (0..<20).map { .init(key: TileKey(0, $0, 0), rank: Float($0)) })
-        for _ in 0..<400 where told == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(told > 0 && !feed.isBusy && feed.counts.failed >= 10)
+        for _ in 0..<4000 where !isOver { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(isOver && !feed.isBusy && feed.counts.failed >= 10)
         feed.rest()
         let failed = feed.counts.failed
         feed.again()

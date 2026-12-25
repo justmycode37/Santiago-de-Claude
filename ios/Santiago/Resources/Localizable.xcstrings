@@ -28062,6 +28062,28 @@
         }
       }
     },
+    "No location found": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Standort gefunden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position introuvable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posizione non trovata"
+          }
+        }
+      }
+    },
     "No longer goes through": {
       "localizations": {
         "de": {
@@ -37860,6 +37882,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cerca una stazione"
+          }
+        }
+      }
+    },
+    "Search for a stop or a place instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suchen Sie stattdessen eine Haltestelle oder einen Ort."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cherchez plutôt un arrêt ou un lieu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca invece una fermata o un luogo."
           }
         }
       }
@@ -54843,6 +54887,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Posizione attuale"
+          }
+        }
+      }
+    },
+    "Your location is only approximate": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Standort ist nur ungefähr bekannt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre position n’est connue qu’approximativement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua posizione è nota solo approssimativamente"
           }
         }
       }

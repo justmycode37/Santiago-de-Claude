@@ -13,6 +13,7 @@ struct TrackingScreen: View {
     @Environment(\.accessibilityReduceMotion) private var still
     /// It was followed here: that it is not any more means that it has ended.
     @State private var wasFollowed = false
+    @State private var hand = ListHand()
 
     var body: some View {
         Group {
@@ -52,12 +53,19 @@ struct TrackingScreen: View {
                     }
                     .sceneScroll()
                     .softEdges()
+                    .onScrollPhaseChange { _, phase in hand.isOn = phase == .tracking || phase == .interacting }
                     .task(id: isWhole) {
+                        hand.begin()
+                        let whole = isWhole
                         // (from the start of the trip its heading stays to be seen, and once they are there no step is under way)
-                        guard isWhole, !tracking.isArrived, let now = tracking.currentStep, now > 0 else { return list.scrollTo(Self.top, anchor: .top) }
-                        // (once the sheet has its height, and the steps are there)
-                        guard (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
-                        withAnimation(still ? nil : .snappy) { list.scrollTo(StepAnchor(step: now), anchor: .top) }
+                        let step = isWhole && !tracking.isArrived ? tracking.currentStep.flatMap { $0 > 0 ? $0 : nil } : nil
+                        if step == nil { list.scrollTo(Self.top, anchor: .top) }
+                        // (once the sheet has its height, and the steps are there. Made small as the glide of before comes to its end, the list
+                        // loses the way to its top: then once more. Not out of somebody's hand)
+                        guard step != nil || !isWhole, (try? await Task.sleep(for: .milliseconds(350))) != nil, hand.isFree, isWhole == whole else { return }
+                        withAnimation(still ? nil : .snappy) {
+                            if let step { list.scrollTo(StepAnchor(step: step), anchor: .top) } else { list.scrollTo(Self.top, anchor: .top) }
+                        }
                     }
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
@@ -249,4 +257,14 @@ private struct TripButtons: View {
     private func share() async {
         if let link = await app.journeys.share(trip.journey) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
     }
+}
+
+/// Whether somebody has taken a list since it was about to move by itself. (No view is drawn for it.)
+final class ListHand {
+    /// A finger is on it.
+    var isOn = false { didSet { if isOn, !oldValue { took = true } } }
+    private var took = false
+    /// (the finger that pulled the sheet to this height by its list may still be on it: it counts only if it stays)
+    func begin() { took = false }
+    var isFree: Bool { !took && !isOn }
 }
