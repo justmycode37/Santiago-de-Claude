@@ -7,8 +7,9 @@ that it stands for it, `replaces`). The tiles lack 3,000 bridges, and where the 
 where that says nothing, a bridge that is of stone for Wikidata is one of arches.
 Pieces that run side by side at one height (two tracks, a road and its pavements) lie on one body: its middle line, and how far it reaches to either side.
 
-The file: "SNBR", a version, then all of it packed with raw deflate: the numbers of pieces and bodies, and columns, each with its length before it (see `write`).
-`BridgeFile` in the app reads it. Checked by `prove-bridges.py`.
+What holds them, piers above all, is the cadastral survey's where that is open, and OpenStreetMap's (`bridge_build.py`, `bridge_sources.py`).
+
+The file: `bridge_file.py`; `BridgeFile` in the app reads it. Checked by `prove-bridges.py`.
 
 Usage: python ios/scripts/make-bridges.py --cache folder       (numpy, scipy, DracoPy; the first time 160 MB of tiles and, of 800 MB of lines, another 150 MB are put into the folder)
 """
@@ -20,12 +21,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 import numpy as np
 import tool_lib
 tool_lib.http_get = functools.partial(tool_lib.http_get, ua="MapClient/1.0")
-import bridge_gaps, swiss_lines
+import bridge_build, bridge_file, bridge_gaps, bridge_sources, swiss_lines
+from bridge_file import deltas, varints
 from swiss_land import crossed, degrees, heading, land, metres, strip, surface, things
 from build_bridges import BASE, KEEP, TileFetch, deck_line, features, kind, local_proj, match_structure, nearest_on, simplify, structure, tile_leaves, top_surface, trim, width
 
 OUT = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
-VERSION = 2
 BOX = (5.9, 45.8, 10.5, 47.9)
 # (a dam is no bridge: a railway between two of them that the land's model has too low, `bridge_gaps.BETWEEN`)
 STRUCTURES = [None, "beam", "arch", "truss", "suspension", "cable-stayed", "dam"]
@@ -603,37 +604,25 @@ def thin(line, tol):
     return sorted(keep)
 
 
-def varints(values):
-    out = bytearray()
-    for v in values:
-        while v > 127:
-            out.append(v & 127 | 128)
-            v >>= 7
-        out.append(v)
-    return bytes(out)
-
-
-def signed(values):
-    v = np.asarray(values, dtype=np.int64)
-    return varints(((v << 1) ^ (v >> 63)).tolist())
-
-
-def deltas(lists):
-    return signed(np.diff(np.concatenate([[0], *lists]))) if lists else b""
-
-
-def write(all_, body, joined, bods, struct_of, opens=(), climbs=()):
-    """Pieces: how many points, kind (+ 16: another goes on at its first end, + 32: at its last, + 64: no map calls it a bridge, + 128: and what goes through below it lies on the land, though the maps have it as a tunnel), structure (+ 128: a funicular's, whose ends stay as high as they are), width (cm), half of the UUID, body + 1; then of all points longitude and latitude (quarters of a millionth of a degree) and height (cm), each as
-    the step from the one before. Bodies: how many points, structure (+ 16, + 32, + 128 as above); longitude, latitude, height, and how far to the left and to the right (cm)."""
+def write(all_, body, joined, bods, struct_of, opens=(), climbs=(), builds={}):
+    """The file (`bridge_file.py` says what is in it). - Parameter builds: what holds them, by ("body" | "piece", number)"""
     on = {body[i] for i in climbs if body[i] >= 0}
     cols = [varints([len(p[5]) for p in all_]), bytes(p[2] | j << 4 | (p[0] >= 2 * NEW) << 6 | (i in opens) << 7 for i, (p, j) in enumerate(zip(all_, joined))), bytes(struct_of.get(-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0], 0) | (i in climbs) << 7 for i, p in enumerate(all_)),
             varints([round(p[3] * 100) for p in all_]), b"".join(struct.pack("<I", int(p[1].strip("{")[:8], 16)) for p in all_), varints([b + 1 for b in body])]
     cols += [deltas([np.rint(p[5][:, i] * f).astype(np.int64) for p in all_]) for i, f in ((0, 4e6), (1, 4e6), (2, 100))]
     cols += [varints([len(b[0]) for b in bods]), bytes(b[1] | (n in on) << 7 for n, b in enumerate(bods))]
     cols += [deltas([np.rint(b[0][:, i] * f).astype(np.int64) for b in bods]) for i, f in ((0, 4e6), (1, 4e6), (2, 100), (3, 100), (4, 100))]
-    raw = struct.pack("<II", len(all_), len(bods)) + b"".join(struct.pack("<I", len(c)) + c for c in cols)
-    c = zlib.compressobj(9, zlib.DEFLATED, -15)
-    return b"SNBR" + struct.pack("<II", VERSION, len(raw)) + c.compress(raw) + c.flush()
+    return bridge_file.pack(len(all_), len(bods), cols + bridge_file.held([(MARGIN[p[2]],) * 2 for p in all_], [0.0] * len(all_), builds))
+
+
+def held(all_, body, bods, cache):
+    """What holds them: {("body" | "piece", number): `Build`}."""
+    given = [(("body", n), np.column_stack([*metres(b[0][:, 0], b[0][:, 1]), b[0][:, 2]]), b[0][:, 3], b[0][:, 4]) for n, b in enumerate(bods)]
+    given += [(("piece", i), np.column_stack([*metres(p[5][:, 0], p[5][:, 1]), p[5][:, 2]]), *(p[3] / 2 + MARGIN[p[2]],) * 2) for i, p in enumerate(all_) if body[i] < 0]
+    carriers = bridge_build.Carriers(given)
+    found = bridge_build.measured(carriers, bridge_sources.pillars(cache), bridge_sources.osm(cache)["supports"])
+    print(f"{sum(map(len, found.values()))} supports that others have measured hold {len(found)} of {len(given)}")
+    return {carriers.keys[n]: bridge_file.Build(supports=tuple(s)) for n, s in found.items()}
 
 
 def without_deck(ids, kinds, widths, lines, survey, cache):
@@ -800,6 +789,6 @@ if __name__ == "__main__":
     found = with_lines(found, *survey[:2])
     built = of_stone(found, of_osm(found, structures(), a.cache), a.cache)
     all_, body, joined, bods, opens, climbs = make(found, built, survey, a.cache)
-    data = write(all_, body, joined, bods, built, opens, climbs)
+    data = write(all_, body, joined, bods, built, opens, climbs, held(all_, body, bods, a.cache))
     OUT.write_bytes(data)
     print(f"{len(all_)} pieces, {sum(b >= 0 for b in body)} of them on {len(bods)} bodies, {len(data) / 1e6:.2f} MB, {time.time() - t:.0f} s: {OUT}")
