@@ -12352,24 +12352,24 @@
         }
       }
     },
-    "Cut to size and made smaller, darker where words stand on them.": {
+    "Cut to size and made smaller, darker where words stand on them, and some blurred towards their lower edge.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zugeschnitten und verkleinert, unter Texten abgedunkelt."
+            "value": "Zugeschnitten und verkleinert, unter Texten abgedunkelt und einige zum unteren Rand hin unscharf."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recadrées et réduites, assombries sous les textes."
+            "value": "Recadrées et réduites, assombries sous les textes, et certaines floutées vers le bord inférieur."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ritagliate e rimpicciolite, scurite sotto i testi."
+            "value": "Ritagliate e rimpicciolite, scurite sotto i testi, e alcune sfocate verso il bordo inferiore."
           }
         }
       }
