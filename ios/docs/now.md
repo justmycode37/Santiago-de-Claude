@@ -35,10 +35,10 @@ From 17:00 to 04:00, with Home set, a quiet line below the cards says when to le
   ("arrive by 05:00"), up to three pages before it when that has only cancelled ones or the first trains of the morning.
 - `LastWayStore` asks for it while the app is on screen, whatever page: again after ten minutes or 500 m, each minute from the half hour before it on (delays) or when the server was down (`LastWayAsks`).
 - Nothing is said at home (500 m), on board of something, on the way somewhere, or where home is near enough to walk (the longest walk of Settings). An open journey that arrives in the evening says it for where it goes
-  ([journeys.md](journeys.md)).
+  ([journeys.md](journeys.md)). At home the position is not kept fresh for it either: it looks every ten minutes whether you have gone out.
 - Half an hour before it is time to leave the app says so once, on every page; again when it is more than five minutes sooner than said, or has left already (`LastWayTold`).
 - **With the app closed** iOS lets it ask nothing. "Remind me" on the line books a notification for that moment, which says from which stop, and as of when that was known (`LastWayReminder`). It moves with what is
-  heard while the app is open, and goes when you are home or on a journey there. It is not booked by itself: with the app closed nobody would know that you have gone home meanwhile, or that a train is off.
+  heard while the app is open, and goes when you are home or on a journey there, when there is none any more, and when Home is another place. It is not booked by itself: with the app closed nobody would know that you have gone home meanwhile, or that a train is off.
 
 ## Where you are
 

@@ -11,15 +11,17 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
     /// Where from, and when that was asked.
     var from: LatLon
     var asked: Double
+    /// Home, as it was then.
+    var to: LatLon?
     /// The first ride: "S3", "Bern".
     var line = ""
     var stop = ""
 
-    init(leave: Double, ride: Double, from: LatLon, asked: Double, line: String = "", stop: String = "") {
-        (self.leave, self.ride, self.from, self.asked, self.line, self.stop) = (leave, ride, from, asked, line, stop)
+    init(leave: Double, ride: Double, from: LatLon, to: LatLon? = nil, asked: Double, line: String = "", stop: String = "") {
+        (self.leave, self.ride, self.from, self.to, self.asked, self.line, self.stop) = (leave, ride, from, to, asked, line, stop)
     }
-    init(_ j: Journey, from: LatLon, asked: Double) {
-        self.init(leave: Double(j.dep), ride: LastConnection.rides(j).timeIntervalSince1970, from: from, asked: asked,
+    init(_ j: Journey, from: LatLon, to: LatLon, asked: Double) {
+        self.init(leave: Double(j.dep), ride: LastConnection.rides(j).timeIntervalSince1970, from: from, to: to, asked: asked,
                   line: j.rides.first?.line.label ?? "", stop: j.rides.first?.from.stopName ?? "")
     }
 
@@ -77,6 +79,8 @@ nonisolated struct LastWayAsks: Sendable {
     static let againS = 600.0, soonS = 60.0
 
     private(set) var last: LastWay?
+    /// The answer for here is that there is none: near enough to walk, or nothing goes.
+    private(set) var hasNone = false
     private var from: LatLon?
     private var key: Key?
     private var at = -Double.infinity
@@ -89,6 +93,7 @@ nonisolated struct LastWayAsks: Sendable {
         if isSame, abs(now - at) < (isDown || isNear(now) ? Self.soonS : Self.againS) { return nil }
         // (of another evening, or to another Home)
         if key != self.key { last = nil }
+        if !isSame { hasNone = false }
         (self.from, self.key, at, isDown) = (from, key, now, false)
         turn += 1
         return turn
@@ -100,6 +105,7 @@ nonisolated struct LastWayAsks: Sendable {
     @discardableResult
     mutating func answered(_ turn: Int, _ answer: Answer) -> Bool {
         guard turn == self.turn else { return false }
+        hasNone = if case .found(nil) = answer { true } else { false }
         switch answer {
         case .found(let l): last = l
         case .failed(let down):
@@ -113,7 +119,7 @@ nonisolated struct LastWayAsks: Sendable {
     mutating func gaveUp(_ turn: Int) { if turn == self.turn { at = -.infinity } }
     /// Nothing to ask any more: what comes is not wanted.
     mutating func forget() {
-        (last, from, key, at, isDown) = (nil, nil, nil, -.infinity, false)
+        (last, hasNone, from, key, at, isDown) = (nil, false, nil, nil, -.infinity, false)
         turn += 1
     }
 }

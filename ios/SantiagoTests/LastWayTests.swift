@@ -76,6 +76,20 @@ final class LastWayTests: XCTestCase {
         XCTAssertNil(asks.last, "to another Home: nothing is known")
     }
 
+    func testThatThereIsNoneIsKnownForHereOnly() {
+        var asks = LastWayAsks()
+        let now = at("22:00"), far = LatLon(lat: 46.96, lon: 7.44)
+        XCTAssertFalse(asks.hasNone, "nothing is known yet")
+        asks.answered(asks.ask(from: here, key: key, now: now)!, .found(nil))
+        XCTAssertTrue(asks.hasNone)
+        let turn = asks.ask(from: far, key: key, now: now + 60)!
+        XCTAssertFalse(asks.hasNone, "of another place nothing is known")
+        asks.answered(turn, .failed(isDown: true))
+        XCTAssertFalse(asks.hasNone, "no answer is not that there is none")
+        asks.answered(asks.ask(from: far, key: key, now: now + 120)!, .found(way("00:11", from: far)))
+        XCTAssertFalse(asks.hasNone)
+    }
+
     func testAnAnswerThatComesTooLateAndOneGivenUp() {
         var asks = LastWayAsks()
         let now = at("22:00"), first = asks.ask(from: here, key: key, now: now)!, second = asks.ask(from: here, key: key, now: now + 600)!
