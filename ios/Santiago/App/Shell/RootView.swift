@@ -10,9 +10,6 @@ struct RootView: View {
     @Environment(LiveVehiclesStore.self) private var live
 
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     /// Off-screen pages mount lazily on first visit (or quiet idle for the map) and stay alive once mounted (docs/layout.md).
     @State private var mapMounted = false
@@ -23,11 +20,6 @@ struct RootView: View {
     }
     private var wantsExplore: Bool {
         app.page == .explore || !app.paths[.explore].isEmpty
-    }
-
-    /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
-    private var hasWhiteClock: Bool {
-        scheme == .light && contrast != .increased && !isOpaque && app.isOnPhoto && !app.hasCover(search)
     }
 
     var body: some View {
@@ -42,11 +34,11 @@ struct RootView: View {
                 .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
                 .zIndex(2)
         }
-        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto()).ignoresSafeArea(.keyboard) } }
+        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto(isTop: true)).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
         .modifier(ShellNotices(isOn: !sheetIsUp))
-        .background { WhiteClock(isOn: hasWhiteClock) }
+        .background { PageClock() }
         .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
@@ -84,7 +76,8 @@ struct RootView: View {
         .task {
             // Preload the active map style JSON and last-frame map snapshot off the main thread right after frame 1
             // so even an early tap on Map shows land immediately with zero main-thread file I/O.
-            let style = MapStyle(MapTheme(dark: scheme == .dark, satellite: app.map.style == .satellite, textScale: 1))
+            let dark = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.traitCollection.userInterfaceStyle == .dark
+            let style = MapStyle(MapTheme(dark: dark, satellite: app.map.style == .satellite, textScale: 1))
             MapStyle.preload(style)
             MapSnapshot.preload(style: style)
             if app.map.in3D { WorldGPU.prewarm() }
@@ -99,8 +92,9 @@ struct RootView: View {
             #endif
             guard !mapMounted else { return }
             await waitUntilQuiet()
-            guard !Task.isCancelled, !mapMounted else { return }
-            if app.map.usesMap || app.map.wantsBackgroundMount { mapMounted = true }
+            guard !Task.isCancelled else { return }
+            Task { await ExploreGallery.shared.load() }
+            if !mapMounted, app.map.usesMap || app.map.wantsBackgroundMount { mapMounted = true }
         }
         #if DEBUG || SANTIAGO_START_BENCH
         .background { if StartBench.isEnabled { StartBenchHost() } }
@@ -139,7 +133,7 @@ struct RootView: View {
             }
             page(.now) { PageStack(page: .now) { NowPage() } }
             if exploreMounted || wantsExplore {
-                page(.explore) { PageStack(page: .explore) { ExplorePage() } }
+                page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore())
             }
         }
     }
@@ -154,6 +148,32 @@ struct RootView: View {
             .animation(.easeOut(duration: 0.16), value: isShown)
             .zIndex(isShown ? 1 : 0) // (what is tapped or read at a point is the front page's, whatever lies behind)
     }
+}
+
+/// When Explore's photos are made and loaded, and when they have to go (`PhotoStage`, `PhotoShelf`).
+private struct PhotosOfExplore: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scene
+    private let gallery = ExploreGallery.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.page == .explore && scene != .background, initial: true) { gallery.turn(inFront: $1) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in gallery.memoryIsShort() }
+            .onChange(of: app.journeys.isOnline) { if $1 { gallery.retry() } }
+    }
+}
+
+/// Whether the clock is white. (Of its own: as one scrolls through the photos of Explore it changes, and the frame need not be made anew.)
+private struct PageClock: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
+    var body: some View { WhiteClock(isOn: scheme == .light && app.isTopDark(isSolid: contrast == .increased || isOpaque) && !app.hasCover(search)) }
 }
 
 extension AppModel {

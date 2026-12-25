@@ -11,11 +11,11 @@
 #   ios/scripts/bench-start-local.sh                           # build both, then measure (~12 min on a quiet Mac)
 #   ios/scripts/bench-start-local.sh --build-only              # build Base + HEAD Release .apps only
 #   ios/scripts/bench-start-local.sh --measure-only            # measure prebuilt .apps in --out (zero compile load)
-#   ios/scripts/bench-start-local.sh --base e8122e161 --rounds 10 --early-rounds 5 --out /tmp/santiago-bench-start
+#   ios/scripts/bench-start-local.sh --base 3203a9ea2 --rounds 10 --early-rounds 5 --out /tmp/santiago-bench-start
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BASE_REF="e8122e161"
+BASE_REF="3203a9ea2"
 ROUNDS=10
 EARLY_ROUNDS=5
 OUT_DIR="/tmp/santiago-bench-start"
@@ -100,6 +100,7 @@ build_one() {
     -derivedDataPath "$dd" "${sp_arg[@]}" \
     -destination 'generic/platform=iOS Simulator' \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES \
+    COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf \
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SANTIAGO_START_BENCH' build > "$log_file" 2>&1 \
     || { grep -E "error:" "$log_file" | sort -u | head -60 >&2; exit 1; }
   grep -E "\.swift.*warning:" "$log_file" | sort -u | head -20 || true

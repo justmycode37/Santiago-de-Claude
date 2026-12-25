@@ -171,15 +171,15 @@ diff --git a/ios/Santiago/App/Shell/RootView.swift b/ios/Santiago/App/Shell/Root
 index b4696cbac..41ea53c5e 100644
 --- a/ios/Santiago/App/Shell/RootView.swift
 +++ b/ios/Santiago/App/Shell/RootView.swift
-@@ -18,6 +18,7 @@ struct RootView: View {
-     }
+@@ -10,6 +10,7 @@ struct RootView: View {
+     private var sheetIsUp: Bool { app.sheetIsUp(search) }
  
      var body: some View {
 +        let _ = StartBench.mark("root_body_first")
          ZStack(alignment: .bottom) {
              // (what is typed in is the strip's field, or one of an opened page: then the page ends at the keyboard, which covers strip and tabs)
              pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
-@@ -44,11 +45,14 @@ struct RootView: View {
+@@ -36,11 +37,14 @@ struct RootView: View {
          .stationsAhead(app)
          .outdoorNotices()
          .onAppear {
@@ -1185,7 +1185,7 @@ index 3558f4211..1c943380a 100644
          self.places = places
          session = SearchSession(env: .init(places: places, context: { SearchContext.bern }))
      }
-@@ -103,38 +103,40 @@ final class SearchStore {
+@@ -103,39 +103,41 @@ final class SearchStore {
          #if DEBUG
          SearchScenes.store = self
          #endif
@@ -1199,6 +1199,7 @@ index 3558f4211..1c943380a 100644
 -        history.whenCleared = { [weak self] in
 -            self?.closeNotice() // (its "Undo" may be of what is erased now)
 -            PlaceImages.forget()
+-            ExploreGallery.shared.forget()
 -            NowKept.forget()
 -            OutsideMemory.clear()
 -        }
@@ -1227,6 +1228,7 @@ index 3558f4211..1c943380a 100644
 +            history.whenCleared = { [weak self] in
 +                self?.closeNotice() // (its "Undo" may be of what is erased now)
 +                PlaceImages.forget()
++                ExploreGallery.shared.forget()
 +                NowKept.forget()
 +                OutsideMemory.clear()
 +            }

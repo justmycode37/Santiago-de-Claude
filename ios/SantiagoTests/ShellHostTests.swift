@@ -78,6 +78,21 @@ final class ShellHostTests: XCTestCase {
         }
     }
 
+    /// Explore's photos lie under the clock with every setting and are shaded for white; the map's edge is solid with Increase Contrast.
+    func testTheClockIsWhiteOverPhotos() {
+        let app = AppModel(), was = app.map.style
+        defer { app.map.style = was }
+        app.page = .explore
+        XCTAssertEqual([false, true].map(app.isTopDark), [true, true], "white clock from the first frame before lazy Explore mounts")
+        app.photoTop.page = false
+        XCTAssertEqual([false, true].map(app.isTopDark), [false, false])
+        app.photoTop.page = true
+        XCTAssertEqual([false, true].map(app.isTopDark), [true, true])
+        app.page = .map
+        app.map.style = .satellite
+        XCTAssertEqual([false, true].map(app.isTopDark), [true, false])
+    }
+
     func testTheWhiteClockGoesWithItsPage() throws {
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         let spot = WhiteClock.Spot()
@@ -482,6 +497,26 @@ final class ShellHostTests: XCTestCase {
         try await expect([.opened], "back on the opened page")
     }
 
+    /// The cover of Explore: its heading first, though it lies in the middle of the photo, then the cards, each with its place among them.
+    func testTheCoverIsReadInItsOrder() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)), now = AppClock.now
+        let list = ["a", "b"].map { Suggestion(id: "trip:\($0)", kind: .trip, name: "Town \($0)", why: .sight(kind: "town"), at: SportPoint(7.44, 46.95), km: 12, travel: .takes(minutes: 40, arrival: now, by: .train)) }
+        let cover = ExploreCover(list: list, picks: [:], opening: nil, data: ExploreData(), isReady: true, size: CGSize(width: 390, height: 640), clock: 60, foot: 0, softEnd: 100, isShown: false, looksAt: { _ in }) { _ in }
+        window.rootViewController = UIHostingController(rootView: cover.environment(AppModel()).environment(SearchStore()))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        var read: [[String]] = []
+        for _ in 0..<250 where read.count < 2 {
+            try await Task.sleep(for: .milliseconds(20))
+            read = VoiceOverTree.values(in: window)
+        }
+        XCTAssertEqual(read.first?.first, "Explore")
+        XCTAssertEqual(read.dropFirst().first?.last, "1 of 2", "\(read)")
+        XCTAssertTrue(read.dropFirst().first?.first?.contains("Town a") ?? false, "\(read)")
+    }
+
     /// A card has two layouts with buttons of the same names (`MapSheet`): VoiceOver finds those of the one that is seen.
     func testOnlyTheLayoutOfACardThatIsSeenIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)
@@ -568,6 +603,8 @@ enum VoiceOverTree {
     /// All of them, and where they are.
     static func frames(in window: UIWindow) -> [(name: String, frame: CGRect)] { elements(of: window).compactMap { e in e.accessibilityLabel.map { ($0, e.accessibilityFrame) } } }
     static func labels(in window: UIWindow) -> [String] { elements(of: window).compactMap(\.accessibilityLabel) }
+    /// Each with its value, in the order they are read.
+    static func values(in window: UIWindow) -> [[String]] { elements(of: window).compactMap { e in e.accessibilityLabel.map { [$0, e.accessibilityValue ?? ""] } } }
     /// Where the first of that name is (in the window, which fills the screen).
     static func frame(of names: Set<String>, in window: UIWindow) -> CGRect? { elements(of: window).first { $0.accessibilityLabel.map(names.contains) == true }?.accessibilityFrame }
 
