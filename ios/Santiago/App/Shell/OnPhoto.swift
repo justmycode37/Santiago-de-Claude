@@ -76,5 +76,10 @@ struct WhiteClock: UIViewRepresentable {
 
 extension AppModel {
     /// The map is on show with its aerial photos.
-    var isOnPhoto: Bool { page == .map && map.style == .satellite && !searching }
+    var isOnPhoto: Bool {
+        #if DEBUG
+        if page == .explore, ExploreDraft.shown == .film { return !searching }
+        #endif
+        return page == .map && map.style == .satellite && !searching
+    }
 }

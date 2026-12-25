@@ -31,6 +31,7 @@ enum DebugScene {
         },
     ].merging(ExploreScenes.all) { a, _ in a }
         .merging(ShellScenes.all) { a, _ in a }
+        .merging(ExploreDraft.scenes) { a, _ in a }
         .merging(MapScenes.all) { a, _ in a }
         .merging(JourneyScenes.all) { a, _ in a }
         .merging(LiveScenes.all) { a, _ in a }

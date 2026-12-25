@@ -19,6 +19,14 @@ struct ExplorePage: View {
     #endif
 
     var body: some View {
+        #if DEBUG
+        if let draft = ExploreDraft.shown { ExploreDraftPage(draft: draft) } else { page }
+        #else
+        page
+        #endif
+    }
+
+    private var page: some View {
         PageFrame("Explore") {
             VStack(alignment: .leading, spacing: 28) {
                 today
