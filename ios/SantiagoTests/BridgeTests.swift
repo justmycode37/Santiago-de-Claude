@@ -291,6 +291,28 @@ struct BridgeTests {
         #expect(same.swaps.isEmpty && same.runs.count == 1)
     }
 
+    /// A road goes over into the land behind a landmark's bridge as it does behind any other: from the end of the survey's line, on which the model's deck lies, at the height that comes to there, and without the plain deck.
+    @Test(arguments: [0x6122A816, 0x577F1CC5, 0xE357F73B] as [UInt32]) func aRoadMeetsALandmarksBridge(id: UInt32) throws {
+        let i = try #require(Self.whole), f = i.file, n = try #require(f.pieces.firstIndex { $0.id == id }), p = f.pieces[n], key = try #require(i.cells.first { $0.value.pieces.contains { Int($0) == n } }?.key)
+        let a = f.points[p.points.lowerBound], b = f.points[p.points.upperBound - 1], frame = LocalFrame(BridgeFile.place(a)), way = frame.metres(BridgeFile.place(b)), (from, to) = (Double(a.z) / 100, Double(b.z) / 100)
+        // The land lies 0.3 m below both ends, and far below in between.
+        func land(_ q: SIMD2<Double>) -> Double { simd_length(q) < 14 ? from - 0.3 : simd_distance(q, way) < 14 ? to - 0.3 : min(from, to) - 12 }
+        var road: [(q: SIMD2<Double>, z: Double, there: Int16)] = []
+        for isLong in [true, false] {
+            let m = BridgeMesh(i, key, isLong: isLong, without: [id]) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
+            for k in m.part(.laid) {
+                let v = m.vertices[Int(m.indices[k])], at = SIMD2(Double(v.x), Double(v.y)) * (m.step * m.frame.metre), q = SIMD2(m.frame.x - frame.x + at.x, frame.y - m.frame.y + at.y) / frame.metre
+                if v.tone == p.way.rawValue | BridgeMesh.laid { road.append((q, m.base + Double(v.z) * m.step, v.high)) }
+            }
+        }
+        #expect(!p.goesOn.first || !p.goesOn.last)
+        for (isOn, end) in [(p.goesOn.first, SIMD2<Double>.zero), (p.goesOn.last, way)] where !isOn {
+            let here = road.filter { simd_distance($0.q, end) < 13 }, first = here.filter { simd_distance($0.q, end) < 0.1 }
+            #expect(!first.isEmpty && first.allSatisfy { abs($0.z - land(end) - 0.06) < 0.05 && $0.there == 100 }, "\(first)")
+            #expect(here.allSatisfy { $0.z > land($0.q) && $0.z < land($0.q) + 0.12 } && here.contains { $0.there == 0 && simd_distance($0.q, end) > 8 })
+        }
+    }
+
     /// A landmark's bridge and the plain one are never both there, and never neither: from the very frame on in which the landmark comes or goes the other is drawn, without a new mesh. One nobody told of before is made again in the next frame, without a second's wait.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: [true, false]) func aLandmarkTakesItsPlaceAtOnce(isKnown: Bool) async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), queue = try #require(device.makeCommandQueue())
