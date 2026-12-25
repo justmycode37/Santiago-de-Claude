@@ -108,7 +108,7 @@ private struct MapTraveller: View {
             .onChange(of: phase) { _, now in if now == .active { hand(app.location.location) } }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in
                 app.map.showsUser = may
-                if !may, app.location.location == nil { app.map.forgetPlace() }
+                if !may, app.location.location == nil { app.map.forgetPlace(); NearbyKept.forget() }
             }
     }
 }

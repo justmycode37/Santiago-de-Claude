@@ -24,13 +24,16 @@ final class StopStore: StopDirectory {
         return index
     }
 
-    /// The nearest stops, by their nearest edge.
+    /// The nearest stops, by their nearest edge. Reads `PlatformPack` directly without waiting for `StopIndex`.
     func nearestStops(to c: CLLocationCoordinate2D, count: Int, within metres: Double) async -> [NearbyStop] {
-        guard let pack = await load()?.pack else { return [] }
-        return pack.stops(near: c, within: metres).prefix(count).map { near in
-            let e = near.stop.edges[near.edge]
-            return NearbyStop(id: String(near.stop.uic), name: near.stop.name, coordinate: e.coordinate, distance: near.distance)
-        }
+        let pack = index?.pack ?? (await StartBench.spanAsync("platforms_unpack") { await PlatformStore.shared.pack() })
+        guard let pack else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            pack.stops(near: c, within: metres).prefix(count).map { near in
+                let e = near.stop.edges[near.edge]
+                return NearbyStop(id: String(near.stop.uic), name: near.stop.name, coordinate: e.coordinate, distance: near.distance)
+            }
+        }.value
     }
 }
 

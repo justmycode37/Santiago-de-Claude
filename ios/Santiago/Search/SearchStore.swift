@@ -115,6 +115,7 @@ final class SearchStore {
                 self?.closeNotice() // (its "Undo" may be of what is erased now)
                 PlaceImages.forget()
                 NowKept.forget()
+                NearbyKept.forget()
                 OutsideMemory.clear()
             }
             saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }

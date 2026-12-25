@@ -92,10 +92,11 @@ final class ShellHostTests: XCTestCase {
 
     /// Now's kept connections tell where you went: they go when the search history is switched off, whichever screen does it.
     func testSwitchingTheHistoryOffForgetsNowsConnections() async throws {
-        let app = AppModel(), search = SearchStore(), wasOn = app.settings.settings.searchHistory, was = UserDefaults.standard.data(forKey: NowKept.key)
+        let app = AppModel(), search = SearchStore(), wasOn = app.settings.settings.searchHistory, was = UserDefaults.standard.data(forKey: NowKept.key), wasNearby = UserDefaults.standard.data(forKey: NearbyKept.key)
         defer {
             app.settings.settings.searchHistory = wasOn
             UserDefaults.standard.set(was, forKey: NowKept.key)
+            UserDefaults.standard.set(wasNearby, forKey: NearbyKept.key)
         }
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         app.settings.settings.searchHistory = true
@@ -104,10 +105,12 @@ final class ShellHostTests: XCTestCase {
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(200)) // (SwiftUI has seen it)
         UserDefaults.standard.set(Data("{}".utf8), forKey: NowKept.key)
+        UserDefaults.standard.set(Data("{}".utf8), forKey: NearbyKept.key)
         search.flash("Removed", undo: {})
         app.settings.settings.searchHistory = false
         for _ in 0..<500 where search.notice != nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertNil(UserDefaults.standard.data(forKey: NowKept.key))
+        XCTAssertNil(UserDefaults.standard.data(forKey: NearbyKept.key))
         XCTAssertNil(search.notice)
     }
 

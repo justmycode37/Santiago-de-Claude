@@ -63,6 +63,14 @@ final class NowStore {
     /// Neither, or which of the two is still to be set.
     var missing: [SavedRole] { [.home, .work].filter { search.saved.get($0) == nil } }
 
+    /// Populates cached cards synchronously before the first frame from what is kept on the device.
+    func hydrate() {
+        #if DEBUG
+        if isStandIn { return }
+        #endif
+        update(inOrder: true)
+    }
+
     /// The page is on show: until the task ends the cards follow what is saved, where you are and the time.
     func run() async {
         #if DEBUG
@@ -107,7 +115,8 @@ final class NowStore {
             guard let from = s.j.from.place.historyPlace, let to = s.j.to.place.historyPlace else { return nil }
             return .init(id: s.id, from: from, to: to)
         }
-        let wanted = NowTargets.targets(saved: search.saved.list, journeys: journeys, history: search.history.isOn() ? search.history.log.list : [], here: here,
+        let useHistory = app.settings.settings.searchHistory && search.history.isOn()
+        let wanted = NowTargets.targets(saved: search.saved.list, journeys: journeys, history: useHistory ? search.history.log.list : [], here: here,
                                         hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
         let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
         if targets == cards.map(\.target) { return }
@@ -142,9 +151,9 @@ final class NowStore {
                 let end = JourneyEnd(c.target.to.searchResult.appPlace)
                 let trip = JourneyTrip(from: JourneyEnd(.currentLocation(from.coordinate)), to: end, query: JourneyTimeQuery(), options: options, lessOutside: less)
                 let id = c.id
-                group.addTask { [engine, shelter] in
+                group.addTask { [engine, shelter, less] in
                     do {
-                        let r = try await trip.plan(engine, shelter: shelter()).result
+                        let r = try await trip.plan(engine, shelter: less ? shelter() : .empty).result
                         return (id, .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? [])).compactMap { NowOption(JourneyTimeline($0, destination: "")) }))
                     } catch { return (id, .failure(error)) }
                 }

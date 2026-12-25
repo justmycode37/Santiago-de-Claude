@@ -50,14 +50,19 @@ final class NearbyDepartures {
     /// The stops are those of a rough place: how far they are nobody knows.
     private(set) var isRough = false
 
-    @ObservationIgnored private let ask: @Sendable (NearbyStop) async throws -> [BoardDeparture]
+    @ObservationIgnored private let ask: @Sendable (NearbyStop) async throws -> (departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var anchor: CLLocationCoordinate2D?
     /// How wide the place is that they were asked for, in metres; nil: exact.
     @ObservationIgnored private var circle: Double?
     @ObservationIgnored private var refreshed: ContinuousClock.Instant? // (not the app's clock, which can jump)
     /// The last board of each stop. (Not observed: a new one that says the same only makes it younger.)
     @ObservationIgnored private var kept: [String: NearbyBoard] = [:]
+    @ObservationIgnored private var rawResponses: [String: Kante_V1_DeparturesResponse] = [:]
+    @ObservationIgnored private var deletions = NearbyKept.deletions
+    /// Whether live boards may be persisted to `NearbyKept` for the next launch's first frame.
+    @ObservationIgnored var savesKept: () -> Bool = { false }
     /// Counts the boards that say something else.
     private var changes = 0
     @ObservationIgnored private var version = 0
@@ -73,9 +78,37 @@ final class NearbyDepartures {
     /// Back on the page it asks at once, but for an answer that has only just come.
     static let justS = 5.0
 
-    init(now: @escaping () -> Date = { AppClock.now }, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
+    init(now: @escaping () -> Date = { AppClock.now }, defaults: UserDefaults = .standard, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
         self.now = now
-        self.ask = ask ?? { try await Self.board($0, .shared) }
+        self.defaults = defaults
+        if let ask {
+            self.ask = { (try await ask($0), nil) }
+        } else {
+            self.ask = { try await Self.fetchBoard($0, .shared) }
+        }
+    }
+
+    /// Hydrates stored stops and boards synchronously before the first frame (marked `isKept`, so always shown with `asOf`,
+    /// never with a live dot) while leaving `anchor` unset so the first GPS fix refreshes them live.
+    func hydrate(now t: Date? = nil) {
+        guard !AppClock.shared.isSimulated, stops.isEmpty else { return }
+        let at = t ?? now()
+        guard let snap = NearbyKept.read(defaults), snap.isValid(at: at.timeIntervalSince1970) else { return }
+        let savedDate = Date(timeIntervalSince1970: snap.at)
+        var restored: [Stop] = []
+        for entry in snap.entries {
+            guard let response = try? Kante_V1_DeparturesResponse(serializedBytes: entry.board) else { continue }
+            let board = NearbyBoard(departures: DepartureBoard.board(response), at: savedDate, isKept: true)
+            if case .departures(let services, _) = NearbyBoard.shown(board, failed: false, every: Self.every, now: at), !services.isEmpty {
+                let ns = NearbyStop(id: entry.id, name: entry.name, coordinate: CLLocationCoordinate2D(latitude: entry.lat, longitude: entry.lon), distance: entry.distance)
+                restored.append(Stop(stop: ns))
+                kept[ns.id] = board
+            }
+        }
+        guard !restored.isEmpty else { return }
+        isRough = snap.isRough
+        stops = restored
+        phase = .shown
     }
 
     /// Something is shown, or was looked for.
@@ -130,6 +163,14 @@ final class NearbyDepartures {
     /// Renews what is shown for the stops near `c`: when it moved, when it is older than `after` seconds, or when asked to. nil, not known
     /// where that is just now: those of before. `within`: only the stops so near, in metres, as `c` is no more than the middle of a rough place.
     func refresh(near place: CLLocationCoordinate2D?, within: Double? = nil, directory: StopDirectory?, after: Double = NearbyBoard.everyS, force: Bool = false) async {
+        if deletions != NearbyKept.deletions {
+            deletions = NearbyKept.deletions
+            let hadOnlyKept = !isStarted && kept.values.allSatisfy(\.isKept)
+            kept = kept.filter { !$0.value.isKept }
+            rawResponses = [:]
+            if hadOnlyKept { (stops, phase) = ([], .loading) }
+            changes += 1
+        }
         guard let directory, let c = place ?? anchor else { return }
         let within = place == nil ? circle : within
         let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
@@ -152,29 +193,59 @@ final class NearbyDepartures {
             stops = near.map { s in Stop(stop: s, failed: stops.first { $0.id == s.id }?.failed ?? false) }
         }
         if phase != .shown { phase = .shown }
-        await withTaskGroup(of: (String, [BoardDeparture]?).self) { group in
+        var gotFresh = false
+        await withTaskGroup(of: (String, (departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)?).self) { group in
             for s in near { group.addTask { [ask] in (s.id, try? await ask(s)) } }
-            for await (id, board) in group {
+            for await (id, answer) in group {
                 // (cancelled is not failed: the page was left)
                 guard request == version, !Task.isCancelled, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
-                if let board {
-                    let new = NearbyBoard(departures: board, at: now()), old = kept[id]
+                if let answer {
+                    let new = NearbyBoard(departures: answer.departures, at: now()), old = kept[id]
                     kept[id] = new
+                    if let raw = answer.raw { rawResponses[id] = raw; gotFresh = true }
                     // (one that was shown with its age is live again)
                     if old.map({ !$0.looksLike(new, now: new.at) || $0.isOld(new.at, every: Self.every) }) ?? true { changes += 1 }
                 }
-                if stops[i].failed != (board == nil) { stops[i].failed = board == nil }
+                if stops[i].failed != (answer == nil) { stops[i].failed = answer == nil }
             }
         }
-        if request == version { refreshed = Task.isCancelled ? nil : .now }
-        if kept.count > 20 { kept = kept.filter { k, _ in stops.contains { $0.id == k } } }
+        if request == version {
+            refreshed = Task.isCancelled ? nil : .now
+            if gotFresh, !Task.isCancelled, deletions == NearbyKept.deletions, savesKept(), !AppClock.shared.isSimulated {
+                saveKept(near: c, isRough: within != nil)
+            }
+        }
+        if kept.count > 20 {
+            let live = Set(stops.map(\.id))
+            kept = kept.filter { live.contains($0.key) }
+            rawResponses = rawResponses.filter { live.contains($0.key) }
+        }
     }
 
-    private nonisolated static func board(_ s: NearbyStop, _ kante: KanteClient) async throws -> [BoardDeparture] {
+    private func saveKept(near c: CLLocationCoordinate2D, isRough: Bool) {
+        let t = now().timeIntervalSince1970
+        let items: [(NearbyStop, Kante_V1_DeparturesResponse)] = stops.compactMap { entry in
+            guard let raw = rawResponses[entry.id] else { return nil }
+            return (entry.stop, raw)
+        }
+        guard !items.isEmpty else { return }
+        nonisolated(unsafe) let defaults = defaults
+        Task.detached(priority: .utility) {
+            let entries: [NearbyKept.Entry] = items.compactMap { stop, raw in
+                guard let data = NearbyKept.pack(raw, now: t) else { return nil }
+                return NearbyKept.Entry(id: stop.id, name: stop.name, lat: stop.coordinate.latitude, lon: stop.coordinate.longitude, distance: stop.distance, board: data)
+            }
+            guard !entries.isEmpty else { return }
+            NearbyKept(lat: c.latitude, lon: c.longitude, isRough: isRough, at: t, entries: entries).write(defaults)
+        }
+    }
+
+    private nonisolated static func fetchBoard(_ s: NearbyStop, _ kante: KanteClient) async throws -> (departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?) {
         var r = Kante_V1_DeparturesRequest()
         r.station = s.place.kanteID ?? s.id
         r.limit = 200
-        return DepartureBoard.board(try await kante.departures(r))
+        let raw = try await kante.departures(r)
+        return (DepartureBoard.board(raw), raw)
     }
 }
 

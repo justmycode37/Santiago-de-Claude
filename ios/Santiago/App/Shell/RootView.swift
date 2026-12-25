@@ -76,7 +76,7 @@ struct RootView: View {
         .onChange(of: wantsExplore) { _, on in if on, !exploreMounted { exploreMounted = true } }
         .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
         .onChange(of: app.location.isAuthorized) { _, may in
-            if !may, app.location.location == nil { app.map.forgetPlace() }
+            if !may, app.location.location == nil { app.map.forgetPlace(); NearbyKept.forget() }
         }
         .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
         .task {
@@ -112,7 +112,7 @@ struct RootView: View {
             if mapMounted || wantsMap {
                 page(.map) { MapPage() }
             }
-            page(.now) { PageStack(page: .now) { NowPage() } }
+            page(.now) { PageStack(page: .now) { NowPage(app: app, search: search) } }
             if exploreMounted || wantsExplore {
                 page(.explore) { PageStack(page: .explore) { ExplorePage() } }
             }

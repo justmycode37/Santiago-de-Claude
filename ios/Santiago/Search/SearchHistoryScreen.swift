@@ -9,6 +9,7 @@ struct HistoryOff: View {
         Color.clear.onChange(of: settings.settings.searchHistory) { _, isOn in
             guard !isOn else { return }
             NowKept.forget()
+            NearbyKept.forget()
             search.closeNotice()
         }
     }

@@ -150,7 +150,7 @@ final class AppModel {
         let is3D = StartBench.span("world_diary_start") { map.startAgain(self.settings.settings.map3d) } // (before the map is made)
         if is3D != self.settings.settings.map3d { self.settings.settings.map3d = is3D }
         map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
-        if !self.location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
+        if !self.location.isAuthorized { map.forgetPlace(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
