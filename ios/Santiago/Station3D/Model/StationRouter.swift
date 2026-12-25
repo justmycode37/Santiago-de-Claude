@@ -557,6 +557,7 @@ nonisolated enum StationRouter {
                 if let c, c.dist <= atMaxM {
                     var e = End(edge: c.edge, s: c.s, point: c.point, stop: first.stop, closedStop: first.closedStop, at: true)
                     if let sector = ref.sector { e.sectors = [sector.uppercased()] }
+                    else if sec != nil, key.allSatisfy(\.isNumber) { e.sectors = sectorAim(P, key, sec, lv, closed)?.sectors }
                     return [e]
                 }
             }

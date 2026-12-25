@@ -24,4 +24,6 @@ nonisolated extension TripFollower {
         }
         return out
     }
+    /// The walks that start where the traveller was, not at a ride.
+    var mapFromTraveller: Set<Int> { Set(trip.steps.indices.filter { trip.steps[$0].reroute != nil }.compactMap(trip.part(ofStep:))) }
 }

@@ -3,9 +3,14 @@ import SwiftUI
 /// The heights the sheet rests at: only the search field, about half the screen, all of it, and up to the trip's card.
 extension PresentationDetent {
     static let peek = PresentationDetent.height(76)
-    static let half = PresentationDetent.fraction(0.52)
+    static let halfShare = 0.52, half = PresentationDetent.fraction(halfShare)
     /// Under way: what to do now (so high) with the buttons under it.
-    static func now(_ content: CGFloat) -> CGFloat { min(360, max(216, (content / 12).rounded(.up) * 12 + 100)) }
+    /// - Parameter screen: how high it is, where half of it has to stay a height of its own over this one
+    static func now(_ content: CGFloat, below screen: CGFloat? = nil) -> CGFloat {
+        min(nowMost, max(216, (content / 12).rounded(.up) * 12 + nowFoot), screen.map { $0 * halfShare - 44 } ?? .infinity)
+    }
+    /// As high as that gets, and what of it the buttons and the edges take.
+    static let nowMost: CGFloat = 360, nowFoot: CGFloat = 100
     /// Up to the trip's card: a strip of the map with the route stays in sight below it, a narrower one where the card is tall.
     /// - Parameters:
     ///   - card: its lower edge (`AppModel.topCard`), 0 while it is not known yet
@@ -17,7 +22,7 @@ extension PresentationDetent {
     }
     /// Whether half the screen is a height of its own between these two: on a small iPhone the lowest may be as high, or the highest as low.
     static func hasHalf(low: CGFloat, top: CGFloat, screen: CGFloat) -> Bool {
-        screen <= 0 || (low + 40 < screen * 0.52 && top - 40 > screen * 0.52)
+        screen <= 0 || (low + 40 < screen * halfShare && top - 40 > screen * halfShare)
     }
     /// Where the sheet rests for one of the three heights the rest of the app knows. Without a half of its own that is the lowest under
     /// way, where the map matters more, else the top one.
@@ -29,6 +34,11 @@ extension PresentationDetent {
         default: detent
         }
     }
+}
+
+extension EnvironmentValues {
+    /// How high the sheet is at half the screen.
+    @Entry var halfSheet: CGFloat = 440
 }
 
 /// A section's heading in the sheet: "Nearby departures", "Recent", with something to do at its end.
