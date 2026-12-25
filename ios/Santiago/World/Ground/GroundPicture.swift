@@ -23,8 +23,10 @@ final class GroundPicture {
     private var coming: [(key: TileKey, layer: Int)] = []
     /// Adaptive per-frame copy cap: starts conservatively at 2 for slower iPhone blits and grows up to 6 while GPU & prepare budgets have room.
     static let minBatch = 1, startBatch = 2, maxBatch = 6
-    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame.
-    static let copyPrepBudget = 0.00015
+    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, and for extra cold page height lookups beyond the per-frame floor.
+    static let copyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015
+    /// Overridable by tests to verify forward progress even when wall-clock frame time already exceeds the burst budget.
+    var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
     private(set) var batchLimit = GroundPicture.startBatch
     private(set) var lastCopied = 0
     private var lastPrepMs = 0.0
@@ -94,23 +96,33 @@ final class GroundPicture {
             lastCopied = 0
         }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
-        var left = isBusy ? 2 : Self.looks, late = false
+        let minLooks = isBusy ? 2 : Self.looks
+        var left = minLooks, coldDone = 0, late = false
+        let maxCold = 64, heightStart = CACurrentMediaTime()
         let version = store.version, metre = frame.anchor.metre
         // Uncounted coarse covers are disabled while the flat map's sight covers the ground or in Low Data Mode.
+        // Vector maps clamp `z15..z19` covers at `z14` (zero extra server requests) and only request `< z14` covers when >= 4 bare pages share one (e.g. zoom-out to z12).
         let allowCovers = !world.lean && world.sight.counts <= 0
-        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }, covers: allowCovers) { [self] k in
+        let coverFloor = kind == .photo ? GroundPages.first : 14
+        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }, covers: allowCovers, coverFloor: coverFloor) { [self] k in
             let old = heights[k]
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
             guard half < 5000 else { return (150, 4700) }
-            if left == 0 {
-                late = true
-                // (one that was never looked up lies within what is above it)
-                return old.map { ($0.low, $0.high) } ?? heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? (150, 4700)
+            if let old {
+                if left == 0 { late = true; return (old.low, old.high) }
+                left -= 1
+            } else {
+                if store.slots.isEmpty { return (frame.shift, frame.shift) }
+                // Always guarantee at least `minLooks` cold lookups per frame before applying the time cap so a loaded CPU can never livelock `known == nil`.
+                if coldDone >= maxCold || (coldDone >= minLooks && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                    late = true
+                    return heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? (frame.shift, frame.shift)
+                }
+                coldDone += 1
             }
-            left -= 1
             let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
-            let out = store.height(at: middle).map { (max(150, $0 - half), min(4700, $0 + half)) } ?? (150, 4700)
+            let out = store.height(at: middle).map { (max(150, $0 - half), min(4700, $0 + half)) } ?? (frame.shift, frame.shift)
             heights[k] = (out.0, out.1, version)
             return out
         }
