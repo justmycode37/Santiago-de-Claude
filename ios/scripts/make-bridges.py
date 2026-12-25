@@ -739,7 +739,9 @@ def make(all_, struct_of, survey, cache):
     # (an end at which a new part goes on is none any more)
     met = {(own[id(p)], e) for p, j in zip(all_, joined) if id(p) in own for e in (0, 1) if j >> e & 1}
     ENDS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(r for (i, e), r in rows if (i, e) not in met)) + "\n]\n")
-    dams = [i for i, p in enumerate(all_) if p[0] >= 2 * NEW and p[2] in (RAIL, NARROW, TRAM) and int(p[1].strip("{"), 16) in dams]
+    steep = {int(v) for v in survey[0].t["id"][survey[0].kinds["STANDSEILB"] == "Wahr"]}
+    # (a funicular goes on along its own viaduct: at Orselina the aerial picture has it at the stop, too)
+    dams = [i for i, p in enumerate(all_) if p[0] >= 2 * NEW and p[2] in (RAIL, NARROW, TRAM) and int(p[1].strip("{"), 16) in dams - steep]
     for i in dams: struct_of[-all_[i][0]] = STRUCTURES.index("dam")
     body, bods = bodies(kinds, widths, flat, dams)
     out = []
@@ -754,7 +756,6 @@ def make(all_, struct_of, survey, cache):
     cuts = [i for i, p in enumerate(all_) if p[0] >= 2 * NEW]
     opens = {cuts[i] for i in np.flatnonzero(bridge_gaps.open_below(*survey[:2], [flat[i] for i in cuts]))}
     print(f"below {len(opens)} of them a way goes through on the land")
-    steep = {int(v) for v in survey[0].t["id"][survey[0].kinds["STANDSEILB"] == "Wahr"]}
     climbs = {i for i, p in enumerate(all_) if p[2] in (RAIL, NARROW, TRAM) and int(p[1].strip("{")[:8], 16) in steep}
     print(f"{len(climbs)} are of funiculars")
     return all_, body, joined, out, opens, climbs
