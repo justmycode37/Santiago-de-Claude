@@ -246,13 +246,16 @@ final class MapHost: NSObject {
     /// would grow out of it and sink again. (Fingers that tilt the map move it themselves.)
     static func isCalm(_ curve: MapModel.Curve, from pitch: Double, to: Double) -> Bool { curve == .linear && abs(to - pitch) < 1 }
 
+    /// What would fly there is there at once with Reduce Motion: far away it fades, too.
+    static func fadesToo(_ curve: MapModel.Curve, isReduced: Bool) -> Bool { isReduced && curve == .smooth }
+
     private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve, fades: Bool = false) {
         // What follows something waits while the traveller zooms: the next second it goes on from there.
         if curve == .linear, isHeld { return }
         // (the map goes on along with something: only how it is looked at changes)
         if along != nil { look(as: make()); return }
         let to = make(), metres = LiveGeo.distM(frame.center, to.center), screens = metres / max(frame.metresPerPoint * view.bounds.height, 1)
-        let fading = fades && duration > 0 && view.window != nil && MapFit.isFar(screens: screens, zooms: to.zoom - frame.zoom)
+        let fading = (fades || Self.fadesToo(curve, isReduced: UIAccessibility.isReduceMotionEnabled)) && duration > 0 && view.window != nil && MapFit.isFar(screens: screens, zooms: to.zoom - frame.zoom)
         if fading { view.fade() }
         // (nobody sees it, or nobody wants to: MapLibre moves only what is on a screen)
         guard !fading, duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || Self.isCalm(curve, from: frame.pitch, to: to.pitch) else { move = nil; place(to); return }
@@ -1671,7 +1674,8 @@ extension MapHost: MLNMapViewDelegate {
         guard fullyRendered else { return }
         isDrawn = true
         WorldStages.reach("map whole")
-        view.lift()
+        // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well)
+        if world?.isBare != true { view.lift() }
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }
