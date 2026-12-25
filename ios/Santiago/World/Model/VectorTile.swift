@@ -59,7 +59,7 @@ nonisolated final class VectorTile: Sendable {
         }
     }
 
-    /// The same tile with only some of its layers — scans only layer names without decoding geometry or features.
+    /// The same tile with only some of its layers — skips unwanted layers by name while validating kept layers in full.
     static func only(_ names: Set<String>, of data: Data) throws -> Data {
         try data.withUnsafeBytes { all in
             guard let base = all.baseAddress?.assumingMemoryBound(to: UInt8.self), all.count > 0 else { return Data() }
@@ -69,7 +69,7 @@ nonisolated final class VectorTile: Sendable {
             while let (field, kind) = try r.tag() {
                 guard field == 3, kind == 2 else { try r.skip(kind); continue }
                 let (lp, lend) = try r.bytes()
-                guard try layerNameIn(lp, lend, names) else { continue }
+                guard try layer(lp, lend, names, false) != nil else { continue }
                 out.append(26)
                 var n = lend - lp
                 while n > 127 { out.append(UInt8((n & 127) | 128)); n >>= 7 }
@@ -93,9 +93,6 @@ nonisolated final class VectorTile: Sendable {
     private static func layer(_ lp: UnsafePointer<UInt8>, _ lend: UnsafePointer<UInt8>, _ names: Set<String>?, _ points: Bool) throws -> Layer? {
         if let names, try !layerNameIn(lp, lend, names) { return nil }
         var l = Layer(), r = Reader(p: lp, end: lend), keyIdx: UInt32 = 0
-        let byteLen = lend - lp
-        l.points.reserveCapacity(byteLen / 4)
-        l.tags.reserveCapacity(byteLen / 8)
         while let (field, kind) = try r.tag() {
             switch (field, kind) {
             case (1, 2): let (sp, send) = try r.bytes(); l.name = String(decoding: UnsafeBufferPointer(start: sp, count: send - sp), as: UTF8.self)
@@ -149,11 +146,10 @@ nonisolated final class VectorTile: Sendable {
             let c = try g.number(), command = c & 7
             if command == 7 { continue }
             let rep = c >> 3, maxPtsLeft = UInt64(max(0, send - g.p) >> 1)
-            // Each MoveTo/LineTo point requires at least 2 bytes (dx, dy), bounding both iterations and reserveCapacity.
+            // Each MoveTo/LineTo point requires at least 2 bytes (dx, dy), bounding iterations.
             guard (command == 1 || command == 2), rep <= maxPtsLeft else { throw Failure.damaged }
             let n = Int(rep)
             var ok = true
-            if command == 2 { l.points.reserveCapacity(l.points.count + n) }
             for _ in 0..<n {
                 let dx = g.fastZigzag32(&ok), dy = g.fastZigzag32(&ok)
                 if !ok { throw Failure.damaged }
