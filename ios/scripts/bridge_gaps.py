@@ -728,6 +728,17 @@ def linked(road, kinds, widths, lines, joined):
     return out
 
 
+def led_round(line, e, to):
+    """A road's line that ends beside a bridge, led on to it in one bend: the survey's link has a corner there, a road has none.
+    - Returns: how many of its points stay as they are, and the new ones after them (seen from its other end)"""
+    l = line if e else line[::-1]
+    s, whole = np.append(0, np.cumsum(np.hypot(*np.diff(l[:, :2], axis=0).T))), run(l)[-1]
+    back = min(1.5 * np.hypot(*(to - l[-1])[:2]), 14, whole / 2)
+    a, q, keep = at(l, [whole - back])[0], l[-1], int((s < whole - back - 0.3).sum())
+    t = np.linspace(0, 1, 7)[:, None]
+    return keep, a * (1 - t) ** 2 + q * 2 * t * (1 - t) + to * t ** 2
+
+
 def doubles(kinds, widths, lines, cut):
     """Decks no map has that lie on another one for more than half of their length and more than `TWICE` metres: the same way at the same height, and drawn twice, a little to the side. (A deck reaches onto the next one by `ONTO`; and two tracks come that near to each other before a switch, each with its own deck.)
     - Parameter cut: for each deck whether it is one of those

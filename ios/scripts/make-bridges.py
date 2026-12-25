@@ -641,11 +641,11 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
     out += bridge_gaps.single([m[2] for m in more])
     print(f"{len(more)} ends of funiculars go on along the track to the land, by {np.median([bridge_gaps.run(m[2][3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m")
     named = lambda: ([*ids, *(n[0] for n in out)], [*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)])
-    links = 0
-    while more := bridge_gaps.linked(road, *(now := named()[1:]), joins(*now)): out, links = out + more, links + len(more)
+    links = []
+    while more := bridge_gaps.linked(road, *(now := named()[1:]), joins(*now)): out, links = out + more, links + more
     more, no = bridge_gaps.onward(rail, road, *(now := named()), joins(*now[1:]), {(int(i, 16), e) for i, e in BY_EYE})
     out += (more := bridge_gaps.single(more))
-    print(f"{links} roads that ended in the air beside another one on a bridge are joined to it along the survey's link")
+    print(f"{len(links)} roads that ended in the air beside another one on a bridge are joined to it along the survey's link")
     print(f"{len(more)} ends in the air go on along their way to the land, by {np.median([bridge_gaps.run(m[3])[-1] for m in more]):.1f} m; left: " + ", ".join(f"{n} {w}" for w, n in collections.Counter(m[5] for m in no).most_common()))
     left += [["rail" if k in (RAIL, NARROW, TRAM) else "road", f"{i:08X}", round(float(q[0]), 1), round(float(q[1]), 1), long, round(over, 1), w] for i, k, q, long, over, w in no]
     # (and what a landmark has in its own model)
@@ -653,7 +653,7 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
         if i in IN_A_MODEL: left.append(["road", f"{i:08X}", *(round(float(v), 1) for v in q[len(q) // 2, :2]), round(float(bridge_gaps.run(q)[-1]), 1), 0, IN_A_MODEL[i]])
     out = [n for n in out if n[0] not in IN_A_MODEL]
     GAPS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(left)) + "\n]\n")
-    return out
+    return out, {n[0] for n in links}
 
 
 def make(all_, struct_of, survey, cache):
@@ -691,7 +691,7 @@ def make(all_, struct_of, survey, cache):
         return p
 
     all_ = [(*p[:5], np.column_stack([longer(i), l[:, 2]])) for i, (p, l) in enumerate(zip(all_, flat))]
-    new = without_deck([int(p[1].strip("{")[:8], 16) for p in all_], kinds, widths, flat, survey, cache)
+    new, links = without_deck([int(p[1].strip("{")[:8], 16) for p in all_], kinds, widths, flat, survey, cache)
     own = {id(p): i for i, p in enumerate(all_)}
     flat = {id(p): l for p, l in zip(all_, flat)}
     for n, (i, k, w, q) in enumerate(new):
@@ -707,6 +707,28 @@ def make(all_, struct_of, survey, cache):
         all_[i] = (*p[:5], np.concatenate([p[5], new] if e else [new, p[5]]))
         if id(p) in own: own[id(all_[i])] = own.pop(id(p))
     print(f"{len(shut)} open joints between two decks are closed")
+    # (a link is no deck of its own but the end of the road that comes along it)
+    def bend(n, e, to):
+        keep, new = bridge_gaps.led_round(flat[n], e, to)
+        way, lonlat = lambda l: l if e else l[::-1], np.column_stack([*degrees(new[:, 0], new[:, 1]), new[:, 2]])
+        flat[n], q = way(np.concatenate([way(flat[n])[:keep], new])), all_[n]
+        all_[n] = (*q[:5], way(np.concatenate([way(q[5])[:keep], lonlat])))
+        if id(q) in own: own[id(all_[n])] = own.pop(id(q))
+    tips, gone = {(tuple(l[-e].round(3)), w): (n, e) for n, (l, w, k) in enumerate(zip(flat, widths, kinds)) for e in (0, 1) if k in (MOTORWAY, ROAD, LANE) and not (all_[n][0] >= 2 * NEW and int(all_[n][1].strip("{"), 16) in links)}, set()
+    for i, p in enumerate(all_):
+        if p[0] < 2 * NEW or int(p[1].strip("{"), 16) not in links or (it := tips.get((tuple(flat[i][0].round(3)), widths[i]))) is None: continue
+        bend(*it, flat[i][-1])
+        gone.add(i)
+    stay = [i for i in range(len(all_)) if i not in gone]
+    all_, flat, kinds, widths = ([v[i] for i in stay] for v in (all_, flat, kinds, widths))
+    joined, more = joins(kinds, widths, flat), 0
+    # (where one of them lay another road may now end in the air, and has a link of its own)
+    while more < 20 and (late := bridge_gaps.linked(survey[1], kinds, widths, flat, joined)):
+        for i, k, w, q in late:
+            n, e = next((n, e) for n, l in enumerate(flat) for e in (0, 1) if kinds[n] == k and widths[n] == w and np.array_equal(l[-e], q[0]))
+            bend(n, e, q[-1])
+        joined, more = joins(kinds, widths, flat), more + len(late)
+    print(f"{len(gone)} links, and {more} that were asked for then, are the end of their road, in one bend")
     # (an end at which a new part goes on is none any more)
     met = {(own[id(p)], e) for p, j in zip(all_, joined) if id(p) in own for e in (0, 1) if j >> e & 1}
     ENDS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(r for (i, e), r in rows if (i, e) not in met)) + "\n]\n")

@@ -18,6 +18,8 @@ struct BridgeTests {
         var left = 6.0, right = 6.0
     }
     /// (in the middle of a square: some 850 m to its edges)
+    /// All of Switzerland, read once.
+    static let whole = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")).flatMap { BridgeFile($0) }.map { BridgeIndex($0) }
     static let middle = CLLocationCoordinate2D(latitude: 46.9427, longitude: 7.4597), frame = LocalFrame(middle)
 
     /// As `make-bridges.py` writes it. Lines in metres round `middle` and above the sea.
@@ -313,7 +315,7 @@ struct BridgeTests {
 
     /// Feldstrasse in Zug: a train goes straight over the road, 6.9 m above it, on each of the tracks, and one on the road stays below.
     @Test func feldstrasseHasItsBridge() throws {
-        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let i = try #require(Self.whole)
         // (the middle of the crossing; the tracks run to the north and a little to the east)
         let place = CLLocationCoordinate2D(latitude: 47.17995, longitude: 8.51651)
         // (the paths beside them have decks of their own)
@@ -329,7 +331,7 @@ struct BridgeTests {
 
     /// Decks that go on into each other meet, high over the land: a road's by Wattwil (5 m were missing) and one by La Chaux-de-Fonds (4.6 m). And two that end at one switch both go on to the land: in Zug the one held the other back, and its rails dived 2.5 m in the last metres.
     @Test func noDeckStopsBeforeTheNext() throws {
-        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let i = try #require(Self.whole)
         for (one, next) in [(0x340C8293, 0x2E038DC7), (0x2E038DC7, 0x7A955730), (0x9BF335EB, 0x7DE1CD48)] as [(UInt32, UInt32)] {
             func ends(_ id: UInt32) -> [CLLocationCoordinate2D] { i.file.pieces.filter { $0.id == id }.flatMap { [$0.points.lowerBound, $0.points.upperBound - 1] }.map { BridgeFile.place(i.file.points[$0]) } }
             let apart = ends(one).flatMap { a in ends(next).map { hypot((a.latitude - $0.latitude) * 111_200, (a.longitude - $0.longitude) * 75_700) } }.min()
@@ -340,9 +342,198 @@ struct BridgeTests {
         #expect(abs(i.height(s, at: p) { $0.longitude < 8.510875 ? 423 : 420.5 } - 423) < 0.3)
     }
 
+    // MARK: Joints
+
+    /// The heights of all that is drawn looking up over a place, metres round `middle`.
+    static func tops(_ m: BridgeMesh) -> (Double, Double) -> [Double] {
+        let c = corners(m), all = stride(from: 0, to: m.indices.count, by: 3).map { i in (0..<3).map { c[Int(m.indices[i + $0])] } }.filter { $0.allSatisfy { $0.v.nz > 60 && $0.v.tone != BridgeMesh.body } }.map { $0.map(\.p) }
+        return { x, y in
+            all.compactMap { t in
+                let a = t[0], u = t[1] - a, v = t[2] - a, d = u.x * v.y - u.y * v.x
+                guard abs(d) > 1e-6 else { return nil }
+                let s = ((x - a.x) * v.y - (y - a.y) * v.x) / d, r = (u.x * (y - a.y) - u.y * (x - a.x)) / d
+                return s >= 0 && r >= 0 && s + r <= 1 ? a.z + u.z * s + v.z * r : nil
+            }
+        }
+    }
+    static func road(_ line: [SIMD3<Double>], _ joined: UInt8, _ width: Double = 8, id: UInt32) -> Piece { Piece(way: 3, joined: joined, width: width, id: id, line: line) }
+    static func top(_ pieces: [Piece]) throws -> (Double, Double) -> [Double] { tops(try mesh(try index(pieces)) { _ in 510 }) }
+
+    /// A ramp that comes to a road's side opens into it: its sides are led round, and it neither lies across that road nor stands beside it with a step.
+    @Test(arguments: [0.0, 5, -4]) func aRampOpensIntoTheRoad(past: Double) throws {
+        let through = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 1), ramp = Self.road([SIMD3(0, -60, 541), SIMD3(0, past, 540.2)], 2, 6, id: 2), top = try Self.top([through, ramp])
+        for x in [-4.1, 4.1] { #expect(!top(x, -5).isEmpty, "the corner at \(x)") }
+        #expect(top(9, -5).isEmpty)
+        for x in stride(from: -3.0, through: 3, by: 0.5) {
+            for y in stride(from: -2.9, to: 4, by: 0.5) { #expect(top(x, y).count == 1, "it lies on the road at \(x), \(y)") }
+            var last = try #require(top(x, -20).max())
+            for y in stride(from: -19.8, to: 0, by: 0.2) { let h = try #require(top(x, y).max(), "a hole at \(x), \(y)"); #expect(abs(h - last) < 0.1, "a step at \(x), \(y)"); last = h }
+        }
+    }
+
+    /// A slip road that leaves a road and then runs along at its edge in a bend for 200 m is no ramp all the way: nothing of it is missing.
+    @Test func whatRunsBesideARoadStaysWhole() throws {
+        func at(_ a: Double, _ beside: Double) -> SIMD3<Double> { SIMD3(sin(a) * (300 - beside), cos(a) * (300 - beside) - 300, 540) }
+        let lane = (0...50).map { k in let s = Double(k) * 5; return at(-0.4 + s / 300, min(6, s * 0.3) + max(0, s - 220) * 0.3) }
+        let top = try Self.top([Self.road((0...60).map { at(-0.5 + Double($0) / 60, 0) }, 0, id: 1), Self.road(lane, 1, 6, id: 2)])
+        for (a, b) in zip(lane, lane.dropFirst()) { for t in [0.1, 0.35, 0.6, 0.85] { let p = a + (b - a) * t; #expect(!top(p.x, p.y).isEmpty, "a hole at \(p.x), \(p.y)") } }
+    }
+
+    /// A short deck between two roads opens into both of them, though there is no room for two whole rounds.
+    @Test func aShortOneOpensAtBothEnds() throws {
+        let roads = [-7.0, 7].map { y in Self.road([SIMD3(-60, y, 540), SIMD3(60, y, 540)], 0, id: y < 0 ? 1 : 2) }, i = try Self.index(roads + [Self.road([SIMD3(0, -7, 540), SIMD3(0, 7, 540)], 3, 6, id: 3)])
+        // (short ones are a mesh of their own)
+        let both = try [true, false].map { Self.tops(try Self.mesh(i, isLong: $0) { _ in 510 }) }, top = { (x: Double, y: Double) in both.flatMap { $0(x, y) } }
+        for y in [-2.3, 2.3] { for x in [-3.65, 3.65] { #expect(!top(x, y).isEmpty, "the corner at \(x), \(y)") } }
+        for y in stride(from: -7.0, through: 7, by: 0.25) { #expect(!top(0.1, y).isEmpty, "a hole at \(y)") }
+    }
+
+    /// Both sides of a cut are one line, as long on the one as on the other, also where one of them bends just before it.
+    @Test(arguments: [0.0, 1.5, -2.5]) func bothSidesOfACutAreAlike(bend: Double) throws {
+        var other = Self.road([SIMD3(0, 0, 540), SIMD3(2.5, bend, 540), SIMD3(50, 30, 540)], 1, 6, id: 2)
+        other.way = 4
+        let c = Self.corners(try Self.mesh(try Self.index([Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, id: 1), other])) { _ in 510 })
+        func near(_ tone: UInt8) -> [SIMD2<Double>] { c.filter { $0.v.tone == tone && hypot($0.p.x, $0.p.y) < 6.2 && $0.p.z > 539.5 }.map { SIMD2($0.p.x, $0.p.y) } }
+        // (the first one has no corners between its cut and 6 m before that)
+        let one = near(3).filter { $0.x > -3 }, two = near(4)
+        for a in [try #require(one.max { $0.y < $1.y }), try #require(one.min { $0.y < $1.y })] { #expect(try #require(two.map { simd_distance($0, a) }.min()) < 0.15, "\(a)") }
+    }
+
+    /// The same for one that ends past the road's other edge, if another deck lies there: as at the Sihlhochstrasse, where it lay over the motorway like a board.
+    @Test func aRampThatEndsOnTheNextDeckOpens() throws {
+        let road = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 1), next = Self.road([SIMD3(-60, 8.6, 540), SIMD3(4, 8.6, 540)], 2, id: 3), ramp = Self.road([SIMD3(0, -60, 540), SIMD3(0, 7.8, 540)], 2, 6, id: 2)
+        let top = try Self.top([road, ramp, next])
+        for x in [-4.1, 4.1] { #expect(!top(x, -5).isEmpty, "the corner at \(x)") }
+        for y in stride(from: -30.0, through: 7.6, by: 0.25) { #expect(!top(0.1, y).isEmpty, "a hole at \(y)") }
+        // (without that one it would hang there: it stays as it is)
+        #expect(try Self.top([road, ramp])(4.1, -5).isEmpty)
+    }
+
+    /// The line along a road's edge, and its colour up to there, stay 0.45 m from the edge of the deck also where that gets wider on one side only.
+    @Test func whatIsPaintedAlongAnEdgeStaysThere() throws {
+        let m = try Self.mesh(try Self.index([Self.road([SIMD3(-60, 3, 540), SIMD3(0, 3, 540)], 2, 4, id: 1), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, 12, id: 3)])) { _ in 510 }, c = Self.corners(m)
+        var seen = 0
+        for t in stride(from: 0, to: m.indices.count, by: 3) {
+            let v = (0..<3).map { c[Int(m.indices[t + $0])] }
+            guard v.allSatisfy({ $0.v.tone == 3 && $0.v.nz > 60 && $0.p.x < 0.1 }) else { continue }
+            // (what the picture has between two corners of one cross-section)
+            for (a, b) in [(0, 1), (1, 2), (2, 0)] where abs(v[a].p.x - v[b].p.x) < 0.02 && abs(v[a].p.y - v[b].p.y) > 1 {
+                seen += 1
+                #expect(v[a].v.edge == v[b].v.edge && abs(Int(v[a].v.beside) + Int(v[b].v.beside)) < 3, "at \(v[a].p.x)")
+            }
+        }
+        #expect(seen > 3)
+    }
+
+    /// In all of Switzerland no joint takes away what lies under the middle of a deck.
+    @Test func noJointLeavesAHole() throws {
+        let i = try #require(Self.whole), f = i.file
+        // (Mercator's square in some 1.5 m: straight lines stay straight, and what lies in a triangle stays in it)
+        let unit = 4e7 / 1.5
+        func flat(_ m: BridgeMesh, _ p: SIMD2<Double>) -> SIMD2<Double> { SIMD2(m.frame.x + p.x * m.frame.metre, m.frame.y - p.y * m.frame.metre) * unit }
+        func box(_ p: SIMD2<Double>) -> SIMD2<Int32> { SIMD2(Int32((p.x / 4).rounded(.down)), Int32((p.y / 4).rounded(.down))) }
+        var asked: [(at: SIMD2<Double>, z: Double, id: UInt32, place: CLLocationCoordinate2D, isEnd: Bool)] = [], boxes: Set<SIMD2<Int32>> = []
+        for p in f.pieces where BridgeJoints.has(p.way) {
+            for e in 0..<2 where e == 0 ? p.goesOn.first : p.goesOn.last {
+                var run = 0.0, last: CLLocationCoordinate2D?
+                for k in e == 0 ? Array(p.points) : p.points.reversed() {
+                    let a = BridgeFile.place(f.points[k]), z = Double(f.points[k].z) / 100
+                    if let l = last, run < 40 {
+                        let long = LiveGeo.distM(l, a), from = asked.last!.z
+                        for s in stride(from: 0.5, through: max(0.5, min(long, 40 - run)), by: 0.5) where s < long {
+                            let q = CLLocationCoordinate2D(latitude: l.latitude + (a.latitude - l.latitude) * s / long, longitude: l.longitude + (a.longitude - l.longitude) * s / long)
+                            asked.append((SIMD2(LocalFrame.x(q.longitude), LocalFrame.y(q.latitude)) * unit, from + (z - from) * s / long, p.id, q, false))
+                        }
+                        run += long
+                    }
+                    if run < 40 { asked.append((SIMD2(LocalFrame.x(a.longitude), LocalFrame.y(a.latitude)) * unit, z, p.id, a, last == nil)) }
+                    last = a
+                }
+            }
+        }
+        for a in asked { boxes.insert(box(a.at)) }
+        var over: [SIMD2<Int32>: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)]] = [:]
+        for (key, c) in i.cells { for isLong in [true, false] {
+            let m = BridgeMesh(i, key, isLong: isLong) { _, _ in Double(c.low) - 6 }
+            // (loops without closures: this is also run without the compiler's optimisation)
+            for t in stride(from: 0, to: m.indices.count, by: 3) {
+                let v = (m.vertices[Int(m.indices[t])], m.vertices[Int(m.indices[t + 1])], m.vertices[Int(m.indices[t + 2])])
+                guard v.0.nz > 60, v.1.nz > 60, v.2.nz > 60, v.0.tone != BridgeMesh.body else { continue }
+                func at(_ v: BridgeMesh.Vertex) -> SIMD3<Double> { let q = flat(m, SIMD2(Double(v.x), Double(v.y)) * m.step); return SIMD3(q.x, q.y, m.base + Double(v.z) * m.step) }
+                let p = (at(v.0), at(v.1), at(v.2)), a = simd_min(simd_min(p.0, p.1), p.2), b = simd_max(simd_max(p.0, p.1), p.2), low = box(SIMD2(a.x, a.y)), high = box(SIMD2(b.x, b.y))
+                for y in low.y...high.y { for x in low.x...high.x where boxes.contains(SIMD2(x, y)) { over[SIMD2(x, y), default: []].append(p) } }
+            }
+        } }
+        var holes: [UInt32: (n: Int, at: CLLocationCoordinate2D)] = [:], tip = 0
+        for a in asked {
+            let isCovered = (over[box(a.at)] ?? []).contains { t in
+                let u = t.1 - t.0, v = t.2 - t.0, d = u.x * v.y - u.y * v.x, q = a.at - SIMD2(t.0.x, t.0.y)
+                guard abs(d) > 1e-9 else { return false }
+                let s = (q.x * v.y - q.y * v.x) / d, r = (u.x * q.y - u.y * q.x) / d
+                return s > -0.01 && r > -0.01 && s + r < 1.01 && abs(t.0.z + u.z * s + v.z * r - a.z) < 1.5
+            }
+            // (a line that ends past the other edge of the road it comes to, by 2 m at the most, stands out no more: that is no hole)
+            tip = isCovered ? 0 : a.isEnd ? 1 : tip > 0 ? tip + 1 : 0
+            if !isCovered, tip == 0 || tip > 5 { holes[a.id, default: (0, a.place)].n += tip == 6 ? 6 : 1 }
+        }
+        // (a metre and a half is left at the worst, at a few crossings of many roads)
+        #expect(asked.count > 100_000 && holes.allSatisfy { $0.value.n <= 3 }, "\(holes.count) decks: \(holes.sorted { $0.value.n > $1.value.n }.prefix(12).map { "\(String($0.key, radix: 16)) \(Double($0.value.n) / 2) m at \($0.value.at.latitude), \($0.value.at.longitude)" })")
+    }
+
+    /// Two that go on into each other have one cut, also round a corner, and also where the survey's lines lie on each other for some metres.
+    @Test func whatGoesOnIsOneDeck() throws {
+        let west = Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, id: 1)
+        for turn in [30.0, 60, 90] {
+            let a = turn * .pi / 180, top = try Self.top([west, Self.road([SIMD3(0, 0, 540), SIMD3(60 * cos(a), 60 * sin(a), 540)], 1, id: 2)])
+            #expect(!top(4 * sin(a / 2), -4 * cos(a / 2)).isEmpty, "open outside at \(turn)")
+            let h = [top(-0.3, 0), top(0.3 * cos(a), 0.3 * sin(a))].compactMap(\.first)
+            #expect(h.count == 2 && abs(h[0] - h[1]) < 0.02, "a step at \(turn)")
+        }
+        let top = try Self.top([west, Self.road([SIMD3(-4, 0.3, 540), SIMD3(60, 0.3, 540)], 1, id: 2)])
+        for x in stride(from: -8.0, to: 4, by: 0.5) { for y in [-3.0, 0.1, 3] { #expect(top(x + 0.21, y).count == 1, "\(x), \(y)") } }
+    }
+
+    /// Two carriageways that go on in one road share its width, up to its edges and with nothing open between them.
+    @Test func carriagewaysShareARoad() throws {
+        let top = try Self.top([Self.road([SIMD3(-60, 3, 540), SIMD3(0, 3, 540)], 2, 4, id: 1), Self.road([SIMD3(-60, -3, 540), SIMD3(0, -3, 540)], 2, 4, id: 2), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, 12, id: 3)])
+        for y in stride(from: -6.2, through: 6.2, by: 0.4) { #expect(!top(-0.3, y).isEmpty && !top(0.3, y).isEmpty, "\(y)") }
+        #expect(top(-30, 0).isEmpty && top(-30, 6).isEmpty)
+        // One on a wider slab gets no narrower: that has another colour, and in the dark it was a light patch beside the road.
+        let line = [SIMD3(-60.0, 3, 540), SIMD3(0, 3, 540)], i = try Self.index([Piece(way: 3, joined: 2, width: 8, id: 1, body: 1, line: line), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, 12, id: 3)], [Body(joined: 2, line: line, left: 5, right: 5)])
+        #expect(!Self.tops(try Self.mesh(i) { _ in 510 })(-1, 7.2).isEmpty)
+    }
+
+    /// The slip roads of the A9 by Vevey come to it in one bend, along the survey's link, and that is no square deck of its own.
+    @Test func aLinkIsTheEndOfItsRamp() throws {
+        let i = try #require(Self.whole), f = i.file
+        #expect(!f.pieces.contains { [0xB0BCCBEF, 0xD814CB48].contains($0.id) })
+        for id in [0xB9ECC9C9, 0xF1B8F06B] as [UInt32] {
+            let n = try #require(f.pieces.firstIndex { $0.id == id }), line = f.pieces[n].points.map { Self.frame.metres(BridgeFile.place(f.points[$0])) }.map { SIMD2($0.x, $0.y) }
+            let d = zip(line.dropFirst(), line).map { simd_normalize($0 - $1) }
+            for (a, b) in zip(d, d.dropFirst()) { #expect(simd_dot(a, b) > cos(25 * .pi / 180), "a corner in \(String(id, radix: 16))") }
+            // (it ends on the middle of the motorway)
+            var on = 0
+            for k in [f.pieces[n].points.lowerBound, f.pieces[n].points.upperBound - 1] { i.each(at: BridgeFile.place(f.points[k])) { if $0.piece != n, f.pieces[$0.piece].width > 8, $0.beside < 0.5 { on += 1 } } }
+            #expect(on > 0)
+        }
+    }
+
+    /// What only crosses is no joint: neither one that goes over a road, though at almost its height, nor an end that lies higher.
+    @Test func whatCrossesStaysAsItIs() throws {
+        let road = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 1)
+        for other in [Self.road([SIMD3(0, -60, 540.9), SIMD3(0, 60, 540.9)], 0, id: 2), Self.road([SIMD3(0, -60, 542), SIMD3(0, 0, 542)], 2, id: 2)] {
+            func set(_ p: [Piece]) throws -> [SIMD3<Double>] { Self.corners(try Self.mesh(try Self.index(p)) { _ in 510 }).filter { $0.v.tone == 3 }.map { ($0.p * 10).rounded(.toNearestOrAwayFromZero) } }
+            // (each on its own, beside one far away that takes the other's place, is as both are together: the second of two lies 5 cm lower)
+            let away = Self.road([SIMD3(-60, 400, 540), SIMD3(60, 400, 540)], 0, id: 3)
+            func near(_ p: [Piece]) throws -> [SIMD3<Double>] { try set(p).filter { $0.y < 3000 } }
+            let both = try near([road, other]), alone = try near([road, away]) + near([away, other])
+            #expect(both.count == alone.count && both.allSatisfy { a in alone.contains { simd_distance($0, a) < 1.8 } })
+        }
+    }
+
     /// In the app's file the road below Feldstrasse's tracks is open, and nothing that lies far below the land: the motorway at Seelisberg, a railway near Bellinzona, the tram at Schwamendingen, the railway at Zürich's airport.
     @Test func realTunnelsStayClosed() throws {
-        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let i = try #require(Self.whole)
         func open(_ lat: Double, _ lon: Double) -> Int {
             // (eight lines of 100 m through the place, whichever way the tunnel runs)
             let f = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon)), cuts = i.cuts(in: BridgeIndex.key(CLLocationCoordinate2D(latitude: lat, longitude: lon), 14))
@@ -365,7 +556,7 @@ struct BridgeTests {
 
     /// The app's own file: all of the country, and known bridges at the height they have.
     @Test func theAppsFileIsThere() throws {
-        let f = try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))), i = BridgeIndex(f)
+        let i = try #require(Self.whole), f = i.file
         #expect(f.pieces.count > 55_000 && f.bodies.count > 1000)
         for (lat, lon, way, height, off) in [(46.95061, 7.44848, .road, 545.0, 5.0), (46.68095, 9.67598, .narrow, 1052.5, 2.5), (47.38508, 8.51704, .road, 411, 5), (46.94845, 7.45875, .road, 520, 1)] as [(Double, Double, BridgeFile.Way, Double, Double)] {
             var best = Double.infinity, found = 0.0
