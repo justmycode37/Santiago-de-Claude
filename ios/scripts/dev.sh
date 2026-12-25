@@ -3,7 +3,7 @@
 # time and at most two simulators, whoever asks (the others wait their turn).
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
-#   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]
+#   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]   (first takes the app and what it saved off the simulator)
 #   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
 #       --calm: Reduce Motion and Reduce Transparency are on for this picture; --contrast: Increase Contrast is
@@ -57,16 +57,40 @@ up() { # boots simulator $1
   echo "SIMULATOR DOES NOT BOOT ($1). Is a macOS password prompt open (Developer Tools Access)? It holds every simulator up." >&2; exit 3
 }
 
-defaults_again() { # the settings the last scene left in simulator $1 (another language, large text, the aerial photos) go: the tests
-  # expect the default ones, and over the photos the app never counts as at rest (HeldBlur), which real taps wait for
-  local data key
+emptied() { # simulator $1 (Santiago A or B, held by in_slot: only test data) as a new one, with what `shot` grants
+  # A Live Activity a test left behind outlives the test. Installed again, the app is then started by the system for it, just before the
+  # test starts it, and the test gets that process, without its environment: no scene, no test bundle ("hung before establishing connection").
+  # With the app the activity goes too, and the settings, places and permissions of the run or picture before.
   xcrun simctl ui "$1" content_size large; xcrun simctl ui "$1" increase_contrast disabled; xcrun simctl ui "$1" appearance light
-  data=$(xcrun simctl get_app_container "$1" $bundle data 2>/dev/null) && [ -d "$data" ] || return 0
-  xcrun simctl terminate "$1" $bundle 2>/dev/null
-  for key in santiago.settings.v1 santiago.language.system santiago.map.style AppleLanguages; do
-    xcrun simctl spawn "$1" defaults delete "$data/Library/Preferences/$bundle" $key 2>/dev/null
+  xcrun simctl uninstall "$1" $bundle; limit 120 xcrun simctl install "$1" "$app" || return
+  xcrun simctl privacy "$1" grant location $bundle; xcrun simctl privacy "$1" grant motion $bundle 2>/dev/null
+  xcrun simctl location "$1" set 46.9490,7.4390
+}
+opened_by() { # who had the app of simulator $1 opened first since $2: "from liveactivitiesd" (not the test), "from CoreSimulatorBr" …, or nothing yet
+  limit 30 xcrun simctl spawn "$1" log show --style compact --info --debug --start "$2" \
+    --predicate "process == 'SpringBoard' AND eventMessage CONTAINS 'Received request to open \"$bundle\"'" 2>/dev/null | grep -oE 'from [A-Za-z]+' | head -1
+}
+run_tests() { # run_tests <simulator> <log> <last: 1|> <xcodebuild arguments…>; 75: broken off, since the tests did not begin as they should
+  local id=$1 log=$2 last=$3 from start=$SECONDS by= begun= why= began='^Test Case .* started|^◇ Test '; shift 3
+  from=$(date '+%F %T')
+  limit 900 xcodebuild "$@" > "$log" 2>&1 & tests=$!
+  while [ -z "$last" ] && kill -0 $tests 2>/dev/null; do
+    [ -n "$by" ] || by=$(opened_by "$id" "$from")
+    [ -n "$begun" ] || ! grep -qaE "$began" "$log" || begun=1
+    if [ "$by" = "from liveactivitiesd" ]; then why="the system started the app for a Live Activity before the test did"
+    elif [ -z "$begun" ] && [ $((SECONDS - start)) -ge 90 ]; then why="no test has begun after 90 s"; fi
+    if [ -n "$why" ]; then
+      echo "$why: once more" >&2
+      { kill $tests; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 $tests || break; sleep 1; done; kill -9 $tests; wait $tests; } 2>/dev/null
+      tests=; return 75
+    fi
+    [ -z "$by" ] || [ -z "$begun" ] || break
+    sleep 3
   done
-  true
+  wait $tests; tests=
+  # (or the system would not start the app a second time so soon: xcodebuild has given up by itself)
+  [ -z "$last" ] && ! grep -qaE "$began" "$log" && grep -qa "Failed to install or launch the test runner" "$log" || return 0
+  echo "the tests could not be started: once more" >&2; return 75
 }
 
 cmd="${1:-}"; shift || true
@@ -94,10 +118,15 @@ archive)
   du -sh "$a" ;;
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary; built ${PIPESTATUS[0]}
-  in_slot; id=$(device $SLOT); up "$id"; defaults_again "$id"
-  result="$dd/last-test.xcresult"; rm -rf "$result"
-  limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" -resultBundlePath "$result" \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building > "$dd/last-test.log" 2>&1
+  in_slot; id=$(device $SLOT); up "$id"; tests=
+  trap '[ -z "$tests" ] || kill $tests 2>/dev/null; rm -rf "$locks/sim-$SLOT"' EXIT
+  result="$dd/last-test.xcresult"
+  for last in "" 1; do
+    rm -rf "$result"; emptied "$id" || { echo "the app cannot be installed" >&2; exit 3; }
+    run_tests "$id" "$dd/last-test.log" "$last" -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" \
+      -resultBundlePath "$result" -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building
+    [ $? = 75 ] || break
+  done
   # (the log leaves out some of Swift Testing's failures, such as a test that took too long: the result file has them all)
   xcrun xcresulttool get test-results summary --path "$result" 2>/dev/null | python3 -c '
 import json, sys

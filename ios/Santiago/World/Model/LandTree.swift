@@ -156,7 +156,8 @@ nonisolated struct LandTree: Sendable {
     ///   - empty: tiles that do not exist
     ///   - isLight: fewer triangles, and only the main strokes on rock (`Budget.Quality.isLight`)
     ///   - allowPredict: whether to predict deeper levels whose parents are not yet loaded (false when `LandStore.isEarlyFull`)
-    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true) {
+    ///   - essential: first-look terrain column under camera middle (`WorldRenderer.isClear`) that keeps direct rank during prediction
+    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true, essential: Set<TileKey> = []) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         visited.removeAll(keepingCapacity: true)
@@ -255,7 +256,7 @@ nonisolated struct LandTree: Sendable {
                     let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : waist, x == 0 ? 0.5 : 1, y == 0 ? waist : 1, item.low, item.high)
                     let d = b.away(eye)
                     guard d < next, b.isSeen(frame, d) else { continue }
-                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame, isPredicted: true)))
+                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame, isPredicted: !essential.contains(child))))
                     if level + 1 < item.maxDepth, wishes.count < maxWishes {
                         predictStack.append((child, item.low, item.high, item.maxDepth))
                     }

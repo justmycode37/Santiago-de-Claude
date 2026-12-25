@@ -66,19 +66,18 @@ nonisolated struct PisteMap: Hashable, Sendable {
         return c.x >= 0 && c.x <= width && c.y >= 0 && c.y <= height ? c : nil
     }
 
-    /// The map to show at p, of the areas there (nearest first): the picture that shows p and whose marks are around it, else the
-    /// first map of the nearest area.
+    /// The map to show at p, of the areas there (nearest first): of the first area with a picture that shows p, the one with a mark nearest
+    /// to it (the marks say where a picture is exact), else the first map of the nearest area. None where the nearest area has no map: a
+    /// practice lift is not on its big neighbour's painting.
     static func pick(_ maps: [String: [PisteMap]], areas: [String], at p: SportPoint) -> (area: String, map: PisteMap)? {
-        var best: (area: String, map: PisteMap)?, nearest = Double.infinity
+        guard let own = areas.first, let first = maps[own]?.first else { return nil }
         let k = SportGeo.cosLat(p.lat)
+        func nearest(_ m: PisteMap) -> Double { m.marks.map { hypot(($0.at.lon - p.lon) * k, $0.at.lat - p.lat) }.min() ?? .infinity }
         for id in areas {
-            for m in maps[id] ?? [] where m.isPicture && m.spot(p) != nil {
-                let n = Double(m.marks.count), lon = m.marks.reduce(0) { $0 + $1.at.lon } / n, lat = m.marks.reduce(0) { $0 + $1.at.lat } / n
-                let d = pow((lon - p.lon) * k, 2) + pow(lat - p.lat, 2)
-                if d < nearest { (nearest, best) = (d, (id, m)) }
-            }
+            let there = (maps[id] ?? []).filter { $0.isPicture && $0.spot(p) != nil }.map { (map: $0, d: nearest($0)) }
+            if let best = there.min(by: { $0.d < $1.d }) { return (id, best.map) }
         }
-        return best ?? areas.first.flatMap { id in maps[id]?.first.map { (id, $0) } }
+        return (own, first)
     }
 
     // MARK: ski/maps.json

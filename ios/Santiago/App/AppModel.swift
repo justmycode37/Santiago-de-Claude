@@ -63,7 +63,8 @@ final class AppModel {
     let kante: KanteClient
 
     /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
-    @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self)
+    @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self, stations: stations)
+    @ObservationIgnored private let stations: StationWalks
 
     /// The map: what it shows and how to move it (docs/map.md).
     let map = MapModel()
@@ -141,8 +142,9 @@ final class AppModel {
     var from: AppPlace?
     var to: AppPlace?
 
-    init(settings: SettingsStore = SettingsStore(), location: LocationService = LocationService(), kante: KanteClient = .shared) {
+    init(settings: SettingsStore = SettingsStore(), location: LocationService = LocationService(), kante: KanteClient = .shared, stations: StationWalks = .shared) {
         self.settings = settings
+        self.stations = stations
         self.location = location
         self.kante = kante
         let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)

@@ -37,6 +37,10 @@ final class LiveTripBarTests: XCTestCase {
         for s in stride(from: 110.0, through: 300, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
         XCTAssertEqual(m.f.gpsMode(isHidden: true, now: m.now), .precise) // (soon to get off)
         XCTAssertEqual(m.f.gpsMode(isHidden: true, now: trip.end + 1801), .off)
+        // (its times have yet to be asked for once more: out of sight the app runs on for that, with as little as it needs, and no longer)
+        XCTAssertEqual(m.f.gpsMode(isHidden: true, askedAt: trip.end + 1700, now: trip.end + 1801), .coarse)
+        XCTAssertEqual(m.f.gpsMode(isHidden: false, askedAt: trip.end + 1700, now: trip.end + 1801), .off)
+        XCTAssertEqual(m.f.gpsMode(isHidden: true, askedAt: trip.end + 1790, now: trip.end + 1801), .off)
         XCTAssertEqual(m.f.gpsMode(isHidden: false, isPrecise: false, now: m.now), .coarse, "a rough position is not worth the battery")
         XCTAssertEqual(m.f.gpsMode(isHidden: false, isPrecise: false, now: trip.end + 1801), .off)
     }
@@ -45,11 +49,37 @@ final class LiveTripBarTests: XCTestCase {
         let f = traveller().f, end = f.trip.end
         XCTAssertFalse(f.isOver(arrivedAt: nil, now: end + 1700))
         XCTAssertTrue(f.isOver(arrivedAt: nil, now: end + 1801))
+        XCTAssertFalse(f.isOver(arrivedAt: nil, askedAt: end + 1700, now: end + 9000), "it may have become later since")
+        XCTAssertTrue(f.isOver(arrivedAt: nil, askedAt: end + 8990, now: end + 9000))
         XCTAssertFalse(f.isOver(arrivedAt: end, now: end + 599))
         XCTAssertTrue(f.isOver(arrivedAt: end, now: end + 601))
         XCTAssertTrue(f.keepsScreenOn(now: end + 60))
         XCTAssertFalse(f.keepsScreenOn(now: end + 121))
         XCTAssertFalse(f.keepsScreenOn(now: f.trip.start - 7200))
+    }
+
+    /// They stayed behind on the way, with a position all along, and nothing is heard of the ride: it is over half an hour after its end all the same, and
+    /// does not go on with the clock.
+    func testATripNothingIsHeardOfIsOverForWhoStayedBehind() {
+        for isRefused in [false, true] {
+            var m = traveller(), askedAt = -Double.infinity, unknown: Set<JourneyTimeline.LiveAsk> = []
+            for s in stride(from: 0.0, through: 230, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
+            for s in stride(from: 0.0, through: 200, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
+            let end = m.f.trip.end
+            var over: Double?
+            for t in stride(from: m.now + 30, through: end + 4 * 3600, by: 30) where over == nil {
+                m.fix(2300, 0, t)
+                let asks = m.f.trip.toAsk(now: t, isFollowed: true, except: unknown)
+                if !asks.isEmpty { _ = m.f.took(asks.map { ($0, nil) }, at: t, now: t) }
+                if isRefused { unknown.formUnion(asks) }
+                m.f.rewalked([(step: 2, walk: nil)], watch: &m.watch, now: t)
+                askedAt = t
+                if m.f.isOver(arrivedAt: nil, askedAt: askedAt, now: t) { over = t }
+            }
+            XCTAssertLessThan(over ?? .infinity, end + 1800 + 300, "refused: \(isRefused)")
+            XCTAssertEqual(m.f.gpsMode(isHidden: false, askedAt: askedAt, now: m.now), .off)
+            XCTAssertFalse(m.f.keepsScreenOn(now: m.now))
+        }
     }
 
     func testTheScreenStaysOnWhereItIsLookedAt() {
@@ -98,7 +128,7 @@ final class LiveTripBarTests: XCTestCase {
     func testTheMapShowsHowFarTheyAreAndOnlyTheWalksThatMoved() throws {
         var m = traveller()
         let planned = m.f.trip
-        XCTAssertTrue(m.f.mapWays(planned: planned).isEmpty)
+        XCTAssertTrue(m.f.mapWays(planned: planned).isEmpty && m.f.mapFromTraveller.isEmpty)
         for s in stride(from: 0.0, through: 100, by: 10) { m.fix(1.3 * s, 0, start + 60 + s) }
         let p = try XCTUnwrap(m.f.mapProgress(now: m.now))
         XCTAssertEqual(p.step, 0)
@@ -108,5 +138,6 @@ final class LiveTripBarTests: XCTestCase {
         for k in 1...40 { m.fix(130 + Double(k), 60, start + 160 + 2 * Double(k)) }
         XCTAssertFalse(m.asked.isEmpty)
         XCTAssertEqual(Array(m.f.mapWays(planned: planned).keys), [0])
+        XCTAssertEqual(m.f.mapFromTraveller, [0])
     }
 }

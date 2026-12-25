@@ -1553,6 +1553,7 @@ import Testing
         try picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
+        picture.fixedBatchLimit = GroundPicture.startBatch
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
@@ -1621,7 +1622,7 @@ import Testing
         let cmd1 = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmd1)
         _ = picture.prepare(frame1, ctx, store, isBusy: false)
-        cmd1.commit(); cmd1.waitUntilCompleted()
+        cmd1.commit(); await cmd1.completed()
         #expect(picture.pages.strain == 1.0, "empty store must not spike strain (got \(picture.pages.strain))")
         #expect(picture.pages.wishes.allSatisfy { $0.key.level < 19 }, "empty store must not explode into bogus z19 wishes")
         #expect(picture.pages.wanted <= 50, "empty store wanted count exploded: \(picture.pages.wanted)")
@@ -1635,7 +1636,7 @@ import Testing
         while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
         for k in chain.reversed() {
             let d = try #require(ov.tile(k))
-            let blob = try #require(try LandMesh(QuantizedMesh(d), k).blob())
+            let blob = try LandMesh(QuantizedMesh(d), k).blob()
             let prev = store.version
             store.put(k, blob, gpu, now: { 1.0 }) {}
             for _ in 0..<200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
@@ -1646,7 +1647,7 @@ import Testing
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(f, ctx, store, isBusy: false)
-            cmd.commit(); cmd.waitUntilCompleted()
+            cmd.commit(); await cmd.completed()
             #expect(picture.pages.strain == 1.0, "step \(step) spiked strain to \(picture.pages.strain) (wanted=\(picture.pages.wanted))")
             #expect(picture.pages.wishes.allSatisfy { $0.key.level < 19 }, "step \(step) exploded into bogus z19 wishes")
         }
@@ -1675,7 +1676,7 @@ import Testing
         while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
         for k in chain.reversed() {
             let d = try #require(ov.tile(k))
-            let blob = try #require(try LandMesh(QuantizedMesh(d), k).blob())
+            let blob = try LandMesh(QuantizedMesh(d), k).blob()
             let prev = store.version
             store.put(k, blob, gpu, now: { 1.0 }) {}
             for _ in 0..<200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
@@ -1688,7 +1689,7 @@ import Testing
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(f, ctx, store, isBusy: false)
-            cmd.commit(); cmd.waitUntilCompleted()
+            cmd.commit(); await cmd.completed()
             if !picture.pages.moving && !picture.isAtWork { resolved = true; break }
         }
         // Verify heights settled (`late == false`) on a subsequent frame once `store.version` is unchanged.
@@ -1916,6 +1917,7 @@ import Testing
         let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
         let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.isSeen = true
         let store = LandStore()
         let picture = GroundPicture(memory: 48 << 20)
         try picture.build(gpu)
@@ -2012,6 +2014,1113 @@ import Testing
         _ = picture.prepare(awayFrame, ctx, store, isBusy: false)
         cmdG.commit(); await cmdG.completed()
         #expect(picture.lastCopyPrepMs == 0, "a frame without copies must report 0 ms copy-loop prep")
+        feed.rest()
+    }
+
+    /// `TileQueue` breaks equal-rank ties by `(level, x, y, source)` so a ground page's `base` and `relief` vector tiles start paired back-to-back instead of queueing 8 `base` tiles ahead of the first `relief`.
+    @Test func tileQueuePairsBaseAndReliefForSameTile() {
+        var q = TileQueue()
+        let baseSrc = 1, reliefSrc = 2
+        let keys = (0..<4).map { TileKey(14, 8530 + $0, 5755) }
+        q.want(baseSrc, keys.map { TileQueue.Wish(key: $0, rank: 10) })
+        q.want(reliefSrc, keys.map { TileQueue.Wish(key: $0, rank: 10) })
+        let firstTwo = q.start(now: 0, upTo: 2, maxSlow: 0) { _ in true }
+        #expect(firstTwo.count == 2)
+        #expect(firstTwo[0].key == keys[0] && firstTwo[1].key == keys[0], "base and relief for the same tile must start paired back-to-back (got \(firstTwo))")
+        #expect(Set(firstTwo.map(\.source)) == [baseSrc, reliefSrc])
+    }
+
+    /// On the first frame (`LandPart.prepare`), ground work is not deferred behind `LandPart`'s initial ask and `TileShelf.onIndexReady` flushes `base` + `relief` vector asks as soon as the empty shelf scan completes, without waiting for Frame 2.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landPartFrameOneFlushesGroundVectorAsksOnShelfReady() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-frame1-flush-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let seen = OSAllocatedUnfairLock(initialState: [String]())
+        let feed = TileFeed(folder: folder, fetch: { url in
+            seen.withLock { $0.append(url.absoluteString) }
+            return (Data(), 404)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = LandPart(pictures: 48 << 20)
+        try await part.build(gpu)
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let frame = WorldFrame(MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+        // Call `prepare` ONCE (Frame 1 only): `LandPart` asks for terrain AND `GroundMaker` opens its shelf and flushes `base` + `relief` immediately when the scan finishes.
+        let cmd = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd)
+        _ = part.prepare(frame, ctx)
+        cmd.commit(); await cmd.completed()
+
+        for _ in 0..<200 {
+            let urls = seen.withLock { $0 }
+            if urls.contains(where: { $0.contains("base.vt") }) && urls.contains(where: { $0.contains("relief.vt") }) { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let urls = seen.withLock { $0 }
+        #expect(urls.contains(where: { $0.contains("base.vt") }), "Frame 1 must flush ground base.vt asks on shelf scan completion without waiting for Frame 2")
+        #expect(urls.contains(where: { $0.contains("relief.vt") }), "Frame 1 must flush ground relief.vt asks on shelf scan completion without waiting for Frame 2")
+        feed.rest()
+    }
+
+    /// Bare-ground pipe protection: urgent `isGround` tiles briefly trim `3d.geo.admin.ch` concurrency (while non-ground `vectortiles` sources like trees/names never do),
+    /// and any failed, empty, rate-limited (429), or cancelled ground tile IMMEDIATELY reopens all 16 `3d.geo.admin.ch` seats; Low Data Mode stays untouched.
+    @Test @MainActor func tileFeedGroundPipePriorityTrims3DAndImmediatelyReopensOnFailEmptyPauseOrCancel() async throws {
+        nonisolated struct StubSource: TileSource {
+            let name: String
+            let version = 1
+            let networkHost: String
+            let isGround: Bool
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer()
+                w.add(data.isEmpty ? [UInt8(1)] : [UInt8](data))
+                return try w.blob()
+            }
+        }
+
+        actor Gate {
+            var active3D = 0, peak3D = 0
+            var groundOutcome: (Data, Int) = (Data([1]), 200)
+            var hold3D = true, holdGround = true
+            var wait3D: [CheckedContinuation<Void, Never>] = []
+            var waitGround: [CheckedContinuation<Void, Never>] = []
+            var pausedGround = false
+
+            func resetPeak() { peak3D = active3D }
+            func setGround(outcome: (Data, Int), hold: Bool, pause: Bool = false) {
+                groundOutcome = outcome
+                holdGround = hold
+                pausedGround = pause
+                if !hold { releaseGround() }
+            }
+            func releaseGround() {
+                let list = waitGround; waitGround = []
+                for c in list { c.resume() }
+            }
+            func release3D() {
+                hold3D = false
+                let list = wait3D; wait3D = []
+                for c in list { c.resume() }
+            }
+            func fetch(_ url: URL) async throws -> (Data, Int) {
+                if url.host == "3d.geo.admin.ch" {
+                    active3D += 1
+                    peak3D = max(peak3D, active3D)
+                    defer { active3D -= 1 }
+                    if hold3D {
+                        await withTaskCancellationHandler {
+                            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                                if !hold3D || Task.isCancelled { c.resume() } else { wait3D.append(c) }
+                            }
+                        } onCancel: { Task { await self.release3D() } }
+                    }
+                    return (Data([1]), 200)
+                }
+                if holdGround {
+                    await withTaskCancellationHandler {
+                        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                            if !holdGround || Task.isCancelled { c.resume() } else { waitGround.append(c) }
+                        }
+                    } onCancel: { Task { await self.releaseGround() } }
+                }
+                if pausedGround { throw TileFeed.Busy(seconds: 30) }
+                return groundOutcome
+            }
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-pipe-prio-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let gate = Gate()
+        let feed = TileFeed(folder: folder, fetch: { url in try await gate.fetch(url) })
+        let src3D = feed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let srcTreeMap = feed.add(StubSource(name: "tmap", networkHost: "vectortiles.geo.admin.ch", isGround: false)) { _, _ in }
+        let wishes3D = (0..<20).map { TileQueue.Wish(key: TileKey(12, $0, 0), rank: Float(100 + $0)) }
+
+        func wait3D(_ target: Int) async throws -> Int {
+            for _ in 0..<200 {
+                let n = await gate.active3D
+                if n >= target { return n }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return await gate.active3D
+        }
+
+        // 1. Non-ground vectortiles source (`isGround == false`, rank 10 like near trees) MUST NOT trim 3d.geo.admin.ch: all 16 seats open.
+        feed.want(srcTreeMap, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 10)])
+        feed.want(src3D, wishes3D)
+        let withTreeMap = try await wait3D(16)
+        #expect(withTreeMap == 16, "non-ground vectortiles source must never trim 3d.geo.admin.ch (active=\(withTreeMap))")
+        feed.rest(); await gate.release3D(); await gate.releaseGround()
+        for _ in 0..<100 where await gate.active3D > 0 { try await Task.sleep(for: .milliseconds(5)) }
+
+        // Helper to test each urgent-ground termination mode (success, 500 fail, 404 empty, 429 pause with extra queued ground tiles, cancel).
+        func verifyTrimAndImmediateReopen(label: String, keyStart: Int, groundCount: Int = 1, outcome: (Data, Int) = (Data([1]), 200), pause: Bool = false, cancelGround: Bool = false) async throws {
+            let subFolder = folder.appending(path: label)
+            let subGate = Gate()
+            await subGate.setGround(outcome: outcome, hold: true, pause: pause)
+            let subFeed = TileFeed(folder: subFolder, clock: { 10.0 }, fetch: { url in try await subGate.fetch(url) })
+            let s3D = subFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+            let sG = subFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+            let gWishes = (0..<groundCount).map { TileQueue.Wish(key: TileKey(14, keyStart + $0, 2), rank: Float(10 + $0)) }
+            let mWishes = (0..<20).map { TileQueue.Wish(key: TileKey(12, $0, keyStart), rank: Float(100 + $0)) }
+            subFeed.want(sG, gWishes)
+            subFeed.want(s3D, mWishes)
+            for _ in 0..<200 {
+                if await subGate.active3D >= 10 { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try await Task.sleep(for: .milliseconds(30))
+            let trimmed = await subGate.peak3D
+            #expect(trimmed == 10, "\(label): urgent ground must trim 3d.geo.admin.ch to 10 seats (8 fast + 2 slow) while fetching (got \(trimmed))")
+
+            if cancelGround {
+                subFeed.want(sG, [])
+            } else {
+                await subGate.setGround(outcome: outcome, hold: false, pause: pause)
+            }
+            var reopened = 0
+            for _ in 0..<200 {
+                reopened = await subGate.active3D
+                if reopened >= 16 { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(reopened == 16, "\(label): 3d.geo.admin.ch must IMMEDIATELY reopen all 16 seats once ground stops (got \(reopened))")
+            subFeed.rest(); await subGate.release3D(); await subGate.releaseGround()
+        }
+
+        try await verifyTrimAndImmediateReopen(label: "success-200", keyStart: 10, outcome: (Data([1]), 200))
+        try await verifyTrimAndImmediateReopen(label: "fail-500", keyStart: 20, outcome: (Data(), 500))
+        try await verifyTrimAndImmediateReopen(label: "empty-404", keyStart: 30, outcome: (Data(), 404))
+        try await verifyTrimAndImmediateReopen(label: "pause-429", keyStart: 40, groundCount: 12, pause: true)
+        try await verifyTrimAndImmediateReopen(label: "cancel", keyStart: 50, cancelGround: true)
+
+        // 2. Low Data Mode (`isConstrained = true`) stays untouched (3d capped at 4).
+        let ldmGate = Gate()
+        let ldmFeed = TileFeed(folder: folder.appending(path: "ldm"), fetch: { url in try await ldmGate.fetch(url) })
+        ldmFeed.isConstrained = true
+        let ldm3D = ldmFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        ldmFeed.want(ldm3D, wishes3D)
+        try await Task.sleep(for: .milliseconds(50))
+        let ldmPeak = await ldmGate.peak3D
+        #expect(ldmPeak <= 4, "Low Data Mode must stay capped at <= 4 on 3d.geo.admin.ch (got \(ldmPeak))")
+        ldmFeed.rest(); await ldmGate.release3D()
+
+        // 3. Hanging ground request: injectable clock verifies `groundPriorityTimeout` bounds the trim AND non-urgent fine ground progress (`rank >= urgentGroundRank`) does not extend it;
+        //    a separate short-timeout feed verifies the self-waking timer reopens all 16 seats without any external trigger.
+        var hangNow = 10.0
+        let hangGate = Gate()
+        let hangFeed = TileFeed(folder: folder.appending(path: "hang"), clock: { hangNow }, fetch: { url in
+            if url.path.contains("/14/90/91") { return (Data([1]), 200) }
+            return try await hangGate.fetch(url)
+        })
+        hangFeed.groundPriorityTimeout = 2.0
+        let h3D = hangFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let hG = hangFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        hangFeed.want(hG, [TileQueue.Wish(key: TileKey(14, 90, 90), rank: 10)])
+        hangFeed.want(h3D, wishes3D)
+        for _ in 0..<200 where await hangGate.active3D < 10 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await hangGate.peak3D == 10, "hanging urgent ground starts trimmed to 10 seats")
+        // Advance clock to 11.5 s and complete a non-urgent fine ground tile (`rank: 200 >= urgentGroundRank`): must NOT renew the urgent deadline.
+        hangNow = 11.5
+        hangFeed.want(hG, [TileQueue.Wish(key: TileKey(14, 90, 90), rank: 10), TileQueue.Wish(key: TileKey(14, 90, 91), rank: 200)])
+        for _ in 0..<200 where hangFeed.counts.network == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await hangGate.peak3D == 10, "still trimmed before original 2.0 s deadline")
+        // Advance clock past the original 12.0 s deadline (still before 11.5 + 2.0 = 13.5 s): all 16 seats must reopen immediately on next pump.
+        hangNow = 12.1
+        hangFeed.want(h3D, wishes3D)
+        var hangReopened = 0
+        for _ in 0..<200 {
+            hangReopened = await hangGate.active3D
+            if hangReopened >= 16 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(hangReopened == 16, "non-urgent ground progress must not extend the urgent deadline past groundPriorityTimeout (got \(hangReopened))")
+        hangFeed.rest(); await hangGate.release3D(); await hangGate.releaseGround()
+
+        let timerGate = Gate()
+        let timerFeed = TileFeed(folder: folder.appending(path: "hang-timer"), fetch: { url in try await timerGate.fetch(url) })
+        timerFeed.groundPriorityTimeout = 0.05
+        let t3D = timerFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let tG = timerFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        timerFeed.want(tG, [TileQueue.Wish(key: TileKey(14, 92, 92), rank: 10)])
+        timerFeed.want(t3D, wishes3D)
+        var timerReopened = 0
+        for _ in 0..<400 {
+            timerReopened = await timerGate.active3D
+            if timerReopened >= 16 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(timerReopened == 16, "self-waking timer must reopen all 16 3d.geo.admin.ch seats without any external trigger (got \(timerReopened))")
+        timerFeed.rest(); await timerGate.release3D(); await timerGate.releaseGround()
+
+        // 4. Setting `isGroundBare = false` (ground covered) immediately reopens all 16 `3d.geo.admin.ch` seats even while an urgent ground request is still in flight.
+        let bareGate = Gate()
+        let bareFeed = TileFeed(folder: folder.appending(path: "bare"), clock: { 10.0 }, fetch: { url in try await bareGate.fetch(url) })
+        let b3D = bareFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let bG = bareFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        bareFeed.want(bG, [TileQueue.Wish(key: TileKey(14, 91, 91), rank: 10)])
+        bareFeed.want(b3D, wishes3D)
+        for _ in 0..<100 where await bareGate.active3D < 10 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await bareGate.peak3D == 10)
+        bareFeed.isGroundBare = false
+        var bareReopened = 0
+        for _ in 0..<200 {
+            bareReopened = await bareGate.active3D
+            if bareReopened >= 16 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(bareReopened == 16, "clearing isGroundBare must immediately reopen all 16 3d.geo.admin.ch seats (got \(bareReopened))")
+        bareFeed.rest(); await bareGate.release3D(); await bareGate.releaseGround()
+
+        // 5. O(1) cost with 1,000 non-ground wishes: `TileQueue.runnableUrgentGroundCount` skips non-ground wishes completely.
+        var bigQ = TileQueue()
+        bigQ.urgentGroundSources.insert(1)
+        bigQ.want(2, (0..<1000).map { TileQueue.Wish(key: TileKey(14, $0, 0), rank: Float($0)) })
+        #expect(bigQ.runnableUrgentGroundCount(now: 0) { _ in true } == 0)
+        bigQ.want(1, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 100)])
+        #expect(bigQ.runnableUrgentGroundCount(now: 0) { _ in true } == 1)
+        bigQ.want(1, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 200)])
+        #expect(bigQ.runnableUrgentGroundCount(now: 0) { _ in true } == 0)
+
+        // 6. Slow trim & fast-seat protection on overshoot:
+        //    (a) While urgent ground is active, slow sources on 3d.geo.admin.ch are capped at 2 seats.
+        //    (b) If 8 slow jobs are already running on 3d.geo.admin.ch when urgent ground trims hostCap to 10 (8 fast + 2 slow), fast terrain jobs STILL get all 8 fast seats immediately.
+        nonisolated struct SlowStub: TileSource {
+            let name = "slowmesh", version = 1, networkHost = "3d.geo.admin.ch", isSlow = true
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8(1)]); return try w.blob()
+            }
+        }
+        let slowTrimGate = Gate()
+        let slowTrimFeed = TileFeed(folder: folder.appending(path: "slowtrim"), clock: { 10.0 }, fetch: { url in try await slowTrimGate.fetch(url) })
+        let stSlow = slowTrimFeed.add(SlowStub()) { _, _ in }
+        let stGround = slowTrimFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        slowTrimFeed.want(stGround, [TileQueue.Wish(key: TileKey(14, 94, 94), rank: 10)])
+        slowTrimFeed.want(stSlow, (0..<10).map { TileQueue.Wish(key: TileKey(13, $0, 1), rank: Float(10 + $0)) })
+        for _ in 0..<100 where await slowTrimGate.active3D < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(30))
+        let slowTrimPeak = await slowTrimGate.peak3D
+        #expect(slowTrimPeak == 2, "bare-ground priority must trim slow 3d.geo.admin.ch sources to 2 seats (got \(slowTrimPeak))")
+        slowTrimFeed.rest(); await slowTrimGate.release3D(); await slowTrimGate.releaseGround()
+
+        let fastCount = OSAllocatedUnfairLock(initialState: 0)
+        let overGate = Gate()
+        let overFeed = TileFeed(folder: folder.appending(path: "overshoot"), clock: { 10.0 }, fetch: { url in
+            if url.path.contains("/mesh/") { fastCount.withLock { $0 += 1 } }
+            return try await overGate.fetch(url)
+        })
+        let oSlow = overFeed.add(SlowStub()) { _, _ in }
+        let oFast = overFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let oGround = overFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        // Start 8 slow jobs first while no ground is running (hostCap = 16 -> 8 slow seats fill).
+        overFeed.want(oSlow, (0..<12).map { TileQueue.Wish(key: TileKey(13, $0, 0), rank: Float(10 + $0)) })
+        for _ in 0..<200 where await overGate.active3D < 8 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await overGate.active3D == 8)
+        // Now activate urgent ground (hostCap trims to 10: 8 fast + 2 slow) AND queue fast terrain: fast terrain MUST STILL get all 8 fast seats immediately despite 8 slow jobs already running.
+        overFeed.want(oGround, [TileQueue.Wish(key: TileKey(14, 95, 95), rank: 10)])
+        overFeed.want(oFast, (0..<10).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float(50 + $0)) })
+        for _ in 0..<200 where fastCount.withLock({ $0 }) < 8 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(fastCount.withLock { $0 } >= 8, "fast terrain must keep all 8 fast seats even when slow transfers overshoot a trimmed hostCap (got \(fastCount.withLock { $0 }))")
+        overFeed.rest(); await overGate.release3D(); await overGate.releaseGround()
+    }
+
+    /// When 16 fast land transfers are already running on `3d.geo.admin.ch` and a bare-ground trim starts:
+    /// (a) the very first finished land tile immediately yields its seat to a queued slow building (not after 9 finished tiles),
+    /// (b) finishing one slow building while 12 fast land + 4 slow buildings run immediately replaces that building, and
+    /// (c) when no slow buildings are queued, finishing a fast land tile while overshooting does not start a 16th land tile.
+    @Test @MainActor func tileFeedBareGroundOvershootReservesSlowHouseSeatsImmediately() async throws {
+        nonisolated struct Stub: TileSource {
+            let name: String, version = 1, networkHost: String, isSlow: Bool, isGround: Bool
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8(1)]); return try w.blob()
+            }
+        }
+        actor ControlledGate {
+            var activeFast = 0, activeSlow = 0, activeGround = 0, startedFast = 0, startedSlow = 0
+            private var fastWaiters: [CheckedContinuation<Void, Never>] = []
+            private var slowWaiters: [CheckedContinuation<Void, Never>] = []
+            private var groundWaiters: [CheckedContinuation<Void, Never>] = []
+            private var released = false
+
+            func releaseFast(_ n: Int) {
+                for _ in 0..<min(n, fastWaiters.count) { fastWaiters.removeFirst().resume() }
+            }
+            func releaseSlow(_ n: Int) {
+                for _ in 0..<min(n, slowWaiters.count) { slowWaiters.removeFirst().resume() }
+            }
+            func releaseAll() {
+                released = true
+                let all = fastWaiters + slowWaiters + groundWaiters
+                fastWaiters = []; slowWaiters = []; groundWaiters = []
+                for c in all { c.resume() }
+            }
+            func fetch(_ url: URL) async throws -> (Data, Int) {
+                if url.path.contains("/land/") {
+                    activeFast += 1; startedFast += 1
+                    defer { activeFast -= 1 }
+                    if !released {
+                        await withTaskCancellationHandler {
+                            await withCheckedContinuation { c in
+                                if released || Task.isCancelled { c.resume() } else { fastWaiters.append(c) }
+                            }
+                        } onCancel: { Task { await self.releaseAll() } }
+                    }
+                    return (Data([1]), 200)
+                }
+                if url.path.contains("/house/") {
+                    activeSlow += 1; startedSlow += 1
+                    defer { activeSlow -= 1 }
+                    if !released {
+                        await withTaskCancellationHandler {
+                            await withCheckedContinuation { c in
+                                if released || Task.isCancelled { c.resume() } else { slowWaiters.append(c) }
+                            }
+                        } onCancel: { Task { await self.releaseAll() } }
+                    }
+                    return (Data([1]), 200)
+                }
+                activeGround += 1
+                defer { activeGround -= 1 }
+                if !released {
+                    await withTaskCancellationHandler {
+                        await withCheckedContinuation { c in
+                            if released || Task.isCancelled { c.resume() } else { groundWaiters.append(c) }
+                        }
+                    } onCancel: { Task { await self.releaseAll() } }
+                }
+                return (Data([1]), 200)
+            }
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "overshoot-slow-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        // (a) & (b): 16 fast land running -> trim starts + 10 slow houses queued -> 1st house starts after 1 finished land tile;
+        // after 4 land finish (12 land + 4 houses), finishing 1 house immediately starts a replacement 5th house.
+        let gate = ControlledGate()
+        let feed = TileFeed(folder: folder.appending(path: "ab"), clock: { 10.0 }, fetch: { url in try await gate.fetch(url) })
+        let sLand = feed.add(Stub(name: "land", networkHost: "3d.geo.admin.ch", isSlow: false, isGround: false)) { _, _ in }
+        let sHouse = feed.add(Stub(name: "house", networkHost: "3d.geo.admin.ch", isSlow: true, isGround: false)) { _, _ in }
+        let sGround = feed.add(Stub(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isSlow: false, isGround: true)) { _, _ in }
+
+        let landWishes = (0..<24).map { TileQueue.Wish(key: TileKey(12, $0, 0), rank: Float(100 + $0)) }
+        let houseWishes = (0..<10).map { TileQueue.Wish(key: TileKey(13, $0, 0), rank: Float(20 + $0)) }
+        feed.want(sLand, landWishes)
+        for _ in 0..<200 where await gate.activeFast < 16 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await gate.activeFast == 16)
+
+        // Start urgent ground + 10 slow houses while all 16 seats on 3d.geo.admin.ch are occupied by fast land.
+        feed.want(sGround, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 10)])
+        feed.want(sHouse, houseWishes)
+        for _ in 0..<200 where await gate.activeGround < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        // Release ONE fast land tile: the very first house must start immediately (not after 9 finished land tiles).
+        await gate.releaseFast(1)
+        for _ in 0..<200 where await gate.activeSlow < 1 { try await Task.sleep(for: .milliseconds(5)) }
+        let slow1 = await gate.activeSlow, fastStarted1 = await gate.startedFast
+        #expect(slow1 == 1, "first house must start immediately after 1 finished land tile (got \(slow1))")
+        #expect(fastStarted1 == 16, "no extra fast land tile may start while fast overshoots the trimmed cap (got \(fastStarted1))")
+
+        // Release 1 more fast land tile (14 fast land + 2 slow houses running, filling host3DBareGroundSlowCap), then finish 1 house -> must immediately start a 3rd house.
+        await gate.releaseFast(1)
+        for _ in 0..<200 where await gate.activeSlow < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        let fast2 = await gate.activeFast, slow2 = await gate.activeSlow
+        #expect(fast2 == 14 && slow2 == 2)
+        await gate.releaseSlow(1)
+        for _ in 0..<200 where await gate.startedSlow < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        let slowStarted3 = await gate.startedSlow, slow3 = await gate.activeSlow
+        #expect(slowStarted3 == 3 && slow3 == 2, "finished house must be immediately replaced while 14 land + 1 house run (started=\(slowStarted3))")
+        feed.rest(); await gate.releaseAll()
+
+        // (c): With 16 fast land running, urgent ground active, and NO slow houses queued, finishing 1 fast land tile must NOT start a 17th fast land tile.
+        let gateC = ControlledGate()
+        let feedC = TileFeed(folder: folder.appending(path: "c"), clock: { 10.0 }, fetch: { url in try await gateC.fetch(url) })
+        let cLand = feedC.add(Stub(name: "land", networkHost: "3d.geo.admin.ch", isSlow: false, isGround: false)) { _, _ in }
+        let cGround = feedC.add(Stub(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isSlow: false, isGround: true)) { _, _ in }
+        feedC.want(cLand, landWishes)
+        for _ in 0..<200 where await gateC.activeFast < 16 { try await Task.sleep(for: .milliseconds(5)) }
+        feedC.want(cGround, [TileQueue.Wish(key: TileKey(14, 2, 2), rank: 10)])
+        for _ in 0..<200 where await gateC.activeGround < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        await gateC.releaseFast(1)
+        for _ in 0..<50 where await gateC.activeFast != 15 { try await Task.sleep(for: .milliseconds(2)) }
+        for _ in 0..<10 { await Task.yield() }
+        let cStarted = await gateC.startedFast, cActive = await gateC.activeFast
+        #expect(cStarted == 16 && cActive == 15, "fast land must drain during overshoot when no slow houses are queued (started=\(cStarted), active=\(cActive))")
+        feedC.rest(); await gateC.releaseAll()
+    }
+
+    /// Shared loads between a non-ground source (`TreePart`'s `base`) and an urgent ground source (`GroundMaker`'s `base`):
+    /// merging an urgent ground wish into an in-flight non-ground load activates `groundLoads` trimming, and cancelling the ground wish while the non-ground source stays active immediately reopens all 16 3D seats.
+    @Test @MainActor func tileFeedSharedLoadUpdatesGroundLoadsOnMergeAndCancel() async throws {
+        nonisolated struct SharedStub: TileSource {
+            let name: String, version = 1, networkHost: String, isGround: Bool
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8(1)]); return try w.blob()
+            }
+        }
+        actor HoldGate {
+            var active3D = 0, peak3D = 0, activeShared = 0
+            private var wait3D: [CheckedContinuation<Void, Never>] = []
+            private var waitShared: [CheckedContinuation<Void, Never>] = []
+            private var released = false
+            func release3D() {
+                let list = wait3D; wait3D = []
+                for c in list { c.resume() }
+            }
+            func resetPeak() { peak3D = active3D }
+            func releaseAll() {
+                released = true
+                let all = wait3D + waitShared
+                wait3D = []; waitShared = []
+                for c in all { c.resume() }
+            }
+            func fetch(_ url: URL) async throws -> (Data, Int) {
+                if url.host == "3d.geo.admin.ch" {
+                    active3D += 1; peak3D = max(peak3D, active3D)
+                    defer { active3D -= 1 }
+                    if !released {
+                        await withTaskCancellationHandler {
+                            await withCheckedContinuation { c in
+                                if released || Task.isCancelled { c.resume() } else { wait3D.append(c) }
+                            }
+                        } onCancel: { Task { await self.releaseAll() } }
+                    }
+                    return (Data([1]), 200)
+                }
+                activeShared += 1
+                defer { activeShared -= 1 }
+                if !released {
+                    await withTaskCancellationHandler {
+                        await withCheckedContinuation { c in
+                            if released || Task.isCancelled { c.resume() } else { waitShared.append(c) }
+                        }
+                    } onCancel: { Task { await self.releaseAll() } }
+                }
+                return (Data([1]), 200)
+            }
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "shared-ground-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let gate = HoldGate()
+        let feed = TileFeed(folder: folder, clock: { 10.0 }, fetch: { url in try await gate.fetch(url) })
+        let s3D = feed.add(SharedStub(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let sTreeBase = feed.add(SharedStub(name: "base", networkHost: "vectortiles.geo.admin.ch", isGround: false)) { _, _ in }
+        let sGroundBase = feed.add(SharedStub(name: "base", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        let sharedKey = TileKey(14, 10, 10)
+
+        // 1. Start the shared `base` load via the non-ground source first (no trim).
+        feed.want(sTreeBase, [TileQueue.Wish(key: sharedKey, rank: 10)])
+        for _ in 0..<200 where await gate.activeShared < 1 { try await Task.sleep(for: .milliseconds(5)) }
+
+        // 2. Now urgent ground wishes the SAME key (merges into the existing `Load`): 3D must trim to 10 seats.
+        feed.want(sGroundBase, [TileQueue.Wish(key: sharedKey, rank: 10)])
+        feed.want(s3D, (0..<20).map { TileQueue.Wish(key: TileKey(12, $0, 0), rank: Float(100 + $0)) })
+        for _ in 0..<200 where await gate.active3D < 10 { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<10 { await Task.yield() }
+        let mergedPeak = await gate.peak3D
+        #expect(mergedPeak == 10, "merging urgent ground onto an in-flight non-ground load must activate bare-ground trim (peak=\(mergedPeak))")
+
+        // 3. Cancel only the urgent ground wish while `sTreeBase` still holds the shared load: all 16 3D seats must reopen immediately.
+        feed.want(sGroundBase, [])
+        for _ in 0..<200 where await gate.active3D < 16 { try await Task.sleep(for: .milliseconds(5)) }
+        let reopen3D = await gate.active3D, stillShared = await gate.activeShared
+        #expect(reopen3D == 16 && stillShared == 1, "cancelling urgent ground on a shared load must immediately reopen all 16 3D seats while non-ground load continues")
+        feed.rest(); await gate.releaseAll()
+    }
+
+    /// Pending shelf scans (`flushPendingScan`) must not dispatch stale wishes if the look/kind switches or if the camera moves during an `isBusy` frame before the scan finishes.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundMakerPendingScanInvalidatesOnLookSwitchAndCameraMove() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-scan-inval-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let hashes = await GroundMaker.resolvedStyleHashes()
+        let buildStr = "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")-\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")"
+        // Pre-populate shelf directories with unrelated entries so `contentsOfDirectory` stays asynchronous during `prepare` and always exercises `pendingScan`.
+        func seedShelfDir(_ base: URL, look: Int, styleHash: UInt64) throws {
+            let v = GroundMaker.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: 0, build: buildStr)
+            let dir = base.appending(path: "ground-page-\(look)-\(v)", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for i in 0..<250 { FileManager.default.createFile(atPath: dir.appending(path: "0-0-\(i)").path, contents: Data()) }
+        }
+        try seedShelfDir(folder, look: 2, styleHash: hashes.light)
+        try seedShelfDir(folder, look: 3, styleHash: hashes.dark)
+
+        let seen = OSAllocatedUnfairLock(initialState: [String]())
+        let feed = TileFeed(folder: folder, fetch: { url in
+            seen.withLock { $0.append(url.absoluteString) }
+            return (Data(), 404)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let maker = GroundMaker()
+        #expect(maker.build(gpu))
+        maker.styleHashes = hashes
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let bernFrame = WorldFrame(MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+        let bernKey = TileKey(14, 8531, 5755)
+        let zurichKey = TileKey(14, 8580, 5736)
+
+        func waitForShelfScan() async throws {
+            for _ in 0..<400 where maker.hasScanningShelf { try await Task.sleep(for: .milliseconds(2)) }
+            for _ in 0..<6 { await Task.yield() }
+        }
+
+        // 1. Start a fresh scan for Bern on light map, then immediately move to Zürich during an `isBusy: true` frame before the scan flushes: Bern's tile must NEVER be requested.
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = maker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: bernKey, rank: 10)], bernFrame, ctx, isBusy: false)
+        _ = maker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: zurichKey, rank: 10)], bernFrame, ctx, isBusy: true)
+        cmd1.commit(); await cmd1.completed()
+        try await waitForShelfScan()
+        let urlsAfterMove = seen.withLock { $0 }
+        #expect(!urlsAfterMove.contains(where: { $0.contains("/14/8531/5755") }), "stale Bern pendingScan must be invalidated when camera moves during isBusy frame (urls=\(urlsAfterMove))")
+
+        // 2. Start a fresh scan on dark map (new shelf), then immediately clear/switch kind before scan flushes: stale tile must NEVER be requested.
+        seen.withLock { $0.removeAll() }
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = maker.prepare(.map(dark: true, decks: false), [GroundPages.Wish(key: bernKey, rank: 10)], bernFrame, ctx, isBusy: false)
+        maker.clear(keeping: true)
+        _ = maker.prepare(.photo, [], bernFrame, ctx, isBusy: false)
+        cmd2.commit(); await cmd2.completed()
+        try await waitForShelfScan()
+        let urlsAfterSwitch = seen.withLock { $0 }
+        #expect(!urlsAfterSwitch.contains(where: { $0.contains("/14/8531/5755") }), "stale dark-map pendingScan must be invalidated on look/kind switch (urls=\(urlsAfterSwitch))")
+
+        // 3. `feed.rest()` without `maker.clear()` (e.g. `WorldRenderer.end()`/`left()` or backgrounding): a pending shelf scan that finishes afterward must neither ask for tiles nor call `feed.arrived()`.
+        let restFolder = folder.appending(path: "rest-inval")
+        try seedShelfDir(restFolder, look: 2, styleHash: hashes.light)
+        let restSeen = OSAllocatedUnfairLock(initialState: [String]())
+        let restFeed = TileFeed(folder: restFolder, fetch: { url in
+            restSeen.withLock { $0.append(url.absoluteString) }
+            return (Data(), 404)
+        })
+        var arrivedCalls = 0
+        restFeed.arrived = { arrivedCalls += 1 }
+        let restCtx = WorldContext(gpu: gpu, feed: restFeed)
+        let restMaker = GroundMaker()
+        #expect(restMaker.build(gpu))
+        restMaker.styleHashes = hashes
+        let cmd3 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd3)
+        _ = restMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: bernKey, rank: 10)], bernFrame, restCtx, isBusy: false)
+        restFeed.rest()
+        cmd3.commit(); await cmd3.completed()
+        for _ in 0..<400 where restMaker.hasScanningShelf { try await Task.sleep(for: .milliseconds(2)) }
+        for _ in 0..<6 { await Task.yield() }
+        #expect(restSeen.withLock { $0 }.isEmpty, "flushPendingScan after feed.rest() must not request tiles")
+        #expect(arrivedCalls == 0, "flushPendingScan after feed.rest() must not wake frames via feed.arrived() (got \(arrivedCalls))")
+        feed.rest()
+    }
+
+    /// `TreePart` waits for `land.isThere` on Frame 1, and once land exists falls back to `frame.shift` when `world.height(at: frame.middle)` is nil so drawn groves never vanish.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func treePartWaitsForLandHeightBeforeQueuingTrees() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "tree-wait-land-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let treeReqs = OSAllocatedUnfairLock(initialState: 0)
+        let feed = TileFeed(folder: folder, fetch: { url in
+            if url.path.hasSuffix(".i3dm") { treeReqs.withLock { $0 += 1 } }
+            return (Data(), 404)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        let trees = TreePart()
+        try await land.build(gpu)
+        try await trees.build(gpu)
+        ctx.ground = land
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 16.0, pitch: 60, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+
+        // Frame 1: before any terrain tile is loaded (`land.isThere == false`), TreePart must NOT queue any `.i3dm` requests.
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = trees.prepare(frame, ctx)
+        cmd1.commit(); await cmd1.completed()
+        for _ in 0..<10 { await Task.yield() }
+        #expect(treeReqs.withLock { $0 } == 0, "TreePart must not queue trees before land.isThere (got \(treeReqs.withLock { $0 }))")
+
+        // Once land exists in view while `world.height(at: bern) == nil` (e.g. warm-start `land-gpu` slot whose off-main sheet is not yet attached),
+        // TreePart MUST still queue trees using `frame.shift` instead of cancelling fetches or hiding groves.
+        let z6 = LandGrid.key(6, bern)
+        let blob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), z6).blob()
+        let seedStore = LandStore()
+        seedStore.configureCache(folder: folder)
+        seedStore.put(z6, blob, gpu, now: { 1.0 }) {}
+        for _ in 0..<200 where seedStore.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        var bakedReady = false
+        for _ in 0..<200 where !bakedReady {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
+                bakedReady = FileManager.default.fileExists(atPath: dir.appending(path: "\(z6.level)-\(z6.x)-\(z6.y)").path)
+            }
+            if !bakedReady { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        try #require(bakedReady)
+
+        var releaseSheet = false
+        land.store.configureCache(folder: folder)
+        land.store.beforeWarmSheetAttach = { while !releaseSheet { try? await Task.sleep(for: .milliseconds(5)) } }
+        defer { releaseSheet = true }
+        land.store.put(z6, blob, gpu, now: { 1.0 }) {}
+        for _ in 0..<200 where land.store.slots[z6] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = land.prepare(frame, ctx)
+        #expect(land.isThere && ctx.height(at: bern) == nil, "precondition: land is drawn in view while middle height is nil (sheet pending)")
+        _ = trees.prepare(frame, ctx)
+        cmd2.commit(); await cmd2.completed()
+        for _ in 0..<200 where treeReqs.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(treeReqs.withLock { $0 } > 0, "TreePart must fall back to frame.shift and queue trees whenever land.isThere is true even if middle height is nil")
+        feed.rest()
+    }
+
+    /// `LandPart` must not flag `feed.isGroundBare` while `FlatSight` (`world.sight.counts > 0`) covers the ground with the flat map's picture.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landPartSuppressesBareGroundFlagWhileFlatSightCoversGround() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-sight-bare-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        await ctx.sight.build()
+        guard ctx.sight.isPossible else { return }
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+
+        // 1. Without FlatSight (`counts == 0`), bare ground sets `feed.isGroundBare = true`.
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = land.prepare(frame, ctx)
+        cmd1.commit(); await cmd1.completed()
+        #expect(land.isBare && ctx.sight.counts == 0 && feed.isGroundBare, "bare ground without FlatSight must set feed.isGroundBare = true")
+
+        // 2. Capture a whole FlatSight (`counts > 0`): `LandPart.prepare` must clear `feed.isGroundBare` even while pages are still bare.
+        let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 4, height: 4, mipmapped: false)
+        td.usage = [.renderTarget]
+        let color = try #require(device.makeTexture(descriptor: td))
+        let rpd = MTLRenderPassDescriptor()
+        rpd.colorAttachments[0].texture = color
+        rpd.colorAttachments[0].loadAction = .clear
+        rpd.colorAttachments[0].storeAction = .store
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        if let enc = cmd2.makeRenderCommandEncoder(descriptor: rpd) {
+            ctx.sight.take(enc, cam, pixels: SIMD2(4, 4), ground: ctx.look.ground)
+            enc.endEncoding()
+        }
+        ctx.sight.drawn(whole: true)
+        ctx.sight.frame(cam, ground: ctx.look.ground)
+        _ = land.prepare(frame, ctx)
+        cmd2.commit(); await cmd2.completed()
+        #expect(land.isBare && ctx.sight.counts > 0, "precondition: ground pages are still bare while FlatSight covers them")
+        #expect(!feed.isGroundBare, "FlatSight covering the ground must suppress feed.isGroundBare")
+        feed.rest()
+    }
+
+    /// Bare-ground land byte budget (`v5`):
+    /// (a) Flat town (`z9 = 4 KB`) starts non-essential `z11` land unthrottled during bare ground.
+    /// (b) Steep Alps (`z9 = 140 KB` > 1 × 80 KB ground budget) holds back non-essential `z11` network land while urgent ground is fetching.
+    /// (c) Coarse roots (`<= z9`), `feed.essentialLand` (`isClear` column), and warm-disk `TileShelf` hits are always exempt.
+    /// (d) Clearing `isGroundBare` / finishing ground immediately releases every held Alpine land tile.
+    @Test @MainActor func tileFeedBareGroundLandByteBudgetHoldsHeavyNonEssentialLandAndExemptsEssentialAndShelf() async throws {
+        nonisolated struct LandStub: TileSource {
+            let name: String, version = 1, networkHost = "3d.geo.admin.ch", isLand = true
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8(1)]); return try w.blob()
+            }
+        }
+        nonisolated struct GroundStub: TileSource {
+            let name = "gbase", version = 1, networkHost = "vectortiles.geo.admin.ch", isGround = true
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8(1)]); return try w.blob()
+            }
+        }
+        actor BudgetGate {
+            var requestedLand: Set<TileKey> = [], activeGround = 0
+            var overviewSize: Int
+            private var holdGround = true
+            private var groundWaiters: [CheckedContinuation<Void, Never>] = []
+            init(overviewSize: Int) { self.overviewSize = overviewSize }
+            func releaseGround() {
+                holdGround = false
+                let list = groundWaiters; groundWaiters = []
+                for c in list { c.resume() }
+            }
+            func fetch(_ url: URL) async throws -> (Data, Int) {
+                if url.host == "3d.geo.admin.ch" {
+                    let comps = url.pathComponents
+                    let key = TileKey(Int(comps[comps.count - 3])!, Int(comps[comps.count - 2])!, Int(comps[comps.count - 1])!)
+                    requestedLand.insert(key)
+                    return (Data(count: key.level <= 9 ? overviewSize : overviewSize), 200)
+                }
+                activeGround += 1
+                defer { activeGround -= 1 }
+                if holdGround {
+                    await withTaskCancellationHandler {
+                        await withCheckedContinuation { c in
+                            if !holdGround || Task.isCancelled { c.resume() } else { groundWaiters.append(c) }
+                        }
+                    } onCancel: { Task { await self.releaseGround() } }
+                }
+                return (Data(count: 1024), 200)
+            }
+        }
+
+        let root = FileManager.default.temporaryDirectory.appending(path: "land-byte-budget-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // Common hierarchy: z9 parent `(9, 536, 389)` -> z11 children `(11, 2144..2147, 1556)`.
+        let z9 = TileKey(9, 536, 389)
+        let c0 = TileKey(11, 2144, 1556), c1 = TileKey(11, 2145, 1556), c2 = TileKey(11, 2146, 1556), c3 = TileKey(11, 2147, 1556)
+
+        // (a) Flat town (`z9 = 4 KB`): all 4 non-essential z11 children fit well under 80 KB budget and start while urgent ground is fetching.
+        let townGate = BudgetGate(overviewSize: 4_000)
+        let townFeed = TileFeed(folder: root.appending(path: "town"), clock: { 10.0 }, fetch: { url in try await townGate.fetch(url) })
+        let tLand = townFeed.add(LandStub(name: "t_land")) { _, _ in }
+        let tGround = townFeed.add(GroundStub()) { _, _ in }
+        townFeed.want(tLand, [TileQueue.Wish(key: z9, rank: 1)])
+        for _ in 0..<200 where townFeed.counts.network < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        townFeed.want(tGround, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 10)])
+        for _ in 0..<200 where await townGate.activeGround < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        townFeed.want(tLand, [c0, c1, c2, c3].enumerated().map { TileQueue.Wish(key: $0.element, rank: Float(100 + $0.offset)) })
+        for _ in 0..<200 where await townGate.requestedLand.count < 5 { try await Task.sleep(for: .milliseconds(2)) }
+        let townReq = await townGate.requestedLand
+        #expect(townReq.isSuperset(of: [c0, c1, c2, c3]), "flat-town land (4 KB/tile) must not be held back by the bare-ground byte budget")
+        townFeed.rest(); await townGate.releaseGround()
+
+        // (b), (c), (d) Steep Alps (`z9 = 140 KB` > 80 KB budget for 1 urgent ground tile):
+        // - Pre-seed `c3` AND `z9` on disk (`TileShelf`) so BOTH warm-disk `c3` exemption AND warm-start `overviewLandBytes` sizing (`z9` shelf hit -> 140 KB, NOT 65 KB fallback) are verified.
+        let alpineFolder = root.appending(path: "alpine")
+        let preShelf = TileShelf(folder: alpineFolder, name: "a_land", version: 1, limit: 10_000_000)
+        var w = TileBlob.Writer(); w.add([UInt8(7)])
+        preShelf.write(c3, try w.blob())
+        var wz9 = TileBlob.Writer(); wz9.add([UInt8](repeating: 3, count: 140_000))
+        preShelf.write(z9, try wz9.blob())
+
+        var delivered: Set<TileKey> = []
+        let alpGate = BudgetGate(overviewSize: 140_000)
+        let alpFeed = TileFeed(folder: alpineFolder, clock: { 10.0 }, fetch: { url in try await alpGate.fetch(url) })
+        let aLand = alpFeed.add(LandStub(name: "a_land")) { key, _ in delivered.insert(key) }
+        let aGround = alpFeed.add(GroundStub()) { _, _ in }
+        alpFeed.essentialLand = [z9, c0] // `c0` is in the `isClear` essential column; `c1`, `c2` are non-essential network; `c3` is on disk.
+        // Wait for `alpFeed`'s own shelf scan to finish so pre-seeded `z9` and `c3` are seen as local disk hits.
+        for _ in 0..<400 where alpFeed.isShelfScanning(aLand) { try await Task.sleep(for: .milliseconds(2)) }
+        alpFeed.want(aLand, [TileQueue.Wish(key: z9, rank: 1)])
+        for _ in 0..<200 where !delivered.contains(z9) {
+            alpFeed.deliver()
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(alpFeed.counts.disk >= 1 && alpFeed.counts.network == 0, "z9 must be read from warm disk shelf to verify warm overviewLandBytes sizing")
+
+        alpFeed.want(aGround, [TileQueue.Wish(key: TileKey(14, 2, 2), rank: 10)])
+        for _ in 0..<200 where await alpGate.activeGround < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        // Rank non-essential `c1`/`c2` ahead of essential `c0` so warm `z9` (140 KB > 80 KB) must reject them directly instead of relying on `c0` consuming 65 KB fallback allowance first.
+        alpFeed.want(aLand, [c1, c2, c3, c0].enumerated().map { TileQueue.Wish(key: $0.element, rank: Float(100 + $0.offset)) })
+        for _ in 0..<200 {
+            alpFeed.deliver()
+            if delivered.contains(c0) && delivered.contains(c3) { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        let alpReq = await alpGate.requestedLand
+        #expect(alpReq.contains(c0), "essential isClear column tile c0 must bypass the bare-ground land byte budget")
+        #expect(delivered.contains(c3) && !alpReq.contains(c3), "warm-disk shelf tile c3 must deliver locally without being blocked by the network land byte budget")
+        #expect(!alpReq.contains(c1) && !alpReq.contains(c2), "heavy non-essential Alpine tiles (140 KB from warm z9 shelf > 80 KB budget) must wait behind bare ground (requested=\(alpReq))")
+
+        // Once urgent ground finishes, every held non-essential Alpine tile starts immediately.
+        await alpGate.releaseGround()
+        for _ in 0..<200 where !(await alpGate.requestedLand.isSuperset(of: [c1, c2])) { try await Task.sleep(for: .milliseconds(5)) }
+        let alpAfter = await alpGate.requestedLand
+        #expect(alpAfter.isSuperset(of: [c1, c2]), "held Alpine land tiles must start immediately once urgent ground finishes")
+        alpFeed.rest()
+
+        // (e) Freed-seat refill in the same pump: Alpine cold start with 2 urgent ground tiles left (160 KB allowance),
+        //     8 non-essential z10 tiles of 140 KB ranked AHEAD of essential z11..z13 tiles.
+        //     In ONE pump (while the 1st z10 stays held in flight!), 1 z10 starts, 7 over-budget z10s are cancelled, and ALL 3 essential z11..z13 start immediately in the freed seats!
+        actor HoldLandGate {
+            var started: Set<TileKey> = [], activeGround = 0
+            private var holdLand = false, holdGround = true
+            private var waiters: [CheckedContinuation<Void, Never>] = []
+            func setHoldLand(_ v: Bool) { holdLand = v }
+            func releaseAll() {
+                holdLand = false; holdGround = false
+                let list = waiters; waiters = []
+                for c in list { c.resume() }
+            }
+            func fetch(_ url: URL) async throws -> (Data, Int) {
+                if url.host == "3d.geo.admin.ch" {
+                    let comps = url.pathComponents
+                    let key = TileKey(Int(comps[comps.count - 3])!, Int(comps[comps.count - 2])!, Int(comps[comps.count - 1])!)
+                    started.insert(key)
+                    if holdLand {
+                        await withTaskCancellationHandler {
+                            await withCheckedContinuation { c in
+                                if !holdLand || Task.isCancelled { c.resume() } else { waiters.append(c) }
+                            }
+                        } onCancel: { Task { await self.releaseAll() } }
+                    }
+                    return (Data(count: 140_000), 200)
+                }
+                activeGround += 1
+                defer { activeGround -= 1 }
+                if holdGround {
+                    await withTaskCancellationHandler {
+                        await withCheckedContinuation { c in
+                            if !holdGround || Task.isCancelled { c.resume() } else { waiters.append(c) }
+                        }
+                    } onCancel: { Task { await self.releaseAll() } }
+                }
+                return (Data(count: 1024), 200)
+            }
+        }
+        let refillGate = HoldLandGate()
+        let refillFeed = TileFeed(folder: root.appending(path: "refill"), clock: { 10.0 }, fetch: { url in try await refillGate.fetch(url) })
+        let rLand = refillFeed.add(LandStub(name: "r_land")) { _, _ in }
+        let rGround = refillFeed.add(GroundStub()) { _, _ in }
+        // Seed both z9 parents (140 KB each) so all 8 z10 children estimate 140 KB (<= 160 KB allowance for 2 ground tiles).
+        let z9b = TileKey(9, 537, 389)
+        refillFeed.want(rLand, [TileQueue.Wish(key: z9, rank: 1), TileQueue.Wish(key: z9b, rank: 2)])
+        for _ in 0..<200 where refillFeed.counts.network < 2 { try await Task.sleep(for: .milliseconds(2)) }
+        await refillGate.setHoldLand(true)
+        let ess11 = TileKey(11, 2144, 1556), ess12 = TileKey(12, 4288, 3112), ess13 = TileKey(13, 8576, 6224)
+        refillFeed.essentialLand = [z9, ess11, ess12, ess13]
+        refillFeed.want(rGround, [TileQueue.Wish(key: TileKey(14, 10, 10), rank: 10), TileQueue.Wish(key: TileKey(14, 11, 10), rank: 11)])
+        for _ in 0..<200 where await refillGate.activeGround < 2 { try await Task.sleep(for: .milliseconds(2)) }
+        // 8 higher-priority non-essential z10 children (rank 50..57) ahead of 3 lower-priority essential z11..z13 tiles (rank 200..202):
+        let eightZ10s = [
+            TileKey(10, 1072, 778), TileKey(10, 1073, 778), TileKey(10, 1072, 779), TileKey(10, 1073, 779),
+            TileKey(10, 1074, 778), TileKey(10, 1075, 778), TileKey(10, 1074, 779), TileKey(10, 1075, 779),
+        ]
+        let refillWishes = eightZ10s.enumerated().map { TileQueue.Wish(key: $0.element, rank: Float(50 + $0.offset)) } + [
+            TileQueue.Wish(key: ess11, rank: 200),
+            TileQueue.Wish(key: ess12, rank: 201),
+            TileQueue.Wish(key: ess13, rank: 202),
+        ]
+        refillFeed.want(rLand, refillWishes)
+        for _ in 0..<200 {
+            let s = await refillGate.started
+            if s.contains(ess11) && s.contains(ess12) && s.contains(ess13) { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let refillStarted = await refillGate.started
+        let startedZ10Count = eightZ10s.count { refillStarted.contains($0) }
+        #expect(startedZ10Count == 1, "only 1 of the 8 140 KB z10 tiles fits inside 160 KB allowance (started=\(startedZ10Count))")
+        #expect(refillStarted.isSuperset(of: [ess11, ess12, ess13]), "freed seats from cancelled over-budget z10 tiles must immediately start essential z11..z13 in the same pump without waiting a round trip (started=\(refillStarted))")
+        refillFeed.rest(); await refillGate.releaseAll()
+    }
+
+    /// Point 1 (pan/flight starvation + post-timeout latch):
+    /// (a) While urgent ground tiles are continuously replaced (simulating a pan/flight so `rawUrgentGround` never goes false),
+    ///     crediting `f * estWire` on arriving urgent ground tiles lets non-essential land keep arriving instead of stalling after the initial allowance.
+    /// (b) After `groundPriorityTimeout` expires while urgency is still ongoing, subsequent urgent ground arrivals do NOT re-close land until urgency truly ends.
+    /// (c) Uncompressed ground sources (`isCompressedOnWire == false`, e.g. satellite JPEGs) are NOT halved when computing `estWire`.
+    @Test @MainActor func tileFeedBareGroundByteBudgetCreditsArrivingGroundDuringPanAndStaysOpenAfterTimeout() async throws {
+        nonisolated struct LandStub: TileSource {
+            let name = "pan_land", version = 1, networkHost = "3d.geo.admin.ch", isLand = true
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8(1)]); return try w.blob()
+            }
+        }
+        nonisolated struct GroundStub: TileSource {
+            let name: String, version = 1, networkHost = "vectortiles.geo.admin.ch", isGround = true, isCompressedOnWire: Bool
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8(1)]); return try w.blob()
+            }
+        }
+
+        let root = FileManager.default.temporaryDirectory.appending(path: "pan-budget-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // (a) Continuous pan: 2 urgent ground tiles always active/replaced (160 KB raw compressed -> 80 KB estWire each -> 160 KB budget);
+        //     `z9 = 65 KB` so 12 non-essential `z11` tiles (65 KB each = 780 KB total) far exceed the initial 160 KB budget.
+        //     As 24 waves of urgent ground tiles arrive continuously (never letting urgency end!), crediting `0.5 * 80 KB = 40 KB` per arrival unlocks ALL 12 land tiles.
+        actor PanGate {
+            var completedLand: Set<TileKey> = [], completedGround = 0
+            private var groundSize: Int
+            private var holdKey: TileKey?
+            private var holdWaiters: [CheckedContinuation<Void, Never>] = []
+            init(groundSize: Int) { self.groundSize = groundSize }
+            func hold(_ key: TileKey?) {
+                holdKey = key
+                if key == nil {
+                    let list = holdWaiters; holdWaiters = []
+                    for c in list { c.resume() }
+                }
+            }
+            func fetch(_ url: URL) async throws -> (Data, Int) {
+                let comps = url.pathComponents
+                let key = TileKey(Int(comps[comps.count - 3])!, Int(comps[comps.count - 2])!, Int(comps[comps.count - 1])!)
+                if url.host == "3d.geo.admin.ch" {
+                    completedLand.insert(key)
+                    return (Data(count: 65_000), 200)
+                }
+                if key == holdKey {
+                    await withTaskCancellationHandler {
+                        await withCheckedContinuation { c in
+                            if holdKey != key || Task.isCancelled { c.resume() } else { holdWaiters.append(c) }
+                        }
+                    } onCancel: { Task { await self.hold(nil) } }
+                }
+                completedGround += 1
+                return (Data(count: groundSize), 200)
+            }
+        }
+
+        var now = 10.0
+        let panGate = PanGate(groundSize: 160_000) // 160 KB gunzipped vector -> 80 KB wire
+        let panFeed = TileFeed(folder: root.appending(path: "pan"), clock: { now }, fetch: { url in try await panGate.fetch(url) })
+        let pLand = panFeed.add(LandStub()) { _, _ in }
+        let pGround = panFeed.add(GroundStub(name: "pbase", isCompressedOnWire: true)) { _, _ in }
+
+        let z9 = TileKey(9, 536, 389)
+        panFeed.want(pLand, [TileQueue.Wish(key: z9, rank: 1)])
+        for _ in 0..<200 where panFeed.counts.network < 1 { try await Task.sleep(for: .milliseconds(2)) }
+
+        // Hold one anchor urgent ground tile throughout the entire pan so `rawUrgentGround` NEVER becomes false.
+        let anchorGround = TileKey(14, 1, 1)
+        await panGate.hold(anchorGround)
+        let landBatch = (0..<12).map { TileKey(11, 2144 + ($0 % 4), 1556 + ($0 / 4)) }
+        panFeed.want(pGround, [TileQueue.Wish(key: anchorGround, rank: 10)])
+        panFeed.want(pLand, landBatch.enumerated().map { TileQueue.Wish(key: $0.element, rank: Float(100 + $0.offset)) })
+
+        // Continuously feed 24 arriving urgent ground tiles (advancing clock by 0.2 s each so timeout never fires).
+        for step in 0..<24 {
+            now += 0.2
+            let waveKey = TileKey(14, 10 + step, 1)
+            panFeed.want(pGround, [TileQueue.Wish(key: anchorGround, rank: 10), TileQueue.Wish(key: waveKey, rank: 11)])
+            let target = step + 1
+            for _ in 0..<200 where await panGate.completedGround < target { try await Task.sleep(for: .milliseconds(2)) }
+        }
+        for _ in 0..<200 where await panGate.completedLand.count < 1 + landBatch.count { try await Task.sleep(for: .milliseconds(5)) }
+        let panCompleted = await panGate.completedLand
+        #expect(panCompleted.isSuperset(of: landBatch), "continuous pan with arriving urgent ground must credit land budget so all 12 non-essential land tiles arrive instead of stalling (got \(panCompleted.count - 1)/12)")
+        panFeed.rest(); await panGate.hold(nil)
+
+        // (b) Post-timeout latch: after `groundPriorityTimeout` expires while urgent ground is still active, a new urgent ground arrival MUST NOT re-close land until urgency ends.
+        var toNow = 10.0
+        let toGate = PanGate(groundSize: 160_000)
+        let toFeed = TileFeed(folder: root.appending(path: "timeout"), clock: { toNow }, fetch: { url in try await toGate.fetch(url) })
+        let toLand = toFeed.add(LandStub()) { _, _ in }
+        let toGround = toFeed.add(GroundStub(name: "tbase", isCompressedOnWire: true)) { _, _ in }
+        toFeed.groundPriorityTimeout = 2.0
+        toFeed.want(toLand, [TileQueue.Wish(key: z9, rank: 1)])
+        for _ in 0..<200 where toFeed.counts.network < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        await toGate.hold(anchorGround)
+        toFeed.want(toGround, [TileQueue.Wish(key: anchorGround, rank: 10)])
+        // Consume initial 80 KB allowance with 1 land tile (65 KB).
+        let firstLand = TileKey(11, 2144, 1556), blockedLand = TileKey(11, 2145, 1556), postTimeoutLand = TileKey(11, 2146, 1556)
+        toFeed.want(toLand, [TileQueue.Wish(key: firstLand, rank: 100), TileQueue.Wish(key: blockedLand, rank: 101)])
+        for _ in 0..<200 where !(await toGate.completedLand.contains(firstLand)) { try await Task.sleep(for: .milliseconds(2)) }
+        try await Task.sleep(for: .milliseconds(25))
+        let wasBlocked = await toGate.completedLand.contains(blockedLand)
+        #expect(!wasBlocked, "precondition: second 65 KB land tile is held back while 1 urgent ground tile gives 80 KB budget")
+        // Advance clock past 2.0 s timeout: blockedLand opens!
+        toNow = 12.5
+        toFeed.want(toLand, [TileQueue.Wish(key: blockedLand, rank: 101)])
+        for _ in 0..<200 where !(await toGate.completedLand.contains(blockedLand)) { try await Task.sleep(for: .milliseconds(2)) }
+        // Now deliver another urgent ground tile while `anchorGround` stays active (urgency never ended!) and queue another 65 KB land tile:
+        // land MUST STAY OPEN (not re-clamp closed with the exhausted ledger).
+        toNow = 12.6
+        let lateGround = TileKey(14, 99, 1)
+        toFeed.want(toGround, [TileQueue.Wish(key: anchorGround, rank: 10), TileQueue.Wish(key: lateGround, rank: 11)])
+        for _ in 0..<200 where await toGate.completedGround < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        toFeed.want(toLand, [TileQueue.Wish(key: postTimeoutLand, rank: 102)])
+        for _ in 0..<200 where !(await toGate.completedLand.contains(postTimeoutLand)) { try await Task.sleep(for: .milliseconds(5)) }
+        let postOpened = await toGate.completedLand.contains(postTimeoutLand)
+        #expect(postOpened, "after timeout, land must stay open even if another urgent ground tile arrives while urgency has not ended")
+        toFeed.rest(); await toGate.hold(nil)
+
+        // (c) Uncompressed ground source (`isCompressedOnWire == false`, like `PhotoSource` JPEG): a 100 KB JPEG counts as 100 KB wire (NOT halved to 50 KB),
+        //     so with 1 remaining ground tile a 75 KB non-essential land tile fits (`75 KB <= 100 KB`), whereas if halved (`50 KB`) it would be wrongly blocked.
+        let jpegGate = PanGate(groundSize: 100_000)
+        let jpegFeed = TileFeed(folder: root.appending(path: "jpeg"), clock: { 10.0 }, fetch: { url in
+            if url.host == "3d.geo.admin.ch" {
+                _ = try await jpegGate.fetch(url)
+                return (Data(count: 75_000), 200)
+            }
+            return try await jpegGate.fetch(url)
+        })
+        let jLand = jpegFeed.add(LandStub()) { _, _ in }
+        let jGround = jpegFeed.add(GroundStub(name: "photo", isCompressedOnWire: false)) { _, _ in }
+        jpegFeed.want(jLand, [TileQueue.Wish(key: z9, rank: 1)])
+        for _ in 0..<200 where jpegFeed.counts.network < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        // Deliver 1 uncompressed 100 KB JPEG while holding anchorGround so `meanGroundWire` becomes 100 KB (not 50 KB).
+        await jpegGate.hold(anchorGround)
+        jpegFeed.want(jGround, [TileQueue.Wish(key: anchorGround, rank: 10), TileQueue.Wish(key: TileKey(14, 77, 1), rank: 11)])
+        for _ in 0..<200 where await jpegGate.completedGround < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        let jpegLand = TileKey(11, 2144, 1556)
+        jpegFeed.want(jLand, [TileQueue.Wish(key: jpegLand, rank: 100)])
+        for _ in 0..<200 where !(await jpegGate.completedLand.contains(jpegLand)) { try await Task.sleep(for: .milliseconds(5)) }
+        let jpegLandStarted = await jpegGate.completedLand.contains(jpegLand)
+        #expect(jpegLandStarted, "uncompressed ground (100 KB JPEG) must not be halved to 50 KB when sizing the land byte budget")
+        jpegFeed.rest(); await jpegGate.hold(nil)
+    }
+
+    /// Point 2: `LandPart`'s essential `isClear` column must use `MapCamera.pointsPerMetre` + `WorldRenderer.clear`,
+    /// so even when `frame.eye` is raised 600 m above `frame.middle` (steep Alpine slope behind camera), the column still reaches the exact level `WorldRenderer.isClear` requires.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landPartEssentialColumnMatchesRendererIsClearWithRaisedEye() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ess-raised-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+
+        let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let cam = MapCamera(middle: laut, zoom: 16.6, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        // Raise the eye 600 m above the middle plane (as when high terrain sits under the camera):
+        // `WorldRenderer.isClear` uses `MapCamera.pointsPerMetre` (unraised), requiring z14; using `frame.eye` distance stops a level short at z13!
+        let raisedFrame = WorldFrame(cam, anchor: LocalFrame(laut), shift: 800, raised: 600, rise: 1, time: 1.0)
+        let rendererPoints = Double(cam.size.height) / 2 / tan(cam.fieldOfView * .pi / 360) / MapCamera.away(cam)
+        var expectedLevel = LandTree.first
+        while expectedLevel < LandTree.last, LandGrid.nominal(expectedLevel) * LandTree.share * rendererPoints >= WorldRenderer.clear { expectedLevel += 1 }
+        try #require(expectedLevel == 14, "precondition: zoom 16.6 at Lauterbrunnen requires z14 for WorldRenderer.isClear (got z\(expectedLevel))")
+
+        let cmd = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd)
+        _ = land.prepare(raisedFrame, ctx)
+        cmd.commit(); await cmd.completed()
+
+        let expectedLeaf = LandGrid.key(expectedLevel, laut)
+        #expect(feed.essentialLand.contains(expectedLeaf), "essential column must reach z\(expectedLevel) (\(expectedLeaf)) matching WorldRenderer.isClear even when eye is raised 600 m (got max level \(feed.essentialLand.map(\.level).max() ?? 0))")
         feed.rest()
     }
 }

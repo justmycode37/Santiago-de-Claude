@@ -20,6 +20,8 @@ nonisolated final class EngineClock: @unchecked Sendable {
     #else
     private static let ahead = 0.0
     #endif
+    /// The clock that times what is asked for: it goes on while the phone sleeps, and does not jump when the time is set.
+    static var instant: ContinuousClock.Instant { .now + .seconds(ahead) }
 
     /// An answer said it was `engine` (unix s) when the device's clock said `device`.
     func note(engine: Double, device: Double) {
