@@ -49,7 +49,6 @@ struct Settings: Codable, Equatable, Sendable {
     /// Events and places: the map groups switched off (all but events, toilets and drinking water at first).
     var mapHidden: [String] = MapGroup.defaultHidden
     var liveVehicles = false
-    /// The map lies tilted where it is near enough, with mountains and buildings.
     /// Two fingers turn the map (else they only zoom and tilt it).
     var twoFingerTurn = true
     /// "Experimental alternative settings": the bar at the foot of the map in place of the round menu (App/Shell/MapBar.swift).

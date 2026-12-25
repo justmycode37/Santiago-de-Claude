@@ -10,7 +10,7 @@ struct TrackingScreen: View {
     @Environment(ReminderCenter.self) private var reminders
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var size
-    @State private var focus: StepFocus?
+    @Environment(\.accessibilityReduceMotion) private var still
     /// It was followed here: that it is not any more means that it has ended.
     @State private var wasFollowed = false
 
@@ -21,16 +21,17 @@ struct TrackingScreen: View {
                     VStack(alignment: .leading, spacing: 28) {
                         VStack(alignment: .leading, spacing: 20) {
                             TripNowHead()
-                            hint
+                            placeHint
                         }
                         .sheetHead() // (at its lowest the sheet shows this and the buttons)
                         VStack(alignment: .leading, spacing: 14) {
                             TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
                             steps(trip)
+                            noticeHint
                         }
-                        // (at the lowest height only what to do now)
-                        .opacity(app.detent == .low && !size.isAccessibilitySize ? 0 : 1)
-                        .animation(.smooth(duration: 0.25), value: app.detent)
+                        // (at the lowest height only what to do now; with very large text that is half the screen)
+                        .modifier(Unseen(isUnseen: app.detent == .low && !size.isAccessibilitySize))
+                        .animation(still ? nil : .smooth(duration: 0.25), value: app.detent)
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 26)
@@ -53,12 +54,10 @@ struct TrackingScreen: View {
             app.detent = .low
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
-        .onChange(of: focus) { _, f in show(f) }
-        // (the map is theirs again, or the steps are another way's: none of them is looked at)
-        .onChange(of: tracking.camera.state) { _, s in if s == .on { focus = nil } }
-        .onChange(of: tracking.journeyID) { _, _ in focus = nil }
+        // (the map is theirs again)
+        .onChange(of: tracking.camera.state) { _, s in if s == .on { tracking.showWhole() } }
         .onDisappear {
-            app.journeys.focusedPart = nil
+            tracking.showWhole()
             if app.detent == .low, !app.path.isEmpty { app.detent = .mid }
         }
     }
@@ -66,16 +65,20 @@ struct TrackingScreen: View {
     private func steps(_ trip: JourneyTimeline) -> some View {
         var c = SheetContext(app: app, store: app.journeys, journey: trip.journey, now: Date(timeIntervalSince1970: tracking.now))
         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
-        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.currentStep)
+        return JourneyStepsView(timeline: trip, context: c, focus: Binding { tracking.focus } set: { tracking.look(at: $0) }, current: tracking.isArrived ? trip.steps.count : tracking.currentStep)
     }
 
-    /// What keeps the app from saying where to go and when to get off, and the way to change it; the first one that is so.
-    @ViewBuilder private var hint: some View {
+    /// What keeps the app from saying where to go, and the way to change it; the first one that is so.
+    @ViewBuilder private var placeHint: some View {
         if tracking.gpsOff {
             hint("Location is off: the journey is followed by its timetable.", detail: blind, "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
         } else if tracking.gpsRough {
             hint("Precise location is off: the journey is followed by its timetable.", "Use exact location") { app.location.askForPrecise() }
-        } else if reminders.isDenied, tracking.wantsNotices {
+        }
+    }
+    /// What keeps it from saying when to get off: after the journey, which is what one looks for here.
+    @ViewBuilder private var noticeHint: some View {
+        if reminders.isDenied, tracking.wantsNotices, !tracking.gpsOff, !tracking.gpsRough {
             hint("Notifications are off: with the app closed nothing tells you when to get off.", "Turn them on in Settings") { open(UIApplication.openNotificationSettingsURLString) }
         }
     }
@@ -100,24 +103,13 @@ struct TrackingScreen: View {
         leave()
     }
     private func leave() { app.path.removeAll { $0 == .tracking(journeyID) } }
+}
 
-    /// A step on the map; the map comes back to the traveller with "Recenter".
-    private func show(_ f: StepFocus?) {
-        guard let trip = tracking.trip else { return }
-        guard let f else {
-            app.journeys.focusedPart = nil
-            if tracking.isTracking, tracking.camera.state != .on { tracking.camera.start() }
-            return
-        }
-        app.journeys.focusedPart = trip.part(ofStep: f.step)
-        tracking.camera.pause()
-        if app.detent == .full { app.detent = .mid }
-        if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
-            app.map.fit(all[n].coordinates, maxZoom: 18.5)
-        } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
-            app.map.show(at, zoom: 18.5, takes: 0.7)
-        } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: trip.nearest(ofStep: f.step)) }
-    }
+/// What the lowest height has no room for: not seen, not read and not tapped.
+private struct Unseen: ViewModifier {
+    let isUnseen: Bool
+
+    func body(content: Content) -> some View { content.opacity(isUnseen ? 0 : 1).allowsHitTesting(!isUnseen).accessibilityHidden(isUnseen) }
 }
 
 /// What to do now, and that the live times are old. (Its metres change with every fix: read here, the steps below are not built again for them.)
@@ -177,7 +169,7 @@ private struct TripButtons: View {
         FootBar(title: title, isBusy: tracking.isReplanning, action: main) {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
-                if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff, !tracking.gpsRough {
+                if title == nil, tracking.canGoBack {
                     glass(Text("Recenter")) { Haptics.play(.select); tracking.camera.start() }.accessibilityLabel("Back to where you are")
                 }
             }

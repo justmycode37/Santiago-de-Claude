@@ -106,8 +106,8 @@ final class MapModel {
     var isCovered = false { didSet { if isCovered != oldValue { host?.sightChanged() } } }
     /// Connections, or the trip that is followed, are drawn: other lines keep quiet. `JourneyMapLayer` sets it.
     var showsJourney = false
-    /// Nothing of the map can be seen: another page is on show, or the camera, a station or a piste map lies over the whole screen. The
-    /// shell sets it.
+    /// Nothing of the map can be seen: the camera, a station in 3D or a piste map lies over the whole screen, which need the phone for themselves. The shell
+    /// sets it.
     var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
     var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }

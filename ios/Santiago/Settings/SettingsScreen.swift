@@ -272,6 +272,9 @@ struct SettingsScreen: View {
                       note: Text(s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : "Show nearby vehicles when zoomed in."), isOn: s.liveVehicles)
             SetSwitch(WebIcon.Settings.turnTheMapWithTwoFingers, Text("Turn the map with two fingers"),
                       note: Text("Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it."), isOn: s.twoFingerTurn)
+            SetSwitch(WebIcon.Settings.experimentalAlternativeSettings, Text("Experimental alternative settings"),
+                      note: Text("Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, or hold it and slide up to choose one."),
+                      isOn: s.alternativeSettings)
             SetSwitch(WebIcon.Settings.vibrateBeforeYourStop.on(Palette.navy), Text("Haptic feedback"),
                       note: Text("A light tap when you choose or change something. The vibration before your stop has its own switch."), isOn: s.haptics)
         }

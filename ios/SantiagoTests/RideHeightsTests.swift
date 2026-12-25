@@ -1,0 +1,450 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import QuartzCore
+import simd
+import Testing
+@testable import Santiago
+
+/// Real rides of 24 December 2026 (the engine's ways) over the real land (swisstopo's finest mesh under them, `Fixtures/ride-heights.json`), with the app's own tracks, bridges and stations:
+/// a train is one smooth line from the open track down the ramp, through the tunnel and up again.
+nonisolated struct RideHeightsTests {
+    struct Fixture: Decodable {
+        struct Ride: Decodable { var name: String, mode: Int, ways: [Int], now: Int }
+        struct Way: Decodable { var path: String, land: String }
+        var rides: [Ride], ways: [Way]
+    }
+
+    /// The land under the ways, asked by places on them.
+    struct Land: Sendable {
+        private var cells: [SIMD2<Int32>: [(CLLocationCoordinate2D, Double)]] = [:]
+        private static func key(_ c: CLLocationCoordinate2D) -> SIMD2<Int32> { SIMD2(Int32((c.latitude * 5000).rounded(.down)), Int32((c.longitude * 4000).rounded(.down))) }
+        mutating func add(_ c: CLLocationCoordinate2D, _ h: Double) { cells[Self.key(c), default: []].append((c, h)) }
+        /// Of the nearest known place, not further than `room` metres.
+        func at(_ c: CLLocationCoordinate2D, room: Double = 25) -> Double? {
+            let k = Self.key(c)
+            var best = room, out: Double?
+            for x in k.x - 1...k.x + 1 { for y in k.y - 1...k.y + 1 { for (p, h) in cells[SIMD2(x, y)] ?? [] { let d = LiveGeo.distM(p, c); if d < best { (best, out) = (d, h) } } } }
+            return out
+        }
+    }
+
+    struct World: Sendable {
+        var fixture: Fixture, land = Land(), tracks: RailTracks, tunnels: RailTunnels, text: String, bridges: BridgeIndex, stations: StationFile
+        /// The rails of the stations a way comes by.
+        func rails(_ places: [CLLocationCoordinate2D]) -> [StationRails] {
+            stations.rows.indices.compactMap { i in
+                let r = stations.rows[i], step = max(1, Int(r.reach / 10))
+                guard stride(from: 0, to: places.count, by: step).contains(where: { LiveGeo.distM(places[$0], r.place) < r.reach + 100 }) else { return nil }
+                return (try? stations.plan(i)).map { StationRails($0.tracks, frame: r.frame, level: r.level) }
+            }
+        }
+    }
+    static let world: World? = try? {
+        let data = "ios/Santiago/Resources/", text = String(decoding: try RepoFiles.data(data + "Data/Map/rail-tunnels.txt"), as: UTF8.self)
+        guard let tracks = RailTracks(try RepoFiles.data(data + "Data/Map/rails.bin")), let bridges = BridgeFile(try RepoFiles.data(data + "Data/Map/bridges.bin")) else { return nil }
+        var w = World(fixture: try RepoFiles.json("ios/SantiagoTests/Fixtures/ride-heights.json"), tracks: tracks, tunnels: RailTunnels(text: text), text: text, bridges: BridgeIndex(bridges),
+                      stations: try StationFile(RepoFiles.data(data + "Stations/stations.bin")))
+        for way in w.fixture.ways {
+            guard let t = RideTrack(EncodedPath(way.path), .bus, nil), let packed = Data(base64Encoded: way.land), let raw = try? (packed as NSData).decompressed(using: .zlib) as Data else { return nil }
+            var h = 0, value = 0, shift = 0, i = 0
+            for b in raw {
+                value |= Int(b & 127) << shift
+                shift += 7
+                guard b < 128 else { continue }
+                h += value >> 1 ^ -(value & 1)
+                if i < t.places.count { w.land.add(t.places[i], Double(h) / 20) }
+                (value, shift, i) = (0, 0, i + 1)
+            }
+            guard i == t.places.count else { return nil }
+        }
+        return w
+    }()
+
+    static func ground(_ w: World, _ stations: [StationRails]) -> RideGround {
+        RideGround(land: { p in w.land.at(p).map { ($0, 0.41) } }, rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first }, decks: { p, toward, mode, add in
+            WorldRides.decks(w.bridges, p, toward, mode, land: { w.land.at($0) }, add)
+        })
+    }
+
+    /// One ride, sampled every 5 m.
+    struct Walk { var places: [CLLocationCoordinate2D] = [], toward: [SIMD2<Double>] = [], new: [Double] = [], old: [Double] = [], under: [Bool] = [], tracks: [RideTrack] = []
+        /// What is drawn there and carries it: a station's rails, a deck, the land of the open line (a funicular lies on its survey). Not a number in a tunnel, or where nothing is.
+        var drawn: [Double] = []
+        /// Where a way begins that does not go on from the one before (what the engine tells of a ride leaves out some), and how much two neighbours may differ.
+        var breaks: Set<Int> = [], most: [Double] = []
+    }
+
+    static func walk(_ w: World, _ r: Fixture.Ride, withOld: Bool = true) throws -> Walk {
+        let mode = Kante_V1_Mode(rawValue: r.mode) ?? .rail
+        var out = Walk(), parts: [(track: RideTrack, heights: WayHeights)] = []
+        for (n, i) in r.ways.enumerated() {
+            let track = try #require(RideTrack(EncodedPath(w.fixture.ways[i].path), mode, w.tracks, w.tunnels)), rails = w.rails(track.places)
+            let found = try #require(RideProfile.heights(track, ground(w, rails), in: 0..<track.places.count))
+            parts.append((track, WayHeights(found.heights, under: found.under, version: n)))
+            // as it was: each place by itself
+            let stations = rails, bridges = w.bridges
+            func way(_ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>) -> Double? {
+                if RideTrack.runsOnRails(mode), let h = stations.lazy.compactMap({ $0.height(at: p) }).first { return h }
+                if let s = bridges.carries(RideTrack.runsOnRails(mode) ? .rails : .roads, at: p, toward: toward) { return bridges.height(s, at: p) { w.land.at($0) } }
+                if let l = w.land.at(p) { return l }
+                var near: [RailTracks.Spot] = []
+                w.tracks.near(p, toward: toward, room: 30, into: &near)
+                return near.min { $0.away < $1.away }?.sea
+            }
+            var deep = tunnels
+            if !withOld { out.old += [Double](repeating: .nan, count: track.places.count) }
+            for k in track.places.indices where withOld {
+                let p = track.places[k], isUnder = RideTrack.runsOnRails(mode) && w.tunnels.isUnder(track.places[max(0, k - 2)], track.places[min(track.places.count - 1, k + 2)], mode)
+                out.old.append((isUnder ? deep.height(at: p, mode, version: 1, way: way) : nil) ?? way(p, track.toward[k]) ?? .nan)
+            }
+            if let a = out.places.last, LiveGeo.distM(a, track.places[0]) > 30 { out.breaks.insert(out.places.count) }
+            for k in track.places.indices {
+                let p = track.places[k], a = max(0, k - 20), b = min(track.places.count - 1, k + 20), isKnown = !track.sea[k].isNaN
+                var deck: (Double, Double)?
+                ground(w, rails).decks(p, track.toward[k], mode) { h, beside in if !isKnown || abs(h - track.sea[k]) < 2.5, beside < deck?.1 ?? .infinity { deck = (h, beside) } }
+                let station = isKnown ? rails.lazy.compactMap { $0.height(at: p) }.first.flatMap { abs($0 - track.sea[k]) < 2.5 ? $0 : nil } : nil
+                out.drawn.append(track.kinds[k].contains(.under) ? .nan : station ?? deck?.0 ?? (mode != .funicular && track.kinds[k].isDisjoint(with: [.bridge, .inside]) ? w.land.at(p) ?? .nan : .nan))
+                // (as steep as the survey says of a rack railway, and a road as the land)
+                let own = isKnown ? abs(track.sea[b] - track.sea[a]) / Double(b - a) * 1.3 : 0
+                out.most.append(max(0.3, RideProfile.steepest(mode) * 5 * 1.2, own.isNaN ? 0 : own))
+            }
+            out.places += track.places
+            out.toward += track.toward
+            out.tracks.append(track)
+        }
+        for n in parts.indices {
+            let first = out.new.count, last = first + parts[n].track.places.count
+            let behind = n > 0 && !out.breaks.contains(first) ? parts[n - 1] : nil, next = n + 1 < parts.count && !out.breaks.contains(last) ? parts[n + 1] : nil
+            let ride = RideWay(behind: behind.map { _ in EncodedPath("b") }, now: EncodedPath("n"), next: next.map { _ in EncodedPath("x") }, mode: mode, length: parts[n].track.length, back: behind?.track.length ?? 0)
+            let h = RideHeights(ride, now: parts[n].heights, behind: behind?.heights, next: next?.heights)
+            for k in parts[n].track.places.indices { let a = h.at(min(parts[n].track.length, Double(k) * 5), now: 0); out.new.append(a.sea); out.under.append(a.under) }
+        }
+        return out
+    }
+    static let tunnels = RailTunnels.heights(text: world?.text ?? "")
+
+    /// The largest step between neighbours, how many are larger than they may be, and where the worst of these is.
+    static func roughness(_ h: [Double], _ w: Walk) -> (step: Double, count: Int, at: Int) {
+        let d = h.indices.dropLast().map { w.breaks.contains($0 + 1) || h[$0].isNaN || h[$0 + 1].isNaN ? 0 : abs(h[$0 + 1] - h[$0]) }
+        return (d.max() ?? 0, d.indices.count { d[$0] > max(w.most[$0], w.most[$0 + 1]) }, d.indices.max { d[$0] / w.most[$0] < d[$1] / w.most[$1] } ?? 0)
+    }
+
+    @Test func realRidesAreOneSmoothLine() async throws {
+        let w = try #require(Self.world)
+        var before = 0, after = 0, metres = 0.0, lines: [String] = []
+        var walked = 0
+        // (how it was before is told of a few, or of all in a report: that takes longer than the rest)
+        let all = w.fixture.rides.filter { RideProfile.isOnGround(Kante_V1_Mode(rawValue: $0.mode) ?? .rail) }, to = ProcessInfo.processInfo.environment["RIDE_REPORT"]
+        let walks = try await withThrowingTaskGroup(of: (Int, Walk).self) { g in
+            for (i, r) in all.enumerated() { g.addTask { (i, try Self.walk(w, r, withOld: to != nil || i % 8 == 0)) } }
+            return try await g.reduce(into: [Int: Walk]()) { $0[$1.0] = $1.1 }
+        }
+        for (i, r) in all.enumerated() {
+            walked += 1
+            let walk = try #require(walks[i]), old = Self.roughness(walk.old, walk), new = Self.roughness(walk.new, walk)
+            before += old.count
+            after += new.count
+            metres += Double(walk.places.count) * 5
+            // (it stands on what is drawn, but for the land's own unevenness)
+            let off = walk.places.indices.filter { !walk.drawn[$0].isNaN && !walk.under[$0] }.map { (abs(walk.new[$0] - walk.drawn[$0]), $0) }.sorted { $0.0 < $1.0 }
+            let share = off.isEmpty ? (0, 0) : off[off.count * 98 / 100], p = walk.places[new.at], q = walk.places[off.last?.1 ?? 0]
+            var line = "\(r.name): \(walk.places.count * 5) m, before \(old.count) steps, up to \(Self.short(old.step)) m; now \(new.count), up to \(Self.short(new.step)) m"
+            line += "; off what is drawn 98 % \(Self.short(share.0)), at most \(Self.short(off.last?.0 ?? 0)) at \(q.latitude), \(q.longitude); worst step at \(p.latitude), \(p.longitude)"
+            lines.append(line)
+            #expect(new.count == 0, "\(line)")
+            // (where the land dips under a track for a few metres it goes on straight)
+            #expect(share.0 < 1.5, "\(line)")
+        }
+        lines.append("All: \(Int(metres / 1000)) km, before \(before) steps, now \(after)")
+        if let to { try lines.joined(separator: "\n").write(toFile: to, atomically: true, encoding: .utf8) }
+        #expect(walked >= 68)
+        #expect(before > 100, "each place by itself was rough: \(before) steps in \(Int(metres / 1000)) km")
+    }
+    private static func short(_ h: Double) -> String { String(format: "%.2f", h) }
+
+    // MARK: One way
+
+    /// A straight way to the east, a place every 5 m.
+    static func way(_ metres: Double, _ mode: Kante_V1_Mode, _ heights: [Double] = []) throws -> RideTrack {
+        let a = CLLocationCoordinate2D(latitude: 47, longitude: 8), points = stride(from: 0, through: metres, by: 100).map { LiveGeo.offset(a, east: $0, north: 0) }
+        return try #require(RideTrack(LiveLine(points), mode, nil))
+    }
+    static func east(_ p: CLLocationCoordinate2D) -> Double { LiveGeo.xy(p, from: CLLocationCoordinate2D(latitude: 47, longitude: 8)).x }
+    static func ground(_ land: @escaping @Sendable (Double) -> Double?) -> RideGround { RideGround(land: { p in land(east(p)).map { ($0, 0.4) } }, rails: { _ in nil }, decks: { _, _, _, _ in }) }
+
+    /// What hangs from a rope and what swims has no line on the ground.
+    @Test func cableCarsAndShipsHaveNone() {
+        for m in [Kante_V1_Mode.cableway, .lift, .boat] { #expect(!RideProfile.isOnGround(m)) }
+        for m in [Kante_V1_Mode.rail, .tram, .metro, .bus, .funicular, .rack] { #expect(RideProfile.isOnGround(m)) }
+    }
+
+    /// A road of 22 % for 200 m is followed to the metre, and a wall on it is not.
+    @Test func aSteepRoadIsFollowed() throws {
+        let t = try Self.way(1000, .bus)
+        func land(_ x: Double) -> Double { 500 + 0.22 * min(200, max(0, x - 400)) }
+        let h = try #require(RideProfile.heights(t, Self.ground { land($0) }, in: 0..<t.places.count)).heights
+        // (where it begins and ends all at once, as no real road does, the line goes round the corner)
+        for (k, p) in t.places.enumerated() { let x = Self.east(p); #expect(abs(Double(h[k]) - land(x)) < (min(abs(x - 400), abs(x - 600)) < 8 ? 1.4 : 0.7), "at \(k * 5) m") }
+        let wall = try #require(RideProfile.heights(t, Self.ground { $0 < 500 ? 500 : 510 }, in: 0..<t.places.count)).heights
+        #expect(zip(wall, wall.dropFirst()).allSatisfy { abs($0 - $1) <= 0.15 * 5 * 1.01 })
+    }
+
+    /// A tunnel in the survey (the line is Zürich Stadelhofen's track 3, the land made up): where the drawn land is hardly over the rails a train is not under the ground. Under a hill it is, as there in truth, and where the land is not known, or only roughly.
+    @Test func aTunnelThatLiesOpenIsNone() throws {
+        let tracks = try #require(Self.world?.tracks)
+        let points = [(47.367422, 8.548043), (47.367269, 8.548197), (47.366986, 8.548529), (47.366708, 8.548926), (47.366501, 8.549288), (47.366388, 8.549519)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
+        let t = try #require(RideTrack(LiveLine(points), .rail, tracks))
+        #expect(t.kinds.allSatisfy { $0.contains(.under) })
+        func under(_ land: Double?, _ off: Double = 0.4) throws -> [Bool] {
+            try #require(RideProfile.heights(t, RideGround(land: { _ in land.map { ($0, off) } }, rails: { _ in nil }, decks: { _, _, _, _ in }), in: 0..<t.places.count)).under
+        }
+        #expect(try under(409.6).allSatisfy { !$0 })
+        #expect(try under(421).allSatisfy { $0 })
+        #expect(try under(nil).allSatisfy { $0 } && under(409.6, 4).allSatisfy { $0 })
+    }
+
+    /// Where two ways meet both are equally high, a short one at both its ends.
+    @Test(arguments: [10.0, 30, 60, 100, 500]) func waysMeetAtOneHeight(length: Double) {
+        func flat(_ h: Float, _ metres: Double, _ v: Int) -> WayHeights { let n = Int(metres / 5) + 1; return WayHeights([Float](repeating: h, count: n), under: [Bool](repeating: false, count: n), version: v) }
+        let p = EncodedPath("p"), ride = RideWay(behind: p, now: p, next: p, mode: .rail, length: length, back: 300)
+        let h = RideHeights(ride, now: flat(100, length, 1), behind: flat(102, 300, 2), next: flat(97, 200, 3))
+        for end in [0, length] { #expect(abs(h.at(end - 0.001, now: 0).sea - h.at(end + 0.001, now: 0).sea) < 0.01) }
+        #expect(abs(h.at(0, now: 0).sea - 101) < 0.01 && abs(h.at(length, now: 0).sea - 98.5) < 0.01)
+        #expect(h.at(-200, now: 0).sea == 102 && h.at(length + 150, now: 0).sea == 97)
+    }
+
+    /// The heights of one part of a long way are asked by the metres of the whole of it.
+    @Test func aPartKnowsWhereItBegins() {
+        let part = WayHeights([10, 20, 30], under: [false, true, false], first: 200, version: 1)
+        #expect(part.sea(1000, 0) == 10 && part.sea(1002.5, 0) == 15 && part.sea(1010, 0) == 30 && part.sea(0, 0) == 10 && part.sea(5000, 0) == 30)
+        #expect(part.isUnder(1005) && !part.isUnder(1000) && !part.isUnder(5) && part.length == 1010)
+        let on = WayHeights([0, 0, 0], under: [false, false, false], first: 201, version: 2, after: part, now: 7)
+        #expect(on.sea(1005, 7) == 20 && on.sea(1010, 7) == 30 && on.sea(1005, 8) == 0)
+    }
+
+    /// Others come in within half a second, from where it was: the first ones of a way too.
+    @Test func newHeightsGlideIn() {
+        let first = WayHeights([10, 10], under: [false, false], version: 1, from: [4, 4], now: 100)
+        #expect(first.sea(2, 100) == 4 && first.sea(2, 100.25) == 7 && first.sea(2, 100.5) == 10 && first.settles == 100.5)
+        let second = WayHeights([20, 20], under: [false, false], version: 2, after: first, now: 100.25)
+        #expect(second.sea(2, 100.25) == 7 && second.sea(2, 101) == 20)
+        #expect(WayHeights([1, 1], under: [false, false], version: 3).settles == -.infinity)
+    }
+
+    /// A file that is cut off or damaged anywhere is none, and no crash.
+    @Test func aDamagedFileOfTracksIsNone() throws {
+        let file = try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin")
+        #expect(try #require(RailTracks(file)).count > 50_000)
+        #expect(RailTracks(Data()) == nil && RailTracks(file.prefix(100_000)) == nil && RailTracks(file.dropLast(4)) == nil)
+        // 5,000 lines of a million points each: more than there are, and more than a number holds
+        func word(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).littleEndian) { Data($0) } }
+        func number(_ n: Int) -> Data { var n = n * 2, d = Data(); while n > 127 { d.append(UInt8(n & 127 | 128)); n >>= 7 }; d.append(UInt8(n)); return d }
+        let sizes = (0..<5000).reduce(into: Data()) { d, _ in d.append(number(1_000_000)) }
+        let raw = word(5000) + word(8_000_000) + word(sizes.count) + sizes
+        let packed = try (raw as NSData).compressed(using: .zlib) as Data
+        #expect(RailTracks(Data("SNRL".utf8) + word(1) + word(raw.count) + packed) == nil)
+        // a thousand pieces from one corner of the country to the other
+        func block(_ all: [Int]) -> Data { let d = all.reduce(into: Data()) { $0.append(number($1)) }; return word(d.count) + d }
+        // (the differences from one to the next, back as well)
+        func crossing(_ far: Int) throws -> Data {
+            func way(_ first: Int) -> [Int] { [first] + (1..<1000).map { $0 % 2 == 1 ? far : -far } }
+            var x = Data(), y = Data()
+            for v in way(6_000_000) { x.append(signed(v)) }
+            for v in way(46_000_000) { y.append(signed(v)) }
+            let raw = word(1) + word(1000) + block([1000]) + word(1) + Data([0]) + word(x.count) + x + word(y.count) + y + block([Int](repeating: 0, count: 1000))
+            return Data("SNRL".utf8) + word(1) + word(raw.count) + (try (raw as NSData).compressed(using: .zlib) as Data)
+        }
+        func signed(_ n: Int) -> Data { var n = n << 1 ^ n >> 63, d = Data(); while n > 127 { d.append(UInt8(n & 127 | 128)); n >>= 7 }; d.append(UInt8(n)); return d }
+        let small = try #require(RailTracks(try crossing(1000)))
+        #expect(try RailTracks(crossing(2_000_000)) == nil)
+        // and places that are none
+        var near: [RailTracks.Spot] = []
+        for (c, room) in [(90.0, 9.0), (-90, 9), (.nan, 9), (.infinity, 9), (46, -1), (46, .nan), (46, .infinity)] as [(Double, Double)] {
+            small.near(CLLocationCoordinate2D(latitude: c, longitude: 6), toward: SIMD2(1, 1), room: room, into: &near)
+            small.near(CLLocationCoordinate2D(latitude: 46, longitude: c == 46 ? 6 : c * 4), toward: SIMD2(1, 1), room: room, into: &near)
+            #expect(near.isEmpty)
+        }
+        small.near(CLLocationCoordinate2D(latitude: 46.0005, longitude: 6.0005), toward: SIMD2(1, 1), room: 9, into: &near)
+        #expect(near.count == 1)
+    }
+}
+
+/// The store of the ways that are ridden on, over a land of the test's own.
+struct WorldRidesTests {
+    private final class World: RideWorld {
+        var ridesVersion = SIMD3(1, 0, 0), what = RideUnder(land: [TileKey(14, 0, 0)]), sea = 500.0
+        /// How much it climbs to the east, metres a metre.
+        var climb = 0.0
+        var hasLand = true, squares: [MercatorRect] = []
+        /// Seconds it takes to put the land together.
+        var takes = 0.0
+        func under(_ square: MercatorRect) -> (what: RideUnder, make: @Sendable () -> RideGround)? {
+            squares.append(square)
+            let sea = sea, climb = climb, takes = takes
+            return hasLand ? (what, { if takes > 0 { Thread.sleep(forTimeInterval: takes) }; return RideHeightsTests.ground { sea + climb * $0 } }) : nil
+        }
+    }
+    private let world = World()
+
+    private static func ride(_ n: Int, metres: Double = 1000, _ mode: Kante_V1_Mode = .bus) -> RideWay {
+        let a = CLLocationCoordinate2D(latitude: 47 + Double(n) * 0.001, longitude: 8), points = stride(from: 0, through: metres, by: 100).map { LiveGeo.offset(a, east: $0, north: 0) }
+        return RideWay(behind: nil, now: EncodedPath(Polyline.encode(points, precision: Polyline.hopPrecision)), next: nil, mode: mode, length: LiveLine(points).lengthKm * 1000, back: 0)
+    }
+    /// (none goes because of other tests, which may keep the main thread for a minute)
+    private func rides(idle: Double = 600) -> WorldRides { WorldRides(idle: idle, fresh: 600) { WorldRides.Files() } }
+    /// Counted by looks, not by the clock: other tests keep the main thread for many seconds at a time.
+    private func until(_ looks: Int = 1500, _ what: () -> Bool) async -> Bool {
+        for _ in 0..<looks { if what() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
+        return what()
+    }
+
+    /// Asked for once, a hundred ways are all made, one after the other, without a frame that asks again; and it is told, but not a hundred times.
+    @Test func allThatAreAskedForAreMade() async {
+        let rides = rides(), all = (0..<100).map { Self.ride($0) }
+        var told = 0
+        rides.changed = { told += 1 }
+        #expect(!rides.hasFiles)
+        for r in all { #expect(rides.heights(of: r, near: 500, world) == nil) }
+        #expect(await until { rides.made == 100 })
+        #expect(await until { all.allSatisfy { rides.heights(of: $0, near: 500, world)?.at(500, now: .infinity).sea == 500 } })
+        #expect(rides.made == 100 && rides.count == 100)
+        #expect(await until { told > 0 })
+        #expect(told < 100)
+    }
+
+    /// Two vehicles far from each other on one long way: each stands on what is under it, and it comes to rest.
+    @Test func twoOnOneLongWayComeToRest() async throws {
+        let rides = rides(), r = Self.ride(0, metres: 6000)
+        world.climb = 0.05
+        #expect(await until { rides.heights(of: r, near: 500, world) != nil && rides.heights(of: r, near: 3000, world) != nil })
+        for _ in 0..<150 {
+            for m in [500.0, 3000] { #expect(abs(try #require(rides.heights(of: r, near: m, world)).at(m, now: .infinity).sea - 500 - m * 0.05) < 0.5) }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(rides.made == 2 && rides.count == 2)
+    }
+
+    /// From one part to the next there is no step, neither where they meet nor while the next is not made yet.
+    @Test func thePartsMeetWithoutAStep() async throws {
+        let rides = rides(), r = Self.ride(0, metres: 5900)
+        world.climb = 0.05
+        #expect(await until { rides.heights(of: r, near: 0, world) != nil })
+        var last: Double?
+        for m in stride(from: 900.0, through: 5800, by: 10) {
+            let h = try #require(rides.heights(of: r, near: m, world), "at \(m) m").at(m, now: CACurrentMediaTime()).sea
+            if let last { #expect(abs(h - last) < 0.8, "at \(m) m") }
+            last = h
+            try await Task.sleep(for: .milliseconds(m.truncatingRemainder(dividingBy: 100) == 0 ? 30 : 2))
+        }
+        // (what is left at the end is no part of its own)
+        #expect(await until { rides.made == 5 })
+        #expect(await until { rides.heights(of: Self.ride(1, metres: 1900), near: 1850, world) != nil })
+        #expect(rides.heights(of: Self.ride(1, metres: 1900), near: 100, world) != nil && rides.made == 6, "\(rides.made)")
+    }
+
+    /// Other land under it makes it anew, softly; land elsewhere does not.
+    @Test func otherLandMakesItAnewSoftly() async throws {
+        let rides = rides(), r = Self.ride(0)
+        #expect(await until { rides.heights(of: r, near: 500, world) != nil })
+        let first = try #require(rides.heights(of: r, near: 500, world))
+        world.ridesVersion.x = 2
+        let looks = world.squares.count
+        #expect(await until { rides.heights(of: r, near: 500, world)?.version != first.version || world.squares.count > looks })
+        try await Task.sleep(for: .seconds(0.2))
+        #expect(rides.heights(of: r, near: 500, world)?.version == first.version && rides.made == 1)
+        (world.ridesVersion.x, world.what, world.sea) = (3, RideUnder(land: [TileKey(14, 0, 0), TileKey(15, 0, 0)]), 510)
+        #expect(await until { rides.heights(of: r, near: 500, world)?.version != first.version })
+        let second = try #require(rides.heights(of: r, near: 500, world))
+        #expect(second.at(500, now: second.settles - WayHeights.glide).sea == 500 && second.at(500, now: second.settles).sea == 510)
+    }
+
+    /// Bridges, or a station's rails, that come after the land are seen.
+    @Test func bridgesThatComeLateAreSeen() async throws {
+        let rides = rides(), r = Self.ride(0)
+        #expect(await until { rides.heights(of: r, near: 500, world) != nil })
+        (world.ridesVersion.z, world.what.hasBridges, world.sea) = (1, true, 540)
+        #expect(await until { rides.heights(of: r, near: 500, world)?.at(500, now: .infinity).sea == 540 })
+        (world.ridesVersion.y, world.what.rails, world.sea) = (1, [SIMD3(0.5, 0.3, 400)], 541)
+        #expect(await until { rides.heights(of: r, near: 500, world)?.at(500, now: .infinity).sea == 541 })
+        #expect(rides.made == 3)
+    }
+
+    /// When much land comes at once, not all ways are looked at in one go.
+    @Test func fewAreLookedAtInOneGo() async throws {
+        let rides = rides(), all = (0..<60).map { Self.ride($0) }
+        func ask() -> Bool { all.map { rides.heights(of: $0, near: 500, world) != nil }.allSatisfy { $0 } }
+        #expect(await until { ask() })
+        try await Task.sleep(for: .seconds(0.5))
+        (world.squares, world.ridesVersion.x) = ([], 2)
+        var most = 0, last = 0
+        #expect(ask())
+        #expect(await until { most = max(most, world.squares.count - last); last = world.squares.count; return last >= 60 })
+        #expect(world.squares.count == 60 && rides.made == 60 && most < 60)
+    }
+
+    /// What nobody asks for any more goes without a frame, and the files with it; and all of it when it is told to.
+    @Test func whatNobodyAsksForGoes() async {
+        let rides = rides(idle: 0.4), r = Self.ride(0)
+        #expect(await until { rides.heights(of: r, near: 500, world) != nil })
+        #expect(rides.count == 1 && rides.hasFiles)
+        #expect(await until { rides.count == 0 && !rides.hasFiles })
+        #expect(await until { rides.heights(of: r, near: 500, world) != nil })
+        rides.clear()
+        #expect(rides.count == 0 && !rides.hasFiles && rides.heights(of: r, near: 500, world) == nil)
+    }
+
+    /// Cleared while the files are read, or while heights are made: what comes afterwards is thrown away, nobody is told, and the next one that asks gets its own.
+    @Test func whatComesAfterClearingIsThrownAway() async throws {
+        let (gate, open) = AsyncStream.makeStream(of: Void.self), rides = WorldRides(idle: 0.4) { for await _ in gate { break }; return WorldRides.Files() }, r = Self.ride(0)
+        var told = 0
+        rides.changed = { told += 1 }
+        #expect(rides.heights(of: r, near: 500, world) == nil)
+        try await Task.sleep(for: .milliseconds(50))
+        rides.clear()
+        open.yield()
+        try await Task.sleep(for: .seconds(0.3))
+        #expect(!rides.hasFiles && rides.count == 0 && rides.made == 0 && told == 0)
+        // and in the middle of making one
+        let again = self.rides()
+        again.changed = { told += 1 }
+        world.takes = 0.3
+        #expect(again.heights(of: r, near: 500, world) == nil)
+        #expect(await until { again.made == 1 })
+        again.clear()
+        world.takes = 0
+        try await Task.sleep(for: .seconds(0.7))
+        #expect(!again.hasFiles && again.count == 0 && told == 0)
+        #expect(await until { again.heights(of: r, near: 500, world) != nil })
+        #expect(await until { told == 1 })
+    }
+
+    /// Without land there is nothing, until there is some; a cable car never has any, nor a train without the survey: it goes straight through its tunnels, not over the mountains.
+    @Test func withoutLandThereIsNothing() async throws {
+        let rides = rides(), r = Self.ride(0)
+        world.hasLand = false
+        #expect(rides.heights(of: r, near: 500, world) == nil)
+        try await Task.sleep(for: .seconds(0.2))
+        #expect(rides.heights(of: r, near: 500, world) == nil)
+        world.hasLand = true
+        #expect(await until { rides.heights(of: r, near: 500, world) != nil })
+        #expect(rides.heights(of: Self.ride(1, .cableway), near: 500, world) == nil && rides.count == 1)
+        let made = rides.made
+        #expect(rides.heights(of: Self.ride(2, .rail), near: 500, world) == nil)
+        #expect(await until { rides.made == made + 1 && rides.count == 1 })
+        #expect(rides.heights(of: Self.ride(2, .rail), near: 500, world) == nil && rides.made == made + 1)
+    }
+
+    /// Metres and places that are none, and a vehicle far beyond both ends.
+    @Test func nonsenseIsNoCrash() async throws {
+        let rides = rides()
+        var r = Self.ride(0)
+        (r.behind, r.back, r.next) = (Self.ride(1).now, 1000, Self.ride(2).now)
+        for m in [-Double.infinity, .nan, .infinity] { #expect(rides.heights(of: r, near: m, world) == nil) }
+        for m in [-1e12, -50_000, 50_000, 1e12] { _ = rides.heights(of: r, near: m, world) }
+        #expect(await until { rides.heights(of: r, near: 50_000, world) != nil })
+        let h = try #require(rides.heights(of: r, near: 500, world))
+        for m in [-Double.infinity, -1e300, .nan, 1e300, .infinity] { _ = h.at(m, now: 0) }
+        #expect(h.at(500, now: .infinity).sea == 500)
+    }
+}

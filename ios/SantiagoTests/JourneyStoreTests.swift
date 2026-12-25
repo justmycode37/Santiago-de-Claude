@@ -382,7 +382,7 @@ final class JourneyStoreTests: XCTestCase {
         let live = LiveServices(app: app, defaults: defaults), window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: JourneyDetailScreen(journeyID: "a").environment(\.route, .journeyDetail("a"))
             .environment(app!).environment(store!).environment(app.settings).environment(SearchStore()).environment(FareStore(defaults: defaults))
-            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.onboard).environment(live.tracking).environment(live.reminders).environment(live.lastWay))
+            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.vehicles).environment(live.onboard).environment(live.tracking).environment(live.reminders).environment(live.lastWay))
         window.isHidden = false
         defer { window.isHidden = true }
         for _ in 0..<500 where store.timeline?.rides.first?.trouble() == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -977,9 +977,10 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(app.isLookedAt(nil, search), "the home sheet")
         app.open(board)
         XCTAssertTrue(app.isLookedAt(board, search), "what was opened over it")
-        XCTAssertFalse(app.isLookedAt(nil, search))
+        XCTAssertTrue(app.isLookedAt(nil, search), "a card on the map leaves the home sheet in view")
         app.open(.journeys, overCard: true)
         XCTAssertFalse(app.isLookedAt(board, search), "something was opened over it")
+        XCTAssertFalse(app.isLookedAt(nil, search))
         XCTAssertTrue(app.isLookedAt(.journeys, search))
         app.path.removeLast()
         XCTAssertTrue(app.isLookedAt(board, search), "back on top")

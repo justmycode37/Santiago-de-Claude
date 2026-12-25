@@ -34,7 +34,7 @@ enum BridgeShader {
         return saturate((w / 2 - abs(off)) / pixel + 0.5) * min(1.0, wide / w + 0.35);
     }
 
-    inline float4 bridgeColour(Out in, constant World& w, const device Ground& g, texture2d_array<float> pages) {
+    inline float4 bridgeColour(Out in, constant World& w, const device Ground& g, texture2d_array<float> pages, texture2d<float> sight) {
         float3 n = normalize(in.n);
         bool isTop = n.z > 0.25;
         if (abs(n.z) < 0.25 && dot(n, in.p) > 0) n = -n;
@@ -51,7 +51,7 @@ enum BridgeShader {
             float3 way = c;
             float on = 0;
             if (w.satellite > 0) {
-                way = groundPicture(g, pages, in.p).rgb;
+                way = groundPicture(g, pages, sight, in.p).rgb;
                 on = 1;
             } else if (in.tone < 2) {
                 // Two rails on the deck (`u_line` in the web's src/app/bridge-layer.ts).
@@ -77,11 +77,11 @@ enum BridgeShader {
         return softly(hazed(w, c, in.p), soft);
     }
 
-    fragment float4 bridgeFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) { return bridgeColour(in, w, g, pages); }
+    fragment float4 bridgeFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) { return bridgeColour(in, w, g, pages, sight); }
 
-    fragment float4 bridgeFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]]) {
+    fragment float4 bridgeFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         if (dithered(in.at, shown)) discard_fragment();
-        return bridgeColour(in, w, g, pages);
+        return bridgeColour(in, w, g, pages, sight);
     }
     """
 }

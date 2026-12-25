@@ -70,6 +70,7 @@ import Testing
         e.setFragmentBytes(&w, length: MemoryLayout<WorldUniforms>.stride, index: 0)
         e.setFragmentBuffer(g, offset: 0, index: 1)
         e.setFragmentTexture(pages, index: 0)
+        e.setFragmentTexture(FlatSight(gpu).texture, index: 1)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         e.endEncoding()
         await withCheckedContinuation { done in c.addCompletedHandler { _ in done.resume() }; c.commit() }

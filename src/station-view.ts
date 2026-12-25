@@ -1,8 +1,9 @@
 import { developerMode } from './dom.ts';
 import {
-  StationRoute, isRailLayout, loadRailLayout, placeWords, stationJourneyRoute,
+  StationRoute, loadRailLayout, placeWords, stationJourneyRoute,
   type StationRouteEndpoint, type StationRouteResult, type StationRouteStep, type StationRouteStopRef,
 } from './station-route.ts';
+import { isRailLayout } from './station-layout.ts';
 import { load, reloadNote } from './lazy.ts';
 import {
   Station3D, hasSolid, loadScript, loadSolid, readySolid as ready,

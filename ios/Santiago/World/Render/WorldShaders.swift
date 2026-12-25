@@ -71,6 +71,15 @@ enum WorldShaders {
     /// `p`: metres round the eye, as everywhere in the world's shaders.
     inline float4 clipOf(constant World& w, float3 p) { return w.clip * float4(p, 1); }
 
+    /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
+    /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
+    /// the vehicles on it, keep their order. (`Place.c`: `StationPart.before`, more where the land is still coarse)
+    inline float4 forward(float4 at, float3 p, float by) {
+        float d = max(length(p), 0.01), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
+        at.z *= d / max(d - nearer, d * 0.5);
+        return at;
+    }
+
     /// A colour, and how much of a house's softness the edges of this thing get: the picture's alpha is 1 less the metres
     /// (1 stays as sharp as it is drawn: the ground, tracks, letters, whatever does not ask for it).
     constant float kSoft = \(soft);

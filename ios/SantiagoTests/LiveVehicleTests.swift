@@ -176,6 +176,12 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertEqual(FollowCam.zoom(onRide: true, spanM: 1600, stops: 2, width: 400), 13.45, accuracy: 1e-9)
     }
 
+    func testADisturbedCompassLeavesItToTheWay() {
+        XCTAssertTrue(FollowCam.trusts(spread: 25, before: false))
+        XCTAssertFalse(FollowCam.trusts(spread: 60, before: true))
+        XCTAssertTrue(FollowCam.trusts(spread: 45, before: true) && !FollowCam.trusts(spread: 45, before: false), "not to and fro")
+    }
+
     func testTheCameraStaysForAFixThatOnlyJitters() {
         func aim(_ e: Double, zoom: Double = 17.6, bearing: Double = 0) -> FollowCam.Aim { .init(center: at(e, 0), zoom: zoom, bearing: bearing, pitch: 45) }
         XCTAssertTrue(FollowCam.shouldMove(from: nil, to: aim(0)))

@@ -64,7 +64,7 @@ private struct LocateButton: View {
     @State private var wantsToFollow = false
 
     private var map: MapModel { app.map }
-    private var isOn: Bool { map.follow != .none || tracking.camera.state == .on }
+    private var isOn: Bool { map.follow != .none || tracking.camera.isHere }
 
     var body: some View {
         Button(action: locate) {

@@ -81,6 +81,7 @@ final class LiveSessionTests: XCTestCase {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app.map.isAway = false // (the map is open; the app itself starts on Now)
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
         // (the simulator's own position, where it may tell it, is none of the trip's)
         app.location.pretend(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -3600)))
@@ -811,6 +812,191 @@ final class LiveSessionTests: XCTestCase {
         vehicles.close(key)
     }
 
+    /// The map of the app on a screen, as Start finds it: far out, over the whole journey.
+    private func mapOnScreen(_ size: CGSize = CGSize(width: 402, height: 874)) -> (host: MapHost, screen: UIView) {
+        let host = app.map.hostView(), screen = UIView(frame: CGRect(origin: .zero, size: size))
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(10_000, 0), zoom: 10, heading: 0, pitch: 0, duration: 0)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        return (host, screen)
+    }
+    private func fix(_ p: CLLocationCoordinate2D, ago: Double = 0) -> CLLocation {
+        CLLocation(coordinate: p, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -ago))
+    }
+    private func off(_ p: CLLocationCoordinate2D) -> Double { LiveGeo.distM(app.map.viewport?.center ?? Town.at(90_000, 0), p) }
+
+    /// However long before the trip Start is: the map goes to where they are at once, turned the way the phone points.
+    func testStartGoesToWhereTheyAreHalfAnHourBeforeTheTrip() async throws { try await startGoesToThem(minutesAhead: 41) } // (36 before the walk begins)
+    func testStartGoesToWhereTheyAreTheDayBeforeTheTrip() async throws { try await startGoesToThem(minutesAhead: 20 * 60) }
+    private func startGoesToThem(minutesAhead: Double) async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: minutesAhead, walk: 300)
+        app.location.pretend(fix(Town.at(-300, 0)), heading: 40)
+        tracking.start(journeyID: "a")
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 && abs(app.map.zoom - 17.6) < 0.2 }
+        XCTAssertEqual(try XCTUnwrap(app.map.viewport).heading, 40, accuracy: 2)
+        XCTAssertEqual(app.map.pitch, 45, accuracy: 2)
+        // (a move by hand ends it, the location button brings it back)
+        tracking.camera.pause()
+        XCTAssertFalse(tracking.camera.isHere)
+        tracking.camera.start()
+        XCTAssertTrue(tracking.camera.isHere)
+    }
+
+    /// The first Start of all: the system asks for the position and for notifications, and the app is not active until both are answered. The map does not wait.
+    func testStartGoesToThemUnderAQuestionOfTheSystem() async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: 41, walk: 300)
+        app.location.pretend(fix(Town.at(-5000, 0), ago: 3600))
+        tracking.camera.appState = { .inactive }
+        tracking.start(journeyID: "a")
+        await until("the map is at the first place") { off(Town.at(-300, 0)) < 150 }
+        app.location.pretend(fix(Town.at(-900, 0)), heading: 40)
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-900, 0)) < 150 }
+    }
+
+    /// Behind another page it rests, and is right at once when the map is seen again.
+    func testTheMapBehindAnotherPageIsLeftAlone() async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: 35, walk: 300)
+        app.location.pretend(fix(Town.at(-300, 0)), heading: 40)
+        tracking.start(journeyID: "a")
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
+        try await Task.sleep(for: .seconds(1))
+        app.map.isCovered = true
+        app.location.pretend(fix(Town.at(-900, 0)), heading: 40)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertGreaterThan(off(Town.at(-900, 0)), 400)
+        app.map.isCovered = false
+        await until("it is where they are now") { off(Town.at(-900, 0)) < 150 }
+    }
+
+    /// The trip goes on with the phone in the pocket, and the map is open: the way behind them is not drawn, and is right at once when the app is back.
+    func testTheWayBehindThemIsNotDrawnInTheBackground() async throws {
+        let map = mapOnScreen(), layer = JourneyMapLayer(app: app, tracking: tracking), world = MapHostTests.World("world")
+        defer { app.map.remove(layer); map.host.view.removeFromSuperview() }
+        list("a", in: 5, walk: 300)
+        app.location.pretend(fix(Town.at(-300, 0)), heading: 90)
+        tracking.start(journeyID: "a")
+        app.map.add(layer)
+        map.host.world = world
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
+        // (what is drawn at first has come to its end)
+        func settled() async { var was = -1; while was != world.shapes { was = world.shapes; try? await Task.sleep(for: .milliseconds(700)) } }
+        await settled()
+        let before = world.shapes
+        app.location.pretend(fix(Town.at(-250, 0)), heading: 90)
+        await until("the way behind them is drawn") { world.shapes > before }
+        await settled()
+        app.map.isBehind = true
+        let was = world.shapes
+        for x in [-200.0, -150, -100] {
+            app.location.pretend(fix(Town.at(x, 0)), heading: 90)
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        XCTAssertEqual(world.shapes, was, "nothing is drawn")
+        app.map.isBehind = false
+        await until("it is drawn now") { world.shapes > was }
+    }
+
+    /// Back from the background the map counts as seen a moment before the app may draw: it is where they are at once, and does not glide the whole way.
+    func testTheMapDoesNotGlideAfterThePhoneWasInThePocket() async throws {
+        let map = mapOnScreen()
+        // (in a window: only there it glides)
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIViewController()
+        window.rootViewController!.view.addSubview(map.screen)
+        window.isHidden = false
+        defer {
+            map.host.view.removeFromSuperview()
+            window.isHidden = true
+        }
+        list("a", in: 35, walk: 300)
+        app.location.pretend(fix(Town.at(-300, 0)), heading: 40)
+        tracking.start(journeyID: "a")
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
+        try await Task.sleep(for: .seconds(1))
+        var state = UIApplication.State.background
+        tracking.camera.appState = { state }
+        app.map.isBehind = true
+        app.location.pretend(fix(Town.at(-3000, 0)), heading: 40)
+        try await Task.sleep(for: .milliseconds(400))
+        app.map.isBehind = false
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertLessThan(off(Town.at(-300, 0)), 150, "not before the app may draw")
+        // (each frame: `viewport` tells only of where it comes to rest)
+        var onTheWay: [Double] = []
+        app.map.onCameraMove(self) { f in
+            let left = LiveGeo.distM(f.center, Town.at(-3000, 0))
+            if left > 150, LiveGeo.distM(f.center, Town.at(-300, 0)) > 150 { onTheWay.append(left) }
+        }
+        state = .inactive
+        await until("it is where they are now") { off(Town.at(-3000, 0)) < 150 }
+        XCTAssertEqual(onTheWay, [], "in one step")
+    }
+
+    /// Moved by hand the day before the trip: the way back is there. A step they looked at is let go once the trip goes on, and the map stays.
+    func testTheWayBackAndTheStepOnTheMap() async throws {
+        list("b", in: 20 * 60, walk: 300)
+        tracking.start(journeyID: "b")
+        XCTAssertFalse(tracking.canGoBack)
+        tracking.camera.pause()
+        XCTAssertEqual(tracking.canGoBack, app.location.isAuthorized && app.location.isPrecise)
+
+        list("a", in: 3.0 / 60, walk: 200)
+        tracking.start(journeyID: "a")
+        XCTAssertEqual(tracking.currentStep, 0)
+        tracking.look(at: StepFocus(step: 1))
+        XCTAssertEqual(tracking.camera.state, .paused)
+        XCTAssertNotNil(app.journeys.focusedPart)
+        await until("the train leaves") { tracking.currentStep == 1 }
+        XCTAssertNil(tracking.focus)
+        XCTAssertNil(app.journeys.focusedPart)
+        XCTAssertEqual(tracking.camera.state, .paused, "the map is still theirs")
+    }
+
+    /// A part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide.
+    func testAChosenPartIsOverWithTheWayBackAndWithTheGuide() async throws {
+        list("a", in: 3.0 / 60, walk: 200)
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), search = SearchStore()
+        defer { live.tracking.stop() }
+        app.open(.tracking("a"))
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: TrackingScreen(journeyID: "a").environment(app!).environment(app.settings).environment(app.location)
+            .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app, search).liveStores(live))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await until("it is followed") { live.tracking.currentStep != nil }
+        live.tracking.camera.pause()
+        app.journeys.focusedPart = 1
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(app.journeys.focusedPart, 1)
+        live.tracking.camera.start()
+        await until("the whole trip is on the map") { app.journeys.focusedPart == nil }
+        app.journeys.focusedPart = 1
+        window.rootViewController = UIViewController()
+        await until("and after the guide") { app.journeys.focusedPart == nil }
+    }
+
+    /// Nobody knows yet where they are: the map waits at the trip's first place, never over the whole of it, and goes once a position comes.
+    func testStartWaitsForThePositionAtTheFirstPlace() async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: 35, walk: 300)
+        // (the phone points elsewhere, and its last place is an hour old)
+        app.location.pretend(fix(Town.at(-5000, 0), ago: 3600), heading: 200)
+        tracking.start(journeyID: "a")
+        XCTAssertFalse(tracking.camera.isHere, "the button does not say that the map is where they are")
+        await until("the map is at the first place") { off(Town.at(-300, 0)) < 150 && abs(app.map.zoom - 17.6) < 0.2 }
+        XCTAssertEqual(try XCTUnwrap(app.map.viewport).heading, 90, accuracy: 2, "the way there")
+        app.location.pretend(fix(Town.at(-900, 0)))
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-900, 0)) < 150 }
+    }
+
     /// A line's card after a while on another page: the nearest to follow is not one of those the search once found.
     func testALinesCardForgetsWhatTheSearchFound() async {
         let line = Fx.line("6", category: "T", mode: .tram)
@@ -834,6 +1020,57 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(vehicles.lineVehicles.map(\.tripID), [])
         await until("it is heard of again") { vehicles.lineVehicles.map(\.tripID) == ["later"] }
         vehicles.show(line: nil)
+    }
+
+    /// Turned on, a map near enough shows them, and asks the app's engine for them (in a test never the real one).
+    func testTheMapsVehiclesComeFromTheAppsEngine() async {
+        defer { Wire.vehicles = nil }
+        Wire.vehicles = .with { $0.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = ("tram", "2026-12-08", Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0))) }] }
+        wire()
+        let host = app.map.hostView(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        let vehicles = LiveServices(app: app, notices: notices, defaults: defaults).vehicles
+        vehicles.update()
+        XCTAssertFalse(vehicles.isBusy, "off at first")
+        app.settings.settings.liveVehicles = true
+        await until("they are there") {
+            vehicles.update()
+            return vehicles.vehicles.map(\.id) == ["tram|2026-12-08"]
+        }
+        app.settings.settings.liveVehicles = false
+        vehicles.update()
+        XCTAssertTrue(vehicles.vehicles.isEmpty, "turned off")
+    }
+
+    /// No vehicles are asked for until somebody sees the map. A short look at another page does not end them, a map that sleeps does.
+    func testNoVehiclesAreAskedForBeforeTheMapIsOpened() async {
+        let host = app.map.hostView(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.dozes = .seconds(600)
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
+        app.map.isAway = true
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        app.settings.settings.liveVehicles = true
+        let vehicles = LiveVehiclesStore(app: app)
+        await until("the map is there") { app.map.viewport != nil && app.map.region != nil && app.map.zoom > 14.9 }
+        vehicles.update()
+        XCTAssertFalse(vehicles.isBusy || app.map.isAsleep)
+        app.map.isAway = false
+        vehicles.update()
+        XCTAssertTrue(vehicles.isBusy)
+        app.map.isAway = true
+        vehicles.update()
+        XCTAssertTrue(vehicles.isBusy, "a short look")
+        app.map.isAsleep = true
+        vehicles.update()
+        XCTAssertFalse(vehicles.isBusy)
+        app.map.isAsleep = false
+        vehicles.update()
+        XCTAssertFalse(vehicles.isBusy, "awake for another picture")
     }
 
     func testAVehiclesTripIsNotAskedForWhileTheMapSleeps() {
@@ -961,6 +1198,7 @@ final class LiveSessionTests: XCTestCase {
     /// An app that asks its engine over the `Wire`.
     private func wire() {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired)
+        app.map.isAway = false
         app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
     }

@@ -1,7 +1,8 @@
 import { reloadAction, showToast } from './toast.ts';
 import { load, reloadNote } from './lazy.ts';
 import { sensorNeedsAsking } from './compass.ts';
-import { isRailLayout, type StationJourneyWalk, type StationRoute, type StationRouteEndpoint, type StationRoutePrefs } from './station-route.ts';
+import { isRailLayout } from './station-layout.ts';
+import type { StationJourneyWalk, StationRoute, StationRouteEndpoint, StationRoutePrefs } from './station-route.ts';
 import type { StationRouteResult, StationRouteStep, StationRouteWhy } from './station-route.ts';
 import type { INDOORLOC, IndoorEstimate, IndoorFilter, IndoorModel, IndoorRecorder, IndoorSensorState, IndoorSensors } from './indoorloc.ts';
 import type { SIGNLOC, SignLocMatch } from './signloc.ts';
@@ -59,7 +60,8 @@ export async function loadSolid(key: string): Promise<StationSolid> {
 }
 export const indoor: { loc: typeof INDOORLOC | null; sign: typeof SIGNLOC | null; nav: typeof INDOORNAV | null } = { loc: null, sign: null, nav: null };
 export const stationRouter = () => router;
-const loadRouter = () => load(import.meta.url, () => import('./station-route.ts')).then((m) => { router = m.StationRoute; });
+const fetchRouter = () => load(import.meta.url, () => import('./station-route.ts'));
+const loadRouter = () => fetchRouter().then((m) => { router = m.StationRoute; });
 const recent = (u: Station3DUser | null) => !u || u.at == null || Date.now() - u.at < 60e3, svOpen = () => !!view?.isOpen(), nowS = () => performance.now() / 1000;
 const PUSH_MS = 250, RETAIN_MS = 10 * 60e3, FAR_M = 300, SIGN_REPEAT_MS = 15e3, PENDING_SIGN_MS = 120e3, GPS_FRESH_MS = 60e3;
 const outside = ({ raw: { bbox: b } }: IndoorModel, x: number, y: number) => b ? Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])) : 0;
@@ -187,6 +189,8 @@ function failed(opts: Station3DOpenOptions, err: Station3DEventMap['error'] = { 
   for (const [name, fn] of listeners.slice()) if (name === 'error') try { fn(err as never); } catch (e) { console.error(e); }
 }
 export const Station3D = {
+  /** Has the router's file ready for the first route. stationRouter() stays null until a model is loaded: the trams on the map go by it. */
+  fetchRouter: (): void => void fetchRouter().catch(() => {}),
   has: (uic: string | number): string | null => window.STATION3D_INDEX?.[String(uic)] || null,
   open(opts: Station3DOpenOptions): void {
     wanted = opts;

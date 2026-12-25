@@ -131,7 +131,7 @@ nonisolated final class HopPaths {
 
     func line(_ path: EncodedPath) -> LiveLine {
         if let l = lines[path] { return l }
-        let points = Polyline.decode(path.text, precision: Polyline.hopPrecision), l = LiveLine(path.side?.lay(points) ?? points)
+        let points = Polyline.decode(path.text, precision: Polyline.hopPrecision), l = path.side?.line(points) ?? LiveLine(points)
         lines[path] = l
         order.append(path)
         if order.count > capacity { lines[order.removeFirst()] = nil }
@@ -169,6 +169,17 @@ nonisolated enum VehicleMotion {
     /// Where a way's part sent starts and ends in the whole way (shares of its length).
     static func span(_ w: HopWayData?) -> (Double, Double) { w.map { ($0.start, $0.end) } ?? (0, 1) }
 
+    /// A funicular's two cars hang on one rope and meet in the middle of their loop, wherever that is on the line as it is drawn (its steep part is shorter there than the rope): what is half of the way
+    /// for the time is that place, and before and after it all is shifted along by less and less. Only for a way from one end to the other; `f`, a share of the whole way, else stays.
+    static func onRope(_ f: Double, _ way: HopWayData?, _ line: LiveLine) -> Double {
+        guard let l = line.loop, case let (a, b) = span(way), b > a, l.to > l.from else { return f }
+        // (a part of the way may be all that was sent)
+        let whole = (l.to - l.from) / (b - a), start = l.from - a * whole, left = l.length - start - whole, off = (l.middle - start) / whole - 0.5
+        // (the track may go on past both stations, 130 m on the Stoosbahn, but by as much: from a stop on the way it does not)
+        guard max(abs(start), abs(left)) < 150, abs(start - left) < 45, abs(off) < 0.2 else { return f }
+        return f + 4 * off * f * (1 - f)
+    }
+
     /// The point a share `f` of the way (of its length) along a vehicle's hop: on its way on the rails and roads where
     /// known, else on the straight line between the stops.
     static func point(_ v: VehicleHop, share f: Double, paths: HopPaths) -> CLLocationCoordinate2D {
@@ -179,7 +190,7 @@ nonisolated enum VehicleMotion {
                 // the same share of the way's length as of the time; on the part sent, where it starts and ends in the whole way
                 // (a vehicle that has run off the part sent stays at its end, outside the window, until the next answer)
                 let (a, b) = span(v.way)
-                return line.point(atShare: b > a ? (f - a) / (b - a) : 0) ?? v.from
+                return line.point(atShare: b > a ? (onRope(f, v.way, line) - a) / (b - a) : 0) ?? v.from
             }
         }
         if let p = v.point, v.standing { return p }
@@ -248,6 +259,12 @@ nonisolated enum VehicleMotion {
 
     static let glideS = 3.0, jumpS = 60.0
     static let accelMax = 2.0, brakeInto = 1.2 // m/s²: the most its shown speed changes; how it brakes into a place it is to reach
+
+    /// One hop, and driven on the same lines: a share of it is one place.
+    static func isSameWay(_ a: VehicleHop, _ b: VehicleHop) -> Bool {
+        a.nextSeq == b.nextSeq && a.standing == b.standing && a.goesOn == b.goesOn && same(a.from, b.from) && same(a.to, b.to) && a.way?.path == b.way?.path && span(a.way) == span(b.way)
+            && a.behind?.path == b.behind?.path && a.onward?.way.path == b.onward?.way.path && a.point.map { p in b.point.map { same(p, $0) } ?? false } ?? (b.point == nil)
+    }
 
     /// Metres of a hop's whole way (its motion's `lenM`, else as sent and drawn, else as the crow flies).
     static func wayLenM(_ v: VehicleHop, paths: HopPaths) -> Double {

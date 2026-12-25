@@ -7,7 +7,7 @@ extension EnvironmentValues {
 
 extension AppModel {
     /// A screen is looked at: it is what was opened last (nil: the home sheet, with nothing opened), and neither the search, Settings nor a
-    /// cover lies over it.
+    /// cover lies over it. A card on the map leaves the sheet in view: what is open there is looked at too.
     func isLookedAt(_ route: SheetRoute?, _ search: SearchStore) -> Bool { (path.last == route || path.last { $0.mapCard == nil } == route) && !searching && !showSettings && fareDialog == nil && !hasCover(search) }
 }
 

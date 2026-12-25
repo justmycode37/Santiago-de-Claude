@@ -1,20 +1,35 @@
 import CoreLocation
 import Foundation
+import simd
 
 /// A vehicle as the map draws it. `Live/` makes them of the engine's answers; `hop` says where it is at any moment.
 nonisolated struct MapVehicle: Identifiable, Sendable {
     /// `tripID|serviceDate`
     var id: String
     var hop: VehicleHop
+    /// The plain shape the flat map draws it as.
     var make: VehicleMake
+    /// The real one, which the world draws; nil: the same.
+    var model: VehicleMake?
     var line: ShownLine
     var headsign: String
-    /// Followed by live data; one known from the timetable only, or not heard of for long, is drawn faded.
+    /// Followed by live data; one known from the timetable only, or not heard of for long, is drawn faded on the flat map.
     var live = true
     /// Not in the timetable: its badge has a yellow rim.
     var extra = false
     /// How many answers have come without it.
     var missed = 0
+
+    /// As the world draws it: as long, and with as many parts, as the real one.
+    var modelled: MapVehicle {
+        guard let model else { return self }
+        var v = self
+        v.make = model
+        return v
+    }
+
+    /// Whether it is drawn alike, wherever it is.
+    func looks(like o: MapVehicle) -> Bool { live == o.live && extra == o.extra && line == o.line && headsign == o.headsign && make == o.make }
 
     /// The vehicles of a new answer, and those it left out: an answer sometimes misses one, so it goes only after `misses`.
     static func merge(_ old: [MapVehicle], _ new: [MapVehicle], misses: Int = 2) -> [MapVehicle] {
@@ -32,12 +47,16 @@ nonisolated final class VehicleLayout {
         var shown: VehicleMotion.Shown
         /// Each part's rear and front; nil where the way it lies on is not known: a dot.
         var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)]?
+        /// The ways it lies on, and how many metres along them each part's rear and front are: what its heights are asked by (`RideHeights`).
+        var ride: RideWay?, along: [(Double, Double)] = []
         /// The parts to be seen: of a long train that would lie in another one some are left out at an end.
         var seen = 0..<0
         /// Which parts are in a tunnel.
         var tunnel: [Bool] = []
         /// Metres a second.
         var speed: Double
+        /// Another number whenever it was laid anew: with the same one all of it lies where it lay, and looks as it did.
+        var stamp = 0
     }
 
     enum Seen { case yes, near, no }
@@ -49,11 +68,17 @@ nonisolated final class VehicleLayout {
 
     private struct Held { var back: Double; var speed: Double; var inset: Double; var aside: Double }
     private struct Item {
-        var v: MapVehicle, s: VehicleMotion.Shown, len: Double, inset: Double, body: [CLLocationCoordinate2D]?
-        var c: CLLocationCoordinate2D, near: Bool
+        var v: MapVehicle, s: VehicleMotion.Shown, len: Double, inset: Double, near: Bool
     }
 
     private var held: [String: Held] = [:]
+    /// How each lies, and what it was laid by.
+    private final class Laid {
+        var placed: Placed
+        let held: Held, cut: Cut?, knowsTunnels: Bool, lenM: Double
+        init(_ placed: Placed, held: Held, cut: Cut?, knowsTunnels: Bool, lenM: Double) { (self.placed, self.held, self.cut, self.knowsTunnels, self.lenM) = (placed, held, cut, knowsTunnels, lenM) }
+    }
+    private var laid: [String: Laid] = [:], stamps = 0
     /// Of two on one track, the one in front.
     private var order: [String: String] = [:]
     private var waits: [String: Wait] = [:]
@@ -68,7 +93,7 @@ nonisolated final class VehicleLayout {
 
     private static let roomM = 3.0, moveUp = 6.0, glideUpS = 3.0, lookM = 400.0, brake = 1.2, accel = 1.2
     /// How often is looked who is in whose way (s), and how fast one gives way to the side (m/s).
-    private static let lookS = 0.1, giveWay = 0.8, asideM = 1.8, cutS = 3.0
+    private static let lookS = 0.1, giveWay = 0.8, asideM = 1.8, passM = 0.3, cutS = 3.0
 
     init(bodies: VehicleBodies = VehicleBodies()) { self.bodies = bodies }
 
@@ -76,6 +101,7 @@ nonisolated final class VehicleLayout {
         shown = shown.filter { keys.contains($0.key) }
         stepped = stepped.filter { keys.contains($0.key) }
         held = held.filter { keys.contains($0.key) }
+        laid = laid.filter { keys.contains($0.key) }
         order = order.filter { pair, _ in pair.split(separator: "\n").allSatisfy { keys.contains(String($0)) } }
     }
 
@@ -107,7 +133,10 @@ nonisolated final class VehicleLayout {
     }
 
     /// Where each of the vehicles lies now. `seen` gets a vehicle's place and how far it reaches from it (m).
-    func place(_ list: [MapVehicle], clock: Double, seen: (CLLocationCoordinate2D, Double) -> Seen) -> [Placed] {
+    /// - Parameters:
+    ///   - slack: one that has gone less than so many metres since it was laid lies as it did
+    ///   - exact: the one for which that does not hold
+    func place(_ list: [MapVehicle], clock: Double, slack: Double = 0, exact: String? = nil, seen: (CLLocationCoordinate2D, Double) -> Seen) -> [Placed] {
         let dt = placedAt.map { min(1, max(0, clock - $0)) } ?? 0
         placedAt = clock
         var items: [Item] = []
@@ -116,10 +145,7 @@ nonisolated final class VehicleLayout {
             guard let s = shown[v.id] else { continue }
             let len = v.make.length, d = seen(s.coordinate, len / 2 + 10)
             if d == .no { continue }
-            let body = bodies.body(s.hop, share: s.f, length: len, before: s.before)
-            let inset = bodies.inset(s.hop, share: s.f, length: len)
-            let c = inset > 0 ? bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: inset)?.first ?? s.coordinate : s.coordinate
-            items.append(Item(v: v, s: s, len: len, inset: inset, body: body, c: c, near: d == .near))
+            items.append(Item(v: v, s: s, len: len, inset: bodies.inset(s.hop, share: s.f, length: len), near: d == .near))
         }
         if clock - metAt >= Self.lookS || clock < metAt || items.contains(where: { held[$0.v.id] == nil }) {
             metAt = clock
@@ -141,24 +167,49 @@ nonisolated final class VehicleLayout {
                 waits[id]?.room += (ahead - u) * dt
             }
             let want = asides[id] ?? 0, before = was[id]?.aside ?? want, aside = before + min(max(want - before, -Self.giveWay * dt), Self.giveWay * dt)
-            held[id] = Held(back: back, speed: u, inset: P.inset, aside: aside)
+            let now = Held(back: back, speed: u, inset: P.inset, aside: aside)
+            held[id] = now
             if P.near { return nil }
-            return lay(P.v, P.s, on: back > 0.01 ? bodies.body(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: back) : P.body, speed: u)
+            if let l = laid[id], lies(l, P, now, slack: id == exact ? 0 : slack) {
+                l.placed.vehicle = P.v
+                l.placed.speed = u
+                return l.placed
+            }
+            return lay(P.v, P.s, on: bodies.lie(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: back > 0.01 ? back : 0), speed: u)
         }
+    }
+
+    /// Whether one still lies as it was laid.
+    private func lies(_ l: Laid, _ P: Item, _ now: Held, slack: Double) -> Bool {
+        // (first what tells most of them apart, and costs nothing)
+        let share = l.placed.shown.f - P.s.f, gone = abs(share) * l.lenM + abs(l.held.back - now.back) + abs(l.held.inset - now.inset)
+        guard gone <= slack, abs(l.held.aside - now.aside) <= slack, l.knowsTunnels == (tunnels != nil) else { return false }
+        let was = l.placed.shown, s = P.s, cut = cuts[P.v.id]
+        return l.cut?.rear == cut?.rear && l.cut?.front == cut?.front && l.placed.vehicle.looks(like: P.v) && VehicleMotion.isSameWay(was.hop, s.hop)
+            && was.before?.nextSeq == s.before?.nextSeq && was.before?.way?.path == s.before?.way?.path
     }
 
     /// One of them where it has gone since, as far behind the one ahead and as far to the side as it was.
     func again(_ p: Placed) -> Placed {
         guard let s = shown[p.vehicle.id] else { return p }
-        return lay(p.vehicle, s, on: bodies.body(s.hop, share: s.f, length: p.vehicle.make.length, before: s.before, back: held[p.vehicle.id]?.back ?? 0), speed: p.speed)
+        return lay(p.vehicle, s, on: bodies.lie(s.hop, share: s.f, length: p.vehicle.make.length, before: s.before, back: held[p.vehicle.id]?.back ?? 0), speed: p.speed)
     }
 
     /// Its parts along the way it covers, to the side where it gives way, and which of them are to be seen.
-    private func lay(_ v: MapVehicle, _ s: VehicleMotion.Shown, on body: [CLLocationCoordinate2D]?, speed: Double) -> Placed {
-        guard let body, body.count > 1 else { return Placed(vehicle: v, shown: s, cars: nil, speed: speed) }
+    private func lay(_ v: MapVehicle, _ s: VehicleMotion.Shown, on lie: VehicleBodies.Lie?, speed: Double) -> Placed {
+        var p = parts(v, s, on: lie, speed: speed)
+        stamps += 1
+        p.stamp = stamps
+        if let h = held[v.id] { laid[v.id] = Laid(p, held: h, cut: cuts[v.id], knowsTunnels: tunnels != nil, lenM: VehicleMotion.wayLenM(s.hop, paths: bodies.paths)) }
+        return p
+    }
+
+    private func parts(_ v: MapVehicle, _ s: VehicleMotion.Shown, on lie: VehicleBodies.Lie?, speed: Double) -> Placed {
+        guard let lie, case let body = lie.points, body.count > 1 else { return Placed(vehicle: v, shown: s, cars: nil, speed: speed) }
         let cum = LiveGeo.cumKm(body), total = cum[cum.count - 1], scale = total > 0 ? total / v.make.length : 0.001
-        var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)] = [], at = 0.0
+        var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)] = [], along: [(Double, Double)] = [], at = 0.0
         for part in v.make.parts {
+            along.append((lie.rear + at, lie.rear + at + part))
             cars.append((LiveGeo.pointAt(body, cum, km: at * scale), LiveGeo.pointAt(body, cum, km: (at + part) * scale)))
             at += part + v.make.gap
         }
@@ -173,7 +224,7 @@ nonisolated final class VehicleLayout {
             from = min(Int((c.rear / part).rounded(.up)), max(0, to - 2))
             to = max(to - Int((c.front / part).rounded(.up)), min(from + 2, to))
         }
-        return Placed(vehicle: v, shown: s, cars: cars, seen: from..<to, tunnel: under ?? [], speed: speed)
+        return Placed(vehicle: v, shown: s, cars: cars, ride: lie.ride, along: along, seen: from..<to, tunnel: under ?? [], speed: speed)
     }
 
     // MARK: Out of each other's way
@@ -191,6 +242,30 @@ nonisolated final class VehicleLayout {
 
     private static func kind(_ v: MapVehicle) -> Int { v.make.road ? 1 : v.hop.mode == .rail ? 2 : v.hop.mode == .tram ? 3 : 4 + v.hop.mode.rawValue }
 
+    /// The two cars of a funicular beside each other in their loop: the survey has some loops narrower than two cars are, so each goes over to its own side, the right one, by half of what is missing:
+    /// never further than one sees, and softly, as it looks a little ahead and back.
+    private func pass(_ cars: [Item]) {
+        for (n, A) in cars.enumerated() { for B in cars.dropFirst(n + 1) {
+            let reach = max(4, max(A.s.speed, B.s.speed) * 1.5), wide = (A.v.make.width + B.v.make.width) / 2 + 0.05
+            guard LiveGeo.distM(A.s.coordinate, B.s.coordinate) < (A.len + B.len) / 2 + 2 * reach + 2 else { continue }
+            func ends(_ P: Item, _ on: Double) -> [SIMD2<Double>]? {
+                let share = P.s.hop.standing ? P.s.f : min(1, max(0, P.s.f + on / VehicleMotion.wayLenM(P.s.hop, paths: bodies.paths)))
+                guard let l = bodies.body(P.s.hop, share: share, length: P.len, before: P.s.before, back: held[P.v.id]?.back ?? 0), l.count > 1 else { return nil }
+                return [l[0], l[l.count - 1]].map { let p = LiveGeo.xy($0, from: A.s.coordinate); return SIMD2(p.x, p.y) }
+            }
+            func away(_ p: SIMD2<Double>, _ l: [SIMD2<Double>]) -> Double { let d = l[1] - l[0]; return simd_distance(p, l[0] + d * min(1, max(0, simd_dot(p - l[0], d) / max(simd_length_squared(d), 0.01)))) }
+            for k in -4...4 {
+                let x = Double(k) / 4
+                guard let a = ends(A, x * reach), let b = ends(B, x * reach) else { continue }
+                let missing = wide - min(away(a[0], b), away(a[1], b), away(b[0], a), away(b[1], a))
+                // (nearer still they are on one track: the car that has come and the same one that goes back, in a station)
+                guard missing > 0, missing < 1.5 else { continue }
+                let by = min(Self.passM, missing / 2) * (1 + cos(.pi * x)) / 2
+                for P in [A, B] { asides[P.v.id] = max(asides[P.v.id] ?? 0, by) }
+            }
+        } }
+    }
+
     /// Looks at the vehicles near each other, along the ways they really take: round curves, over switches and crossings. Of two
     /// in the same place the later one waits; two that come towards each other on one line each keep to their left (rails) or
     /// right (roads).
@@ -198,11 +273,13 @@ nonisolated final class VehicleLayout {
         waits = [:]
         asides = [:]
         cuts = cuts.filter { metAt - $0.value.at < Self.cutS }
-        guard let zero = items.first?.c else { return }
+        pass(items.filter { $0.v.hop.mode == .funicular })
+        guard let zero = items.first?.s.coordinate else { return }
         let kx = LiveGeo.kx(at: zero.latitude), ky = LiveGeo.mPerDeg
         let tracks: [(n: Int, kind: Int, track: VehicleTrack)] = items.indices.compactMap { n in
             let P = items[n]
-            guard P.v.make.rail || P.v.make.road else { return nil }
+            // (a funicular's two cars have a track each in their loop, `FunicularTracks`, and may be closer there than any others: none waits, `pass`)
+            guard P.v.make.rail || P.v.make.road, P.v.hop.mode != .funicular else { return nil }
             let h = held[P.v.id], u = h?.speed ?? P.s.speed, look = min(Self.lookM, u * u / (2 * Self.brake * 0.8) + 25)
             guard let line = bodies.body(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: h?.back ?? 0, ahead: look) else { return nil }
             return VehicleTrack(line.map { SIMD2(($0.longitude - zero.longitude) * kx, ($0.latitude - zero.latitude) * ky) }, body: P.len, width: P.v.make.width)
@@ -295,6 +372,12 @@ nonisolated enum VehicleLook {
     /// Faded when the live data has not come for `dimAfter` seconds, gone after `dropAfter`.
     static let dimAfter = 45.0, dropAfter = 120.0
 
+    /// How much of one is there where the world draws it, in quarters, which are the smoothest to draw, and what it says of that (`Traffic.Coach.flags`). Pale is what is hidden: in the
+    /// open one without live data is as solid as any other. Only those that step back from the one that is followed are fainter, and all of them while nothing is heard any more, before they go.
+    static func inWorld(_ v: MapVehicle, isAside: Bool, isStale: Bool) -> (share: Double, flags: UInt32) {
+        isAside ? (0.25, Traffic.Coach.aside) : isStale ? (0.5, Traffic.Coach.faded) : (1, 0)
+    }
+
     /// How large the badges are before `bodyZoom`, of their full size.
     static func badgeScale(_ zoom: Double) -> Double { max(0.5, 0.62 + 0.18 * (pow(1.5, zoom - minZoom) - 1) / 1.25) }
 
@@ -323,11 +406,31 @@ nonisolated enum VehicleLook {
     }
 
     /// Whether they are drawn again `since` seconds after the last time: when the fastest moves less than a point, a few
-    /// times a second are enough.
-    static func due(since: Double, pointsPerSecond: Double, tilted: Bool, free: Bool) -> Bool {
-        let p = tilted ? pointsPerSecond * 2 : pointsPerSecond
-        return free || since >= (p <= 4 ? 0.25 : p <= 20 && !tilted ? 0.05 : 0) - 0.004
+    /// times a second are enough, and else whenever it has gone half a point.
+    /// - Parameters:
+    ///   - pointsPerSecond: how fast the fastest goes on the screen
+    ///   - least: seconds between two times at least: where the world draws them, each time is a frame of all of it
+    static func due(since: Double, pointsPerSecond p: Double, tilted: Bool, free: Bool, least: Double = 0) -> Bool {
+        free || since >= (p <= 4 ? 0.25 : max(0.5 / p, p <= 20 && !tilted ? 0.05 : least)) - 0.004
     }
+
+    /// Points round the screen that count as the picture.
+    static let edge = 60.0
+
+    /// And as many more for one that goes so many points a second: as far as it comes between two drawings where nothing else moves.
+    static func ahead(_ pointsPerSecond: Double) -> Double { 0.25 * pointsPerSecond }
+
+    /// Seconds for which one that is so many points from the picture need not be laid out: half of what it takes there, for it looks larger the nearer it comes, and may go faster by then; a second at most.
+    static func away(_ gap: Double, speed: Double, pointsPerMetre: Double) -> Double {
+        let p = (speed + 2) * pointsPerMetre
+        return p > 0 ? min(1, max(0, 0.5 * (gap - ahead(p)) / p)) : 0
+    }
+
+    /// How many of `n` are looked at `since` seconds after the last ones, so that all have had their turn within a second, however seldom it is drawn.
+    static func looks(of n: Int, since: Double) -> Int { max(6, Int((Double(n) * min(1, max(0, since))).rounded(.up))) }
+
+    /// Points that one moves on the resting map before it is laid out again.
+    static let step = 0.25
 
     /// `f` ≤ 1 darkens, above 1 lightens.
     static func shade(_ hex: UInt32, _ f: Double) -> UInt32 {

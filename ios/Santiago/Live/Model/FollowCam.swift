@@ -44,6 +44,18 @@ nonisolated struct CourseTracker: Sendable {
 }
 
 nonisolated enum FollowCam {
+    /// Where the traveller is, and what they are on.
+    struct Here {
+        var position: CLLocationCoordinate2D
+        var onRide = false
+        /// Which way the trip goes there.
+        var bearing: Double?
+        /// The ride under way: from boarding to getting off (m), and its stops.
+        var span: (metres: Double, stops: Int)?
+        /// Nothing newer has come for a while: good enough to stay at, not to go to.
+        var isOld = false
+    }
+
     /// Where the phone faces (deg, true north) and half the angle it may be off.
     struct Heading: Equatable, Sendable { var deg: Double; var spread: Double }
 
@@ -53,6 +65,10 @@ nonisolated enum FollowCam {
     static let dotAt = 0.7
     /// How often it looks again whether to move, and how long a move takes; the first one is quicker.
     static let everyS = 0.25, easeS = 0.9, firstS = 0.7
+
+    /// Whether the compass is sure enough to turn the map on foot, where the way itself says a direction too. (Not to and fro where it is
+    /// just about sure enough.)
+    static func trusts(spread: Double, before: Bool) -> Bool { spread <= (before ? 50 : 40) }
 
     /// Which way to turn the map while following a trip. On a ride, the way the GPS fixes go (the phone's compass says where it points,
     /// not where the vehicle goes). On foot, the compass, drawn towards the direction you walk as much as each is sure; when the two

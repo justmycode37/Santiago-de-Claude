@@ -25,20 +25,48 @@ final class WorldGPU {
         arena = WorldArena(device)
     }
 
+    /// What is being made or was, by its text: the stations and the stops are drawn with the same programs. Until all parts are built (`allIsBuilt`).
+    private var libraries: [String: Task<any MTLLibrary, any Error>] = [:], pipelines: [Program: Task<any MTLRenderPipelineState, any Error>] = [:]
+    private struct Program: Hashable { var library: ObjectIdentifier, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool }
+    /// How many libraries and programs were made, for the tests.
+    private(set) var made = (libraries: 0, pipelines: 0)
+    /// Nobody asks for a program again: the text and what was read from it go.
+    func allIsBuilt() { (libraries, pipelines) = ([:], [:]) }
+
     /// The programs in `source`, which may use all of `WorldShaders.common`.
     func library(_ source: String) async throws -> any MTLLibrary {
-        let options = MTLCompileOptions()
-        options.mathMode = .fast
-        return try await device.makeLibrary(source: WorldShaders.common + source, options: options)
+        // (between two steps of a part whose world has gone: `WorldRenderer.end`)
+        try Task.checkCancellation()
+        if let l = libraries[source] { return try await l.value }
+        made.libraries += 1
+        let task = Task { [device] in
+            let options = MTLCompileOptions()
+            options.mathMode = .fast
+            return try await device.makeLibrary(source: WorldShaders.common + source, options: options)
+        }
+        libraries[source] = task
+        return try await task.value
     }
 
-    enum Blend { case none, over, most }
+    /// (`unseen`: only its depth is written)
+    enum Blend { case none, over, most, unseen }
 
     /// What is drawn into: the world's own picture, or the map's, after the world has been put into it (`WorldPart.over`).
     enum Picture { case world, map }
 
     /// A program for one of those passes.
-    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, into: Picture = .world, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
+    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, into: Picture = .world, isSilent: Bool = false, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
+        try Task.checkCancellation()
+        guard values == nil else { return try await make(library, vertex, fragment, blend, into, isSilent, values) }
+        let program = Program(library: ObjectIdentifier(library), vertex: vertex, fragment: fragment, blend: blend, into: into, isSilent: isSilent)
+        if let p = pipelines[program] { return try await p.value }
+        let task = Task { try await make(library, vertex, fragment, blend, into, isSilent, nil) }
+        pipelines[program] = task
+        return try await task.value
+    }
+
+    private func make(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
+        made.pipelines += 1
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment
         d.vertexFunction = try values.map { try library.makeFunction(name: vertex, constantValues: $0) } ?? library.makeFunction(name: vertex)
@@ -48,7 +76,9 @@ final class WorldGPU {
         d.depthAttachmentPixelFormat = Self.depth
         d.rasterSampleCount = Self.samples
         if into == .map { (d.depthAttachmentPixelFormat, d.stencilAttachmentPixelFormat, d.rasterSampleCount) = (.depth32Float_stencil8, .depth32Float_stencil8, 1) }
-        if blend != .none {
+        // (it only reads what is there, or writes only its depth)
+        if isSilent || blend == .unseen { d.colorAttachments[0].writeMask = [] }
+        if blend != .none, blend != .unseen {
             let c = d.colorAttachments[0]!
             c.isBlendingEnabled = true
             // (colours are multiplied by their alpha already)
@@ -75,7 +105,7 @@ final class WorldRing {
         let gpu = Atomic<UInt64>(0)
         /// The chip's own memory was not enough for a frame, or a frame was lost for another reason.
         let overflowed = Atomic<Bool>(false), failures = Atomic<Int>(0)
-        /// The numbers of the frames that were lost since somebody asked.
+        /// The numbers of the frames that were lost.
         let lost = Mutex<[Int]>([])
     }
 
@@ -90,12 +120,16 @@ final class WorldRing {
     /// It is seen to: said again only when it happens again.
     func forgetOverflow() { done.overflowed.store(false, ordering: .relaxed) }
     var failures: Int { done.failures.load(ordering: .relaxed) }
-    private var told = 0
-    /// Frames that were lost since the last time: what they were to copy is not there.
-    func lost() -> [Int] {
+    /// Frames that were lost since this one asked the last time: what they were to copy is not there.
+    /// - Parameter told: how many it has been told of, 0 at first
+    func lost(_ told: inout Int) -> [Int] {
         guard failures != told else { return [] }
-        return done.lost.withLock { l in told += l.count; defer { l = [] }; return l }
+        return done.lost.withLock { l in defer { told = l.count }; return Array(l.dropFirst(told)) }
     }
+    #if DEBUG
+    /// For the tests: as if the graphics chip had lost that frame.
+    func lose(_ frame: Int) { done.lost.withLock { $0.append(frame) }; done.failures.add(1, ordering: .relaxed) }
+    #endif
     var buffer: any MTLBuffer { buffers[turn] }
 
     func begin(_ commands: any MTLCommandBuffer) {

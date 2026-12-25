@@ -3,7 +3,7 @@ import { kDur, kDurExact } from './journey-notes.ts';
 import { platformKey } from './platforms.ts';
 import { gpsPlace, journeyProgress, stopKms } from './tracking.ts';
 import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
-import { cumKm, distKm, lengthKm, pointAtKm, rideStopLabel, splitAtKm, stopZoom } from '../geo.ts';
+import { cumKm, cumOf, distKm, lengthKm, pointAtKm, rideStopLabel, splitAtKm, stopZoom } from '../geo.ts';
 import type { RoutedWalk, WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
@@ -394,6 +394,8 @@ export const routedSpan = (w: RoutedWalk, n: number, a = w.approxTo != null && w
   [a, w.approxFrom != null && w.approxFrom >= a ? w.approxFrom : n - 1];
 type RideParts = ReturnType<typeof import('../live-lines.ts').rideTunnelParts>;
 export const journeyRailParts = new WeakMap<LngLat[], RideParts>();
+/** Of a line cut in two where you are: the first part gives the whole line, the second none (what does not mind where you are stays as it is). */
+export const uncut = new WeakMap<LngLat[], LngLat[]>();
 export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
   const f: RouteFeature[] = [], p = journeyProgress();
   let previous: JourneyRideStep | undefined, previousDone = false;
@@ -405,9 +407,10 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
   const doneLine = (cs: LngLat[] | undefined, kind: 'ride' | 'walk' | 'wcov' | 'depth', step: number, from: number, extra?: Partial<RouteFeatureProps>) => {
     if (!cs || cs.length < 2) return;
     if (!p || step > p.i) return line(cs, kind, step, extra);
-    const len = lengthKm(cs), k = (p.walkedKmIn ?? p.kmIn) - from;
+    const cum = kind === 'ride' ? cumOf(cs) : cumKm(cs), len = cum.at(-1)!, k = (p.walkedKmIn ?? p.kmIn) - from;
     if (step < p.i || k >= len || k <= 0) return line(cs, kind, step, step < p.i || k >= len ? { ...extra, done: true } : extra);
-    const [a, b] = splitLine(cs, k / len);
+    const [a, b] = splitLine(cs, k / len, cum);
+    uncut.set(a, cs).set(b, []);
     line(a, kind, step, { ...extra, done: true });
     line(b, kind, step, extra);
   };
@@ -466,7 +469,7 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       if (tunnels) tunnels.reduce((km, part) => {
         doneLine(part.coords, 'ride', i, km, part.under ? { ...colors, under: true } : colors);
         if (part.portal) pt(part.coords[0], { kind: 'portal', step: i, img: 'portal', done: doneAt(i, km) });
-        return km + lengthKm(part.coords);
+        return km + cumOf(part.coords).at(-1)!;
       }, 0);
       else doneLine(st.path, 'ride', i, 0, colors);
       const kms = p?.i === i ? stopKms(st) : null, passed = (m: number) => !!p && (i < p.i || (!!kms && p.kmIn > 0 && kms[m] <= p.kmIn + 0.03));

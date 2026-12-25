@@ -60,7 +60,6 @@ interface StationArea {
   refs?: string[]; name?: string; height?: number; derived?: boolean; closed?: StationClosure;
 }
 interface StationShell { kind: 'building' | 'roof' | 'deck'; ring: XY[]; holes?: XY[][]; base: number; top: number; name?: string }
-interface StationShellMesh { name?: string; kind: 'building' | 'roof' | 'deck' | 'canopy'; positions: number[]; indices: number[] }
 interface StationStop {
   uic: string; ref?: string; mode: StationMode; name: string; level: number; xy: XY;
   node: number; nodes: number[]; closed?: StationClosure; note?: string; at?: XY;
@@ -82,7 +81,7 @@ interface StationModel {
   layoutNote?: string; key: string; name: string; built: string; attribution: string[]; notices?: StationNotice[];
   origin: LngLat; bbox: [minX: number, minY: number, maxX: number, maxY: number]; uics: string[];
   levels: StationLevel[]; areas: StationArea[]; tracks: StationTrack[]; connectors: StationConnector[];
-  shell: StationShell[]; shellMesh?: StationShellMesh[]; stops: StationStop[];
+  stops: StationStop[];
   sectors?: StationSector[]; sectorSpans?: StationSectorSpan[]; props?: StationProp[];
   entrances: StationEntrance[]; pois: StationPoi[]; graph: StationGraph;
 }

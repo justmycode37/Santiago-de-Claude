@@ -61,7 +61,7 @@ final class ShellTests: XCTestCase {
         XCTAssertTrue(until(10) { settings.isHittable })
         settings.tap()
         XCTAssertTrue(app.staticTexts["Settings"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Close settings"].firstMatch.tap()
         XCTAssertTrue(until(10) { menu.isHittable })
     }
 
