@@ -49,7 +49,7 @@ final class WorldRenderer {
     /// Since when the flat map is asked for its names, and the seconds after which ours go though it has not drawn a frame with all of its tiles: without a network, or while
     /// it is moved, it may never do so, and both would be seen.
     private var askedForNames: Double?
-    private static let returns = 0.5
+    var returns = 0.5
     /// A part that writes names could not be built: the flat map's stay.
     private var isNameless = false
     private enum Told { case not, told, done }
@@ -62,7 +62,7 @@ final class WorldRenderer {
     /// The flat map has drawn all of itself since it was hidden: before that there would be nothing where the world goes. Since when it is asked for, and the seconds after which
     /// the world goes all the same: without a network it may never be whole. (Until then the world lies flat and has all of the map.)
     private var flatIsBack = true, askedForFlat: Double?, hasDrawnSince = false
-    var flatReturns = 2.0
+    var flatReturns = 8.0
     /// Off for pictures and with nothing moving: the world is there at once.
     var fades = true
     private let signposts = OSSignposter(subsystem: "app.omniroute.santiago", category: "World")
@@ -288,8 +288,9 @@ final class WorldRenderer {
         reach(isClear: isClear)
         // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
         let ours = names.isOurs
-        if let at = askedForNames {
-            let left = Self.returns - (began - at)
+        // (a flat map that has not all of itself yet has not all of its names either)
+        if let at = askedForNames, flatIsBack {
+            let left = returns - (began - at)
             if left <= 0 { flatNamesAreThere() } else { context.soon(left) }
         }
         if names.frame(isWanted: goal == 1 && blend == 1 && hides && !isNameless, hasNames: parts.allSatisfy(\.hasNames), step: fades && !isBehind ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
@@ -373,8 +374,11 @@ final class WorldRenderer {
     }
     /// The map has drawn a frame. - Parameter whole: with all of its tiles
     func drawn(whole: Bool) {
-        if whole, askedForNames != nil { flatNamesAreThere(); wantsFrame() }
-        if whole, hasDrawnSince, askedForFlat != nil { (flatIsBack, askedForFlat) = (true, nil); wantsFrame() }
+        // (one that was begun before it knew what to show again is none)
+        if whole, told == .done, askedForFlat == nil || hasDrawnSince {
+            if askedForNames != nil { flatNamesAreThere(); wantsFrame() }
+            if askedForFlat != nil { (flatIsBack, askedForFlat) = (true, nil); wantsFrame() }
+        }
         guard takesSight else { return }
         context.sight.drawn(whole: whole)
         if whole, blend == 0 { wantsFrame() }

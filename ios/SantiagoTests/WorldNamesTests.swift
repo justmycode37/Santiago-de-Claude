@@ -731,8 +731,14 @@ struct WorldNamesTests {
         r.naming = { told.append($0) }
         #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)) { told == [true] && Self.letters(p, at: 0) > 0.4 })
         r.drawn(whole: false)
+        (r.returns, r.flatReturns) = (0, 1e6)
         let low = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 4)
         #expect(await p.rest(low) { told == [true, false] } && Self.letters(p, at: 0) > 0.4, "not before the flat map is asked")
+        // (a frame it had begun before that)
+        r.drawn(whole: true)
+        for _ in 0..<20 { await p.draw(low) }
+        #expect(Self.letters(p, at: 0) > 0.4, "nor before it is back itself")
+        r.flatReturns = 0
         #expect(await p.rest(low) { Self.letters(p, at: 0) < 0.1 } && r.blend == 1)
     }
 
@@ -779,22 +785,28 @@ struct WorldNamesTests {
 
     /// What a world says that is gone by the time it is heard counts for nothing.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aWorldThatIsGoneSaysNothing() async throws {
-        var made = await WorldPicture(feed: Self.feed([])) { $0.add(GridPart(Self.valley, height: 800)) }
         var said = 0
-        weak var world: WorldRenderer?
-        do {
-            let p = try #require(made)
-            world = p.renderer
-            (p.renderer.covering, p.renderer.naming) = ({ _ in said += 1 }, { _ in said += 1 })
-            let camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
-            // (the frame in which both are said, and nothing between that and its end)
-            for _ in 0..<5 { p.prepare(camera) }
-            p.renderer.end()
+        // (all is built a moment before the task that built it ends, and as long as that holds the world this says nothing: then with another one)
+        for _ in 0..<50 {
+            weak var world: WorldRenderer?
+            var made = await WorldPicture(feed: Self.feed([])) { $0.add(GridPart(Self.valley, height: 800)) }
+            said = 0
+            do {
+                let p = try #require(made)
+                world = p.renderer
+                (p.renderer.covering, p.renderer.naming) = ({ _ in said += 1 }, { _ in said += 1 })
+                let camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+                // (the frame in which both are said, and nothing between that and its end)
+                for _ in 0..<5 { p.prepare(camera) }
+                p.renderer.end()
+            }
+            made = nil
+            guard world == nil else { continue }
+            for _ in 0..<20 { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(said == 0)
+            return
         }
-        made = nil
-        try #require(world == nil, "it is held by something")
-        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(said == 0)
+        Issue.record("it is held by something")
     }
 
     /// When ours stand, by the clock of the frames.
