@@ -236,8 +236,11 @@ final class TrackingStore {
         guard kept != nil else { return }
         keptState = KeptState(f)
         kept?.end = f.trip.end
-        kept?.plan = KeptJourney(f.trip, withLive: true) ?? kept?.plan
-        kept?.keep(defaults)
+        KeptTrip.keep(defaults) { [kept = kept!, trip = f.trip] in
+            var k = kept
+            k.plan = KeptJourney(trip, withLive: true)
+            return k
+        }
     }
 
     /// So long is a position waited for before another way is looked for.
@@ -267,7 +270,7 @@ final class TrackingStore {
     /// nil: it is over, or nobody says otherwise.
     private func heardOut(_ k: KeptTrip) async -> KeptTrip? {
         if k.isUnderWay(now: now) { return k }
-        guard var t = k.plan?.timeline(to: JourneyEnd.shown(k.journey.to.title)) else { return nil }
+        guard var t = await Self.timeline(of: k) else { return nil }
         let engine = engine, at = now
         let answers = await Self.all(t.toAsk(now: at, isFollowed: true)) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
         t.take(answers.map { (ask: $0.0, trip: $0.1) }, at: Date(timeIntervalSince1970: at))
@@ -276,6 +279,7 @@ final class TrackingStore {
         (k.end, k.plan) = (t.end, KeptJourney(t, withLive: true) ?? k.plan)
         return k
     }
+    @concurrent private nonisolated static func timeline(of k: KeptTrip) async -> JourneyTimeline? { k.plan?.timeline(to: JourneyEnd.shown(k.journey.to.title)) }
     /// It goes on. Where it is not found, its alarms stay.
     /// - Parameter findsAnotherWay: with another way from where they are
     func resume(findsAnotherWay: Bool = false) {
@@ -429,6 +433,7 @@ final class TrackingStore {
             reminders.rules.hidden(f, now: now)
             keep(f)
         } else {
+            KeptTrip.settle()
             reminders.run(reminders.rules.shown())
             nextPoll = nil
             goRound() // (it may be in a longer pause)
