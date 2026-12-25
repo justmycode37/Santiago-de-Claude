@@ -28,13 +28,15 @@ struct MapSheet: View {
     /// sheet goes over it. While a journey is followed the lowest height has room for what to do now, and the bar over the map stays in sight.
     private var isFollowing: Bool { if case .tracking? = app.mapPath.last { return true }; return false }
     private var isBelowCard: Bool { (app.showsTrip || isFollowing) && !typeSize.isAccessibilitySize }
-    private var low: CGFloat { isFollowing ? PresentationDetent.now(app.nowHeight) : SmallCardPlace.height(typeSize) }
+    private var low: CGFloat { isFollowing ? PresentationDetent.now(app.nowHeight, below: isAtHalf ? screen : nil) : SmallCardPlace.height(typeSize) }
+    /// Under way they read the journey at half height: that stays, however much there is to do now, and even on a small iPhone.
+    private var isAtHalf: Bool { isFollowing && app.detent == .half && screen > 0 }
     private var lowest: PresentationDetent { isFollowing && typeSize.isAccessibilitySize ? .half : .height(low) }
     /// As far up as it goes.
     private var top: PresentationDetent { isBelowCard ? belowCard.map { .height($0) } ?? .fraction(0.71) : .large }
     private var belowCard: CGFloat? { PresentationDetent.below(card: app.topCard, screen: screen, free: isFollowing ? 0 : 0.35) }
     private var hasHalf: Bool {
-        guard isBelowCard else { return true }
+        guard isBelowCard, !isAtHalf else { return true }
         return PresentationDetent.hasHalf(low: low, top: belowCard ?? .infinity, screen: screen)
     }
     private var heights: Set<PresentationDetent> { hasHalf ? [lowest, .half, top] : [lowest, top] }
@@ -79,8 +81,6 @@ struct MapSheet: View {
         .environment(\.halfSheet, screen * PresentationDetent.halfShare)
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { given = $0 }
-        // (under way on a small iPhone there may be no half: what is shown is the lowest height, and has its layout)
-        .onChange(of: isFollowing && !hasHalf && app.detent == .half, initial: true) { _, isLow in if isLow { app.detent = .peek } }
         .onChange(of: app.mapPath.first, initial: true) { _, now in if let now { first = now } }
         // (the rest of the app knows three heights: peek, half and large. The card and what to do now grow and shrink: any height but the
         // other two is the top one)
