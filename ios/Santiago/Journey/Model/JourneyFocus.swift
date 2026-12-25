@@ -31,7 +31,7 @@ nonisolated extension JourneyTimeline {
     func event(from start: String) -> JourneyEvent {
         let lines = rides.map { r in
             let at = { (c: Kante_V1_StopCall, arrival: Bool) in
-                "\(SwissTime.clock(UInt32(max(0, c.live(arrival: arrival) ?? 0)))) \(c.stopName)" + (QuayText.title(c, line: r.line).map { ", \($0)" } ?? "")
+                "\(SwissTime.clock(SwissTime.seconds(c.live(arrival: arrival) ?? 0))) \(c.stopName)" + (QuayText.title(c, line: r.line).map { ", \($0)" } ?? "")
             }
             return "\(r.line.label) → \(r.headsign)\n\(at(r.from, false))\n\(at(r.to, true))"
         }

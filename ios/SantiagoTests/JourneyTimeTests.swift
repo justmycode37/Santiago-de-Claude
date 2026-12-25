@@ -37,6 +37,16 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertEqual(SwissTime.clock(optional: Fx.at(5)), "12:05")
     }
 
+    func testATimeOfAnySizeIsOneTheEngineCanSay() {
+        let last = Double(UInt32.max)
+        for t in [Double.nan, -Double.infinity, -1e300, -5, -0.5, 0] { XCTAssertEqual(SwissTime.seconds(t), 0, "\(t)") }
+        for t in [last, last + 1, 1e300, .infinity] { XCTAssertEqual(SwissTime.seconds(t), .max, "\(t)") }
+        XCTAssertEqual(SwissTime.seconds(last - 1), UInt32.max - 1)
+        XCTAssertEqual(SwissTime.seconds(Double(Fx.noon)), Fx.noon)
+        XCTAssertEqual(SwissTime.seconds(Double(Fx.noon) + 59.9), Fx.at(0, 59), "a clock leaves the rest of a second out")
+        XCTAssertEqual(SwissTime.clock(SwissTime.seconds(.nan)), "")
+    }
+
     /// Without a locale of its own a formatter writes the phone's digits, and "2:05 PM" on a phone set to 12 hours: the time picked
     /// was then read as none.
     func testTheClockIsTheSameOnEveryPhone() async {

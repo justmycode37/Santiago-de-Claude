@@ -95,6 +95,15 @@ final class JoinTripTests: XCTestCase {
         XCTAssertTrue(m.offered)
     }
 
+    /// Their notices move with the legs before their ride; one for a leg no journey has stays such a one.
+    func testNoticesMoveWithTheLegs() async throws {
+        var api = friend.api
+        api.alerts = [Fx.alert(.platformChange, leg: 0), Fx.alert(.platformChange, leg: UInt32.max)]
+        let a = try await planner(Log()).ways(from: home, to: dest, friend: Journey(api), options: .with { $0.maxWalkMin = 20 }, now: Double(t)), first = try XCTUnwrap(a?.list.first)
+        XCTAssertEqual(first.rides.map { $0.legs[0].tripID }, ["bus", "ic"])
+        XCTAssertEqual(first.api.alerts.map(\.leg), [1, UInt32.max])
+    }
+
     func testAnEngineThatIsDown() async throws {
         do { _ = try await join(planner(Log(), trips: false)); XCTFail("an error, not no connection") } catch let e as KanteError { XCTAssertEqual(e.reason, .down) }
         let log = Log(), a = try await join(planner(log, way: .down))

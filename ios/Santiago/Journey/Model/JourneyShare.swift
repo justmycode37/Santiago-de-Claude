@@ -4,7 +4,7 @@ import Foundation
 // A journey as it is told to others, and kept for when there is no signal (src/app/journey-actions.ts).
 
 nonisolated extension JourneyTimeline {
-    private func clock(_ t: Double?) -> String { t.map { SwissTime.clock(UInt32(max(0, $0))) } ?? "--:--" }
+    private func clock(_ t: Double?) -> String { t.map { SwissTime.clock(SwissTime.seconds($0)) } ?? "--:--" }
 
     /// "14:05 – 15:10 · IC 8 → Tram 6".
     var headline: String { headline(from: start, to: end) }
@@ -131,7 +131,7 @@ nonisolated struct JourneyCopy: Codable, Hashable, Sendable {
             let c = arrival ? r.to : r.from, p = c.quay.label + (c.quay.hasSectors ? c.quay.sectors : "")
             return p.isEmpty ? "" : "\(QuayText.noun(for: r.line)) \(p)"
         }
-        func clock(_ t: Double?) -> String { t.map { SwissTime.clock(UInt32($0)) } ?? "--:--" }
+        func clock(_ t: Double?) -> String { t.map { SwissTime.clock(SwissTime.seconds($0)) } ?? "--:--" }
         rides = t.rides.map { r in
             let label = r.line.label, mode = r.line.mode.rawValue
             return Ride(dep: clock(r.from.live(arrival: false)), line: label.first?.isNumber == true ? "\(mode.prefix(1).uppercased())\(mode.dropFirst()) \(label)" : label,

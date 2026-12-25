@@ -85,7 +85,7 @@ nonisolated struct JoinPlanner: Sendable {
 
     private static func leg(_ w: Kante_V1_Walk, _ kind: Kante_V1_WalkKind, dep: Double) -> Kante_V1_Leg {
         var w = w
-        (w.kind, w.dep, w.arr) = (kind, UInt32(max(0, dep)), UInt32(max(0, dep + Double(w.durationS))))
+        (w.kind, w.dep, w.arr) = (kind, SwissTime.seconds(dep), SwissTime.seconds(dep + Double(w.durationS)))
         return .with { $0.walk = w }
     }
 
@@ -113,7 +113,7 @@ nonisolated struct JoinPlanner: Sendable {
             r.to.pos = c.quay.pos
             r.to.quay = c.quay.id
             r.options = options
-            r.time = UInt32(dep)
+            r.time = SwissTime.seconds(dep)
             let ask = r
             return await asker.get { try await walk(ask) }
         }
@@ -173,12 +173,12 @@ nonisolated struct JoinPlanner: Sendable {
                     let rest = Array(friend.legs[(x.leg + 1)...]), meet = x.own ? x.call : r.from
                     var j = friend
                     j.id = "join:\(r.tripID):\(x.call.seq)"
-                    j.dep = UInt32(dep)
+                    j.dep = SwissTime.seconds(dep)
                     j.durationS = Int32(clamping: Int(friend.arr) - Int(dep))
                     j.legs = way.legs + [.with { $0.ride = ride }] + rest
                     j.alerts = way.alerts + friend.alerts.filter { $0.hasLeg && Int($0.leg) >= x.leg }.map { a in
                         var a = a
-                        a.leg = UInt32(Int(a.leg) - x.leg + way.legs.count)
+                        a.leg = UInt32(clamping: Int(a.leg) - x.leg + way.legs.count)
                         return a
                     }
                     j.transfers = UInt32(max(0, j.legs.filter { $0.rideLeg.map { !$0.stayOnBoard } ?? false }.count - 1))

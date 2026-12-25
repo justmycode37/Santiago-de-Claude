@@ -108,7 +108,7 @@ nonisolated struct StationWay: Sendable {
         let at = line.count, points = inside.coordinates
         line += points
         out.levels += points.indices.map { i in .with { if inside.levels.indices.contains(i) { $0.level = Float(inside.levels[i]) } } }
-        out.distanceM += UInt32(max(0, inside.length))
+        out.distanceM &+= UInt32(clamping: inside.length)
         var k = 0
         for d in inside.directions {
             // (one follows the other along the line, sharing the point between them)
@@ -173,7 +173,7 @@ nonisolated extension JourneyTimeline {
     /// A change the engine has no walk for, as one.
     private func bareWalk(_ i: Int) -> Kante_V1_Walk? {
         guard steps[i].kind == .change, let t0 = steps[i].t0 else { return nil }
-        return .with { $0.kind = .transfer; $0.dep = UInt32(max(0, t0)) }
+        return .with { $0.kind = .transfer; $0.dep = SwissTime.seconds(t0) }
     }
 }
 

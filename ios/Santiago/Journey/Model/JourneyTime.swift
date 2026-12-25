@@ -113,6 +113,9 @@ nonisolated extension SwissTime {
         Duration.seconds(seconds).formatted(.units(allowed: [unit], width: .abbreviated, zeroValueUnits: .show(length: digits), valueLength: digits).locale(AppText.locale))
     }
 
+    /// A time worked out in seconds, as the engine's requests and `clock` take it: one outside what they can say becomes its first or last (no time at all: 0).
+    static func seconds(_ t: Double) -> UInt32 { t >= 0 ? UInt32(min(t, Double(UInt32.max))) : 0 }
+
     /// "14:05" for an optional Unix time, "--:--" without one.
     static func clock(optional seconds: UInt32?) -> String { seconds.map { clock($0) } ?? "--:--" }
 }

@@ -68,7 +68,7 @@ nonisolated struct SheetTime: Hashable, Sendable {
 
     init?(_ c: Kante_V1_StopCall, arrival: Bool) {
         guard let t = c.live(arrival: arrival) ?? c.live(arrival: !arrival) else { return nil }
-        clock = SwissTime.clock(UInt32(t))
+        clock = SwissTime.clock(SwissTime.seconds(t))
         late = c.lateMinutes(arrival: arrival)
     }
     var delay: String? { late == 0 ? nil : SwissTime.delay(late) }
@@ -226,7 +226,7 @@ nonisolated struct RideItem: Sendable {
 }
 
 nonisolated extension JourneyTimeline {
-    private func clock(_ t: Double?) -> String { t.map { SwissTime.clock(UInt32(max(0, $0))) } ?? "--:--" }
+    private func clock(_ t: Double?) -> String { t.map { SwissTime.clock(SwissTime.seconds($0)) } ?? "--:--" }
     private func dur(_ s: Double) -> String { SwissTime.shortDuration(Int(s.rounded())) }
     static func distance(_ m: Double) -> String {
         let text = (m / 10).rounded() >= 100 ? String(format: "%.1f km", (m / 100).rounded() / 10) : "\(max(10, Int((m / 10).rounded()) * 10)) m"
@@ -291,7 +291,7 @@ nonisolated extension JourneyTimeline {
             out.append(StepNote(icon: w.refuge || w.cover != .open ? .shelter : .temperature, text: text))
         }
         if st.kind == .walk, !st.isFinal, let n = st.nextRide, st.reroute == nil, let t0 = st.t0, let t1 = st.t1, rides[n].trouble() != .cancelled, let dep = rides[n].from.live(arrival: false) {
-            let early = JourneyNotes.earlyText(walkArrival: UInt32(max(0, t1)), rideDeparture: UInt32(dep))
+            let early = JourneyNotes.earlyText(walkArrival: SwissTime.seconds(t1), rideDeparture: SwissTime.seconds(dep))
             if !early.isEmpty { out.append(StepNote(text: String(localized: "Leave by \(clock(t0)) \(early)"))) }
         }
         if let notice = st.notice { out.append(StepNote(icon: .alert, warning: true, text: notice)) }

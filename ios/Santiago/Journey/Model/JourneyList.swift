@@ -164,7 +164,7 @@ nonisolated extension JourneyTimeline {
         guard let n = lostChange(now: c.now), case let r = rides[n] else { return nil }
         let text = String(localized: "Not enough time to change at \(r.from.stopName)")
         guard let dep = r.from.live(arrival: false), dep > c.now else { return text }
-        return "\(text) · \(String(localized: "\(LiveNews.name(r.line)) leaves at \(SwissTime.clock(UInt32(dep)))"))"
+        return "\(text) · \(String(localized: "\(LiveNews.name(r.line)) leaves at \(SwissTime.clock(SwissTime.seconds(dep)))"))"
     }
 
     func row(_ c: SheetContext) -> JourneyRowModel {
@@ -172,14 +172,14 @@ nonisolated extension JourneyTimeline {
         let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(journey, extraMin: extraMin, shown: rowSpares(now: c.now))
         let trouble = self.trouble(c), cancelled = trouble?.what == .cancelled
         // (nobody is to set out on it: when it leaves, and in red why it does not work)
-        let isLost = !cancelled && secs >= -45 && !canBeMade(c), clock = SwissTime.clock(UInt32(max(0, t0)))
+        let isLost = !cancelled && secs >= -45 && !canBeMade(c), clock = SwissTime.clock(SwissTime.seconds(t0))
         let late = first?.from.lateMinutes(arrival: false) ?? 0, phrase = c.onboard ? String(localized: "On board") : Self.leavePhrase(secs, onFoot: onFoot)
         var board: JourneyRowModel.Board?
-        if let first, let dep, !c.onboard, !cancelled { board = .init(clock: SwissTime.clock(UInt32(dep)), late: late >= 2 ? late : 0, platform: QuayInfo(first, arrival: false)) }
+        if let first, let dep, !c.onboard, !cancelled { board = .init(clock: SwissTime.clock(SwissTime.seconds(dep)), late: late >= 2 ? late : 0, platform: QuayInfo(first, arrival: false)) }
         return JourneyRowModel(
             id: journey.id, title: cancelled ? String(localized: "Cancelled") : phrase.isEmpty || isLost ? clock : phrase,
             leave: clock, cancelled: cancelled,
-            gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(UInt32(max(0, c.span.end ?? end))), chain: chain(showLong: true),
+            gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(SwissTime.seconds(c.span.end ?? end)), chain: chain(showLong: true),
             duration: SwissTime.shortDuration(from: t0, to: t1), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
             skipped: cancelled ? nil : trouble.map { $0.ride.words($0.what) },
             alert: notes.alert.map { ($0.text, $0.severity) },
@@ -207,7 +207,7 @@ nonisolated extension JourneyTimeline {
         var summary = "\(SwissTime.shortDuration(from: start, to: end)) · \(Self.changesText(rides.count, onFoot: metres > 0 ? String(localized: "\(Self.distance(Double(metres))) on foot") : String(localized: "On foot")))"
         if c.lessOutside { summary += " · \(outsideText(c))" }
         let now = Date(timeIntervalSince1970: c.now), day = SwissTime.dayLabel(Date(timeIntervalSince1970: start), now: now)
-        return (day == SwissTime.dayLabel(now, now: now) ? nil : day, "\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
+        return (day == SwissTime.dayLabel(now, now: now) ? nil : day, "\(SwissTime.clock(SwissTime.seconds(start))) – \(SwissTime.clock(SwissTime.seconds(end)))", summary)
     }
     private func outsideText(_ c: SheetContext) -> String { String(localized: "\(outside(c).minutes) min outside") }
     /// (the planner has worked it out where Less outside was on)
@@ -313,7 +313,7 @@ nonisolated extension JourneyRowModel {
         if let alert { out.append(isAlertTranslated ? "\(alert.text) (\(String(localized: "Translated")))" : alert.text) }
         if let crowd { out.append(Crowding.text(crowd)) }
         if let outside { out.append(outside) }
-        if let meeting { out.append("\(String(localized: "Meet at \(meeting.stop)")), \(SwissTime.clock(UInt32(max(0, meeting.at)))), \(meeting.text)") }
+        if let meeting { out.append("\(String(localized: "Meet at \(meeting.stop)")), \(SwissTime.clock(SwissTime.seconds(meeting.at))), \(meeting.text)") }
         return out.filter { !$0.isEmpty }.joined(separator: ". ")
     }
 }

@@ -241,7 +241,7 @@ nonisolated struct LiveNews: Sendable {
             else if let dep, !(unsure && last.cancelled) {
                 if let platform, let was = last.platform, platform != was { news.append(QuayText.Kind(r.line).nowLeaves(name, from: platform)) }
                 if abs(late - last.late) >= 2 {
-                    let at = SwissTime.clock(UInt32(dep))
+                    let at = SwissTime.clock(SwissTime.seconds(dep))
                     news.append(late >= 1 ? String(localized: "\(name) is \(late) min late, leaves at \(at).")
                         : late <= -1 ? String(localized: "\(name) leaves \(-late) min early, at \(at).") : String(localized: "\(name) is on time again, leaves at \(at)."))
                     said[i].late = late

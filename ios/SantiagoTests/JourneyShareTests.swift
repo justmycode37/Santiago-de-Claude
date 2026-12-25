@@ -20,6 +20,19 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(timeline(foot).description, "12:00 – 12:20 · On foot")
     }
 
+    /// The last second the engine can say is on 7 February 2106, at 07:28: a walk after it ends later than that.
+    func testAJourneyAtTheEndOfAllTimesHasADescription() {
+        let last = UInt32.max
+        let late = Fx.journey("z", [
+            Fx.ride("t", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", dep: last - 3600), to: Fx.call(2, "Zürich HB", arr: last)),
+            Fx.walk(.egress, dep: last - 600, arr: last),
+        ])
+        let t = timeline(late)
+        XCTAssertGreaterThan(t.end, Double(last))
+        XCTAssertEqual(t.description, "06:28 – 07:28 · IC 8\n06:28 Bern → 07:28 Zürich HB · IC 8")
+        XCTAssertEqual(JourneyCopy(t, now: Date(kante: Fx.noon))?.rides.first?.arr, "07:28")
+    }
+
     func testWhenAndTheTextOfAShare() {
         var s = SharedJourney(from: JourneyEnd(title: "Bern", latitude: 46.9, longitude: 7.4), to: home, arriveBy: true, at: Int(Fx.at(60)), rides: "x")
         let now = Date(kante: Fx.noon)
