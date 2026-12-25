@@ -76,8 +76,11 @@ struct MapSheet: View {
                 .accessibilityHidden(!isSmall)
                 .modifier(CardFading(low: isPicking ? .infinity : hasSmall ? low : nil, isTall: false))
         }
+        .environment(\.halfSheet, screen * PresentationDetent.halfShare)
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { given = $0 }
+        // (under way on a small iPhone there may be no half: what is shown is the lowest height, and has its layout)
+        .onChange(of: isFollowing && !hasHalf && app.detent == .half, initial: true) { _, isLow in if isLow { app.detent = .peek } }
         .onChange(of: app.mapPath.first, initial: true) { _, now in if let now { first = now } }
         // (the rest of the app knows three heights: peek, half and large. The card and what to do now grow and shrink: any height but the
         // other two is the top one)
