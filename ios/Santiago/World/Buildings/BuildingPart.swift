@@ -15,6 +15,7 @@ final class BuildingPart: WorldPart {
     init(sets: BuildingSets = .last(), stations: @escaping @Sendable () -> StationBuildings? = { nil }) {
         store = BuildingStore(sets: sets)
         self.stations = stations
+        batcher.onInstalled = { [weak self] in self?.isStale = true }
     }
 
     /// The app's own list of the stations' buildings.
@@ -49,11 +50,19 @@ final class BuildingPart: WorldPart {
     private var needsWish = true
     var isReady: Bool { !misses && !needsWish }
     /// `low`: how much of their height the houses still lack.
-    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0, hasCanopy: Bool = false }
+    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0, hasCanopy: Bool = false, away: Double = 0 }
+    private struct BatchDraw { var batch: BuildingBatcher.Ready, away: Double }
     private var draws: [Draw] = []
-    /// Reusable scratch buffers for `choose` so frames allocate nothing.
+    private var batchDraws: [BatchDraw] = []
+    private var canopyDraws: [Draw] = []
+    private let batcher = BuildingBatcher()
+    /// Reusable scratch buffers so steady frames allocate nothing.
     private var seenScratch: [(away: Double, triangles: SIMD4<Int32>)] = []
     private var nearScratch: [Double] = []
+    private var batchScratch: [BuildingBatcher.Ready] = []
+    private var unbatchedScratch: [StandingCell] = []
+    private var batchedCanopyScratch: [(cell: StandingCell, level: BuildingLevel)] = []
+    private var groupAwayScratch: [BuildingBatch.Key: Double] = [:]
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
@@ -83,8 +92,31 @@ final class BuildingPart: WorldPart {
         }
 
         draws.removeAll(keepingCapacity: true)
+        batchDraws.removeAll(keepingCapacity: true)
+        canopyDraws.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0, calls = 0
-        for c in store.cells.values {
+
+        batcher.collect(
+            cells: store.cells, now: now, replacings: replacings, gpu: gpu, feed: feed,
+            outBatches: &batchScratch, outUnbatched: &unbatchedScratch, outCanopyFromBatched: &batchedCanopyScratch
+        )
+        for b in batchScratch {
+            let box = b.box(frame)
+            guard frame.sees(low: box.low, high: box.high) else { continue }
+            let away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
+            batchDraws.append(BatchDraw(batch: b, away: away))
+            calls += 1
+            triangles += b.triangles
+        }
+        for item in batchedCanopyScratch {
+            let c = item.cell, box = c.box(frame)
+            guard frame.sees(low: box.low, high: box.high) else { continue }
+            var canopyCalls = 0
+            for has in c.canopies where has { canopyCalls += 3 }
+            calls += canopyCalls
+            canopyDraws.append(Draw(cell: c, level: item.level, shown: 1, low: 0, hasCanopy: true, away: c.away))
+        }
+        for c in unbatchedScratch {
             if c.fade.isGone(now) { continue }
             let changes = c.fade.isMoving(now)
             moving = moving || changes
@@ -96,14 +128,25 @@ final class BuildingPart: WorldPart {
             if let l = c.fade.level {
                 let new = c.fade.coming(now, isCalm: world.isCalm)
                 calls += each
-                draws.append(Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low), hasCanopy: hasCanopy))
+                let d = Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low), hasCanopy: hasCanopy, away: c.away)
+                draws.append(d)
+                if hasCanopy { canopyDraws.append(d) }
                 triangles += Int(c.triangles[l.rawValue])
             }
-            if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1, hasCanopy: hasCanopy)); triangles += Int(c.triangles[l.rawValue]) }
+            if changes, let l = c.fade.before {
+                calls += each
+                let d = Draw(cell: c, level: l, shown: t - 1, hasCanopy: hasCanopy, away: c.away)
+                draws.append(d)
+                if hasCanopy { canopyDraws.append(d) }
+                triangles += Int(c.triangles[l.rawValue])
+            }
         }
+        // Sort solid draws front-to-back for early-Z / TBDR HSR rejection.
+        if batchDraws.count > 1 { batchDraws.sort { $0.away < $1.away } }
+        if draws.count > 1 { draws.sort { $0.away < $1.away } }
         // (once more for what is under roofs, `cover`)
         if world.vehicles > 0 {
-            for d in draws where d.hasCanopy {
+            for d in canopyDraws {
                 for i in d.cell.parts.indices where d.cell.canopies[i] {
                     triangles += Int(d.cell.span(d.cell.parts[i], d.level).count) / 3
                 }
@@ -124,6 +167,7 @@ final class BuildingPart: WorldPart {
         guard let new = await BuildingSets.ask(fetch), new != store.sets, let gpu else { return }
         if let source { moved = source }
         (source, isStale, misses, needsWish) = (nil, true, true, true)
+        batcher.invalidate(gpu)
         store.move(to: new, gpu)
     }
 
@@ -145,14 +189,31 @@ final class BuildingPart: WorldPart {
         let isLoading = world.feed.isBusy
         seenScratch.removeAll(keepingCapacity: true)
         nearScratch.removeAll(keepingCapacity: true)
+        groupAwayScratch.removeAll(keepingCapacity: true)
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
             // (also those that are left out for being too many: there may be room for them again)
             guard frame.sees(low: box.low, high: box.high) else { continue }
-            if c.away <= reach { nearScratch.append(c.away) }
+            if c.away <= reach {
+                if let l = c.fade.level, !c.fade.isMoving(now), BuildingBatch.isBatchable(l) {
+                    let bk = BuildingBatch.key(for: c.key, lod: l)
+                    if let ready = batcher.batches[bk], ready.replacings == replacings, !ready.skippedKeys.contains(c.key) {
+                        if let prev = groupAwayScratch[bk] {
+                            if c.away < prev { groupAwayScratch[bk] = c.away }
+                        } else {
+                            groupAwayScratch[bk] = c.away
+                        }
+                    } else {
+                        nearScratch.append(c.away)
+                    }
+                } else {
+                    nearScratch.append(c.away)
+                }
+            }
             if !c.fade.isGone(now) { seenScratch.append((c.away, c.triangles)) }
         }
+        for (_, away) in groupAwayScratch { nearScratch.append(away) }
         crowd = BuildingDetail.within(&nearScratch, most: max(80, world.quality.calls - world.calls - reserve), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
@@ -201,6 +262,7 @@ final class BuildingPart: WorldPart {
 
     private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, fading: Bool) {
         var isSet = false
+        // Draw near/individual cells first (closest to eye), then coarse 4×4 super-cells front-to-back for Early-Z / TBDR HSR.
         for d in draws where (d.shown != 1) == fading {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
             bind(e, frame, d)
@@ -212,12 +274,27 @@ final class BuildingPart: WorldPart {
                 e.drawIndexedPrimitives(type: .triangle, indexCount: Int(s.count), indexType: .uint16, indexBuffer: d.cell.slice.buffer, indexBufferOffset: d.cell.indices + Int(s.start) * 2)
             }
         }
+        if !fading {
+            for bd in batchDraws {
+                if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
+                let b = bd.batch
+                var place = frame.place(b.frame, height: b.level)
+                (place.a, place.b) = (1, 0)
+                e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
+                e.setVertexBuffer(b.slice.buffer, offset: b.vertices, index: 3)
+                e.setVertexBuffer(b.slice.buffer, offset: b.infos, index: 4)
+                e.drawIndexedPrimitives(
+                    type: .triangle, indexCount: b.indexCount, indexType: b.isNarrow ? .uint16 : .uint32,
+                    indexBuffer: b.slice.buffer, indexBufferOffset: b.indices
+                )
+            }
+        }
     }
 
     /// Only the roofs without walls: few cells have any.
     private func canopies(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, copies: Int) {
         var isSet = false
-        for d in draws where d.hasCanopy {
+        for d in canopyDraws {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
             bind(e, frame, d)
             var shown = d.shown
@@ -248,11 +325,23 @@ final class BuildingPart: WorldPart {
 
     func shrink() {
         guard let gpu else { return }
-        if world?.isSeen == false { draws = []; store.clear(gpu); (misses, needsWish) = (true, true) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
+        batcher.shrink(gpu, isSeen: world?.isSeen != false)
+        if world?.isSeen == false {
+            draws = []; batchDraws = []; canopyDraws = []
+            store.clear(gpu)
+            (misses, needsWish) = (true, true)
+        } else {
+            store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime)
+        }
         // (what was on its way may have been given up with it: `TileFeed.rest`)
         isStale = true
     }
-    func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu, now: ProcessInfo.processInfo.systemUptime) } }
+    func makeRoom(_ bytes: Int) {
+        if let gpu {
+            batcher.makeRoom(bytes / 4, gpu)
+            store.makeRoom(bytes, gpu, now: ProcessInfo.processInfo.systemUptime)
+        }
+    }
 
-    var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, draws.count, store.bytes, tight) }
+    var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, draws.count + batchDraws.reduce(0) { $0 + $1.batch.memberKeys.count }, store.bytes + batcher.bytes, tight) }
 }
