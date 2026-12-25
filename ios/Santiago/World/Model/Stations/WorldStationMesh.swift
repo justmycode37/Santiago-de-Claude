@@ -576,7 +576,7 @@ private nonisolated struct Builder {
             for i in 0..<k { triangle(c, ring[i], ring[(i + 1) % k]) }
             tone = .ink
             func hand(_ degrees: Float, _ from: Float, _ to: Float, _ w: Float) {
-                let a = degrees * .pi / 180, d = side * -s * sin(a) + P(0, 0, cos(a)), e = simd_cross(d, n) * w / 2, o = at + n * s * 0.078
+                let a = degrees * .pi / 180, d = side * s * sin(a) + P(0, 0, cos(a)), e = simd_cross(d, n) * w / 2, o = at + n * s * 0.078
                 quad(o + d * from - e, o + d * to - e, o + d * to + e, o + d * from + e)
             }
             for i in 0..<12 { hand(Float(i) * 30, r * 0.8, r * 0.95, 0.035) }

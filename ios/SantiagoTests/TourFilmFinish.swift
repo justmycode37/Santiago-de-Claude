@@ -227,9 +227,9 @@ import simd
         }
         if (night) c = c * 1.14 + 0.006;
         // The ring on the platform, before the door to get in at.
-        // (where the ray meets its plane: the platform itself is drawn a little nearer than it is, `forward`)
+        // (where the ray meets its plane: `forward` draws the platform nearer than it is, as if it were a good metre higher)
         float3 q = ray * (f.ring.z / min(ray.z, -1e-4));
-        if (f.ringed.x > 0 && ray.z < 0 && n.z > 0.6 && away > length(q) - 2.5) {
+        if (f.ringed.x > 0 && ray.z < 0 && n.z > 0.6 && away > length(q) * 0.3) {
             float d = distance(q.xy, f.ring.xy) / (f.ring.w / 2), edge = 0.02 + away * 0.0006;
             float line = smoothstep(0.80 - edge, 0.80 + edge, d) * (1 - smoothstep(1 - edge, 1 + edge, d)), in = 1 - smoothstep(0.80 - edge, 0.80 + edge, d);
             float3 petrol = night ? float3(0.40, 0.71, 0.81) : float3(0.09, 0.42, 0.53);

@@ -27,7 +27,7 @@ unasked, nor does a scene for a picture.
 | `zurich` | along the platform to the door to get in at, marked by a ring |
 | `walensee` | beside the IC 3, the Churfirsten over the lake |
 | `chur` | "Get off at Chur", then across the platform to the IR 38 |
-| `landwasser` | the train goes over the viaduct, the camera rises |
+| `landwasser` | the train goes over the viaduct and into the tunnel in the rock face, the camera rises |
 | `stmoritz` | there, seen from the lake |
 
 An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
