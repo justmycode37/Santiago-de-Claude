@@ -35,7 +35,9 @@ KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails 
          ("Hardbrücke, Zürich", 8.51704, 47.38508, (2, 3, 4), None, 411, 5), ("Sitter, SOB", 9.32431, 47.39973, (0,), None, 686, 4), ("Ganterbrücke", 8.05227, 46.29527, (3,), None, 1450, 21),
          ("Wiesen viaduct", 9.7123, 46.6942, (1,), 2, 1190, 3), ("Schmittentobel viaduct", 9.6709, 46.6801, (1,), 2, 1042.6, 3), ("Brusio, the turn", 10.128, 46.2537, (1,), 2, 727, 3),
          # (not in the tiles, from the survey's lines; and one no map calls a bridge)
-         ("Nydeggbrücke, Bern", 7.45875, 46.94845, (3,), None, 520, 1), ("Feldstrasse, Zug", 8.51651, 47.17995, (0,), None, 424.5, 0.4)]
+         ("Nydeggbrücke, Bern", 7.45875, 46.94845, (3,), None, 520, 1), ("Feldstrasse, Zug", 8.51651, 47.17995, (0,), None, 424.5, 0.4),
+         # (the walks under two railway bridges, whose heights are the laser scan's)
+         ("Grandfey, the walk", 7.16751, 46.82606, (5,), None, 592.9, 0.15), ("Sitter, SBB, the walk", 9.3222, 47.40362, (5,), None, 649.4, 0.15)]
 
 
 def read(data=None): return bridge_file.read(data or FILE.read_bytes())
@@ -145,8 +147,8 @@ def led_right(f, free, rows):
     hang = np.flatnonzero((over > 2.55) & ~cut)
     comes = surface((free[hang, None, 2:4] + free[hang, None, 5:7] * t[None, 1:, None]).reshape(-1, 2)).reshape(len(hang), -1) >= free[hang, 4:5] + free[hang, 7:8] * t[1:] - 0.45
     without = [n for n in hang[comes.any(1)] if n not in of]
-    # An end up to 2.5 m over the land is brought down to it by the app (`BridgeMesh.eased`, over 9 m or half the piece): a road or a railway that dives there by more than a tenth has its bank too far away, a word, or is short.
-    long = np.minimum(9, np.maximum(1, free[:, 8] / 2))
+    # An end up to 2.5 m over the land is brought down to it by the app (`BridgeMesh.eased`, over 14 m for each metre, 9 at least and 24 at most, or half the piece): a road or a railway that dives there by more than a tenth has its bank too far away, a word, or is short.
+    long = np.minimum(np.clip(14 * np.abs(over - 0.06), 9, 24), np.maximum(1, free[:, 8] / 2))
     dives = np.flatnonzero(rides & ~cut & (over < 2.5) & (1.5 * (over - 0.06) / long > 0.1))
     bank = (surface((free[dives, None, 2:4] + free[dives, None, 5:7] * t[None, 1:8, None]).reshape(-1, 2)).reshape(len(dives), -1) >= free[dives, 4:5] + free[dives, 7:8] * t[1:8] - 0.05).any(1)
     why = ["a word" if n in of and not of[n][0] else "led on to 0.6 m over it" if n in of else "short, 0.65 m at most" if over[n] <= 0.66 else "no bank within 8 m" if not b else "" for n, b in zip(dives, bank)]
@@ -382,7 +384,7 @@ if __name__ == "__main__":
         rail, road, _ = bridge_gaps.survey(a.worst)
         rows, wrong = p.standing(f, lines, road, rail)
         rows += p.steps(f, lines, road, rail, kept("ends")) + p.beside(f, lines, road, rail) + p.buried(f, lines, kept("decks")) + p.others(f, lines, road, rail, a.worst, kept("others"))
-        bad += wrong[:20]
+        bad += wrong[:20] + p.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
         print("  the 30 places still worst:")
         for w in p.worst(rows, f): print("   ", w)
     print("all as it should be" if not bad else "NOT RIGHT: " + "; ".join(bad))

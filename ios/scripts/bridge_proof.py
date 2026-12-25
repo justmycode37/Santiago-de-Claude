@@ -1,7 +1,8 @@
 """What is still wrong with the bridges, measured, for `prove-bridges.py --worst`: how each end meets the land and its way, decks under the land, piers that stand where none can, and OpenStreetMap's bridges that have no deck here. Each finding has a weight, by what is seen of it: the kind of way, and how much it is off."""
-import collections, math
+import collections, json, math
 import numpy as np
 from scipy.spatial import cKDTree
+import bridge_scan
 from bridge_gaps import APART, LANE, MOTORWAY, NARROW, PATH, RAIL, ROAD, ROADS, STAIRS, TRAM, _heights, at, loose, run
 from bridge_ends import _near
 from bridge_sources import osm
@@ -13,6 +14,8 @@ NAMES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"]
 WEIGHT = {RAIL: 4, NARROW: 4, TRAM: 3, MOTORWAY: 4, ROAD: 3, LANE: 1.5, PATH: 0.7, STAIRS: 0.4}
 # Metres from which on an end is a step.
 STEP = 0.3
+# Metres two decks that meet may lie apart in height, where one of them was moved: some centimetres of rounding.
+TOGETHER = 0.06
 OTHERS = {"rail": "railway", "light_rail": "railway", "subway": "railway", "narrow_gauge": "narrow gauge", "tram": "tram", "funicular": "funicular"}
 WAYS = {**dict.fromkeys(("motorway", "motorway_link", "trunk", "trunk_link"), "motorway"), **dict.fromkeys(("primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"), "main road"),
         **dict.fromkeys(("residential", "unclassified", "living_street", "service", "road", "pedestrian"), "street"), **dict.fromkeys(("cycleway", "footway", "steps"), "foot, cycle"), **dict.fromkeys(("track", "path", "bridleway"), "track, path")}
@@ -55,6 +58,42 @@ def steps(f, lines, road, rail, kept):
     z = np.abs(ends[a, 2] - ends[b, 2])
     print(f"  of {len(z)} joints of two decks {(z > STEP).sum()} have a step of more than {STEP} m (up to {z.max(initial=0):.1f} m: they lie over each other)")
     return out
+
+
+def parted(f, lines, raw, names=("rail", "road")):
+    """Where the laser scan moved a deck: what joins it, on the way or at an end, has to be as near to it as the survey has the two.
+    - Parameter raw: rails and roads as the survey has them (`survey(by_scan=False)`)
+    - Returns: what has come apart"""
+    if not bridge_scan.TABLE.exists(): return []
+    rows, by, apart, met = json.loads(bridge_scan.TABLE.read_text()), collections.defaultdict(list), [], 0
+    for n, i in enumerate(f["id"].tolist()): by[i].append(n)
+    for l, name in zip(raw, names):
+        ids = l.t["id"].astype(int)
+        moved = np.flatnonzero(np.isin(ids, [int(r[1], 16) for r in rows if r[0] == name]))
+        of, p = np.repeat(np.arange(len(l)), l.t["counts"]), l.points
+        tips = np.concatenate([l.first[:-1], l.first[1:] - 1])[np.tile(l.t["counts"] > 1, 2)]
+        tree = cKDTree(p[tips])
+        for i in moved.tolist():
+            for q, near in zip(l[i], tree.query_ball_point(l[i], 0.12)):
+                for j in {int(of[tips[k]]) for k in near} - {i}:
+                    # (the decks of the two that come to this place; roads with two carriageways lie some metres beside the survey's line)
+                    here = [[h for h, off in (_there(lines[n], q) for n in by[int(ids[o])]) if off < 0.5] for o in (i, j)]
+                    if not all(here): continue
+                    met += 1
+                    d = min(abs(a - b) for a in here[0] for b in here[1])
+                    if d > TOGETHER: apart.append(f"{ids[i]:08X} and {ids[j]:08X} meet at {q[0]:.0f}, {q[1]:.0f} and are {d:.2f} m apart in height")
+    print(f"  {len(rows)} lines were moved by the laser scan; of {met} places where two decks meet on one of them {len(apart)} have come apart by more than {TOGETHER} m")
+    return sorted(set(apart))
+
+
+def _there(l, q):
+    """The height of a deck at the place nearest to q, and how far beside that is."""
+    a, d = l[:-1], np.diff(l, axis=0)
+    t = np.clip(((q[:2] - a[:, :2]) * d[:, :2]).sum(1) / np.maximum((d[:, :2] ** 2).sum(1), 1e-9), 0, 1)
+    p = a + d * t[:, None]
+    off = np.hypot(*(p[:, :2] - q[:2]).T)
+    k = int(off.argmin())
+    return float(p[k, 2]), float(off[k])
 
 
 def beside(f, lines, road, rail):
