@@ -14,6 +14,8 @@ struct PlacePicker: View {
     var stationsOnly = false
     /// Getting onto a friend's trip, from a start still to be picked.
     var asksForStart = false
+    /// It is for Home or Work, and no trip's: only places that are found or were searched for.
+    var role: SavedRole?
     /// nil: your location.
     let onPick: (AppPlace?) -> Void
 
@@ -52,8 +54,10 @@ struct PlacePicker: View {
         .presentationDetents([.large])
     }
 
-    private var title: LocalizedStringKey { end == .from ? "Starting point" : end == .via ? "Via stop" : "Destination" }
+    private var title: LocalizedStringKey { role.map { $0 == .home ? "Home" : "Work" } ?? tripTitle }
+    private var tripTitle: LocalizedStringKey { end == .from ? "Starting point" : end == .via ? "Via stop" : "Destination" }
     private var prompt: LocalizedStringKey {
+        if let role { return role == .home ? "Search for your home" : "Search for your work" }
         switch end {
         case .from: return asksForStart ? "Where do you start?" : "Search a start"
         case .via: return stationsOnly ? "Via station" : "Via stop"
@@ -68,8 +72,8 @@ struct PlacePicker: View {
             row(Text("Your location"), icon: SearchIcon(symbol: "location")) { onPick(nil) }
         }
         // (a spot is no station)
-        if !stationsOnly { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
-        let saved = search.saved.list.filter { fits($0.p.searchResult) }
+        if !stationsOnly, role == nil { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
+        let saved = role == nil ? search.saved.list.filter { fits($0.p.searchResult) } : []
         ForEach(saved) { s in
             let r = s.p.searchResult
             row(s.role == .fav ? Text(verbatim: s.label) : Text(LocalizedStringKey(s.role.name)), detail: s.role == .fav && s.name == nil ? r.subtitle : r.title,
