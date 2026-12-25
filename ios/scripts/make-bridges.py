@@ -40,6 +40,8 @@ LOW, HIGHEST = -0.3, 1.1
 HANGS, REACH = 2.5, 15
 # Roads and rails do not dive to their bank: from here on (their last 9 m would fall by a tenth more) they are led on, too, where the land reaches their height within so many metres.
 DIVES, SOON = 0.65, 8
+# Metres a road's or a railway's new end may lie beside its way.
+ASIDE = 1.0
 # Metres of room a road or a railway below has at least, or it is taken for one that meets this one.
 ROOM = 4.5
 # Ends that stay as they are though nothing in the data says so, by the piece's first eight digits and its end (0, 1): looked at one by one, with one word why.
@@ -486,7 +488,7 @@ def on(line, e, by):
     return q if e else q[::-1]
 
 
-def led_on(ids, kinds, widths, lines, joined, cache):
+def led_on(ids, kinds, widths, lines, joined, survey, cache):
     """The survey ends a bridge at its abutment, the land's model has a slope there: between them there is a hole of some metres. Ends that hang over the land are led on, as steep as they are, to where the land
     crosses their height; those of roads and rails already when they hang so little that the app would bring them down. When in doubt an end stays as it is: a short gap is better than a deck through a house. So do those the land does not come up to, and those with a word in `bridge-ends.json`.
     - Returns: by piece and end (0, 1), the metres, and the rows of `bridge-ends.json`"""
@@ -560,6 +562,10 @@ def led_on(ids, kinds, widths, lines, joined, cache):
     with ThreadPoolExecutor(8) as p:
         words = list(p.map(lambda f: why_not(*f), found))
     known.write_text(json.dumps(asked))
+    # Straight on is not where its way goes: it turns, or joins another road. That one gets what is missing along its own line (`bridge_gaps.onward`), or a ramp.
+    new = np.array([[*(h[2:4] + h[5:7] * by), h[4] + h[7] * by] for h, _, by in found])
+    beside = bridge_ends.off_its_way(new, np.isin([kinds[int(h[0])] for h, *_ in found], (RAIL, NARROW, TRAM)), *survey[:2])
+    words = [w or ("bend" if o > ASIDE and by > 2 and kinds[int(h[0])] not in (PATH, STAIRS) else None) for w, o, (h, _, by) in zip(words, beside, found)]
     grows = collections.defaultdict(list)
     for (h, _, by), w in zip(found, words):
         if not w: grows[int(h[0])].append((by, int(h[1])))
@@ -700,19 +706,44 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
 
 def behind(all_, flat, kinds, widths, joined, struct_of, survey, cache):
     """What lies between a bridge and the land (`bridge_ends.py`): deck under the land is taken away, and where the way behind the abutment is over the land it gets a ramp. All lists are changed.
-    - Returns: the numbers of the ramps"""
+    - Returns: the numbers of the ramps, and {(piece, end): metres taken away}"""
     away = bridge_ends.trimmed(kinds, flat, joined)
     cut = sorted({i for i, _ in away})
     for i, q in zip(cut, lonlat(flat[i] for i in cut)): all_[i] = (*all_[i][:5], q)
     print(f"{len(away)} ends lay under the land and are taken back to it, by {np.median(list(away.values()) or [0]):.1f} m")
     found, words = bridge_ends.ramps(*survey, [int(p[1].strip("{")[:8], 16) for p in all_], kinds, widths, flat, joined, cache)
     found = [f for f in found if f[0] not in IN_A_MODEL]
+    # (one that has lost what it led to, for that lies on another deck, would end in the air)
+    while True:
+        there = joins([*kinds, *(f[1] for f in found)], [*widths, *(f[2] for f in found)], [*flat, *(f[3] for f in found)])[len(flat):]
+        ends = [(n, f[3][-e]) for n, (f, j) in enumerate(zip(found, there)) for e in (0, 1) if not j >> e & 1]
+        p = np.array([q for _, q in ends]).reshape(-1, 3)
+        air = {n for (n, _), o in zip(ends, p[:, 2] - surface(p[:, :2])) if o > bridge_gaps.FALLS}
+        if not air: break
+        words["ends in the air"] += len(air)
+        found = [f for n, f in enumerate(found) if n not in air]
     for n, ((i, k, w, q, how), there) in enumerate(zip(found, lonlat(f[3] for f in found))):
         all_.append((3 * NEW + n, f"{{{i:08X}", k, w, None, there))
         flat.append(q); kinds.append(k); widths.append(w)
         struct_of[-(3 * NEW + n) if k in (RAIL, NARROW, TRAM) else 3 * NEW + n] = STRUCTURES.index(how)
     print(f"{len(found)} ramps lead from a bridge to the land ({sum(bridge_gaps.run(f[3])[-1] for f in found) / 1000:.1f} km), {sum(f[4] == 'dam' for f in found)} of them between walls, for a slope would lie on a road, a track or a house; the ends: " + ", ".join(f"{n} {w}" for w, n in words.most_common()))
-    return {3 * NEW + n for n in range(len(found))}
+    return {3 * NEW + n for n in range(len(found))}, away
+
+
+def sunk(bods, flat):
+    """Takes the bodies down where something that runs on them lies in them. - Returns: how many"""
+    n = 0
+    for line, mine in bods:
+        low = np.zeros(len(line))
+        for j in mine if len(mine) > 1 else ():
+            p = stations(flat[j], 1.0)[0]
+            d = over(p, line)
+            for q, u in zip(p[d < -0.2], d[d < -0.2]):
+                # (as much on both sides of it, and ever less further on)
+                low = np.maximum(low, (-0.1 - u) * np.clip(2.5 - np.hypot(*(line[:, :2] - q[:2]).T) / STEP, 0, 1))
+        n += low.any()
+        line[:, 2] -= low
+    return n
 
 
 def wide_as(all_, flat, body, bods, banks, cache):
@@ -767,7 +798,7 @@ def make(all_, struct_of, survey, cache):
         grown, rows = {(i, e): by for i, e, by in was["grown"]}, [(tuple(w), r) for w, r in was["rows"]]
         for (i, e), by in grown.items(): flat[i] = on(flat[i], e, by)
     else:
-        grown, rows = led_on(ids, kinds, widths, flat, joined, cache)
+        grown, rows = led_on(ids, kinds, widths, flat, joined, survey, cache)
         kept.write_text(json.dumps({"of": of, "grown": [(i, e, by) for (i, e), by in grown.items()], "rows": rows}))
 
     def longer(i):
@@ -825,7 +856,12 @@ def make(all_, struct_of, survey, cache):
             bend(n, e, q[-1])
         joined, more = joins(kinds, widths, flat), more + len(late)
     print(f"{len(gone)} links, and {more} that were asked for then, are the end of their road, in one bend")
-    banks = behind(all_, flat, kinds, widths, joined, struct_of, survey, cache)
+    whose = [own.get(id(p)) for p in all_]
+    banks, away = behind(all_, flat, kinds, widths, joined, struct_of, survey, cache)
+    own = {id(all_[i]): w for i, w in enumerate(whose) if w is not None}
+    # (one that was led on, and too far, has its place in the list, too; one that was not is at the land now)
+    away = {(whose[i], e): by for (i, e), by in away.items() if whose[i] is not None}
+    rows = [(w, [*r[:4], round(r[4] - away.get(w, 0), 1), r[5]]) for w, r in rows if w not in away or r[4] > away[w]]
     stay = sorted(range(len(all_)), key=lambda i: (tile(all_[i][5]), all_[i][2] > 1, all_[i][0]))
     all_, flat, kinds, widths = ([v[i] for i in stay] for v in (all_, flat, kinds, widths))
     # (a ramp may lead to the deck of another way)
@@ -841,6 +877,7 @@ def make(all_, struct_of, survey, cache):
     banks = {i for i, p in enumerate(all_) if p[0] in banks} | set(dams)
     body, bods = bodies(kinds, widths, flat, banks)
     all_, margins, carriers = wide_as(all_, flat, body, bods, banks, cache)
+    print(f"{sunk(bods, flat)} bodies are taken down a little where, now wider, they would hide what runs on them")
     out = []
     for line, mine in bods:
         spine = mine[0]

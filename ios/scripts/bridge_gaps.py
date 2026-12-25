@@ -122,7 +122,8 @@ def at(line, s):
 
 def apart(mesh, line, winds=False):
     """How much higher or lower than the survey's line the mesh's is anywhere: where bridges cross, the top of the upper one was taken for the lower one's, or the other way round.
-    `winds`: a ramp that turns over itself is compared with its own winding, the nearest in height of those at the place."""
+    `winds`: a ramp that turns over itself is compared with its own winding, the nearest in height of those at the place; and from the mesh's side, which may be a part of the way only, with another of its windings beside it."""
+    if winds: mesh, line = line, mesh
     q = at(line, np.linspace(0, r := run(line)[-1], max(5, int(r / 3)))[1:-1])
     w = at(mesh, np.linspace(0, r := run(mesh)[-1], max(9, int(r))))
     d = np.hypot(q[:, None, 0] - w[None, :, 0], q[:, None, 1] - w[None, :, 1])
@@ -229,8 +230,8 @@ class Seen:
         far = np.where(np.abs((d[k] * self.d[:, None]).sum(2)) > 0.9, far, np.inf)
         j = far.argmin(1)
         i, far = k[np.arange(len(k)), j], far[np.arange(len(k)), j]
-        # (the nearest one is meant: a pavement beside a marked bridge is no other bridge)
-        ok = (far < 6) & (built[of[i]] == "Keine")
+        # (the nearest one is meant: a pavement beside a marked bridge is no other bridge; a road along a weir is one)
+        ok = (far < 6) & np.isin(built[of[i]], ["Keine", "Staumauer, Wehr"])
         return np.unique(np.column_stack([of[i[ok]], ((a + b) / 2)[i[ok], :2], np.ones(ok.sum())]), axis=0)
 
 
@@ -584,8 +585,15 @@ def cut(lines, places, decks, rails, kind, name, seen=None):
     # What goes on beyond the line's end is that line's own part, if it was looked at itself: of a road only the surroundings of its crossings are.
     if beyond:
         middle = np.array([at(b[3], [run(b[3])[-1] / 2])[0] for b in beyond])
-        # (two lines may end where the same one goes on)
-        its = Decks([o[1] for o in out], [o[3] for o in out]).carry(middle, rails, APART_BESIDE if not rails else BESIDE) if out else np.zeros(len(beyond), bool)
+        # (two lines may end where the same one goes on; and it is not the deck itself that goes on there: a last piece of 3 m is nearer to that than two directions of a road are to each other)
+        wide, its = APART_BESIDE if not rails else BESIDE, np.zeros(len(beyond), bool)
+        boxes = np.array([[*o[3][:, :2].min(0), *o[3][:, :2].max(0)] for o in out]).reshape(-1, 4)
+        # (nor what reaches onto a deck there is, so that the two are joined)
+        its |= decks.carry(middle, rails, BESIDE)
+        for n, m in enumerate(middle):
+            if its[n]: continue
+            near = [out[j] for j in np.flatnonzero((boxes[:, :2] < m[:2] + wide).all(1) & (boxes[:, 2:] > m[:2] - wide).all(1)) if out[j][0] != beyond[n][0]]
+            its[n] = bool(near) and bool(Decks([o[1] for o in near], [o[3] for o in near]).carry(m[None], rails, wide)[0])
         taken = []
         for n in np.argsort([-run(b[3])[-1] for b in beyond]):
             if its[n] or any(np.hypot(*(middle[n] - q)[:2]) < 5 and abs(middle[n, 2] - q[2]) < 2 for q in taken): continue

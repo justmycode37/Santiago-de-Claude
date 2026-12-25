@@ -5,7 +5,7 @@ There the way's own line, whose heights are measured as those of the bridge are,
 import collections, json, pathlib, zlib
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from bridge_gaps import APART_BESIDE, BESIDE, LANE, MOTORWAY, NARROW, PATH, RAIL, ROAD, STAIRS, STAIRS_WIDE, STEEPEST, TRAM, Decks, _heights, at, doubles, go_on, open_below, rail_kind, road_kind, run
+from bridge_gaps import APART, APART_BESIDE, BESIDE, LANE, MOTORWAY, NARROW, PATH, RAIL, ROAD, STAIRS, STAIRS_WIDE, STEEPEST, TRAM, Decks, _heights, at, doubles, go_on, open_below, rail_kind, road_kind, run
 from swiss_land import surface, things
 from swiss_lines import crossings
 
@@ -16,10 +16,14 @@ MEETS = 0.12
 # Metres it is long at the most; and at the least, or it is a step.
 FAR = {RAIL: 160, NARROW: 120, TRAM: 80, MOTORWAY: 160, ROAD: 90, LANE: 60, PATH: 40}
 LEAST = 2.0
+# One that hangs higher than the app evens out (metres) may be so many times as long: the bank of a new road, which the land's model lacks altogether.
+HIGH, LONGER = 1.5, 2.5
 # Metres outwards for each metre down: how a bank slopes.
 SLOPE = 1.5
 # Metres the land may be over an end; and how much of a bridge may be taken away for it, metres and share.
 UNDER, AWAY, SHARE = 0.15, 15.0, 0.4
+# So far the land may be over a way within its last metre and still be a bank.
+MOUTH = 1.5
 
 
 def trimmed(kinds, lines, joined, ask=surface):
@@ -40,13 +44,35 @@ def trimmed(kinds, lines, joined, ask=surface):
     for (n, e), o in zip(some, over):
         out_ = np.flatnonzero(o > -0.05)
         if not len(out_) or not out_[0]: continue
-        by = out_[0] / 2
+        # (at a cliff it is over the land by metres half a metre further on: there the deck begins in its face)
+        k = int(out_[0])
+        by = k / 2 if o[k] < 0.5 else (k - 1 + min(1, max(0, -o[k - 1] / (o[k] - o[k - 1])))) / 2
         l = lines[n] if not e else lines[n][::-1]
         r = run(l)
         l = np.concatenate([at(l, [by]), l[r > by + 0.2]])
         if len(l) < 2: continue
         lines[n], out[n, e] = l if not e else l[::-1], by
     return out
+
+
+def off_its_way(q, rides, rail, road):
+    """How far places (east, north, height) lie beside the nearest road's, or rail's, line that goes along there."""
+    from scipy.spatial import cKDTree
+    off = np.full(len(q), np.inf)
+    for l, these in ((road, ~rides), (rail, rides)):
+        k = np.flatnonzero(these)
+        if not len(k): continue
+        a, b, of = l.pieces(_near((l,), q[k])[0], 4.0)
+        far, m = cKDTree((a + b) / 2).query(q[k], 6)
+        m = np.where(np.isfinite(far), m, 0)
+        d = b[m] - a[m]
+        t = np.clip(((q[k, None] - a[m]) * d).sum(2) / np.maximum((d * d).sum(2), 1e-9), 0, 1)
+        u = (q[k, None] - a[m] - d * t[:, :, None])[:, :, :2]
+        # (what an end was led on is beyond its line: only sideways counts; and where the directions of a road are apart each is that far beside the survey's line)
+        side = np.abs(u[:, :, 0] * d[:, :, 1] - u[:, :, 1] * d[:, :, 0]) / np.maximum(np.hypot(d[:, :, 0], d[:, :, 1]), 1e-9)
+        apart = np.zeros(m.shape) if l is rail else np.where(l.kinds["RICHTUNGSG"][of[m]] == "Wahr", np.array([APART.get(v, 0) for v in l.kinds["OBJEKTART"]])[of[m]], 0)
+        off[k] = np.minimum(side, np.abs(side - apart)).min(1)
+    return off
 
 
 def ways(rail, road, ids, kinds, lines, joined, high, heights, reach=None):
@@ -60,7 +86,7 @@ def ways(rail, road, ids, kinds, lines, joined, high, heights, reach=None):
     found = []
     for r, l in ((0, road), (1, rail)):
         some = [(f, q, o) for f, q, o in zip(free, end, over) if rides[f[0]] == r and o > high[kinds[f[0]]]]
-        far = max(FAR.values()) + 40
+        far = max(FAR.values()) * LONGER + 40
         on = go_on(l, sorted({where[r][int(ids[n])] for (n, _), _, _ in some}), far)
         for (n, e), q, o in some:
             i = where[r][int(ids[n])]
@@ -71,7 +97,7 @@ def ways(rail, road, ids, kinds, lines, joined, high, heights, reach=None):
             # Where on the way the end is, and where the bridge comes from.
             j, k = _nearest(way, s, q), _nearest(way, s, back)
             if j is None or k is None or j[1] > (APART_BESIDE if not r else 3) or abs(j[2] - q[2]) > 1.5 or abs(j[0] - k[0]) < 0.3: continue
-            to, most = np.sign(j[0] - k[0]), (reach or FAR)[kinds[n]]
+            to, most = np.sign(j[0] - k[0]), (reach or FAR)[kinds[n]] * (LONGER if o > HIGH and not reach else 1)
             long = min(most, s[-1] - j[0] if to > 0 else j[0])
             if long < LEAST: continue
             v = np.arange(0, long + 0.01, 1.0)
@@ -135,9 +161,13 @@ def ramps(rail, road, water, ids, kinds, widths, lines, joined, cache, name="ram
         if len(other) and (meets is None or other[0] <= meets): m = int(other[0])
         elif meets is not None: m = meets
         else: words["it does not come to the land"] += 1; continue
+        # (the land jumps up over it, at a tunnel's mouth: it goes as far as that)
+        mouth = max(0, u[m - 1]) / (max(0, u[m - 1]) - u[m]) if meets == m and u[m] < -MOUTH else 1
+        if mouth < 1 and m - 1 + mouth < LEAST: words["a tunnel's mouth"] += 1; continue
         if deep[k] <= m: words["something goes through below"] += 1; continue
         if u[:m + 1].max() < FROM[kinds[n]]: words["low"] += 1; continue
         q = p[:m + 1].copy()
+        q[m] = q[m - 1] + (q[m] - q[m - 1]) * mouth
         if m < LEAST or _steep(q) > STEEPEST[kinds[n]] + 0.02: words["steep"] += 1; continue
         kind = [(int(kinds[n]), float(widths[n]))] * (m + 1) if r else [(STAIRS, STAIRS_WIDE.get(road.kinds["OBJEKTART"][i], 1.4)) if road.kinds["KUNSTBAUTE"][i] == "Treppe" else road_kind(road, i) for i in its[:m + 1]]
         if any(c is None or c[0] == STAIRS for c in kind): words["stairs"] += 1; continue
@@ -156,8 +186,10 @@ def ramps(rail, road, water, ids, kinds, widths, lines, joined, cache, name="ram
     twice = {n - len(lines) for n, _, _ in doubles([*kinds, *(c[1] for c in out)], [*widths, *(c[2] for c in out)], [*lines, *(c[3] for c in out)], [n >= len(lines) for n in range(len(lines) + len(out))])}
     words["lies on a deck already"] += len(twice); words["something goes through below"] += int(np.sum(below))
     out = [c for n, c in enumerate(out) if n not in twice and not below[n]]
+    steep = {int(v) for v in rail.t["id"][rail.kinds["STANDSEILB"] == "Wahr"]}
+    climbs = lambda i, k: k == NARROW and i in steep
     walls = _walls(out, rail, road, kept / f"{name}-houses.json")
-    return [(i, k, w, _thin(q), "dam" if n in walls else "ramp") for n, (i, k, w, q, _, _) in enumerate(out)], words
+    return [(i, k, w, _thin(q), "dam" if n in walls and not climbs(i, k) else "ramp") for n, (i, k, w, q, _, _) in enumerate(out)], words
 
 
 def _steep(q, over=2):
