@@ -145,6 +145,7 @@ final class SearchHistoryTests: XCTestCase {
         h.whenCleared = { cleared += 1 }
         h.clear()
         XCTAssertNil(d.data(forKey: Stored.damaged(SearchHistory.key)), "clearing the history clears all of it")
+        XCTAssertFalse(d.dictionaryRepresentation().keys.contains { $0.hasPrefix(SearchHistory.key) }, "and when it was put aside")
         XCTAssertEqual(cleared, 1)
     }
 

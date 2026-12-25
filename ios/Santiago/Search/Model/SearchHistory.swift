@@ -390,7 +390,7 @@ final class SearchHistory {
         log.entries = []
         canComeBack = []
         defaults.removeObject(forKey: Self.key)
-        defaults.removeObject(forKey: Stored.damaged(Self.key))
+        Stored.dropCopy(defaults, Self.key)
         whenCleared()
     }
 
