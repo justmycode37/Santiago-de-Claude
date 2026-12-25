@@ -2546,6 +2546,18 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-scan-inval-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
+        let hashes = await GroundMaker.resolvedStyleHashes()
+        let buildStr = "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")-\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")"
+        // Pre-populate shelf directories with unrelated entries so `contentsOfDirectory` stays asynchronous during `prepare` and always exercises `pendingScan`.
+        func seedShelfDir(_ base: URL, look: Int, styleHash: UInt64) throws {
+            let v = GroundMaker.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: 0, build: buildStr)
+            let dir = base.appending(path: "ground-page-\(look)-\(v)", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for i in 0..<250 { FileManager.default.createFile(atPath: dir.appending(path: "0-0-\(i)").path, contents: Data()) }
+        }
+        try seedShelfDir(folder, look: 2, styleHash: hashes.light)
+        try seedShelfDir(folder, look: 3, styleHash: hashes.dark)
+
         let seen = OSAllocatedUnfairLock(initialState: [String]())
         let feed = TileFeed(folder: folder, fetch: { url in
             seen.withLock { $0.append(url.absoluteString) }
@@ -2554,7 +2566,7 @@ import Testing
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let maker = GroundMaker()
         #expect(maker.build(gpu))
-        maker.styleHashes = await GroundMaker.resolvedStyleHashes()
+        maker.styleHashes = hashes
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let bernFrame = WorldFrame(MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
@@ -2590,6 +2602,7 @@ import Testing
 
         // 3. `feed.rest()` without `maker.clear()` (e.g. `WorldRenderer.end()`/`left()` or backgrounding): a pending shelf scan that finishes afterward must neither ask for tiles nor call `feed.arrived()`.
         let restFolder = folder.appending(path: "rest-inval")
+        try seedShelfDir(restFolder, look: 2, styleHash: hashes.light)
         let restSeen = OSAllocatedUnfairLock(initialState: [String]())
         let restFeed = TileFeed(folder: restFolder, fetch: { url in
             restSeen.withLock { $0.append(url.absoluteString) }
@@ -2600,7 +2613,7 @@ import Testing
         let restCtx = WorldContext(gpu: gpu, feed: restFeed)
         let restMaker = GroundMaker()
         #expect(restMaker.build(gpu))
-        restMaker.styleHashes = await GroundMaker.resolvedStyleHashes()
+        restMaker.styleHashes = hashes
         let cmd3 = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmd3)
         _ = restMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: bernKey, rank: 10)], bernFrame, restCtx, isBusy: false)
