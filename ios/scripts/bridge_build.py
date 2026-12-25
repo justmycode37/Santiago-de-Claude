@@ -183,7 +183,8 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
         m = len(idx[::4])
         over[k] = np.interp(s, s[::4], np.nan_to_num(c.p[idx[::4], 2] - land_[at_:at_ + m]))
         at_ += m
-    under = Under(c, survey, np.concatenate([spots[k][0][over[k] > LOW] for k in some if (over[k] > LOW).any()]))
+    # (also where the land is nearer than that: beside a bank a path may run deeper)
+    under = Under(c, survey, np.concatenate([spots[k][0][over[k] > LOW / 4] for k in some if (over[k] > LOW / 4).any()]))
     count = collections.Counter()
     for k in some:
         chain, (idx, s, long), o = chains.all[k], spots[k], over[k]
@@ -212,6 +213,7 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
         else:
             mine = [Support(PIER, a) for a in spread(long, blocked, unwanted, span)]
             count["worked out"] += 1
+        mine = _beside_the_road(mine, blocked)
         # (a pier that would not be seen is none; between two decks at one place the lower one's is its own)
         mine = [p for p in mine if p.kind != PIER or np.interp(p.at, s, o) > LOW and ABUTMENT < p.at < long - ABUTMENT]
         mine = [p if p.wide or p.turn or p.kind != PIER else p._replace(turn=slant(p.at)) for p in mine]
@@ -275,6 +277,19 @@ def _laid_out(fact, word, long, over, blocked, unwanted, span):
         i, j = int(round(u)), int(round(v))
         if j - i > 1.3 * side: out += [Support(PIER, u + x) for x in spread(v - u, blocked[i:j + 1], unwanted[i:j + 1], side)]
     return sorted(out, key=lambda p: p.at)
+
+
+def _beside_the_road(mine, blocked, most=8):
+    """Piers nobody has measured that would stand on a road or a track, as those of a published span or of so many equal arches may: each at the nearest place beside it, or none at all where there is no such place near."""
+    free, out = np.flatnonzero(~blocked), []
+    for p in mine:
+        m = min(len(blocked) - 1, int(round(p.at)))
+        if p.kind == PIER and not p.long and blocked[m]:
+            to = int(free[np.abs(free - m).argmin()]) if len(free) else -99
+            if abs(to - m) > most or any(abs(q.at - to) < 3 for q in mine if q is not p): continue
+            p = p._replace(at=float(to))
+        out.append(p)
+    return out
 
 
 def _foot(fact): return min(150.0, fact["rise"] + 2) if "rise" in fact else 0.0
