@@ -88,6 +88,8 @@ final class WorldRenderer {
     private var namesStand: Bool { names.isDone && told == .done }
     /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.
     private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
+    /// Somewhere the ground has nothing yet, as of the last frame (`MapWorld.isBare`).
+    var isBare: Bool { blend > 0 && context.sight.counts == 0 && parts.contains(where: \.isBare) }
     /// Nothing more happens without somebody who looks. (Without a network it still comes in with what it has where the land is good enough, a few seconds later: `WorldEntry.waits`.)
     /// - Parameter alone: nothing more comes from the network
     func isDone(alone: Bool) -> Bool { isWhole || alone && hasWhatThereIs && !comesIn }

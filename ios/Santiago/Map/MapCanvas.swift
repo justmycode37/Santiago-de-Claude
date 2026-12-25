@@ -51,7 +51,9 @@ final class MapCanvasView: UIView {
 
     // MARK: A curtain while the ground changes
 
-    private var curtain: UIView?
+    private(set) var curtain: UIView?
+    /// The flat map has been whole behind it once: from then on it only waits for the world's ground.
+    var mapWasWhole = false
 
     /// What is seen now stays (at the start: the ground's colour) until `lift`: another style is loaded behind it.
     func cover(_ color: UIColor?) {
@@ -61,7 +63,7 @@ final class MapCanvasView: UIView {
         hang(c, over: map, atMost: 1.5)
     }
 
-    /// The map goes far away at once: what is seen now, its markers too, fades into what is there.
+    /// The map goes far away at once: what is seen now, its markers too, fades into what is there, as soon as the ground is, 0.6 s later at most.
     func fade() {
         guard curtain == nil, let picture = snapshotView(afterScreenUpdates: false) else { return }
         hang(picture, over: credit, atMost: 0.6)
@@ -72,7 +74,7 @@ final class MapCanvasView: UIView {
         c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         c.isUserInteractionEnabled = false
         insertSubview(c, aboveSubview: v)
-        curtain = c
+        (curtain, mapWasWhole) = (c, false)
         Task { [weak self, weak c] in // (with a slow network better a part of the map than none)
             try? await Task.sleep(for: .seconds(seconds))
             if let self, let c, curtain === c { lift() }
