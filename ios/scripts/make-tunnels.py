@@ -519,13 +519,18 @@ def underpasses(net, cache):
         over = float(np.nanmedian(at(f, s[:, None], np.linspace(-1.5, 1.5, 4))))
         f["clear"] = min(max(HIGH[x["sort"]] for x in f["mouths"]), over - 0.8)
         words.append("open" if over < 1.5 else "too low" if f["clear"] < 2.4 else "too steep" if max(climb(x["way"]) for x in f["mouths"]) > 0.24 else fit(f))
-        if words[-1] == "fits" and abs(f["turn"]) > math.radians(60): words[-1] = "too askew"
-    good = {tuple(np.round(x["p"][:2], 1)) for f, w in zip(some, words) if w == "fits" for x in f["mouths"]}
-    out = []
-    for f, w in zip(some, words):
-        if w != "fits": continue
-        f["mouths"] = [x for x in f["mouths"] if x["end"] == "far" or tuple(np.round(x["way"][-1][:2], 1)) in good]
-        if f["mouths"]: out.append(f)
+        # (a tube that stands before its slope is a tunnel's; here the step is another one's, as that of a ramp)
+        if words[-1] == "fits" and (abs(f["turn"]) > math.radians(60) or f["deep"] > 1.05): words[-1] = "too askew" if f["deep"] <= 1.05 else "before the step"
+    out, many = [f for f, w in zip(some, words) if w == "fits"], -1
+    while len(out) != many:
+        many = len(out)
+        pair(out)
+        # (what is built of it may be steep, too, or nothing)
+        good = [g["front"] for g in shaped(out) if len(g["holes"]) == len(openings(g["front"])) and max(climb(h["path"]) for h in g["holes"]) <= 0.24]
+        known, out = {tuple(np.round(x["p"][:2], 1)) for f in good for x in f["mouths"]}, []
+        for f in good:
+            f["mouths"] = [x for x in f["mouths"] if x["end"] == "far" or tuple(np.round(x["way"][-1][:2], 1)) in known]
+            if f["mouths"]: out.append(f)
     print("  underpasses:", len(m), "mouths on", len(some), "fronts:", dict(collections.Counter(words)), "with both mouths", len(out), flush=True)
     return out
 
