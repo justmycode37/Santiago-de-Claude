@@ -60,6 +60,7 @@ final class JourneyStore {
     private(set) var phase: Phase = .idle
     var query = TimeQuery()
     /// A stop on the way, with the time to spend there; `plan()` after changing it.
+    /// The first stop on the way, with those after it (JourneyStore+Vias.swift).
     var via: JourneyVia?
     /// A part of the chosen journey the traveller is looking at (its index in `Journey.parts`); the map keeps its
     /// colour and fades the rest. nil: the whole journey.
@@ -68,6 +69,8 @@ final class JourneyStore {
     var stepWanted: StepFocus?
     /// What the map was last fitted to (`JourneyFit`); nil once a step had the camera.
     @ObservationIgnored var fitted: String?
+    /// The stop on the way that is being dragged to another's place, on the trip's card.
+    @ObservationIgnored var draggedVia: Int?
     /// The ends of a trip that was just asked for, and the stop on the way: the map goes there while it is planned. nil: it is the same way again, or the app plans
     /// by itself (back in front, a better position).
     @ObservationIgnored private(set) var asked: [CLLocationCoordinate2D]?
@@ -461,7 +464,7 @@ final class JourneyStore {
         phase = .loading
         // (the same way at another time: the map shows it already)
         let isSameWay = plannedFrom.map { JourneyEnd($0).isSame(as: start) } == true && plannedTo.map { JourneyEnd($0).isSame(as: end) } == true && plannedVia == trip.via
-        if !keepSelection, !isAutomatic, !isSameWay { asked = [start, trip.via?.place, end].compactMap { $0?.coordinate } }
+        if !keepSelection, !isAutomatic, !isSameWay { asked = ([start] + (trip.via?.all.map(\.place) ?? []) + [end]).map(\.coordinate) }
         let planned = Planned(from: from, to: to, own: (app.origin ?? from, own, trip.via), detour: detour)
         task = Task { [weak self] in await self?.run(trip, planned, keep: keep, back: back, extraMin: settings.extraChangeMin) }
     }
@@ -483,7 +486,7 @@ final class JourneyStore {
         Kept(from: app.from, to: app.to, phase: phase, query: query, via: via, onboard: onboardJourney, planKey: planKey, linkKey: linkKey,
              shared: shared, isSharedMissing: isSharedMissing, sharedBySender: sharedBySender, join: join, detourKey: detourKey)
     }
-    private func goBack(to k: Kept) {
+    private func goBack(to k: Kept, because: String? = nil) {
         if app.from != k.from { app.from = k.from }
         if app.to != k.to { app.to = k.to }
         (query, via, onboardJourney, planKey, linkKey) = (k.query, k.via, k.onboard, k.planKey, k.linkKey)
@@ -491,7 +494,7 @@ final class JourneyStore {
         // (what was being planned there is asked for again)
         if k.phase == .loading { plan() } else { phase = k.phase }
         wentBack = true
-        if !k.isQuiet { say(JourneyTrip.Message.stays, felt(.warning)) }
+        if !k.isQuiet { say(because ?? JourneyTrip.Message.stays, felt(.warning)) }
     }
 
     /// The last plan got no answer, and what was on show before is again.
@@ -655,11 +658,13 @@ final class JourneyStore {
         } catch {
             if Task.isCancelled || started != generation { return }
             let isOutside = (error as? KanteError)?.isOutsideTimetable == true
-            if let back, !isOutside { return goBack(to: back) }
+            // (the vias as they are: nothing to try again)
+            let refusal = JourneyPlanner.viaRefusal(error)
+            if let back, !isOutside { return goBack(to: back, because: refusal) }
             detour = planned.detour
             if isBackFromDetour(noRoute: false) { return }
-            let text = await failure(error)
-            if started == generation { fail(text, canRetry: !isOutside && (error as? KanteError)?.reason != .off) }
+            let text = if let refusal { refusal } else { await failure(error) }
+            if started == generation { fail(text, canRetry: !isOutside && refusal == nil && (error as? KanteError)?.reason != .off) }
         }
     }
 
