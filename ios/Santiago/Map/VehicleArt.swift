@@ -30,8 +30,8 @@ enum VehicleArt {
         override func isEqual(_ o: Any?) -> Bool { (o as? Key)?.car == car }
     }
 
-    /// Whether that picture is drawn already.
-    static func has(_ car: Car) -> Bool { cache.object(forKey: Key(car)) != nil }
+    /// That picture, if it is drawn already.
+    static func drawn(_ car: Car) -> UIImage? { cache.object(forKey: Key(car)) }
 
     static func image(_ car: Car) -> UIImage {
         let key = Key(car)
@@ -40,7 +40,8 @@ enum VehicleArt {
             r.cgContext.translateBy(x: car.margin, y: car.margin)
             draw(car, r.cgContext)
         }
-        cache.setObject(image, forKey: key)
+        // (what it was to be drawn from went this moment: a plain one, for now)
+        if car.top.map({ VehicleTops.shared.picture($0) != nil }) ?? true { cache.setObject(image, forKey: key) }
         return image
     }
 

@@ -22,6 +22,7 @@ nonisolated struct LandOverview: Sendable {
     }
 
     var keys: Set<TileKey> { Set(places.keys) }
+    func contains(_ k: TileKey) -> Bool { places[k] != nil }
 
     /// The tile as swisstopo's service would send it.
     func tile(_ k: TileKey) -> Data? {

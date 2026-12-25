@@ -92,6 +92,8 @@ final class BuildingPart: WorldPart {
             }
             if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
         }
+        // (once more for what is under roofs, `cover`)
+        if world.vehicles > 0 { for d in draws where d.cell.canopies.contains(true) { for (p, has) in zip(d.cell.parts, d.cell.canopies) where has { triangles += Int(d.cell.span(p, d.level).count) / 3 } } }
         world.triangles += triangles
         world.calls += calls
         // (a level that was due during another change comes after it)
@@ -110,10 +112,13 @@ final class BuildingPart: WorldPart {
         store.move(to: new, gpu)
     }
 
-    /// What the trees need of the draws, who come after; and what the vehicles do, in steps, or the houses at the edge would come and go with every bus.
+    /// What the trees need of the draws, who come after; and what the vehicles do, in steps, and fewer only when it is well below, or the houses at the edge would come and go with every bus.
     private static let after = 60
     private var reserve = 0
-    private func after(_ world: WorldContext) -> Int { Self.after + (world.vehicleCalls + 19) / 20 * 20 }
+    private func after(_ world: WorldContext) -> Int {
+        let needs = Self.after + (world.vehicleCalls + 19) / 20 * 20
+        return needs > reserve || needs < reserve - 20 || world.vehicleCalls == 0 ? needs : reserve
+    }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
@@ -173,7 +178,7 @@ final class BuildingPart: WorldPart {
             if let fading { faces(e, frame, fading, fading: true) }
             if let canopy { canopies(e, frame, canopy, copies: 1) }
         case .decal: if let shadow { canopies(e, frame, shadow, copies: 4) }
-        case .moving: if let cover { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }
+        case .moving: if let cover, world.vehicles > 0 { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }
         case .glass: break
         }
     }

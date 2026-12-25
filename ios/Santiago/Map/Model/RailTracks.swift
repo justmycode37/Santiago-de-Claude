@@ -109,6 +109,37 @@ nonisolated struct RailTracks: Sendable {
         } }
     }
 
+    // MARK: The lines themselves, for the net they make (`TrackNet`)
+
+    func points(of line: Int32) -> ArraySlice<SIMD3<Int32>> { points[Int(starts[Int(line)])..<Int(starts[Int(line) + 1])] }
+    func kind(of line: Int32) -> Kind { kinds[Int(line)] }
+
+    /// A place on a line: between its points `point` and the next one, a share `t` of the way.
+    struct Place: Sendable { var line: Int32, point: Int, t: Double, away: Double, toward: SIMD2<Double> }
+
+    /// The nearest place of each line within `room` metres. `toward` of each: the way the line goes there, a metre long, to the east and to the north.
+    func places(near c: CLLocationCoordinate2D, room: Double) -> [Place] {
+        guard room >= 0, room < 10_000, abs(c.latitude) < 80, abs(c.longitude) < 180 else { return [] }
+        var out: [Place] = []
+        let m = SIMD2(cos(c.latitude * .pi / 180), 1) * 0.111_320, q = SIMD2(c.longitude * 1e6, c.latitude * 1e6), reach = SIMD2(room, room) / m
+        for x in Int32((q.x - reach.x) / Double(Self.wide))...Int32((q.x + reach.x) / Double(Self.wide)) { for y in Int32((q.y - reach.y) / Double(Self.tall))...Int32((q.y + reach.y) / Double(Self.tall)) {
+            let k = Self.key(x, y)
+            var low = 0, up = squares.count
+            while low < up { let i = (low + up) / 2; if squares[i].square < k { low = i + 1 } else { up = i } }
+            while low < squares.count, squares[low].square == k {
+                let e = squares[low], a = points[Int(e.point)], b = points[Int(e.point) + 1]
+                low += 1
+                let u = (SIMD2(Double(a.x), Double(a.y)) - q) * m, d = SIMD2(Double(b.x &- a.x), Double(b.y &- a.y)) * m, l2 = simd_length_squared(d)
+                guard l2 > 0 else { continue }
+                let t = min(1, max(0, -simd_dot(u, d) / l2)), away = simd_length(u + d * t)
+                guard away <= room else { continue }
+                let p = Place(line: e.line, point: Int(e.point - starts[Int(e.line)]), t: t, away: away, toward: d / l2.squareRoot())
+                if let i = out.firstIndex(where: { $0.line == p.line }) { if away < out[i].away { out[i] = p } } else { out.append(p) }
+            }
+        } }
+        return out.sorted { $0.away < $1.away }
+    }
+
     /// The app's own, read away from the main thread each time: some 12 MB, for whoever needs it to keep. nil without an app round this.
     @concurrent static func load() async -> RailTracks? {
         (Bundle.main.url(forResource: "rails", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "rails", withExtension: "bin"))

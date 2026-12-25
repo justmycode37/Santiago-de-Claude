@@ -65,8 +65,10 @@ import UniformTypeIdentifiers
         return (c.gpuEndTime - c.gpuStartTime, c.error)
     }
 
-    /// As on a map that stands still: a frame only when the world asks for one. - Returns: whether it came to `isDone`
-    func rest(_ camera: MapCamera, within seconds: Double = 30, until isDone: () throws -> Bool) async rethrows -> Bool {
+    /// As on a map that stands still: a frame only when the world asks for one.
+    /// - Parameter isStill: not before the world asks for no further frame either: what is drawn of a station is chosen ten times a second, and frames may come faster
+    /// - Returns: whether it came to `isDone`
+    func rest(_ camera: MapCamera, within seconds: Double = 30, isStill: Bool = false, until isDone: () throws -> Bool) async rethrows -> Bool {
         var isWanted = true
         renderer.wantsFrame = { isWanted = true }
         // (by the clock: on a busy Mac what is loaded and made beside the frames takes many times longer)
@@ -75,7 +77,7 @@ import UniformTypeIdentifiers
             if isWanted {
                 isWanted = false
                 await draw(camera)
-                if try isDone() { return true }
+                if !isStill || !isWanted, try isDone() { return true }
             } else {
                 // (what is asked for after the last frame asks for no other)
                 try? await Task.sleep(for: .milliseconds(2))
@@ -91,6 +93,19 @@ import UniformTypeIdentifiers
         let x = min(picture.width - 1, max(0, Int(p.x) * scale)), y = min(picture.height - 1, max(0, Int(p.y) * scale))
         picture.getBytes(&v, bytesPerRow: 4, from: MTLRegionMake2D(x, y, 1, 1), mipmapLevel: 0)
         return SIMD3(Double(v[2]), Double(v[1]), Double(v[0])) / 255
+    }
+
+    /// The same at many points, out of one piece of the picture: read one by one, thousands take seconds in the simulator.
+    func colours(_ points: [CGPoint]) -> [SIMD3<Double>] {
+        let at = points.map { (x: min(picture.width - 1, max(0, Int($0.x) * scale)), y: min(picture.height - 1, max(0, Int($0.y) * scale))) }
+        guard let west = at.map(\.x).min(), let east = at.map(\.x).max(), let top = at.map(\.y).min(), let foot = at.map(\.y).max() else { return [] }
+        let row = (east - west + 1) * 4
+        var v = [UInt8](repeating: 0, count: row * (foot - top + 1))
+        picture.getBytes(&v, bytesPerRow: row, from: MTLRegionMake2D(west, top, east - west + 1, foot - top + 1), mipmapLevel: 0)
+        return at.map { p in
+            let i = (p.y - top) * row + (p.x - west) * 4
+            return SIMD3(Double(v[i + 2]), Double(v[i + 1]), Double(v[i])) / 255
+        }
     }
 
     /// All of it: blue, green, red and nothing, a byte each.
