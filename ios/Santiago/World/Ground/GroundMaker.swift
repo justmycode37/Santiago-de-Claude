@@ -523,8 +523,13 @@ final class GroundMaker {
             } }
         } else { needed = (0..<count(kind, key)).map { i in (isInterim && i == 1) ? nil : tiles[need(kind, key, i)]?.blob } }
         let cacheShelf = (!isInterim && pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
+        let needsRopes = kind != .photo && key.level > GroundPages.cableways
+        let cachedRopes = needsRopes ? CablewayRopes.shared.index : nil
         let task = Task {
-            let (seconds, rawCopy) = await Self.renderPage(kind, key, drawing: drawing, bridges: bridges, photos: photos, needed: needed, to: to, shouldCopy: !isASTC && cacheShelf != nil)
+            // (which cableways hang in the air is read once, in a few hundredths of a second)
+            var ropes = cachedRopes
+            if needsRopes, ropes == nil { await CablewayRopes.shared.load(); ropes = CablewayRopes.shared.index }
+            let (seconds, rawCopy) = await Self.renderPage(kind, key, drawing: drawing, bridges: bridges, ropes: ropes, photos: photos, needed: needed, to: to, shouldCopy: !isASTC && cacheShelf != nil)
             let isWhole = !Task.isCancelled
             if isWhole, took.count < 1000 { took.append(seconds) }
             if turn == self.turn {
@@ -546,14 +551,14 @@ final class GroundMaker {
     }
 
     @concurrent private nonisolated static func renderPage(
-        _ kind: Kind, _ key: TileKey, drawing: GroundDrawing, bridges: BridgeIndex?,
+        _ kind: Kind, _ key: TileKey, drawing: GroundDrawing, bridges: BridgeIndex?, ropes: CablewayIndex?,
         photos: [(blob: TileBlob, x: Int, y: Int)], needed: [TileBlob?],
         to: Memory, shouldCopy: Bool
     ) async -> (Double, Data?) {
         let seconds: Double
         switch kind {
         case .photo: seconds = await GroundDrawing.photos(photos, to)
-        case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+        case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, ropes: ropes, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
         }
         let copy = (shouldCopy && !Task.isCancelled) ? Data(bytes: to.to, count: Self.rawPageBytes) : nil
         return (seconds, copy)

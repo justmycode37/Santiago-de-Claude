@@ -92,6 +92,11 @@ nonisolated struct GroundPages: Sendable {
     /// Metres from the eye within which level 0 would be sharp enough: half of it for each level more.
     static func distance(_ frame: WorldFrame, sharp: Double) -> Double { frame.focal * frame.scale / sharp / Double(side) / frame.anchor.metre }
 
+    /// The finest level whose pages show cableways as painted lines: nearer, their ropes are there themselves (`CablewayPart`).
+    static let cableways = 13
+    /// Metres from the eye from which on it is mostly such pages that are seen: a finer one reaches on for up to its own width, on the average for half of what they are cut from.
+    static func painted(_ frame: WorldFrame, sharp: Double) -> Double { distance(frame, sharp: sharp) / Double(1 << cableways) + 1700 }
+
     /// Which pages this frame is made of and which are missing. `fill` comes after it, once the frame has taken a layer for what is ready.
     /// - Parameters:
     ///   - sharp: pixels of the screen a pixel of the ground may cover

@@ -6,8 +6,8 @@ import simd
 
 /// Draws a page of the ground, away from the main thread.
 actor GroundDrawing {
-    /// Raised whenever 3D ground page drawing logic changes without editing `ground-*.json` (e.g. hiding painted cableway lines) so rendered page caches invalidate cleanly.
-    nonisolated static let drawVersion = 1
+    /// Raised whenever 3D ground page drawing logic changes without editing `ground-*.json` (3: cableways, 4: bridge-shape road caps, 5: ASTC/loading merge) so rendered page caches invalidate cleanly.
+    nonisolated static let drawVersion = 5
     /// A tile read, and which of its areas and lines each layer of the style takes: light and dark have layers of their own.
     private final class Read {
         let tile: VectorTile
@@ -102,7 +102,7 @@ actor GroundDrawing {
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, ropes: CablewayIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
         guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
@@ -119,7 +119,7 @@ actor GroundDrawing {
         if let decks, page.level >= BridgePart.level { tiles["base"]??.look(decks, key) }
         // 4 parallel workers × 2 tiles = 8 parsed tiles across all workers, matching the original single-worker memory ceiling.
         while read.count > 2, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
-        Self.draw(page, up: up, style, dark, decks: page.level >= BridgePart.level ? decks : nil, memory.to) { tiles[$0] ?? nil }
+        Self.draw(page, up: up, style, dark, decks: page.level >= BridgePart.level ? decks : nil, ropes: page.level > GroundPages.cableways ? ropes : nil, memory.to) { tiles[$0] ?? nil }
         Self.water(memory.to, style.water)
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
@@ -131,6 +131,7 @@ actor GroundDrawing {
         let n = Double(1 << Int(tile.level))
         return CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * (Double(tile.y) + Double(p.y) / Double(extent)) / n))) * 180 / .pi, longitude: (Double(tile.x) + Double(p.x) / Double(extent)) / n * 360 - 180)
     }
+    private static let hanging: Set<MapValue> = [.text("cable_car"), .text("chair_lift"), .text("gondola")]
     nonisolated private static func ways(_ f: VectorTile.Feature, _ layer: VectorTile.Layer) -> BridgeFile.Ways { [.text("rail"), .text("transit")].contains(layer.value(f, "class")) ? .rails : [.roads, .paths] }
 
     /// What of a bridge of the flat map no deck carries, as ranges of the layer's points.
@@ -150,7 +151,13 @@ actor GroundDrawing {
         }
     }
 
-    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, decks: BridgeIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
+    /// What of a cableway of the flat map no rope of the world goes along: the lifts beyond the border.
+    /// - Parameter lines: its lines, or what a deck has left of them, as ranges of `all`
+    private static func roped(_ lines: ArraySlice<Range<Int>>, of all: [SIMD2<Int32>], _ extent: Int, _ ropes: CablewayIndex, _ tile: TileKey) -> [Range<Int>] {
+        lines.filter { r in ropes.line(along: all[r].map { place($0, tile, extent) }) == nil }
+    }
+
+    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, decks: BridgeIndex?, ropes: CablewayIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
         let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = Self.srgbSpace
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
@@ -194,6 +201,7 @@ actor GroundDrawing {
 
             var lineStateSet = false
             let bend = l.bend / metres, tight = 3.0 / metres
+            let ropes = l.from == "transportation" && l.name.contains("aerialway") ? ropes : nil
             let brunnelKey: UInt32? = (decks != nil && isWay && read.transportHasBridge(layer)) ? layer.keys["brunnel"] : nil
             @inline(__always) func at(_ p: SIMD2<Int32>) -> CGPoint { CGPoint(x: Double(p.x) * scale - cornerX, y: Double(p.y) * scale - cornerY) }
 
@@ -229,6 +237,8 @@ actor GroundDrawing {
                         } else if isWay, let left = isOpen ? read.open[k] : read.left[k] {
                             (from, lines) = (left.points, left.lines[...]); if lines.isEmpty { continue }
                         }
+                        // (and what hangs in the air is not painted on the land)
+                        if let ropes, Self.hanging.contains(layer.value(f, "class")) { lines = roped(lines, of: from, layer.extent, ropes, GroundPages.parent(page, up: up))[...]; if lines.isEmpty { continue } }
 
                         let memo = (isOpen ? pair!.open : nil) ?? pair!.main
                         let rp = memo.get(f, tagsP: tagsP, tLo: safeLo, tHi: safeHi, valCount: valsCount) {
