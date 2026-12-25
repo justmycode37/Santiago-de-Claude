@@ -111,7 +111,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         tracking = mode
         adjust()
     }
-    @ObservationIgnored private var tracking = GpsMode.off
+    @ObservationIgnored private(set) var tracking = GpsMode.off
 
     /// In the background fixes keep coming only while there is a reason to (`LocationPlan.goesOnUnseen`), where the blue indicator says so.
     /// They never pause then: iOS would not start them again.

@@ -117,7 +117,7 @@ final class TrackingStore {
     @ObservationIgnored private var near: [String: RideWatch.NearTrip] = [:]
     /// The app is out of sight.
     @ObservationIgnored private(set) var isHidden = false
-    @ObservationIgnored private var keepsScreenOn = false { didSet { if keepsScreenOn != oldValue { StayAwake.set(keepsScreenOn, for: self) } } }
+    @ObservationIgnored private(set) var keepsScreenOn = false { didSet { if keepsScreenOn != oldValue { StayAwake.set(keepsScreenOn, for: self) } } }
 
     /// - Parameters:
     ///   - reopen: brings a kept journey back
@@ -353,7 +353,8 @@ final class TrackingStore {
         if let ask = follower?.note(fix, now: now) { walk(ask) }
     }
 
-    private func tick() {
+    /// Looks at where they are and what the clock says (every second or less often, `goRound`).
+    func tick() {
         guard follower != nil else { return }
         follower!.options = walking // (step-free, say, chosen on the way counts at once)
         if let ask = follower!.follow(now: now) { walk(ask) }
@@ -432,8 +433,8 @@ final class TrackingStore {
         if on {
             reminders.rules.hidden(f, now: now)
             keep(f)
-        } else {
             KeptTrip.settle()
+        } else {
             reminders.run(reminders.rules.shown())
             nextPoll = nil
             goRound() // (it may be in a longer pause)
