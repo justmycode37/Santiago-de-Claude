@@ -22,7 +22,7 @@ struct LastWayRow: View {
         }
     }
 
-    private var isSet: Bool { reminders.lastWay.map { $0.comes > now } == true }
+    private var isSet: Bool { reminders.lastWay.map { $0.comes > now } == true && !reminders.isDenied }
     private func hasBell(_ l: LastWay) -> Bool { isSet || LastWayReminder.isOffered(l, now: now) }
 
     private func bell(_ l: LastWay) -> some View {

@@ -138,6 +138,58 @@ final class LastWayStoreTests: XCTestCase {
         XCTAssertNil(live.reminders.lastWay)
     }
 
+    func testTheReminderGoesWhereThereIsNoLastWayAnyMore() async throws {
+        await open()
+        await until("it is known") { store.here != nil }
+        _ = await live.reminders.remind(of: try XCTUnwrap(store.here))
+        // (elsewhere; no answer says nothing)
+        engine.answer = .failure(KanteError(reason: .down))
+        place.here = LatLon(lat: 46.96, lon: 7.44)
+        look()
+        await until("no answer") { store.here == nil }
+        XCTAssertNotNil(notices.body)
+        engine.answer = .success([])
+        now = at("22:02")
+        look()
+        await until("it is taken back") { notices.body == nil }
+        XCTAssertNil(live.reminders.lastWay)
+    }
+
+    func testTheReminderGoesWithTheHomeItWasFor() async throws {
+        await open()
+        await until("it is known") { store.here != nil }
+        _ = await live.reminders.remind(of: try XCTUnwrap(store.here))
+        look()
+        XCTAssertNotNil(notices.body)
+        // (no answer for the new one)
+        engine.answer = .failure(KanteError(reason: .down))
+        search.saved.setRole(.home, HistoryPlace(title: "New street", sub: "", kind: "address", origin: "address", lat: home.lat, lon: home.lon + 0.1))
+        look()
+        XCTAssertNil(notices.body)
+        XCTAssertNil(live.reminders.lastWay)
+    }
+
+    func testAtHomeThePositionIsNotKeptFresh() async {
+        await open()
+        place.here = home
+        look()
+        XCTAssertFalse(store.needsPlace)
+        // (it runs out)
+        place.here = nil
+        now = at("22:09")
+        look()
+        XCTAssertFalse(store.needsPlace)
+        now = at("22:10")
+        look()
+        XCTAssertTrue(store.needsPlace, "now and then it looks whether they have gone out")
+        place.here = home
+        look()
+        XCTAssertFalse(store.needsPlace)
+        place.here = here
+        look()
+        XCTAssertTrue(store.needsPlace)
+    }
+
     func testNoReminderWhereNotificationsAreOff() async throws {
         notices.may = false
         let isSet = await live.reminders.remind(of: LastWay(leave: now.timeIntervalSince1970 + 7200, ride: now.timeIntervalSince1970 + 7800, from: here, asked: now.timeIntervalSince1970))
@@ -148,6 +200,7 @@ final class LastWayStoreTests: XCTestCase {
     func testATapPlansItInTime() async throws {
         await open()
         await until("it is known") { store.here != nil }
+        XCTAssertNil(search.app, "no page is there yet: the notification has started the app")
         live.openLastWay?()
         XCTAssertEqual(app.to?.coordinate.latitude ?? 0, home.lat, accuracy: 0.001)
         XCTAssertNil(app.from)
@@ -159,9 +212,11 @@ final class LastWayStoreTests: XCTestCase {
         app.to = AppPlace(id: "cinema", name: "Cinema", subtitle: nil, coordinate: here.coordinate, kind: .pin)
         app.journeys.plan()
         await until("the trip is planned") { app.journeys.plannedTo != nil }
-        let watching = Task { await store.watchThere("j") { self.at("22:30").timeIntervalSince1970 } }
+        // (live times have given the journey another id than the page was opened with)
+        let journey = Journey(way("22:20"))
+        let watching = Task { await store.watchThere { (journey.id, self.at("22:30").timeIntervalSince1970) } }
         await until("the way back is known") { store.there != nil }
-        XCTAssertEqual(store.there?.way.leave, at("00:01").timeIntervalSince1970)
+        XCTAssertEqual(store.there(journey)?.leave, at("00:01").timeIntervalSince1970)
         watching.cancel()
         await watching.value
         XCTAssertNil(store.there)
