@@ -203,7 +203,7 @@ private struct SkiDayLiftsRow: View {
                     names("Open", open)
                     names("Closed", closed)
                 }
-                if !isToday { Text("What opens on the day you go is not known yet.").font(.footnote).foregroundStyle(.secondary) }
+                if !isToday { Text("What opens on the day you go is not known yet.").font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10) }
             }
         }
     }
