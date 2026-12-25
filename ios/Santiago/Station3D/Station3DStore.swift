@@ -38,9 +38,10 @@ final class Station3DStore {
     @ObservationIgnored private var asked = 0
     private struct Doors: Equatable { var from: StationRouter.StopRef?; var to: StationRouter.StopRef? }
     @ObservationIgnored private var aimed: Doors?
-    /// Where the walk that was asked for reaches the platform: the nearest door is looked for from there, whatever way is shown meanwhile. nil: not
-    /// known yet, where the walk goes on along the platform to the train (`Station3DRequest.platformEnd`).
+    /// Where the walk that was asked for reaches the platform: the nearest door is looked for from there, whatever way is shown meanwhile. nil: it is
+    /// looked for once a door is, as the walk goes on along the platform to the train (`Station3DRequest.platformEnd`).
     @ObservationIgnored private var platformEnd: Station3D.XY?
+    @ObservationIgnored private var platformEnds = PlatformEnds()
 
     // Find your way
     private(set) var choices: StationChoices?
@@ -108,6 +109,7 @@ final class Station3DStore {
             try Task.checkCancellation()
             if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: model.levels.floor(of: level)) }
             (self.model, controller, route, state) = (model, c, first, c.state)
+            platformEnds = PlatformEnds()
             platformEnd = request.to?.isSpot == true && model.layout == nil ? nil : first?.points.last?.xy
             // (light turned to dark meanwhile)
             await c.setLook(self.look)
@@ -277,8 +279,9 @@ final class Station3DStore {
     private func door(of role: StationTrain.Role) async {
         if let r = ride(role), r.wantsNearestDoor, let shown = r.shown {
             let ask = asked
-            if platformEnd == nil, let model { platformEnd = await Self.platformEnd(of: request, in: model, prefs) }
-            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: platformEnd, coaches: shown.coaches, missing: r.plan?.missing)
+            var end = platformEnd
+            if end == nil, let model { end = await platformEnds.end(prefs) { [request, prefs] in await Self.platformEnd(of: request, in: model, prefs) } }
+            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: end, coaches: shown.coaches, missing: r.plan?.missing)
             guard ask == asked, !Task.isCancelled else { return }
             if let p { update(role) { ($0.nearestWhy, $0.plan) = (r.plan?.missing, p) } }
         }

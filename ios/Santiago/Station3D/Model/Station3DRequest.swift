@@ -82,3 +82,12 @@ nonisolated struct Station3DRequest: Hashable, Sendable, Identifiable {
         return StationRouter.route(model, from: from.endpoint(in: model), to: to.anywhere.endpoint(in: model), prefs: prefs)?.points.last?.xy
     }
 }
+
+/// The same, worked out once for each way of walking: also where there is no way, and for all who ask meanwhile.
+nonisolated struct PlatformEnds: Sendable {
+    private let found = AnswerCache<Station3D.XY?>(limit: 4)
+
+    func end(_ prefs: StationRouter.Prefs, look: @escaping @Sendable () async -> Station3D.XY?) async -> Station3D.XY? {
+        await found.value("\(prefs.hashValue)", keep: { _ in .infinity }, make: look)
+    }
+}
