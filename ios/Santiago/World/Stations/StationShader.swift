@@ -125,7 +125,7 @@ enum StationShader {
     vertex Well wellVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]], device const Mouth* mouths [[buffer(4)]]) {
         Out o = cornerOut(corners[i], w, place);
         Well r = { clipOf(w, o.p), o.p, o.n, o.shade, o.tone, corners[i].u };
-        float h = place.at(float3(0, 0, mouths[r.well].height)).z + 0.03;
+        float h = place.at(float3(0, 0, mouths[r.well].height + 0.03)).z;
         // (the eye is above the mouth, or there is nothing to see)
         float t = h < -0.5 && o.p.z < h ? h / o.p.z : 1;
         float4 q = clipOf(w, o.p * t);
@@ -137,7 +137,7 @@ enum StationShader {
     }
     fragment float4 wellFragment(Well in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Mouth* mouths [[buffer(4)]], constant float& shown [[buffer(3)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         Mouth m = mouths[in.well];
-        float h = m.height * place.rise + place.offset.z + 0.03;
+        float h = (m.height + 0.03) * place.rise + place.offset.z;
         if (h > -0.5) discard_fragment();
         float2 q = in.p.xy * min(1.0, h / min(in.p.z, h)), d = q - (m.middle * place.scale + place.offset.xy);
         float2 a = abs(float2(dot(d, m.along), dot(d, float2(-m.along.y, m.along.x)))) / place.scale;
@@ -188,7 +188,7 @@ enum StationShader {
         float3 eye = place.at(p);
         Shadow o;
         o.at = c.nz < 32 || high < 1 ? float4(0, 0, 0, 1) : forward(w, clipOf(w, eye), eye, place.c + 0.2);
-        o.much = w.shade * 0.24 * (1 - smoothstep(600.0, 1500.0, length(eye))) * place.rise;
+        o.much = w.shade * 0.24 * (1 - smoothstep(600.0, 1500.0, length(eye))) * w.rise;
         return o;
     }
     fragment float4 sheetShadowFragment(Shadow in [[stage_in]]) { return float4(0, 0, 0, in.much); }

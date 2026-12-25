@@ -167,7 +167,7 @@ nonisolated struct LandTree: Sendable {
         measure(frame)
         let fine: Float = isLight ? 0 : 1
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
-        let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor, rise = frame.rise
+        let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor
         let land = DatedSet.land.now, landTable = WorldIndex.app?.landTable(day: land.day, version: land.version)
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {

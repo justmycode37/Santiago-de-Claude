@@ -71,13 +71,14 @@ enum WorldShaders {
     /// How much of its height everything has here (`WorldFrame.order`).
     inline float orderOf(constant World& w) { return max(w.rise, \(Float(WorldFrame.least))); }
 
-    /// `p`: metres round the eye, as everywhere in the world's shaders. On a map that lies flat, or nearly, it is where that is, with the depth it has at `orderOf`.
+    /// `p`: metres round the eye, as everywhere in the world's shaders. On a map that lies flat, or nearly, it is where that is, with the depth it has at `orderOf`:
+    /// seen from up there, a metre higher is a metre nearer. (Linear in `p`, so that it is right all over a triangle of many kilometres: some of its corners may be beside the eye, or behind it.)
     inline float4 clipOf(constant World& w, float3 p) {
         float4 at = w.clip * float4(p, 1);
         float order = orderOf(w);
         if (w.rise >= order) return at;
         float4 flat = w.clip * float4(p.xy, (p.z + w.eyeHeight) * (w.rise / order) - w.eyeHeight, 1);
-        if (at.w > 0) flat.z *= flat.w / at.w;
+        flat.z += (flat.w - at.w) * (flat.z / max(w.eyeHeight, 60.0));
         return flat;
     }
 

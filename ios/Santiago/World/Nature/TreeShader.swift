@@ -125,10 +125,10 @@ nonisolated enum TreeShader {
         float sunk = min(3.0, s.away * t.slack);
         float3 p = s.foot + float3(q, (middle + sunk - dot(lean, q) * steep) * t.heights.z);
         // (a little towards the eye, or the land it lies on would hide it)
-        p *= 1 - min(0.05, (0.2 + 1.5 * sunk) / max(1.0, s.away));
+        p *= 1 - min(0.05, (0.2 + 1.5 * sunk) * t.heights.z / max(1.0, s.away));
         o.at = clipOf(w, p);
         // (land that rises half a metre beside the tree still lies under it)
-        o.nearer = min(0.05, 0.5 / max(1.0, max(-s.foot.z, s.away / 4)));
+        o.nearer = min(0.05, 0.5 * t.heights.z / max(1.0, max(-s.foot.z, s.away / 4)));
         return o;
     }
     // Away from the trunk it is that much nearer to the eye; at the trunk it would climb it.
