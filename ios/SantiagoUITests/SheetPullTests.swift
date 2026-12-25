@@ -59,9 +59,10 @@ final class SheetPullTests: XCTestCase {
         open("tracking-pull:Thun>Winterthur")
         try XCTSkipUnless(step.waitForExistence(timeout: 90), "no journey came")
         rest(of: step)
-        let foot = end.frame.minY
-        func isSeen() -> Bool { start.exists && start.frame.minY > app.frame.height * 0.5 + 100 && start.frame.maxY < foot }
-        for _ in 0..<25 where !isSeen() { drag(foot - 170, foot - 20, .fast) }
+        // (the finger begins in the list, which the step under way is at the top of: on what to do now over it, it pulls the sheet)
+        let foot = end.frame.minY, top = step.frame.minY + 12
+        func isSeen() -> Bool { start.exists && start.frame.minY > top - 20 && start.frame.maxY < foot }
+        for _ in 0..<25 where !isSeen() { drag(top, top + 130, .fast) }
         XCTAssertTrue(isSeen(), "the list does not come to its start")
         rest(of: start)
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
