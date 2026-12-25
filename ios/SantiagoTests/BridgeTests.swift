@@ -387,6 +387,9 @@ struct BridgeTests {
         let top = try Self.top([Self.road([SIMD3(-60, 3, 540), SIMD3(0, 3, 540)], 2, 4, id: 1), Self.road([SIMD3(-60, -3, 540), SIMD3(0, -3, 540)], 2, 4, id: 2), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, 12, id: 3)])
         for y in stride(from: -6.2, through: 6.2, by: 0.4) { #expect(!top(-0.3, y).isEmpty && !top(0.3, y).isEmpty, "\(y)") }
         #expect(top(-30, 0).isEmpty && top(-30, 6).isEmpty)
+        // One on a wider slab gets no narrower: that has another colour, and in the dark it was a light patch beside the road.
+        let line = [SIMD3(-60.0, 3, 540), SIMD3(0, 3, 540)], i = try Self.index([Piece(way: 3, joined: 2, width: 8, id: 1, body: 1, line: line), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, 12, id: 3)], [Body(joined: 2, line: line, left: 5, right: 5)])
+        #expect(!Self.tops(try Self.mesh(i) { _ in 510 })(-1, 7.2).isEmpty)
     }
 
     /// The slip roads of the A9 by Vevey come to it in one bend, along the survey's link, and that is no square deck of its own.
