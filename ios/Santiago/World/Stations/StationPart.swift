@@ -228,6 +228,7 @@ final class StationPart: WorldPart, WorldRails {
                 insertPick(s.row, unseen: isSeen ? 0 : 1, away: away, limit: slots)
             }
             for pick in picks {
+                room -= sizes[pick.row] ?? 0
                 coming.insert(pick.row)
                 fetch(pick.row, read, gpu, world, land.sheets(in: Self.square(read.file.rows[pick.row])), land.version)
             }
