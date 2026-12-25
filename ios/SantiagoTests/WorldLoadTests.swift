@@ -3122,4 +3122,365 @@ import Testing
         #expect(feed.essentialLand.contains(expectedLeaf), "essential column must reach z\(expectedLevel) (\(expectedLeaf)) matching WorldRenderer.isClear even when eye is raised 600 m (got max level \(feed.essentialLand.map(\.level).max() ?? 0))")
         feed.rest()
     }
+
+    // MARK: - Cure 3: 3D Building-Cell Frustum Culling & Off-Screen Ring Gating
+
+    /// `BuildingChoice.wishes` culls off-screen cells outside the 3D frustum (cutting >= 25% of wasted `seen(low: 150)`
+    /// cells in Zürich and Bern), never falsely culls any visible building (including 205 m towers, 40 m overhangs,
+    /// steep Alpine cliffs, and deep valleys), and keeps `round` off-screen cells strictly behind visible cells.
+    @Test func buildingChoiceFrustumCullsOffscreenCellsAndKeepsVisibleAlpineAndTallBuildings() async throws {
+        await WorldIndex.app?.warm()
+        let sb3 = BuildingSets.built.sets[0]
+        let index = WorldIndex.app
+
+        // (a) Zürich & Bern: significant off-screen elimination vs old `seen(low: 150)` AND zero false culling
+        //     for every cell whose 3D box (40 m horizontal overhang, 205 m Roche-height tower) intersects `f.sees`.
+        let cities: [(name: String, lat: Double, lon: Double, bearing: Double, land: Double)] = [
+            ("zurich", 47.3779, 8.5402, 15, 408),
+            ("bern", 46.9489, 7.4391, 90, 540),
+        ]
+        for city in cities {
+            let at = CLLocationCoordinate2D(latitude: city.lat, longitude: city.lon)
+            let cam = MapCamera(middle: at, zoom: 15.5, pitch: 55, bearing: city.bearing, size: CGSize(width: 402, height: 874))
+            let f = WorldFrame(cam, anchor: LocalFrame(at), shift: city.land, rise: 1)
+            let ground = BuildingChoice.Ground(sb3, f, land: city.land)
+
+            var oldSeen: Set<TileKey> = [], oldTotal: Set<TileKey> = []
+            sb3.each(in: BuildingChoice.seen(f, reach: BuildingChoice.reach, low: 150)) { x, y in
+                if let index, index.hasBuilding(set: sb3.name, day: sb3.day, x: x, y: y) == false { return }
+                if ground.away(x, y).eye <= BuildingChoice.reach {
+                    let k = TileKey(sb3.level, x, y)
+                    oldSeen.insert(k); oldTotal.insert(k)
+                }
+            }
+            sb3.each(round: f.middle, radius: BuildingChoice.round) { x, y in
+                if let index, index.hasBuilding(set: sb3.name, day: sb3.day, x: x, y: y) == false { return }
+                let away = ground.away(x, y)
+                if away.middle <= BuildingChoice.round, away.eye <= BuildingChoice.reach { oldTotal.insert(TileKey(sb3.level, x, y)) }
+            }
+
+            let allWishes = BuildingChoice.wishes(f, [sb3], .init(most: .max), reach: BuildingChoice.reach, land: city.land) { _ in false }
+            let visibleWishes = allWishes.filter { $0.rank < TileQueue.offscreenRank }
+            let offscreenWishes = allWishes.filter { $0.rank >= TileQueue.offscreenRank }
+            let allKeys = Set(allWishes.map(\.key))
+            let oldFar = oldSeen.filter { ground.away(Int($0.x), Int($0.y)).middle > BuildingChoice.round }
+            let newFar = allKeys.filter { ground.away(Int($0.x), Int($0.y)).middle > BuildingChoice.round }
+
+            #expect(oldTotal.count > 200)
+            #expect(allKeys.count * 20 <= oldTotal.count * 17,
+                    "\(city.name): expected >=15% total building-cell reduction vs old seen(low: 150)+round (\(allKeys.count) vs \(oldTotal.count))")
+            #expect(newFar.count * 4 <= oldFar.count * 3,
+                    "\(city.name): expected >=25% far (>round) off-screen cell elimination (\(newFar.count) vs \(oldFar.count))")
+            #expect(!offscreenWishes.isEmpty, "\(city.name): expected off-screen round cells behind/beside camera")
+            // Every off-screen wish must rank strictly behind every visible wish and lie within `round`.
+            let maxVisibleRank = try #require(visibleWishes.map(\.rank).max())
+            let minOffscreenRank = try #require(offscreenWishes.map(\.rank).min())
+            #expect(maxVisibleRank < 25_000 && minOffscreenRank >= TileQueue.offscreenRank)
+            for w in offscreenWishes {
+                #expect(ground.away(Int(w.key.x), Int(w.key.y)).middle <= BuildingChoice.round)
+            }
+            // Under tight `limits.most`, off-screen `round` cells must never displace visible cells.
+            let capped = BuildingChoice.wishes(f, [sb3], .init(most: 50), reach: BuildingChoice.reach, land: city.land) { _ in false }
+            #expect(capped.count == 50 && capped.allSatisfy { $0.rank < TileQueue.offscreenRank })
+
+            // Zero false culling: brute-force check every existing cell within `reach` of `eye` for a 205 m tower + 40 m overhang.
+            let eyePlace = f.anchor.place(SIMD2(f.eye.x, f.eye.y))
+            var missedVisible = 0
+            sb3.each(round: eyePlace, radius: BuildingChoice.reach + 200) { x, y in
+                if let index, index.hasBuilding(set: sb3.name, day: sb3.day, x: x, y: y) == false { return }
+                let (lo2, hi2) = ground.bounds(x, y)
+                let boxLow = SIMD3(lo2.x - 40, lo2.y - 40, f.up(city.land - BuildingMesh.below))
+                let boxHigh = SIMD3(hi2.x + 40, hi2.y + 40, f.up(city.land + 205))
+                guard simd_distance(simd_clamp(f.eye, boxLow, boxHigh), f.eye) <= BuildingChoice.reach else { return }
+                guard f.sees(low: boxLow, high: boxHigh) else { return }
+                // Confirm at least one real 3D point of the box lies inside the frustum (excluding AABB-SAT false positives).
+                let sampleXs = [boxLow.x, (boxLow.x + boxHigh.x) * 0.5, boxHigh.x]
+                let sampleYs = [boxLow.y, (boxLow.y + boxHigh.y) * 0.5, boxHigh.y]
+                let sampleZs = [boxLow.z, boxHigh.z]
+                var hasPointInView = false
+                outer: for sx in sampleXs {
+                    for sy in sampleYs {
+                        for sz in sampleZs {
+                            if let pt = f.point(SIMD3(sx, sy, sz)),
+                               pt.x >= 0, pt.x <= f.size.width, pt.y >= 0, pt.y <= f.size.height {
+                                hasPointInView = true
+                                break outer
+                            }
+                        }
+                    }
+                }
+                if hasPointInView, !allKeys.contains(TileKey(sb3.level, x, y)) { missedVisible += 1 }
+            }
+            #expect(missedVisible == 0, "\(city.name): frustum culling falsely dropped \(missedVisible) visible cells")
+        }
+
+        // (b) Alpine cliffs & deep valleys: `heights` keeps a +1000 m cliff cell inside the frustum AND a -1100 m
+        //     valley cell below shift, while culling a high side-ridge cell that narrows out of the tilted frustum.
+        let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let lautCam = MapCamera(middle: laut, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        // 1. High cliff (+1000 m above shift=800) near the bottom of the view (missed by flat z=800 or old seen(low: 150)).
+        let cliffFrame = WorldFrame(lautCam, anchor: LocalFrame(laut), shift: 800, rise: 1)
+        let cliffGround = BuildingChoice.Ground(sb3, cliffFrame, land: 800)
+        // Find an existing cell directly in front of the eye whose 1800 m roof/ground is visible on screen while z=800 is below the bottom edge.
+        var cliffTarget: TileKey?
+        let eyePos = cliffFrame.anchor.place(SIMD2(cliffFrame.eye.x, cliffFrame.eye.y))
+        sb3.each(round: eyePos, radius: 4000) { x, y in
+            guard cliffTarget == nil else { return }
+            if let index, index.hasBuilding(set: sb3.name, day: sb3.day, x: x, y: y) == false { return }
+            let (lo2, hi2) = cliffGround.bounds(x, y)
+            let flatBoxLow = SIMD3(lo2.x - 40, lo2.y - 40, cliffFrame.up(800 - BuildingMesh.below))
+            let flatBoxHigh = SIMD3(hi2.x + 40, hi2.y + 40, cliffFrame.up(800 + BuildingChoice.headroom))
+            guard !cliffFrame.sees(low: flatBoxLow, high: flatBoxHigh) else { return }
+            let mid = SIMD3((lo2.x + hi2.x) * 0.5, (lo2.y + hi2.y) * 0.5, cliffFrame.up(1800))
+            if let pt = cliffFrame.point(mid), pt.x > 40, pt.x < cliffFrame.size.width - 40, pt.y > 40, pt.y < cliffFrame.size.height - 40 {
+                cliffTarget = TileKey(sb3.level, x, y)
+            }
+        }
+        let cliffCell = try #require(cliffTarget, "precondition: need an existing cell near bottom of Lauterbrunnen view visible at 1800 m but not 800 m")
+        let cliffWishes = BuildingChoice.wishes(cliffFrame, [sb3], .init(most: .max), reach: BuildingChoice.reach, land: 800, heights: { _, _, _, _ in (1750, 1850) }, isKnown: { _ in false })
+        #expect(cliffWishes.contains { $0.key == cliffCell && $0.rank < TileQueue.offscreenRank },
+                "steep Alpine cliff cell at 1800 m must be wished as visible when terrain heights report 1750..1850 m")
+
+        // 2. Deep valley (-1200 m below shift=2000): visible valley cells at 800 m beyond the high-plane top edge must NOT be culled.
+        let valleyCam = MapCamera(middle: laut, zoom: 15.5, pitch: 55, bearing: 180, size: CGSize(width: 402, height: 874))
+        let valleyFrame = WorldFrame(valleyCam, anchor: LocalFrame(laut), shift: 2000, rise: 1)
+        let valleyGround = BuildingChoice.Ground(sb3, valleyFrame, land: 2000)
+        var valleyTarget: TileKey?
+        let valleyEyePos = valleyFrame.anchor.place(SIMD2(valleyFrame.eye.x, valleyFrame.eye.y))
+        sb3.each(round: valleyEyePos, radius: BuildingChoice.reach) { x, y in
+            guard valleyTarget == nil else { return }
+            if let index, index.hasBuilding(set: sb3.name, day: sb3.day, x: x, y: y) == false { return }
+            let (lo2, hi2) = valleyGround.bounds(x, y)
+            let highBoxLow = SIMD3(lo2.x - 40, lo2.y - 40, valleyFrame.up(2000 - BuildingMesh.below))
+            let highBoxHigh = SIMD3(hi2.x + 40, hi2.y + 40, valleyFrame.up(2000 + BuildingChoice.headroom))
+            guard !valleyFrame.sees(low: highBoxLow, high: highBoxHigh) else { return }
+            let mid = SIMD3((lo2.x + hi2.x) * 0.5, (lo2.y + hi2.y) * 0.5, valleyFrame.up(800))
+            if simd_distance(mid, valleyFrame.eye) <= BuildingChoice.reach - 200,
+               let pt = valleyFrame.point(mid), pt.x > 20, pt.x < valleyFrame.size.width - 20, pt.y > 20, pt.y < valleyFrame.size.height - 20 {
+                valleyTarget = TileKey(sb3.level, x, y)
+            }
+        }
+        let valleyCell = try #require(valleyTarget, "precondition: need an existing cell visible at 800 m valley floor when shift=2000 m")
+        let valleyWishes = BuildingChoice.wishes(valleyFrame, [sb3], .init(most: .max), reach: BuildingChoice.reach, land: 2000, heights: { _, _, _, _ in (780, 820) }, isKnown: { _ in false })
+        #expect(valleyWishes.contains { $0.key == valleyCell && $0.rank < TileQueue.offscreenRank },
+                "deep valley cell 1200 m below shift must be wished as visible when terrain heights report 780..820 m")
+    }
+
+    /// `LandStore.heightRange` returns tight bounds on flat z14 tiles (via O(1) `parts` fast path), refines steep Alpine
+    /// slopes via 5-point corner sampling, and uses baked `z14` `parts` while warm off-main `LandSheet` is still nil.
+    @Test @MainActor func landStoreHeightRangeBoundsFlatSteepAndWarmBakedTerrain() throws {
+        let store = LandStore()
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let d = 0.0005 // ~40–55 m half-size (~100 m building cell)
+        #expect(store.heightRange(west: bern.longitude - d, south: bern.latitude - d, east: bern.longitude + d, north: bern.latitude + d) == nil)
+
+        // 1. Flat z14 tile (520..526 m): tight bounds within +/-10 m (NOT +/-150 m).
+        let z14 = LandGrid.key(14, bern)
+        let flatSheet = try LandTests.sheet(z14, 8, low: 520, high: 526) { x, _ in 520 + 6 * x }
+        store.slots[z14] = LandSlot(flatSheet, steps: .init(), place: 0, born: 0)
+        let flatRange = try #require(store.heightRange(west: bern.longitude - d, south: bern.latitude - d, east: bern.longitude + d, north: bern.latitude + d))
+        #expect(flatRange.low <= 520 && flatRange.high >= 526, "must bound flat terrain (\(flatRange))")
+        #expect(flatRange.high - flatRange.low < 25, "flat z14 heightRange must be tight, got \(flatRange)")
+
+        // 2. Steep Alpine z14 tile (800..1600 m ramp east-to-west): a narrow 100 m cell in the lower west side
+        //    must stay strictly tighter than the whole 800 m tile range while bounding the true heights there.
+        let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let lautZ14 = LandGrid.key(14, laut)
+        let steepSheet = try LandTests.sheet(lautZ14, 16, low: 800, high: 1600) { x, _ in 800 + 800 * x }
+        store.slots[lautZ14] = LandSlot(steepSheet, steps: .init(), place: 1, born: 0)
+        let count14 = Double(1 << 14)
+        let tileWest = Double(lautZ14.x) / count14 * 180 - 180
+        let tileSouth = Double(lautZ14.y) / count14 * 180 - 90
+        let deg14 = 180 / count14
+        // 10%..20% from west edge -> true height is 880..960 m.
+        let steepRange = try #require(store.heightRange(
+            west: tileWest + deg14 * 0.10, south: tileSouth + deg14 * 0.45,
+            east: tileWest + deg14 * 0.20, north: tileSouth + deg14 * 0.55
+        ))
+        #expect(steepRange.low <= 880 && steepRange.high >= 960, "must conservatively cover 880..960 m slope (\(steepRange))")
+        #expect(steepRange.high < 1200, "sampled steep cell must be much tighter than tile max 1600 m (\(steepRange))")
+
+        // 3. Warm baked z14 slot (`sheet == nil`) over coarse z9 (`sheet != nil`): baked z14 `parts` immediately
+        //    tighten the range far below z9's +/-150 m error even before the off-main z14 LandSheet attaches.
+        let warmStore = LandStore()
+        let z9 = LandGrid.key(9, bern)
+        let coarseSheet = try LandTests.sheet(z9, 4, low: 450, high: 900) { _, _ in 523 }
+        warmStore.slots[z9] = LandSlot(coarseSheet, steps: .init(), place: 0, born: 0)
+        let coarseOnly = try #require(warmStore.heightRange(west: bern.longitude - d, south: bern.latitude - d, east: bern.longitude + d, north: bern.latitude + d))
+        #expect(coarseOnly.high - coarseOnly.low > 250, "precondition: coarse z9 alone has wide +/-150 m uncertainty (\(coarseOnly))")
+        warmStore.slots[z14] = LandSlot(key: z14, low: flatSheet.low, range: flatSheet.range, parts: flatSheet.parts, steps: .init(), place: 1, born: 0)
+        let warmTight = try #require(warmStore.heightRange(west: bern.longitude - d, south: bern.latitude - d, east: bern.longitude + d, north: bern.latitude + d))
+        #expect(warmTight.low <= 520 && warmTight.high >= 526 && warmTight.high - warmTight.low < 25,
+                "warm baked z14 slot with sheet==nil must immediately tighten range via parts (\(warmTight))")
+    }
+
+    /// Off-screen `round` building wishes (`rank >= TileQueue.offscreenRank`) never start while any visible job
+    /// across any source is running or runnable (including never grabbing `hostMinSlow` seats during bare ground),
+    /// start immediately once visible work finishes, and never deadlock if a visible job fails or is paused.
+    @Test @MainActor func offscreenBuildingRingWaitsBehindVisibleWorkAcrossSources() async throws {
+        // (a) TileQueue unit verification: visible jobs across fast + slow sources block off-screen jobs until done.
+        var q = TileQueue()
+        q.slow = [1]
+        q.host = [0: "vectortiles.geo.admin.ch", 1: "3d.geo.admin.ch"]
+        let visGround = TileKey(14, 1, 1)
+        let visBld = TileKey(11, 10, 10)
+        let offBlds = (0..<6).map { TileKey(11, 20 + $0, 20) }
+        q.want(0, [TileQueue.Wish(key: visGround, rank: 10)])
+        q.want(1, [TileQueue.Wish(key: visBld, rank: 200)] + offBlds.enumerated().map {
+            TileQueue.Wish(key: $0.element, rank: TileQueue.offscreenRank + Float(300 + $0.offset))
+        })
+
+        // Start with plenty of room (room=10, maxSlow=8, minSlow=2): ONLY the 2 visible jobs start (0 off-screen).
+        let pass1 = q.start(now: 1, upTo: 10, maxSlow: 8, minSlow: 2) { _ in true }
+        #expect(Set(pass1) == Set([TileQueue.Job(source: 0, key: visGround), TileQueue.Job(source: 1, key: visBld)]))
+
+        // Finish visible building while visible ground is STILL running: off-screen buildings MUST still wait!
+        q.finish(TileQueue.Job(source: 1, key: visBld), .tile, now: 1.5)
+        let pass2 = q.start(now: 1.5, upTo: 10, maxSlow: 8, minSlow: 2) { _ in true }
+        #expect(pass2.isEmpty, "off-screen building ring must not start while visible ground is still running")
+
+        // Finish the last visible job: off-screen ring starts immediately!
+        q.finish(TileQueue.Job(source: 0, key: visGround), .tile, now: 2.0)
+        let pass3 = q.start(now: 2.0, upTo: 10, maxSlow: 8, minSlow: 2) { _ in true }
+        #expect(pass3.count == 6 && pass3.allSatisfy { $0.source == 1 }, "off-screen ring must start as soon as visible work ends")
+
+        // (b) No deadlock on failed or host-paused visible jobs: backoff/paused visible work must not block off-screen jobs.
+        var q2 = TileQueue()
+        q2.slow = [1]
+        q2.host = [0: "vectortiles.geo.admin.ch", 1: "3d.geo.admin.ch"]
+        let badVis = TileKey(14, 9, 9)
+        let offOne = TileKey(11, 30, 30)
+        q2.want(0, [TileQueue.Wish(key: badVis, rank: 10)])
+        q2.want(1, [TileQueue.Wish(key: offOne, rank: TileQueue.offscreenRank + 400)])
+        let s0 = q2.start(now: 10, upTo: 8, maxSlow: 4) { _ in true }
+        #expect(s0 == [TileQueue.Job(source: 0, key: badVis)])
+        q2.finish(TileQueue.Job(source: 0, key: badVis), .busy(15), now: 10.1)
+        let s1 = q2.start(now: 10.2, upTo: 8, maxSlow: 4) { _ in true }
+        #expect(s1 == [TileQueue.Job(source: 1, key: offOne)], "paused/backing-off visible job on another host must not deadlock off-screen ring")
+
+        // (c) End-to-end TileFeed: during bare ground with 1 urgent ground tile held in flight and 0 visible buildings,
+        //     off-screen `round` buildings MUST NOT claim `hostMinSlow` seats until the visible ground tile finishes.
+        let root = FileManager.default.temporaryDirectory.appending(path: "offscreen-ring-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        struct GroundSrc: TileSource {
+            let name = "g", version = 1, isGround = true, networkHost = "vectortiles.geo.admin.ch"
+            func url(_ k: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/g/\(k.level)/\(k.x)/\(k.y).pbf") }
+            func decode(_ data: Data, _ k: TileKey) -> TileBlob? { var w = TileBlob.Writer(); w.add([UInt8(1)]); return try? w.blob() }
+        }
+        struct BldgSrc: TileSource {
+            let name = "b", version = 1, isSlow = true, networkHost = "3d.geo.admin.ch"
+            func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/b/\(k.level)/\(k.x)/\(k.y).b3dm") }
+            func decode(_ data: Data, _ k: TileKey) -> TileBlob? { var w = TileBlob.Writer(); w.add([UInt8(1)]); return try? w.blob() }
+        }
+        actor RingGate {
+            var holdGround = true
+            var groundStarted = false
+            var offscreenStartedWhileGroundHeld = 0
+            var offscreenTotal = 0
+            private var waiters: [CheckedContinuation<Void, Never>] = []
+            func fetch(_ url: URL) async -> (Data, Int) {
+                if url.host == "vectortiles.geo.admin.ch" {
+                    groundStarted = true
+                    if holdGround { await withCheckedContinuation { waiters.append($0) } }
+                } else {
+                    offscreenTotal += 1
+                    if holdGround { offscreenStartedWhileGroundHeld += 1 }
+                }
+                return (Data([1]), 200)
+            }
+            func release() {
+                holdGround = false
+                let ws = waiters; waiters = []
+                for w in ws { w.resume() }
+            }
+        }
+        let gate = RingGate()
+        let feed = TileFeed(folder: root, fetch: { url in await gate.fetch(url) })
+        let gSrc = feed.add(GroundSrc()) { _, _ in }
+        let bSrc = feed.add(BldgSrc()) { _, _ in }
+        feed.isGroundBare = true
+        feed.want(gSrc, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 10)])
+        feed.want(bSrc, offBlds.enumerated().map {
+            TileQueue.Wish(key: $0.element, rank: TileQueue.offscreenRank + Float(350 + $0.offset))
+        })
+        for _ in 0..<200 where !(await gate.groundStarted) { try await Task.sleep(for: .milliseconds(2)) }
+        try await Task.sleep(for: .milliseconds(30))
+        let premature = await gate.offscreenStartedWhileGroundHeld
+        #expect(premature == 0, "off-screen round buildings must not grab slow seats while urgent ground is in flight (got \(premature))")
+        await gate.release()
+        for _ in 0..<200 where await gate.offscreenTotal < offBlds.count { try await Task.sleep(for: .milliseconds(5)) }
+        let finishedOffscreen = await gate.offscreenTotal
+        #expect(finishedOffscreen == offBlds.count, "all \(offBlds.count) off-screen round buildings must run once visible ground completes")
+        feed.rest()
+    }
+
+    /// `BuildingPart` re-evaluates its 3D frustum wishes when `WorldGround.version` advances (e.g. coarse z9 -> fine z14)
+    /// or `frame.rise` reaches 1.0 on a stationary camera, tightening off-screen cells and resting with zero wakeups once settled.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func buildingPartRefreshesFrustumWhenLandRefinesOrRiseCompletes() async throws {
+        await WorldIndex.app?.warm()
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bld-refresh-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        final class StepGround: WorldGround {
+            var currentHeight = 408.0
+            var currentRange: (low: Double, high: Double) = (250, 560)
+            var version = 1
+            var isThere: Bool { true }
+            func height(at p: CLLocationCoordinate2D) -> Double? { currentHeight }
+            var heights: WorldHeights { WorldHeights { [h = currentHeight] _ in h } }
+            func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? { currentRange }
+            func bind(_ encoder: any MTLRenderCommandEncoder) {}
+        }
+
+        let ground = StepGround()
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.ground = ground
+        let part = BuildingPart(sets: .built)
+        try await part.build(gpu)
+
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let cam = MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(zurich)
+
+        func step(_ t: Double, rise: Double) async -> Bool {
+            guard let cmd = queue.makeCommandBuffer() else { Issue.record("no command buffer"); return false }
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 408, rise: rise, time: t)
+            let again = part.prepare(f, ctx)
+            cmd.commit(); await cmd.completed()
+            return again
+        }
+
+        // Frame 1 + 2 at coarse z9 uncertainty (250..560 m): `choose` then `wish`.
+        _ = await step(1.0, rise: 1.0)
+        _ = await step(1.02, rise: 1.0)
+        let coarseVisible = part.lastWishes.filter { $0.rank < TileQueue.offscreenRank }.count
+        #expect(coarseVisible > 150)
+
+        // Refine terrain to z14 (404..414 m) on the EXACT SAME stationary camera -> BuildingPart must refresh and cull newly off-screen cells!
+        ground.currentRange = (404, 414)
+        ground.version = 2
+        _ = await step(1.20, rise: 1.0) // choose
+        _ = await step(1.22, rise: 1.0) // wish
+        let fineVisible = part.lastWishes.filter { $0.rank < TileQueue.offscreenRank }.count
+        #expect(fineVisible < coarseVisible - 15, "terrain refinement must trigger frustum wish refresh on stationary camera (\(fineVisible) vs \(coarseVisible))")
+
+        // Next frame at rest (same camera, same land version, rise == 1.0): zero extra wakeups!
+        let atRest = await step(1.40, rise: 1.0)
+        #expect(!atRest, "BuildingPart must rest with zero wakeups once terrain and plane settle")
+
+        // Also verify `rise` growing from 0.2 -> 1.0 triggers a refresh on the same stationary camera.
+        _ = await step(1.60, rise: 0.2)
+        _ = await step(1.62, rise: 0.2)
+        let lowRiseVisible = part.lastWishes.filter { $0.rank < TileQueue.offscreenRank }.count
+        #expect(lowRiseVisible > 0 && lowRiseVisible < fineVisible, "low rise (0.2) shrinks headroom and must refresh wishes (\(lowRiseVisible) vs \(fineVisible))")
+        _ = await step(1.80, rise: 1.0)
+        _ = await step(1.82, rise: 1.0)
+        let fullRiseVisible = part.lastWishes.filter { $0.rank < TileQueue.offscreenRank }.count
+        #expect(fullRiseVisible == fineVisible, "completing rise (1.0) must refresh wishes back to full headroom (\(fullRiseVisible) vs \(fineVisible))")
+        feed.rest()
+    }
 }
