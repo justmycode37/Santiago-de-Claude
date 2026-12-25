@@ -32,8 +32,8 @@ nonisolated struct GroundPages: Sendable {
         var used: Int
         /// What it shows (light, dark, satellite), and the frame that copied it.
         var look = 0, made = 0
-        /// The last frame it was seen in the place of one that is missing, and whether it came where finer ones were seen.
-        var held = 0, isUnder = false
+        /// The last frame it was seen in the place of one that is missing, whether it came where finer ones were seen, and whether it is an uncounted coarse cover.
+        var held = 0, isUnder = false, isCover = false
     }
     struct Wish: Sendable { var key: TileKey, rank: Float }
 
@@ -68,9 +68,11 @@ nonisolated struct GroundPages: Sendable {
     /// The finest level of a page that is there, counted from `first`: the table is filled down to it, and nobody looks further.
     private(set) var finest = 0
     private var version = 0
-    private var stack: [TileKey] = [], missing: [TileKey] = [], empty: [TileKey] = []
+    private var stack: [TileKey] = [], missing: [TileKey] = [], empty: [(key: TileKey, rank: Float)] = []
     /// Of the wishes those that cannot be had for now; what is to come in the place of such a one; and all of those there may be a layer for.
     private var lost: [TileKey: Float] = [:], steads: [TileKey: TileKey] = [:], coming: Set<TileKey> = []
+    /// Uncounted coarse cover pages wished this frame, and scratch buffers reused across frames.
+    private var covers: Set<TileKey> = [], coverRanks: [TileKey: Float] = [:], coarseCounts: [TileKey: Int] = [:], coarseRanks: [TileKey: Float] = [:], coverList: [(key: TileKey, rank: Float)] = []
     /// There are pages of another look.
     private var isMixed = false
 
@@ -93,12 +95,15 @@ nonisolated struct GroundPages: Sendable {
     ///   - most: the finest level there is
     ///   - nothing: pages there is no picture of
     ///   - lacks: whether a page cannot be had for now: something of it was asked for in vain, and will be again
+    ///   - covers: whether to wish uncounted coarse cover pages above bare pages while free/idle layers exist
+    ///   - coverFloor: coarsest zoom level allowed for coarse covers (14 for vector maps so covers reuse `z14` tiles without extra server downloads; `first` for photos)
     ///   - heights: the lowest and the highest land in a page, metres above the sea
-    mutating func choose(_ frame: WorldFrame, sharp: Double, count: Int, bounds: MercatorRect, most: Int = last, nothing: Set<TileKey> = [], lacks: (TileKey) -> Bool = { _ in false }, heights: (TileKey) -> (Double, Double)) {
+    mutating func choose(_ frame: WorldFrame, sharp: Double, count: Int, bounds: MercatorRect, most: Int = last, nothing: Set<TileKey> = [], lacks: (TileKey) -> Bool = { _ in false }, covers allowCovers: Bool = true, coverFloor: Int = GroundPages.first, heights: (TileKey) -> (Double, Double)) {
         wishes.removeAll(keepingCapacity: true)
         (wanted, bare, moving) = (0, 0, false)
         missing.removeAll(keepingCapacity: true)
         empty.removeAll(keepingCapacity: true)
+        if !covers.isEmpty { covers.removeAll(keepingCapacity: true) }
         near = Self.distance(frame, sharp: sharp * strain)
         let near = near, eye = frame.eye, anchor = frame.anchor
         let n = Double(1 << Self.first)
@@ -110,27 +115,29 @@ nonisolated struct GroundPages: Sendable {
             let low = SIMD3((r.west - anchor.x) / anchor.metre, (anchor.y - r.south) / anchor.metre, frame.up(l)), high = SIMD3((r.east - anchor.x) / anchor.metre, (anchor.y - r.north) / anchor.metre, frame.up(h))
             guard frame.sees(low: low, high: high) else { continue }
             let away = simd_length(simd_max(simd_max(low - eye, eye - high), .zero)), level = Int(k.level)
-            // (three levels coarser than what is wanted: those come first and are kept, so that there is something everywhere)
-            let isGround = away < near / Double(1 << max(0, level - 3)) * 1.001 && away >= near / Double(1 << max(0, level - 2)) || level == Self.first
+            let isRoot = level == Self.first
             let splits = level < most && away < near / Double(1 << level) && !nothing.contains(k)
             if splits { for q in 0..<4 { stack.append(Self.child(k, q)) } }
-            guard isGround || !splits, !nothing.contains(k) else { continue }
+            guard isRoot || !splits, !nothing.contains(k) else { continue }
             wanted += 1
             if !splits, !(home[k].map { layers[$0]!.born.map { frame.time - $0 >= Self.fade } ?? false } ?? false) { missing.append(k) }
+            let rank = TileQueue.rank(away: away)
             if let i = home[k] {
                 layers[i]!.used = count
-                if let b = layers[i]!.born { if frame.time - b < Self.fade { moving = true; hold(k, count, frame.time) } } else if !hold(k, count, frame.time) { empty.append(k) }
+                layers[i]!.isCover = false
+                if let b = layers[i]!.born { if frame.time - b < Self.fade { moving = true; hold(k, count, frame.time) } } else if !hold(k, count, frame.time) { empty.append((k, rank)) }
                 // (another look: there is something to be seen, so the nearest first)
-                if layers[i]!.look != look(of: k) { wishes.append(Wish(key: k, rank: TileQueue.rank(away: away))) }
+                if layers[i]!.look != look(of: k) { wishes.append(Wish(key: k, rank: rank)) }
             } else {
-                if !hold(k, count, frame.time) { empty.append(k) }
-                wishes.append(Wish(key: k, rank: TileQueue.rank(away: away) * (isGround ? 0.05 : 1)))
+                let bareHere = !hold(k, count, frame.time)
+                if bareHere { empty.append((k, rank)) }
+                wishes.append(Wish(key: k, rank: rank * (isRoot ? 0.05 : bareHere ? 0.5 : 1)))
             }
         }
         lost.removeAll(keepingCapacity: true)
         for w in wishes where lacks(w.key) { lost[w.key] = w.rank }
         steads.removeAll(keepingCapacity: true)
-        for k in empty where lost[k] != nil { steads[k] = stead(for: k, lacks, nothing) }
+        for (k, _) in empty where lost[k] != nil { steads[k] = stead(for: k, lacks, nothing) }
         // (all has become coarser, or the eye went away: until that has come, or something in its place, the finer ones are seen. If nothing more comes they are seen only
         // as long as nobody needs their layers: they would else keep them for good)
         missing.removeAll { lost[$0] != nil && steads[$0] == nil }
@@ -142,22 +149,67 @@ nonisolated struct GroundPages: Sendable {
         }
         // (what cannot be had for now comes last: it is asked for again, but takes nobody's turn)
         (lacking, bare) = (wishes.count, empty.count)
-        sort()
-        // No layer is free, and all that could go is still seen: only those are made that take the place of what is seen there itself, and that makes room for the others.
+        // No layer is free, and all that could go is still seen: only those are made that take the place of what is seen there itself (or reclaim their own last-child cover), making room for the others.
         var isBlocked = false
         if lacking > 0, !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true }) {
             wishes.removeAll { w in
-                let goes = !layers.contains { $0.map { $0.held == count && Self.isUnder($0.key, w.key) } ?? false }
-                if goes, lost[w.key] == nil { isBlocked = true }
-                return goes
+                let canTake = layers.contains { $0.map { p in
+                    p.used < count && p.held == count && (Self.isUnder(p.key, w.key) || Self.isSoloCover(p, for: w.key, missing: missing, lost: lost, home: home, layers: layers))
+                } ?? false }
+                if !canTake, lost[w.key] == nil { isBlocked = true }
+                return !canTake
             }
         }
         // (of two as near the one that is wanted for itself comes first)
         coming.removeAll(keepingCapacity: true)
-        for k in empty { if let a = steads[k], let rank = lost[k], !coming.contains(a) {
+        for (k, _) in empty { if let a = steads[k], let rank = lost[k], !coming.contains(a) {
             if layers.contains(where: { mayTake($0, for: a, count) }) { coming.insert(a); wishes.append(Wish(key: a, rank: rank * 1.01 + 1)) } else { isBlocked = true }
         } }
-        if !coming.isEmpty { sort() }
+        // Uncounted coarse covers (up to 3 levels above bare pages): wish when the pool has room (`wanted < layers.count`) or is at least half empty (cold start / leap / zoom-out), keeping >= 1 layer free for fine pages and capping cover slots so overloaded views never thrash.
+        // With `coverFloor > first` (vector maps at z14), `> coverFloor` pages reuse their `z14` ancestor for free, while `<= coverFloor` pages only request a 3-levels-coarser cover when >= 4 bare pages share it (e.g. zooming out to z12).
+        if allowCovers, !empty.isEmpty {
+            let freeIdle = layers.count { $0.map { $0.used < count && $0.held < count } ?? true }
+            let coverBudget = (wanted < layers.count || freeIdle * 2 >= layers.count) ? min(freeIdle - 1, max(1, layers.count / 4)) : 0
+            if coverBudget > 0 {
+                coverRanks.removeAll(keepingCapacity: true)
+                coarseCounts.removeAll(keepingCapacity: true)
+                coarseRanks.removeAll(keepingCapacity: true)
+                for (k, r) in empty where lost[k] == nil {
+                    if coverFloor > Self.first {
+                        if Int(k.level) > coverFloor {
+                            let a = Self.parent(k, up: min(3, Int(k.level) - coverFloor))
+                            guard home[a] == nil, !coming.contains(a), !nothing.contains(a) else { continue }
+                            coverRanks[a] = min(coverRanks[a] ?? .infinity, r)
+                        } else if Int(k.level) - 3 > Self.first {
+                            let a = Self.parent(k, up: 3)
+                            guard home[a] == nil, !coming.contains(a), !nothing.contains(a) else { continue }
+                            coarseCounts[a, default: 0] += 1
+                            coarseRanks[a] = min(coarseRanks[a] ?? .infinity, r)
+                        }
+                    } else {
+                        guard Int(k.level) - 3 > Self.first else { continue }
+                        let a = Self.parent(k, up: 3)
+                        guard home[a] == nil, !coming.contains(a), !nothing.contains(a) else { continue }
+                        coverRanks[a] = min(coverRanks[a] ?? .infinity, r)
+                    }
+                }
+                for (a, n) in coarseCounts where n >= 4 {
+                    if let r = coarseRanks[a] { coverRanks[a] = min(coverRanks[a] ?? .infinity, r) }
+                }
+                if !coverRanks.isEmpty {
+                    coverList.removeAll(keepingCapacity: true)
+                    for (a, r) in coverRanks where !lacks(a) { coverList.append((a, r)) }
+                    if !coverList.isEmpty {
+                        coverList.sort { ($0.rank, $0.key.level, $0.key.x, $0.key.y) < ($1.rank, $1.key.level, $1.key.x, $1.key.y) }
+                        for (a, r) in coverList.prefix(coverBudget) {
+                            covers.insert(a)
+                            wishes.append(Wish(key: a, rank: r * 0.01))
+                        }
+                    }
+                }
+            }
+        }
+        sort()
         // There is room for all that is wanted, but what is still seen keeps it, and what could come has none: that would stay so until the map moves.
         let isLocked = isBlocked && wishes.allSatisfy { lost[$0.key] != nil } && !moving
         let load = Double(wanted) / Double(layers.count)
@@ -212,6 +264,13 @@ nonisolated struct GroundPages: Sendable {
     /// Without that page there would still be one that is not much coarser.
     private func falls(_ k: TileKey) -> Bool { (1...3).contains { up in Int(k.level) - up >= Self.first && home[Self.parent(k, up: up)].map { layers[$0]!.born != nil } ?? false } }
     private static func isUnder(_ k: TileKey, _ up: TileKey) -> Bool { k.level > up.level && parent(k, up: Int(k.level) - Int(up.level)) == up }
+    /// Whether `cover` is a held coarse cover whose only remaining uncovered descendant is `k` (no other missing or lost-uncovered sibling lives off it).
+    private static func isSoloCover(_ cover: Page, for k: TileKey, missing: [TileKey], lost: [TileKey: Float], home: [TileKey: Int], layers: [Page?]) -> Bool {
+        cover.isCover
+            && isUnder(k, cover.key)
+            && !missing.contains(where: { $0 != k && isUnder($0, cover.key) })
+            && !lost.keys.contains(where: { $0 != k && isUnder($0, cover.key) && (home[$0].map { layers[$0]!.born == nil } ?? true) })
+    }
 
     private mutating func free(_ i: Int) {
         guard let p = layers[i] else { return }
@@ -225,18 +284,23 @@ nonisolated struct GroundPages: Sendable {
     mutating func take(_ k: TileKey, count: Int) -> Int? {
         if let i = home[k] { return layers[i]!.look == look(of: k) ? nil : i }
         var best: Int?, least = (0, 0)
-        let isStead = coming.contains(k)
+        let isCover = covers.contains(k), isStead = coming.contains(k)
         for i in layers.indices {
             guard let p = layers[i] else { best = i; break }
-            guard p.used < count, !isStead || mayTake(p, for: k, count) else { continue }
-            // (of what is still seen first what this page itself takes the place of, then what has something not much coarser above it, and nothing else)
-            let rank = (p.held < count ? 0 : Self.isUnder(p.key, k) ? 1 : 2, p.used)
-            if best == nil || rank < least, rank.0 < 2 || falls(p.key) { (best, least) = (i, rank) }
+            guard p.used < count else { continue }
+            if isCover { guard p.held < count else { continue } }
+            else if isStead { guard mayTake(p, for: k, count) else { continue } }
+            // Only reclaim a held coarse cover when `k` is its sole remaining uncovered descendant so no sibling ever drops to z6.
+            let soloCover = !isCover && !isStead && Self.isSoloCover(p, for: k, missing: missing, lost: lost, home: home, layers: layers)
+            let rank = (p.held < count ? 0 : Self.isUnder(p.key, k) ? 1 : soloCover ? 2 : 3, p.used)
+            if best == nil || rank < least, rank.0 <= 2 || falls(p.key) { (best, least) = (i, rank) }
         }
         guard let i = best else { return nil }
-        let isUnder = layers.contains { $0.map { $0.born != nil && $0.held == count && Self.isUnder($0.key, k) } ?? false }
+        // A page taking its own coarse cover's layer appears immediately (as `isUnder` pages do) so it never fades in from z6 over 0.25 s.
+        let takesOwnCover = !isCover && (layers[i].map { $0.born != nil && Self.isUnder(k, $0.key) } ?? false)
+        let isUnder = !isCover && (takesOwnCover || layers.contains { $0.map { $0.born != nil && $0.held == count && Self.isUnder($0.key, k) } ?? false })
         if let old = layers[i] { home[old.key] = nil }
-        layers[i] = Page(key: k, born: nil, used: count, look: look(of: k), isUnder: isUnder)
+        layers[i] = Page(key: k, born: nil, used: count, look: look(of: k), isUnder: isUnder, isCover: isCover)
         home[k] = i
         version += 1
         return i
@@ -264,8 +328,10 @@ nonisolated struct GroundPages: Sendable {
     }
 
     func has(_ k: TileKey) -> Bool { home[k] != nil }
-    /// Pages are missing that can be had, as far as is known.
-    var isWaiting: Bool { wishes.contains { lost[$0.key] == nil } }
+    /// Whether `k` is currently wished as an uncounted coarse cover.
+    func isCoverWish(_ k: TileKey) -> Bool { covers.contains(k) }
+    /// Pages are missing that can be had, as far as is known. (Uncounted coarse covers never keep the map awake on their own.)
+    var isWaiting: Bool { wishes.contains { lost[$0.key] == nil && !covers.contains($0.key) } }
 
     /// Writes the table for this frame.
     mutating func fill(_ frame: WorldFrame) {

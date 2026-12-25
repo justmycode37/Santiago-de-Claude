@@ -144,7 +144,7 @@ nonisolated struct BridgeJoints {
         // (where both ends open and there is no room for both rounds, they share what lies between the two cuts)
         if let a = out, let b = freely(i, 1 - e), a.from + b.from > deck(i).line.length - 1 {
             let rest = deck(i).line.length - 1 - a.cut - max(0, b.cut)
-            out = rest > 0 ? mouth(deck(i), e, through(i, e).map(deck), room: a.cut + rest / 2) : nil
+            out = rest > 0 ? mouth(deck(i), e, through(i, e).map(deck), beside: beside(i, e, Self.reach).map(deck), room: a.cut + rest / 2) : nil
         }
         known.mouths[key] = .some(out)
         return out
@@ -153,7 +153,7 @@ nonisolated struct BridgeJoints {
     private func freely(_ i: Int, _ e: Int) -> Mouth? {
         let key = i * 2 + e
         if let k = known.free[key] { return k }
-        let decks = isOn(i, e) ? through(i, e).map(deck) : [], out = decks.isEmpty ? nil : mouth(deck(i), e, decks, room: min(Self.far, deck(i).line.length - 1))
+        let decks = isOn(i, e) ? through(i, e).map(deck) : [], out = decks.isEmpty ? nil : mouth(deck(i), e, decks, beside: beside(i, e, Self.reach).map(deck), room: min(Self.far, deck(i).line.length - 1))
         known.free[key] = .some(out)
         return out
     }
@@ -213,20 +213,27 @@ nonisolated struct BridgeJoints {
         }
         return best
     }
+    /// Whether one of these decks lies there. (`inside` takes them to be round at their ends: half their width further than they go.)
+    private static func isOver(_ p: SIMD2<Double>, _ parts: [Part]) -> Bool {
+        parts.contains { s in
+            let long = s.long2.squareRoot(), a = simd_dot(p - s.from, s.along) / long
+            return (!s.isFirst || a > -0.3) && (!s.isLast || a < long + 0.3) && simd_distance(s.from + s.along * min(1, max(0, a / long)), p) < s.half
+        }
+    }
     /// A straight part of a deck, as `inside` asks for it a hundred times: only those near the end that is looked at.
-    private struct Part { var from: SIMD2<Double>, along: SIMD2<Double>, long2: Double, low: Double, up: Double, half: Double }
+    private struct Part { var from: SIMD2<Double>, along: SIMD2<Double>, long2: Double, low: Double, up: Double, half: Double, isFirst: Bool, isLast: Bool }
     private static func parts(_ decks: [Deck], near p: SIMD2<Double>, _ far: Double) -> [Part] {
         var out: [Part] = []
         for d in decks {
             for k in d.line.points.indices.dropFirst() {
                 let a = d.line.points[k - 1], b = d.line.points[k], u = SIMD2(b.x - a.x, b.y - a.y), l = max(1e-6, simd_length_squared(u)), t = min(1, max(0, simd_dot(p - SIMD2(a.x, a.y), u) / l))
-                if simd_distance(SIMD2(a.x, a.y) + u * t, p) < far { out.append(Part(from: SIMD2(a.x, a.y), along: u, long2: l, low: a.z - d.sink, up: b.z - a.z, half: d.half)) }
+                if simd_distance(SIMD2(a.x, a.y) + u * t, p) < far { out.append(Part(from: SIMD2(a.x, a.y), along: u, long2: l, low: a.z - d.sink, up: b.z - a.z, half: d.half, isFirst: k == 1, isLast: k == d.line.points.count - 1)) }
             }
         }
         return out
     }
 
-    private func mouth(_ mine: Deck, _ e: Int, _ decks: [Deck], room: Double) -> Mouth? {
+    private func mouth(_ mine: Deck, _ e: Int, _ decks: [Deck], beside: [Deck], room: Double) -> Mouth? {
         let whole = mine.line.length, tip = e == 0 ? mine.line.points.first! : mine.line.points.last!, others = Self.parts(decks, near: SIMD2(tip.x, tip.y), room + 15)
         /// So many metres from the end (less than none: beyond it), `x` to the right as the deck runs out.
         func place(_ s: Double, _ x: Double) -> SIMD3<Double> {
@@ -261,13 +268,13 @@ nonisolated struct BridgeJoints {
         guard let l = side(-mine.half), let r = side(mine.half) else { return nil }
         let from = max(l.cut + l.round, r.cut + r.round, 0)
         // What is cut off has the other one under it, all along its middle and near its height: else there would be a hole, or what drives there would float.
-        // (its line may end up to 2 m past that one's other edge)
-        let least = min(l.cut, r.cut), first = stride(from: 0.0, through: min(2, max(0, least)), by: 0.25).first { deep($0, 0) > 0 }
-        guard least <= 0 || first != nil else { return nil }
-        for s in [least] + Array(stride(from: first ?? 0, to: least, by: 0.5)) {
-            let p = place(s, 0), o = Self.inside(SIMD2(p.x, p.y), others)
-            guard s == least || o.deep > 0, abs(o.top - p.z) < Self.step else { return nil }
-        }
+        // (its line may end up to 2 m past that one's other edge; or up to 6 m, if there it lies on others)
+        let least = min(l.cut, r.cut), near = Self.parts(beside, near: SIMD2(tip.x, tip.y), 15)
+        func lies(_ s: Double, on parts: [Part]) -> Bool { let p = place(s, 0), q = SIMD2(p.x, p.y); return Self.isOver(q, parts) && abs(Self.inside(q, parts).top - p.z) < Self.step }
+        let first = stride(from: 0.0, through: min(6, max(0, least)), by: 0.25).first { let p = place($0, 0); return Self.isOver(SIMD2(p.x, p.y), others) } ?? .infinity
+        guard least <= 0 || first <= 2 || first <= 6 && stride(from: 0, to: first, by: 0.25).allSatisfy({ lies($0, on: near) }) else { return nil }
+        let end = place(least, 0)
+        guard abs(Self.inside(SIMD2(end.x, end.y), others).top - end.z) < Self.step, least <= 0 || stride(from: first, to: least, by: 0.5).allSatisfy({ lies($0, on: others) }) else { return nil }
         let straight = max(1, Int((abs((l.cut + l.round) - (r.cut + r.round)) / 4).rounded(.up))), bend = 4
         func edge(_ c: (cut: Double, round: Double, end: SIMD2<Double>), _ x: Double) -> [SIMD3<Double>] {
             let a = c.cut + c.round, p = place(a, x), q = place(c.cut, x)

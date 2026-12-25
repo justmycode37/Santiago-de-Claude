@@ -13,6 +13,7 @@ final class LandPart: WorldPart, WorldGround {
     private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1
+    private var groundDeferred = false
     /// Points the land may be off when there is room for all of it.
     var finest = 0.5
 
@@ -62,6 +63,7 @@ final class LandPart: WorldPart, WorldGround {
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting)
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
+        var landAsked = false
         if let source, due {
             (asked, seen) = (frame.time, store.version)
             let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
@@ -69,9 +71,13 @@ final class LandPart: WorldPart, WorldGround {
                 store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
                 (wanted, told) = (keys, frame.time)
                 feed.want(source, list)
+                landAsked = true
             }
         }
-        let paints = picture.prepare(frame, world, store, isBusy: due)
+        // Never defer ground work on two consecutive frames so streaming terrain tiles cannot starve vector/page asks.
+        let groundBusy = landAsked && !groundDeferred
+        groundDeferred = groundBusy
+        let paints = picture.prepare(frame, world, store, isBusy: groundBusy)
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset
