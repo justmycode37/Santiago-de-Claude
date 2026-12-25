@@ -8,13 +8,15 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     var end: Double
     /// The trip it is for, to plan on from; nil in one kept before there was this.
     var trip: FollowedTrip?
+    /// All of it as it was followed, with the lines of its walks: it goes on with that, also without a network; nil in one kept before there was this.
+    var plan: KeptJourney?
 
     static let key = "santiago.followed"
 
     /// Worth going on with.
     func isUnderWay(now: Double) -> Bool { now < end }
 
-    init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil) { (self.journey, self.end, self.trip) = (journey, end, trip) }
+    init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil, plan: KeptJourney? = nil) { (self.journey, self.end, self.trip, self.plan) = (journey, end, trip, plan) }
     init?(_ defaults: UserDefaults) {
         guard let data = defaults.data(forKey: Self.key), let k = try? JSONDecoder().decode(KeptTrip.self, from: data) else { return nil }
         self = k

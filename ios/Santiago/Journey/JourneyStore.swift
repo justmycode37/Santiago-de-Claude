@@ -1142,12 +1142,15 @@ final class JourneyStore {
         plan()
     }
 
-    /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed.
+    /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed. From where it starts, the walk
+    /// to its first stop with it (a saved one, which may be opened anywhere, is from that stop).
     /// - Parameter followed: the trip it is for: its ends, whatever is on the page
     func keepable(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> SharedJourney {
         var s = shown(t)
         if let followed { (s.from, s.to) = (followed.from ?? s.from, followed.to) }
-        return t.toKeep(s, bySender: sharedBySender != nil).journey
+        s.options = sharedBySender == nil ? nil : s.options
+        s.description = t.description
+        return s
     }
     enum Reopened { case found(Journey), gone, unanswered }
     /// Finds it again and opens it: the one with its rides, or with others before or after them. `.unanswered`: the engine was not reached, or
@@ -1164,6 +1167,22 @@ final class JourneyStore {
         if phase == .loaded, let j = JourneyPlanning.find(.init(rides: s.rides), in: all, arriveBy: s.arriveBy) { return .found(j) }
         if let kept, phase != .idle, app.paths.everywhere.contains(.journeys), let j = await show(kept, of: s) { return .found(j) }
         return phase == .loaded || phase == .noRoute ? .gone : .unanswered
+    }
+    /// The followed journey goes on after the app was ended, as it was kept: with the ways of its walks, and without asking anybody. (Its live times
+    /// come as ever, and the others of its trip once their list is opened.) One kept by an earlier version is looked for.
+    func goOn(_ k: KeptTrip) async -> Reopened {
+        guard let plan = k.plan else { return await reopen(k.journey) }
+        clear()
+        trip(k.journey)
+        if let own = k.trip { put(own) }
+        // (nothing is planned as its page opens)
+        (planKey, phase) = (wantedKey, .loading)
+        app.path = [.journeys]
+        let started = generation
+        if let j = await show(plan, of: k.journey) { return .found(j) }
+        // (they are on another trip meanwhile)
+        guard started == generation else { return .unanswered }
+        return await reopen(k.journey)
     }
     /// Puts a kept journey in its place in the list, or alone where there is no list, and opens it.
     private func show(_ kept: KeptJourney, of s: SharedJourney) async -> Journey? {
