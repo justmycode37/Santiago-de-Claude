@@ -1,0 +1,1841 @@
+{
+ "activities": {
+  "ski": [
+   {
+    "commons": "Winter is Coming (15252945587).jpg",
+    "at": [
+     0.655,
+     0.35
+    ],
+    "crop": [
+     0.45,
+     0.0,
+     0.42
+    ],
+    "bundled": true,
+    "season": "winter",
+    "line": {
+     "en": "Sun, fresh powder and a whole slope ahead of you",
+     "de": "Sonne, frischer Pulverschnee und ein ganzer Hang vor sich",
+     "fr": "Du soleil, de la poudreuse et toute une pente devant soi",
+     "it": "Sole, neve fresca e un intero pendio davanti a sé"
+    }
+   },
+   {
+    "commons": "Dropping In - Flickr - Zach Dischner.jpg",
+    "at": [
+     0.15,
+     0.35
+    ],
+    "crop": [
+     0.0,
+     0.0,
+     0.533
+    ],
+    "bundled": true,
+    "season": "winter",
+    "line": {
+     "en": "One last look at the peaks, then down you go",
+     "de": "Ein letzter Blick auf die Gipfel, dann geht es hinunter",
+     "fr": "Un dernier regard sur les sommets, puis la descente",
+     "it": "Un ultimo sguardo alle cime, poi giù in discesa"
+    }
+   },
+   {
+    "commons": "Carina Tysvær 2015 (Unsplash).jpg",
+    "at": [
+     0.65,
+     0.38
+    ],
+    "crop": [
+     0,
+     0,
+     1
+    ],
+    "bundled": true,
+    "season": "winter",
+    "line": {
+     "en": "Fresh air, fast turns and snow flying behind you",
+     "de": "Frische Luft, schnelle Schwünge, stiebender Schnee",
+     "fr": "Grand air, virages rapides et neige qui vole",
+     "it": "Aria fresca, curve veloci e neve che vola"
+    }
+   },
+   {
+    "commons": "Flipping skier (Unsplash).jpg",
+    "at": [
+     0.58,
+     0.35
+    ],
+    "crop": [
+     0.3,
+     0,
+     0.5333
+    ],
+    "bundled": true,
+    "season": "winter"
+   }
+  ],
+  "hike": [
+   {
+    "commons": "Nebelhorn hiker (Unsplash).jpg",
+    "at": [
+     0.5,
+     0.52
+    ],
+    "crop": [
+     0.36,
+     0.0,
+     0.533
+    ],
+    "bundled": true,
+    "line": {
+     "en": "Up at the top, with nothing but peaks around",
+     "de": "Ganz oben stehen, ringsum nur Gipfel",
+     "fr": "Tout en haut, avec des sommets à perte de vue",
+     "it": "Lassù in cima, con solo vette tutt'intorno"
+    }
+   },
+   {
+    "commons": "Looking off into the countryside below (Unsplash).jpg",
+    "at": [
+     0.48,
+     0.45
+    ],
+    "crop": [
+     0.21,
+     0,
+     0.5333
+    ],
+    "bundled": true,
+    "season": "summer",
+    "line": {
+     "en": "One more bend, and the valley opens up",
+     "de": "Noch eine Kurve, und das Tal liegt offen da",
+     "fr": "Encore un virage, et la vallée s'ouvre",
+     "it": "Ancora una curva, e la valle si apre"
+    }
+   }
+  ],
+  "trip": [
+   {
+    "commons": "ZB Interregio mit HGe 101 bei Niederried.jpg",
+    "at": [
+     0.42,
+     0.62
+    ],
+    "crop": [
+     0.18,
+     0,
+     0.4938
+    ],
+    "bundled": true,
+    "season": "summer"
+   },
+   {
+    "commons": "RhB Alvra Filisur - Alvaneu.jpg",
+    "at": [
+     0.5,
+     0.6
+    ],
+    "crop": [
+     0.28,
+     0,
+     0.4938
+    ],
+    "bundled": true,
+    "season": "winter"
+   },
+   {
+    "commons": "RhB Ge 4-4 II 614 Glacier Express on Landwasser Viaduct.jpg",
+    "at": [
+     0.5,
+     0.6
+    ],
+    "crop": [
+     0.24,
+     0,
+     0.5333
+    ],
+    "bundled": true
+   },
+   {
+    "commons": "Vevey IMG 2863.JPG",
+    "at": [
+     0.7,
+     0.52
+    ],
+    "crop": [
+     0.44,
+     0,
+     0.5333
+    ],
+    "bundled": true,
+    "season": "summer",
+    "line": {
+     "en": "Out on the water, with the breeze in your face",
+     "de": "Hinaus aufs Wasser, den Wind im Gesicht",
+     "fr": "Au fil de l'eau, le vent dans les cheveux",
+     "it": "In barca sull'acqua, con il vento in faccia"
+    }
+   },
+   {
+    "commons": "GGB Bhe 2-4 Gornergrat.jpg",
+    "at": [
+     0.36,
+     0.35
+    ],
+    "crop": [
+     0.12,
+     0,
+     0.5333
+    ],
+    "bundled": true,
+    "season": "winter"
+   }
+  ],
+  "event": [
+   {
+    "commons": "Audience enjoying a concert (Unsplash).jpg",
+    "at": [
+     0.5,
+     0.45
+    ],
+    "crop": [
+     0.24,
+     0.0,
+     0.533
+    ],
+    "bundled": true,
+    "line": {
+     "en": "Lights up, music on, and everyone sings along",
+     "de": "Licht an, Musik ab, und alle singen mit",
+     "fr": "Les lumières s'allument et tout le monde chante",
+     "it": "Si accendono le luci e tutti cantano insieme"
+    }
+   },
+   {
+    "commons": "Smoke and light beams (Unsplash).jpg",
+    "at": [
+     0.5,
+     0.55
+    ],
+    "crop": [
+     0.24,
+     0.0,
+     0.533
+    ],
+    "bundled": true,
+    "line": {
+     "en": "An evening you will still hum on the way home",
+     "de": "Ein Abend, der auf dem Heimweg weiterklingt",
+     "fr": "Une soirée que l'on fredonne encore au retour",
+     "it": "Una serata da canticchiare anche al ritorno"
+    }
+   },
+   {
+    "commons": "Münster, Spiekerhof -- 2014 -- 4501.jpg",
+    "at": [
+     0.64,
+     0.5
+    ],
+    "crop": [
+     0.38,
+     0,
+     0.5333
+    ],
+    "bundled": true,
+    "season": "winter"
+   }
+  ],
+  "mtb": [
+   {
+    "commons": "Mountain biking in mud (Unsplash).jpg",
+    "at": [
+     0.6,
+     0.45
+    ],
+    "crop": [
+     0.33,
+     0,
+     0.45
+    ],
+    "bundled": true,
+    "season": "summer",
+    "line": {
+     "en": "Soft earth, low sun and the next bend already in sight",
+     "de": "Weicher Boden, tiefe Sonne und schon die nächste Kurve",
+     "fr": "Terre souple, soleil bas et déjà le prochain virage",
+     "it": "Terra morbida, sole basso e già la prossima curva"
+    }
+   },
+   {
+    "commons": "Mountain bikers on a trail near Col de Bretaye, Villars-sur-Ollon, Ollon, Vaud.jpg",
+    "at": [
+     0.42,
+     0.6
+    ],
+    "crop": [
+     0.18,
+     0,
+     0.533
+    ],
+    "bundled": true,
+    "season": "summer",
+    "line": {
+     "en": "A ribbon of trail, winding all the way down",
+     "de": "Ein Weg wie ein Band, Kurve um Kurve hinunter",
+     "fr": "Un ruban de sentier, virage après virage",
+     "it": "Un nastro di sentiero, curva dopo curva"
+    }
+   }
+  ]
+ },
+ "places": {
+  "sights/node/31664300": {
+   "summer": {
+    "commons": "July view of lake Oberstockensee in Simmental Bernese Oberland Valley, Swiss alps.jpg",
+    "at": [
+     0.62,
+     0.35
+    ],
+    "bundled": true
+   },
+   "winter": {
+    "commons": "Stockhorn (16547175362).jpg",
+    "at": [
+     0.72,
+     0.35
+    ],
+    "crop": [
+     0.4,
+     0.0,
+     0.533
+    ],
+    "bundled": false
+   }
+  },
+  "trips/relation/6501627": {
+   "commons": "Château de Chillon and the snow-capped Dents du Midi, Veytaux, Vaud.jpg",
+   "at": [
+    0.4,
+    0.5
+   ],
+   "crop": [
+    0.17,
+    0.0,
+    0.533
+   ],
+   "bundled": true,
+   "season": null
+  },
+  "sights/isos/1616": {
+   "commons": "Cité médiévale de Gruyères (1).jpg",
+   "at": [
+    0.55,
+    0.38
+   ],
+   "crop": [
+    0.22,
+    0.0,
+    0.533
+   ],
+   "bundled": true,
+   "season": "summer"
+  },
+  "hikes/352.00": {
+   "winter": {
+    "commons": "WAB Bhe 4-8 149 with BDt 254 Kleine Scheidegg - Wengernalp.jpg",
+    "at": [
+     0.6,
+     0.5
+    ],
+    "bundled": true
+   },
+   "summer": {
+    "commons": "Eiger, Mönch, Jungfraujoch vom Fallbodensee.jpg",
+    "at": [
+     0.5,
+     0.4
+    ],
+    "bundled": false
+   }
+  },
+  "hikes/1.13": {
+   "commons": "Oeschinensee 0437.jpg",
+   "at": [
+    0.36,
+    0.25
+   ],
+   "crop": [
+    0.12,
+    0.0,
+    0.533
+   ],
+   "bundled": true,
+   "season": "summer"
+  },
+  "hikes/186.00": {
+   "commons": "043 Matterhorn reflecting in Stellisee at sunset Photo by Giles Laurent.jpg",
+   "at": [
+    0.5,
+    0.38
+   ],
+   "crop": [
+    0.235,
+    0,
+    0.533
+   ],
+   "bundled": true,
+   "season": "summer"
+  },
+  "hikes/896.00": {
+   "commons": "Neuhausen am Rheinfall.jpg",
+   "at": [
+    0.36,
+    0.5
+   ],
+   "crop": [
+    0.13,
+    0.2,
+    0.339
+   ],
+   "bundled": true
+  },
+  "hikes/74.01": {
+   "commons": "Roman era stone arch bridge, Ticino, Switzerland.JPG",
+   "at": [
+    0.36,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": true
+  },
+  "sights/isos/3975": {
+   "commons": "Lugano from Sighignola.jpg",
+   "at": [
+    0.55,
+    0.48
+   ],
+   "crop": [
+    0.3,
+    0,
+    0.6
+   ],
+   "bundled": true,
+   "season": "summer"
+  },
+  "hikes/286.00": {
+   "commons": "Creux du Van Sunrise.jpg",
+   "at": [
+    0.57,
+    0.42
+   ],
+   "crop": [
+    0.42,
+    0,
+    0.2728
+   ],
+   "bundled": true
+  },
+  "ski/grindelwald-wengen": {
+   "commons": "Lauberhorn im Winter.jpg",
+   "at": [
+    0.65,
+    0.35
+   ],
+   "crop": [
+    0.46,
+    0,
+    0.533
+   ],
+   "bundled": true,
+   "season": "winter"
+  },
+  "mtb/murren-schilthorn": {
+   "commons": "View to Lauterbrunnen valley at Mürren, Bern, Switzerland, 2012 August.jpg",
+   "at": [
+    0.4,
+    0.3
+   ],
+   "crop": [
+    0.15,
+    0,
+    0.533
+   ],
+   "bundled": true,
+   "season": "summer"
+  },
+  "hikes/351.00": {
+   "commons": "View to Lauterbrunnen valley at Mürren, Bern, Switzerland, 2012 August.jpg",
+   "at": [
+    0.4,
+    0.3
+   ],
+   "crop": [
+    0.15,
+    0,
+    0.533
+   ],
+   "bundled": true,
+   "season": "summer"
+  },
+  "trips/way/135207248": {
+   "commons": "Train-swiss-museum.jpg",
+   "at": [
+    0.4,
+    0.5
+   ],
+   "crop": [
+    0.08,
+    0,
+    0.6038
+   ],
+   "bundled": true
+  },
+  "trips/node/948595022": {
+   "commons": "043 Lauterbrunnen Photo by Giles Laurent.jpg",
+   "at": [
+    0.72,
+    0.35
+   ],
+   "crop": [
+    0.3,
+    0,
+    0.672
+   ],
+   "bundled": true,
+   "season": "summer"
+  },
+  "sights/node/8594635402": {
+   "winter": {
+    "commons": "Berggasthaus Alter Säntis im Winter (2013).jpg",
+    "at": [
+     0.55,
+     0.45
+    ],
+    "crop": [
+     0.3,
+     0,
+     0.5333
+    ],
+    "bundled": false,
+    "season": "winter"
+   },
+   "summer": {
+    "commons": "Säntis Churfirsten 20210812.jpg",
+    "at": [
+     0.5,
+     0.5
+    ],
+    "bundled": false
+   }
+  },
+  "trips/relation/6895149": {
+   "commons": "Château de Nyon 2015.jpg",
+   "at": [
+    0.4,
+    0.28
+   ],
+   "crop": [
+    0,
+    0,
+    1
+   ],
+   "bundled": false,
+   "season": "summer"
+  },
+  "hikes/912.00": {
+   "commons": "2020 - (Napoleon-)Schloss Arenenberg.jpg",
+   "at": [
+    0.5,
+    0.35
+   ],
+   "crop": [
+    0.22,
+    0,
+    0.6
+   ],
+   "bundled": false,
+   "season": "summer"
+  },
+  "sights/isos/2536": {
+   "winter": {
+    "commons": "CH.LU.Luzern Kapellbrücke 01 16x9-R 16384x9216.jpg",
+    "at": [
+     0.32,
+     0.42
+    ],
+    "crop": [
+     0.1,
+     0,
+     0.45
+    ],
+    "bundled": false,
+    "season": "winter"
+   },
+   "summer": {
+    "commons": "Rathaussteg Reuss Luzern LU 20190320-jag9889.jpg",
+    "at": [
+     0.6,
+     0.5
+    ],
+    "bundled": false
+   }
+  },
+  "sights/isos/5216": {
+   "commons": "CH.ZG.Zug Old-Town-at-blue-hour 03 16x9-R 16384x9216.jpg",
+   "at": [
+    0.45,
+    0.48
+   ],
+   "crop": [
+    0.22,
+    0,
+    0.45
+   ],
+   "bundled": false,
+   "season": "winter"
+  },
+  "ski/klewenalp-stockhutte": {
+   "commons": "Oberbauenstock - Klewenalp.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/flumserberg": {
+   "commons": "Tannenbodenalp - panoramio - Patrick Nouhailler's… (15).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/villars-gryon-les-diablerets": {
+   "commons": "Le Chamossaire.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/engelberg-titlis": {
+   "commons": "View of Mount Titlis from Engelberg.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/stoos": {
+   "commons": "CH.SZ.Stoos Mount-Klingenstock 2010-12-27 217 16x9-R 5120x2880.jpg",
+   "at": [
+    0.27,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/schonried-saanenmoser-zweisimmen-st-stephan": {
+   "commons": "Saanenmöser - panoramio (12).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/kriens": {
+   "commons": "Luzern Pilatus Kulm 1180122.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/biel-bienne": {
+   "commons": "SBB DOMINO Twann - Ligerz.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/brunni-holzegg-rotenflue": {
+   "commons": "Frühling in der Zentralschweiz.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/27644714": {
+   "commons": "Aarau Altstadt 2015-03-12 01.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/548140156": {
+   "commons": "Bubikon - Ritterhaus IMG 6479.JPG",
+   "at": [
+    0.62,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/relation/2648960": {
+   "commons": "Syrischer Braunbär Natur- und Tierpark Goldau.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/24156980": {
+   "commons": "20110621 Heliflug 33.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/268134047": {
+   "commons": "Rapperswil - Hafen IMG 0963.JPG",
+   "at": [
+    0.45,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/relation/6799039": {
+   "commons": "Arboretum Zürich 2011-03-29 14-14-58.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/1258722721": {
+   "commons": "Deer grazing with mountain view.jpg",
+   "at": [
+    0.62,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/31730851": {
+   "commons": "Château de Boudry.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/relation/8463676": {
+   "commons": "KGS 117 Habsburg 2.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5624": {
+   "commons": "Regensberg - Lägern 20100524 18-20-04.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/29995256": {
+   "commons": "Chinagarten Zürich 2010-10-08 16-01-08.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/relation/11379404": {
+   "commons": "Grandson, château de Grandson 03.jpg",
+   "at": [
+    0.72,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/766711594": {
+   "commons": "Rochers de Naye et Le Merdasson depuis Dent de Jaman, Montreux, Vaud.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "sights/way/26619551": {
+   "commons": "Parc du Denantou 2.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/554847668": {
+   "commons": "Lago Maggiore from Cimetta, Minusio, Ticino.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/523340227": {
+   "commons": "Ours qui court.jpg",
+   "at": [
+    0.62,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/4812268": {
+   "commons": "Schaffhausen - Munot - Feuerthalen IMG 9843.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/37008739": {
+   "commons": "WALLABY DE BENNETT (femelle qui porte un petit) waaDSC 7962 (10) (51290124149).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5800": {
+   "commons": "Zürich view Quaibrücke 20200702.jpg",
+   "at": [
+    0.8,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/184450308": {
+   "commons": "Reformierte Kirche Scherzligen in Thun (2014).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/51360419": {
+   "commons": "Rathausplatz, Zunfthaus zu Metzgern und Schloss Thun (2014).jpg",
+   "at": [
+    0.55,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/node/2314702789": {
+   "commons": "Hammentschwand.jpg",
+   "at": [
+    0.3,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/454093040": {
+   "commons": "Chaux Ronde.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/way/28278689": {
+   "commons": "Rathaussteg Reuss Luzern LU 20190320-jag9889.jpg",
+   "at": [
+    0.6,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/4593": {
+   "commons": "Switzerland-02840 - Coppet (23275050891).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/313876050": {
+   "commons": "Bern Bärenpark Bär-20120807-RM-191003.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/262497471": {
+   "commons": "Peak Walk, Ormont-Dessus, Switzerland.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/436629041": {
+   "commons": "Esel-Pilatus Kulm.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "trips/node/3256443038": {
+   "commons": "Bellinzona (35642533222).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/way/424743187": {
+   "commons": "St.Gallen vonDreiweieren 09.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/node/3256443027": {
+   "commons": "Castello di Montebello and vinyards, Bellinzona, Ticino.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/856": {
+   "commons": "Schloss Laupen.jpg",
+   "at": [
+    0.45,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/375091463": {
+   "commons": "Seedorf-A-Pro.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/3247": {
+   "commons": "Einsiedeln 09.jpg",
+   "at": [
+    0.35,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/210291944": {
+   "commons": "Hohenrätien2022.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/381026879": {
+   "commons": "Espace Weisshorn.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2749": {
+   "commons": "20180617 S-Bahn 4802 (48400939216).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/84.10": {
+   "commons": "Zürichhorn 2011-10-26 14-35-44.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/866.00": {
+   "commons": "Sihlwald ramson 20200427 2.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/47.01": {
+   "commons": "Baumsilhouetten am Uetliberg mit Novembernebel und Sonnenstrahlen.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/3.24": {
+   "commons": "Lavaux Switzerland.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/113.00": {
+   "commons": "Lavaux Switzerland.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/38.09": {
+   "commons": "Bern Altstadt von Rosengarten 20211007.jpg",
+   "at": [
+    0.337,
+    0.38
+   ],
+   "bundled": false
+  },
+  "hikes/566.00": {
+   "commons": "Hammentschwand.jpg",
+   "at": [
+    0.3,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/98.07": {
+   "commons": "Rütli Wiese.jpg",
+   "at": [
+    0.42,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/2.08": {
+   "commons": "Murten 7600.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/7.18": {
+   "commons": "Morcote, Lago di Lugano & Brusino Asizio (2017).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/261.03": {
+   "commons": "Ogoz island.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/3.02": {
+   "commons": "Sitter in Appenzell 20210528.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/471.00": {
+   "commons": "Blick auf Oltingen BL.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/440302682": {
+   "commons": "Berghaus Grosser Mythen.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "trips/node/260938019": {
+   "commons": "Trümmelbachfälle im Lauterbrunnental 29.07.2009 09-43-56.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/474774710": {
+   "commons": "5789-5790 - Schynige Platte.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/3102413448": {
+   "commons": "The suspended cliff-walk.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5426": {
+   "commons": "Grüningen - Kirche IMG 7631.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/328748807": {
+   "commons": "2014 Bruno Weber Park - Wassergarten, Wassergartenhaus und Flügelhund ... hoffentlich mit Wiedereröffnung nach Oktober 2014-10-17 15-15-50.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1244": {
+   "commons": "CH.BE.Interlaken.Unterseen 2021-04-23 16x9+R 16384x9216.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1216": {
+   "commons": "1 thun castle view 2012.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1": {
+   "commons": "Aarau Altstadt 2015-03-12 01.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/3755": {
+   "commons": "In der Altstadt von Bellinzona (2015).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1991": {
+   "commons": "Chur Juni 2010.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/zermatt-breuil-cervinia": {
+   "commons": "Matterhorn, March 2019 (01).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon": {
+   "commons": "Verbier Telecabine 066.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/arosa-lenzerheide": {
+   "commons": "Parpaner Rothorn 02.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/aletsch-arena": {
+   "commons": "Aletschgletscher-Moosfluh.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/melchsee-frutt": {
+   "commons": "00 0463 Melchsee-Frutt - Wintersportort.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/leysin": {
+   "commons": "Alessandro Boyens.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/les-pleiades": {
+   "commons": "Les Pléiades.jpg",
+   "at": [
+    0.4,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/le-moleson": {
+   "commons": "Le Moléson from Le Molard - panoramio.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/diavolezza-lagalb": {
+   "commons": "Lago Bianco from Diavolezza 2.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/skiarena-andermatt-sedrun-gemsstockandermatt": {
+   "commons": "MGB HGe 4-4 II mit Glacier Express kurz vor Oberalp Passhöhe.jpg",
+   "at": [
+    0.3,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/murren-schilthorn": {
+   "commons": "BLM BDe 4-4 Grütschalp - Winteregg.jpg",
+   "at": [
+    0.55,
+    0.55
+   ],
+   "bundled": true
+  },
+  "sights/isos/3203": {
+   "commons": "Solothurn 2023.jpg",
+   "at": [
+    0.6,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/4782": {
+   "commons": "Vevey–Chardonne–Mont Pèlerin funicular railway 01.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/3965": {
+   "commons": "Madonna del Sasso, Orselina, Ticino.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/3741": {
+   "commons": "Ascona and Lago Maggiore from Cardada, Locarno, Ticino.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1675": {
+   "commons": "20170808 236 fribourg.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/3053": {
+   "commons": "Unterstadt und Untertor in Stein am Rhein.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2819": {
+   "commons": "Weesen 2011-08-04a.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5367": {
+   "commons": "Eglisau - Rhein 2011-09-21 12-18-22.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/552": {
+   "commons": "Aerial view of Schloss Burgdorf (5).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/4225": {
+   "commons": "Château d'Aigle et vignes, Vaud.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2096": {
+   "commons": "Wein und Berge - Rebstöcke in der Bündner Herrschaft bei Maienfeld GR (2021).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/node/434306780": {
+   "commons": "GGB Bhe 2-4 Gornergrat.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/interlaken": {
+   "commons": "Harder Kulm Unterseen (1).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/braunwald": {
+   "commons": "Braunwald.sept.2018.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/rigi-scheidegg-burggeist": {
+   "commons": "Rigi Kulm cross 20210905.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/laax-flims-falera": {
+   "commons": "Caumasee from above 20210614.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/corvatsch-furtschellas": {
+   "commons": "2011-08-01 10-31-42 Switzerland Segl-Maria.jpg",
+   "at": [
+    0.42,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/corviglia": {
+   "commons": "Blick über den Sankt Moritzersee auf Sankt Moritz.jpg",
+   "at": [
+    0.55,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/first-grindelwald": {
+   "commons": "Bachalpsee Sicht auf das Schreckhorn.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/201332111": {
+   "commons": "Manoir de Ban - Corsier-sur-Vevey 02.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/node/255551847": {
+   "commons": "Klee Zentrum Bern (2770873434).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/way/4743823": {
+   "commons": "Bäckeranlage Zürich 20181112 145836.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/98.06": {
+   "commons": "Hammentschwand.jpg",
+   "at": [
+    0.3,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/3.25": {
+   "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/608.00": {
+   "commons": "Gandria am Lago di Lugano (2013).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/60.05": {
+   "commons": "Rheinau - Ehemalige Benediktinerabtei, Alt-Rheinau 2011-09-20 15-20-04.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/38.10": {
+   "commons": "20250418E696.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/2.31": {
+   "commons": "Morcote, Lago di Lugano & Brusino Asizio (2017).jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1440": {
+   "commons": "Basel, de Basler Münster KGS1597 met de Wettsteinbrükce op de voorgrond IMG 1537 2022-05-15 10.17.jpg",
+   "at": [
+    0.35,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/1840": {
+   "commons": "Arc-en-ciel sur le jet d'eau de Genève - GT 2025.jpg",
+   "at": [
+    0.48,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/124.00": {
+   "commons": "Abbatiale de Romainmôtier - 2019-07-21 - 01.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5422": {
+   "commons": "Greifensee-schloss12.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/crans-montana": {
+   "commons": "BELLA LUI ski run.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/rinerhorn": {
+   "commons": "Alplihorn and Rinerhorn from Schatzalp.jpg",
+   "at": [
+    0.3,
+    0.4
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/pizol-bad-ragaz": {
+   "commons": "Pizol, St. Gallen, Switzerland15.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "ski/zinal-grimentz": {
+   "commons": "Espace Weisshorn.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/bern": {
+   "commons": "Bern Altstadt von Rosengarten 20211007.jpg",
+   "at": [
+    0.337,
+    0.38
+   ],
+   "bundled": false
+  },
+  "sights/isos/499": {
+   "commons": "Bern Altstadt von Rosengarten 20211007.jpg",
+   "at": [
+    0.337,
+    0.38
+   ],
+   "bundled": false
+  },
+  "ski/saas-fee": {
+   "commons": "Mittelallalin.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/4397": {
+   "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/138.00": {
+   "commons": "Château d'Ouchy - Lausanne - Switzerland.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2644": {
+   "commons": "Château de Boudry.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/way/396669328": {
+   "winter": {
+    "commons": "CH.LU.Luzern Kapellbrücke 01 16x9-R 16384x9216.jpg",
+    "at": [
+     0.32,
+     0.42
+    ],
+    "crop": [
+     0.1,
+     0,
+     0.45
+    ],
+    "bundled": false,
+    "season": "winter"
+   },
+   "summer": {
+    "commons": "Chapel Bridge (Kapellbrücke), Lucerne, Switzerland 02.jpg",
+    "at": [
+     0.62,
+     0.5
+    ],
+    "bundled": false
+   }
+  },
+  "sights/isos/2929": {
+   "commons": "Rapperswil - Hafen IMG 0963.JPG",
+   "at": [
+    0.45,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/relation/9344765": {
+   "commons": "Zürich Zoo Panther Chameleon (17245993971).jpg",
+   "at": [
+    0.55,
+    0.4
+   ],
+   "bundled": false
+  },
+  "sights/isos/5824": {
+   "commons": "Abbey of Saint Gall, St. Gallen in Switzerland, 20250502 1512 8632.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/2700": {
+   "commons": "Collegiale Neuchatel mg 2450.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5131": {
+   "commons": "Château de Tourbillon, Sion.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "sights/isos/5791": {
+   "commons": "Winterthur Stadtkirche nordost.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/aletsch-arena": {
+   "commons": "012 Wild Chamois Riederalp Photo by Giles Laurent.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "trips/way/94381932": {
+   "commons": "Schimpanse, Pan troglodytes 3.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/3.09": {
+   "commons": "Morgarten am Ägerisee 01.JPG",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  },
+  "mtb/le-moleson": {
+   "commons": "Moleson from north-east.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "bundled": false,
+   "auto": true
+  },
+  "hikes/270.00": {
+   "commons": "Moleson from north-east.jpg",
+   "at": [
+    0.5,
+    0.5
+   ],
+   "season": "summer",
+   "bundled": false,
+   "auto": true
+  }
+ }
+}

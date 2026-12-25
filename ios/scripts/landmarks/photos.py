@@ -36,7 +36,12 @@ def ask(url, pause=1.2):
 
 def query(width, **q):
     q = {'action': 'query', 'format': 'json', 'prop': 'imageinfo|coordinates', 'iiprop': 'url|size|mime|extmetadata', 'iiurlwidth': width, 'colimit': 500, 'coprimary': 'all', **q}
-    d = json.loads(ask(API + '?' + urllib.parse.urlencode(q))); return list(d.get('query', {}).get('pages', {}).values())
+    for i in range(4):  # (an error comes as an answer like any other: "too busy" is not "no pictures")
+        d = json.loads(ask(API + '?' + urllib.parse.urlencode(q)))
+        if 'error' not in d: return list(d.get('query', {}).get('pages', {}).values())
+        if 'busy' not in d['error'].get('code', ''): break
+        time.sleep(3 * 2 ** i)
+    raise SystemExit(f"Wikimedia Commons: {d['error'].get('info') or d['error']}")
 
 
 def picture(i, width):

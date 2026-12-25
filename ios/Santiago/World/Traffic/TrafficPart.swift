@@ -193,6 +193,13 @@ final class TrafficPart: WorldPart {
             if isWhole { counts.whole += 1 } else { counts.simple += 1 }
             counts.plain -= 1
         }
+        // The bar over a cabin is part of its plain shape: a model has one of its own.
+        for v in t.vehicles where v.count > 1 && t.coaches[v.upperBound - 1].isBar {
+            let own = Int(spot[v.upperBound - 2]), bar = Int(spot[v.upperBound - 1])
+            guard plains[bar] == .all, nears[own] > 0, plains[own] != .all else { continue }
+            (plains[bar], room.values[bar].mix) = (plains[own], room.values[own].mix)
+            counts.plain -= 1
+        }
         // (whose file could not be read has lost its model above, and still waits for it)
         if models.hasFailed { for (j, c) in t.coaches.enumerated() where nears[Int(spot[j])] > 0 { if let car = c.model, models.kindOf.indices.contains(car) { kindsSeen[models.kindOf[car]] = true } } }
         models.want(kindsSeen, world)

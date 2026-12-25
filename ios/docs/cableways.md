@@ -80,6 +80,49 @@ its rope. With xz that makes 148 KB for 2,601 lines and 21,538 spots; reading ta
 
 Stations in the middle of a line, where cabins go through a hall without stopping the rope, are `station` too; 15 that no source names were found by the roof the rope goes through.
 
+## How they are drawn (`World/Cableways/`, `World/Model/Cableway*.swift`)
+
+`CablewayRope` is one line in space: over its supports, with the sag between them, in straight pieces that are nowhere more than 0.2 m off the curve. What is drawn of a rope and what hangs on it are the same pieces, so a cabin's grip is always on its rope.
+
+Usual, and nowhere measured, beyond what the file itself has as usual:
+- how stout a mast of its height is (a tube 0.3 m + 1.15 % of its height in radius at the foot, at most 1.3 m, two thirds of that at the head), how a crossarm, its sheaves and a tower's bars look;
+- how thick the ropes are (carrying ropes 52 mm, hauling ones 26 to 42 mm) and how far apart those of one direction hang (0.8 m; a funitel's 3.2 m);
+- on which of the two ropes a direction goes: on its right, as on roads. No open data says which way round a rope runs.
+
+**Supports** (`CablewayMesh`) are made of nothing but straight bars of 32 bytes, square or round; the graphics chip makes their triangles (`CablewayShader`: 12 a square one, 24 a round one).
+- *Tube*: a tapered round mast, crossarm, a train of sheaves under each rope as steep as the rope is there, the frames that lift the rope off.
+- *Lattice*: four legs that come closer to each other, crossed bars in fields as high as wide, an arm of its own with struts, saddles for the carrying ropes. A 3S's masts are drawn so too, also where the survey calls them tubes: nothing of 50 to 63 m that carries two ropes for each direction stands on one leg.
+- *Portal*: two masts and a beam. *Rock*: a low block with saddles. *Bend*: nothing stands there.
+- *Station*: only the wheel the rope goes round and its column, at both ends of what goes round. There is no house but swissBUILDINGS3D's; the rope ends in it.
+
+A mast stands about square to its rope, as real ones do (`lean`: how far its foot is from right under its head, `foot`: the land there; so the first one of the Säntis is 58 m long, though its rope is 68 m above the land below it), its crossbars level, turned to halve the angle the line makes. It goes 4 m into the ground as that was measured, so nothing has to wait for the land or move when it gets finer.
+
+*Drag lifts and ropeways for goods* are two in three lines, and nobody looks for them from afar: fewer bars, in full from half as far, and masts and ropes to 2.5 km only.
+
+**From near and from afar.** Within 900 m (a lattice tower 1.7 times that) all bars are drawn, beyond it a mast is one or two, a tower its legs and every other cross. Small bars get thinner until nothing is left before they are left out, and none is ever thinner than most of a pixel. Masts are seen to 7 km (4 km with lighter land), low ones less far (900 m and 180 m more for each metre they are high, a tower 300 m), those of drag lifts to 2.5 km at most. Each fades over the last quarter of its own way (`CablewayMesh.Beam.reach`); a crossarm is as large as it is until the simpler mast takes over.
+
+**Ropes** are lines of their true width that always face the eye. Thinner than a pixel they stay a pixel wide and get paler instead, by less than they are thinner (to the power of 0.6), and fade between 3.5 and 7 km: no flicker, no gap, and not fat from afar.
+
+**The map's own line.** The flat map paints cableways on the land as dark lines (`l2_public_transport_aerialway`: cable cars, gondolas, chairlifts). In 3D the ground's near pages leave out each that one of our ropes goes along (at least three of five places within 25 m of it, `GroundDrawing.roped`); what the file does not have, such as lifts beyond the border, stays painted. From level 13 on up (`GroundPages.cableways`), some 13 km away and more, the pages have them as ever. Between the ropes' end and there a cableway is one thin line at the height of its ropes (`CablewayMesh.Corner.mark`): it comes from 1.5 to 4.5 km as the ropes go, and goes where the coarse pages begin. So on the way out ropes become a line in the air and that one on the land, one fading into the other. Over the photos it is the same line, and nothing takes its place beyond.
+The ski map's own grey line of a lift (`SportMapLayer`), which lies on the land, makes room for the ropes in the same way: it goes between zoom 13 and 14.5, a drag lift's between 14.5 and 16 (`CablewayPart.line(at:isSlim:)`), and stays where the file has no rope along it. So from near a closed lift looks as an open one does; which it is, its card says.
+
+**One neighbourhood instead of squares.** Bridges are drawn in squares, one draw each; that would have cost cableways 30 draws and more in a ski area. Here all lines within 9.4 km, and of those up to 17.4 km the one line they are from there, are one piece of memory, made in the background and anew when the camera has gone on by 1.2 km. In each frame the masts and the pieces of rope in the picture are chosen, and that is **four draws**, however many lines there are.
+Measured on 25 December 2026 (an optimised build on a Mac, 132 cameras at each place, zoom 12 to 17): 4,288 triangles at most round Zermatt, 4,912 round Verbier, 3,596 round Laax; choosing them takes the main thread 0.003 to 0.004 ms, 0.047 ms at worst, and nothing where no cableway is near. Making a neighbourhood takes 1.5 to 3.2 ms in the background.
+
+## What hangs on them (`CablewayRide`, `CablewayWay`, `RideHeights`)
+
+A ride of the timetable's mode cableway looks for its ropes by its two stops (`CablewayFile.lines(near:_:)`), once and away from the main thread (`CablewayRides`). Its way may be a straight line or only roughly the rope's: what counts of it is how much of it is done, and that share of the rope between the two stations is where the cabin is.
+Between two stations of a longer line it is that part of the rope; where a ride goes over two or three ropes each has its share by its length. In a station it goes over from one rope to the next within 12 m, or as many as the two are apart.
+
+- **Height**: the rope's, less the cabin's arm (`CablewayArm`: from the floor to the grip, as each model has it; 6.4 m for a plain one). Where the cabin is a box a dark bar goes from its roof to the rope; a model has an arm of its own, and no bar (`Traffic.Coach.isBar`). It is level, turned as the rope goes, and has no shade under it.
+- **Side**: on the right rope of its direction (`VehicleLayout.Held.rope`). On the flat map it stays on the timetable's way as ever; when the map is tilted it glides over within half a second, as buses do to their decks.
+- **Badge, camera, journey**: the badge stands over the cabin; the camera that follows a cabin goes along at that height ([map-3d.md](map-3d.md), "Along with something"), where before it looked at the ground up to 200 m below. Rock beside the valley makes it go back once and come near again, not to and fro (four lines over the finest land, eight directions, zoom 15 to 18: at most one step of zoom, beside the cliff of Mürren); the journey's line of such a ride goes on the rope (`WorldWay.rope`).
+- **No rope known**: of the timetable's rides by cableway only Cuolm Sura – Piz Mundaun, whose upper stop is in the wrong place. Such a cabin does not glide along the ground: it goes straight from station to station on a taut line that clears what sticks out of the land, its floor some 9 m above that away from the stations (`CablewayRope.init(taut:_:over:)`). That height is an assumption; no rope or mast is drawn there, and the line of a journey lies on the land.
+- **Lifts are none**: the two lifts of the timetable, Matte in Bern and Hammetschwand, are the only ones it calls so (route type 1303); all 302 lines on ropes are cableways there (1300). They stay on the land as before.
+- **Trees** (`CablewayLanes`): the scan has the cut lane nearly everywhere. Of 16 lines through woods crowns reach into the cabins' way at eight, at six of these only one to five, at the two of Kriens–Fräkmüntegg a hundred; how wide a crown is was never measured. Under a cabin's way none is drawn higher than 1.5 m below its floor.
+
+**Cabins that are not in the timetable are not shown.** A gondola lift that runs has cabins all along its rope, and the file knows how many. But the app does not know of a line whether it runs now: the timetable has no such word for most of them, and the lifts' states (`LiftStates`) are asked for only by those who switch that on. A row of cabins over a lift that is closed would be made up.
+
 ## Checked
 
 `prove-cableways.py` fails when one of these is worse than its limit; the numbers are of 25 December 2026.

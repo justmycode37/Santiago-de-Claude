@@ -317,7 +317,7 @@ nonisolated struct ExploreQuestion: Sendable {
         var seen = Set<String>()
         let ends = Dictionary(fit.map { ("hike:" + $0.id, [$0.from, $0.to].sorted().joined(separator: "|")) }, uniquingKeysWith: { a, _ in a })
         return ofTheDay(fit, at: \.start) { h in
-            found(.hike, h.id, h.title, h.start, limit: min(90, max(30, h.minutes))) { arrival in
+            found(.hike, h.id, h.invitation, h.start, limit: min(90, max(30, h.minutes))) { arrival in
                 isLight(from: arrival, for: h.minutes + 30, at: h.start).map { .hike(minutes: h.minutes, light: $0.set) }
             }
         }.filter { s in

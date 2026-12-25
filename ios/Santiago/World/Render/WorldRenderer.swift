@@ -263,8 +263,10 @@ final class WorldRenderer {
         anchor.grown = growing * growing * (3 - 2 * growing)
         let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { self.context.height(at: $0) }
         self.frame = frame
-        if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
-        if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
+        // (while the camera goes along with something the plane moves in nearly every frame, and so does the map, with all that is on it: once it stands still they hear of it)
+        let isOnlyLed = anchor.lead != .none && !isStill && lastHeights.y == frame.rise
+        if !isOnlyLed, lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
+        if isStill, blend == 1, !anchor.isLoose, anchor.lead == .none, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         context.sight.frame(camera, ground: context.look.ground)
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
@@ -501,6 +503,16 @@ final class WorldRenderer {
         } else { anchor.lose() }
         wantsFrame()
     }
+
+    /// The camera goes along with something, frame by frame: the plane is as high as that. (The camera's own movement asks for the frames.)
+    func follow(_ l: WorldLead) {
+        let isOther = (anchor.lead == .none) != (l == .none)
+        anchor.follow(l)
+        if isOther { wantsFrame() }
+    }
+    func leap() { anchor.leap() }
+    /// How high above the sea the map's plane is, or is on its way to, for a camera that looks at a place. (Along with something on the land: as that is there, though the plane is still on its way.)
+    func plane(at c: CLLocationCoordinate2D) -> Double { (anchor.lead == .land ? context.height(at: c) : nil) ?? anchor.plane }
 
     /// The system is short of memory.
     func shrink() {

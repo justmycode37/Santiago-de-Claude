@@ -13,6 +13,9 @@ struct MapHostTests {
         var settled = 0
         func attach(to surface: MapSurface) { self.surface = surface }
         func cameraSettled(_ viewport: MapViewport) { settled += 1 }
+        /// In each frame, as the vehicles' layer has it.
+        var moved: (MapCameraFrame) -> Void = { _ in }
+        func cameraMoved(_ camera: MapCameraFrame) { moved(camera) }
         func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) { tapped.append(id) }
     }
 
@@ -540,7 +543,9 @@ struct MapHostTests {
         var drove: () -> Void = {}
         /// What the ways' heights are, when they are known, and the metres that were asked for.
         var ways: WayHeights?, asked: [Double] = []
-        func heights(of ride: RideWay, near metres: Double) -> RideHeights? { asked.append(metres); return ways.map { RideHeights(ride, now: $0) } }
+        func heights(of ride: RideWay, near metres: Double) -> RideHeights? { asked.append(metres); return hangs?(ride) ?? ways.map { RideHeights(ride, now: $0) } }
+        /// Those of what hangs on a rope, and where that is only a mark.
+        var hangs: ((RideWay) -> RideHeights?)?, marks: ((CLLocationCoordinate2D, SIMD2<Double>) -> Double?)?
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         var labels: [CGRect] = [], signs: [WorldSign] = [], reserved: [CGRect] = []
@@ -549,8 +554,21 @@ struct MapHostTests {
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
         func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
         var flights: [(to: CLLocationCoordinate2D, takes: Double)] = [], sleeps: [Bool] = []
-        func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { flights.append((c, takes)) }
+        func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { flights.append((c, takes)); isEven = evenly }
+        /// The last flight was one that follows something, which stands where it goes.
+        var isEven = false
         func asleep(_ now: Bool) { sleeps.append(now) }
+        /// What the camera goes along with, and how far it has to go back.
+        var leads: [WorldLead] = [], mountain = 0.0
+        func goAlong(with l: WorldLead) { if leads.last != l { leads.append(l) } }
+        /// Rails under the land, where a tunnel is asked for.
+        var rails: Double?
+        func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? {
+            marks?(c, toward).map { ($0, 0) } ?? (under ? rails : nil).map { ($0, 1) } ?? land(at: c).map { ($0, 1) }
+        }
+        func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { mountains?(shot, leads.last ?? .none) ?? mountain }
+        /// The same, by where the camera is to be and how high that stands which it follows.
+        var mountains: ((MapShot, WorldLead) -> Double)?
         var whole = true, asks = 0, whenAsked: (Int) -> Void = { _ in }, behinds: [Bool] = []
         var isWhole: Bool { asks += 1; whenAsked(asks); return whole }
         var isBare = false
@@ -1144,6 +1162,211 @@ struct MapHostTests {
             #expect(await until { host.beat == 0 })
             model.giveUp3D()
             #expect(!model.in3D && model.fall == .slow)
+        }
+    }
+
+    /// What is followed in 3D keeps its tilt, whatever land comes near: the camera goes back instead, and is as near as before after that. The world hears how high it stands, and when it is let go.
+    @Test func whatIsFollowedKeepsItsTilt() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let world = World("world", most: 20)
+            host.world = world
+            model.in3D = true
+            let follower = NSObject()
+            model.takeCamera(follower) {}
+            model.goAlong(zoom: 16, by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
+            host.stood(.at(640))
+            #expect(world.leads.last == .at(640))
+            world.mountain = 1
+            #expect(await until { abs(host.frame.zoom - 15) < 0.01 })
+            #expect(abs(host.frame.pitch - 45) < 0.1 && LiveGeo.distM(host.frame.center, Self.hb) < 1)
+            world.mountain = 0
+            #expect(await until { abs(host.frame.zoom - 16) < 0.01 })
+            model.releaseCamera(follower)
+            #expect(world.leads.last == WorldLead.none)
+            #expect(await until { host.frame.pitch < 25 })
+        }
+    }
+
+    /// Fingers only tilt the map while it is out of the way of a mountain: it is as near as before once that is past. A pinch says anew how near it is to be.
+    @Test func fingersWhileItIsOutOfTheWay() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let world = World("world"), map = host.view.map
+            host.world = world
+            model.in3D = true
+            let follower = NSObject()
+            model.takeCamera(follower) {}
+            model.goAlong(zoom: 16, by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
+            // (no nearer than 15 is there room)
+            world.mountains = { shot, _ in max(0, shot.zoom - 15) }
+            func hold(_ change: () -> Void) async {
+                host.debugHeld = true
+                #expect(await until { !host.leads })
+                change()
+                #expect(world.leads.last == WorldLead.none)
+                host.debugHeld = false
+                #expect(await until { host.leads })
+            }
+            #expect(await until { abs(host.frame.zoom - 15) < 0.01 })
+            await hold {
+                let c = map.camera
+                c.pitch = 30
+                map.setCamera(c, animated: false)
+                map.setZoomLevel(15, animated: false)
+            }
+            #expect(await until { abs(host.frame.pitch - 30) < 0.5 && abs(host.frame.zoom - 15) < 0.01 })
+            world.mountains = { _, _ in 0 }
+            #expect(await until { abs(host.frame.zoom - 16) < 0.01 })
+            #expect(abs(host.frame.pitch - 30) < 0.5)
+            world.mountains = { shot, _ in max(0, shot.zoom - 15) }
+            #expect(await until { abs(host.frame.zoom - 15) < 0.01 })
+            await hold { map.setZoomLevel(14.5, animated: false) }
+            world.mountains = { _, _ in 0 }
+            try? await Task.sleep(for: .milliseconds(300))
+            #expect(abs(host.frame.zoom - 14.5) < 0.02)
+            model.releaseCamera(follower)
+        }
+    }
+
+    /// The phone was in a pocket while the train climbed, or went into a tunnel: the first picture after that is as near as it should be there, not as the height from before would have it, and nothing
+    /// zooms after it. And nobody tells the world of that old height.
+    @Test func seenAgainOnAClimbItIsAsNearAsItWas() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let world = World("world"), high = LiveGeo.offset(Self.hb, east: 5000, north: 0), deep = LiveGeo.offset(Self.hb, east: 10_000, north: 0)
+            host.world = world
+            model.in3D = true
+            // the land is 600 m high, then 1,100 m; at last the train is 600 m under it
+            func land(_ c: CLLocationCoordinate2D) -> Double { c.longitude < Self.hb.longitude + 0.03 ? 600 : 1100 }
+            world.mountains = { shot, lead in if case .at(let h) = lead { max(0, (land(shot.center) - h) / 500) } else { 0 } }
+            var at = Self.hb, sea = 600.0, zooms: [Double] = []
+            layer.moved = { f in zooms.append(f.zoom); host.stood(.at(sea)) }
+            defer { layer.moved = { _ in } }
+            let follower = NSObject()
+            model.takeCamera(follower) {}
+            model.goAlong(zoom: 16, by: follower) { at = LiveGeo.offset(at, east: 0.2, north: 0); return at }
+            #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 && world.leads.last == .at(600) })
+            /// Seen again at `c`: how near the map is in each frame after the first two, for a second.
+            func seenAgain(_ c: CLLocationCoordinate2D, _ height: Double) async -> [Double] {
+                model.isCovered = true
+                (at, sea) = (c, height)
+                try? await Task.sleep(for: .milliseconds(100))
+                (zooms, world.leads) = ([], [])
+                model.isCovered = false
+                #expect(await until { zooms.count > 60 })
+                return Array(zooms.dropFirst(2))
+            }
+            let up = await seenAgain(high, 1100)
+            #expect(up.allSatisfy { abs($0 - 16) < 0.01 }, "\(up.min() ?? 0)")
+            #expect(!world.leads.contains(.at(600)) && world.leads.last == .at(1100))
+            // into the tunnel: a step and more back at once
+            let under = await seenAgain(deep, 500)
+            #expect(under.allSatisfy { abs($0 - 14.8) < 0.01 }, "\(under.max() ?? 0)")
+            model.releaseCamera(follower)
+        }
+    }
+
+    /// How the map lies goes by the zoom that was chosen: a camera that had to go two steps back, past where a free map begins to lie down, keeps its tilt, however often the map comes to rest. Nor do
+    /// fingers that begin to pinch lay it down, or some that tilt it switch 3D off.
+    @Test func outOfTheWayItDoesNotLieDown() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let world = World("world")
+            host.world = world
+            model.in3D = true
+            world.mountain = 2
+            let trip = NSObject()
+            model.takeCamera(trip) {}
+            model.setCamera(center: Self.hb, zoom: 14.6, heading: 0, duration: 0.2, curve: .linear, by: trip, over: Self.hb)
+            #expect(await until { abs(host.frame.zoom - 12.6) < 0.01 && !host.debugDrives })
+            #expect(abs(host.frame.pitch - 45) < 0.1)
+            for n in 1...5 {
+                let was = layer.settled
+                host.middleMoved()
+                #expect(await until { layer.settled > was })
+                try? await Task.sleep(for: .milliseconds(100))
+                #expect(abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 12.6) < 0.01, "at rest \(n): \(host.frame.pitch)°, zoom \(host.frame.zoom)")
+            }
+            model.releaseCamera(trip)
+            #expect(world.leads.last == WorldLead.none)
+            let follower = NSObject()
+            model.takeCamera(follower) {}
+            model.goAlong(zoom: 14.6, by: follower) { Self.hb }
+            #expect(await until { host.leads && abs(host.frame.zoom - 12.6) < 0.01 && abs(host.frame.pitch - 45) < 0.1 })
+            // (at once, while it is still on its way out of there, and again once it is there)
+            for when in ["at once", "later"] {
+                host.debugHeld = true
+                #expect(await until { !host.leads })
+                host.debugLean()
+                #expect(abs(host.view.map.camera.pitch - 45) < 0.5, "a pinch begins, \(when)")
+                host.debugTilted()
+                #expect(model.in3D)
+                host.debugHeld = false
+                #expect(await until { host.leads })
+                try? await Task.sleep(for: .seconds(2.5))
+                #expect(abs(host.frame.pitch - 45) < 0.5 && abs(host.frame.zoom - 12.6) < 0.05, "\(when): \(host.frame.pitch)°, zoom \(host.frame.zoom)")
+            }
+            // where it is let go it is a map like any other: it may lie down as its zoom has it
+            model.releaseCamera(follower)
+            #expect(await until { host.frame.pitch < 40 })
+        }
+    }
+
+    /// Following ends, a trip or the traveller's dot: the world hears that nothing is followed any more, and the free map rests as before.
+    @Test func theEndOfFollowingIsHeard() async throws {
+        #expect(await until { layer.settled > 0 })
+        let world = World("world")
+        host.world = world
+        model.in3D = true
+        world.leads = [.land]
+        let trip = NSObject()
+        model.takeCamera(trip) {}
+        model.setCamera(center: Self.hb, zoom: 16, duration: 0, curve: .linear, by: trip, over: Self.hb)
+        model.releaseCamera(trip)
+        #expect(world.leads.last == WorldLead.none)
+        world.leads = [.land]
+        model.follow = .location
+        model.follow = .none
+        #expect(world.leads.last == WorldLead.none)
+    }
+
+    /// A trip's camera looks ahead: the sheet that goes up and 3D switched on leave the plane on the land under the traveller, also while they stand. VoiceOver's zoom counts from what was chosen.
+    @Test func aTripStaysOnItsLand() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let world = World("world"), ahead = LiveGeo.offset(Self.hb, east: 0, north: 60)
+            host.world = world
+            model.in3D = true
+            let trip = NSObject()
+            func isHere() -> Bool { world.flights.last.map { LiveGeo.distM($0.to, Self.hb) < 1 } == true && world.isEven }
+            model.takeCamera(trip) {}
+            model.setCamera(center: ahead, zoom: 17, heading: 0, pitch: 45, duration: 0.2, curve: .linear, by: trip, over: Self.hb)
+            #expect(isHere())
+            #expect(await until { abs(host.frame.zoom - 17) < 0.01 && !host.debugDrives })
+            world.flights = []
+            model.insets.bottom += 120
+            #expect(isHere(), "the sheet")
+            #expect(await until { !host.debugDrives })
+            model.in3D = false
+            #expect(await until { host.frame.pitch < 0.1 && !host.debugDrives })
+            world.flights = []
+            model.in3D = true
+            #expect(isHere(), "3D")
+            #expect(await until { host.frame.pitch > 44 && !host.debugDrives })
+            world.mountain = 1
+            model.setCamera(center: ahead, zoom: 17, heading: 0, pitch: 45, duration: 0.2, curve: .linear, by: trip, over: Self.hb)
+            #expect(await until { abs(host.frame.zoom - 16) < 0.01 && !host.debugDrives })
+            host.view.handle.accessibilityIncrement()
+            #expect(await until { abs(host.frame.zoom - 17) < 0.01 }, "18 chosen, one step back")
+            #expect(await until { !host.debugDrives })
+            // let go: the land in the middle again
+            model.releaseCamera(trip)
+            world.flights = []
+            model.setCamera(center: ahead, zoom: 16, duration: 0.2)
+            #expect(world.flights.last.map { LiveGeo.distM($0.to, ahead) < 1 } == true && !world.isEven)
         }
     }
 
