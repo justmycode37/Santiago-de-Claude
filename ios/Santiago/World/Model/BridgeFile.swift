@@ -491,7 +491,7 @@ nonisolated struct BridgeIndex: Sendable {
             defer { a = b }
             guard long > 0.01 else { continue }
             // (two maps, drawn by different people: some metres beside each other)
-            let n = min(64, max(1, Int(long / 8))), there = (0..<n).count { j in
+            let n = Int(min(64, max(1, long / 8))), there = (0..<n).count { j in
                 let t = (Double(j) + 0.5) / Double(n)
                 return on(ways, at: CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t), toward: d, room: 5) != nil
             }
