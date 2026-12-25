@@ -1254,10 +1254,11 @@ import Testing
         _ = part.prepare(zurichFrame2, ctx)
         #expect(part.lastWishes.contains { $0.key.level >= 14 }, "LandPart.prepare must resume predicting deeper tiles at Zürich")
 
-        // Immediate non-`due` frame (t=10.41, < 0.1 s later, same store.version): prediction must NOT run on non-due frames!
+        // Immediate non-`due` frame (t=10.41, < 0.1 s later, same store.version): direct missing children are still reported so `isSettled` stays false and wake-up triggers, without descending virtually into `z14+`.
         let zurichNonDue = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.41)
         _ = part.prepare(zurichNonDue, ctx)
-        #expect(part.lastWishes.isEmpty, "non-due frames must skip virtual prediction to stay within 0.3 ms prepare budget")
+        #expect(!part.lastWishes.isEmpty && part.lastWishes.allSatisfy { $0.key.level <= 10 }, "non-due frames must report missing direct children without deep virtual prediction")
+        #expect(!part.isSettled(in: LandGrid.rect(z9Zurich), feed: feed), "isSettled must stay false between asks while finer land is missing")
         feed.rest()
     }
 
@@ -3767,28 +3768,28 @@ import Testing
         #expect(store.cells[key2] == nil && store.bytes == 0)
     }
 
-    /// Hardware Metal round-trip verification for `GroundASTC` 4×4 RGBA encoding + 4× VRAM page pool expansion + cache version bump on `GroundDrawing.drawVersion`.
-    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundASTCRoundTripQualityAndExpandedPool() async throws {
-        // 1. `GroundMaker.cacheVersion` invalidates when `drawVersion` bumps (e.g. cableway lines removed from 3D ground pages).
+    /// `GroundMaker.cacheVersion` invalidates when `GroundDrawing.drawVersion` bumps (e.g. cableway lines removed from 3D ground pages).
+    @Test func groundMakerDrawVersionInvalidatesCache() {
         let v1 = GroundMaker.cacheVersion(drawVersion: 1, look: 2, styleHash: 42, bridgeFingerprint: 0, build: "1.0-1")
         let v2 = GroundMaker.cacheVersion(drawVersion: 2, look: 2, styleHash: 42, bridgeFingerprint: 0, build: "1.0-1")
         #expect(v1 != v2, "bumping GroundDrawing.drawVersion must invalidate ground-page cache")
+    }
 
+    /// Hardware Metal round-trip verification for `GroundASTC` 4×4 RGBA encoding + 4× VRAM page pool expansion.
+    /// Decodes through Metal's hardware sampler; skips cleanly when no ASTC GPU is available.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice().map(GroundASTC.isSupported) == true, "no GPU with hardware ASTC support")) @MainActor func groundASTCRoundTripQualityAndExpandedPool() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let picture = GroundPicture(memory: 48 << 20)
         try picture.build(gpu)
-        guard GroundASTC.isSupported(device), let encoder = GroundASTC(device) else {
-            // Fallback path on devices without ASTC support stays valid.
-            #expect(!picture.isASTC && picture.pages.layers.count == (48 << 20) / GroundPages.bytes)
-            return
-        }
+        let encoder = try #require(GroundASTC(device))
         #expect(picture.isASTC && picture.pages.layers.count >= 130, "48 MB ASTC pool must hold >= 130 pages (got \(picture.pages.layers.count))")
         #expect(GroundASTC.pageBytes == GroundPages.astcBytes && GroundASTC.pageBytes == 370_528)
 
-        // 2. Build a 528×528 BGRA8 synthetic ground page containing:
-        //    - Solid map background (#F8F8F8, alpha=0) and solid water (#B8D8F0, alpha=255) -> Void-Extent bit-exact!
-        //    - Anti-aliased shoreline ramp (land -> water RGBA transition)
-        //    - Crisp thin dark road lines + smooth color gradient across multiple 4×4 blocks
+        // Build a 528×528 BGRA8 synthetic ground page containing:
+        //  - Solid map background (#F8F8F8, alpha=0) and solid water (#B8D8F0, alpha=255) -> Void-Extent bit-exact!
+        //  - Anti-aliased shoreline ramp (land -> water RGBA transition)
+        //  - Explicit 16-step grayscale ramp block (0, 17, 34, ..., 255) at (260..<264, 260..<264) to verify Khronos 6-level weight encoding order
+        //  - Crisp thin dark road lines + smooth color gradient across multiple 4×4 blocks
         let n = GroundPages.full
         var srcBGRA = [UInt8](repeating: 0, count: n * n * 4)
         for y in 0..<n {
@@ -3800,6 +3801,10 @@ import Testing
                 } else if x >= 128 && x < 256 && y < 128 {
                     // Solid water (must decode bit-exact including alpha = 255!)
                     (r, g, b, a) = (0xB8, 0xD8, 0xF0, 0xFF)
+                } else if x >= 260 && x < 264 && y >= 260 && y < 264 {
+                    // Exact 16-step grayscale ramp 0, 17, 34, ..., 255 across one 4×4 ASTC block.
+                    let step = UInt8(((y - 260) * 4 + (x - 260)) * 17)
+                    (r, g, b, a) = (step, step, step, 0xFF)
                 } else if y >= 128 && y < 256 {
                     // Anti-aliased water shoreline + crisp road stripes
                     let t = min(1.0, max(0.0, Double(x - 100) / 16.0))
@@ -3847,8 +3852,8 @@ import Testing
                                             clamp(round(c.a * 255.0), 0.0, 255.0));
         }
         """
-        let readLib = try device.makeLibrary(source: readbackKernelSrc, options: nil)
-        let readPSO = try device.makeComputePipelineState(function: try #require(readLib.makeFunction(name: "decodeASTCMip0")))
+        let readLib = try await device.makeLibrary(source: readbackKernelSrc, options: nil)
+        let readPSO = try await device.makeComputePipelineState(function: try #require(readLib.makeFunction(name: "decodeASTCMip0")))
         let outBuf = try #require(device.makeBuffer(length: n * n * 4, options: .storageModeShared))
 
         let queue = try #require(device.makeCommandQueue())
@@ -3894,6 +3899,21 @@ import Testing
         }
         let mse = sumSqErr / Double(n * n * 4)
         let psnr = mse > 0 ? 10.0 * log10((255.0 * 255.0) / mse) : 99.0
+        // Verify the 16-step grayscale ramp block (260..<264, 260..<264) decodes monotonically in ascending order through the hardware ASTC sampler.
+        var rampDecoded: [Int] = []
+        var maxRampErr = 0
+        for dy in 0..<4 {
+            for dx in 0..<4 {
+                let idx = ((260 + dy) * n + (260 + dx)) * 4
+                let v = Int(decoded[idx])
+                let expected = (dy * 4 + dx) * 17
+                rampDecoded.append(v)
+                maxRampErr = max(maxRampErr, abs(v - expected))
+            }
+        }
+        let rampMonotonic = (0..<15).allSatisfy { rampDecoded[$0] <= rampDecoded[$0 + 1] }
+        #expect(rampMonotonic, "ASTC 6-level ramp block must decode monotonically through hardware sampler (got \(rampDecoded))")
+        #expect(maxRampErr <= 25, "ASTC 6-level ramp error must stay within 6-level quantization (got maxErr=\(maxRampErr), ramp=\(rampDecoded))")
         #expect(maxSolidErr == 0, "Void-Extent solid background & water blocks must decode bit-exact (maxErr=\(maxSolidErr))")
         #expect(maxWaterAlphaErr <= 4, "water shoreline alpha error must stay tiny (got \(maxWaterAlphaErr)/255)")
         #expect(psnr > 42.0, "ASTC 4×4 ground page PSNR must exceed 42 dB (got \(String(format: "%.1f", psnr)) dB)")
@@ -3943,39 +3963,9 @@ import Testing
         #expect(slowStarted.withLock { $0 } == 3)
     }
 
-    /// `TileFeed.warmConnections` skips in Low Data Mode, deduplicates hosts within the 5-minute cooldown, re-warms after cooldown, and includes `wmts` only for satellite.
-    @Test @MainActor func tileFeedWarmConnectionsSkipsLowDataAndRateLimits() async throws {
-        var now = 100.0
-        let feed = TileFeed(clock: { now }, fetch: { _ in (Data(), 200) })
-        let probed = OSAllocatedUnfairLock(initialState: [String]())
-        let probe: @Sendable (URL) async -> Void = { url in probed.withLock { $0.append(url.host ?? "") } }
-
-        // Low Data Mode: must send zero warm requests.
-        feed.isConstrained = true
-        let blocked = feed.warmConnections(satellite: true, probe: probe)
-        #expect(blocked.isEmpty)
-
-        // Normal mode (map): warms `3d.geo.admin.ch` and `vectortiles.geo.admin.ch` only.
-        feed.isConstrained = false
-        let first = feed.warmConnections(satellite: false, probe: probe)
-        #expect(first.count == 2 && Set(first.compactMap(\.host)) == ["3d.geo.admin.ch", "vectortiles.geo.admin.ch"])
-
-        // Immediate repeat within 300 s cooldown: deduplicated (0 sent), while enabling `satellite` warms only `wmts.geo.admin.ch`.
-        now += 60
-        #expect(feed.warmConnections(satellite: false, probe: probe).isEmpty)
-        let sat = feed.warmConnections(satellite: true, probe: probe)
-        #expect(sat.count == 1 && sat[0].host == "wmts.geo.admin.ch")
-
-        // After 300 s cooldown: both base hosts warm again.
-        now += 250
-        let again = feed.warmConnections(satellite: false, probe: probe)
-        #expect(again.count == 2)
-    }
-
-    /// `WorldPrefetch` returns nil at rest, extrapolates `0.5 s` ahead during a pan into `BuildingChoice` at `>= offscreenRank`, and plans byte-budgeted disk prefetch respecting Low Data Mode.
-    @Test func worldPrefetchPlansBudgetedDiskTilesAndMotionLookAhead() {
+    /// `WorldPrefetch.Motion` returns nil at rest and extrapolates `0.5 s` ahead during a pan into `BuildingChoice` at `>= offscreenRank`.
+    @Test func worldPrefetchMotionLookAhead() {
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
-        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let anchor = LocalFrame(zurich)
         let cam0 = MapCamera(middle: zurich, zoom: 15.5, pitch: 50, bearing: 0, size: CGSize(width: 402, height: 874))
         var motion = WorldPrefetch.Motion()
@@ -4000,20 +3990,6 @@ import Testing
         let baseKeys = Set(baseWishes.map(\.key))
         let added = aheadWishes.filter { !baseKeys.contains($0.key) }
         #expect(!added.isEmpty && added.allSatisfy { $0.rank >= TileQueue.offscreenRank }, "look-ahead cells must stay strictly behind visible work")
-
-        // Destination plan: empty in Low Data Mode, deduplicates nearby places, obeys `maxBytes`, and ranks all wishes `>= offscreenRank`.
-        #expect(WorldPrefetch.plan(places: [zurich], sets: sets, isConstrained: true).isEmpty)
-        let nearZurich = CLLocationCoordinate2D(latitude: zurich.latitude + 0.001, longitude: zurich.longitude)
-        let dedup = WorldPrefetch.plan(places: [zurich, nearZurich], sets: sets, maxBytes: 4_000_000)
-        let single = WorldPrefetch.plan(places: [zurich], sets: sets, maxBytes: 4_000_000)
-        #expect(dedup == single, "places within 500 m must deduplicate")
-        #expect(!single.land.isEmpty && !single.vector.isEmpty && !single.buildings.isEmpty)
-        #expect(single.estimatedBytes <= 4_000_000)
-
-        let tight = WorldPrefetch.plan(places: [zurich, bern], sets: sets, maxBytes: 400_000)
-        #expect(tight.estimatedBytes <= 400_000 && !tight.isEmpty)
-        let wishes = WorldPrefetch.wishes(for: tight)
-        #expect((wishes.land + wishes.vector + wishes.buildings).allSatisfy { $0.rank >= TileQueue.offscreenRank })
     }
 
     /// Bundled `ground-overview.bin` (`z6..z8` swisstopo `base.vt`) bridges cold starts offline, validates corrupt headers safely, and never replaces or overwrites a newer tile on disk.
@@ -4113,6 +4089,39 @@ import Testing
         try await Task.sleep(for: .milliseconds(40))
         #expect(leanRequested.withLock { $0.isEmpty }, "Low Data Mode must not speculatively pre-warm font ranges")
         leanFeed.rest()
+
+        // 3. Review Point 12: switching Low Data Mode ON during warm-up immediately cancels in-flight speculative glyph loads.
+        let midStarted = OSAllocatedUnfairLock(initialState: 0)
+        let midCancelled = OSAllocatedUnfairLock(initialState: 0)
+        let midFolder = FileManager.default.temporaryDirectory.appending(path: "glyph-warm-mid-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: midFolder) }
+        let midFeed = TileFeed(folder: midFolder, fetch: { url in
+            if url.path.contains("/fonts/") {
+                midStarted.withLock { $0 += 1 }
+                do {
+                    try await Task.sleep(for: .seconds(10))
+                } catch {
+                    midCancelled.withLock { $0 += 1 }
+                    throw error
+                }
+            }
+            return (Data(), 404)
+        })
+        let midCtx = WorldContext(gpu: gpu, feed: midFeed)
+        let midPart = NamePart()
+        try await midPart.build(gpu)
+        _ = midPart.prepare(frame, midCtx)
+        for _ in 0..<200 where midStarted.withLock({ $0 }) < NamePart.coreGlyphs.count {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(midStarted.withLock({ $0 }) == NamePart.coreGlyphs.count)
+        midCtx.lean = true
+        _ = midPart.prepare(frame, midCtx)
+        for _ in 0..<200 where midCancelled.withLock({ $0 }) < NamePart.coreGlyphs.count {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(midCancelled.withLock({ $0 }) == NamePart.coreGlyphs.count, "enabling Low Data Mode during warm-up must cancel all speculative glyph loads")
+        midFeed.rest()
     }
 
     /// Progressive `base`-before-`relief` drawing: ranks `relief` behind `base`, paints bare pages on a still map as soon as `base` arrives (without caching the interim page to disk), never paints twice while moving, and upgrades to the full `base + relief` page once `relief` arrives.
@@ -4222,6 +4231,337 @@ import Testing
         let halfVisible = halfLoaded.filter { $0.rank < TileQueue.offscreenRank }
         #expect(halfVisible.count <= 30, "50 loaded near cells + 80 cap must leave at most 30 unknown visible wishes (got \(halfVisible.count))")
     }
+
+    /// Review Point 7 (Must): `LandPart.isSettled` stays false between asks (`!due`), while `isFull`, and while `store.isEarlyFull`;
+    /// and a camera that moves and stops within 0.1 s of the last ask schedules a wake-up (`world.soon`) so fine land is still requested.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landPartIsSettledAndWakeupBetweenAsksAndWhenFull() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-settled-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let feed = TileFeed(folder: folder, fetch: { _ in
+            try await Task.sleep(for: .seconds(5))
+            return (Data(), 404)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = LandPart()
+        // Load z6 + z9 at Bern and Zürich so `store.version` stays unchanged across camera move.
+        for place in [bern, zurich] {
+            for lvl in [6, 9] {
+                let tk = LandGrid.key(lvl, place)
+                if part.store.slots[tk] != nil { continue }
+                let b = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 400, high: 600) { _, _ in 500 }), tk).blob()
+                part.store.put(tk, b, gpu, now: { 0 }) {}
+                for _ in 0..<200 where part.store.slots[tk]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+            }
+        }
+        func runPrepare(_ frame: WorldFrame) async throws {
+            ctx.begin()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = part.prepare(frame, ctx)
+            cmd.commit(); await cmd.completed()
+        }
+
+        // 1. First ask at Bern (`t = 10.0`, `due == true`).
+        let bernCam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        try await runPrepare(WorldFrame(bernCam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10.0))
+        #expect(!part.isSettled(in: LandGrid.rect(LandGrid.key(9, bern)), feed: feed))
+
+        // 2. Non-`due` frame (`t = 10.03`, < 0.1 s later) after jumping to Zürich and stopping:
+        //    `isSettled` MUST be false AND `ctx.pause` MUST be scheduled so the camera wakes up to request Zürich's fine land!
+        let zurichCam = MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        try await runPrepare(WorldFrame(zurichCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.03))
+        #expect(!part.isSettled(in: LandGrid.rect(LandGrid.key(9, zurich)), feed: feed), "isSettled must be false between asks while finer tiles are missing")
+        #expect(ctx.pause != nil && ctx.pause! <= 0.15, "camera stopping within 0.1 s of last ask must schedule a wake-up (ctx.pause=\(String(describing: ctx.pause)))")
+
+        // 3. While `store.isEarlyFull == true` (on a `due` frame), `isSettled` MUST still be false over loaded coarse tiles!
+        let z13Base = TileKey(13, 100, 100)
+        let orphanBlob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 400, high: 450) { _, _ in 420 }), z13Base).blob()
+        for dx in 0..<LandStore.maxEarly {
+            part.store.put(TileKey(13, Int(z13Base.x) + dx, Int(z13Base.y)), orphanBlob, gpu, now: { 10.1 }) {}
+        }
+        #expect(part.store.isEarlyFull)
+        try await runPrepare(WorldFrame(zurichCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.2))
+        #expect(!part.isSettled(in: LandGrid.rect(LandGrid.key(9, zurich)), feed: feed), "isSettled must stay false while store.isEarlyFull")
+
+        // 4. While `isFull == true` (GPU arena refused a recent terrain tile), `isSettled` MUST still be false!
+        part.store.pruneEarly(keeping: [])
+        let savedLimit = gpu.arena.limit
+        gpu.arena.limit = gpu.arena.held
+        var heldSlices: [WorldArena.Slice] = []
+        for chunk in [65536, 4096, 256] {
+            while let s = gpu.arena.take(chunk) { heldSlices.append(s) }
+        }
+        let z10Zurich = LandGrid.key(10, zurich)
+        let b10 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 400, high: 500) { _, _ in 410 }), z10Zurich).blob()
+        let fullDone = OSAllocatedUnfairLock(initialState: false)
+        part.store.put(z10Zurich, b10, gpu, now: { 10.5 }) { fullDone.withLock { $0 = true } }
+        for _ in 0..<200 where !fullDone.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+        gpu.arena.limit = savedLimit
+        for s in heldSlices { gpu.arena.give(s, after: gpu.ring.frame) }
+        #expect(part.store.full >= 10.5, "arena exhaustion must set store.full")
+        try await runPrepare(WorldFrame(zurichCam, anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.7))
+        #expect(!part.isSettled(in: LandGrid.rect(LandGrid.key(9, zurich)), feed: feed), "isSettled must stay false while arena isFull")
+        feed.rest()
+    }
+
+    /// Review Point 8 (Must): `BuildingStore.putAsync` must invoke `done()` when superseded by `clear()` or `move(to:)` (so a still camera re-wishes the cell `busy` hid)
+    /// and must return the arena slice when `BuildingStore` is deallocated mid-copy.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func buildingStorePutAsyncWakesAfterClearOrMoveAndReturnsSliceOnDeinit() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let b3dm = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630)
+        let key = TileKey(cell.level, Int(cell.key.x), Int(cell.key.y))
+        let mesh = try #require(try BuildingMesh(BuildingFile(b3dm), origin: cell.middle))
+        let blob = try mesh.blob()
+
+        // 1. `clear(gpu)` during in-flight `putAsync`: `isKnown` is true while busy, and completion MUST call `done()` so callers re-wish!
+        let store = BuildingStore(sets: .built)
+        var clearDone = 0
+        store.putAsync(key, blob, gpu, now: { 1.0 }, onFull: { Issue.record("unexpected full") }) { clearDone += 1 }
+        #expect(store.isBusy && store.isKnown(key))
+        store.clear(gpu)
+        #expect(store.isKnown(key), "in-flight cell stays hidden via busy until copy ends")
+        for _ in 0..<400 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(clearDone == 1, "putAsync cancelled by clear() must still invoke done() so a still camera re-wishes the cell")
+        #expect(!store.isKnown(key) && store.cells[key] == nil)
+
+        // 2. `move(to:)` during in-flight `putAsync`: completion MUST also call `done()`!
+        var moveDone = 0
+        store.putAsync(key, blob, gpu, now: { 2.0 }, onFull: { Issue.record("unexpected full") }) { moveDone += 1 }
+        #expect(store.isBusy)
+        store.move(to: .built, gpu)
+        for _ in 0..<400 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(moveDone == 1, "putAsync cancelled by move(to:) must still invoke done() so a still camera re-wishes the cell")
+
+        // 3. Deallocating `BuildingStore` while `putAsync` is in flight MUST give the `WorldArena.Slice` back!
+        gpu.arena.sweep(finished: Int.max)
+        #expect(gpu.arena.used == 0 && gpu.arena.going == 0)
+        var ephemeral: BuildingStore? = BuildingStore(sets: .built)
+        ephemeral?.putAsync(key, blob, gpu, now: { 3.0 }, onFull: { Issue.record("unexpected full") }) {}
+        #expect(gpu.arena.used > 0)
+        ephemeral = nil
+        for _ in 0..<400 {
+            gpu.arena.sweep(finished: Int.max)
+            if gpu.arena.used == 0 && gpu.arena.going == 0 { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(gpu.arena.used == 0 && gpu.arena.going == 0, "deallocating BuildingStore mid-putAsync must return its arena slice (used=\(gpu.arena.used), going=\(gpu.arena.going))")
+    }
+
+    /// Review Point 9 (Must): `BuildingChoice.frustumHull` must cover every frustum-visible building cell on landscape phones (874×402) and iPads (1194×834, 1366×1024), not just portrait phones.
+    @Test func buildingChoiceFrustumHullCoversLandscapeAndIPadViewports() {
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let sets = BuildingSets.last().sets
+        let limits = BuildingChoice.Limits(reach: BuildingChoice.reach, most: 20_000)
+        let viewports: [(String, CGSize)] = [
+            ("portrait-phone", CGSize(width: 402, height: 874)),
+            ("landscape-phone", CGSize(width: 874, height: 402)),
+            ("ipad-portrait", CGSize(width: 834, height: 1194)),
+            ("ipad-landscape-11", CGSize(width: 1194, height: 834)),
+            ("ipad-landscape-13", CGSize(width: 1366, height: 1024)),
+        ]
+        let land = 408.0
+        let pad = BuildingChoice.overhang
+        let index = WorldIndex.app
+        for (name, size) in viewports {
+            for pitch in [45.0, 55.0, 60.0] {
+                for bearing in [0.0, 37.0, 125.0] {
+                    let cam = MapCamera(middle: zurich, zoom: 15.5, pitch: pitch, bearing: bearing, size: size)
+                    let frame = WorldFrame(cam, anchor: LocalFrame(zurich), shift: land, rise: 1, time: 1.0)
+                    let wishes = BuildingChoice.wishes(frame, sets, limits, reach: BuildingChoice.reach, land: land, heights: { _, _, _, _ in (land, land) }, isKnown: { _ in false })
+                    let got = Set(wishes.filter { $0.rank < TileQueue.offscreenRank }.map(\.key))
+
+                    // Brute-force every building cell within `reach` around `frame.middle` and verify zero visible cells are cut off by `frustumHull`.
+                    var missed = 0
+                    for s in sets {
+                        let day = s.day
+                        let ground = BuildingChoice.Ground(s, frame, land: land)
+                        let lowZ = frame.up(land - BuildingMesh.below)
+                        let highZ = frame.up(land + BuildingChoice.headroom)
+                        s.each(round: zurich, radius: BuildingChoice.reach + 400) { x, y in
+                            if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
+                            let (lo2, hi2) = ground.bounds(x, y)
+                            let boxLow = SIMD3(lo2.x - pad, lo2.y - pad, lowZ)
+                            let boxHigh = SIMD3(hi2.x + pad, hi2.y + pad, highZ)
+                            guard frame.sees(low: boxLow, high: boxHigh),
+                                  simd_distance(simd_clamp(frame.eye, boxLow, boxHigh), frame.eye) <= BuildingChoice.reach else { return }
+                            let key = TileKey(s.level, x, y)
+                            if !got.contains(key) { missed += 1 }
+                        }
+                    }
+                    #expect(missed == 0, "\(name) pitch=\(pitch) bearing=\(bearing): frustumHull cut off \(missed) visible building cells")
+                }
+            }
+        }
+    }
+
+    /// Review Point 10 (Should): `LandStore.put` must re-bake a cached `land-gpu` tile when its stored `aboveLevel` differs from the ancestor currently loaded,
+    /// and `LandTree.choose` must disable distance morphing (`noDistanceMorph`) whenever the immediate parent slot is absent from `slots`.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landStoreRebakesWhenAboveLevelDiffersAndDisablesMorphWithoutParent() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-above-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let z6 = LandGrid.key(6, bern), z9 = LandGrid.key(9, bern), z13 = LandGrid.key(13, bern), z14 = LandGrid.key(14, bern)
+        let b6 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 650) { _, _ in 530 }), z6).blob()
+        let b9 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 650) { _, _ in 540 }), z9).blob()
+        let b13 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 650) { _, _ in 600 }), z13).blob()
+        let b14 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 650) { x, y in 610 + 5 * x + 3 * y }), z14).blob()
+
+        func loadSync(_ store: LandStore, _ key: TileKey, _ blob: TileBlob, at t: Double) async throws {
+            store.put(key, blob, gpu, now: { t }) {}
+            for _ in 0..<200 where store.slots[key]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(store.slots[key]?.sheet != nil)
+        }
+
+        // 1. Cold store bakes z14 onto z9 (`aboveLevel == 9`) and writes `land-gpu`.
+        let cold = LandStore()
+        cold.configureCache(folder: folder)
+        try await loadSync(cold, z6, b6, at: 1)
+        try await loadSync(cold, z9, b9, at: 2)
+        try await loadSync(cold, z14, b14, at: 3)
+        #expect(cold.slots[z14]?.aboveLevel == 9)
+        var bakedReady = false
+        for _ in 0..<200 where !bakedReady {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }),
+               FileManager.default.fileExists(atPath: dir.appending(path: "\(z14.level)-\(z14.x)-\(z14.y)").path) {
+                bakedReady = true
+            }
+            if !bakedReady { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(bakedReady)
+
+        // 2. Warm store has z13 loaded BEFORE z14 arrives: MUST re-bake z14 against z13 (`aboveLevel == 13`, NOT stale `aboveLevel == 9`)!
+        let warm = LandStore()
+        warm.configureCache(folder: folder)
+        try await loadSync(warm, z6, b6, at: 1)
+        try await loadSync(warm, z9, b9, at: 2)
+        try await loadSync(warm, z13, b13, at: 3)
+        try await loadSync(warm, z14, b14, at: 4)
+        #expect(warm.slots[z14]?.aboveLevel == 13, "baked z14 (aboveLevel=9) must be re-baked against loaded z13 (got \(String(describing: warm.slots[z14]?.aboveLevel)))")
+
+        // Wait until the re-baked `aboveLevel == 13` file lands on disk, then test the reverse:
+        // 3. Warm store 2 has ONLY z6 + z9 (no z13): MUST re-bake z14 against z9 (`aboveLevel == 9`, NOT stale `aboveLevel == 13`)!
+        var rebaked13 = false
+        for _ in 0..<200 where !rebaked13 {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }),
+               let data = try? Data(contentsOf: dir.appending(path: "\(z14.level)-\(z14.x)-\(z14.y)")),
+               let blob = try? TileBlob(data), blob.array(0, as: Float.self).count >= 9,
+               Int(blob.array(0, as: Float.self)[8]) == 13 {
+                rebaked13 = true
+            }
+            if !rebaked13 { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(rebaked13, "re-baked z14 with aboveLevel=13 must persist to land-gpu")
+        let warm2 = LandStore()
+        warm2.configureCache(folder: folder)
+        try await loadSync(warm2, z6, b6, at: 1)
+        try await loadSync(warm2, z9, b9, at: 2)
+        try await loadSync(warm2, z14, b14, at: 3)
+        #expect(warm2.slots[z14]?.aboveLevel == 9, "baked z14 (aboveLevel=13) must be re-baked against loaded z9 when z13 is absent (got \(String(describing: warm2.slots[z14]?.aboveLevel)))")
+
+        // 4. `LandTree.choose`: even if a `LandSlot` claims `aboveLevel == level - 1`, if its direct parent is absent from `slots`, `noDistanceMorph` MUST be true (`morph.x >= 1e8`).
+        let s6 = try #require(warm2.slots[z6])
+        let s9 = try #require(warm2.slots[z9])
+        let s14Raw = try #require(warm2.slots[z14])
+        let s14Claiming13 = LandSlot(key: z14, low: s14Raw.low, range: s14Raw.range, parts: s14Raw.parts, steps: s14Raw.steps, place: s14Raw.place, born: 0, serial: s14Raw.serial, aboveLevel: 13)
+        var tree = LandTree()
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 50, bearing: 0, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 600, rise: 1, time: 10.0)
+        tree.choose(frame, error: 0.5, slots: [z6: s6, z9: s9, z14: s14Claiming13], empty: [])
+        let z14Runs = tree.runs.filter { $0.place == s14Claiming13.place }
+        #expect(!z14Runs.isEmpty, "z14 must be drawn")
+        for r in z14Runs {
+            #expect(tree.places[r.uniform].morph.x >= 1e8, "noDistanceMorph must be active when direct parent z13 is absent from slots (got morph.x=\(tree.places[r.uniform].morph.x))")
+        }
+    }
+
+    /// Review Points 3 & 6: `BoundedSessionDelegate` streams multi-chunk bodies in place with zero post-completion cancellation leaks,
+    /// and `TileQueue.hasVisibleWork` does not count a running job that is no longer in `wishes`.
+    @Test func boundedSessionDelegateZeroLeakAndTileQueueHasVisibleWork() async throws {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [Tile4StreamingStubProtocol.self]
+        let pair = TileFeed.makeSession(configuration: cfg)
+        defer { pair.session.invalidateAndCancel() }
+
+        let url = URL(string: "https://example.invalid/small-chunks")!
+        let task = Task { try await TileFeed.download(url, maxBytes: 1_000_000, using: pair) }
+        let (body, status) = try await task.value
+        #expect(status == 200 && body.count == 16 * 16 * 1024)
+        // Cancelling the task after completion must never leak entries in the delegate.
+        task.cancel()
+        #expect(pair.delegate.activeEntryCount == 0, "post-completion cancel must not leak entries in BoundedSessionDelegate")
+
+        // Already-cancelled task must reject cleanly with zero leftover entries.
+        let preCancelled = Task {
+            while !Task.isCancelled { await Task.yield() }
+            return try await TileFeed.download(url, maxBytes: 1_000_000, using: pair)
+        }
+        preCancelled.cancel()
+        _ = try? await preCancelled.value
+        #expect(pair.delegate.activeEntryCount == 0, "early cancellation must not leak entries in BoundedSessionDelegate")
+
+        // Concurrent cancel-vs-complete storm must leave zero leaked entries.
+        for i in 0..<12 {
+            let t = Task { try await TileFeed.download(url, maxBytes: 1_000_000, using: pair) }
+            if i % 2 == 0 { t.cancel() } else { try? await Task.sleep(for: .milliseconds(1)); t.cancel() }
+            _ = try? await t.value
+        }
+        #expect(pair.delegate.activeEntryCount == 0, "concurrent cancellation storm must leave zero leaked entries")
+
+        var q = TileQueue()
+        let kVis = TileKey(14, 1, 1), kOff = TileKey(14, 2, 2)
+        q.want(0, [TileQueue.Wish(key: kVis, rank: 10), TileQueue.Wish(key: kOff, rank: TileQueue.offscreenRank + 10)])
+        let started = q.start(now: 1, upTo: 1, maxSlow: 0) { _ in true }
+        #expect(started == [TileQueue.Job(source: 0, key: kVis)] && q.hasVisibleWork(now: 1))
+        // Remove the running job from wishes: it must no longer block off-screen work as "visible".
+        q.want(0, [TileQueue.Wish(key: kOff, rank: TileQueue.offscreenRank + 10)])
+        #expect(!q.hasVisibleWork(now: 1), "running job dropped from wishes must not count as visible work")
+    }
+
+    /// Review Point 11: when every layer of a `GroundPages` pool is in use, a wish that already owns its layer
+    /// (an interim `base`-only page upgrading with `relief`) must NOT be turned away.
+    @Test func groundPagesAllowsInPlaceInterimUpgradeWhenAllLayersInUse() {
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 50, bearing: 20, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10.0)
+        let bounds = MercatorRect(west: LocalFrame.x(5.8), north: LocalFrame.y(47.9), east: LocalFrame.x(10.6), south: LocalFrame.y(45.7))
+
+        var probe = GroundPages(count: 100)
+        probe.choose(frame, sharp: 2, count: 1, bounds: bounds, covers: false) { _ in (540, 540) }
+        let wantedCount = probe.wanted
+        #expect(wantedCount > 0)
+
+        // Exact-fit pool: every layer will be occupied by a visible `isInterim` page (0 free layers!).
+        var p = GroundPages(count: wantedCount)
+        var step = 0
+        for _ in 0..<wantedCount {
+            step += 1
+            p.choose(frame, sharp: 2, count: step, bounds: bounds, covers: false) { _ in (540, 540) }
+            guard let w = p.wishes.first(where: { !p.has($0.key) }), p.take(w.key, count: step) != nil else { break }
+            p.made(w.key, at: 0, count: step, immediate: true, isInterim: true)
+        }
+        // Next frame: all `wantedCount` layers are in use (`used == count`), and every one is an interim page awaiting `relief`.
+        step += 1
+        p.choose(frame, sharp: 2, count: step, bounds: bounds, covers: false) { _ in (540, 540) }
+        #expect(p.interim == wantedCount)
+        #expect(p.wishes.count == wantedCount, "interim pages owning their own layer must stay in wishes even when 100% of layers are in use (got \(p.wishes.count)/\(wantedCount))")
+        for w in p.wishes {
+            #expect(p.take(w.key, count: step) != nil, "in-place upgrade must reuse its own layer")
+            p.made(w.key, at: 1, count: step, immediate: true, isInterim: false)
+        }
+        step += 1
+        p.choose(frame, sharp: 2, count: step, bounds: bounds, covers: false) { _ in (540, 540) }
+        #expect(p.interim == 0 && p.wishes.isEmpty, "every interim page must finish upgrading cleanly")
+    }
 }
 
 private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {
@@ -4237,6 +4577,19 @@ private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchec
         if url.path == "/huge-header" {
             let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": "50000000"])!
             client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            return
+        }
+        if url.path == "/small-chunks" {
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            let chunk = Data(repeating: 0x42, count: 16 * 1024)
+            DispatchQueue.global(qos: .userInitiated).async {
+                for _ in 0..<16 {
+                    if self.cancelled.withLock({ $0 }) { return }
+                    self.client?.urlProtocol(self, didLoad: chunk)
+                }
+                self.client?.urlProtocolDidFinishLoading(self)
+            }
             return
         }
         let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!

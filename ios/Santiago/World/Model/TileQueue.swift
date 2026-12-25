@@ -91,7 +91,7 @@ nonisolated struct TileQueue: Sendable {
 
     /// True when at least one visible tile (`rank < offscreenRank`) is currently running or runnable.
     func hasVisibleWork(now: Double, ignorePause: Bool = false, matching keep: (Job) -> Bool = { _ in true }) -> Bool {
-        for job in running where (wishes[job] ?? 0) < Self.offscreenRank { return true }
+        for job in running where wishes[job].map({ $0 < Self.offscreenRank }) ?? false { return true }
         for (job, rank) in wishes where rank < Self.offscreenRank {
             if !running.contains(job), (failed[job]?.until ?? 0) <= now,
                (pauses[job.source] ?? 0) <= now || (ignorePause && keep(job)) {

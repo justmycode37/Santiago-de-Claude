@@ -41,6 +41,7 @@ final class NamePart: WorldPart {
     private weak var world: WorldContext?
     private var tiles: Int?, letters: Int?
     private var blobs = NameStock(), glyphs = NameStock(), wantedGlyphs: Set<TileKey> = []
+    private var warmingGlyphs = false
     private var wanted: Set<TileKey> = []
     /// Tiles the names are from: the wished ones, and coarser ones in place of those that are not there yet.
     private var used: Set<TileKey> = []
@@ -115,6 +116,12 @@ final class NamePart: WorldPart {
                 if let l = c.load { loads.add(l) }
             }
             if let z = confirmed { (fade, confirmed) = (fade.with(z, at: frame.zoom, frame.time), nil) }
+            // Stop speculative glyph warm-up immediately if Low Data Mode turns on while requests are in flight.
+            if warmingGlyphs, world.lean || world.feed.isConstrained, let letters {
+                warmingGlyphs = false
+                let wishes = wantedGlyphs.filter { !glyphs.knows($0) }.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) }
+                world.feed.want(letters, wishes)
+            }
             ask(frame, world)
             hasNames = stand(frame, world)
             return coming != nil || isOnItsWay || fade.isMoving(frame.time) || frame.time - (drawn?.at ?? -1) < (drawn?.batch.isMoving == true ? max(NameShader.fade, SignGround.takes) : NameShader.fade)
@@ -206,9 +213,12 @@ final class NamePart: WorldPart {
         tiles = feed.add(VectorSource(name: "base")) { [weak self] key, blob in NameCost.time { self?.blobs.came(key, blob); self?.version += 1 } }
         let l = feed.add(GlyphSource()) { [weak self] key, blob in NameCost.time { self?.glyphs.came(key, blob); self?.version += 1 } }
         letters = l
-        if !feed.isConstrained {
+        if !(feed.isConstrained || world?.lean == true) {
             let warm = Self.coreGlyphs.filter { !glyphs.knows($0) }
-            if !warm.isEmpty { feed.want(l, warm.map { TileQueue.Wish(key: $0, rank: Self.coreGlyphRank) }) }
+            if !warm.isEmpty {
+                warmingGlyphs = true
+                feed.want(l, warm.map { TileQueue.Wish(key: $0, rank: Self.coreGlyphRank) })
+            }
         }
     }
 
@@ -221,9 +231,10 @@ final class NamePart: WorldPart {
         if blobs.there.count > 120 { blobs.keep(a.used) }
         // (some may have come during the answer)
         let missing = a.missing.filter { !glyphs.knows($0) }
-        let warm = feed.isConstrained ? [] : Self.coreGlyphs.filter { !glyphs.knows($0) && !missing.contains($0) }
-        if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty || !warm.isEmpty {
+        let warm = (feed.isConstrained || world?.lean == true) ? [] : Self.coreGlyphs.filter { !glyphs.knows($0) && !missing.contains($0) }
+        if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty || !warm.isEmpty || warmingGlyphs {
             wantedGlyphs = missing
+            warmingGlyphs = !warm.isEmpty
             let wishes = missing.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) }
                 + warm.map { TileQueue.Wish(key: $0, rank: Self.coreGlyphRank) }
             feed.want(letters, wishes)
@@ -257,7 +268,7 @@ final class NamePart: WorldPart {
     func shrink() {
         // (what was still to come is asked for again, by a map at rest too)
         turn.again()
-        (told, isResting) = (-.infinity, true)
+        (told, isResting, warmingGlyphs) = (-.infinity, true, false)
         // Names that are seen stay, and so do the tiles they are from: without those the next answer would be that there are none.
         if world?.isSeen == true {
             blobs.keep(used)

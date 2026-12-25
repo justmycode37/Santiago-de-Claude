@@ -134,8 +134,10 @@ final class GroundASTC {
         124, 125, 126
     };
 
-    // Unquantized ASTC 6-level (range 0..5, 1 bit + trit) weights / 64.0.
-    constant float kWeight6[6] = { 0.0, 12.0 / 64.0, 25.0 / 64.0, 38.0 / 64.0, 51.0 / 64.0, 1.0 };
+    // Unquantized ASTC 6-level (range 0..5, 1 bit + trit) weights / 64.0 in ascending order,
+    // and the Khronos ASTC Table C.2.17 bit+trit code for each weight (codes 0..5 decode to 0, 64, 12, 52, 25, 39).
+    constant float kWeight6[6] = { 0.0, 12.0 / 64.0, 25.0 / 64.0, 39.0 / 64.0, 52.0 / 64.0, 1.0 };
+    constant uint kEnc6[6] = { 0u, 2u, 4u, 5u, 3u, 1u };
 
     inline uint pack5(uint q0, uint q1, uint q2, uint q3, uint q4) {
         uint t0 = q0 >> 1, t1 = q1 >> 1, t2 = q2 >> 1, t3 = q3 >> 1, t4 = q4 >> 1;
@@ -261,14 +263,14 @@ final class GroundASTC {
         } else {
             for (int i = 0; i < 16; ++i) {
                 float f = saturate(dot(c[i] - qe0, qdir) / qdenom);
-                // Pick the exact closest of the 6 ASTC unquantized weights {0, 12, 25, 38, 51, 64}/64.
+                // Pick the exact closest of the 6 ASTC unquantized weights {0, 12, 25, 39, 52, 64}/64 and encode via kEnc6.
                 uint best = 0u;
                 float bestErr = abs(f - kWeight6[0]);
                 for (uint k = 1u; k < 6u; ++k) {
                     float err = abs(f - kWeight6[k]);
                     if (err < bestErr) { bestErr = err; best = k; }
                 }
-                q[i] = best;
+                q[i] = kEnc6[best];
             }
         }
 

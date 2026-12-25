@@ -237,64 +237,75 @@ final class LandStore {
             Task {
                 if case let .tile(baked) = await Self.readBaked(shelf, key) {
                     if let meta = await Self.validateBaked(key, baked) {
-                        defer { busy.remove(key) }
-                        guard self.generation == gen, slots[key] == nil else { return }
+                        guard self.generation == gen, slots[key] == nil else { busy.remove(key); return }
                         let currentAncestor = key.level == LandTree.first ? nil : nearestAncestor(of: key)
-                        guard key.level == LandTree.first || currentAncestor != nil else { return }
-                        let verticesBytes = meta.points * MemoryLayout<LandVertex>.stride
-                        let indexBytes = meta.corners * (meta.short ? 2 : 4)
-                        let size = verticesBytes + indexBytes
-                        drop(to: limit - size, gpu)
-                        guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
-                        let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
-                        await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
-                        guard self.generation == gen, slots[key] == nil else {
-                            gpu.arena.give(slice, after: gpu.ring.frame)
-                            return
-                        }
-                        let mountedAncestor = key.level == LandTree.first ? nil : nearestAncestor(of: key)
-                        guard key.level == LandTree.first || mountedAncestor != nil else {
-                            gpu.arena.give(slice, after: gpu.ring.frame)
-                            return
-                        }
-                        bytes += slice.bytes
-                        let born = max(now(), (mountedAncestor?.born ?? 0) + LandTree.fade * 0.5)
-                        let place = places.firstIndex { $0 == nil } ?? places.count
-                        if place == places.count { places.append(nil); uses.append(0) }
-                        places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
-                        uses[place] = gpu.ring.frame
-                        let serial = takeSerial()
-                        var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial, aboveLevel: meta.aboveLevel)
-                        if beforeWarmSheetAttach == nil {
-                            // Zero-copy `LandSheet` backed directly by the validated mapped `land-gpu` blob: ready in the very same frame!
-                            slot.sheet = meta.sheet
-                            insertSlot(slot)
-                            bumpVersion(in: slot.rect)
-                            cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
-                            done()
-                        } else {
-                            // Test hook path: defer attaching the zero-copy sheet until `beforeWarmSheetAttach` resumes.
-                            insertSlot(slot)
-                            bumpVersion(in: slot.rect)
-                            cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
-                            done()
-                            pendingSheets[key] = (serial, slot.rect)
-                            let hook = beforeWarmSheetAttach
-                            Task { [weak self] in
-                                if let hook { await hook() }
-                                guard let self else { return }
-                                if self.pendingSheets[key]?.serial == serial { self.pendingSheets[key] = nil }
-                                guard var cur = self.slots[key], cur.serial == serial else { return }
-                                cur.sheet = meta.sheet
-                                self.slots[key] = cur
-                                self.bumpVersion(in: cur.rect)
-                                self.cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
-                                done()
+                        guard key.level == LandTree.first || currentAncestor != nil else { busy.remove(key); return }
+                        let expectedAbove = currentAncestor.map { Int($0.key.level) } ?? (Int(key.level) - 1)
+                        if meta.aboveLevel == expectedAbove {
+                            let verticesBytes = meta.points * MemoryLayout<LandVertex>.stride
+                            let indexBytes = meta.corners * (meta.short ? 2 : 4)
+                            let size = verticesBytes + indexBytes
+                            drop(to: limit - size, gpu)
+                            guard let slice = gpu.arena.take(size) else { busy.remove(key); full = now(); done(); return }
+                            let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
+                            await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
+                            guard self.generation == gen, slots[key] == nil else {
+                                busy.remove(key)
+                                gpu.arena.give(slice, after: gpu.ring.frame)
+                                return
                             }
+                            let mountedAncestor = key.level == LandTree.first ? nil : nearestAncestor(of: key)
+                            guard key.level == LandTree.first || mountedAncestor != nil else {
+                                busy.remove(key)
+                                gpu.arena.give(slice, after: gpu.ring.frame)
+                                return
+                            }
+                            let mountedAbove = mountedAncestor.map { Int($0.key.level) } ?? (Int(key.level) - 1)
+                            if meta.aboveLevel == mountedAbove {
+                                busy.remove(key)
+                                bytes += slice.bytes
+                                let born = max(now(), (mountedAncestor?.born ?? 0) + LandTree.fade * 0.5)
+                                let place = places.firstIndex { $0 == nil } ?? places.count
+                                if place == places.count { places.append(nil); uses.append(0) }
+                                places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
+                                uses[place] = gpu.ring.frame
+                                let serial = takeSerial()
+                                var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial, aboveLevel: meta.aboveLevel)
+                                if beforeWarmSheetAttach == nil {
+                                    // Zero-copy `LandSheet` backed directly by the validated mapped `land-gpu` blob: ready in the very same frame!
+                                    slot.sheet = meta.sheet
+                                    insertSlot(slot)
+                                    bumpVersion(in: slot.rect)
+                                    cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
+                                    done()
+                                } else {
+                                    // Test hook path: defer attaching the zero-copy sheet until `beforeWarmSheetAttach` resumes.
+                                    insertSlot(slot)
+                                    bumpVersion(in: slot.rect)
+                                    cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
+                                    done()
+                                    pendingSheets[key] = (serial, slot.rect)
+                                    let hook = beforeWarmSheetAttach
+                                    Task { [weak self] in
+                                        if let hook { await hook() }
+                                        guard let self else { return }
+                                        if self.pendingSheets[key]?.serial == serial { self.pendingSheets[key] = nil }
+                                        guard var cur = self.slots[key], cur.serial == serial else { return }
+                                        cur.sheet = meta.sheet
+                                        self.slots[key] = cur
+                                        self.bumpVersion(in: cur.rect)
+                                        self.cascadeDescendants(of: key, gpu: gpu, now: now, done: done)
+                                        done()
+                                    }
+                                }
+                                return
+                            }
+                            // Nearest ancestor changed while copying baked vertices: give slice back and re-bake against the current ancestor.
+                            gpu.arena.give(slice, after: gpu.ring.frame)
                         }
-                        return
+                    } else {
+                        await Self.removeBaked(shelf, key)
                     }
-                    await Self.removeBaked(shelf, key)
                 }
                 busy.remove(key)
                 guard self.generation == gen else { return }

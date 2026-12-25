@@ -140,7 +140,6 @@ final class TileFeed {
     private let network = HostNetworkGate(total: TileFeed.maxNetwork)
     private let decodePool: DecodePool
     private let proofs = TileProofs()
-    private var lastWarmed: [String: Double] = [:]
     private(set) var counts = Counts()
     /// Monotonic counter incremented by `rest()` so delayed callbacks (e.g. `GroundMaker.flushPendingScan`) drop work from before a rest.
     private(set) var restCount = 0
@@ -167,26 +166,29 @@ final class TileFeed {
 
     /// Streaming delegate that counts unpacked bytes chunk-by-chunk on a shared HTTP/2 `URLSession` and cancels immediately above the ceiling.
     nonisolated final class BoundedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-        private struct Entry {
+        private final class Entry: @unchecked Sendable {
             let limit: Int
             var data = Data()
             var response: URLResponse?
             var continuation: CheckedContinuation<(Data, Int), any Error>?
+            init(limit: Int) { self.limit = limit }
         }
-        private struct State {
-            var entries: [Int: Entry] = [:]
-            var cancelled: Set<Int> = []
-        }
-        private let state = OSAllocatedUnfairLock(initialState: State())
+        private let entries = OSAllocatedUnfairLock(initialState: [Int: Entry]())
+
+        /// Number of tracked in-flight entries (exposed for tests to verify zero post-completion cancellation leaks).
+        var activeEntryCount: Int { entries.withLock(\.count) }
 
         func fetch(_ url: URL, maxBytes: Int, on session: URLSession) async throws -> (Data, Int) {
             let task = session.dataTask(with: url)
             let id = task.taskIdentifier
+            // Pre-register before `withTaskCancellationHandler` so an early `onCancel` removes this entry
+            // while a post-completion `onCancel` sees it already gone (no separate `cancelled` set, zero leak).
+            entries.withLock { $0[id] = Entry(limit: maxBytes) }
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { cont in
-                    let alreadyCancelled: Bool = state.withLock { s in
-                        if s.cancelled.remove(id) != nil { return true }
-                        s.entries[id] = Entry(limit: maxBytes, continuation: cont)
+                    let alreadyCancelled: Bool = entries.withLock { dict in
+                        guard let entry = dict[id] else { return true }
+                        entry.continuation = cont
                         return false
                     }
                     if alreadyCancelled {
@@ -197,10 +199,8 @@ final class TileFeed {
                     }
                 }
             } onCancel: {
-                let cont: CheckedContinuation<(Data, Int), any Error>? = self.state.withLock { s in
-                    if let entry = s.entries.removeValue(forKey: id) { return entry.continuation }
-                    s.cancelled.insert(id)
-                    return nil
+                let cont: CheckedContinuation<(Data, Int), any Error>? = self.entries.withLock { dict in
+                    dict.removeValue(forKey: id)?.continuation
                 }
                 task.cancel()
                 cont?.resume(throwing: CancellationError())
@@ -210,15 +210,14 @@ final class TileFeed {
         nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
             let id = dataTask.taskIdentifier
             let expected = response.expectedContentLength
-            let rejected: CheckedContinuation<(Data, Int), any Error>? = state.withLock { s in
-                guard var entry = s.entries[id] else { return nil }
+            let rejected: CheckedContinuation<(Data, Int), any Error>? = entries.withLock { dict in
+                guard let entry = dict[id] else { return nil }
                 if expected > Int64(entry.limit) {
-                    s.entries.removeValue(forKey: id)
+                    dict.removeValue(forKey: id)
                     return entry.continuation
                 }
                 entry.response = response
                 if expected > 0 { entry.data.reserveCapacity(min(Int(expected), min(entry.limit, 1_048_576))) }
-                s.entries[id] = entry
                 return nil
             }
             if let rejected {
@@ -231,14 +230,13 @@ final class TileFeed {
 
         nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             let id = dataTask.taskIdentifier
-            let rejected: CheckedContinuation<(Data, Int), any Error>? = state.withLock { s in
-                guard var entry = s.entries[id] else { return nil }
+            let rejected: CheckedContinuation<(Data, Int), any Error>? = entries.withLock { dict in
+                guard let entry = dict[id] else { return nil }
                 if entry.data.count + data.count > entry.limit {
-                    s.entries.removeValue(forKey: id)
+                    dict.removeValue(forKey: id)
                     return entry.continuation
                 }
                 entry.data.append(data)
-                s.entries[id] = entry
                 return nil
             }
             if let rejected {
@@ -249,11 +247,8 @@ final class TileFeed {
 
         nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
             let id = task.taskIdentifier
-            let finished: Entry? = state.withLock { s in
-                s.cancelled.remove(id)
-                return s.entries.removeValue(forKey: id)
-            }
-            guard let entry = finished, let cont = entry.continuation else { return }
+            guard let entry = entries.withLock({ $0.removeValue(forKey: id) }),
+                  let cont = entry.continuation else { return }
             if let error {
                 cont.resume(throwing: error)
                 return
@@ -434,37 +429,6 @@ final class TileFeed {
     func hasFailed(_ job: TileQueue.Job) -> Bool { queue.hasFailed(job) || queue.isPaused(job) && !isLocalJob(job) }
     /// There may be such tiles: else nobody has to look for them.
     var hasFailures: Bool { queue.hasFailures }
-
-    /// Pre-warms DNS/TCP/TLS 1.3/HTTP2 connections to swisstopo hosts via zero-body `HEAD` requests (skipped in Low Data Mode, cooldown 5 min per host).
-    @discardableResult func warmConnections(satellite: Bool = false, probe: (@Sendable (URL) async -> Void)? = nil) -> [URL] {
-        guard !isConstrained else { return [] }
-        let now = clock()
-        var urls: [URL] = [
-            URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/layer.json")!,
-            URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/tiles.json")!,
-        ]
-        if satellite {
-            urls.append(URL(string: "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/7/66/45.jpeg")!)
-        }
-        var sent: [URL] = []
-        for url in urls {
-            let host = url.host ?? url.absoluteString
-            if let last = lastWarmed[host], now - last < 300 { continue }
-            lastWarmed[host] = now
-            sent.append(url)
-            if let probe {
-                Task.detached(priority: .utility) { await probe(url) }
-            } else {
-                Task.detached(priority: .utility) {
-                    var req = URLRequest(url: url)
-                    req.httpMethod = "HEAD"
-                    req.timeoutInterval = 5
-                    _ = try? await Self.sharedSession.session.data(for: req)
-                }
-            }
-        }
-        return sent
-    }
 
     /// After the network comes back.
     func again() { queue.again(); pump() }

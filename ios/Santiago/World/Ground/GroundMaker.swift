@@ -81,7 +81,7 @@ final class GroundMaker {
     nonisolated struct StyleHashes: Equatable, Sendable { let light: UInt64, dark: UInt64 }
 
     private nonisolated static let pageCacheFormatBGRA = 2
-    private nonisolated static let pageCacheFormatASTC = 3
+    private nonisolated static let pageCacheFormatASTC = 4
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
     private var pageCacheFormat: Int { useASTC ? Self.pageCacheFormatASTC : Self.pageCacheFormatBGRA }
     private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(folder: URL?, hashes: StyleHashes)?>(initialState: nil)
@@ -620,7 +620,7 @@ nonisolated struct VectorSource: TileSource {
     var countsTowardUpload: Bool { false }
     /// `vectortiles.geo.admin.ch` serves `.pbf` with `Content-Encoding: gzip` (~2:1).
     var isCompressedOnWire: Bool { true }
-    /// Bundled coarse `z6..z8` overview only bridges cold starts and never writes into `TileShelf` or replaces a newer tile on disk.
+    /// Bundled coarse `z6..z8` overview is served locally whenever absent from disk (never written into `TileShelf` so a newer disk tile always wins).
     var cachesInside: Bool { false }
     let overview: GroundOverview?
     init(name: String, isGround: Bool = false, overview: GroundOverview? = GroundOverview.app) {

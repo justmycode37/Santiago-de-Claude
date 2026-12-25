@@ -230,11 +230,15 @@ final class BuildingStore {
         let gen = generation, dest = CopyMemory(to: slice.contents), stations = self.stations, setsSnapshot = self.sets
         Task { [weak self] in
             let prepared = await Self.copyOffMain(cell, key, blob, dest, stations: stations, sets: setsSnapshot)
-            guard let self else { return }
+            guard let self else {
+                gpu.arena.give(slice, after: gpu.ring.frame)
+                return
+            }
             self.busy.remove(key)
             self.reservedBytes -= slice.bytes
             guard self.generation == gen, self.cells[key] == nil else {
                 gpu.arena.give(slice, after: gpu.ring.frame)
+                done()
                 return
             }
             guard let prepared else {

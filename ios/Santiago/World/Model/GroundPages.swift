@@ -164,6 +164,8 @@ nonisolated struct GroundPages: Sendable {
         var isBlocked = false
         if lacking > 0, !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true }) {
             wishes.removeAll { w in
+                // A page that already owns its layer (e.g. an interim `base`-only page upgrading with `relief`, or a look switch) updates in place without needing a free layer.
+                if home[w.key] != nil { return false }
                 let canTake = layers.contains { $0.map { p in
                     p.used < count && p.held == count && (Self.isUnder(p.key, w.key) || Self.isSoloCover(p, for: w.key, missing: missing, lost: lost, home: home, layers: layers))
                 } ?? false }

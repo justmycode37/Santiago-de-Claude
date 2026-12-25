@@ -224,7 +224,7 @@ nonisolated struct LandTree: Sendable {
             p.place = SIMD4(Float(square.west - eye.x), Float(square.north - eye.y), Float(square.wide), Float(square.tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, LandGrid.nominal(level) * 1.5)
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
-            let noDistanceMorph = level == Self.first || slot.aboveLevel != level - 1
+            let noDistanceMorph = level == Self.first || slot.aboveLevel != level - 1 || slots[LandGrid.parent(slot.key)] == nil
             p.morph = SIMD4(noDistanceMorph ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
             return p
         }
@@ -273,9 +273,7 @@ nonisolated struct LandTree: Sendable {
         func visitVirtual(_ key: TileKey, ancestor: LandSlot, ancSquare: Square, ancMine: Double, u0: Double, v0: Double, u1: Double, v1: Double, box: Box, away d: Double) -> DrawState {
             let level = Int(key.level), mine = Self.reach(level, error: off, focal: frame.focal), next = mine / 2
             if level >= Self.last {
-                if allowPredict {
-                    wishes.append(TileQueue.Wish(key: key, rank: landRank(level, away: d, box: box, frame: frame, isEssential: essential.contains(key))))
-                }
+                wishes.append(TileQueue.Wish(key: key, rank: landRank(level, away: d, box: box, frame: frame, isEssential: essential.contains(key))))
                 return .useAncestor
             }
             let rect = LandGrid.rect(key), n = Double(1 << level)
@@ -302,6 +300,8 @@ nonisolated struct LandTree: Sendable {
                     } else if hasDesc(child) || allowPredict {
                         st = visitVirtual(child, ancestor: ancestor, ancSquare: ancSquare, ancMine: ancMine, u0: cU0, v0: cV0, u1: cU1, v1: cV1, box: cb, away: cd)
                     } else {
+                        // Always emit the missing direct child even when `!allowPredict` so `isSettled` stays false and `LandPart.prepare` wakes.
+                        wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: cd, box: cb, frame: frame, isEssential: essential.contains(child))))
                         st = .useAncestor
                     }
                 } else {
@@ -312,8 +312,8 @@ nonisolated struct LandTree: Sendable {
             }
             let anyDrawn = states.0 == .drawn || states.1 == .drawn || states.2 == .drawn || states.3 == .drawn
             let anyAnc = states.0 == .useAncestor || states.1 == .useAncestor || states.2 == .useAncestor || states.3 == .useAncestor
-            // Wish this tile only if it is needed at rest (`needsSelf`) or it is an uncovered bundled z9 overview tile (0 network bytes).
-            if allowPredict, needsSelf || (level == LandSource.inside && anyAnc) {
+            // Wish this tile if it is needed at rest (`needsSelf`) or it is an uncovered bundled z9 overview tile (0 network bytes).
+            if needsSelf || (allowPredict && level == LandSource.inside && anyAnc) {
                 wishes.append(TileQueue.Wish(key: key, rank: landRank(level, away: d, box: box, frame: frame, isEssential: essential.contains(key))))
             }
             if !anyDrawn { return anyAnc ? .useAncestor : .offscreen }
@@ -350,6 +350,8 @@ nonisolated struct LandTree: Sendable {
                     } else if hasDesc(child) || allowPredict {
                         st = visitVirtual(child, ancestor: slot, ancSquare: sq, ancMine: mine, u0: qU0, v0: qV0, u1: qU1, v1: qV1, box: b, away: d)
                     } else {
+                        // Always emit the missing direct child even when `!allowPredict` (`!due`, `isFull`, or `isEarlyFull`) so `isSettled` stays false and `LandPart.prepare` wakes.
+                        wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame, isEssential: essential.contains(child))))
                         st = .useAncestor
                     }
                 } else {

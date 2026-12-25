@@ -1,7 +1,8 @@
 import Foundation
 
 /// Coarse levels (z 6–8) of swisstopo's open vector map (`ch.swisstopo.base.vt`, built by `ios/scripts/make-ground-overview.py`)
-/// bundled in the app to bridge cold starts until live tiles arrive without ever replacing newer tiles on disk.
+/// bundled in the app and served locally whenever absent from disk (never fetched from the network and never written into `TileShelf`,
+/// so a newer tile on disk always wins). Regenerate with `ios/scripts/make-ground-overview.py` for each new map edition.
 nonisolated struct GroundOverview: Sendable {
     private let data: Data
     private let places: [TileKey: Range<Int>]
