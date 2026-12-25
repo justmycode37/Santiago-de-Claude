@@ -213,32 +213,31 @@ nonisolated enum RideProfile {
     /// (`TrackSide`). As little as it needs; where there is room for one only, in the middle. Empty: nowhere. - Parameter decks: which of the places of `part` the height is of a deck at
     private static func pulls(_ t: RideTrack, _ g: RideGround, _ part: Range<Int>, _ sea: [Double], _ decks: [Bool]) -> [Int8] {
         let n = part.count, lane = TrackSide.of(t.mode)?.right ?? 0
-        var want = [Double](repeating: 0, count: n), i = 0
+        // Between what and what all of it is on the deck.
+        var low = [Double](repeating: -.infinity, count: n), high = [Double](repeating: .infinity, count: n), i = 0
         while i < n {
             guard decks[i] else { i += 1; continue }
             var j = i, isRight = true
             while j < n, decks[j] {
                 if let r = g.road(t.places[part.lowerBound + j], t.toward[part.lowerBound + j], sea[j]) {
-                    let wide = r.upperBound - r.lowerBound
-                    want[j] = wide < single ? (r.lowerBound + r.upperBound) / 2 : min(max(0, r.lowerBound + half), r.upperBound - half)
-                    isRight = isRight && abs(want[j] + lane) <= most
+                    let middle = (r.lowerBound + r.upperBound) / 2
+                    (low[j], high[j]) = r.upperBound - r.lowerBound < single ? (middle, middle) : (r.lowerBound + half, r.upperBound - half)
+                    isRight = isRight && abs(min(max(0, low[j]), high[j]) + lane) <= most
                 }
                 j += 1
             }
             // (further than that it is most likely another deck: then nothing of it counts)
-            if !isRight { for k in i..<j { want[k] = 0 } }
+            if !isRight { for k in i..<j { (low[k], high[k]) = (-.infinity, .infinity) } }
             i = j
         }
-        guard want.contains(where: { abs($0) > 0.05 }) else { return [] }
-        // All of it from the first place of the deck to the last; before and after it comes and goes evenly, and round the corners softly.
+        guard zip(low, high).contains(where: { $0 > 0.05 || $1 < -0.05 }) else { return [] }
+        // As little as it needs, coming and going evenly; where the deck changes sooner than that, half way; and round the corners softly.
         let step = most / over * WayHeights.step, soft = 2
-        func led(_ sign: Double) -> [Double] {
-            var x = want.indices.map { k in max(0, want[max(0, k - soft)...min(n - 1, k + soft)].map { $0 * sign }.max()!) }
-            for k in x.indices.dropFirst() { x[k] = max(x[k], x[k - 1] - step) }
-            for k in x.indices.dropLast().reversed() { x[k] = max(x[k], x[k + 1] - step) }
-            return x
-        }
-        let line = zip(led(1), led(-1)).map(-)
+        // (each holds for its neighbours too: the softening takes as much away)
+        (low, high) = (low.indices.map { low[max(0, $0 - soft)...min(n - 1, $0 + soft)].max()! }, low.indices.map { high[max(0, $0 - soft)...min(n - 1, $0 + soft)].min()! })
+        for k in low.indices.dropFirst() { (low[k], high[k]) = (max(low[k], low[k - 1] - step), min(high[k], high[k - 1] + step)) }
+        for k in low.indices.dropLast().reversed() { (low[k], high[k]) = (max(low[k], low[k + 1] - step), min(high[k], high[k + 1] + step)) }
+        let line = zip(low, high).map { $0 > $1 ? ($0 + $1) / 2 : min(max(0, $0), $1) }
         var out = [Int8](repeating: 0, count: t.places.count)
         for k in line.indices { let near = line[max(0, k - soft)...min(n - 1, k + soft)]; out[part.lowerBound + k] = WayHeights.small(near.reduce(0, +) / Double(near.count)) }
         return out
