@@ -425,6 +425,8 @@ struct WorldNamesTests {
         _ = part.stand(beside: [WorldSign(at: Self.valley, area: CGRect(x: -30, y: 3, width: 60, height: 8))], labels: [])
         #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)) { r.blend == 1 && Self.letters(p, at: -13) > 0.4 })
         #expect(Self.letters(p, at: 13) < 0.1)
+        // (from 6° down the flat map's may be there: `WorldRenderer.hides`)
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 6)) { Self.letters(p, at: 0) > 0.4 && Self.letters(p, at: -13) < 0.1 }, "\(Self.letters(p, at: 0)) \(Self.letters(p, at: -13))")
         // (the flat map has not drawn a frame yet: they are the world's still)
         #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 2.5)) { Self.letters(p, at: 0) > 0.4 && Self.letters(p, at: -13) < 0.1 }, "\(Self.letters(p, at: 0)) \(Self.letters(p, at: -13))")
     }

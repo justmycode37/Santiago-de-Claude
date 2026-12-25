@@ -51,8 +51,8 @@ enum NameShader {
         float a = saturate((now.time - came) / now.fade) * saturate(1 - (now.time - left) / now.fade) * now.blend * (n.left < 1e8 ? now.leave : now.stay);
         if (a <= 0 || c.w < 1) return { float4(2, 2, 2, 1), float2(0), float4(0), 0 };
         float2 q = float2(v & 1, v >> 1), points = n.corner + q * n.size;
-        // (as the land sinks it goes to where the flat map writes it, and is there before that one's names come: or it would be read twice)
-        points.y -= n.aside * (1 - saturate(w.rise / 0.2));
+        // (as the land sinks it goes to where the flat map writes it, and is there before that one's names come, at 6° of tilt, where 0.23 of the heights are left: or it would be read twice)
+        points.y -= n.aside * (1 - saturate((w.rise - 0.25) / 0.35));
         float2 at = c.xy / c.w + points * now.scale * float2(2, -2) / now.pixels;
         return { float4(at, 0, 1), n.from + q * n.part, float4(n.from, n.from + n.part), a };
     }

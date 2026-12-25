@@ -74,7 +74,7 @@ final class NamePart: WorldPart {
     private var wasSeen = false
 
     /// Every name there is room for is there and has come in. (For pictures and tests.)
-    var isSettled: Bool { !isBusy && coming == nil && drawn != nil }
+    var isSettled: Bool { !isBusy && coming == nil && confirmed == nil && drawn != nil }
     /// The zoom they were last found right for.
     var rightFor: Double? { fade.zoom }
     /// How many there are, without those that go.
