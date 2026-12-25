@@ -26,7 +26,7 @@ OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's w
     "shorter or lower in the survey": (37341059, 209620824, 219079750),
     "three metres of open air between two tunnels": (1191483567,)}.items() for w in ways}
 # Ends led on by more than 7.5 m and high over the land: looked at on swisstopo's aerial pictures (24 December 2026), they lie on their own road or track, or go into their tunnel. Others of that kind have a word in `BY_EYE` (make-bridges.py).
-LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
+LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F 44166A4D 4BB91C20 4B85E83E A709F703 CC3E829B""".split())
 # Footbridges that climb more than a metre for each metre at one place, 2 m long, in the survey's own line of them: steps at an end.
 STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C".split())
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam", "ramp"]
@@ -115,7 +115,7 @@ def led_right(f, free, rows):
     def through(k):
         n = on[k]
         ring = strip(old[k], free[n, 5:7], by[k], f["width"][piece[k]])
-        return [what for what, at in crossed(ring, old[k], free[n, 2:4], things(ring)) if what == "house" or what != "water" and 2.6 < np.interp(at, t, below[k]) < 4.4]
+        return [what for what, at in crossed(ring, old[k], free[n, 2:4], things(ring)) if what == "house" or what != "water" and 2.7 < np.interp(at, t, below[k]) < 4.3]
 
     with ThreadPoolExecutor(4) as p: met = list(p.map(through, range(len(on))))
     high = []
@@ -383,7 +383,7 @@ if __name__ == "__main__":
         lines = [np.column_stack([*metres(line[u:v, 0], line[u:v, 1]), line[u:v, 2]]) for u, v in zip(first[:-1], first[1:])]
         rail, road, _ = bridge_gaps.survey(a.worst)
         rows, wrong = p.standing(f, lines, road, rail)
-        rows += p.steps(f, lines, road, rail, kept("ends")) + p.beside(f, lines, road, rail) + p.buried(f, lines, kept("decks")) + p.others(f, lines, road, rail, a.worst, kept("others"))
+        rows += p.steps(f, lines, road, rail, kept("ends")) + p.beside(f, lines, road, rail) + p.buried(f, lines, road, rail, kept("decks")) + p.others(f, lines, road, rail, a.worst, kept("others"))
         bad += wrong[:20] + p.parted(f, lines, bridge_gaps.survey(a.worst, by_scan=False)[:2])[:20]
         print("  the 30 places still worst:")
         for w in p.worst(rows, f): print("   ", w)

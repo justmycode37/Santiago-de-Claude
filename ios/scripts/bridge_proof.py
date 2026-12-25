@@ -4,7 +4,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 import bridge_scan
 from bridge_gaps import APART, LANE, MOTORWAY, NARROW, PATH, RAIL, ROAD, ROADS, STAIRS, TRAM, _heights, at, loose, run
-from bridge_ends import _near
+from bridge_ends import _near, off_its_way
 from bridge_sources import osm
 from swiss_land import degrees, land, metres, surface
 
@@ -39,7 +39,7 @@ def steps(f, lines, road, rail, kept):
     word = {(n, e): w for n, e, _, w in loose(rail, road, f["id"], f["way"], f["width"], lines, f["joined"])}
     into = np.zeros(len(q), bool)
     for l in (road, rail):
-        dark = np.flatnonzero(np.isin(l.kinds["KUNSTBAUTE"], ("Tunnel", "Galerie", "Unterfuehrung", "gedeckte Bruecke")))
+        dark = np.flatnonzero(np.isin(l.kinds["KUNSTBAUTE"], ("Tunnel", "Galerie", "Unterfuehrung", "Gedeckte Bruecke")))
         far, _ = cKDTree(np.concatenate([l.points[l.first[dark]], l.points[l.first[dark + 1] - 1]])).query(q)
         into |= far < 6
     out, open_ = [], 0
@@ -100,29 +100,18 @@ def beside(f, lines, road, rail):
     """How far the free ends are to the side of the next way of the survey's at their height."""
     free = [(n, e) for n in range(len(lines)) for e in (0, 1) if not f["joined"][n] >> e & 1 and f["way"][n] not in (PATH, STAIRS)]
     q, rides = np.array([lines[n][-e] for n, e in free]), np.isin(f["way"][[n for n, _ in free]], RAILS)
-    off = np.full(len(q), np.inf)
-    for l, these in ((road, ~rides), (rail, rides)):
-        k = np.flatnonzero(these)
-        a, b, of = l.pieces(_near((l,), q[k])[0], 4.0)
-        far, m = cKDTree((a + b) / 2).query(q[k], 6)
-        m = np.where(np.isfinite(far), m, 0)
-        d = b[m] - a[m]
-        t = np.clip(((q[k, None] - a[m]) * d).sum(2) / np.maximum((d * d).sum(2), 1e-9), 0, 1)
-        u = (q[k, None] - a[m] - d * t[:, :, None])[:, :, :2]
-        # (what an end was led on is beyond its line: only sideways counts; and where the directions of a road are apart each is that far beside the survey's line)
-        side = np.abs(u[:, :, 0] * d[:, :, 1] - u[:, :, 1] * d[:, :, 0]) / np.maximum(np.hypot(d[:, :, 0], d[:, :, 1]), 1e-9)
-        apart = np.zeros(m.shape) if l is rail else np.where(l.kinds["RICHTUNGSG"][of[m]] == "Wahr", np.array([APART.get(v, 0) for v in l.kinds["OBJEKTART"]])[of[m]], 0)
-        off[k] = np.minimum(side, np.abs(side - apart)).min(1)
+    off = off_its_way(q, rides, rail, road)
     print(f"  {len(off)} free ends of rails and roads lie beside the way that goes on there: half within {np.median(off):.2f} m, 99 of 100 within {np.quantile(off, 0.99):.1f} m, {(off > 0.5).sum()} more than 0.5 m")
     return [(WEIGHT[int(f["way"][n])] * min(o, 6), f"ends {o:.1f} m beside its way", n, p) for o, (n, _), p in zip(off, free, q) if 0.7 < o < 30]
 
 
-def buried(f, lines, kept):
-    """Decks that lie under the land somewhere between their ends."""
+def buried(f, lines, road, rail, kept):
+    """Decks that lie under the land somewhere between their ends; those in a gallery or under a roof do."""
     P, of = [], []
+    roofed = {int(v) for l in (road, rail) for v in l.t["id"][np.isin(l.kinds["KUNSTBAUTE"], ("Bruecke mit Galerie", "Gedeckte Bruecke", "Galerie", "in/auf Gebaeude"))]}
     for n, l in enumerate(lines):
         r = run(l)[-1]
-        if r < 14: continue
+        if r < 14 or int(f["id"][n]) in roofed: continue
         s = np.arange(5, r - 4.9, 4.0)
         P.append(at(l, s)); of.append(np.full(len(s), n))
     P, of = np.concatenate(P), np.concatenate(of)
