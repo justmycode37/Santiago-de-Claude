@@ -35,8 +35,13 @@ platform's own length is not known: the known edges are single points.
 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
 lowest says what to do now, to be read at arm's length: a very large heading, the platform with the line and where it goes, one grey line with
-the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). At half height come the time still
-to go and the step under way; pulled up it is the whole journey from its start, scrolled to that step, with the note about notifications after it. The sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
+the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). At half height that
+stays at the top and the whole journey runs under it, with its live times, from its start to its end; pulled up the journey has the sheet for itself. Nothing
+scrolls at the lowest height: a finger there pulls the sheet, and the journey comes up with it. The notes about what is off come after the journey (that about the
+position with what to do now at the lowest height).
+The list opens at the step under way, or at the one tapped (which the map then looks at too; Recenter brings both back), and goes on with the trip. What somebody has
+scrolled to stays, whatever height the sheet takes, until half a minute after the last touch the trip has gone on, or they ask for the way back (`TripList`, `TripListKeeper`).
+Where what to do now would take more than two fifths of the half sheet (very large text) it is not pinned but the top of the list, and what is behind them is folded. The sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
 glass under the bar, whatever the sheet shows. Everywhere else the strip says how it goes, and a tap on it leads back.
 
