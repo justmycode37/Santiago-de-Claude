@@ -36,16 +36,17 @@ nonisolated struct BridgeMesh {
     /// Metres from which on a bridge is drawn from further away than the others.
     static let long = 45.0
 
-    private let index: BridgeIndex, land: Land
+    private let index: BridgeIndex, land: Land, round: Int
     private var corners: [(p: SIMD3<Double>, n: SIMD3<Double>, tone: UInt8, beside: Double, edge: Double, high: Double)] = []
 
     /// - Parameters:
     ///   - isLong: the long ones, or the others
+    ///   - round: how many straight pieces an arch is made of
     ///   - without: what something else stands for, the first eight digits of the ids
-    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, without: Set<UInt32> = [], land: @escaping Land) {
+    init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, without: Set<UInt32> = [], round: Int = 10, land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
-        (self.index, self.land) = (index, land)
+        (self.index, self.land, self.round) = (index, land, round)
         guard let cell = index.cells[key] else { return }
         let file = index.file
         var gone: Set<Int> = []
@@ -349,7 +350,7 @@ nonisolated struct BridgeMesh {
             let crown = 0.7 + one * 0.012, tall = min((b - a) / 2, max(1, most * 0.9))
             // Along the opening: up at one post, round and down at the other.
             var s: [Double] = [a], up: [Double] = [-.infinity]
-            for k in 0...10 { let t = Double(k) / 10 * .pi; s.append((a + b) / 2 - (b - a) / 2 * cos(t)); up.append(sin(t)) }
+            for k in 0...round { let t = Double(k) / Double(round) * .pi; s.append((a + b) / 2 - (b - a) / 2 * cos(t)); up.append(sin(t)) }
             s.append(b)
             up.append(-.infinity)
             var ring: [(left: SIMD3<Double>, right: SIMD3<Double>, top: Double, floor: Double, d: SIMD2<Double>)] = []

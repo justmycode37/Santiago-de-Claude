@@ -40,6 +40,8 @@ final class BridgePart: WorldPart, WorldDecks {
     /// Seconds one takes to come or go.
     private static let fade = 0.3
 
+    /// For films made frame by frame: arches as round as one sees from near.
+    var isFilm = false
     init(file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }) { self.file = file }
 
     func build(_ gpu: WorldGPU) async throws {
@@ -166,7 +168,7 @@ final class BridgePart: WorldPart, WorldDecks {
         let hook = beforeMesh
         Task {
             if let hook { await hook() }
-            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, without, sheets)
+            let mesh = await Self.mesh(index, name.key, isLong: name.isLong, without, sheets, round: isFilm ? 48 : 10)
             s.isMaking = false
             making -= 1
             if s.isGone {} else if write(mesh, s, gpu) { s.upkeep.made(version, keys, without) } else { s.upkeep.failed(now: ProcessInfo.processInfo.systemUptime) }
@@ -174,8 +176,8 @@ final class BridgePart: WorldPart, WorldDecks {
         }
         return true
     }
-    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ without: Set<UInt32>, _ sheets: [LandSheet]) async -> BridgeMesh {
-        BridgeMesh(index, key, isLong: isLong, without: without, land: BridgeLand(sheets).height)
+    @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ without: Set<UInt32>, _ sheets: [LandSheet], round: Int) async -> BridgeMesh {
+        BridgeMesh(index, key, isLong: isLong, without: without, round: round, land: BridgeLand(sheets).height)
     }
 
     /// - Returns: false when there is no room: then what was there stays
