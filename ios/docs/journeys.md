@@ -33,7 +33,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 ends on a card, chips for when, via and options, and the connections below, from when to when first. While no destination is chosen there are the saved
 places and the latest searches (`TimetableOffers`); picking one keeps the time that is set. A connection is a page too, and what needs the map goes there
 with the trip: the round map button, a step that is tapped (`store.stepWanted`), Start. Going back from the timetable ends the trip, as ✕ and pulling the sheet down do
-over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip that is being followed is not ended by either (`followedID`). One that came from
+over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip that is being followed is not ended by either (`followedTrip`: known by its ends, as its journey may be missing from the list). One that came from
 a page with the round map button goes back there when it is closed over the map (`AppModel.closeTrip`).
 
 **One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new

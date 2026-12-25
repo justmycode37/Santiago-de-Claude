@@ -204,7 +204,7 @@ final class TrackingStore {
         (follower, planned, watch) = (f, f.trip, WalkWatch(f.trip))
         ids.insert(id)
         journeyID = id
-        app.journeys.followedID = id
+        (app.journeys.followedID, app.journeys.followedTrip) = (id, own)
         (drawnVersion, nextPoll, tripAt, askedAt, unknown) = (nil, nil, 0, -.infinity, [])
         round += 1
         for name in ["trips", "walk", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
@@ -330,7 +330,7 @@ final class TrackingStore {
         (currentStep, mapProgress, mapWays, mapFromTraveller) = (nil, nil, [:], [])
         (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         forgetFocus()
-        app.journeys.followedID = nil
+        (app.journeys.followedID, app.journeys.followedTrip) = (nil, nil)
         app.location.onFix = nil
         app.location.setTracking(.off)
         keepsScreenOn = false

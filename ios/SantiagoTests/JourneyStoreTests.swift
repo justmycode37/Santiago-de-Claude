@@ -1543,7 +1543,7 @@ final class JourneyStoreTests: XCTestCase {
     func testAFollowedTripOutlivesItsPage() async {
         answer(Fx.direct("a", dep: 10))
         await plan()
-        store.followedID = "a"
+        (store.followedID, store.followedTrip) = ("a", store.followed("a"))
         store.close()
         XCTAssertEqual(app.to, zurich)
         XCTAssertEqual(store.selected?.id, "a")
@@ -1557,10 +1557,60 @@ final class JourneyStoreTests: XCTestCase {
         (app.from, app.to) = (bern, zurich)
         answer(Fx.direct("a", dep: 10))
         await plan()
-        store.followedID = nil
+        (store.followedID, store.followedTrip) = (nil, nil)
         store.close()
         XCTAssertNil(app.to)
         XCTAssertNil(store.selected)
+    }
+
+    /// The followed journey is not always in the planner: its trip is known by its ends.
+    func testAFollowedTripOutlivesItsPageWithoutItsJourney() async throws {
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        // the one from on board, while the trip is asked for again with another setting: it is in no list then
+        store.showOnboard(.init(journey: Journey(Fx.direct("x", dep: 5)), via: nil))
+        (store.followedID, store.followedTrip) = ("x", store.followed("x"))
+        XCTAssertNotNil(store.followedTrip)
+        engine.gate = Gate()
+        store.plan()
+        XCTAssertEqual(store.phase, .loading)
+        XCTAssertNil(store.journey(id: "x"))
+        store.close()
+        XCTAssertEqual([app.from, app.to], [bern, zurich])
+        await engine.gate?.open()
+        await store.settled()
+        // it has left: the new list has it no more
+        XCTAssertEqual(store.journeys.map(\.id), ["a"])
+        store.close()
+        XCTAssertEqual(app.to, zurich)
+        // planned on from where they are
+        app.from = nil
+        store.close()
+        XCTAssertEqual(app.to, zurich)
+        // no answer
+        app.from = bern
+        engine.plan = { _ in throw KanteError(reason: .down) }
+        await plan()
+        store.close()
+        XCTAssertEqual(app.to, zurich)
+        // to there from somewhere else, by hand: another trip
+        app.from = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        store.close()
+        XCTAssertNil(app.to)
+    }
+
+    /// Another trip is over with its page also while it is asked for, with the followed one's list still on show.
+    func testAnotherTripIsOverWhileItIsAskedFor() async {
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        (store.followedID, store.followedTrip) = ("a", store.followed("a"))
+        engine.gate = Gate()
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        store.plan()
+        XCTAssertNotNil(store.journey(id: "a"))
+        store.close()
+        XCTAssertNil(app.to)
+        await engine.gate?.open()
     }
 
     func testTheMapDrawsTheTripThatIsFollowed() {

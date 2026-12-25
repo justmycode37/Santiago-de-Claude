@@ -520,6 +520,14 @@ final class JourneyStore {
     private func isOnPage(_ t: FollowedTrip) -> Bool {
         app.to.map { JourneyEnd($0) } == t.to && (t.startsHere ? app.from == nil : app.from.map { JourneyEnd($0) } == t.from)
     }
+    /// The page's trip goes somewhere else than the followed one, or there from another place than that or where they are. By its ends: the followed
+    /// journey itself may be missing from the list (it has left, a setting has changed), or still be on it while another trip is asked for.
+    private var isOnAnotherTrip: Bool {
+        guard let t = followedTrip else { return false }
+        guard let to = app.to, JourneyEnd(to).isSame(as: t.to) else { return true }
+        guard let from = app.from, from.kind != .currentLocation, let own = t.from else { return false }
+        return !JourneyEnd(from).isSame(as: own)
+    }
     /// Its ends and its via on the page.
     private func put(_ t: FollowedTrip) {
         if app.to.map({ JourneyEnd($0) }) != t.to { app.to = t.to.place }
@@ -549,6 +557,8 @@ final class JourneyStore {
 
     /// The journey that is followed (Live/TrackingStore.swift): its live times come from there, they are not asked for here as well.
     @ObservationIgnored var followedID: String?
+    /// The trip it is for (`TrackingStore.own`).
+    @ObservationIgnored var followedTrip: FollowedTrip?
     /// The followed journey as it is now, with the ways its walks go.
     func followed(_ t: JourneyTimeline) {
         guard let id = followedID, let j = journey(id: id) else { return }
@@ -597,7 +607,7 @@ final class JourneyStore {
     }
 
     /// The traveller closes the journeys: the trip is over, unless it is being followed. (Another one that was planned meanwhile is over too.)
-    func close() { if followedID.flatMap(journey(id:)) == nil { end() } }
+    func close() { if followedID == nil || isOnAnotherTrip { end() } }
     /// The trip is over, with its via and its time.
     func end() {
         (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())
