@@ -65,8 +65,10 @@ import UniformTypeIdentifiers
         return (c.gpuEndTime - c.gpuStartTime, c.error)
     }
 
-    /// As on a map that stands still: a frame only when the world asks for one. - Returns: whether it came to `isDone`
-    func rest(_ camera: MapCamera, within seconds: Double = 30, until isDone: () throws -> Bool) async rethrows -> Bool {
+    /// As on a map that stands still: a frame only when the world asks for one.
+    /// - Parameter isStill: not before the world asks for no further frame either: what is drawn of a station is chosen ten times a second, and frames may come faster
+    /// - Returns: whether it came to `isDone`
+    func rest(_ camera: MapCamera, within seconds: Double = 30, isStill: Bool = false, until isDone: () throws -> Bool) async rethrows -> Bool {
         var isWanted = true
         renderer.wantsFrame = { isWanted = true }
         // (by the clock: on a busy Mac what is loaded and made beside the frames takes many times longer)
@@ -75,7 +77,7 @@ import UniformTypeIdentifiers
             if isWanted {
                 isWanted = false
                 await draw(camera)
-                if try isDone() { return true }
+                if !isStill || !isWanted, try isDone() { return true }
             } else {
                 // (what is asked for after the last frame asks for no other)
                 try? await Task.sleep(for: .milliseconds(2))

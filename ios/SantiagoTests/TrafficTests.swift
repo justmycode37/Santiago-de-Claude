@@ -264,7 +264,7 @@ import Testing
             list.begin(round: place)
             if let coach { list.add([coach]) }
             traffic.drive(list)
-            #expect(await picture.rest(camera) { part.numbers.standing > 0 && part.numbers.coming == 0 })
+            #expect(await picture.rest(camera, isStill: true) { part.numbers.standing > 0 && part.numbers.coming == 0 })
             for _ in 0..<3 { await picture.draw(camera) }
             let f = try #require(picture.renderer.frame)
             return picture.colour(try #require(f.point(f.metres(place, height: row.level + at.z))))
