@@ -14,6 +14,8 @@ struct PlacePicker: View {
     var stationsOnly = false
     /// Getting onto a friend's trip, from a start still to be picked.
     var asksForStart = false
+    /// "Pick a spot on the map": it sets the trip's own end, so only there.
+    var offersMap = true
     /// nil: your location.
     let onPick: (AppPlace?) -> Void
 
@@ -68,7 +70,7 @@ struct PlacePicker: View {
             row(Text("Your location"), icon: SearchIcon(symbol: "location")) { onPick(nil) }
         }
         // (a spot is no station)
-        if !stationsOnly { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
+        if !stationsOnly, offersMap { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
         let saved = search.saved.list.filter { fits($0.p.searchResult) }
         ForEach(saved) { s in
             let r = s.p.searchResult
