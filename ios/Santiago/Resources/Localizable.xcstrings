@@ -51706,7 +51706,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prosegua un po’ per vedere quanto manca."
+            "value": "Prosegui un po’ per vedere quanto manca."
           }
         }
       }
@@ -54424,7 +54424,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ha raggiunto la fine."
+            "value": "Hai raggiunto la fine."
           }
         }
       }
@@ -54446,7 +54446,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ha raggiunto la partenza."
+            "value": "Hai raggiunto la partenza."
           }
         }
       }
