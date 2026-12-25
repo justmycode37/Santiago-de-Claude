@@ -268,12 +268,17 @@ def gaps(f, cache):
     bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e) and int(f["id"][n]) not in modelled]
     # A deck lies along its way: not across it, though it may be wider than long, and without a hook. (Winding stairs turn back too: where the deck is the survey's line, point by point, it is right.)
     is_line = lambda l, q: len(l) == len(q) and min(np.hypot(*(l - p)[:, :2].T).max() for p in (q, q[::-1])) < 0.3
+    # (a short one whose last part is led round into another road still begins along its way; one with its side taken for its middle does so at neither end)
+    def led_round(l, q):
+        r, d = g.run(l)[-1], q[-1, :2] - q[0, :2]
+        ends = [np.diff(g.at(l, v)[:, :2], axis=0)[0] for v in ([0, min(3, r / 3)], [r - min(3, r / 3), r])]
+        return any(abs(e @ d) > 0.9 * np.hypot(*e) * np.hypot(*d) for e in ends)
     turned, own = [], [{int(v): i for i, v in enumerate(l.t["id"]) if len(l[i]) > 1} for l in (road, rail)]
     for n, l in enumerate(lines):
         rides = int(KINDS[f["way"][n]] in ("rail", "narrow", "tram"))
         i = own[rides].get(int(f["id"][n]))
         # (eight digits are not enough to be sure: another thing somewhere else may have them too)
-        if i is not None and not f["cut"][n] and np.hypot(*((q := (road, rail)[rides][i])[:, :2].mean(0) - l[:, :2].mean(0))) < 500 and (g.across(l, q) or g.turns_back(l, 0.5, -0.1) and not g.turns_back(q, 0.1, 0.1) and not is_line(l, q)): turned.append(n)
+        if i is not None and not f["cut"][n] and np.hypot(*((q := (road, rail)[rides][i])[:, :2].mean(0) - l[:, :2].mean(0))) < 500 and (g.across(l, q) and not led_round(l, q) or g.turns_back(l, 0.5, -0.1) and not g.turns_back(q, 0.1, 0.1) and not is_line(l, q)): turned.append(n)
     print(f"  {len(turned)} decks lie across their way or have a hook")
     bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) at {lines[n][0, 0]:.0f}, {lines[n][0, 1]:.0f} lies across its way or has a hook" for n in turned]
     # Two decks that go on into each other meet.
