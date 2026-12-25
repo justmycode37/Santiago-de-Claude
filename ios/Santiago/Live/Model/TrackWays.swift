@@ -32,7 +32,8 @@ nonisolated extension TrackNet {
             guard var w, let own = w.path, case let line = own.line.points, line.count > 1 else { return w }
             // (a way's name and which of its ends say which track it is)
             func path(_ end: String, _ line: [CLLocationCoordinate2D]) -> EncodedPath { EncodedPath(end + own.text, side: own.side, laid: LiveLine(line)) }
-            w.beyond = HopWayData.Beyond(start: path("<", beyond(line.reversed()).reversed()), end: path(">", beyond(line)))
+            let start = beyond(line.reversed()), end = beyond(line)
+            w.beyond = HopWayData.Beyond(start: path("<", start.line.reversed()), end: path(">", end.line), before: start.ends, after: end.ends)
             return w
         }
         out.behind = reaching(out.behind)
@@ -80,7 +81,7 @@ actor TrackWays {
     private var laid: [Name: Laid] = [:], turn = 0
     private var net: Task<TrackNet?, Never>?, idle: Task<Void, Never>?
     private let read: @Sendable () async -> RailTracks?
-    /// Seconds without a new way until the survey, some 15 MB, is let go; and how many trains are kept.
+    /// Seconds without a new way until the survey, some 12 MB, and its net are let go; and how many trains are kept.
     private let rest: Double
     private static let most = 1000
 
@@ -127,6 +128,18 @@ actor TrackWays {
         defer { letGo() }
         guard !Task.isCancelled, let net = await open() else { return [:] }
         return trains.compactMapValues { r in Task.isCancelled ? nil : JourneyGeometry.rideStops(r).flatMap { net.lay(JourneyGeometry.ridePath(r), stops: $0) } }
+    }
+
+    /// Reads the survey for trains that are expected, so that the first ones do not wait for it. In the caller's own time: a train that comes meanwhile hurries it. Where none comes it is let go
+    /// as after the last one.
+    func getReady() async {
+        defer { letGo() }
+        _ = await open()
+    }
+    /// The app goes to the background, where no time passes for `letGo`: the survey would stay for as long as it is there.
+    func leave() {
+        idle?.cancel()
+        net = nil
     }
 
     private func open() async -> TrackNet? {

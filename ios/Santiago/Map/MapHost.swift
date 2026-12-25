@@ -1651,6 +1651,8 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
         world?.drawn(whole: fullyRendered)
+        // (not all of it: the first trains come long before the last tile. Without its style yet it has drawn nothing)
+        if !model.hasDrawn, mapView.style != nil { model.hasDrawn = true }
         guard fullyRendered else { return }
         isDrawn = true
         WorldStages.reach("map whole")

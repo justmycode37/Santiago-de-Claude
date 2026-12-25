@@ -109,7 +109,7 @@ struct FunicularTracksTests {
                 let axes = [Self.away(a, c, d), Self.away(b, c, d), Self.away(c, a, b), Self.away(d, a, b)].min()!
                 clear = min(clear, axes - (placed[0].vehicle.make.width + placed[1].vehicle.make.width) / 2)
             }
-            let mid = cars.compactMap { layout.middle(of: $0.id, clock: t) }
+            let mid = cars.compactMap { layout.middle(of: $0) }
             if mid.count == 2 { least = min(least, LiveGeo.distM(mid[0], mid[1])) }
         }
         #expect(off < 0.35, "\(off) m off the rails")

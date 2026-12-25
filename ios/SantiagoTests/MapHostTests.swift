@@ -1247,6 +1247,17 @@ struct MapHostTests {
     }
 
     /// The map may still be on its way to rest when its model goes: it ends then, and asks nothing of it.
+    /// Frames come before the style does, with nothing in them; and all of a map has come only long after the first trains. (Without a window the map draws none: they are said here.)
+    @Test func theMapIsDrawnFromItsFirstFrameWithAStyle() async throws {
+        let bare = MLNMapView(frame: screen.bounds, styleURL: URL(fileURLWithPath: "/nowhere/style.json"))
+        try #require(bare.style == nil)
+        host.mapViewDidFinishRenderingFrame(bare, fullyRendered: false)
+        #expect(!model.hasDrawn)
+        #expect(await until { host.view.map.style != nil })
+        host.mapViewDidFinishRenderingFrame(host.view.map, fullyRendered: false)
+        #expect(model.hasDrawn)
+    }
+
     @Test func aMapWithoutItsModelIsStill() async throws {
         var model: MapModel? = MapModel(defaults: UserDefaults(suiteName: "map-host-tests")!)
         let host = try #require(model?.hostView()), layer = Layer(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
