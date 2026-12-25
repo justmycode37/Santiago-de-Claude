@@ -840,7 +840,7 @@ final class MapHost: NSObject {
 
     private func styleLoaded(_ s: MLNStyle) {
         style = s
-        hidden = []
+        (hidden, namesAside) = ([], false)
         for p in shapes { enter(p) }
         room.again(in: s)
         if let world { enter(world, s) }
@@ -874,11 +874,20 @@ final class MapHost: NSObject {
     var showsFlatNames = true { didSet { if showsFlatNames != oldValue { hideFlat(); if showsFlatNames { namesSoon() } } } }
     private var hidden: [(layer: MLNStyleLayer, from: Float)] = []
 
-    /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again)
+    /// Its names are in its tiles but far beside the map.
+    private var namesAside = false
+
+    /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again.
+    /// But tiles made meanwhile are without what is hidden, and never get it. The names share theirs with the lines: they are hidden only together with
+    /// these, and while the lines are drawn they are put aside, which changes nothing in the tiles)
     private func hideFlat() {
         for p in shapes { p.isHidden = !showsFlat }
         guard let style else { return }
-        func isShown(_ l: MLNStyleLayer) -> Bool { l is MLNSymbolStyleLayer ? showsFlatNames : showsFlat }
+        func isShown(_ l: MLNStyleLayer) -> Bool { showsFlat || showsFlatNames && l is MLNSymbolStyleLayer }
+        if namesAside == showsFlatNames {
+            namesAside = !showsFlatNames
+            for case let l as MLNSymbolStyleLayer in style.layers { Self.put(l, aside: namesAside) }
+        }
         for h in hidden where isShown(h.layer) { h.layer.minimumZoomLevel = h.from }
         hidden.removeAll { isShown($0.layer) }
         let others = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [world?.identifier].compactMap(\.self) + hidden.map(\.layer.identifier))
@@ -886,6 +895,12 @@ final class MapHost: NSObject {
             hidden.append((l, l.minimumZoomLevel))
             l.minimumZoomLevel = MapStyle.never
         }
+    }
+
+    private static func put(_ l: MLNSymbolStyleLayer, aside: Bool) {
+        let to = aside ? NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 1e5, dy: 0))) : nil, atOnce = MLNTransition(duration: 0, delay: 0)
+        (l.textTranslationTransition, l.iconTranslationTransition) = (atOnce, atOnce)
+        (l.textTranslation, l.iconTranslation) = (to, to)
     }
 
     func setStops(_ left: MapStops?, by surface: MapSurface) {

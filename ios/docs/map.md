@@ -240,6 +240,7 @@ in each other:
   where it is a mark, by the place its times give (`VehicleLayout.drawsBodies`).
   Where tracks lie under others it is the one of the level the way came along on (`TrackNet.under`): under Bern's platform 2 lies a tunnel.
   At the border in Chiasso and Iselle the survey ends, not the track (`TrackNet.abroad`): of the 354 ends of tracks near a railway stop these are the only ones that are no end for its trains.
+  At Zürich HB's Museumstrasse the timetable has one point for each pair of tracks ("41/42", "43/44"), so twice an hour each way an S5 and an S9 stand in each other for a minute or two: it does not say which of the two is whose.
 - **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. Trams and metros have each of their tracks in the engine's data.
 - **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
   whether another's body or way is in it, round curves, over switches and crossings. The one behind, or the later one, waits and

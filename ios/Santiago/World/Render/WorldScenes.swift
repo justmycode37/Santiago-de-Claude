@@ -38,7 +38,7 @@ enum WorldScenes {
         "world-open": { app, at in await open(app, at) },
         // (the same, and the map moves on for 4 s from then on, some 300 points to the north and to the east and round by 20°)
         "world-open-moving": { app, at in await open(app, at, moves: true) },
-        // 3D is left in the two ways there are, once all of it is there: `world-leave:46.948,7.447,15.5,50,0`. Zoomed out until the map hardly tilts any more, back again, and then by the button.
+        // 3D is left in the two ways there are, once all of it is there: `world-leave:46.948,7.447,15.5,50,0`. Zoomed out until the map hardly tilts any more, back again, and then by the button. A sixth number: the seconds it rests out there.
         "world-leave": { app, at in
             app.detent = .peek
             app.settings.settings.liveVehicles = false
@@ -48,7 +48,7 @@ enum WorldScenes {
             try? await Task.sleep(for: .seconds(1))
             WorldStages.reach("zooming out")
             app.map.setCamera(zoom: 12, duration: 1.5)
-            try? await Task.sleep(for: .seconds(3.5))
+            try? await Task.sleep(for: .seconds(1.5 + (at.split(separator: ",").dropFirst(5).first.flatMap { Double($0) } ?? 2)))
             WorldStages.reach("zooming in")
             app.map.setCamera(zoom: c.zoom, duration: 1.5)
             try? await Task.sleep(for: .seconds(3.5))
