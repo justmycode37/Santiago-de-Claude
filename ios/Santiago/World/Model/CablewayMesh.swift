@@ -20,6 +20,8 @@ nonisolated struct CablewayMesh: Sendable {
         static let fine = 0.02
         /// Seen from near only: it gets thinner until there is nothing left. The same from further away: part of a large one.
         static let near: UInt8 = 128, tall: UInt8 = 64
+        /// Of a drag lift or a ropeway for goods: from nearer still.
+        static let slim: UInt8 = 32
     }
     enum Tone: UInt8, Sendable { case steel, concrete, dark }
 
@@ -31,8 +33,8 @@ nonisolated struct CablewayMesh: Sendable {
         var reach: Float
         /// Seen from near: square ones and round ones; from far: a few square ones.
         var boxes: Range<Int32>, rounds: Range<Int32>, plain: Range<Int32>
-        /// A lattice tower is drawn in full from further away.
-        var isTall: Bool
+        /// How much further than others it is drawn in full from: a lattice tower more, a thin mast less.
+        var near: Double
     }
 
     /// Where a piece of rope begins, and the one before it ends. 16 bytes.
@@ -41,10 +43,17 @@ nonisolated struct CablewayMesh: Sendable {
         /// Tenths of a millimetre from its middle to its edge, and `goesOn`: a piece begins here.
         var look: UInt32
         static let goesOn: UInt32 = 1 << 31
+        /// Of a drag lift or a ropeway for goods.
+        static let slim: UInt32 = 1 << 30
     }
     /// So many pieces, one after the other, are chosen and drawn together.
     static let chunk = 8
-    struct Chunk: Sendable { var x: Float, y: Float, z: Float, reach: Float }
+    struct Chunk: Sendable { var x: Float, y: Float, z: Float, reach: Float, isSlim: Bool }
+    /// How far drag lifts and ropeways for goods are seen, as a share of the others: two in three lines are such, and nobody looks for them from afar.
+    static let slim = 0.36
+    /// In full a lattice tower is seen from so much further than a mast, and a thin mast from so much nearer.
+    static let near = (tall: 1.7, slim: 0.5)
+    static func isSlim(_ k: CablewayFile.Kind) -> Bool { k == .drag || k == .goods }
 
     let frame: LocalFrame
     /// Metres above the sea.
@@ -63,7 +72,7 @@ nonisolated struct CablewayMesh: Sendable {
             let line = index.file.lines[i], isRound = Self.goesRound(line.kind)
             for n in rope.spots.indices { stand(rope, n, line) }
             for s in Self.strands(line) {
-                for side in rope.half > 0.1 ? [1.0, -1] : [1] { lay(rope, side, s, isRound: isRound) }
+                for side in rope.half > 0.1 ? [1.0, -1] : [1] { lay(rope, side, s, isRound: isRound, isSlim: Self.isSlim(line.kind)) }
             }
         }
         // (a piece looks at the corner after it, also the last one)
@@ -87,7 +96,7 @@ nonisolated struct CablewayMesh: Sendable {
 
     // MARK: The ropes
 
-    private mutating func lay(_ r: CablewayRope, _ side: Double, _ s: (across: Double, up: Double, thick: Double), isRound: Bool) {
+    private mutating func lay(_ r: CablewayRope, _ side: Double, _ s: (across: Double, up: Double, thick: Double), isRound: Bool, isSlim: Bool) {
         var points: [SIMD3<Double>] = []
         let across = r.half * side + s.across
         for (i, a) in r.spots.enumerated().dropLast() {
@@ -104,7 +113,7 @@ nonisolated struct CablewayMesh: Sendable {
             }
             points = side > 0 ? points + round(r.spots.last!, r.toward(r.length)).dropFirst() : round(r.spots[0], -r.toward(0)).reversed().dropLast() + points
         }
-        let look = UInt32(s.thick * 10_000), first = corners.count
+        let look = UInt32(s.thick * 10_000) | (isSlim ? Corner.slim : 0), first = corners.count
         for (k, p) in points.enumerated() {
             let q = place(p.xy, r) , z = Float(p.z + s.up - base)
             corners.append(Corner(x: Float(q.x), y: Float(q.y), z: z, look: k < points.count - 1 ? look | Corner.goesOn : look))
@@ -115,7 +124,7 @@ nonisolated struct CablewayMesh: Sendable {
             guard corners[c].look & Corner.goesOn != 0 else { corners.removeLast(corners.count - c); break }
             let own = corners[c...min(c + Self.chunk, corners.count - 1)].map { SIMD3($0.x, $0.y, $0.z) }
             let low = own.reduce(own[0], simd_min), high = own.reduce(own[0], simd_max), m = (low + high) / 2
-            chunks.append(Chunk(x: m.x, y: m.y, z: m.z, reach: simd_distance(low, high) / 2))
+            chunks.append(Chunk(x: m.x, y: m.y, z: m.z, reach: simd_distance(low, high) / 2, isSlim: isSlim))
         }
     }
 
@@ -129,11 +138,14 @@ nonisolated struct CablewayMesh: Sendable {
     /// The beams of one support in its own measure: metres to the right of the line's middle, along the line, and above the sea.
     private struct Maker {
         var middle: SIMD2<Double>, right: SIMD2<Double>, base: Double
+        /// Metres towards the upper station for each it goes down from the rope at `head`: all of a mast leans, and its crossbars stay level.
+        var tilt = 0.0, head = 0.0, isSlim = false
         var boxes: [Beam] = [], rounds: [Beam] = [], plain: [Beam] = []
         enum Way { case across, along }
         enum Seen { case near, always, far }
 
         func beam(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ from: SIMD2<Double>, _ to: SIMD2<Double>, _ way: Way, _ tone: Tone, _ look: UInt8) -> Beam {
+            let a = SIMD3(a.x, a.y + tilt * (head - a.z), a.z), b = SIMD3(b.x, b.y + tilt * (head - b.z), b.z)
             let ahead = SIMD2(-right.y, right.x), p = middle + right * a.x + ahead * a.y, q = middle + right * b.x + ahead * b.y, w = way == .across ? right : ahead
             func small(_ m: Double) -> UInt8 { UInt8(min(255, max(1, (m / Beam.fine).rounded()))) }
             let turn = (atan2(w.y, w.x) / .pi * 256).rounded()
@@ -144,7 +156,7 @@ nonisolated struct CablewayMesh: Sendable {
         ///   - from: half of its width and thickness where it begins, and `to` where it ends (nil: the same)
         ///   - way: which way it is wide
         mutating func box(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ from: SIMD2<Double>, to: SIMD2<Double>? = nil, _ way: Way, _ tone: Tone = .steel, _ seen: Seen = .near, isTall: Bool = false) {
-            let new = beam(a, b, from, to ?? from, way, tone, (seen == .near ? Beam.near : 0) | (isTall ? Beam.tall : 0))
+            let new = beam(a, b, from, to ?? from, way, tone, (seen == .near ? Beam.near : 0) | (isTall ? Beam.tall : 0) | (isSlim ? Beam.slim : 0))
             if seen != .far { boxes.append(new) }
             if seen != .near { plain.append(new) }
         }
@@ -155,8 +167,8 @@ nonisolated struct CablewayMesh: Sendable {
     }
 
     private mutating func stand(_ r: CablewayRope, _ n: Int, _ line: CablewayFile.Line) {
-        let s = r.spots[n], kind = line.kind, steep = r.slopes(at: n), isSlim = kind == .drag || kind == .goods, high = max(1, s.rope - s.ground), half = max(r.half, 0.3)
-        var m = Maker(middle: place(s.p, r), right: simd_normalize(s.right), base: base), wide = half + 1
+        let s = r.spots[n], kind = line.kind, steep = r.slopes(at: n), isSlim = Self.isSlim(kind), over = max(1, s.rope - s.foot), high = hypot(over, s.lean), half = max(r.half, 0.3)
+        var m = Maker(middle: place(s.p, r), right: simd_normalize(s.right), base: base, tilt: s.lean / over, head: s.rope, isSlim: isSlim), wide = half + 1
         // (what carries large cabins on several ropes stands on four legs, never on one)
         let isLarge = s.kind == .lattice || s.kind == .tube && kind == .gondola && line.ropes > 1 && high > 14
         switch isLarge ? .lattice : s.kind {
@@ -165,14 +177,14 @@ nonisolated struct CablewayMesh: Sendable {
             // Only where the rope is seen to go round: a plain wheel on its column. The rest is the station's house.
             guard Self.goesRound(kind), r.half > 0.1, n == 0 || n == r.spots.count - 1 else { return }
             m.rounds.append(m.beam(SIMD3(0, 0, s.rope - 0.16), SIMD3(0, 0, s.rope + 0.1), SIMD2(half - 0.03, half - 0.03), SIMD2(half - 0.03, half - 0.03), .across, .dark, 0))
-            m.tube(SIMD3(0, 0, s.ground - Self.deep), SIMD3(0, 0, s.rope + 0.35), isSlim ? 0.16 : 0.34, to: isSlim ? 0.14 : 0.3)
+            m.tube(SIMD3(0, 0, s.foot - Self.deep), SIMD3(0, 0, s.rope + 0.35), isSlim ? 0.16 : 0.34, to: isSlim ? 0.14 : 0.3)
         case .tube: tube(&m, s, high, half, steep, isSlim)
         case .portal:
             let out = half + (isSlim ? 0.9 : 2.1), head = s.rope + (isSlim ? 0.55 : 1.5), thick = min(0.6, (isSlim ? 0.09 : 0.2) + 0.008 * high)
             wide = out + 1
             for side in [-1.0, 1] {
-                m.box(SIMD3(out * side, 0, s.ground - Self.deep), SIMD3(out * side, 0, s.ground + 0.35), SIMD2(thick + 0.35, thick + 0.35), .across, .concrete)
-                m.tube(SIMD3(out * side, 0, s.ground - 0.5), SIMD3(out * side, 0, head), thick, to: thick * 0.75)
+                m.box(SIMD3(out * side, 0, s.foot - Self.deep), SIMD3(out * side, 0, s.foot + 0.35), SIMD2(thick + 0.35, thick + 0.35), .across, .concrete)
+                m.tube(SIMD3(out * side, 0, s.foot - 0.5), SIMD3(out * side, 0, head), thick, to: thick * 0.75)
                 m.box(SIMD3(half * side * 0.86, 0, head), SIMD3(half * side * 0.86, 0, s.rope - 0.3), SIMD2(0.07, 0.09), .across)
             }
             m.box(SIMD3(-out - 0.3, 0, head), SIMD3(out + 0.3, 0, head), SIMD2(thick * 0.7, thick * 0.9), .along, .steel, .always)
@@ -180,20 +192,20 @@ nonisolated struct CablewayMesh: Sendable {
         case .lattice: wide = lattice(&m, s, high, half, steep)
         case .rock:
             let body = half + 0.8
-            m.box(SIMD3(0, 0, s.ground - Self.deep), SIMD3(0, 0, max(s.ground + 0.4, s.rope - 0.5)), SIMD2(body, 1.1), to: SIMD2(body * 0.94, 0.7), .across, .concrete, .always)
+            m.box(SIMD3(0, 0, s.foot - Self.deep), SIMD3(0, 0, max(s.foot + 0.4, s.rope - 0.5)), SIMD2(body, 1.1), to: SIMD2(body * 0.94, 0.7), .across, .concrete, .always)
             saddles(&m, s, half, steep, 1.6)
         }
         let first = Int32(beams.count), boxes = first..<first + Int32(m.boxes.count), rounds = boxes.upperBound..<boxes.upperBound + Int32(m.rounds.count), plain = rounds.upperBound..<rounds.upperBound + Int32(m.plain.count)
         beams += m.boxes + m.rounds + m.plain
-        masts.append(Mast(x: Float(m.middle.x), y: Float(m.middle.y), low: Float(s.ground - 1 - base), high: Float(max(s.rope, s.ground) + 2.5 - base), wide: Float(wide),
-                          reach: Float(min(7000, 900 + high * (isLarge ? 300 : 180))), boxes: boxes, rounds: rounds, plain: plain, isTall: isLarge))
+        masts.append(Mast(x: Float(m.middle.x), y: Float(m.middle.y), low: Float(min(s.ground, s.foot) - 1 - base), high: Float(max(s.rope, s.ground) + 2.5 - base), wide: Float(wide + abs(s.lean)),
+                          reach: Float(isSlim ? min(7000 * Self.slim, 700 + high * 120) : min(7000, 900 + high * (isLarge ? 300 : 180))), boxes: boxes, rounds: rounds, plain: plain, near: isLarge ? Self.near.tall : isSlim ? Self.near.slim : 1))
     }
 
     /// One round mast, stouter the higher it is, with a crossarm at its head and a train of sheaves under each rope.
     private func tube(_ m: inout Maker, _ s: CablewayRope.Spot, _ high: Double, _ half: Double, _ steep: (before: Double, after: Double), _ isSlim: Bool) {
         let foot = isSlim ? min(0.45, 0.13 + 0.011 * high) : min(1.3, 0.3 + 0.0115 * high), head = foot * 0.62, arm = s.rope - 0.46
-        m.box(SIMD3(0, 0, s.ground - Self.deep), SIMD3(0, 0, s.ground + 0.35), SIMD2(foot + 0.45, foot + 0.45), .across, .concrete)
-        m.tube(SIMD3(0, 0, s.ground - 0.5), SIMD3(0, 0, arm + 0.3), foot, to: head)
+        m.box(SIMD3(0, 0, s.foot - Self.deep), SIMD3(0, 0, s.foot + 0.35), SIMD2(foot + 0.45, foot + 0.45), .across, .concrete)
+        m.tube(SIMD3(0, 0, s.foot - 0.5), SIMD3(0, 0, arm + 0.3), foot, to: head)
         let (tall, thin) = isSlim ? (0.12, 0.07) : (min(0.42, 0.22 + 0.005 * high), 0.15)
         for side in [-1.0, 1] { m.box(SIMD3(0, 0, arm), SIMD3((half + 0.1) * side, 0, arm + 0.04), SIMD2(tall * 0.8, tall), to: SIMD2(thin, thin), .along) }
         m.box(SIMD3(-half - 0.1, 0, arm), SIMD3(half + 0.1, 0, arm), SIMD2((tall * 0.8 + thin) / 2, (tall + thin) / 2), .along, .steel, .far)
@@ -212,8 +224,13 @@ nonisolated struct CablewayMesh: Sendable {
 
     /// Sheaves in a row under a rope that runs, as steep as the rope is over them.
     private func trains(_ m: inout Maker, _ s: CablewayRope.Spot, _ half: Double, _ steep: (before: Double, after: Double), _ long: Double) {
+        // (they lie as the rope does, however the mast leans)
+        let tilt = m.tilt
+        m.tilt = 0
+        defer { m.tilt = tilt }
         for side in [-1.0, 1] {
             let x = half * side, z = s.rope - 0.2
+            if m.isSlim { m.box(SIMD3(x, -long, z - steep.before * long), SIMD3(x, long, z + steep.after * long), SIMD2(0.05, 0.12), .across, .dark); continue }
             m.box(SIMD3(x, 0, z), SIMD3(x, -long, z - steep.before * long), SIMD2(0.06, 0.16), .across, .dark)
             m.box(SIMD3(x, 0, z), SIMD3(x, long, z + steep.after * long), SIMD2(0.06, 0.16), .across, .dark)
         }
@@ -221,7 +238,9 @@ nonisolated struct CablewayMesh: Sendable {
 
     /// The long bent shoes a carrying rope lies in.
     private func saddles(_ m: inout Maker, _ s: CablewayRope.Spot, _ half: Double, _ steep: (before: Double, after: Double), _ long: Double) {
-        let middle = (steep.before + steep.after) / 2
+        let middle = (steep.before + steep.after) / 2, tilt = m.tilt
+        m.tilt = 0
+        defer { m.tilt = tilt }
         for side in [-1.0, 1] {
             let x = half * side, z = s.rope - 0.3, third = long * 0.4
             m.box(SIMD3(x, -third, z - middle * third), SIMD3(x, third, z + middle * third), SIMD2(0.5, 0.2), .across, .steel, .near, isTall: true)
@@ -233,15 +252,15 @@ nonisolated struct CablewayMesh: Sendable {
     /// Four legs that come closer to each other towards the head, crossed bars between them, and an arm over both ropes.
     /// - Returns: metres it reaches from its middle
     private func lattice(_ m: inout Maker, _ s: CablewayRope.Spot, _ high: Double, _ half: Double, _ steep: (before: Double, after: Double)) -> Double {
-        let head = s.rope - 0.6, tall = max(1, head - s.ground), top = min(1.5, 0.8 + 0.008 * high), foot = top + 0.062 * tall, leg = min(0.32, 0.1 + 0.0028 * high), bar = leg * 0.5
-        func wide(_ z: Double) -> Double { foot + (top - foot) * (z - s.ground) / tall }
+        let head = s.rope - 0.6, tall = max(1, head - s.foot), top = min(1.5, 0.8 + 0.008 * high), foot = top + 0.062 * tall, leg = min(0.32, 0.1 + 0.0028 * high), bar = leg * 0.5
+        func wide(_ z: Double) -> Double { foot + (top - foot) * (z - s.foot) / tall }
         for (x, y) in [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)] {
-            m.box(SIMD3(x * foot, y * foot, s.ground - Self.deep), SIMD3(x * foot, y * foot, s.ground + 0.5), SIMD2(leg + 0.5, leg + 0.5), .across, .concrete, .near, isTall: true)
-            m.box(SIMD3(x * wide(s.ground - 1), y * wide(s.ground - 1), s.ground - 1), SIMD3(x * top, y * top, head), SIMD2(leg, leg), to: SIMD2(leg * 0.75, leg * 0.75), .across, .steel, .always)
+            m.box(SIMD3(x * foot, y * foot, s.foot - Self.deep), SIMD3(x * foot, y * foot, s.foot + 0.5), SIMD2(leg + 0.5, leg + 0.5), .across, .concrete, .near, isTall: true)
+            m.box(SIMD3(x * wide(s.foot - 1), y * wide(s.foot - 1), s.foot - 1), SIMD3(x * top, y * top, head), SIMD2(leg, leg), to: SIMD2(leg * 0.75, leg * 0.75), .across, .steel, .always)
         }
         // (each field is as high as it is wide, about: they get lower towards the head)
         let fields = min(9, max(2, Int((log(foot / top) / log(1.28)).rounded()))), less = pow(top / foot, 1 / Double(fields))
-        func field(_ k: Int) -> Double { foot - top < 0.05 ? s.ground + tall * Double(k) / Double(fields) : s.ground + tall * (foot - foot * pow(less, Double(k))) / (foot - top) }
+        func field(_ k: Int) -> Double { foot - top < 0.05 ? s.foot + tall * Double(k) / Double(fields) : s.foot + tall * (foot - foot * pow(less, Double(k))) / (foot - top) }
         for k in 0..<fields {
             let z = field(k), up = field(k + 1), a = wide(z), b = wide(up)
             for (n, (x, y)) in [((-1.0, 1.0), (-1.0, -1.0)), ((1, 1), (-1, 1)), ((1, -1), (1, 1)), ((-1, -1), (1, -1))].enumerated() {

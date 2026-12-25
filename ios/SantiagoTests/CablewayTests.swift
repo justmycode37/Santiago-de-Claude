@@ -91,8 +91,8 @@ struct CablewayTests {
 
     @Test func fromFarAwayAMastIsAFewBeams() throws {
         let m = CablewayMesh(CablewayIndex(try Self.file([Self.slope, Self.tram])), [0, 1], round: Self.frame)
-        for t in m.masts where !t.isTall { #expect(t.plain.count <= 2 && t.boxes.count + t.rounds.count <= 14) }
-        let tower = m.masts.first(where: \.isTall)
+        for t in m.masts where t.near <= 1 { #expect(t.plain.count <= 2 && t.boxes.count + t.rounds.count <= 14) }
+        let tower = m.masts.first { $0.near > 1 }
         #expect(tower.map { $0.plain.count <= 60 && $0.boxes.count <= 160 } == true, "\(tower?.plain.count ?? 0) \(tower?.boxes.count ?? 0)")
         for t in m.masts { #expect(Int(max(t.boxes.upperBound, t.rounds.upperBound, t.plain.upperBound)) <= m.beams.count) }
     }
@@ -136,6 +136,32 @@ struct CablewayTests {
         part.shrink()
         for _ in 0..<6 { await p.draw(p.camera(Self.middle.latitude, Self.middle.longitude, 16, 0)) }
         #expect(p.renderer.gpu.arena.used < used)
+    }
+
+    /// The densest ski areas, looked at from near, from halfway and from afar to all four sides: at most 40,000 triangles, and next to nothing of the main thread.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [("Zermatt", 46.0, 7.735, 1900.0), ("Verbier", 46.09, 7.25, 1900), ("Laax", 46.84, 9.21, 1500)])
+    func theDensestSkiAreasStayLight(_ name: String, _ lat: Double, _ lon: Double, _ height: Double) async throws {
+        let at = CLLocationCoordinate2D(latitude: lat, longitude: lon), part = CablewayPart(CablewayRopes(file: { CablewayFile.whole }))
+        let made = await WorldPicture(size: CGSize(width: 400, height: 860), scale: 1, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(at, height: height)); $0.add(part) }
+        let p = try #require(made)
+        var most = (triangles: 0, draws: 0, masts: 0), times: [Double] = []
+        for zoom in [16.5, 14.5, 13] {
+            for turn in [0.0, 90, 180, 270] {
+                let isThere = await p.rest(p.camera(lat, lon, zoom, 60, turn), within: 60, isStill: true) { part.numbers.masts > 0 }
+                #expect(isThere, "\(zoom) \(turn)")
+                let n = part.numbers, frame = try #require(p.renderer.frame)
+                most = (max(most.triangles, n.triangles), max(most.draws, n.draws), n.masts)
+                for _ in 0..<30 {
+                    let began = ContinuousClock.now
+                    _ = part.prepare(frame, p.renderer.context)
+                    let d = began.duration(to: .now)
+                    times.append(Double(d.components.attoseconds) / 1e15)
+                }
+            }
+        }
+        times.sort()
+        print("CABLEWAYS \(name): at most \(most.triangles) triangles and \(most.draws) draws of \(most.masts) masts, main thread " + String(format: "%.3f ms, 95 of 100 %.3f", times[times.count / 2], times[times.count * 95 / 100]) + ", \(part.numbers.bytes / 1024) KB")
+        #expect(most.triangles <= 40_000 && most.draws <= 4)
     }
 
     /// As many as there are in the densest ski areas: what is made of them, and how long that takes.

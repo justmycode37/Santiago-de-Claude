@@ -7,6 +7,8 @@ nonisolated struct CablewayRope: Sendable {
     struct Spot: Sendable {
         /// Metres round the lower station, and above the sea: the middle between the two directions, the ground there, and the rope.
         var p: SIMD2<Double>, ground: Double, rope: Double, kind: CablewayFile.SpotKind
+        /// Masts stand about square to the rope: metres their foot is further up the line than their head, and the land there above the sea.
+        var lean = 0.0, foot = 0.0
         /// To the right of the way up, across the angle the line makes here; longer than 1 in a bend, so that the ropes stay as far apart between the supports.
         var right = SIMD2<Double>(1, 0)
         /// Metres from the lower station, on the map.
@@ -48,6 +50,9 @@ nonisolated struct CablewayRope: Sendable {
             let came = simd_normalize(spots[max(1, i)].p - spots[max(1, i) - 1].p), goes = simd_normalize(spots[min(spots.count - 1, i + 1)].p - spots[min(spots.count - 1, i + 1) - 1].p)
             let sum = came + goes, d = simd_length(sum) > 0.2 ? simd_normalize(sum) : goes
             spots[i].right = SIMD2(d.y, -d.x) / max(0.7, simd_dot(d, goes))
+            // (the land under the foot is not in the file: it climbs there as it does from the support before to the one after, about)
+            let a = spots[max(0, i - 1)], b = spots[min(spots.count - 1, i + 1)], climbs = min(1, max(-1, (b.ground - a.ground) / (b.along - a.along)))
+            spots[i].foot = spots[i].ground + climbs * spots[i].lean
         }
         (self.frame, self.spots, half) = (frame, spots, Double(line.gauge) / 2)
     }

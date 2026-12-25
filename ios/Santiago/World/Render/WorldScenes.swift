@@ -97,12 +97,12 @@ enum WorldScenes {
             }
         },
         "world-traffic-meter": { app, at in await trafficMeter(app, at) },
-        // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins).
+        // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins, `_` for a space).
         "world-cabins": { app, at in
             await show(app, at)
             await CablewayRopes.shared.load()
             guard let index = CablewayRopes.shared.index else { return }
-            app.map.add(VehicleLayer(source: CabinFleet(index, round: camera(at).center, owner: at.split(separator: ",").dropFirst(5).first.map(String.init) ?? "")))
+            app.map.add(VehicleLayer(source: CabinFleet(index, round: camera(at).center, owner: at.split(separator: ",").dropFirst(5).first?.replacingOccurrences(of: "_", with: " ") ?? "")))
         },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).

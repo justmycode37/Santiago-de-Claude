@@ -57,6 +57,31 @@ struct CablewayRideTests {
         #expect(rides.heights(of: other, i) == nil)
     }
 
+    /// The timetable has a straight line 10 m beside the stations: in 3D the cabin is under its rope and turned as that goes, on the flat map it stays on its way, and between the two it glides.
+    @Test func aCabinIsUnderItsRopeInTheWorldAndOnItsWayOnTheFlatMap() throws {
+        let i = try Self.index(), ends = [Self.at(-8, 10), Self.at(706, 70)], rides = CablewayRides(), layout = VehicleLayout()
+        let hop = VehicleHop(from: ends[0], to: ends[1], dep: 0, arr: 200, nextSeq: 1, frac: 0.5, t: 100, way: HopWayData(path: Polyline.encode(ends, precision: Polyline.hopPrecision)), mode: .cableway)
+        let make = VehicleMake.of(mode: .cableway, category: "GB", operator: "", name: ""), v = MapVehicle(id: "a", hop: hop, make: make, line: ShownLine(category: "GB", number: ""), headsign: "")
+        layout.step([v], at: 100, clock: 100)
+        func decks(_ r: RideWay, _ m: Double) -> RideHeights? { rides.heights(of: r, i) }
+        func placed(_ clock: Double, in3D: Bool) throws -> VehicleLayout.Placed { try #require(layout.place([v], clock: clock, decks: in3D ? decks : nil) { _, _ in .yes }.first) }
+        let flat = try placed(100, in3D: false), onWay = Self.frame.metres(try #require(flat.cars?.first).0)
+        #expect(abs(onWay.y - (10 + (onWay.x + 8) / 714 * 60)) < 0.5)
+        var last = flat.middle, p = flat
+        for k in 1...40 {
+            p = try placed(100 + Double(k) * 0.05, in3D: true)
+            #expect(LiveGeo.distM(p.middle, last) < 8, "\(k)")
+            last = p.middle
+        }
+        let car = try #require(p.cars?.first), rear = Self.frame.metres(car.0), front = Self.frame.metres(car.1), up = try #require(CablewayRide(ends, on: i)), along = try #require(p.along.first)
+        let there = up.at((along.0 + along.1) / 2)
+        #expect(simd_distance((rear + front) / 2, Self.frame.metres(there.place)) < 0.05 && abs(simd_distance(rear, front) - make.length) < 0.05)
+        #expect(simd_dot(simd_normalize(front - rear), there.toward) > 0.999)
+        // (and back on its way when 3D is left)
+        for k in 1...40 { p = try placed(103 + Double(k) * 0.05, in3D: false) }
+        #expect(LiveGeo.distM(p.middle, flat.middle) < 0.1)
+    }
+
     @Test func aJourneysLineGoesOnTheRope() throws {
         let i = try Self.index(), way = try #require(i.way([Self.at(-8, 10), Self.at(706, 70)])), r = try #require(i.ropes[0])
         #expect(way.count > 20)

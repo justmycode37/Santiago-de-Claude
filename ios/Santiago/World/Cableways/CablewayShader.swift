@@ -26,7 +26,7 @@ enum CablewayShader {
         float away = length(place.at((r.a + r.b) / 2));
         // Never thinner than most of a pixel, or it would flicker; and what is only seen from near is gone before it is left out.
         float least = 0.42 * away / w.focal, there = 1;
-        if (b.look & \(CablewayMesh.Beam.near)) { float to = place.a * (b.look & \(CablewayMesh.Beam.tall) ? \(Float(CablewayPart.tall)) : 1); there = 1 - smoothstep(0.7 * to, to, away); }
+        if (b.look & \(CablewayMesh.Beam.near)) { float to = place.a * (b.look & \(CablewayMesh.Beam.tall) ? \(Float(CablewayMesh.near.tall)) : b.look & \(CablewayMesh.Beam.slim) ? \(Float(CablewayMesh.near.slim)) : 1); there = 1 - smoothstep(0.7 * to, to, away); }
         float4 h = max(float4(b.half4) * \(Float(CablewayMesh.Beam.fine)), least) * there;
         r.from = h.xy;
         r.to = h.zw;
@@ -107,7 +107,7 @@ enum CablewayShader {
         o.across = q.y * (wide / pixel + 0.75);
         o.half1 = wide / pixel;
         // Thinner than a pixel it is paler, but by less than it is thinner: against the sky or the snow one sees a rope from far away.
-        o.share = pow(thick / wide, 0.6) * (1 - smoothstep(0.5, 1.0, away / place.b));
+        o.share = pow(thick / wide, 0.6) * (1 - smoothstep(0.5, 1.0, away / (place.b * (a.look & \(CablewayMesh.Corner.slim)u ? \(Float(CablewayMesh.slim)) : 1))));
         return o;
     }
     fragment float4 ropeFragment(Rope in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {

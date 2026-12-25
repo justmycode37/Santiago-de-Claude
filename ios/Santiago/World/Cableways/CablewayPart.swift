@@ -25,9 +25,9 @@ final class CablewayPart: WorldPart {
     /// For the tests: how many neighbourhoods were made.
     private(set) var builds = 0
 
-    /// Metres from the eye they are seen to, and those of lighter land; the smallest parts of a mast; and how much further those of a large tower.
+    /// Metres from the eye they are seen to, and those of lighter land; and the smallest parts of a mast (`CablewayMesh.near`: some from further, some from nearer).
     static let far = (all: 7000.0, light: 4000.0), near = (all: 900.0, light: 500.0)
-    nonisolated static let tall = 1.7, sides = 8
+    nonisolated static let sides = 8
     /// Metres the camera goes on before it is made anew.
     static let hop = 1200.0
     /// Triangles of it at most: with more the smallest parts are seen from nearer only.
@@ -86,7 +86,7 @@ final class CablewayPart: WorldPart {
             let p = SIMD3(Double(t.x) * k + at.x, Double(t.y) * k + at.y, 0), low = Double(t.low) * rise + at.z, high = Double(t.high) * rise + at.z, wide = Double(t.wide) * k
             let up = max(0, low, -high), away = (p.x * p.x + p.y * p.y + up * up).squareRoot()
             guard away < min(far, Double(t.reach)), frame.sees(low: eye + SIMD3(p.x - wide, p.y - wide, low), high: eye + SIMD3(p.x + wide, p.y + wide, high)) else { continue }
-            if away < near * (t.isTall ? Self.tall : 1) {
+            if away < near * t.near {
                 chosen[0].append(contentsOf: UInt32(t.boxes.lowerBound)..<UInt32(t.boxes.upperBound))
                 chosen[1].append(contentsOf: UInt32(t.rounds.lowerBound)..<UInt32(t.rounds.upperBound))
             } else {
@@ -95,7 +95,7 @@ final class CablewayPart: WorldPart {
         }
         for (i, c) in m.chunks.enumerated() {
             let p = SIMD3(Double(c.x) * k + at.x, Double(c.y) * k + at.y, Double(c.z) * rise + at.z), r = Double(c.reach) * k
-            guard simd_length_squared(p) < (far + r) * (far + r), frame.sees(low: eye + p - r, high: eye + p + r) else { continue }
+            guard case let far = c.isSlim ? far * CablewayMesh.slim : far, simd_length_squared(p) < (far + r) * (far + r), frame.sees(low: eye + p - r, high: eye + p + r) else { continue }
             chosen[3].append(UInt32(i))
         }
     }
