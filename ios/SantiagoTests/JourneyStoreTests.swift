@@ -1341,6 +1341,32 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(SavedJourneyStore(defaults: defaults).list(now: engine.now).isEmpty)
     }
 
+    /// Ski day opens the very journey it speaks of over its page, and back from it leads there, on whichever page and under whatever card that is.
+    func testAJourneyOfSkiDayIsOpenedOverIt() async {
+        let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), lift = JourneyEnd(title: "Weglosen", latitude: 47.02, longitude: 8.79)
+        let under: [SheetRoute] = [.outdoor(.area(.ski, "hoch-ybrig")), .outdoor(.skiDay("hoch-ybrig"))]
+        let b = Journey(Fx.direct("b", dep: 40))
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        app.page = .explore
+        app.path = under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: b.ridesKey))
+        XCTAssertEqual(app.path, under + [.journeys])
+        await store.settled()
+        XCTAssertEqual(app.path, under + [.journeys, .journeyDetail("b")])
+        XCTAssertEqual(app.to?.name, "Weglosen")
+        // on foot: the trip, without a word that a journey is gone
+        app.path = under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: ""))
+        await store.settled()
+        XCTAssertEqual(app.path, under + [.journeys])
+        XCTAssertNotEqual(store.notice?.text, SharedJourney.Message.gone)
+        // a saved one has nothing under it
+        app.showJourneys([.journeys])
+        app.path = [.outdoor(.area(.ski, "hoch-ybrig")), .journeys]
+        app.showJourneys([.journeys, .journeyDetail("b")])
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+    }
+
     // MARK: Joining
 
     func testJoiningWaitsForAStartAndLeadsBack() async {

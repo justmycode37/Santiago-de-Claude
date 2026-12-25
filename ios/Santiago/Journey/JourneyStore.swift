@@ -695,14 +695,17 @@ final class JourneyStore {
         Dictionary(js.map { ($0.id, JourneyTimeline($0, destination: to, via: $0.viaLeftOut ? nil : via, extraMin: extraMin)) }, uniquingKeysWith: { a, _ in a })
     }
 
-    private func failure(_ error: Error) async -> String {
-        guard let e = error as? KanteError else { return JourneyTrip.Message.wrong }
-        switch e.reason {
-        case .down: return isOnline ? JourneyTrip.Message.unavailable : JourneyTrip.Message.offline
-        case .off: return JourneyTrip.Message.unavailable
-        case .refused where !e.isOutsideTimetable: return JourneyTrip.Message.wrong
-        case .refused: break
+    /// Why the planner gave no answer.
+    func reason(_ error: any Error) -> String {
+        switch (error as? KanteError)?.reason {
+        case .down: isOnline ? JourneyTrip.Message.unavailable : JourneyTrip.Message.offline
+        case .off: JourneyTrip.Message.unavailable
+        case .refused, nil: JourneyTrip.Message.wrong
         }
+    }
+
+    private func failure(_ error: Error) async -> String {
+        guard (error as? KanteError)?.isOutsideTimetable == true else { return reason(error) }
         let meta = await engine.ready()
         return JourneyListModel.notCovered(asked: query.date ?? now(), validFrom: meta?.validFrom ?? "", validTo: meta?.validTo ?? "", now: now())
     }
@@ -1153,6 +1156,19 @@ final class JourneyStore {
         linkKey = tripKey
         app.path = [.journeys]
         plan()
+    }
+
+    /// Opens the very journey that Ski day speaks of, over its page: back from it leads there. One on foot is planned as any trip.
+    func open(planned s: SharedJourney) {
+        forgetLink()
+        trip(s)
+        if !s.rides.isEmpty { restoring = s }
+        linkKey = tripKey
+        app.path = Array(app.path.prefix { $0 != .journeys }) + [.journeys]
+        plan()
+        // (from where they are: it goes on from there, not from where they were)
+        let started = generation
+        Task { await settled(); if started == generation { startsHere() } }
     }
 
     /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed. From where it starts, the walk
