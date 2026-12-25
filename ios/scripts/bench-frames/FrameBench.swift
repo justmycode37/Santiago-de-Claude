@@ -504,6 +504,8 @@ func waitForDiskFlush(folder: URL) async throws {
 @main @MainActor struct FrameBenchMain {
     static func main() async throws {
         setbuf(stdout, nil)
+        // Pin main thread to User-Interactive QoS (matching an iOS UI render loop) so Apple Silicon schedules rounds consistently on P-cores.
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
         let args = CommandLine.arguments
         func arg(_ name: String, default def: String = "") -> String {
             if let i = args.firstIndex(of: name), i + 1 < args.count { return args[i + 1] }

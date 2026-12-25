@@ -207,6 +207,7 @@ nonisolated struct LandTree: Sendable {
         occluders.removeAll(keepingCapacity: true)
         placeBoxes.removeAll(keepingCapacity: true)
         (triangles, tiles, moving) = (0, 0, false)
+        var hasTallTerrain = false
         measure(frame)
         let fine: Float = isLight ? 0 : 1
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
@@ -280,11 +281,28 @@ nonisolated struct LandTree: Sendable {
                 let tileBox = square.box(frame, 0, 0, 1, 1, slot.low, slot.low + slot.range)
                 let minD = tileBox.away(eye)
                 add(p, slot, square, frame, nil, away: Float(minD), fullyInside: allFullySeen, tileBox: tileBox, minAway: minD)
-                // Record opaque uncut terrain tiles as conservative mountain occluders (front-to-back insertion below).
+                // Record opaque uncut terrain tiles for conservative mountain horizon occlusion: steep tiles split into 4 precomputed
+                // quarters so cliff/ridge min-heights stay high; flat lowland tiles stay 1 quad so valley floors connect to screen bottom.
                 if shown >= 1.0 && frame.rise >= 0.99 {
-                    let farDist = simd_length(simd_max(simd_abs(tileBox.low - eye), simd_abs(tileBox.high - eye)))
-                    let zLow = frame.up(Double(slot.low)) - LandCurve.drop(farDist)
-                    occluders.append(Occluder(west: west, north: north, wide: wide, tall: tall, zLow: zLow, minAway: minD, maxAway: farDist))
+                    if slot.range >= 80 || Double(slot.low) > frame.shift + 80 { hasTallTerrain = true }
+                    if slot.range >= 60 {
+                        let halfW = wide * 0.5, northH = tall * slot.waist, southH = tall - northH
+                        for q in 0..<4 {
+                            let qx = q & 1 == 0 ? west : west + halfW
+                            let qy = q >> 1 == 0 ? north : north - northH
+                            let qh = q >> 1 == 0 ? northH : southH
+                            let qLow = slot.quarterBound(q).x
+                            let qBox = square.box(frame, q & 1 == 0 ? 0 : 0.5, q >> 1 == 0 ? 0 : slot.waist, q & 1 == 0 ? 0.5 : 1, q >> 1 == 0 ? slot.waist : 1, qLow, slot.quarterBound(q).y)
+                            let qMin = qBox.away(eye)
+                            let qFar = simd_length(simd_max(simd_abs(qBox.low - eye), simd_abs(qBox.high - eye)))
+                            let zLow = frame.up(Double(qLow)) - LandCurve.drop(qFar)
+                            occluders.append(Occluder(west: qx, north: qy, wide: halfW, tall: qh, zLow: zLow, minAway: qMin, maxAway: qFar))
+                        }
+                    } else {
+                        let farDist = simd_length(simd_max(simd_abs(tileBox.low - eye), simd_abs(tileBox.high - eye)))
+                        let zLow = frame.up(Double(slot.low)) - LandCurve.drop(farDist)
+                        occluders.append(Occluder(west: west, north: north, wide: wide, tall: tall, zLow: zLow, minAway: minD, maxAway: farDist))
+                    }
                 }
             } else {
                 for q in 0..<4 where own >> q & 1 == 1 {
@@ -297,8 +315,8 @@ nonisolated struct LandTree: Sendable {
             }
         }
 
-        // Build conservative front-to-back mountain horizon and cull terrain runs provably hidden behind closer mountains.
-        if !occluders.isEmpty {
+        // Build conservative front-to-back mountain horizon only when alpine relief is present, skipping flat lowland views.
+        if hasTallTerrain && !occluders.isEmpty {
             if occluders.count > 1 { occluders.sort { $0.minAway < $1.minAway } }
             for oc in occluders {
                 horizon.insertQuad(frame, west: oc.west, north: oc.north, wide: oc.wide, tall: oc.tall, zLow: oc.zLow, maxAway: oc.maxAway)
@@ -363,28 +381,31 @@ nonisolated struct LandTree: Sendable {
         let n = places.count, eye = frame.eye, isCut = quarter != nil
         places.append(p)
         placeBoxes.append(PlaceBox(low: tileBox.low, high: tileBox.high, minAway: minAway))
+        // Low-relief tiles (< 80 m range, e.g. cities/valleys) have no back-facing slopes from <= 60° tilt: keep part 16 (skirt) merged with parts 0..<16 to save ~20–25 draws/frame.
+        let splitSkirt = slot.range >= 80
+        let limit = splitSkirt ? 16 : slot.parts.count
         var first = 0, count = 0
-        // Surface parts (0..<16): consistently front-facing up so they use backface culling.
-        for i in 0...16 {
-            let part = i < 16 ? slot.parts[i] : LandMesh.Part()
-            if i < 16 {
+        for i in 0...limit {
+            let part = i < limit ? slot.parts[i] : LandMesh.Part()
+            if i < limit {
                 guard part.count > 0 else { continue }
-                let (x0, y0, x1, y1) = (Double(part.west) / 32767, Double(part.north) / 32767, Double(part.east) / 32767, Double(part.south) / 32767)
-                if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
-                if !fullyInside {
-                    let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
-                    guard b.isSeen(frame, b.away(eye)) else { continue }
+                if i < 16 {
+                    let (x0, y0, x1, y1) = (Double(part.west) / 32767, Double(part.north) / 32767, Double(part.east) / 32767, Double(part.south) / 32767)
+                    if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
+                    if !fullyInside {
+                        let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
+                        guard b.isSeen(frame, b.away(eye)) else { continue }
+                    }
                 }
                 if count > 0, first + count == Int(part.first) { count += Int(part.count); continue }
             }
             if count > 0 {
-                runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count, away: away, isCut: isCut, isSkirt: false))
+                runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count, away: away, isCut: isCut, isSkirt: !splitSkirt))
                 triangles += count / 3
             }
             (first, count) = (Int(part.first), Int(part.count))
         }
-        // Skirt strip (part 16): two-sided across opposite edges, kept separate so surface draws keep backface culling.
-        if slot.parts.count > 16 {
+        if splitSkirt, slot.parts.count > 16 {
             let skirt = slot.parts[16]
             if skirt.count > 0 {
                 runs.append(LandRun(place: slot.place, uniform: n, first: Int(skirt.first), count: Int(skirt.count), away: away, isCut: isCut, isSkirt: true))

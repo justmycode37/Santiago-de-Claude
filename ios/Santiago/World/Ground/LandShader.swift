@@ -87,74 +87,77 @@ nonisolated enum LandShader {
     }
 
     // What the slopes do to a colour of the ground. Flat land keeps it exactly, so the flat map goes over into the world unseen.
-    inline half3 landShaded(constant World& w, half3 ground, half3 up, float away) {
+    // Keep slope geometry (`up`, `steep`) in float to prevent fp16 cancellation in `1 - up.z` on gentle terrain/glaciers, while colour math runs in half.
+    inline half3 landShaded(constant World& w, half3 ground, float3 up, float away) {
         // (from afar slopes look flat, as the light falls on them: it is as if they were steeper, the way maps of small scale are shaded)
-        half boost = half(1.0f + (w.satellite > 0 ? 0.3f : 1.6f) * smoothstep(12000.0f, 90000.0f, away));
-        up = normalize(half3(up.xy * boost, up.z));
-        half steep = 1.0h - up.z, strength = half((w.satellite > 0 ? 0.35f : 1.0f) * w.rise);
+        float boost = 1.0f + (w.satellite > 0 ? 0.3f : 1.6f) * smoothstep(12000.0f, 90000.0f, away);
+        up = normalize(float3(up.xy * boost, up.z));
+        float steep = 1.0f - up.z, strength = (w.satellite > 0 ? 0.35f : 1.0f) * w.rise;
         if (w.dark > 0 && w.satellite == 0) {
             // On black there is no shade to draw with, so here the light draws: slopes that look to the sun rise to the grey of the roofs, the steeper the lighter, ice a step more;
             // those that look away stay near the black of the plain, and cliffs stand out on any side.
-            half side = dot(up.xy, half2(normalize(w.sun.xy))), ice = saturate((ground.b - ground.r) * 14.0h - 0.2h);
-            half lift = (1.0h - exp(-(2.9h * max(0.0h, side + 0.12h * length(up.xy)) + 1.1h * steep))) * mix(0.18h, 0.26h, ice) * strength;
+            float side = dot(up.xy, normalize(w.sun.xy));
+            half ice = saturate((ground.b - ground.r) * 14.0h - 0.2h);
+            half lift = half((1.0f - exp(-(2.9f * max(0.0f, side + 0.12f * length(up.xy)) + 1.1f * steep))) * strength) * mix(0.18h, 0.26h, ice);
             half3 tint = mix(half3(1.0h), ground / max(0.02h, dot(ground, half3(0.3h, 0.59h, 0.11h))), 0.28h);
-            return ground * (1.0h - 0.4h * saturate(-side * 1.6h) * strength) + lift * tint;
+            return ground * half(1.0f - 0.4f * saturate(-side * 1.6f) * strength) + lift * tint;
         }
-        half light = dot(up, half3(w.sun.xyz)) - half(w.sun.z);
+        float light = dot(up, w.sun.xyz) - w.sun.z;
         // (the side in the light gets darker with its steepness too, or all of it would be one white)
-        half shade = saturate(max(0.0h, -light) * 0.95h + steep * 0.42h) * strength, glow = saturate(light * 1.6h - steep * 0.5h) * strength;
+        half shade = half(saturate(max(0.0f, -light) * 0.95f + steep * 0.42f) * strength);
+        half glow = half(saturate(light * 1.6f - steep * 0.5f) * strength);
         // (room above the plain for slopes in the light: on a glacier that is all the form there is. What is flat stays all but as on the flat map)
-        if (w.dark == 0 && w.satellite == 0) ground *= 1.0h - half(w.rise) * (0.022h + 0.028h * smoothstep(0.0h, 0.012h, steep));
+        if (w.dark == 0 && w.satellite == 0) ground *= half(1.0f - w.rise * (0.022f + 0.028f * smoothstep(0.0f, 0.012f, steep)));
         half3 cold = w.dark > 0 ? half3(0.36h, 0.365h, 0.375h) : half3(0.6h, 0.61h, 0.62h);
         // (near by it is a wall among houses, not a mountain: lighter, and as grey as they are)
         half house = half(1.0f - smoothstep(600.0f, 4000.0f, away));
         cold = mix(cold, w.dark > 0 ? half3(0.55h) : half3(0.75h, 0.755h, 0.76h), house);
         half3 c = mix(ground, ground * cold, min(1.0h, shade * (w.dark > 0 ? 1.3h : 1.0h)));
-        return mix(c, w.dark > 0 ? half3(0.46h, 0.47h, 0.485h) : half3(1.0h), min(0.85h, glow * (w.dark > 0 ? 1.1h : 0.8h) + (w.dark > 0 ? steep * 0.22h * strength : 0.0h)));
+        return mix(c, w.dark > 0 ? half3(0.46h, 0.47h, 0.485h) : half3(1.0h), min(0.85h, glow * (w.dark > 0 ? 1.1h : 0.8h) + (w.dark > 0 ? half(steep * 0.22f * strength) : 0.0h)));
     }
 
     fragment half4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]], texture2d_array<half> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<uint> tableTex [[texture(2)]]) {
-        half3 up = half3(half2(in.lean), sqrt(max(0.0h, 1.0h - dot(half2(in.lean), half2(in.lean)))));
+        float3 up = float3(in.lean, sqrt(max(0.0f, 1.0f - dot(in.lean, in.lean))));
         float away = length(in.p);
-        half near = half(1.0f - smoothstep(400.0f, 900.0f, away));
-        half wall = (1.0h - smoothstep(0.34h, 0.72h, up.z)) * half(w.rise);
+        float near = 1.0f - smoothstep(400.0f, 900.0f, away);
+        float wall = (1.0f - smoothstep(0.34f, 0.72f, up.z)) * w.rise;
         float3 dpx = dfdx(in.p), dpy = dfdy(in.p);
         // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by the triangle's own slope counts too,
         // but not on a tile's skirt, which has the ground's colour to hide a gap)
-        half edge = 0.0h;
-        if (w.satellite == 0 && in.skirt <= 1e-4f && near > 0.0h) {
+        float edge = 0.0f;
+        if (w.satellite == 0 && in.skirt <= 1e-4f && near > 0.0f) {
             float3 face = cross(dpx, dpy);
-            edge = near * half(1.0f - smoothstep(0.2f, 0.5f, abs(face.z) / max(1e-12f, length(face)))) * half(w.rise);
+            edge = near * (1.0f - smoothstep(0.2f, 0.5f, abs(face.z) / max(1e-12f, length(face)))) * w.rise;
         }
         half4 ground;
         // Sheer rock walls (`wall >= 1`) replace the ground picture completely and are never water: skip texture sampling when the whole SIMDgroup is sheer rock.
-        if (w.satellite == 0 && simd_all(wall >= 1.0h)) {
+        if (w.satellite == 0 && simd_all(wall >= 1.0f)) {
             ground = half4(0.0h);
         } else {
             // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
-            ground = groundPictureFast(g, pages, sight, tableTex, in.p, away, dpx.xy, dpy.xy, 1.0f + 23.0f * float(max(wall, edge)));
+            ground = groundPictureFast(g, pages, sight, tableTex, in.p, away, dpx.xy, dpy.xy, 1.0f + 23.0f * max(wall, edge));
         }
         // (a weir is steep, too, and stays water; a wall by the water does not mirror the sky)
-        wall = max(wall, edge * (1.0h - ground.a));
-        ground.a *= 1.0h - wall;
-        if (w.satellite == 0 && simd_any(wall > 0.0h)) {
-            if (wall > 0.0h) {
+        wall = max(wall, edge * (1.0f - float(ground.a)));
+        ground.a *= half(1.0f - wall);
+        if (w.satellite == 0 && simd_any(wall > 0.0f)) {
+            if (wall > 0.0f) {
                 half3 rock = w.dark > 0 ? half3(0.165h, 0.168h, 0.172h) : half3(0.955h, 0.958h, 0.962h);
                 // (a wall by a railway is no rock: near by it has the tone of the ground. In the dark halfway, or a cliff would be as black as the plain)
-                rock = mix(rock, half3(g.plain.rgb), w.dark > 0 ? 0.5h * near : near);
+                rock = mix(rock, half3(g.plain.rgb), half(w.dark > 0 ? 0.5f * near : near));
                 float pixel = max(length(dpx), length(dpy));
                 if (pixel < 34.0f * 0.12f) {
                     float3 at = float3(groundMetresFast(g, in.p), (in.p.z + g.high) / max(0.05f, w.rise));
-                    float2 aup = abs(float2(up.xy));
+                    float2 aup = abs(up.xy);
                     float2 to = aup / max(1e-3f, aup.x + aup.y);
                     half strokes = half(rockStrokes(at, saturate((to - 0.25f) * 2.0f), pixel, in.fine));
                     rock = w.dark > 0 ? rock + 0.036h * strokes : rock * (1.0h - 0.1h * strokes);
                 }
-                ground.rgb = mix(ground.rgb, rock, wall);
+                ground.rgb = mix(ground.rgb, rock, half(wall));
             }
         }
         // (water is level: what rough land there is under it, or how a bank runs out in it, is not to be seen)
-        half3 c = landShaded(w, ground.rgb, normalize(mix(up, half3(0.0h, 0.0h, 1.0h), ground.a)), away);
+        half3 c = landShaded(w, ground.rgb, normalize(mix(up, float3(0.0f, 0.0f, 1.0f), float(ground.a))), away);
         // Water mirrors the sky, the more the flatter one looks at it. It stands still.
         if (ground.a > 0.0h) {
             half look = saturate(half(-in.p.z / away));

@@ -8,6 +8,7 @@ final class BuildingBatcher {
     final class Ready {
         let key: BuildingBatch.Key
         let memberKeys: [TileKey]
+        let memberSet: Set<TileKey>
         let skippedKeys: Set<TileKey>
         let replacings: Int
         let frame: LocalFrame
@@ -22,6 +23,7 @@ final class BuildingBatcher {
         init(built: BuildingBatch.Built, replacings: Int, slice: WorldArena.Slice, vertices: Int, infos: Int, indices: Int) {
             self.key = built.key
             self.memberKeys = built.mergedKeys
+            self.memberSet = Set(built.mergedKeys)
             self.skippedKeys = built.skippedKeys
             self.replacings = replacings
             self.frame = built.frame
@@ -47,7 +49,7 @@ final class BuildingBatcher {
 
     private final class Bucket {
         var cells: [StandingCell] = []
-        init() { cells.reserveCapacity(16) }
+        init() { cells.reserveCapacity(64) }
     }
 
     private(set) var batches: [BuildingBatch.Key: Ready] = [:]
@@ -103,6 +105,7 @@ final class BuildingBatcher {
         }
 
         let frameNum = gpu.ring.frame
+        var launchedThisCall = 0
         for bk in activeGroupKeys {
             guard let bucket = groups[bk], !bucket.cells.isEmpty else { continue }
             let members = bucket.cells
@@ -110,21 +113,29 @@ final class BuildingBatcher {
                 outUnbatched.append(contentsOf: members)
                 continue
             }
-            if let ready = batches[bk], ready.replacings == replacings, matches(ready: ready, members: members) {
+            if let ready = batches[bk], ready.replacings == replacings, subsetMatches(ready: ready, members: members) {
                 ready.usedFrame = frameNum
                 outBatches.append(ready)
                 let lod = BuildingLevel(rawValue: Int(bk.lod)) ?? .block
+                var extras = 0
                 for c in members {
-                    if ready.skippedKeys.contains(c.key) {
+                    if ready.memberSet.contains(c.key) {
+                        if hasCanopy(c) { outCanopyFromBatched.append((c, lod)) }
+                    } else {
                         outUnbatched.append(c)
-                    } else if hasCanopy(c) {
-                        outCanopyFromBatched.append((c, lod))
+                        if !ready.skippedKeys.contains(c.key) { extras += 1 }
                     }
+                }
+                // Only refresh an already-working super-cell when enough extra cells arrived so panning/turning never thrashes rebuilds.
+                if extras >= 4, launchedThisCall == 0, building.isEmpty, !building.contains(bk), !isKnownUnmergeable(bk, members: members, replacings: replacings) {
+                    launchBuild(key: bk, members: members, replacings: replacings, gpu: gpu, feed: feed)
+                    launchedThisCall += 1
                 }
             } else {
                 outUnbatched.append(contentsOf: members)
-                if building.count < Self.maxParallel, !building.contains(bk), !isKnownUnmergeable(bk, members: members, replacings: replacings) {
+                if launchedThisCall < Self.maxParallel, building.count < Self.maxParallel, !building.contains(bk), !isKnownUnmergeable(bk, members: members, replacings: replacings) {
                     launchBuild(key: bk, members: members, replacings: replacings, gpu: gpu, feed: feed)
+                    launchedThisCall += 1
                 }
             }
         }
@@ -135,21 +146,20 @@ final class BuildingBatcher {
         return false
     }
 
+    /// True when every cell baked into `ready` is still present in `members` (allows reusing a ready super-cell even if 1–3 new cells arrived).
+    @inline(__always) private func subsetMatches(ready: Ready, members: [StandingCell]) -> Bool {
+        guard members.count >= ready.memberKeys.count else { return false }
+        var matched = 0
+        for c in members where ready.memberSet.contains(c.key) { matched += 1 }
+        return matched == ready.memberKeys.count
+    }
+
     private func isKnownUnmergeable(_ key: BuildingBatch.Key, members: [StandingCell], replacings: Int) -> Bool {
         guard let u = unmergeable[key], u.replacings == replacings, u.keys.count == members.count else { return false }
         tempKeys.removeAll(keepingCapacity: true)
         for c in members { tempKeys.append(c.key) }
         tempKeys.sort(by: BuildingBatch.less)
         return tempKeys == u.keys
-    }
-
-    private func matches(ready: Ready, members: [StandingCell]) -> Bool {
-        guard members.count == ready.memberKeys.count + ready.skippedKeys.count else { return false }
-        tempKeys.removeAll(keepingCapacity: true)
-        for c in members where !ready.skippedKeys.contains(c.key) { tempKeys.append(c.key) }
-        guard tempKeys.count == ready.memberKeys.count else { return false }
-        tempKeys.sort(by: BuildingBatch.less)
-        return tempKeys == ready.memberKeys
     }
 
     private func launchBuild(key: BuildingBatch.Key, members: [StandingCell], replacings: Int, gpu: WorldGPU, feed: TileFeed) {

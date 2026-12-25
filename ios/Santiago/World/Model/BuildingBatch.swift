@@ -2,12 +2,12 @@ import CoreLocation
 import Foundation
 import simd
 
-/// Pure geometry merger that combines neighbouring settled building cells (4×4 grid = ~480 × 440 m) at coarse LODs
-/// (`.middle`, `.far`, `.block`) into a single draw call, cutting zoom ≤ 14 city draw counts from ~800 to well under 300
+/// Pure geometry merger that combines neighbouring settled building cells (8×8 grid = ~960 × 880 m) at coarse LODs
+/// (`.middle`, `.far`, `.block`) into a single draw call, cutting zoom ≤ 14 city draw counts from ~1,000 to well under 300
 /// with identical appearance.
 nonisolated enum BuildingBatch {
-    /// Grid shift: `1 << 2 = 4` cells per side (up to 16 neighbouring cells per super-cell).
-    static let shift = 2
+    /// Grid shift: `1 << 3 = 8` cells per side (up to 64 neighbouring cells per super-cell; ±480 m fits easily inside Int16 ±3,276 m).
+    static let shift = 3
 
     struct Key: Hashable, Sendable {
         var gridLevel: Int32

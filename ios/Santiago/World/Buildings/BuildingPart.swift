@@ -17,7 +17,10 @@ final class BuildingPart: WorldPart {
     init(sets: BuildingSets = .last(), stations: @escaping @Sendable () -> StationBuildings? = { nil }) {
         store = BuildingStore(sets: sets)
         self.stations = stations
-        batcher.onInstalled = { [weak self] in self?.isStale = true }
+        batcher.onInstalled = { [weak self] in
+            self?.isStale = true
+            self?.layoutDirty = true
+        }
     }
 
     /// The app's own list of the stations' buildings.
@@ -59,6 +62,9 @@ final class BuildingPart: WorldPart {
     private var batchDraws: [BatchDraw] = []
     private var canopyDraws: [Draw] = []
     private let batcher = BuildingBatcher()
+    /// True whenever cell membership, LOD assignments, fades, or installed super-cells changed and `batcher.collect` must refresh cached draw groups.
+    private var layoutDirty = true
+    private var hadMovingUnbatched = false
     /// Reusable scratch buffers so steady frames allocate nothing.
     private var seenScratch: [(away: Double, triangles: SIMD4<Int32>)] = []
     private var nearScratch: [Double] = []
@@ -78,9 +84,10 @@ final class BuildingPart: WorldPart {
                 let now = ProcessInfo.processInfo.systemUptime
                 if !store.put(key, blob, gpu, now: now) { (full, gpu.arena.isRefused) = (now, true) }
                 isStale = true
+                layoutDirty = true
             }
         }
-        if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
+        if replacings != world.replacings { (replacings, store.replacing, layoutDirty) = (world.replacings, world.replacing, true) }
         // (no room a while ago: now there may be some)
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
         let anchor = SIMD2(frame.anchor.x, frame.anchor.y)
@@ -89,7 +96,7 @@ final class BuildingPart: WorldPart {
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
+        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); layoutDirty = true; waits = true } else {
             if isWishing { wish(frame, world) }
             if waits, !has { world.soon(0.1); waits = false }
         }
@@ -99,10 +106,16 @@ final class BuildingPart: WorldPart {
         canopyDraws.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0, calls = 0
 
-        batcher.collect(
-            cells: store.cells, now: now, replacings: replacings, gpu: gpu, feed: feed,
-            outBatches: &batchScratch, outUnbatched: &unbatchedScratch, outCanopyFromBatched: &batchedCanopyScratch
-        )
+        if layoutDirty {
+            layoutDirty = false
+            batcher.collect(
+                cells: store.cells, now: now, replacings: replacings, gpu: gpu, feed: feed,
+                outBatches: &batchScratch, outUnbatched: &unbatchedScratch, outCanopyFromBatched: &batchedCanopyScratch
+            )
+        } else {
+            let frameNum = gpu.ring.frame
+            for b in batchScratch { b.usedFrame = frameNum }
+        }
         for b in batchScratch {
             let box = b.box(frame)
             guard frame.sees(low: box.low, high: box.high) else { continue }
@@ -145,6 +158,9 @@ final class BuildingPart: WorldPart {
                 triangles += Int(c.triangles[l.rawValue])
             }
         }
+        // When a fading unbatched cell settles, refresh groups on the next frame so it joins its super-cell.
+        if hadMovingUnbatched && !moving { layoutDirty = true }
+        hadMovingUnbatched = moving
         // Sort solid draws front-to-back for early-Z / TBDR HSR rejection.
         if batchDraws.count > 1 { batchDraws.sort { $0.away < $1.away } }
         if draws.count > 1 { draws.sort { $0.away < $1.away } }
@@ -170,7 +186,7 @@ final class BuildingPart: WorldPart {
         asked = now
         guard let new = await BuildingSets.ask(fetch), new != store.sets, let gpu else { return }
         if let source { moved = source }
-        (source, isStale, misses, needsWish) = (nil, true, true, true)
+        (source, isStale, misses, needsWish, layoutDirty) = (nil, true, true, true, true)
         batcher.invalidate(gpu)
         store.move(to: new, gpu)
     }
@@ -202,7 +218,7 @@ final class BuildingPart: WorldPart {
             if c.away <= reach {
                 if let l = c.fade.level, !c.fade.isMoving(now), BuildingBatch.isBatchable(l) {
                     let bk = BuildingBatch.key(for: c.key, lod: l)
-                    if let ready = batcher.batches[bk], ready.replacings == replacings, !ready.skippedKeys.contains(c.key) {
+                    if let ready = batcher.batches[bk], ready.replacings == replacings, ready.memberSet.contains(c.key) {
                         if let prev = groupAwayScratch[bk] {
                             if c.away < prev { groupAwayScratch[bk] = c.away }
                         } else {
@@ -333,6 +349,9 @@ final class BuildingPart: WorldPart {
         batcher.shrink(gpu, isSeen: world?.isSeen != false)
         if world?.isSeen == false {
             draws = []; batchDraws = []; canopyDraws = []
+            batchScratch.removeAll(keepingCapacity: true)
+            unbatchedScratch.removeAll(keepingCapacity: true)
+            batchedCanopyScratch.removeAll(keepingCapacity: true)
             store.clear(gpu)
             (misses, needsWish) = (true, true)
         } else {
@@ -340,11 +359,13 @@ final class BuildingPart: WorldPart {
         }
         // (what was on its way may have been given up with it: `TileFeed.rest`)
         isStale = true
+        layoutDirty = true
     }
     func makeRoom(_ bytes: Int) {
         if let gpu {
             batcher.makeRoom(bytes / 4, gpu)
             store.makeRoom(bytes, gpu, now: ProcessInfo.processInfo.systemUptime)
+            layoutDirty = true
         }
     }
 

@@ -456,7 +456,7 @@ final class WorldRenderer {
         let began = CACurrentMediaTime()
         let quality = context.quality, size = SIMD2(Float(targets.picture.width), Float(targets.picture.height))
         var part = part, soft = WorldSoftness(clip: frame.clip, part: part, size: size, focal: Float(frame.focal * frame.scale) * Float(quality.resolution),
-                                              blend: Float(blend), taps: quality.isLight ? 8 : 20)
+                                              blend: Float(blend), taps: quality.isLight ? 8 : 12)
         var last = part - 0.5 / size
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)

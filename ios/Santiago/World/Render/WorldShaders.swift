@@ -196,7 +196,8 @@ enum WorldShaders {
         float2 bend = abs(float2(depth.sample(one, min(uv + float2(pixel.x, 0.0f), last)) + depth.sample(one, uv - float2(pixel.x, 0.0f)),
                                  depth.sample(one, min(uv + float2(0.0f, pixel.y), last)) + depth.sample(one, uv - float2(0.0f, pixel.y))) - 2.0f * z) / z * away;
         if (max(bend.x, bend.y) > 0.4f + 10.0f * metre) return half4(c.rgb, 1.0h) * blend;
-        float3 p = (s.from + uv.x * s.right + uv.y * s.down).xyz * away;
+        float3 baseRay = s.from.xyz + uv.x * s.right.xyz + uv.y * s.down.xyz;
+        float3 p = baseRay * away;
         float reach = 1.0f / (wide * metre);
         half invBall = 1.0h / ball;
         half4 sum = half4(c.rgb, 1.0h);
@@ -205,7 +206,8 @@ enum WorldShaders {
         for (int i = 0; i < taps; i++) {
             float2 at = min(uv + kSun[i] * stepPx, last);
             half4 o = picture.sample(even, at);
-            float3 q = (s.from + at.x * s.right + at.y * s.down).xyz * (s.near / max(depth.sample(one, at), 1e-9f)) - p;
+            float2 duv = at - uv;
+            float3 q = (baseRay + duv.x * s.right.xyz + duv.y * s.down.xyz) * (s.near / max(depth.sample(one, at), 1e-9f)) - p;
             // (less and less to the rim: no steps)
             float d = length(q) * reach;
             half w = saturate(half(1.15f - d * d)) * saturate((1.0h - o.a) * invBall);

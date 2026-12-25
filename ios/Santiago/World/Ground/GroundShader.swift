@@ -156,7 +156,7 @@ nonisolated enum GroundShader {
         return smoothstep(500.0f, 22000.0f, min(in.x, in.y));
     }
     inline half4 groundPageFast(constant Ground& g, texture2d_array<half> pages, uint entry, int l, int2 cell, float2 p, float2 dx, float2 dy) {
-        constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(8), address::clamp_to_edge);
+        constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(4), address::clamp_to_edge);
         constant GroundLevel& v = g.levels[l];
         float2 f = clamp(v.eye + float2(p.x, -p.y) * v.scale - float2(cell), -0.01f, 1.01f);
         float k = v.scale * \(Float(GroundPages.side) / Float(GroundPages.full));
