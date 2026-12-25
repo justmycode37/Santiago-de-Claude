@@ -583,7 +583,7 @@ final class JourneyStore {
         onboardJourney = nil
         show(nil)
         planKey = nil
-        wasStartRough = false // (that was another trip's)
+        (wasStartRough, vagueStart) = (false, nil) // (that was another trip's)
         aliases = [:]
         plannedFrom = nil
         plannedTo = nil
