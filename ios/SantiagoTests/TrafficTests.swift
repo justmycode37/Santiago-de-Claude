@@ -174,6 +174,27 @@ import Testing
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-\(isDark).png") }
     }
 
+    /// The shade under a train lies on its tracks, on a map that lies nearly flat too: what is above a train in a tunnel or under a bridge has none of it.
+    @MainActor @Test func aShadeStaysUnderItsTrainOnAFlatMap() async throws {
+        let part = TrafficPart(), traffic = Traffic()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 20, 2.5)
+        part.blend = { 1 }
+        /// Beside the train, a little beyond its side.
+        func beside(_ trains: [[Traffic.Coach]]) async throws -> [Double] {
+            traffic.begin(round: Self.bern)
+            trains.forEach(traffic.add)
+            part.drive(traffic)
+            for _ in 0..<3 { await p.draw(camera) }
+            let f = try #require(p.renderer.frame)
+            return try [-8.0, -7, 7, 8].map { p.colour(try #require(f.point(f.metres(LocalFrame(Self.bern).place(SIMD2($0, 12 - 1.65)), height: 540)))).y }
+        }
+        func train(_ sea: Double) -> [Traffic.Coach] { Self.train(4, east: -51.8, north: 12, sea: sea) }
+        let none = try await beside([]), under = try await beside([train(536)]), on = try await beside([train(540)])
+        #expect(zip(none, under).allSatisfy { abs($0 - $1) < 0.01 }, "\(none) \(under)")
+        #expect(zip(none, on).allSatisfy { $0 - $1 > 0.05 }, "\(none) \(on)")
+    }
+
     /// Pale is what is hidden, and nothing else: one from the timetable only is as solid in the open as one with live data, and as pale as that behind a post.
     @MainActor @Test func withoutLiveDataItIsSolidInTheOpen() async throws {
         let part = TrafficPart(), traffic = Traffic()
