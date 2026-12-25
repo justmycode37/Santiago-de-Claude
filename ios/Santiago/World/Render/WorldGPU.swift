@@ -31,20 +31,17 @@ final class WorldGPU {
     private struct Program: Hashable { var library: ObjectIdentifier, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool }
     /// How many libraries and programs were made, for the tests.
     private(set) var made = (libraries: 0, pipelines: 0)
-    /// Nobody asks for a program again: the text and what was read from it go, and any newly compiled pipelines flush to disk off-main.
+    /// Nobody asks for a program again: the text, per-instance tasks and cached shader libraries go.
     func allIsBuilt() {
         (libraries, pipelines) = ([:], [:])
-        let device = self.device, commonHash = Self.fnv64(WorldShaders.common), folder = Self.archiveFolder
-        Task.detached(priority: .utility) { Self.flushArchive(device: device, commonHash: commonHash, folder: folder) }
+        Self.libraryCache.withLock { $0.removeAll() }
     }
 
-    /// Warms the on-disk Metal binary archive and compose shader off the main thread so 3D pipelines are ready before the map opens.
+    /// Pre-compiles the compose shader library off the main thread after launch so the first 3D pass is already warm.
     static func prewarm(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) {
         guard let device else { return }
         let common = WorldShaders.common, compose = WorldShaders.compose
-        let commonHash = Self.fnv64(common), folder = Self.archiveFolder
         Task.detached(priority: .utility) {
-            _ = Self.archive(for: device, commonHash: commonHash, folder: folder)
             _ = try? await Self.compileLibrary(device: device, common: common, source: compose)
         }
     }
@@ -80,73 +77,20 @@ final class WorldGPU {
 
     private func make(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
         made.pipelines += 1
-        let device = self.device, commonHash = Self.fnv64(WorldShaders.common), folder = Self.archiveFolder
+        let device = self.device
         let boxed = values.map(UnsafeBox.init)
-        return try await Self.compilePipeline(device: device, commonHash: commonHash, folder: folder, library: library, vertex: vertex, fragment: fragment, blend: blend, into: into, isSilent: isSilent, values: boxed)
+        return try await Self.compilePipeline(device: device, library: library, vertex: vertex, fragment: fragment, blend: blend, into: into, isSilent: isSilent, values: boxed)
     }
 
-    // MARK: Off-main compilation and persistent MTLBinaryArchive
+    // MARK: Off-main compilation and library cache
 
     private nonisolated struct UnsafeBox<T>: @unchecked Sendable { let value: T }
     private nonisolated struct LibraryKey: Hashable, Sendable { var device: UInt; var commonHash: UInt64; var sourceHash: UInt64; var count: Int }
-    private nonisolated struct ArchiveKey: Hashable, Sendable { var device: UInt; var commonHash: UInt64; var folderPath: String }
-    private nonisolated final class ArchiveSlot: @unchecked Sendable {
-        let archive: any MTLBinaryArchive
-        let url: URL
-        let ioLock = NSLock()
-        var seen: Set<String> = []
-        var dirty = false
-        let loadedFromDisk: Bool
-        init(archive: any MTLBinaryArchive, url: URL, loadedFromDisk: Bool) {
-            (self.archive, self.url, self.loadedFromDisk) = (archive, url, loadedFromDisk)
-        }
-    }
 
     private nonisolated static let libraryCache = OSAllocatedUnfairLock<[LibraryKey: any MTLLibrary]>(initialState: [:])
-    private nonisolated static let archiveCache = OSAllocatedUnfairLock<[ArchiveKey: ArchiveSlot]>(initialState: [:])
 
-    /// Measure helper (used by `WorldPipelineTests`) that compiles and persists into an isolated folder without disturbing global caches.
-    nonisolated static func compileForBench(device: any MTLDevice, common: String, source: String, vertex: String, fragment: String, folder: URL?, bypassLibraryCache: Bool) async throws -> (libraryMs: Double, pipelineMs: Double, loadedArchive: Bool) {
-        let commonHash = fnv64(common)
-        let t0 = ContinuousClock.now
-        let lib: any MTLLibrary
-        if bypassLibraryCache {
-            let options = MTLCompileOptions()
-            options.mathMode = .fast
-            lib = try await device.makeLibrary(source: common + source, options: options)
-        } else {
-            lib = try await compileLibrary(device: device, common: common, source: source)
-        }
-        let libMs = t0.duration(to: .now) / .milliseconds(1)
-        let t1 = ContinuousClock.now
-        let loaded = folder.flatMap { archive(for: device, commonHash: commonHash, folder: $0)?.loadedFromDisk } ?? false
-        if let folder {
-            _ = try await compilePipeline(device: device, commonHash: commonHash, folder: folder, library: lib, vertex: vertex, fragment: fragment, blend: .none, into: .world, isSilent: false, values: nil)
-            flushArchive(device: device, commonHash: commonHash, folder: folder)
-        } else {
-            let d = MTLRenderPipelineDescriptor()
-            d.label = fragment
-            d.vertexFunction = lib.makeFunction(name: vertex)
-            d.fragmentFunction = lib.makeFunction(name: fragment)
-            d.colorAttachments[0].pixelFormat = Self.colour
-            d.depthAttachmentPixelFormat = Self.depth
-            d.rasterSampleCount = Self.samples
-            _ = try await device.makeRenderPipelineState(descriptor: d)
-        }
-        let pipeMs = t1.duration(to: .now) / .milliseconds(1)
-        return (libMs, pipeMs, loaded)
-    }
-
-    /// Evicts cached archive handle for a test folder so the next call reloads from disk.
-    nonisolated static func evictArchiveCache(for folder: URL) {
-        archiveCache.withLock { cache in
-            cache = cache.filter { $0.key.folderPath != folder.path }
-        }
-    }
-
-    private nonisolated static var archiveFolder: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "world-pipelines", directoryHint: .isDirectory)
-    }
+    /// Number of libraries currently retained in the process-wide cache (for tests verifying `allIsBuilt()` releases them).
+    nonisolated static var cachedLibraryCount: Int { libraryCache.withLock { $0.count } }
 
     nonisolated static func fnv64(_ text: String) -> UInt64 {
         var h: UInt64 = 0xcbf29ce484222325
@@ -155,62 +99,6 @@ final class WorldGPU {
             h = h &* 0x100000001b3
         }
         return h
-    }
-
-    private nonisolated static func archiveURL(device: any MTLDevice, commonHash: UInt64, folder: URL) -> URL {
-        let build = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "dev"
-        let os = ProcessInfo.processInfo.operatingSystemVersionString
-        let stamp = fnv64("\(build)|\(os)|\(device.name)|\(commonHash)")
-        return folder.appending(path: String(format: "%016llx.metallib", stamp))
-    }
-
-    private nonisolated static func archive(for device: any MTLDevice, commonHash: UInt64, folder: URL) -> ArchiveSlot? {
-        let key = ArchiveKey(device: UInt(bitPattern: ObjectIdentifier(device)), commonHash: commonHash, folderPath: folder.path)
-        if let existing = archiveCache.withLock({ $0[key] }) { return existing }
-        let url = archiveURL(device: device, commonHash: commonHash, folder: folder)
-        let desc = MTLBinaryArchiveDescriptor()
-        if FileManager.default.fileExists(atPath: url.path) {
-            desc.url = url
-            if let existing = try? device.makeBinaryArchive(descriptor: desc) {
-                let slot = ArchiveSlot(archive: existing, url: url, loadedFromDisk: true)
-                return archiveCache.withLock { cache in
-                    if let raced = cache[key] { return raced }
-                    cache[key] = slot
-                    return slot
-                }
-            }
-            desc.url = nil
-        }
-        guard let fresh = try? device.makeBinaryArchive(descriptor: desc) else { return nil }
-        let slot = ArchiveSlot(archive: fresh, url: url, loadedFromDisk: false)
-        return archiveCache.withLock { cache in
-            if let raced = cache[key] { return raced }
-            cache[key] = slot
-            return slot
-        }
-    }
-
-    private nonisolated static func flushArchive(device: any MTLDevice, commonHash: UInt64, folder: URL) {
-        let key = ArchiveKey(device: UInt(bitPattern: ObjectIdentifier(device)), commonHash: commonHash, folderPath: folder.path)
-        guard let slot = archiveCache.withLock({ $0[key] }) else { return }
-        slot.ioLock.lock()
-        defer { slot.ioLock.unlock() }
-        guard slot.dirty else { return }
-        slot.dirty = false
-        let url = slot.url
-        let dir = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let tmp = dir.appending(path: "\(UUID().uuidString).tmp")
-        do {
-            try slot.archive.serialize(to: tmp)
-            if FileManager.default.fileExists(atPath: url.path) {
-                _ = try? FileManager.default.replaceItemAt(url, withItemAt: tmp)
-            } else {
-                try FileManager.default.moveItem(at: tmp, to: url)
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: tmp)
-        }
     }
 
     @concurrent private nonisolated static func compileLibrary(device: any MTLDevice, common: String, source: String) async throws -> any MTLLibrary {
@@ -224,7 +112,7 @@ final class WorldGPU {
         return lib
     }
 
-    @concurrent private nonisolated static func compilePipeline(device: any MTLDevice, commonHash: UInt64, folder: URL, library: any MTLLibrary, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool, values: UnsafeBox<MTLFunctionConstantValues>?) async throws -> any MTLRenderPipelineState {
+    @concurrent private nonisolated static func compilePipeline(device: any MTLDevice, library: any MTLLibrary, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool, values: UnsafeBox<MTLFunctionConstantValues>?) async throws -> any MTLRenderPipelineState {
         try Task.checkCancellation()
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment
@@ -244,25 +132,7 @@ final class WorldGPU {
             (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
             if blend == .most { (c.rgbBlendOperation, c.alphaBlendOperation) = (.max, .max) }
         }
-        let slot = archive(for: device, commonHash: commonHash, folder: folder)
-        if let slot { d.binaryArchives = [slot.archive] }
-        let state = try await device.makeRenderPipelineState(descriptor: d)
-        // Record newly compiled pipelines into the binary archive when not yet persisted (skip constant-specialized variants).
-        if let slot, values == nil {
-            let tag = "\(vertex)|\(fragment)|\(blend)|\(into)|\(isSilent)"
-            Self.recordPipeline(slot: slot, tag: tag, descriptor: d)
-        }
-        return state
-    }
-
-    private nonisolated static func recordPipeline(slot: ArchiveSlot, tag: String, descriptor: MTLRenderPipelineDescriptor) {
-        slot.ioLock.lock()
-        defer { slot.ioLock.unlock() }
-        if !slot.loadedFromDisk, slot.seen.insert(tag).inserted {
-            if (try? slot.archive.addRenderPipelineFunctions(descriptor: descriptor)) != nil {
-                slot.dirty = true
-            }
-        }
+        return try await device.makeRenderPipelineState(descriptor: d)
     }
 }
 
