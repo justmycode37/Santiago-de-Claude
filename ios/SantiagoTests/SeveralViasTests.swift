@@ -157,6 +157,18 @@ final class SeveralViasTests: XCTestCase {
         XCTAssertEqual(spots(t).map { $0?.i }, [2, 4, 6], "each visit in its place")
     }
 
+    /// The vehicle makes stops the plan had not heard of, before and after the via: it is still the stop it was, with its stay.
+    func testAStopMadeAfterAllMovesNoVia() {
+        let w = via("Bern, Wankdorf", T.at(400, -2000), stay: 0, id: "t"), calls = [stop(1, "s", -1000, 360), stop(4, "t", -2000, 900), stop(9, "u", -3000, 1500)]
+        var t = timeline(.chain([lunch, w])!, [walk(.toVia, [T.at(0, 0), T.at(200, 0)], 0, 150), walk(.fromVia, [T.at(200, 0), T.at(400, -1000)], 200, 154, to: stop(1, "s", -1000, 0)),
+                                               T.ride("B", calls[0], calls[2], via: [calls[1]])])
+        XCTAssertEqual(spots(t).last??.stop, 1)
+        t.apply(.with { $0.calls = [calls[0], stop(2, "x", -1300, 500), stop(3, "y", -1600, 700), calls[1], stop(6, "z", -2500, 1200), calls[2]] }, ride: 0, leg: 0, at: Date(timeIntervalSince1970: t0))
+        t.applyLiveTimes(now: 0)
+        XCTAssertEqual(t.rides[0].stops.map(\.quay.stationID), ["s", "x", "y", "t", "z", "u"].map { "st:\($0)" })
+        XCTAssertEqual(spots(t).last??.stop, 3)
+    }
+
     // MARK: On the way
 
     func testWhichOfThemAreBehind() {

@@ -120,6 +120,7 @@ struct TripEditor: View {
             .accessibilityValue(Text(verbatim: [name, detail].compactMap { $0 }.joined(separator: ", ")))
             .accessibilityHint("Opens the search")
             .accessibilityAddTraits(.isButton)
+            .accessibilityActions { if case .via(let i) = end { moves(i) } }
             if let clear {
                 Button(action: clear) {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
@@ -129,6 +130,12 @@ struct TripEditor: View {
                 .accessibilityValue(Text(verbatim: end.isVia ? name : ""))
             }
         }
+    }
+
+    /// What VoiceOver can do with a stop on the way, among several: on its name, not on the ✕ beside it.
+    @ViewBuilder private func moves(_ i: Int) -> some View {
+        if i > 0 { Button("Move the via stop up") { change { store.moveVia(at: i, to: i - 1) } } }
+        if i < store.vias.count - 1 { Button("Move the via stop down") { change { store.moveVia(at: i, to: i + 1) } } }
     }
 
     /// Santiago's pins: the outlined one for the start, the filled one for the destination.
@@ -258,7 +265,14 @@ struct TripSheets: ViewModifier {
     }
 }
 
-/// One of several stops on the way: held, it is dragged to another's place, or moved from its menu; with VoiceOver by its actions.
+/// A stop on the way that is dragged to another's place on the trip's card: which one it is goes with it, and it stays within the app.
+private nonisolated struct ViaDrag: Codable, Transferable {
+    var i: Int
+    var title: String
+    static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: .json).visibility(.ownProcess) }
+}
+
+/// One of several stops on the way: held, it is dragged to another's place, or moved from its menu; with VoiceOver by its actions (`moves`).
 private struct ViaMoves: ViewModifier {
     let i: Int
     let change: (() -> Void) -> Void
@@ -271,21 +285,17 @@ private struct ViaMoves: ViewModifier {
             content
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary).opacity(isTarget ? 1 : 0))
                 .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .onDrag { store.draggedVia = i; return NSItemProvider(object: store.vias[i].place.title as NSString) }
-                .onDrop(of: [.text], isTargeted: $isTarget) { _ in
-                    guard let from = store.draggedVia, from != i else { return false }
-                    store.draggedVia = nil
-                    change { store.moveVia(at: from, to: i) }
+                .draggable(ViaDrag(i: i, title: store.vias.indices.contains(i) ? store.vias[i].place.title : ""))
+                .dropDestination(for: ViaDrag.self) { drags, _ in
+                    // (the list may have changed under the finger)
+                    guard let d = drags.first, d.i != i, store.vias.indices.contains(d.i), store.vias[d.i].place.title == d.title else { return false }
+                    change { store.moveVia(at: d.i, to: i) }
                     return true
-                }
+                } isTargeted: { isTarget = $0 }
                 .contextMenu {
                     if i > 0 { Button("Move up", systemImage: "arrow.up") { change { store.moveVia(at: i, to: i - 1) } } }
                     if i < last { Button("Move down", systemImage: "arrow.down") { change { store.moveVia(at: i, to: i + 1) } } }
                     Button("Remove", systemImage: "trash", role: .destructive) { change { store.removeVia(at: i) } }
-                }
-                .accessibilityActions {
-                    if i > 0 { Button("Move the via stop up") { change { store.moveVia(at: i, to: i - 1) } } }
-                    if i < last { Button("Move the via stop down") { change { store.moveVia(at: i, to: i + 1) } } }
                 }
         }
     }

@@ -53020,24 +53020,24 @@
         }
       }
     },
-    "When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stop you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.": {
+    "When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stops you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Sie eine Verbindung teilen, bewahrt unser Server sie 400 Tage auf, damit der Link funktioniert: Start und Ziel mit Namen und genauer Position, den Zwischenhalt, den Sie hinzugefügt haben, Zeiten und Fahrten sowie von Ihren Einstellungen das Gehtempo, den längsten Fussweg, die zusätzliche Umsteigezeit und die Verkehrsmittel. Ihre Einstellungen zur Hindernisfreiheit gehören nicht dazu. Wer den Link hat, kann sie sehen."
+            "value": "Wenn Sie eine Verbindung teilen, bewahrt unser Server sie 400 Tage auf, damit der Link funktioniert: Start und Ziel mit Namen und genauer Position, die Zwischenhalte, die Sie hinzugefügt haben, Zeiten und Fahrten sowie von Ihren Einstellungen das Gehtempo, den längsten Fussweg, die zusätzliche Umsteigezeit und die Verkehrsmittel. Ihre Einstellungen zur Hindernisfreiheit gehören nicht dazu. Wer den Link hat, kann sie sehen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quand vous partagez un trajet, notre serveur le conserve 400 jours pour que le lien fonctionne : le départ et l’arrivée avec leur nom et leur position exacte, l’arrêt que vous avez ajouté en route, les heures et les courses, et parmi vos réglages la vitesse de marche, la marche maximale, le temps de correspondance supplémentaire et les moyens de transport. Vos réglages d’accessibilité n’en font pas partie. Toute personne ayant le lien peut le voir."
+            "value": "Quand vous partagez un trajet, notre serveur le conserve 400 jours pour que le lien fonctionne : le départ et l’arrivée avec leur nom et leur position exacte, les arrêts que vous avez ajoutés en route, les heures et les courses, et parmi vos réglages la vitesse de marche, la marche maximale, le temps de correspondance supplémentaire et les moyens de transport. Vos réglages d’accessibilité n’en font pas partie. Toute personne ayant le lien peut le voir."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quando condividi un viaggio, il nostro server lo conserva per 400 giorni perché il link funzioni: partenza e arrivo con nome e posizione esatta, la tappa intermedia che hai aggiunto, orari e corse, e delle tue impostazioni la velocità a piedi, il percorso a piedi più lungo, il tempo di cambio supplementare e i mezzi di trasporto. Le tue impostazioni sull’accessibilità non ne fanno parte. Chiunque abbia il link può vederlo."
+            "value": "Quando condividi un viaggio, il nostro server lo conserva per 400 giorni perché il link funzioni: partenza e arrivo con nome e posizione esatta, le tappe intermedie che hai aggiunto, orari e corse, e delle tue impostazioni la velocità a piedi, il percorso a piedi più lungo, il tempo di cambio supplementare e i mezzi di trasporto. Le tue impostazioni sull’accessibilità non ne fanno parte. Chiunque abbia il link può vederlo."
           }
         }
       }
