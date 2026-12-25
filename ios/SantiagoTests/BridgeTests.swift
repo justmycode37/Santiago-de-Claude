@@ -177,6 +177,26 @@ struct BridgeTests {
         #expect(under.count == all.count - 1)
     }
 
+    /// A dam between two bridges is closed: both its sides and both its ends go down into the land all along, and it stands on no piers.
+    @Test func aDamIsClosed() throws {
+        let line = [SIMD3(-35.0, 0, 540), SIMD3(35, 0, 540)], track = { (y: Double, id: UInt32) in Piece(way: 0, structure: 6, joined: 3, width: 3, id: id, body: 1, isCut: true, line: line.map { $0 + SIMD3(0, y, 0) }) }
+        let c = Self.corners(try Self.mesh(try Self.index([track(4, 1), track(-4, 2)], [Body(structure: 6, joined: 3, line: line)])) { _ in 534 }).filter { $0.v.tone == BridgeMesh.body && $0.p.z < 533 }
+        #expect(!c.isEmpty && c.allSatisfy { abs(abs($0.p.y) - 5.7) < 0.1 })
+        for y in [-5.7, 5.7] {
+            let x = c.filter { abs($0.p.y - y) < 0.1 }.map(\.p.x).sorted()
+            #expect(abs(x.first! + 35) < 0.1 && abs(x.last! - 35) < 0.1 && zip(x, x.dropFirst()).allSatisfy { $1 - $0 < 4.5 })
+        }
+    }
+
+    /// The tracks at Rotkreuz go on level between their two bridges, where the land's model lacks the dam they lie on.
+    @Test func theTracksAtRotkreuzStayUp() throws {
+        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")))), d = SIMD2(0.956, 0.292)
+        for (lon, lat) in [(8.51282, 47.17277), (8.51282, 47.17281), (8.51282, 47.17287)] {
+            let s = try #require(i.on(.rails, at: CLLocationCoordinate2D(latitude: lat, longitude: lon), toward: d), "\(lat)")
+            #expect(abs(s.height - 424.3) < 0.6 && i.file.pieces[s.piece].structure == .dam)
+        }
+    }
+
     /// An arch leaves room to look through between its posts, and those are on the land.
     @Test func archesAreOpen() throws {
         var p = Self.across
