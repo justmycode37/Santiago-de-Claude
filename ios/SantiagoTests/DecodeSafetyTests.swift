@@ -636,7 +636,7 @@ import Testing
         #expect(roof.top(SIMD2(.infinity, -.infinity)) == -.infinity)
 
         // Constructing BuildingRoofs with NaN/±Inf/huge triangles must also never trap.
-        let badRoof = makeRoofs([
+        let badRoof = try makeRoofs([
             (SIMD3(.nan, 0, 10), SIMD3(10, 0, 10), SIMD3(0, 10, 10)),
             (SIMD3(1e20, 0, 10), SIMD3(1e20 + 10, 0, 10), SIMD3(1e20, 10, 10)),
             (SIMD3(-1e308, 0, 10), SIMD3(1e308, 0, 10), SIMD3(0, 10, 10)),

@@ -238,8 +238,8 @@ nonisolated struct BuildingRoofs {
     }
 
     /// Batch helper for `BuildingMesh`: binds `tops` pointer once across an entire building.
-    func withPointer<R>(_ body: (UnsafePointer<Float>) -> R) -> R {
-        tops.withUnsafeBufferPointer { body($0.baseAddress!) }
+    func withPointer<R>(_ body: (UnsafePointer<Float>) throws -> R) rethrows -> R {
+        try tops.withUnsafeBufferPointer { try body($0.baseAddress!) }
     }
 
     @inline(__always)

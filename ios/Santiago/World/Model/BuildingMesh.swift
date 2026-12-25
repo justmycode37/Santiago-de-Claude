@@ -469,7 +469,7 @@ private nonisolated struct Builder {
         guard let roofs else { boxed(info, key, middle, into: &m); return }
 
         let footZ = Self.whole(foot + BuildingMesh.foot - lvl)
-        let hasFeet = stands && !floats && (try computeWallFeet(footZ: footZ))
+        let hasFeet = try (stands && !floats && computeWallFeet(footZ: footZ))
 
         // Walls that nobody can see go, and those of which one sees a part stand back a little.
         placesMap.reset(minCapacity: triCount)
