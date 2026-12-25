@@ -4,7 +4,7 @@ length, that the ends where no other piece goes on lie on swisstopo's land (its 
 bridges a landmark stands for are there and none of the others lies in its model. With the folder `make-bridges.py` keeps its sources in it also looks at every railway, and at every road and path where it crosses something: what hangs more than
 2.5 m over the land has a deck, or a word in `bridge-gaps.json`; and that no bridge ends in the air where its way goes on to the land; and that OpenStreetMap knows no railway bridge which is missing.
 
-Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
+Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder] [--worst folder]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
 """
 import argparse, collections, json, math, pathlib, sys
 import numpy as np
@@ -313,14 +313,16 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--ends", action="store_true")
     a.add_argument("--gaps", metavar="folder", help="the folder of make-bridges.py's --cache")
+    a.add_argument("--worst", metavar="folder", help="the same: how the ends meet the land and their way, what holds the bridges, and the 30 places still worst")
+    a.add_argument("--file", type=pathlib.Path, default=FILE, help="another one, to compare with")
     a = a.parse_args()
-    f, bad = read(), []
+    f, bad = read(a.file.read_bytes()), []
     first, line = f["first"], f["line"]
     kx = np.cos(np.radians(line[:, 1])) * 111320
     run = np.hypot(np.diff(line[:, 0]) * kx[:-1], np.diff(line[:, 1]) * 111320)
     run[first[1:-1] - 1] = 0
     length = np.add.reduceat(np.append(run, 0), first[:-1])
-    print(f"{len(f['way'])} pieces, {len(line)} points, {length.sum() / 1000:.0f} km, {(f['body'] >= 0).sum()} on {len(f['bodies'])} bodies; {FILE.stat().st_size / 1e6:.2f} MB")
+    print(f"{len(f['way'])} pieces, {len(line)} points, {length.sum() / 1000:.0f} km, {(f['body'] >= 0).sum()} on {len(f['bodies'])} bodies; {a.file.stat().st_size / 1e6:.2f} MB")
     print("  " + ", ".join(f"{KINDS[k]} {n}" for k, n in sorted(collections.Counter(f["way"].tolist()).items())) + "; " + ", ".join(f"{STRUCTURES[k]} {n}" for k, n in sorted(collections.Counter(f["structure"].tolist()).items())))
     if len(f["way"]) < 55_000: bad.append("too few pieces")
     if line[:, 0].min() < 5.9 or line[:, 0].max() > 10.6 or line[:, 1].min() < 45.8 or line[:, 1].max() > 47.9: bad.append("a bridge outside the country")
@@ -373,5 +375,15 @@ if __name__ == "__main__":
         wrong = gaps(f, a.gaps)
         for w in wrong[:60]: print("   ", w)
         if wrong: bad.append(f"{len(wrong)} ways without their bridge")
+    if a.worst:
+        import bridge_proof as p
+        kept = lambda name: pathlib.Path(a.worst) / f"proof-{a.file.stem}-{name}.npz"
+        lines = [np.column_stack([*metres(line[u:v, 0], line[u:v, 1]), line[u:v, 2]]) for u, v in zip(first[:-1], first[1:])]
+        rail, road, _ = bridge_gaps.survey(a.worst)
+        rows, wrong = p.standing(f, lines, road, rail)
+        rows += p.steps(f, lines, road, rail, kept("ends")) + p.beside(f, lines, road, rail) + p.buried(f, lines, kept("decks")) + p.others(f, lines, road, rail, a.worst, kept("others"))
+        bad += wrong[:20]
+        print("  the 30 places still worst:")
+        for w in p.worst(rows, f): print("   ", w)
     print("all as it should be" if not bad else "NOT RIGHT: " + "; ".join(bad))
     sys.exit(bool(bad))
