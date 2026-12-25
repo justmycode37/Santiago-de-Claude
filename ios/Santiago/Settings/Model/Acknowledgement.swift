@@ -58,7 +58,7 @@ extension Acknowledgement {
 
     static let data: [Acknowledgement] = [
         .init(name: "OpenStreetMap",
-              use: "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, stations in 3D, shelter at stops, and part of the stop positions and line colours.",
+              use: "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, and two new lines), stations in 3D, shelter at stops, and part of the stop positions and line colours.",
               change: "Merged with other sources, shortened and converted. What was made from OpenStreetMap is available under the same licence.",
               notice: "© OpenStreetMap contributors", licence: "Open Database License (ODbL) 1.0", text: .odbl,
               pages: [page("openstreetmap.org/copyright", "https://www.openstreetmap.org/copyright")]),
