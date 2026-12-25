@@ -128,7 +128,7 @@ final class LiveTripBarTests: XCTestCase {
     func testTheMapShowsHowFarTheyAreAndOnlyTheWalksThatMoved() throws {
         var m = traveller()
         let planned = m.f.trip
-        XCTAssertTrue(m.f.mapWays(planned: planned).isEmpty)
+        XCTAssertTrue(m.f.mapWays(planned: planned).isEmpty && m.f.mapFromTraveller.isEmpty)
         for s in stride(from: 0.0, through: 100, by: 10) { m.fix(1.3 * s, 0, start + 60 + s) }
         let p = try XCTUnwrap(m.f.mapProgress(now: m.now))
         XCTAssertEqual(p.step, 0)
@@ -138,5 +138,6 @@ final class LiveTripBarTests: XCTestCase {
         for k in 1...40 { m.fix(130 + Double(k), 60, start + 160 + 2 * Double(k)) }
         XCTAssertFalse(m.asked.isEmpty)
         XCTAssertEqual(Array(m.f.mapWays(planned: planned).keys), [0])
+        XCTAssertEqual(m.f.mapFromTraveller, [0])
     }
 }
