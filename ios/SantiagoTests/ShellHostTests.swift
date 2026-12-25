@@ -385,6 +385,7 @@ final class ShellHostTests: XCTestCase {
         XCTAssertTrue(live1.tracking.isResuming)
         try await Task.sleep(for: .milliseconds(160))
         XCTAssertEqual(blocked.count, 0, "must not end Live Activities while a trip is resuming")
+        for _ in 0..<40 where holdResume == nil { try await Task.sleep(for: .milliseconds(10)) }
         holdResume?.resume(returning: .gone)
 
         // Case 2: No trip tracking or resuming -> runs once after the wait.

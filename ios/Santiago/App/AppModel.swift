@@ -63,7 +63,7 @@ final class AppModel {
     let kante: KanteClient
 
     /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
-    @ObservationIgnored private(set) lazy var journeys = StartBench.span("journey_store_init") { JourneyStore(app: self, stations: stations) }
+    @ObservationIgnored private(set) lazy var journeys = StartBench.span("journey_store_init") { JourneyStore(app: self, stations: self.stations) }
     @ObservationIgnored private let stations: StationWalks
 
     /// The map: what it shows and how to move it (docs/map.md).
@@ -147,7 +147,8 @@ final class AppModel {
         self.stations = stations
         self.location = location ?? StartBench.span("location_service_init") { LocationService() }
         self.kante = kante
-        let is3D = StartBench.span("world_diary_start") { map.startAgain(self.settings.settings.map3d) } // (before the map is made)
+        let map = self.map, want3D = self.settings.settings.map3d
+        let is3D = StartBench.span("world_diary_start") { map.startAgain(want3D) } // (before the map is made)
         if is3D != self.settings.settings.map3d { self.settings.settings.map3d = is3D }
         map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
         map.isCovered = page != .map

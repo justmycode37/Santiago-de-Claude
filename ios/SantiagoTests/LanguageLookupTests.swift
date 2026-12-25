@@ -35,7 +35,7 @@ import Testing
     @Test func settingSameTableDoesNotMutateAndCacheFollowsBundle() {
         use("de")
         #expect(AppText.string("Settings") == "Einstellungen")
-        var fired = 0
+        nonisolated(unsafe) var fired = 0
         withObservationTracking { _ = AppText.shared.table } onChange: { fired += 1 }
         use("de")
         #expect(fired == 0, "assigning the same language & bundle must not trigger a view-tree redraw")

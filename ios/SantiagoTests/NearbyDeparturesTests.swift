@@ -321,7 +321,7 @@ import XCTest
         defer { d.removePersistentDomain(forName: name) }
         let base = time.timeIntervalSince1970
         var q = Kante_V1_Quay()
-        (q.id, q.label, q.sectors, q.precision) = ("q7", "7", "A", .quay)
+        (q.id, q.label, q.sectors, q.precision) = ("q7", "7", "A", .edge)
         var dep = Kante_V1_Departure()
         (dep.tripID, dep.headsign, dep.live, dep.dep, dep.quayID) = ("t1", "Thun", true, UInt32(base + 300), "q7")
         dep.line = Fx.s3

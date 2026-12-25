@@ -35,7 +35,7 @@ index 6e7682d57..4423d87ca 100644
  
      /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
 -    @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self, stations: stations)
-+    @ObservationIgnored private(set) lazy var journeys = StartBench.span("journey_store_init") { JourneyStore(app: self, stations: stations) }
++    @ObservationIgnored private(set) lazy var journeys = StartBench.span("journey_store_init") { JourneyStore(app: self, stations: self.stations) }
      @ObservationIgnored private let stations: StationWalks
  
      /// The map: what it shows and how to move it (docs/map.md).
@@ -44,7 +44,7 @@ index 6e7682d57..4423d87ca 100644
  
      /// The page on show.
      var page = AppPage.now
-@@ -142,15 +142,15 @@ final class AppModel {
+@@ -142,15 +142,16 @@ final class AppModel {
      var from: AppPlace?
      var to: AppPlace?
  
@@ -58,7 +58,8 @@ index 6e7682d57..4423d87ca 100644
          self.kante = kante
 -        let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
 -        if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
-+        let is3D = StartBench.span("world_diary_start") { map.startAgain(self.settings.settings.map3d) } // (before the map is made)
++        let map = self.map, want3D = self.settings.settings.map3d
++        let is3D = StartBench.span("world_diary_start") { map.startAgain(want3D) } // (before the map is made)
 +        if is3D != self.settings.settings.map3d { self.settings.settings.map3d = is3D }
          map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
 -        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
@@ -70,7 +71,7 @@ diff --git a/ios/Santiago/App/BeforeUnlock.swift b/ios/Santiago/App/BeforeUnlock
 index e3dfd6007..4d01743f9 100644
 --- a/ios/Santiago/App/BeforeUnlock.swift
 +++ b/ios/Santiago/App/BeforeUnlock.swift
-@@ -7,13 +7,14 @@ final class AppParts {
+@@ -7,13 +7,15 @@ final class AppParts {
      let app: AppModel
      /// (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)
      let live: LiveServices
@@ -82,10 +83,11 @@ index e3dfd6007..4d01743f9 100644
 -        app = AppModel()
 -        live = LiveServices(app: app)
 -        lastWay = LastWayStore(app: app, search: search, live: live)
-+        search = StartBench.span("search_store_init") { SearchStore() }
-+        app = StartBench.span("app_model_init") { AppModel() }
-+        live = StartBench.span("live_services_init") { LiveServices(app: app) }
-+        lastWay = StartBench.span("last_way_init") { LastWayStore(app: app, search: search, live: live) }
++        let search = StartBench.span("search_store_init") { SearchStore() }
++        let app = StartBench.span("app_model_init") { AppModel() }
++        let live = StartBench.span("live_services_init") { LiveServices(app: app) }
++        let lastWay = StartBench.span("last_way_init") { LastWayStore(app: app, search: search, live: live) }
++        (self.search, self.app, self.live, self.lastWay) = (search, app, live, lastWay)
      }
  }
  
@@ -870,16 +872,19 @@ diff --git a/ios/Santiago/Live/LiveServices.swift b/ios/Santiago/Live/LiveServic
 index eb7aea825..d77706fb4 100644
 --- a/ios/Santiago/Live/LiveServices.swift
 +++ b/ios/Santiago/Live/LiveServices.swift
-@@ -14,9 +14,9 @@ final class LiveServices {
+@@ -14,9 +14,12 @@ final class LiveServices {
      init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil) {
          self.app = app
          let clock = EngineClock(), defaults = defaults ?? Self.ownDefaults
 -        vehicles = LiveVehiclesStore(app: app, clock: clock)
 -        reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
 -        tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
-+        vehicles = StartBench.span("live_vehicles_init") { LiveVehiclesStore(app: app, clock: clock) }
-+        reminders = StartBench.span("reminder_center_init") { ReminderCenter(center: notices, defaults: defaults, now: { clock.now() }) }
-+        tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults) }
++        let vehicles = StartBench.span("live_vehicles_init") { LiveVehiclesStore(app: app, clock: clock) }
++        let reminders = StartBench.span("reminder_center_init") { ReminderCenter(center: notices, defaults: defaults, now: { clock.now() }) }
++        let tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults) }
++        self.vehicles = vehicles
++        self.reminders = reminders
++        self.tracking = tracking
          onboard = OnboardStore(app: app)
          app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
          reminders.acted = { [weak self] in self?.acted($0) }
@@ -1176,8 +1181,7 @@ index 3558f4211..1c943380a 100644
          let given = given ?? SearchScenes.standIn
          #endif
          self.given = given
--        let places = given ?? Self.placeSearch(engine)
-+        let places = given ?? StartBench.span("place_search_init") { Self.placeSearch(engine) }
+         let places = given ?? Self.placeSearch(engine)
          self.places = places
          session = SearchSession(env: .init(places: places, context: { SearchContext.bern }))
      }

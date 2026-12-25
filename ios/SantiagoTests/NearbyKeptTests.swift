@@ -22,7 +22,7 @@ struct NearbyKeptTests {
             d.headsign = "Thun"
             d.live = true
             d.dep = UInt32(base + Double(m) * 60)
-            d.line.mode = .train
+            d.line.mode = .rail
             d.line.category = "S"
             d.line.name = "S\(i + 1)"
             if !quayID.isEmpty { d.quayID = quayID }
@@ -56,11 +56,11 @@ struct NearbyKeptTests {
         usedQuay.id = "q7"
         usedQuay.label = "7"
         usedQuay.sectors = "A"
-        usedQuay.precision = .quay
+        usedQuay.precision = .edge
         var unusedQuay = Kante_V1_Quay()
         unusedQuay.id = "q99"
         unusedQuay.label = "99"
-        unusedQuay.precision = .quay
+        unusedQuay.precision = .edge
 
         // 60 departures in reverse order so the soonest (+1 min) sits after index 48.
         let offsets = Array((1...60).reversed())

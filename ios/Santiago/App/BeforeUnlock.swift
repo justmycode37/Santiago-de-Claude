@@ -12,11 +12,12 @@ final class AppParts {
     let nowHome: NowHome
 
     init() {
-        search = StartBench.span("search_store_init") { SearchStore() }
-        app = StartBench.span("app_model_init") { AppModel() }
-        live = StartBench.span("live_services_init") { LiveServices(app: app) }
-        lastWay = StartBench.span("last_way_init") { LastWayStore(app: app, search: search, live: live) }
-        nowHome = StartBench.span("now_home_init") { NowHome(app: app, search: search) }
+        let search = StartBench.span("search_store_init") { SearchStore() }
+        let app = StartBench.span("app_model_init") { AppModel() }
+        let live = StartBench.span("live_services_init") { LiveServices(app: app) }
+        let lastWay = StartBench.span("last_way_init") { LastWayStore(app: app, search: search, live: live) }
+        let nowHome = StartBench.span("now_home_init") { NowHome(app: app, search: search) }
+        (self.search, self.app, self.live, self.lastWay, self.nowHome) = (search, app, live, lastWay, nowHome)
     }
 }
 

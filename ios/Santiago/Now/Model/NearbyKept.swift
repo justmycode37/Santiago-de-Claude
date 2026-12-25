@@ -82,15 +82,8 @@ nonisolated struct NearbyKept: Codable, Sendable {
         abs(now - at) < Self.maxS && !entries.isEmpty
     }
 
-    /// Observable counter on the main actor so mounted Now views drop kept departures immediately when `forget()` runs.
-    @Observable @MainActor final class Memory {
-        static let shared = Memory()
-        private(set) var deletions = 0
-        func bump() { deletions += 1 }
-    }
-
     /// How many times they were deleted since the app started: who has them in memory lets go of them too.
-    @MainActor static var deletions: Int { Memory.shared.deletions }
+    @MainActor static var deletions: Int { NearbyKeptMemory.shared.deletions }
 
     @MainActor static func forget(_ defaults: UserDefaults = .standard) {
         nonisolated(unsafe) let defaults = defaults
@@ -98,6 +91,14 @@ nonisolated struct NearbyKept: Codable, Sendable {
             current += 1
             defaults.removeObject(forKey: key)
         }
-        Memory.shared.bump()
+        NearbyKeptMemory.shared.bump()
     }
+}
+
+/// Observable counter on the main actor so mounted Now views drop kept departures immediately when `forget()` runs.
+@Observable
+private final class NearbyKeptMemory {
+    static let shared = NearbyKeptMemory()
+    private(set) var deletions = 0
+    func bump() { deletions += 1 }
 }

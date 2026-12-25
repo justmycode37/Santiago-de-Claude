@@ -21,10 +21,13 @@ final class LiveServices {
         self.orphanWait = orphanWait
         self.endOrphans = endOrphans
         let clock = EngineClock(), defaults = defaults ?? Self.ownDefaults
-        vehicles = StartBench.span("live_vehicles_init") { LiveVehiclesStore(app: app, clock: clock) }
-        reminders = StartBench.span("reminder_center_init") { ReminderCenter(center: notices, defaults: defaults, now: { clock.now() }) }
-        tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults, reopen: reopen) }
-        onboard = OnboardStore(app: app)
+        let vehicles = StartBench.span("live_vehicles_init") { LiveVehiclesStore(app: app, clock: clock) }
+        let reminders = StartBench.span("reminder_center_init") { ReminderCenter(center: notices, defaults: defaults, now: { clock.now() }) }
+        let tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults, reopen: reopen) }
+        self.vehicles = vehicles
+        self.reminders = reminders
+        self.tracking = tracking
+        self.onboard = OnboardStore(app: app)
         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }
         TripActivityActions.end = { [tracking] in

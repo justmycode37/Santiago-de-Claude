@@ -65,7 +65,7 @@ final class SearchStore {
     @ObservationIgnored var listTask: Task<Void, Never>?
     @ObservationIgnored var listID = 0
     @ObservationIgnored private var tiles: MapPlacesSearch?
-    @ObservationIgnored private var engine = LiveSearchEngine(.shared)
+    @ObservationIgnored private var engine: LiveSearchEngine
     @ObservationIgnored private(set) var places: PlaceSearch
     @ObservationIgnored private var connection: ConnectionWatch?
     @ObservationIgnored private var sessions = NSHashTable<SearchSession>.weakObjects()
@@ -87,6 +87,8 @@ final class SearchStore {
         let given = given ?? SearchScenes.standIn
         #endif
         self.given = given
+        let engine = LiveSearchEngine(.shared)
+        self.engine = engine
         let places = given ?? StartBench.span("place_search_init") { Self.placeSearch(engine) }
         self.places = places
         session = SearchSession(env: .init(places: places, context: { SearchContext.bern }))
