@@ -1,0 +1,49 @@
+name: Bridges
+
+# Makes the 3D map's bridges anew from public data and measures them (ios/docs/map-3d.md, "Bridges"): twenty minutes of a machine nobody waits for.
+# `gh run download <id> -n bridges -D <folder>` has the file, the two lists and what the prover says, also of the file before.
+on:
+  push:
+    branches: [ios3/bridge-data]
+    paths: [".github/workflows/bridges.yml", "ios/scripts/make-bridges.py", "ios/scripts/prove-bridges.py", "ios/scripts/bridge_*.py", "ios/scripts/swiss_*.py"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridges-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # What it is compared with.
+  BEFORE: f5888f750f5ea6728c086399084001ed2bf33d48
+  CACHE: bridges-cache
+
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy scipy DracoPy embreex trimesh shapely pillow
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.CACHE }}
+          key: bridges-${{ github.run_id }}
+          restore-keys: bridges-
+      - name: Make
+        run: |
+          set -o pipefail; mkdir -p out "$CACHE"
+          python -u ios/scripts/make-bridges.py --cache "$CACHE" 2>&1 | tee out/make.txt
+          cp ios/Santiago/Resources/Data/Map/bridges.bin ios/scripts/bridge-ends.json ios/scripts/bridge-gaps.json out/
+      - name: Prove
+        run: |
+          git fetch -q --depth 1 origin "$BEFORE"; git show "$BEFORE:ios/Santiago/Resources/Data/Map/bridges.bin" > before.bin
+          prove() { local to=$1; shift; python ios/scripts/prove-bridges.py "$@" > "out/$to.txt" 2>&1; echo "$to: exit $?"; }
+          prove ends --ends & prove gaps --gaps "$CACHE" & prove worst --worst "$CACHE" & prove worst-before --worst "$CACHE" --file before.bin & wait
+          tail -n 60 out/ends.txt out/gaps.txt out/worst.txt out/worst-before.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: bridges, path: out, retention-days: 7 }
