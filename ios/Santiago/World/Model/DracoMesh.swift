@@ -76,6 +76,12 @@ private nonisolated final class DracoMemory {
         bad.deallocate()
     }
 
+    /// Counts what is held in arrays of their own beside this.
+    func count(_ bytes: Int) throws {
+        totalUsed += bytes
+        guard totalUsed <= 400_000_000 else { throw DracoMesh.Failure.damaged }
+    }
+
     private func allocBytes(_ bytes: Int) throws -> UnsafeMutableRawPointer {
         let aligned = (max(1, bytes) + 15) & ~15
         totalUsed += aligned
@@ -774,6 +780,7 @@ private nonisolated final class DracoDecoder {
                 }
             }
         }
+        try memory.count(seams.reduce(0) { $0 + $1.count } * MemoryLayout<Int32>.stride)
     }
 
     /// The mesh with its points parted where an attribute has edges.
