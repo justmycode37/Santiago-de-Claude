@@ -120,8 +120,8 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
   and `passed/<id>.txt` as its result is enough, since all of the data is public.
 - Piers go 2.5 m into the drawn land. The land counts when faces seen from behind are looked for: nobody sees a pier's open foot through the ground, and from below one looks from 1.7 m over the land,
   as high as that lies there, also in a passage; what shows only from there is not taken out as hidden. A thin thing's hole is lost in the mean of all sides, so the largest single place seen from one side counts, too. On a long bridge the rays are up to 30 cm apart, so each such place is measured again with a ray every 5 cm: else a slit of 3 cm counts for a hole. `make.py` names each place.
-- A bridge's `foot` in the file is the lowest land under it, not the land at its origin, which may lie far above its piers' feet (Ganter 41 m): from 15 m under `foot` to its top the app asks whether it is in view, by that height
-  it decides from how far it draws the model, and there is the shade near the ground. `check.py` wants the model's lowest point at most 10 m under it.
+- A bridge's `foot` in the file is the lowest land under it, not the land at its origin, which may lie far above its piers' feet (Ganter 41 m): by that height
+  the app decides from how far it draws the model, and there is the shade near the ground. Whether it is in view the app asks of the box from the model's own lowest point to its top (`LandmarkIndex.Entry.box`). `check.py` wants the model's lowest point at most 10 m under it.
 - The houses under a bridge stay: `make.py` writes `"bridge": true` into the app's list for what stands for bridges, and the app then hides no building by its place, only by its number (`LandmarkIndex.Entry.covers`).
 - Look with `look_bridge.py <id>`: the scan unrolled along the bridge from the side, `--plan` from above, `--cross 165,172` a slice of it, `--piers --at 20` what stands 20 m under the deck, `--arch` the back of an arch
   as a curve, `--model` with the model's edges over it.

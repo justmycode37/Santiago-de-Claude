@@ -84,8 +84,8 @@ final class LandmarkPart: WorldPart {
         let now = frame.time
         var moving = false
         for s in list {
-            let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, reach = Double(s.entry.reach)
-            let low = SIMD3(at.x - reach, at.y - reach, frame.up(Double(s.entry.foot) - 15)), high = SIMD3(at.x + reach, at.y + reach, frame.up(Double(s.entry.top)))
+            let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, box = s.entry.box(s.model?.file)
+            let low = SIMD3(at.x + box.low.x, at.y + box.low.y, frame.up(box.low.z)), high = SIMD3(at.x + box.high.x, at.y + box.high.y, frame.up(box.high.z))
             s.away = max(1, simd_distance(simd_clamp(frame.eye, low, high), frame.eye))
             let tall = Double(s.entry.top - s.entry.foot) * frame.focal / s.away, stands = s.fade.level != nil
             guard !s.isBroken, tall >= Self.smallest * (stands ? 0.85 : 1) else {

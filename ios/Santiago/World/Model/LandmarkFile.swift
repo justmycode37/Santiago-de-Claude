@@ -145,6 +145,13 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
         /// Where the plain buildings go by their place, too, if the survey has other numbers today.
         func covers(_ place: Footprint?) -> Footprint? { bridge == true ? nil : place }
         var origin: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
+
+        /// The box the whole model stands in, metres from its origin, z above the sea. How deep it goes its file says: a castle's walls reach
+        /// far below the ground at its origin, a bridge's piers too. Until the file is read, the box ends a little under the foot.
+        func box(_ file: LandmarkFile?) -> (low: SIMD3<Double>, high: SIMD3<Double>) {
+            let r = Double(reach) * 1.002       // (drawn, it is up to 1.6 ‰ longer: `LandmarkFile.stretch`)
+            return (SIMD3(-r, -r, Double(file?.low.z ?? foot - 15)), SIMD3(r, r, Double(top)))
+        }
     }
 
     /// Inside the polygon (longitude, latitude) the land is never higher than `max` and never lower than `min`, metres above the sea.

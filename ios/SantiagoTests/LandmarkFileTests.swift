@@ -58,6 +58,21 @@ struct LandmarkFileTests {
         }
     }
 
+    /// A model is left out when its box is out of the picture: the box holds all of it, so that no castle goes while its lower walls are still seen.
+    @Test(arguments: ids) func theBoxHoldsTheWholeModel(id: String) throws {
+        let e = try #require(Self.index?.landmarks.first { $0.id == id }), f = try LandmarkFile(file(id)), box = e.box(f), s = LandmarkFile.stretch(latitude: e.lat)
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        for k in f.levels.indices {
+            for c in try f.level(k).vertices {
+                let p = SIMD3<Double>(f.middle + f.step * SIMD3<Float>(Float(c.x), Float(c.y), Float(c.z))) * SIMD3(s.x, s.y, 1)
+                (low, high) = (simd_min(low, p), simd_max(high, p))
+            }
+        }
+        for i in 0..<3 { #expect(low[i] >= box.low[i] - 0.02 && high[i] <= box.high[i] + 0.02, "\(i): \(low[i]) – \(high[i]) in \(box.low[i]) – \(box.high[i])") }
+        // Before its file is read it is only asked how far away it is.
+        #expect(e.box(nil).low.z == Double(e.foot) - 15)
+    }
+
     /// The houses under a viaduct stay: whatever stands for pieces of the bridges' file alone covers nothing.
     @Test func aBridgeHidesNoHouses() throws {
         let i = try #require(Self.index), place = Footprint(LocalFrame(CLLocationCoordinate2D(latitude: 47, longitude: 8)), [(SIMD2(0, 0), SIMD2(20, 0), SIMD2(0, 20))]), bridges = Set(try #require(BridgeFile.whole).pieces.map(\.id))
