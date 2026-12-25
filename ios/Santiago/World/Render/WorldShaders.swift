@@ -68,13 +68,31 @@ enum WorldShaders {
         float3 at(float3 local) const constant { return float3(local.xy * scale, local.z * rise) + offset; }
     };
 
-    /// `p`: metres round the eye, as everywhere in the world's shaders.
-    inline float4 clipOf(constant World& w, float3 p) { return w.clip * float4(p, 1); }
+    /// How much of its height everything has here (`WorldFrame.order`).
+    inline float orderOf(constant World& w) { return max(w.rise, \(Float(WorldFrame.least))); }
+
+    /// `p`: metres round the eye, as everywhere in the world's shaders. On a map that lies flat, or nearly, it is where that is, with the depth it has at `orderOf`:
+    /// seen from up there, a metre higher is a metre nearer. (Linear in `p`, so that it is right all over a triangle of many kilometres: some of its corners may be beside the eye, or behind it.)
+    inline float4 clipOf(constant World& w, float3 p) {
+        float4 at = w.clip * float4(p, 1);
+        float order = orderOf(w);
+        if (w.rise >= order) return at;
+        float4 flat = w.clip * float4(p.xy, (p.z + w.eyeHeight) * (w.rise / order) - w.eyeHeight, 1);
+        flat.z += (flat.w - at.w) * (flat.z / max(w.eyeHeight, 60.0));
+        return flat;
+    }
+
+    /// How 1 / distance changes over the screen (-1…1) on level ground, whichever ground: `dot(groundOf(w), float3(x, y, 1))`, but for a factor.
+    inline float3 groundOf(constant World& w) {
+        float2 x = float2(w.clip[0][0], w.clip[1][0]), y = float2(w.clip[0][1], w.clip[1][1]), away = float2(w.clip[0][3], w.clip[1][3]);
+        return float3(y.x * away.y - y.y * away.x, away.x * x.y - away.y * x.x, x.x * y.y - x.y * y.x);
+    }
 
     /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
     /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
-    /// the vehicles on it, keep their order. (`Place.c`: `StationPart.before`, more where the land is still coarse)
-    inline float4 forward(float4 at, float3 p, float by) {
+    /// the vehicles on it, keep their order. On flatter land it is off by less: by as much less as the heights are. (`Place.c`: `StationPart.before`, more where the land is still coarse)
+    inline float4 forward(constant World& w, float4 at, float3 p, float by) {
+        by *= orderOf(w);
         float d = max(length(p), 0.01), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
         at.z *= d / max(d - nearer, d * 0.5);
         return at;

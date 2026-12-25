@@ -55,6 +55,44 @@ struct StopIndexTests {
         #expect(far > 0)
     }
 
+    /// The middle of a tilted map goes down onto the land once that is known better, and the zoom with it: the stops stay, with their names and edges.
+    @Test(arguments: [(StopIndex.signZoom, 520.0), (StopIndex.signZoom, 480), (StopIndex.edgeZoom, 490), (14, 460), (13, 420), (12, 300)]) func stopsStayAsTheMapComesToLieOnTheLand(zoom: Double, height: Double) throws {
+        let i = try #require(Self.index), bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), b = box(46.9488, 7.4391, zoom: zoom)
+        var a = WorldAnchor()
+        let c = MapCamera(middle: bern, zoom: zoom, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
+        _ = a.frame(for: c, scale: 3, time: 0, step: 0) { _ in 500 }
+        a.stop()
+        let rest = a.rest(c) { _ in height }, now = try #require(rest).zoom
+        let first = StopIndex.Detail(zoom: zoom), then = StopIndex.Detail(zoom: now, after: first)
+        #expect(abs(now - zoom) > 0.01, "\(now)")
+        #expect(first.signs == (zoom > 15) && then == first, "\(now)")
+        #expect(i.select(in: b, zoom: now, detail: then).map(\.stop) == i.select(in: b, zoom: zoom, detail: first).map(\.stop), "\(now)")
+    }
+
+    @Test func namesGoOnceTheMapIsFurtherAway() {
+        let close = StopIndex.Detail(zoom: 17), far = StopIndex.Detail(zoom: 15.3, after: close)
+        #expect(close.signs && close.edges && !far.signs && !far.edges)
+        #expect(!StopIndex.Detail(zoom: 15.45, after: far).signs && !StopIndex.Detail(zoom: 16.95, after: far).edges)
+    }
+
+    /// What stays is what was there: not on a map that comes to another place, nor after nothing was drawn.
+    @Test func anotherPlaceBeginsAnew() {
+        let bern = box(46.9488, 7.4391, zoom: 15.5), zurich = box(47.3785, 8.5385, zoom: 15.5)
+        var last = StopIndex.Last()
+        #expect(last.detail(zoom: 15.5, in: bern).signs && last.detail(zoom: 15.45, in: bern).signs)
+        #expect(!last.detail(zoom: 15.45, in: zurich).signs)
+        #expect(last.detail(zoom: 15.5, in: bern).signs)
+        last.clear()
+        #expect(!last.detail(zoom: 15.45, in: bern).signs)
+    }
+
+    /// Zoomed out quickly, a station is one sign on the way and not all of its platforms in a heap.
+    @Test func edgesGoBeforeTheirStop() throws {
+        let i = try #require(Self.index), hb = try #require(i.entries.first { $0.minZoom == 9 })
+        #expect(StopIndex.Detail.from(hb, isAlone: true) < 9 && StopIndex.Detail.from(hb, isAlone: false) > 16.8)
+        #expect(StopIndex.Detail(zoom: StopIndex.Detail.from(hb, isAlone: false), after: StopIndex.Detail(zoom: 17)).edges)
+    }
+
     @Test func theMoreImportantGoesFirst() {
         #expect(StopIndex.minZoom(.train, edges: 12) < StopIndex.minZoom(.train, edges: 2))
         #expect(StopIndex.minZoom(.train, edges: 1) < StopIndex.minZoom(.tram, edges: 8))
