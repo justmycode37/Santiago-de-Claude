@@ -13,6 +13,8 @@ struct ExploreCover: View {
     let size: CGSize
     /// What the system keeps for the clock.
     let clock: CGFloat
+    /// So much of its foot lies under the strip and the tabs.
+    let foot: CGFloat
     /// The page is looked at.
     let isShown: Bool
     let open: (Suggestion) -> Void
@@ -36,7 +38,7 @@ struct ExploreCover: View {
     }
 
     private var empty: some View {
-        PhotoPoster(photo: opening, clock: clock) {
+        PhotoPoster(photo: opening, clock: clock, meetsClock: true) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Today").font(.system(size: 46, weight: .bold)).tracking(-0.6)
                 if isReady { Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText() }
@@ -44,7 +46,7 @@ struct ExploreCover: View {
             .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20).padding(.bottom, 32)
+            .padding(.horizontal, 20).padding(.bottom, foot + 32)
         }
     }
 
@@ -52,8 +54,8 @@ struct ExploreCover: View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 ForEach(list) { s in
-                    ExploreCard(suggestion: s, pick: picks[s.id], fallback: opening, data: data, isLarge: true, room: size.height - clock - 40, clock: clock,
-                                margins: EdgeInsets(top: 0, leading: 20, bottom: list.count > 1 ? 40 : 28, trailing: 20), open: open)
+                    ExploreCard(suggestion: s, pick: picks[s.id], fallback: opening, data: data, isLarge: true, room: size.height - clock - foot - 48, clock: clock,
+                                margins: EdgeInsets(top: 0, leading: 20, bottom: foot + (list.count > 1 ? 40 : 28), trailing: 20), open: open)
                     .frame(width: size.width, height: size.height)
                     .modifier(ZoomSource(id: s.id, zoom: zoom, corner: 0))
                 }
@@ -65,7 +67,7 @@ struct ExploreCover: View {
         .scrollPosition(id: $page)
         .onScrollPhaseChange { _, phase in if phase == .tracking || phase == .interacting { isTouched = true } }
         .haptic(.select, trigger: page) { old, _ in old != nil }
-        .overlay(alignment: .bottom) { if list.count > 1 { dots.padding(.bottom, 18) } }
+        .overlay(alignment: .bottom) { if list.count > 1 { dots.padding(.bottom, foot + 18) } }
         .onChange(of: list.map(\.id)) { _, ids in if let page, !ids.contains(page) { self.page = ids.first } }
         .task(id: Turn(isShown: isShown, isTouched: isTouched, next: next)) { await turn() }
     }
@@ -143,7 +145,7 @@ struct ExploreCard: View {
     }
 
     private var poster: some View {
-        PhotoPoster(photo: pick?.photo ?? fallback, isParallax: isLarge, clock: clock) {
+        PhotoPoster(photo: pick?.photo ?? fallback, isParallax: isLarge, clock: clock, meetsClock: true) {
             SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now), size: isLarge ? 46 : 28, room: room)
                 .redacted(reason: suggestion.isAsked ? .placeholder : [])
                 .padding(margins)
@@ -184,13 +186,24 @@ struct SuggestionWords: View {
 
     private func words(line hasLine: Bool, note hasNote: Bool, isSmall: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(line: ExploreText.kicker(suggestion, now: AppClock.now)).font(size > 40 ? .headline : .subheadline.weight(.semibold)).lineLimit(2)
-            Text(verbatim: ExploreText.name(suggestion)).font(.system(size: size * (isSmall ? 0.8 : min(scale, 1.3)), weight: .bold)).tracking(-0.6)
-                .lineLimit(isSmall ? 2 : 3).minimumScaleFactor(0.55).accessibilityAddTraits(.isHeader)
-            if hasLine, !line.isEmpty { Text(line: line).font(size > 40 ? .title3 : .body).lineLimit(3) }
-            if hasNote, let note = ExploreText.note(suggestion) { Text(verbatim: note).font(.subheadline) }
-            if hasPromise { SuggestionPromise(suggestion: suggestion).padding(.top, 8) }
+            Text(line: ExploreText.kicker(suggestion, now: AppClock.now)).font(size > 40 ? .headline : .subheadline.weight(.semibold)).lineLimit(2).goesUnderClock()
+            name(size * (isSmall ? 0.8 : min(scale, 1.3))).goesUnderClock()
+            if hasLine, !line.isEmpty { Text(line: line).font(size > 40 ? .title3 : .body).lineLimit(3).goesUnderClock() }
+            if hasNote, let note = ExploreText.note(suggestion) { Text(verbatim: note).font(.subheadline).goesUnderClock() }
+            if hasPromise { SuggestionPromise(suggestion: suggestion).padding(.top, 8).goesUnderClock() }
         }
+    }
+
+    /// On one line where it can be, a little smaller for that; else on up to three.
+    private func name(_ size: CGFloat) -> some View {
+        func text(_ size: CGFloat) -> Text { Text(verbatim: ExploreText.name(suggestion)).font(.system(size: size, weight: .bold)).tracking(-0.6) }
+        return ViewThatFits(in: .horizontal) {
+            text(size).lineLimit(1)
+            text(size * 0.86).lineLimit(1)
+            text(size * 0.74).lineLimit(1)
+            text(size * 0.86).lineLimit(3).minimumScaleFactor(0.6)
+        }
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -31,7 +31,7 @@ struct ExplorePage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ExploreCover(list: store.today, picks: picks, opening: opening(now), data: store.data, isReady: store.isReady, size: CGSize(width: whole.width, height: coverHeight(whole)),
-                                 clock: safe.top, isShown: isShown) { app.open(.suggestion($0)) }
+                                 clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, isShown: isShown) { app.open(.suggestion($0)) }
                         .modifier(UnderClock(name: "cover", list: $underClock))
                     notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
                     tiles(now).padding(.top, Self.gap)
@@ -46,7 +46,6 @@ struct ExplorePage: View {
             .scrollEdgeEffectHidden(isOnPhoto, for: .top)
             .scrollEdgeEffectHidden(true, for: .bottom)
             .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: foot - app.footInset) }
-            .overlay(alignment: .top) { ClockShade(isOn: isOnPhoto && !underClock.contains("cover"), height: safe.top) }
             .overlay(alignment: .bottom) { FootShade(strip: app.stripHeight) }
             .task(id: whole) { await gallery.warm(CGSize(width: whole.width, height: coverHeight(whole)), scale: scale) }
         }
@@ -64,10 +63,10 @@ struct ExplorePage: View {
     /// Up to the top of the strip.
     private var foot: CGFloat { ShellSize.tabs + ShellSize.gap + app.stripHeight }
 
-    /// So high that at rest the strip lies over the first tile alone, whose name one reads above it. With very large text the words need it all.
+    /// So high that at rest the strip lies over the first tile alone, whose name one reads above it. With very large text the words need all of the
+    /// screen: the cover fills it, and the strip lies over the photo below them.
     private func coverHeight(_ screen: CGSize) -> CGFloat {
-        let free = screen.height - foot
-        return max(280, typeSize.isAccessibilitySize ? free - 12 : free - Self.gap - Self.peek - notesHeight)
+        typeSize.isAccessibilitySize ? screen.height : max(280, screen.height - foot - Self.gap - Self.peek - notesHeight)
     }
 
     private func opening(_ now: Date) -> ExplorePhoto? { gallery.photos.ofKind(ExploreGallery.opening(now), now, missing: gallery.missing) }
@@ -245,26 +244,14 @@ private struct UnderClock: ViewModifier {
     }
 }
 
-/// Under the white clock, over the photos that go by there: they have no shade of their own at that height.
-private struct ClockShade: View {
-    let isOn: Bool
-    let height: CGFloat
-
-    var body: some View {
-        LinearGradient(stops: (0...8).map { .init(color: .black.opacity(0.62 * EdgeReach.part(1 - Double($0) / 8, from: 0, to: 0.7)), location: Double($0) / 8) }, startPoint: .top, endPoint: .bottom)
-            .frame(height: height + 34).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea()
-            .opacity(isOn ? 1 : 0).animation(.smooth(duration: 0.3), value: isOn)
-            .allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
 /// The page's own colour at the foot, more of it than the system has there: over dark photos its edge turns grey, and the strip and the
 /// tabs with it.
 struct FootShade: View {
     let strip: CGFloat
 
     var body: some View {
-        let span = EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: strip)
+        // (behind all of the strip: half on a photo and half not, it would have two colours)
+        let span = EdgeReach.Span(end: ShellSize.tabs + ShellSize.gap + strip + 14, full: ShellSize.tabs * 0.8)
         LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(span.share(at: span.end * (1 - Double($0) / 12)) * 0.95), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
             .frame(height: span.end).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
             .allowsHitTesting(false).accessibilityHidden(true)
@@ -324,9 +311,9 @@ private struct TileLabel: View {
     let photo: ExplorePhoto?
 
     var body: some View {
-        PhotoPoster(photo: photo, edge: .top) {
+        PhotoPoster(photo: photo, edge: .top, meetsClock: true) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(tile.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                Text(tile.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).goesUnderClock()
                 if isOff { Text("Get").font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6).background(.white.opacity(0.22), in: .capsule) }
             }
             .foregroundStyle(.white)

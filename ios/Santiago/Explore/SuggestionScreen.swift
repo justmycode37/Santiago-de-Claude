@@ -26,7 +26,7 @@ struct SuggestionScreen: View {
             let safe = g.safeAreaInsets, height = min((g.size.height + safe.top + safe.bottom) * 0.56, 520)
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    PhotoPoster(photo: pick?.photo, clock: safe.top) {
+                    PhotoPoster(photo: pick?.photo, clock: safe.top, meetsClock: true) {
                         SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: now), size: 40, room: height - safe.top - 16, hasPromise: false)
                             .padding(.horizontal, 20).padding(.bottom, 24)
                     }
@@ -47,6 +47,7 @@ struct SuggestionScreen: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Text(verbatim: isUnderClock ? "" : ExploreText.name(suggestion)).font(.headline).lineLimit(1).accessibilityHidden(true) } }
         .toolbarBackgroundVisibility(isUnderClock ? .hidden : .automatic, for: .navigationBar)
+        .toolbarColorScheme(isUnderClock ? .dark : nil, for: .navigationBar)
         .modifier(ZoomIn(id: suggestion.id, zoom: still ? nil : zoom))
         .onChange(of: isUnderClock, initial: true) { app.photoTop.card = isUnderClock }
         .task { data = await ExploreData.bundled.value }

@@ -10,6 +10,8 @@ struct PhotoPoster<Words: View>: View {
     var isParallax = false
     /// So much of its top lies under the clock.
     var clock: CGFloat = 0
+    /// It scrolls by under the clock, which is white then.
+    var meetsClock = false
     @ViewBuilder let words: Words
 
     @Environment(\.displayScale) private var scale
@@ -37,10 +39,12 @@ struct PhotoPoster<Words: View>: View {
     var body: some View {
         Color.clear
             .overlay { look.visualEffect { [isParallax, still] view, g in view.offset(x: isParallax && !still ? -g.frame(in: .scrollView).minX * 0.35 : 0) } }
+            .overlay(alignment: .top) { if meetsClock { passing } }
             .clipped()
             .accessibilityHidden(true)
             .overlay(alignment: edge == .bottom ? .bottomLeading : .topLeading) {
-                words.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { wordsHeight = $0 }
+                // (without words there is nothing to measure: it would be as large as the photo, and all of that dark)
+                if Words.self != EmptyView.self { words.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { wordsHeight = $0 } }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .task(id: Wanted(file: photo?.file, size: size, words: wordsHeight, isStrong: contrast == .increased)) { await show() }
@@ -89,6 +93,17 @@ struct PhotoPoster<Words: View>: View {
         }
     }
 
+    /// Dark at the top of the screen, whatever part of the photo is there just now. (What lies under the clock at rest has its own shade.)
+    private var passing: some View {
+        let height: CGFloat = 96
+        return LinearGradient(stops: (0...8).map { .init(color: .black.opacity(0.62 * EdgeReach.part(1 - Double($0) / 8, from: 0, to: 0.7)), location: Double($0) / 8) }, startPoint: .top, endPoint: .bottom)
+            .frame(height: height)
+            .visualEffect { [rests = clock > 0] view, g in
+                let y = g.frame(in: .global).minY
+                return view.opacity(rests ? min(1, max(0, -y / 60)) : y < height ? 1 : 0).offset(y: -y)
+            }
+    }
+
     /// Its colour until it is there, dark enough for the words.
     private var tone: Color {
         let p = photo.map(\.pixel) ?? PhotoGround.Pixel(red: 0.3, green: 0.36, blue: 0.4), ground = PhotoGround(width: 1, height: 1, pixels: [p])
@@ -117,5 +132,12 @@ struct PhotoPoster<Words: View>: View {
 
     private static func colour(_ s: PhotoShade, _ share: Double) -> Color {
         Color(red: 1 - (1 - s.red) * share, green: 1 - (1 - s.green) * share, blue: 1 - (1 - s.blue) * share)
+    }
+}
+
+extension View {
+    /// Words on a photo go before they come under the clock; the photo goes on there alone.
+    func goesUnderClock() -> some View {
+        visualEffect { view, g in view.opacity(EdgeReach.part(g.frame(in: .global).midY, from: 48, to: 92)) }
     }
 }

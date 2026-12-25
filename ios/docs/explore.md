@@ -8,7 +8,7 @@ needs one opens it.
 - **The cover** (`ExploreCover`): what is good for today, one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
   one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
   Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised.
-- It is as high as leaves the first tile, over the whole width, its name above the strip: at rest the strip lies over one photo only, on every iPhone. With very large text the cover has all of that room, and its line and its note go before the rest.
+- It is as high as leaves the first tile, over the whole width, its name above the strip: at rest the strip lies over one photo only, on every iPhone. With very large text the cover fills the screen; its line and its note go before the rest where there is no room.
 - **Before the choice is made**, and where there is nothing more for today, it shows what the season is best for. A card that still waits for its answer has a photo of the kind and grey words, and cannot be tapped.
 - "Explore" is not written on it; VoiceOver has it as the page's heading.
 - **The clock and the menu's button** are white as long as a photo lies under the clock (`UnderClock`, `AppModel.isTopOnPhoto`).
