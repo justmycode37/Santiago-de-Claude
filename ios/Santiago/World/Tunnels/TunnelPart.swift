@@ -6,13 +6,13 @@ import simd
 final class TunnelPart: WorldPart {
     private final class Standing {
         let frame: LocalFrame
-        var slice: WorldArena.Slice?, vertices = 0, count = 0, base = 0.0, step = 0.0, low = SIMD3<Double>.zero, high = SIMD3<Double>.zero
+        var slice: WorldArena.Slice?, vertices = 0, count = 0, few = 0, base = 0.0, step = 0.0, low = SIMD3<Double>.zero, high = SIMD3<Double>.zero
         /// How much of it is there, 0…1.
         var shown = 0.0
         var isGone = false, isMaking = false, isEmpty = false, used = 0
         init(_ f: LocalFrame) { frame = f }
     }
-    private struct Draw { var it: Standing, shown: Float }
+    private struct Draw { var it: Standing, shown: Float, count: Int }
 
     private let open: @Sendable () -> TunnelIndex?
     private(set) var index: TunnelIndex?
@@ -23,6 +23,8 @@ final class TunnelPart: WorldPart {
 
     /// Metres from the eye they are seen to, and those of lighter land. At 4.5 km a front is two points high.
     static let far = (all: 4500.0, light: 3000.0)
+    /// Metres to a square whose underpasses are drawn, too.
+    static let near = 2000.0
     /// Metres the land may be off before a square's fronts come: on coarser land, which is not cut for them, they would hang in the air.
     private static let rough = 5.0
     /// Seconds one takes to come or go.
@@ -43,7 +45,7 @@ final class TunnelPart: WorldPart {
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         draws.removeAll(keepingCapacity: true)
         guard let index else { return false }
-        self.world = world
+        if self.world == nil { (self.world, world.tunnels) = (world, self) }
         turn += 1
         choose(frame, index, far: world.quality.isLight ? Self.far.light : Self.far.all)
         for n in near {
@@ -64,12 +66,20 @@ final class TunnelPart: WorldPart {
             }
             guard s.shown > 0, s.count > 0 else { continue }
             let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, k = s.frame.metre / frame.anchor.metre
-            guard frame.sees(low: SIMD3(at.x + s.low.x * k, at.y + s.low.y * k, frame.up(s.low.z)), high: SIMD3(at.x + s.high.x * k, at.y + s.high.y * k, frame.up(s.high.z))) else { continue }
-            draws.append(Draw(it: s, shown: Float(s.shown)))
-            world.triangles += s.count / 3
+            let low = SIMD3(at.x + s.low.x * k, at.y + s.low.y * k, frame.up(s.low.z)), high = SIMD3(at.x + s.high.x * k, at.y + s.high.y * k, frame.up(s.high.z))
+            let count = Self.count(s.count, few: s.few, low: low, high: high, frame)
+            guard count > 0 else { continue }
+            draws.append(Draw(it: s, shown: Float(s.shown), count: count))
+            world.triangles += count / 3
             world.calls += 1
         }
         return moving
+    }
+
+    /// How many of a square's indices are drawn, which lies in this box: none, those without underpasses, or all.
+    static func count(_ all: Int, few: Int, low: SIMD3<Double>, high: SIMD3<Double>, _ frame: WorldFrame) -> Int {
+        guard frame.sees(low: low, high: high) else { return 0 }
+        return simd_length(simd_max(.zero, simd_max(low - frame.eye, frame.eye - high))) < near ? all : few
     }
 
     private static func middle(_ k: TileKey) -> CLLocationCoordinate2D {
@@ -127,7 +137,7 @@ final class TunnelPart: WorldPart {
         guard let slice = gpu.arena.take(vertices + m.indices.count * 4) else { return }
         m.vertices.withUnsafeBytes { if let from = $0.baseAddress { slice.contents.copyMemory(from: from, byteCount: $0.count) } }
         m.indices.withUnsafeBytes { if let from = $0.baseAddress { (slice.contents + vertices).copyMemory(from: from, byteCount: $0.count) } }
-        (s.slice, s.vertices, s.count, s.base, s.step, s.low, s.high) = (slice, vertices, m.indices.count, m.base, m.step, m.low, m.high)
+        (s.slice, s.vertices, s.count, s.few, s.base, s.step, s.low, s.high) = (slice, vertices, m.indices.count, m.few, m.base, m.step, m.low, m.high)
     }
 
     private func give(_ s: Standing, _ world: WorldContext) {
@@ -154,12 +164,12 @@ final class TunnelPart: WorldPart {
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 3)
             if pass == .fading { e.setFragmentBytes(&shown, length: 4, index: 2) }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: d.it.count, indexType: .uint32, indexBuffer: slice.buffer, indexBufferOffset: slice.offset + d.it.vertices)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: d.count, indexType: .uint32, indexBuffer: slice.buffer, indexBufferOffset: slice.offset + d.it.vertices)
         }
     }
 
     /// Squares: how many are there, how many are drawn, and their triangles and bytes.
     var numbers: (squares: Int, drawn: Int, triangles: Int, bytes: Int) {
-        (standing.count, draws.count, draws.reduce(0) { $0 + $1.it.count / 3 }, standing.values.reduce(0) { $0 + ($1.slice?.bytes ?? 0) })
+        (standing.count, draws.count, draws.reduce(0) { $0 + $1.count / 3 }, standing.values.reduce(0) { $0 + ($1.slice?.bytes ?? 0) })
     }
 }

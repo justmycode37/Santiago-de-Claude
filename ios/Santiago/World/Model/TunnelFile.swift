@@ -242,12 +242,13 @@ nonisolated struct TunnelIndex: Sendable {
     }
     private(set) var cells: [TileKey: Cell] = [:]
     private var near: [SIMD2<Int32>: [Int32]] = [:], nearRoofs: [SIMD2<Int32>: [Int32]] = [:]
+    let floors: TunnelFloors
 
     /// The app's, read once, by whoever is first.
     static let app = TunnelFile.app().map(TunnelIndex.init)
 
     init(_ file: TunnelFile) {
-        self.file = file
+        (self.file, floors) = (file, TunnelFloors(file))
         for (i, f) in file.fronts.enumerated() { put(f.place, f.sea, \.near) { $0.fronts.append(Int32(i)); return Int32(i) } }
         for (i, r) in file.roofs.enumerated() { put(r.place, r.sea, \.nearRoofs) { $0.roofs.append(Int32(i)); return Int32(i) } }
     }
