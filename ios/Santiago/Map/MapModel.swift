@@ -437,6 +437,7 @@ final class MapModel {
 
     /// The app may not know where the traveller is any more: nor does the map, now and at the next start.
     func forgetPlace() {
+        keeper.forgetPlace()
         if follow != .none { follow = .none }
         (here, facing) = (nil, nil)
         savedAt = .distantPast

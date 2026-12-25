@@ -95,7 +95,7 @@ fades the world into haze, and the finest level is capped by region.
 **403 means "no tile" and "refused" alike**: an empty tile is only remembered while a file of the same folder that is always there answers 200, and not for ever.
 
 **Land and trees lie in folders with a date** (`DatedSet`). The app knows one of each, and at every start asks the service for the newest (`layer.json` of the land names day and version,
-`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is.
+`tileset.json` of the trees the day): it counts from the next start on, once a file in it answers 200, and at once if the old folder is gone. Refused or offline, all stays as it is. What was kept from the last start counts only if its day and version are such as the list can name.
 
 ## Modules (`ios/Santiago/World/`)
 

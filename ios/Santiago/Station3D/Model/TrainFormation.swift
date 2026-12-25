@@ -93,8 +93,9 @@ nonisolated enum TrainFormation {
 
     private static func kindAndClasses(_ v: Kante_V1_FormationVehicle) -> (TrainCoach.Kind, TrainCoach.Classes?) {
         if !v.shortKind.isEmpty { return short[v.shortKind] ?? (.other, nil) }
-        let seats = v.seatsFirst + v.seatsSecond, kind: TrainCoach.Kind
-        if v.restaurantPlaces > 0 && v.restaurantPlaces >= seats { kind = .restaurant }
+        // (wider than the counts: their sum may be more than one of them holds)
+        let seats = UInt64(v.seatsFirst) + UInt64(v.seatsSecond), kind: TrainCoach.Kind
+        if v.restaurantPlaces > 0 && UInt64(v.restaurantPlaces) >= seats { kind = .restaurant }
         else if v.beds > 0 { kind = .sleeper }
         else if seats > 0 { kind = .coach }
         else if matches(v.typeCode + " ", #"^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\s_\d]"#) { kind = .loco }

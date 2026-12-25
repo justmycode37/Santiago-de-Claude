@@ -31,10 +31,18 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
               let r = (volume["region"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), r.count >= 4, r[2] > r[0], r[3] > r[1]
         else { return nil }
         self.init(base: String(url.dropLast("tileset.json".count)), name: name, west: r[0] * 180 / .pi, south: r[1] * 180 / .pi, east: r[2] * 180 / .pi, north: r[3] * 180 / .pi, level: level)
+        guard isPlausible else { return nil }
     }
 
     init(base: String, name: String, west: Double, south: Double, east: Double, north: Double, level: Int) {
         (self.base, self.name, self.west, self.south, self.east, self.north, self.level) = (base, name, west, south, east, north, level)
+    }
+
+    /// Whether it can be the set of its name: on swisstopo's server, its cells of the level the app knows, more than a degree wide and high, and each edge within two degrees of where it was
+    /// when the app was built. (The country goes at most 0.9° beyond the edges they had then. A comparison with a number that is none is never true.)
+    var isPlausible: Bool {
+        guard level == Self.levels[name], let was = BuildingSets.built.sets.first(where: { $0.name == name }), base.hasSuffix("/"), let url = URL(string: base), url.scheme == "https", url.host == "3d.geo.admin.ch" else { return false }
+        return east - west > 1 && north - south > 1 && abs(west - was.west) < 2 && abs(south - was.south) < 2 && abs(east - was.east) < 2 && abs(north - was.north) < 2
     }
 
     var count: Int { 1 << level }

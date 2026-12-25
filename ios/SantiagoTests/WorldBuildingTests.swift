@@ -169,6 +169,48 @@ import Testing
         #expect(other.day != BuildingSets.built.day && BuildingSource(sets: other).version != BuildingSource(sets: .built).version && other.hasGrid(of: .built))
     }
 
+    /// A set that cannot be the one of its name is neither taken from a list nor from what was kept: its cells would be nowhere, or its files somebody else's.
+    @Test func aSetThatCannotBeIsNotTaken() throws {
+        let built = BuildingSets.built, name = "santiago-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        #expect(built.isWhole)
+        func last(_ change: (inout BuildingSet) -> Void) throws -> (kept: BuildingSets, last: BuildingSets) {
+            var kept = built
+            change(&kept.sets[0])
+            defaults.set(try JSONEncoder().encode(kept), forKey: "santiago.world.buildings")
+            return (kept, BuildingSets.last(defaults))
+        }
+        // One that has moved to another day and grown over the whole country is taken.
+        let grown = try last { $0.base = $0.base.replacing("20261116", with: "20270301"); $0.west = 5.9; $0.east = 10.6; $0.north = 47.9 }
+        #expect(grown.last == grown.kept && grown.last != built)
+        let wrong: [(inout BuildingSet) -> Void] = [
+            { $0.level = 62 }, { $0.level = 9 }, { $0.level = -1 }, { $0.name = "sb4_0" },
+            { $0.east = $0.west }, { $0.east = $0.west + 1e-30 }, { ($0.west, $0.east) = (8, 8 + 1e-14) }, { ($0.south, $0.north) = (46.81, 46.81 + 1e-14) }, { ($0.west, $0.east) = ($0.east, $0.west) },
+            { $0.west = -180 }, { $0.north = 90 }, { $0.south = 1e300 },
+            { $0.base = "https://example.com/20261116/sb3_0/" }, { $0.base = "http://3d.geo.admin.ch/20261116/sb3_0/" }, { $0.base = "https://3d.geo.admin.ch.example.com/sb3_0/" }, { $0.base = "https://3d.geo.admin.ch" }, { $0.base = "" },
+        ]
+        for (i, change) in wrong.enumerated() { #expect(try last(change).last == built, "\(i)") }
+
+        // The same of a list. (As they are now, in radians, they are what the app was built with.)
+        func set(_ region: String, url: String = "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/20261116/sb3_0/tileset.json") -> BuildingSet? {
+            BuildingSet(name: "sb3_0", url: url, list: Data(#"{"root":{"boundingVolume":{"region":[\#(region)]}}}"#.utf8))
+        }
+        let now = "0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662,0,0"
+        #expect(set(now) == built.sets[0])
+        for region in ["0,0.7996,1e-30,0.8343,0,0", "0.1124,0.7996,1e300,0.8343,0,0", "0.14,0.7996,0.1400000001,0.8343,0,0", "-3,-1.5,3,1.5,0,0"] { #expect(set(region) == nil, "\(region)") }
+        #expect(set(now, url: "https://example.com/20261116/sb3_0/tileset.json") == nil)
+    }
+
+    /// A range that goes beyond the last number of its kind is one that ends beyond everything there is, so a file with it is refused.
+    @Test func aRangeBeyondAllNumbersIsOne() {
+        var s = BuildingMesh.Span(7..<12)
+        #expect(s.range == 7..<12)
+        (s.start, s.count) = (.max, 1)
+        #expect(s.range == 4_294_967_295..<4_294_967_296)
+        (s.start, s.count) = (.max, .max)
+        #expect(s.range.upperBound == 8_589_934_590)
+    }
+
     /// Something of ours stands there: the plain one goes by its number, and by its place where the survey numbers it anew.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func whatIsReplacedIsHidden() throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init))
