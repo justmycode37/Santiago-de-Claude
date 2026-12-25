@@ -934,6 +934,25 @@ final class LiveSessionTests: XCTestCase {
         await until("Recenter brings it back") { abs(scrolled(in: window) - there) < 40 }
     }
 
+    /// With the location off that is told with what to do now at the lowest height, which has room for both; at half height all of it after the journey.
+    func testThatTheLocationIsOffFitsTheLowestHeight() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let (window, live) = try await sheetUnderWay()
+        defer { live.tracking.stop(); window.isHidden = true }
+        app.location.changed(.denied, isPrecise: true)
+        func says(_ text: String) -> Bool { VoiceOverTree.labels(in: window).contains { $0.contains(text) } }
+        await until("it is told") { says("Location is off") && says("Turn it on in Settings") }
+        XCTAssertFalse(says("While your iPhone is locked"))
+        await until("the lowest height has grown for it") { app.nowHeight > 150 }
+        XCTAssertLessThanOrEqual(app.nowHeight + PresentationDetent.nowFoot, PresentationDetent.nowMost)
+        app.detent = .half
+        await until("all of it after the journey") { says("While your iPhone is locked") && says("Zug") }
+        let labels = VoiceOverTree.labels(in: window)
+        XCTAssertEqual(labels.filter { $0.contains("Location is off") }.count, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(labels.firstIndex { $0.contains("Location is off") }), try XCTUnwrap(labels.lastIndex { $0.contains("Zug") }))
+    }
+
     /// A tapped step is the one the list goes to, with all the others still there.
     func testATappedStepIsInView() async throws {
         VoiceOverTree.read(true)
