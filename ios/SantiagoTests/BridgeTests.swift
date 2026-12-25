@@ -192,7 +192,7 @@ struct BridgeTests {
 
     /// The tracks at Rotkreuz go on level between their two bridges, where the land's model lacks the dam they lie on.
     @Test func theTracksAtRotkreuzStayUp() throws {
-        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")))), d = SIMD2(0.956, 0.292)
+        let i = try #require(Self.whole), d = SIMD2(0.956, 0.292)
         for (lon, lat) in [(8.51282, 47.17277), (8.51282, 47.17281), (8.51282, 47.17287)] {
             let s = try #require(i.on(.rails, at: CLLocationCoordinate2D(latitude: lat, longitude: lon), toward: d), "\(lat)")
             #expect(abs(s.height - 424.3) < 0.6 && i.file.pieces[s.piece].structure == .dam)
