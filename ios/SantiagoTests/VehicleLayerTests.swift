@@ -581,6 +581,23 @@ struct VehicleLayerTests {
         #expect(named().allSatisfy { $0.isStation == $0.name?.hasPrefix("Zürich HB") }, "\(named().map { ($0.name ?? "", $0.isStation) })")
     }
 
+    /// Zoomed out quickly the stops that are not there from far away go on the way, not only once the map has come to rest.
+    @Test func stopsGoWhileTheMapIsZoomedOut() async throws {
+        let app = AppModel(kante: KanteClient(baseURL: nil)), store = StopStore()
+        _ = try #require(await store.load())
+        model.setCamera(center: Self.hb, zoom: 16, heading: 0, pitch: 0, duration: 0)
+        model.add(StopsMapLayer(app: app, store: store))
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        func near() -> [PlacedMarker] { host.surfaces.flatMap { $0.markers.values.filter { $0.marker.zooms.from >= 14 } } }
+        #expect(await until { near().contains { $0.isThere && $0.marker.name != nil } })
+        model.setCamera(center: Self.hb, zoom: 12, heading: 0, pitch: 0, duration: 2)
+        var seen: (all: Int, there: Int)?
+        #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 13.9 { seen = (near().count, near().count { $0.isThere }) }; return seen != nil })
+        let s = try #require(seen)
+        #expect(s.all > 0 && s.there == 0, "\(s.there) of \(s.all) are still there on the way")
+    }
+
     /// A train of which some cars are left out, as it would lie in another one, is out of the picture when all others are; one that reaches behind the camera is in it.
     @Test func aTrainCutShortIsNotInThePictureFromAfar() async throws {
         await start(["a": Self.at(0, 0)], mode: .rail, zoom: 17, pitch: 45)
