@@ -11,7 +11,7 @@ on:
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
-        description: "all, logic, app, pictures or vehicles"
+        description: "all, logic, app, pictures, frames or vehicles"
         default: all
       scenes:
         description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
@@ -119,6 +119,43 @@ jobs:
           ls -la shots
       - uses: actions/upload-artifact@v4
         with: { name: pictures, path: shots, retention-days: 3 }
+
+  # 3D frame benchmark harness across 6 camera paths, 5 dense 60° views, and 8 light+dark pixel places:
+  # gh workflow run iOS --ref <branch> -f only=frames [-f scenes='<old-sha> [rounds]']
+  frames:
+    name: 3D frame benchmark
+    if: ${{ inputs.only == 'frames' }}
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-frame-bench/recorded-net
+          key: frame-bench-recorded-net-v1
+      - name: Run 3D frame benchmark
+        env:
+          SCENES: ${{ inputs.scenes }}
+        run: |
+          set -euo pipefail
+          read -ra a <<< "$SCENES"
+          old_ref="${a[0]:-origin/native-ios-dev}"
+          rounds="${a[1]:-5}"
+          echo "CPU: $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
+          echo "Metal: $(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "nil")')"
+          python3 ios/scripts/bench-frames.py --old "$old_ref" --new WORKTREE --rounds "$rounds" --pixels --work /tmp/santiago-frame-bench --summary /tmp/santiago-frame-bench/summary.md
+          cat /tmp/santiago-frame-bench/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frame-bench-results
+          path: |
+            /tmp/santiago-frame-bench/summary.md
+            /tmp/santiago-frame-bench/results.json
+            /tmp/santiago-frame-bench/pixels/*.png
+          retention-days: 5
 
   # Builds the vehicles' models anew at full quality (ios/docs/vehicles.md): `gh run download <id> -n vehicles -D ios/Santiago/Resources/Vehicles`
   vehicles:
