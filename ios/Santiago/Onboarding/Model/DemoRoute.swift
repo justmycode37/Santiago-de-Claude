@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// The journey the introduction plays: a walk across Hirschengraben to tram platform B, one stop on tram 9 to Bern, Bahnhof,
+/// The journey the tour plays: a walk across Hirschengraben to tram platform B, one stop on tram 9 to Bern, Bahnhof,
 /// and a walk to the station's main entrance (src/onboarding.ts). A fixed script: no timetable request, the same at any time
 /// of day. The points are in the metres of Bern's station model (x east, y north, around 7.4391 °E 46.9488 °N), as the web
 /// app has them; `Frame` turns them into positions.
@@ -69,9 +69,12 @@ nonisolated enum DemoRoute {
 
         /// The bearing as the camera turns it: the mean of the bearings over the stretch around `s`, so it does not jump at a corner.
         func smoothBearing(_ s: Double, window: Double = 18) -> Double {
-            let samples = (-1...3).map { bearing(s + Double($0) * window / 3) * .pi / 180 }
+            let samples = (-8...24).map { bearing(s + Double($0) * window / 24) * .pi / 180 }
             return atan2(samples.map(sin).reduce(0, +), samples.map(cos).reduce(0, +)) * 180 / .pi
         }
+
+        /// From its first point to its last.
+        var direction: Double { atan2(points[points.count - 1].x - points[0].x, points[points.count - 1].y - points[0].y) * 180 / .pi }
 
         /// The length at which the line is nearest to a point.
         func nearest(to p: XY) -> Double {
@@ -99,107 +102,77 @@ nonisolated enum DemoRoute {
     }
 }
 
-/// What the card at the top of the demo says.
+/// What the guide says at a moment of it.
 nonisolated enum DemoCard: Equatable, Sendable {
     case walkToTram, waiting, onTram, getOff, walkToStation, arrived
 }
 
-/// Where everything is `t` seconds into the demo: a pure function of time, so the map just draws it. Times are in demo seconds
-/// at the normal pace; holding a finger on the picture runs the clock twice as fast.
-nonisolated struct DemoFrame: Equatable, Sendable {
-    var act: Int                       // 1…3
+/// Where everything is `t` seconds into the film: a pure function of time, so the map just draws it.
+nonisolated struct DemoFrame: Sendable {
     var card: DemoCard
     var you: CLLocationCoordinate2D
-    var center: CLLocationCoordinate2D // where the camera looks
-    var heading: Double
-    var distance: Double               // camera distance, metres
     var asTram: Bool
-    var planVisible: Bool
-    var arrived: Bool
-
-    static func == (a: DemoFrame, b: DemoFrame) -> Bool {
-        a.act == b.act && a.card == b.card && a.asTram == b.asTram && a.planVisible == b.planVisible && a.arrived == b.arrived
-            && a.you.latitude == b.you.latitude && a.you.longitude == b.you.longitude && a.heading == b.heading
-    }
+    var camera: MapShot
+    /// Metres still to walk; nil on the tram.
+    var left: Double?
 }
 
 nonisolated enum DemoTimeline {
-    static let plan = 3.8                  // the trip at a glance, long enough to be read, and until the map is there
-    static let walk1 = 5.8
-    static let wait = 3.4                  // to the tram's door, and the wait
-    static let board = 1.5                 // the app notices that you got on
-    static let ride = 7.2
-    static let getOff = 1.8
-    static let walk3 = 8.2
+    static let walk1 = 4.2
+    static let wait = 2.8                  // to the tram's door, and the wait
+    static let board = 1.4                 // the app notices that you got on
+    static let ride = 6.2
+    static let getOff = 2.4
+    static let walk3 = 5.4
 
-    static var t1: Double { plan }
-    static var t2: Double { t1 + walk1 }
+    static var t2: Double { walk1 }
     static var t3: Double { t2 + wait }
     static var t4: Double { t3 + board }
     static var t5: Double { t4 + ride }
     static var t6: Double { t5 + getOff }
     static var end: Double { t6 + walk3 }
 
-    /// How much of each act is played, 0…1 (the bar's three parts).
-    static func progress(at t: Double) -> [Double] {
-        [(t1, t2), (t2, t6), (t6, end)].map { min(max((t - $0.0) / ($0.1 - $0.0), 0), 1) }
-    }
-
-    /// A still picture per act, for "reduce motion": the end of each act.
-    static let stills: [Double] = [t2 - 0.01, t5 + getOff - 0.01, end]
-
-    private static func ease(_ u: Double) -> Double { let u = min(max(u, 0), 1); return u * u * u * (u * (u * 6 - 15) + 10) }
+    private static func ease(_ u: Double) -> Double { TourFlight.ease(u) }
     private static func gentle(_ u: Double) -> Double { let u = min(max(u, 0), 1); return u * u * (3 - 2 * u) }
     private static func mix(_ a: Double, _ b: Double, _ u: Double) -> Double { a + (b - a) * u }
 
-    static let walkDistance = 430.0
-    static let rideDistance = 700.0
+    /// How near the camera is: beside who walks, a little further from the tram.
+    static let walkZoom = 17.4, rideZoom = 16.9, pitch = 55.0
+
+    /// How far along the track the tram is, metres: it stands at the first stop, and at the second from `t5` on.
+    static func tram(at t: Double) -> Double { mix(DemoRoute.rideStart, DemoRoute.rideEnd, ease((t - t4) / ride)) }
 
     static func frame(at t: Double) -> DemoFrame {
         let w1 = DemoRoute.walk1, w3 = DemoRoute.walk3, tr = DemoRoute.track
-        func look(_ line: DemoRoute.Line, _ s: Double, ahead: Double) -> CLLocationCoordinate2D { DemoRoute.coordinate(line.at(s + ahead)) }
+        func shot(_ p: DemoRoute.XY, _ zoom: Double, _ heading: Double) -> MapShot { MapShot(center: DemoRoute.coordinate(p), zoom: zoom, heading: heading, pitch: pitch) }
 
         if t < t2 {
-            // act 1: the walk across Hirschengraben to the tram stop
-            let s = w1.total * gentle((t - t1) / walk1)
-            return DemoFrame(act: 1, card: .walkToTram, you: DemoRoute.coordinate(w1.at(s)), center: look(w1, s, ahead: 8),
-                             heading: w1.smoothBearing(s), distance: walkDistance, asTram: false, planVisible: t < t1, arrived: false)
+            // across Hirschengraben to the tram stop (on foot the camera looks one way: it does not turn with every bend of the path)
+            let s = w1.total * gentle(t / walk1)
+            return DemoFrame(card: .walkToTram, you: DemoRoute.coordinate(w1.at(s)), asTram: false, camera: shot(w1.at(s + 8), walkZoom, w1.direction), left: w1.total - s)
         }
         if t < t3 {
             // from the end of the walk to the tram's door, while the map draws back a little; then the wait
             let u = ease((t - t2) / 0.9)
-            let from = w1.at(w1.total), to = tr.at(DemoRoute.rideStart)
-            let you = (x: mix(from.x, to.x, u), y: mix(from.y, to.y, u))
-            return DemoFrame(act: 2, card: .waiting, you: DemoRoute.coordinate(you), center: DemoRoute.coordinate(you),
-                             heading: mix(w1.smoothBearing(w1.total), tr.smoothBearing(DemoRoute.rideStart + 22), u), distance: mix(walkDistance, rideDistance, u),
-                             asTram: false, planVisible: false, arrived: false)
-        }
-        if t < t4 {
-            let you = tr.at(DemoRoute.rideStart)
-            return DemoFrame(act: 2, card: .onTram, you: DemoRoute.coordinate(you), center: DemoRoute.coordinate(you),
-                             heading: tr.smoothBearing(DemoRoute.rideStart + 22), distance: rideDistance, asTram: true, planVisible: false, arrived: false)
-        }
-        if t < t5 {
-            let u = ease((t - t4) / ride)
-            let s = mix(DemoRoute.rideStart, DemoRoute.rideEnd, u)
-            return DemoFrame(act: 2, card: .onTram, you: DemoRoute.coordinate(tr.at(s)), center: look(tr, s, ahead: 16),
-                             heading: tr.smoothBearing(s), distance: rideDistance - 90 * sin(.pi * u), asTram: true, planVisible: false, arrived: false)
+            let a = w1.at(w1.total), b = tr.at(DemoRoute.rideStart)
+            let you = (x: mix(a.x, b.x, u), y: mix(a.y, b.y, u))
+            let from = w1.direction, to = tr.smoothBearing(DemoRoute.rideStart + 22)
+            let turn = (to - from).truncatingRemainder(dividingBy: 360), way = turn > 180 ? turn - 360 : turn < -180 ? turn + 360 : turn
+            return DemoFrame(card: .waiting, you: DemoRoute.coordinate(you), asTram: false, camera: shot(you, mix(walkZoom, rideZoom, u), from + way * ease((t - t2) / wait)))
         }
         if t < t6 {
-            let you = tr.at(DemoRoute.rideEnd)
-            return DemoFrame(act: 2, card: .getOff, you: DemoRoute.coordinate(you), center: DemoRoute.coordinate(you),
-                             heading: tr.smoothBearing(DemoRoute.rideEnd), distance: rideDistance, asTram: true, planVisible: false, arrived: false)
+            let s = tram(at: t), at = tr.at(s), u = min(max((t - t4) / ride, 0), 1)
+            let heading = tr.smoothBearing(s + 22 * (1 - ease(u * 4)))
+            // (it looks ahead while it drives)
+            return DemoFrame(card: t < t5 ? .onTram : .getOff, you: DemoRoute.coordinate(at), asTram: true, camera: shot(tr.at(s + 16 * sin(.pi * u)), rideZoom, heading))
         }
-        // act 3: the walk from the tram stop to the main entrance
-        let u = min((t - t6) / walk3, 1)
-        let s = w3.total * gentle(u)
-        let from = tr.at(DemoRoute.rideEnd)
-        // the first moments step off the tram onto the walk
-        let hop = ease((t - t6) / 1.2)
-        let base = w3.at(s)
+        // from the tram stop to the main entrance; the first moments step off the tram onto the walk
+        let u = min((t - t6) / walk3, 1), s = w3.total * gentle(u), hop = ease((t - t6) / 1.2)
+        let from = tr.at(DemoRoute.rideEnd), base = w3.at(s), ahead = w3.at(s + 8)
         let you = u < 1 ? (x: mix(from.x, base.x, hop), y: mix(from.y, base.y, hop)) : base
-        return DemoFrame(act: 3, card: u >= 1 ? .arrived : .walkToStation, you: DemoRoute.coordinate(you),
-                         center: look(w3, s, ahead: 8), heading: mix(tr.smoothBearing(DemoRoute.rideEnd), w3.smoothBearing(s), hop),
-                         distance: mix(rideDistance, walkDistance, hop), asTram: false, planVisible: false, arrived: u >= 1)
+        let a = tr.smoothBearing(DemoRoute.rideEnd), b = w3.direction, turn = (b - a).truncatingRemainder(dividingBy: 360)
+        return DemoFrame(card: u >= 1 ? .arrived : .walkToStation, you: DemoRoute.coordinate(you), asTram: false,
+                         camera: shot((x: mix(from.x, ahead.x, hop), y: mix(from.y, ahead.y, hop)), mix(rideZoom, walkZoom, hop),
+                                      a + (turn > 180 ? turn - 360 : turn < -180 ? turn + 360 : turn) * hop), left: w3.total - s)
     }
 }

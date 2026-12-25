@@ -37,100 +37,102 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(line.nearest(to: (500, 5)), 100, accuracy: 1e-9)
     }
 
-    func testTheDemoGoesThroughItsThreeActs() {
+    // MARK: The film
+
+    func testTheGuideSaysOneThingAfterTheOther() {
         func card(_ t: Double) -> DemoCard { DemoTimeline.frame(at: t).card }
-        XCTAssertTrue(DemoTimeline.frame(at: 0).planVisible)
-        XCTAssertEqual(card(DemoTimeline.t1 + 1), .walkToTram)
-        XCTAssertEqual(card(DemoTimeline.t2 + 2), .waiting)
+        XCTAssertEqual(card(0), .walkToTram)
+        XCTAssertEqual(card(DemoTimeline.t2 + 1), .waiting)
         XCTAssertEqual(card(DemoTimeline.t3 + 0.5), .onTram)
         XCTAssertEqual(card(DemoTimeline.t4 + 3), .onTram)
         XCTAssertEqual(card(DemoTimeline.t5 + 0.5), .getOff)
         XCTAssertEqual(card(DemoTimeline.t6 + 3), .walkToStation)
         XCTAssertEqual(card(DemoTimeline.end + 5), .arrived)
-        XCTAssertTrue(DemoTimeline.frame(at: DemoTimeline.end + 5).arrived)
-        XCTAssertEqual(DemoTimeline.frame(at: DemoTimeline.t1 + 1).act, 1)
-        XCTAssertEqual(DemoTimeline.frame(at: DemoTimeline.t4 + 3).act, 2)
-        XCTAssertEqual(DemoTimeline.frame(at: DemoTimeline.end - 1).act, 3)
-        XCTAssertEqual(DemoTimeline.stills.count, 3)
+        XCTAssertEqual(DemoTimeline.tram(at: 0), DemoRoute.rideStart)
+        XCTAssertEqual(DemoTimeline.tram(at: DemoTimeline.t5), DemoRoute.rideEnd, accuracy: 0.01)
     }
 
-    func testYouStayOnTheRouteAndNeverJump() {
-        var last = DemoTimeline.frame(at: 0).you
-        var t = 0.0
+    func testNeitherYouNorTheCameraEverJump() {
+        var last = DemoTimeline.frame(at: 0), t = 0.0
         while t < DemoTimeline.end + 1 {
+            t += 1.0 / 60
             let f = DemoTimeline.frame(at: t)
-            let step = PaceTracker.distance(last, f.you)
-            XCTAssertLessThan(step, 12, "jumped \(step) m at \(t) s") // at 30 pictures a second even the tram moves a few metres at most
-            last = f.you
-            t += 1.0 / 30
+            XCTAssertLessThan(PaceTracker.distance(last.you, f.you), 1.3, "you, at \(t) s")
+            XCTAssertLessThan(PaceTracker.distance(last.camera.center, f.camera.center), 1.3, "the camera, at \(t) s")
+            XCTAssertLessThan(abs(f.camera.zoom - last.camera.zoom), 0.03, "its height, at \(t) s")
+            XCTAssertLessThan(abs(Self.turn(last.camera.heading, f.camera.heading)), 3, "its bearing, at \(t) s")
+            last = f
         }
-        // the walk ends at the main entrance, the ride at Bern, Bahnhof
-        let arrival = DemoTimeline.frame(at: DemoTimeline.end).you
-        let entrance = DemoRoute.coordinate(DemoRoute.walk3Points.last!)
-        XCTAssertLessThan(PaceTracker.distance(arrival, entrance), 0.5)
+        // the walk ends at the main entrance
+        XCTAssertLessThan(PaceTracker.distance(DemoTimeline.frame(at: DemoTimeline.end).you, DemoRoute.coordinate(DemoRoute.walk3Points.last!)), 0.5)
     }
 
-    /// Runs the player's clock in pictures of a thirtieth of a second.
-    private func play(_ p: DemoPlayer, seconds: Double) { for _ in 0..<Int((seconds * 30).rounded()) { p.tick(1.0 / 30) } }
+    private static func turn(_ a: Double, _ b: Double) -> Double { let d = (b - a).truncatingRemainder(dividingBy: 360); return d > 180 ? d - 360 : d < -180 ? d + 360 : d }
 
-    func testTheTripAtAGlanceStaysUntilTheMapIsThere() {
-        let p = DemoPlayer()
-        p.start(reduceMotion: false)
-        play(p, seconds: 8)
-        XCTAssertTrue(p.planVisible)
-        p.mapReady()
-        play(p, seconds: 0.2)
-        XCTAssertFalse(p.planVisible)
-        // with the map there at once it is still long enough to be read
-        let q = DemoPlayer()
-        q.mapReady()
-        q.start(reduceMotion: false)
-        play(q, seconds: 3.6)
-        XCTAssertTrue(q.planVisible)
+    func testTheFlightComesDownToTheStationAndStands() {
+        XCTAssertEqual(TourFlight.shot(at: 0).zoom, TourFlight.town.zoom)
+        let there = TourFlight.shot(at: TourFlight.takes), end = TourFlight.shot(at: TourFlight.end)
+        XCTAssertEqual(there.zoom, TourFlight.station.zoom, accuracy: 0.001)
+        XCTAssertLessThan(PaceTracker.distance(there.center, TourFlight.station.center), 0.5)
+        XCTAssertEqual(end.heading, TourFlight.station.heading + TourFlight.turn, accuracy: 0.001)
+        XCTAssertEqual(TourFlight.shot(at: TourFlight.end + 9).heading, end.heading)
+        var t = 0.0, last = TourFlight.shot(at: 0)
+        while t < TourFlight.end {
+            t += 1.0 / 60
+            let f = TourFlight.shot(at: t)
+            XCTAssertGreaterThanOrEqual(f.zoom, last.zoom - 1e-9)
+            XCTAssertLessThan(f.zoom - last.zoom, 0.04)
+            XCTAssertLessThan(abs(f.heading - last.heading), 0.5)
+            last = f
+        }
     }
 
-    func testWithoutAMapTheTourGoesOn() {
-        let p = DemoPlayer()
-        p.start(reduceMotion: false)
-        play(p, seconds: 11.5)
-        XCTAssertFalse(p.finished)
-        play(p, seconds: 1)
-        XCTAssertTrue(p.failed && p.finished && p.planVisible && !p.arrived)
-        p.mapReady() // too late
-        play(p, seconds: 5)
-        XCTAssertTrue(p.planVisible)
+    // MARK: Which pages, and when
+
+    func testWhatIsAnsweredIsNotAskedAgain() {
+        XCTAssertEqual(TourPlan.pages(asksLocation: true, hasHome: false, hasWork: false), TourPage.allCases)
+        XCTAssertEqual(TourPlan.pages(asksLocation: false, hasHome: true, hasWork: true), [.hello, .search, .guide, .explore, .travel])
+        XCTAssertTrue(TourPlan.pages(asksLocation: false, hasHome: true, hasWork: false).contains(.places), "work is still to be said")
+        XCTAssertEqual(TourPlan.pages(asksLocation: true, hasHome: true, hasWork: true).last, .location, "the question comes last")
     }
 
-    func testHoldingPlaysTwiceAsFastButNotTheGlance() {
-        let p = DemoPlayer()
-        p.mapReady()
-        p.start(reduceMotion: false)
-        p.holding = true
-        play(p, seconds: 3.6)
-        XCTAssertTrue(p.planVisible)
-        play(p, seconds: 0.4)
-        let from = p.elapsed
-        play(p, seconds: 2)
-        XCTAssertEqual(p.elapsed - from, 4, accuracy: 0.01)
-        play(p, seconds: 30)
-        XCTAssertTrue(p.arrived && p.finished)
-        XCTAssertEqual(p.progress, [1, 1, 1])
+    func testItComesByItselfOnTheVeryFirstStartOnly() {
+        XCTAssertTrue(TourPlan.comesByItself(isUsed: false, asksLocation: true, isOpenedFor: false))
+        XCTAssertFalse(TourPlan.comesByItself(isUsed: true, asksLocation: true, isOpenedFor: false), "who has the app already")
+        XCTAssertFalse(TourPlan.comesByItself(isUsed: false, asksLocation: false, isOpenedFor: false), "the system's question has its answer")
+        XCTAssertFalse(TourPlan.comesByItself(isUsed: false, asksLocation: true, isOpenedFor: true), "a link opened it")
     }
 
-    func testReduceMotionStepsThroughTheActs() {
-        let p = DemoPlayer()
-        p.start(reduceMotion: true)
-        p.next()
-        XCTAssertTrue(p.planVisible) // nothing before its picture can be there
-        p.mapReady()
-        play(p, seconds: 10)
-        XCTAssertTrue(p.planVisible) // nothing moves by itself
-        p.next()
-        XCTAssertEqual(p.act, 1)
-        XCTAssertFalse(p.planVisible)
-        p.next()
-        XCTAssertEqual(p.card, .getOff)
-        p.next()
-        XCTAssertTrue(p.arrived)
+    // MARK: Its journeys
+
+    private func at(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
+
+    func testTheJourneysAreNeverInThePast() {
+        for now in ["2026-12-28T00:10:00+01:00", "2026-12-28T06:50:00+01:00", "2026-12-28T11:58:00+01:00", "2026-12-28T18:58:00+01:00", "2027-03-28T01:30:00+01:00", "2027-07-01T23:59:00+02:00"].map(at) {
+            let found = TourTrips.departures(after: now)
+            XCTAssertEqual(found.count, 3)
+            XCTAssertEqual(found, found.sorted())
+            for d in found {
+                XCTAssertGreaterThanOrEqual(d.timeIntervalSince(now), 600)
+                let c = SwissDate.calendar.dateComponents([.hour, .minute], from: d)
+                XCTAssertEqual(c.minute, 7)
+                XCTAssertTrue(TourTrips.hours.contains(c.hour!))
+            }
+        }
+        // (in the evening: tomorrow's first ones)
+        XCTAssertEqual(TourTrips.departures(after: at("2026-12-28T19:00:00+01:00")).first, at("2026-12-29T07:07:00+01:00"))
+        XCTAssertEqual(TourTrips.chillon(after: at("2026-12-28T10:00:00+01:00")).leaves, "11:04")
+        XCTAssertEqual(TourTrips.chillon(after: at("2026-12-28T10:00:00+01:00")).arrives, "13:02")
+    }
+
+    func testAJourneyIsWhole() throws {
+        let j = try XCTUnwrap(TourTrips.journeys(now: at("2026-12-28T09:41:00+01:00")).first)
+        XCTAssertEqual(j.api.legs.count, 2)
+        let first = j.api.legs[0].ride, second = j.api.legs[1].ride
+        XCTAssertEqual(first.line.name, "IC6")
+        XCTAssertEqual((first.from.quay.stationName, second.to.quay.stationName).0, "Bern")
+        XCTAssertEqual(second.to.quay.stationName, "Zermatt")
+        XCTAssertLessThan(first.to.arr, second.from.dep)
+        XCTAssertEqual(j.api.arr - j.api.dep, 127 * 60)
     }
 }
