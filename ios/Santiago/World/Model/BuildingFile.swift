@@ -563,6 +563,9 @@ nonisolated struct BuildingFile {
         return t
     }
 
+    /// Entries at most in each list of a file: two bytes of text can be one, and in memory it is up to a hundred times as large. (Real tiles have two or three.)
+    private static let most = 65_536
+
     private static func parseGLTF(_ buf: UnsafeRawBufferPointer) throws -> GLTFData {
         var c = JSONCursor(buf)
         var out = GLTFData()
@@ -580,6 +583,7 @@ nonisolated struct BuildingFile {
                                 if try o.keyEquals(k, "nodes") { sNodes = try o.readIntArray() } else { try o.skipValue() }
                             }
                         } else { try arr.skipValue() }
+                        guard out.scenes.count < Self.most else { throw Failure.damaged }
                         out.scenes.append(sNodes)
                     }
                 } else { try cur.skipValue() }
@@ -596,6 +600,7 @@ nonisolated struct BuildingFile {
                                 } else { try o.skipValue() }
                             }
                         } else { try arr.skipValue() }
+                        guard out.bufferViews.count < Self.most else { throw Failure.damaged }
                         out.bufferViews.append(bv)
                     }
                 } else { try cur.skipValue() }
@@ -635,6 +640,7 @@ nonisolated struct BuildingFile {
                                 SIMD4(t[0], t[1], t[2], 1)
                             )
                         }
+                        guard out.nodes.count < Self.most else { throw Failure.damaged }
                         out.nodes.append(node)
                     }
                 } else { try cur.skipValue() }
@@ -677,6 +683,7 @@ nonisolated struct BuildingFile {
                                 } else { try o.skipValue() }
                             }
                         } else { try arr.skipValue() }
+                        guard out.meshes.count < Self.most else { throw Failure.damaged }
                         out.meshes.append(prims)
                     }
                 } else { try cur.skipValue() }

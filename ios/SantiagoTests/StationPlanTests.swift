@@ -31,6 +31,28 @@ final class StationPlanTests: XCTestCase {
         XCTAssertEqual(plan.roomHeight(0), 3.4, accuracy: 1e-9)
     }
 
+    /// A line is held in every cell of its box: one across all that a station may be is far more in memory than in its file.
+    func testLinesThatFillTheGridsAreNoStation() {
+        var (m, s) = Self.model()
+        XCTAssertTrue(m.isPlausible && s.isPlausible)
+        s.walls.append(.init(level: 0, z: 0, line: [XY(-4000, 0), XY(4000, 0)], kind: "wall"))
+        XCTAssertTrue(s.isPlausible, "long, and in few cells")
+        s.walls.append(.init(level: 0, z: 0, line: [XY(-4000, -4000), XY(4000, 4000)], kind: "wall"))
+        XCTAssertFalse(s.isPlausible)
+        m.graph.nodes += [XYL(-4000, -4000, 0), XYL(4000, 4000, 0)]
+        m.graph.edges.append(.init(a: 4, b: 5))
+        XCTAssertFalse(m.isPlausible)
+    }
+
+    func testAnEdgeToNoNodeOpensNoWall() throws {
+        let (whole, s) = Self.model()
+        var m = whole
+        m.graph.edges += [.init(a: -1, b: 1), .init(a: 0, b: 99)]
+        let plan = StationPlan(model: m, solid: s, route: try route(m), firstPerson: true)
+        XCTAssertFalse(plan.wallBetween(XY(15, 4), XY(25, 4), level: 0, whole: true), "one still walks through here")
+        XCTAssertTrue(plan.wallBetween(XY(15, 8), XY(25, 8), level: 0, whole: true))
+    }
+
     func testSmoothWay() throws {
         let (m, s) = Self.model(), r = try route(m), plan = StationPlan(model: m, solid: s, route: r), sw = try XCTUnwrap(plan.smooth)
         XCTAssertEqual(sw.along.last!, r.dists.last!, accuracy: 1e-6)

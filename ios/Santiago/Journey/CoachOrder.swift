@@ -234,7 +234,7 @@ final class CoachOrderModel {
     private nonisolated static func trip(_ q: CoachQuery) async -> CoachOrder.Found {
         var c = URLComponents(string: "https://transport.opendata.ch/v1/formation")!
         c.queryItems = [URLQueryItem(name: "id", value: q.trip), URLQueryItem(name: "date", value: q.date)]
-        guard let url = c.url, let (data, response) = try? await SearchHTTP.session.data(for: URLRequest(url: url, timeoutInterval: 8)) else { return .init(missing: .failed) }
+        guard let url = c.url, let (data, response) = try? await SearchHTTP.session.data(for: URLRequest(url: url, timeoutInterval: 8), upTo: TrainFormationStore.maxBytes) else { return .init(missing: .failed) }
         return read(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 

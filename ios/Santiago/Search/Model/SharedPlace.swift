@@ -153,7 +153,8 @@ private nonisolated enum P {
     }
     static let dms = Rx("\(dmsPart("1,2"))([NS])[\\s,]+\(dmsPart("1,3"))([EW])", ignoringCase: true)
     static let url = Rx(#"https?://\S+|geo:[^\s?]*(?:\?[^\n]*)?"#, ignoringCase: true)
-    static let linkEnd = Rx(#"[.,;:!?"']+\z"#)
+    /// (tried only where a row of these signs begins, here and in `tail`: from each sign of a long one it takes seconds)
+    static let linkEnd = Rx(#"(?<![.,;:!?"'])[.,;:!?"']+\z"#)
     static let country = Rx(#"(?:^|,)\s*(?:Switzerland|Schweiz|Suisse|Svizzera|Svizra|CH)\s*\z"#, ignoringCase: true)
     static let label = Rx(#"^(?:(?:my |current |live |shared )?location|dropped pin|pin|(?:mein )?standort|ort|adresse|address|position|lieu|"#
         + #"emplacement|posizione|indirizzo|luogo|coordinates|koordinaten|treffpunkt|meeting point|here|hier|map|karte|link)\s*(?::\s*|\z)"#, ignoringCase: true)
@@ -163,7 +164,7 @@ private nonisolated enum P {
     static let numberFirst = Rx("(^|,\\s*)(\(number))\\s*,?\\s+((?:rue|ruelle|place|pl\\.|avenue|av\\.|chemin|ch\\.|route|rte\\.?|boulevard|bd|quai|allée|"
         + "impasse|passage|promenade|sentier|via|viale|piazza|vicolo|strada)(?=\\s)[^,]*)", ignoringCase: true)
     static let comma = Rx(#"\s*,\s*"#), letter = Rx(#"\p{L}"#), digit = Rx("[0-9]"), decimal = Rx(#"[0-9]\.[0-9]"#)
-    static let escapes = Rx("(?:%[0-9a-f]{2})+", ignoringCase: true), spaces = Rx(#"\s+"#), tail = Rx("[ :;,–-]+\\z")
+    static let escapes = Rx("(?:%[0-9a-f]{2})+", ignoringCase: true), spaces = Rx(#"\s+"#), tail = Rx("(?<![ :;,–-])[ :;,–-]+\\z")
 
     static func point(_ lat: Double?, _ lon: Double?) -> LatLon? {
         guard let lat, let lon, lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180, lat != 0 || lon != 0 else { return nil }
