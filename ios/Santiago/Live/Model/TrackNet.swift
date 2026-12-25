@@ -143,7 +143,7 @@ nonisolated struct TrackNet: Sendable {
 
     /// Where the survey ends but the tracks go on: at the border in Chiasso and in Iselle. Of the 354 ends of tracks within 210 m of a railway stop's edge these are the only ones that are no end for its trains
     /// (all looked up in OpenStreetMap, December 2026).
-    private static let abroad = [(at: CLLocationCoordinate2D(latitude: 45.8305, longitude: 9.0325), metres: 500.0), (at: CLLocationCoordinate2D(latitude: 46.2063, longitude: 8.2097), metres: 100.0)]
+    private static let abroad = [CLLocationCoordinate2D(latitude: 45.83083, longitude: 9.03452), CLLocationCoordinate2D(latitude: 46.20632, longitude: 8.20974)]
 
     /// The track a way ends on. Where tracks lie under others it is the one it comes along on, further back, where there is only one level: none climbs from one to the other in so few metres.
     private func under(_ line: [CLLocationCoordinate2D]) -> RailTracks.Place? {
@@ -157,7 +157,9 @@ nonisolated struct TrackNet: Sendable {
         }
         let step = 40.0
         var all = [here(0)], high: Double?
-        while let last = all.last, last.contains(where: { abs(sea($0) - sea(last[0])) > 4 }), Double(all.count) * step < min(way.length, 800) { all.append(here(Double(all.count) * step)) }
+        guard !all[0].isEmpty else { return nil }
+        // (in between the way may lie a little further from the tracks)
+        while let last = all.last, last.isEmpty || last.contains(where: { abs(sea($0) - sea(last[0])) > 4 }), Double(all.count) * step < min(way.length, 800) { all.append(here(Double(all.count) * step)) }
         for some in all.reversed() { if let p = high.flatMap({ h in some.min { abs(sea($0) - h) < abs(sea($1) - h) } }) ?? some.first { high = sea(p) } }
         // (of one level it is the nearest)
         return all[0].first { p in high.map { abs(sea(p) - $0) < 4 } ?? true }
@@ -183,7 +185,7 @@ nonisolated struct TrackNet: Sendable {
             guard let next = after(step, plane).filter({ !seen.contains($0.step.line) }).max(by: { turn($0.shape) < turn($1.shape) }) else {
                 // (at a buffer there is no other line: where there is one the survey only has a gap or a sharper corner)
                 let own = tracks.points(of: step.line), high = Double(own[step.isBack ? own.startIndex : own.endIndex - 1].z) / 20
-                isEnd = !tracks.places(near: plane.back(end), room: 2).contains { !seen.contains($0.line) && abs(sea($0) - high) < 5 } && !Self.abroad.contains { LiveGeo.distM($0.at, plane.back(end)) < $0.metres }
+                isEnd = !tracks.places(near: plane.back(end), room: 2).contains { !seen.contains($0.line) && abs(sea($0) - high) < 5 } && !Self.abroad.contains { LiveGeo.distM($0, plane.back(end)) < 100 }
                 break
             }
             (step, own) = (next.step, next.shape)
