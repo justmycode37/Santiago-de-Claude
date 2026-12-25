@@ -374,7 +374,7 @@ final class GroundMaker {
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
     private func makeFromCache(_ key: TileKey, _ rank: Float, _ buffer: any MTLBuffer, _ shelf: TileShelf, _ feed: TileFeed) {
-        let to = Memory(to: buffer.contents()), turn = turn
+        let to = Memory(to: buffer.contents()), turn = turn, restCount = feed.restCount
         making[key] = Task {
             let (ok, seconds) = await Self.unpackPage(shelf, key, to)
             let isWhole = !Task.isCancelled
@@ -382,7 +382,7 @@ final class GroundMaker {
             if turn == self.turn, isWhole, ok {
                 if took.count < 1000 { took.append(seconds) }
                 ready.append((key, buffer, rank))
-                feed.arrived()
+                if feed.restCount == restCount { feed.arrived() }
                 return
             }
             free.append(buffer)
@@ -390,8 +390,8 @@ final class GroundMaker {
                 cacheMissed.insert(key)
                 version += 1
             }
-            // Always wake a frame when a staging buffer returns, even if cancelled after a jump.
-            feed.arrived()
+            // Wake a frame when a staging buffer returns unless the feed has since rested.
+            if feed.restCount == restCount { feed.arrived() }
         }
     }
 

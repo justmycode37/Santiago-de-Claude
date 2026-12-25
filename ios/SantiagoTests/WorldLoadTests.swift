@@ -2645,17 +2645,34 @@ import Testing
         for _ in 0..<10 { await Task.yield() }
         #expect(treeReqs.withLock { $0 } == 0, "TreePart must not queue trees before land.isThere (got \(treeReqs.withLock { $0 }))")
 
-        // Once land exists elsewhere (so `land.isThere == true` while `world.height(at: bern) == nil`, e.g. empty tile / warm sheet not attached yet),
+        // Once land exists in view while `world.height(at: bern) == nil` (e.g. warm-start `land-gpu` slot whose off-main sheet is not yet attached),
         // TreePart MUST still queue trees using `frame.shift` instead of cancelling fetches or hiding groves.
-        let farKey = TileKey(6, 0, 0)
-        let blob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), farKey).blob()
-        let prev = land.version
-        land.store.put(farKey, blob, gpu, now: { 1.0 }) {}
-        for _ in 0..<200 where land.version == prev || !land.isThere { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(land.isThere && ctx.height(at: bern) == nil, "precondition: land exists while middle height is nil")
+        let z6 = LandGrid.key(6, bern)
+        let blob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), z6).blob()
+        let seedStore = LandStore()
+        seedStore.configureCache(folder: folder)
+        seedStore.put(z6, blob, gpu, now: { 1.0 }) {}
+        for _ in 0..<200 where seedStore.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        var bakedReady = false
+        for _ in 0..<200 where !bakedReady {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
+                bakedReady = FileManager.default.fileExists(atPath: dir.appending(path: "\(z6.level)-\(z6.x)-\(z6.y)").path)
+            }
+            if !bakedReady { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        try #require(bakedReady)
+
+        var releaseSheet = false
+        land.store.configureCache(folder: folder)
+        land.store.beforeWarmSheetAttach = { while !releaseSheet { try? await Task.sleep(for: .milliseconds(5)) } }
+        defer { releaseSheet = true }
+        land.store.put(z6, blob, gpu, now: { 1.0 }) {}
+        for _ in 0..<200 where land.store.slots[z6] == nil { try await Task.sleep(for: .milliseconds(5)) }
         let cmd2 = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmd2)
         _ = land.prepare(frame, ctx)
+        #expect(land.isThere && ctx.height(at: bern) == nil, "precondition: land is drawn in view while middle height is nil (sheet pending)")
         _ = trees.prepare(frame, ctx)
         cmd2.commit(); await cmd2.completed()
         for _ in 0..<200 where treeReqs.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
