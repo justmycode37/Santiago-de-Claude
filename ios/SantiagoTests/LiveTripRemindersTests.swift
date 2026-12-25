@@ -36,6 +36,27 @@ final class LiveTripRemindersTests: XCTestCase {
         } }
     }
 
+    func testAKeptReminderHasTimesThatAreSome() throws {
+        let m = trip()
+        var r = TripReminders()
+        _ = r.toggleLeave(m.f.trip, now: t0)
+        let set = try XCTUnwrap(r.leave)
+        XCTAssertTrue(set.isSound)
+        XCTAssertTrue(try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(set)).isSound)
+        func with(_ change: (inout TripReminders.Leave) -> Void) -> Bool { var l = set; change(&l); return l.isSound }
+        XCTAssertTrue(with { $0.trouble = .cancelled })
+        XCTAssertTrue(with { ($0.trouble, $0.departs) = (.cancelled, nil) })
+        XCTAssertTrue(with { ($0.at, $0.isSnoozed) = (t0 + 300.5, true) })
+        let nones = [0, -5, 1e300, .infinity, -.infinity, .nan] as [Double]
+        for none in nones {
+            XCTAssertFalse(with { $0.at = none }, "\(none)")
+            XCTAssertFalse(TripReminders.Stop(at: none, fire: t0).isSound, "\(none)")
+            XCTAssertFalse(TripReminders.Stop(at: t0, fire: none).isSound, "\(none)")
+        }
+        XCTAssertFalse(with { ($0.trouble, $0.departs) = (.cancelled, 1e300) }, "it would never end")
+        XCTAssertTrue(TripReminders.Stop(at: t0 + 600, fire: t0 + 480).isSound)
+    }
+
     func testTimeToLeave() throws {
         var m = trip(), r = TripReminders()
         XCTAssertTrue(r.offersLeave(m.f.trip, now: t0))

@@ -35,10 +35,10 @@ final class ReminderCenter: NSObject {
     init(center: NoticeCenter = SystemNotices(), defaults: UserDefaults = .standard, now: @escaping () -> Double) {
         (self.center, self.defaults, self.now) = (center, defaults, now)
         func kept<V: Decodable>(_ key: String, _: V.Type) -> V? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(V.self, from: $0) } }
-        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { max($0.at, $0.ends) > now() ? $0 : nil } }
+        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { $0.isSound && max($0.at, $0.ends) > now() ? $0 : nil } }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
-                              stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
-        lastWay = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isOver(now: now()) ? nil : $0 }
+                              stops: (kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:]).filter { $0.value.isSound })
+        lastWay = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isSound && !$0.isOver(now: now()) ? $0 : nil }
         super.init()
         center.attach(self, categories: Self.categories)
         Task { await readPermission() }

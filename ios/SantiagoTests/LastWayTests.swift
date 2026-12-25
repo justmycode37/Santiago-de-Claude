@@ -17,6 +17,18 @@ final class LastWayTests: XCTestCase {
         LastWay(leave: at(ride) - 600, ride: at(ride), from: from ?? here, asked: asked, line: "S3", stop: "Bern")
     }
 
+    func testAKeptReminderHasTimesThatAreSome() {
+        let set = LastWayReminder(way: way("00:11", asked: at("22:00")))
+        XCTAssertTrue(set.isSound)
+        for none in [0, -5, 1e300, .infinity, .nan] as [Double] {
+            for part in [\LastWay.leave, \LastWay.ride, \LastWay.asked] {
+                var r = set
+                r.way[keyPath: part] = none
+                XCTAssertFalse(r.isSound, "\(none)")
+            }
+        }
+    }
+
     func testWarnedOnceAgainWhenSoonerOrGoneAndAskedEveryMinuteFromTheWarningOn() {
         var now = at("23:00"), last = way("00:11"), asks = LastWayAsks(), told = LastWayTold(), n = 0, said: [LastWayTold.News] = []
         func until(_ time: String) {

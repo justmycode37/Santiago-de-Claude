@@ -1910,6 +1910,24 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(reminders.rules.isLeaveSet(b))
     }
 
+    /// One whose times are none is as one that cannot be read; the others stay.
+    func testAKeptReminderWithATimeThatIsNoneIsNotRead() async throws {
+        list("a", in: 120)
+        let t = try XCTUnwrap(app.journeys.timelines["a"])
+        _ = await reminders.toggleLeave(t, journey: app.journeys.keepable(t))
+        let set = try XCTUnwrap(reminders.rules.leave)
+        var none = set
+        none.at = 1e300
+        defaults.set(try JSONEncoder().encode(none), forKey: "santiago.snoozed")
+        let stops = ["a": TripReminders.Stop(at: now + 600, fire: now + 480), "b": TripReminders.Stop(at: now + 600, fire: 1e300)]
+        defaults.set(try JSONEncoder().encode(stops), forKey: "santiago.stops")
+        restart()
+        XCTAssertEqual(reminders.rules.leave?.at, set.at)
+        XCTAssertTrue(reminders.rules.isLeaveSet(t))
+        XCTAssertNil(reminders.rules.snoozed)
+        XCTAssertEqual(reminders.rules.stops.keys.sorted(), ["a"])
+    }
+
     func testATimeToLeaveBringsItsJourneyAlong() async throws {
         list("a", in: 120)
         let t = try XCTUnwrap(app.journeys.timelines["a"]), journey = app.journeys.keepable(t)
