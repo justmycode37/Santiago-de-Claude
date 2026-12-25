@@ -130,10 +130,13 @@ struct CablewayRideTests {
         let hop = VehicleHop(from: ends[0], to: ends[1], dep: 0, arr: 200, nextSeq: 1, frac: 0.5, t: 100, way: HopWayData(path: Polyline.encode(ends, precision: Polyline.hopPrecision)), mode: .cableway)
         let make = VehicleMake.of(mode: .cableway, category: "GB", operator: "", name: ""), v = MapVehicle(id: "a", hop: hop, make: make, line: ShownLine(category: "GB", number: ""), headsign: "")
         layout.step([v], at: 100, clock: 100)
-        func decks(_ r: RideWay, _ m: Double) -> RideHeights? { rides.heights(of: r, i) }
-        func placed(_ clock: Double, in3D: Bool) throws -> VehicleLayout.Placed { try #require(layout.place([v], clock: clock, decks: in3D ? decks : nil) { _, _ in .yes }.first) }
-        let flat = try placed(100, in3D: false), onWay = Self.frame.metres(try #require(flat.cars?.first).0)
-        #expect(abs(onWay.y - (10 + (onWay.x + 8) / 714 * 60)) < 0.5)
+        func placed(_ clock: Double, in3D: Bool) throws -> VehicleLayout.Placed {
+            let on: VehicleLayout.Decks? = in3D ? { ride, _ in rides.heights(of: ride, i) } : nil
+            let all = layout.place([v], clock: clock, decks: on, seen: { _, _ in .yes })
+            return try #require(all.first)
+        }
+        let flat = try placed(100, in3D: false), onWay = Self.frame.metres(try #require(flat.cars?.first).0), straight: Double = 10 + (onWay.x + 8) / 714 * 60
+        #expect(abs(onWay.y - straight) < 0.5)
         // (its rope is looked for when it is asked for)
         _ = try placed(100, in3D: true)
         await rides.settle()
