@@ -14,8 +14,8 @@ nonisolated struct BuildingSets: Codable, Equatable, Sendable {
 
     /// The days in the names of the two folders, one after the other: tiles of others are other tiles.
     var day: Int { sets.reduce(0) { all, s in all * 100_000_000 + (s.base.split(separator: "/").compactMap { $0.count == 8 ? Int($0) : nil }.last ?? 0) % 100_000_000 } }
-    /// Both sets: with only one of them half of the country would be empty.
-    var isWhole: Bool { sets.count == 2 && Set(sets.map(\.name)) == Set(Self.built.sets.map(\.name)) }
+    /// Both sets, and each as it can be: with only one of them half of the country would be empty.
+    var isWhole: Bool { sets.count == 2 && Set(sets.map(\.name)) == Set(Self.built.sets.map(\.name)) && sets.allSatisfy(\.isPlausible) }
     /// Whether their cells are the same, so that what stands may go on standing.
     func hasGrid(of other: BuildingSets) -> Bool {
         sets.count == other.sets.count && zip(sets, other.sets).allSatisfy { a, b in

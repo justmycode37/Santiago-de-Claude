@@ -57,6 +57,7 @@ are fetched when chosen. A change shows at once, without a restart.
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.
   What does not come is asked for after ever longer pauses (20 s, doubling to an hour), and never offline or out of sight. A text whose answer is
   empty (Google sends some when it is asked much) likewise, but five times at most: then it stays English until the next start.
+  So does a text whose answer has a link the text has not.
   Without a connection it says so and stays with the last language. A set of strings files is written elsewhere and moved into place whole; where that fails (a full
   disk) the one before stays in use, and it is tried again like an answer that did not come. The list of texts is read only when such a language is loaded.
 - Google sees each text on its own and may take it for something else: "Bay" was the sea's, "Coaches" a team's trainers, "Board 18:02" a
@@ -93,7 +94,7 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 
 | Host | When | What goes there |
 |---|---|---|
-| kante.omniroute.app (ours, behind Cloudflare) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; the view for live vehicles; stops, trips and trains looked at; a tapped point; a journey that is shared, kept for 400 days |
+| kante.omniroute.app (ours, behind Cloudflare) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; from 17:00 to 04:00 with the app open and Home set, the exact position with Home for the last way home, every ten minutes and every minute when it is near, and where an open journey goes that arrives in the evening ([now.md](now.md)); the view for live vehicles; stops, trips and trains looked at; a tapped point; a journey that is shared, kept for 400 days |
 | justmycode37.github.io | always | which files: places around the map's middle, station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
 | vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
 | 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |

@@ -98,7 +98,7 @@ nonisolated enum SportTrip {
         }
     }
 
-    /// The stop on the way for a plan to the top of a lift: none where it is that top, and its stay is added after.
+    /// The (last) stop on the way for a plan to the top of a lift: none where it is that top, and its stay is added after.
     static func viaToTop(_ via: SportVia?, _ top: SportPoint) -> (via: SportVia?, stayS: Double) {
         guard let via, via.place.isSame(as: SportTripPlace(title: "", point: top)) else { return (via, 0) }
         return (nil, via.stayS)

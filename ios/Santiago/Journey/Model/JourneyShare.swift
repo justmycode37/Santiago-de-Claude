@@ -20,25 +20,30 @@ nonisolated extension JourneyTimeline {
         }).joined(separator: "\n")
     }
 
+    /// One from on board is looked for from the stop passed last: early enough to walk to its platform (`ABOARD_LEAD_S`).
+    private static let aboardLeadS = 300
+    /// The stop passed last, where a journey from on board starts: wherever the trip was planned from, it is found again from there only.
+    var boarded: JourneyEnd? { rides.first.flatMap { $0.legs[0].onboard && $0.from.quay.hasPos ? JourneyEnd($0.from) : nil } }
     /// The journey on show, to be found again.
     func shown(from: JourneyEnd, to: JourneyEnd, arriveBy: Bool, options: Kante_V1_PlanOptions?) -> SharedJourney {
-        let core = journey.coreKey
-        return SharedJourney(from: from, to: to, arriveBy: arriveBy, at: Int(arriveBy ? journey.arr : journey.dep), rides: journey.ridesKey, options: options,
+        let core = journey.coreKey, lead = rides.first?.legs[0].onboard == true ? Self.aboardLeadS : 0
+        return SharedJourney(from: boarded ?? from, to: to, arriveBy: arriveBy, at: arriveBy ? Int(journey.arr) : Int(journey.dep) - lead, rides: journey.ridesKey, options: options,
                              core: core.isEmpty ? nil : core, via: via)
     }
 
     private var firstRide: Int? { steps.firstIndex { $0.kind == .ride } }
     private var lastRide: Int? { steps.lastIndex { $0.kind == .ride } }
     private func stop(_ c: Kante_V1_StopCall?, viaThere: Bool) -> JourneyEnd? {
-        guard let c, c.quay.hasPos, !c.stopName.isEmpty, !viaThere, via?.place.kanteID == nil || via?.place.kanteID != c.quay.stationID else { return nil }
-        return JourneyEnd(title: c.stopName, at: c.quay.pos.coordinate, kanteID: c.quay.stationID.hasPrefix("st:") ? c.quay.stationID : nil)
+        guard let c, c.quay.hasPos, !c.stopName.isEmpty, !viaThere,
+              via?.all.contains(where: { $0.place.kanteID == c.quay.stationID }) != true else { return nil }
+        return JourneyEnd(c)
     }
 
     /// It for a link: not from where the sender is but from the stop it boards at, a minute before (and to the stop,
-    /// likewise), unless its via is on that walk.
+    /// likewise), unless a via is on that walk.
     func forAll(_ s: SharedJourney) -> SharedJourney {
-        let v = viaSpot?.i, first = rides.first?.from, last = rides.last?.to
-        let board = stop(first, viaThere: v.map { $0 < firstRide ?? 0 } ?? false), alight = stop(last, viaThere: v.map { $0 > lastRide ?? 0 } ?? false)
+        let first = rides.first?.from, last = rides.last?.to
+        let board = stop(first, viaThere: viaSpot.map { $0.i < firstRide ?? 0 } ?? false), alight = stop(last, viaThere: spot(1).map { $0.i > lastRide ?? 0 } ?? false)
         var out = s.namedForAll(board: board, alight: alight)
         let off = s.from.isSenders && board != nil, on = s.to.isSenders && alight != nil
         if !s.arriveBy, off, let t = first?.planned(arrival: false) { out.at = Int(t) - 60 }
@@ -76,8 +81,9 @@ nonisolated extension SharedJourney {
     func shareText(now: Date = AppClock.now) -> String { "\(shareTitle): \(description ?? when(now: now))" }
 
     /// The link: kept by the engine and short, else the one that holds the journey itself. `save` keeps a record and
-    /// gives its id; refused with the options, it is asked again without.
+    /// gives its id; refused with the options, it is asked again without. Several vias go in the link itself (`fitsRecord`).
     func shareLink(save: @Sendable (Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse, engine: URL) async -> (url: URL, short: Bool)? {
+        guard fitsRecord else { return link().map { ($0, false) } }
         do {
             let kept: Kante_V1_SaveShareResponse
             do { kept = try await save(record) } catch let e as KanteError where e.reason == .refused && options != nil {
@@ -145,4 +151,9 @@ nonisolated struct JourneyCopy: Codable, Hashable, Sendable {
     }
     var data: Data? { try? JSONEncoder().encode(self) }
     var title: String { String(localized: "Your journey as it was at \(SwissTime.clock(at.kanteSeconds))") }
+}
+
+nonisolated extension JourneyEnd {
+    /// The stop of a call; its station where it has one.
+    init(_ c: Kante_V1_StopCall) { self.init(title: c.stopName, at: c.quay.pos.coordinate, kanteID: c.quay.stationID.hasPrefix("st:") ? c.quay.stationID : nil) }
 }

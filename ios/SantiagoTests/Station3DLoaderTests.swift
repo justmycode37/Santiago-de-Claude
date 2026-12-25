@@ -4,16 +4,17 @@ import XCTest
 
 /// The station loader keeps only files that decode as the station asked for.
 final class Station3DLoaderTests: XCTestCase {
-    /// Answers every request with the body and MIME type set here.
+    /// Answers every request with the body, status and MIME type set here.
     final class Stub: URLProtocol {
         nonisolated(unsafe) static var body = Data()
         nonisolated(unsafe) static var mime = "application/javascript"
+        nonisolated(unsafe) static var status = 200
         nonisolated(unsafe) static var requests = 0
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
             Stub.requests += 1
-            let r = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": Stub.mime])!
+            let r = HTTPURLResponse(url: request.url!, statusCode: Stub.status, httpVersion: nil, headerFields: ["Content-Type": Stub.mime])!
             client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Stub.body)
             client?.urlProtocolDidFinishLoading(self)
@@ -34,6 +35,7 @@ final class Station3DLoaderTests: XCTestCase {
         config.protocolClasses = [Stub.self]
         loader = Station3DLoader(session: URLSession(configuration: config), directory: dir)
         Stub.requests = 0
+        Stub.status = 200
         Stub.mime = "application/javascript"
     }
 
@@ -161,6 +163,89 @@ final class Station3DLoaderTests: XCTestCase {
         Stub.mime = "application/javascript"
         do { _ = try await loader.model("bern"); XCTFail("a portal page is not a station") } catch {}
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.js").path))
+    }
+
+    /// The made-up station with one of its numbers changed.
+    private func changed(_ number: String, to other: String) -> Data {
+        let script = String(decoding: bern, as: UTF8.self)
+        XCTAssertTrue(script.contains(number), number)
+        return Data(script.replacingOccurrences(of: number, with: other).utf8)
+    }
+
+    func testAModelWithNumbersNoStationHasIsNotKept() async {
+        for (number, other) in [(#"{"level":0,"kind":"plaza""#, #"{"level":1e19,"kind":"plaza""#), (#""id":1,"z":6"#, #""id":1,"z":1e18"#), (#""id":1,"z":6"#, #""id":0,"z":6"#),
+                                ("[0,-34,0]", "[1e10,-34,0]"), ("[0,-34,0]", "[4900,4900,0]"), (#""len":20.88"#, #""len":1e300"#), ("[-60,-50,60,24]", "[-60,-50,60,1e12]"), ("[7.4391,46.9488]", "[7.4391,90]")] {
+            Stub.body = changed(number, to: other)
+            do { _ = try await loader.model("bern"); XCTFail(other) } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline, other) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.js").path), other)
+        }
+    }
+
+    func testACompanionWithNumbersNoStationHasIsNotKept() async {
+        for (number, other) in [(#""id":1,"z":6"#, #""id":1,"z":1e18"#), (#""width":4}"#, #""width":4,"steps":9223372036854775807}"#), (#""width":4}"#, #""width":1e300}"#),
+                                (#""top":12"#, #""top":1e12"#), (#""xy":[-3,-14]"#, #""xy":[-3,1e11]"#)] {
+            Stub.body = changed(number, to: other)
+            do { _ = try await loader.solid("bern"); XCTFail(other) } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline, other) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.solid.js").path), other)
+        }
+    }
+
+    func testACachedFileWithNumbersNoStationHasIsReplaced() async throws {
+        let file = dir.appendingPathComponent("bern.js")
+        try changed(#""len":20.88"#, to: #""len":1e300"#).write(to: file)
+        Stub.body = bern
+        let m = try await loader.model("bern")
+        XCTAssertEqual(m.graph.edges.first?.len, 20.88)
+        XCTAssertEqual(Stub.requests, 1)
+        XCTAssertEqual(try Data(contentsOf: file), bern)
+    }
+
+    func testAFileOfAnyRealSizeIsReadAndALongerOneIsNot() async throws {
+        let file = dir.appendingPathComponent("bern.js"), most = Station3DLoader.maxBytes
+        // (what follows the station in its script is passed over)
+        Stub.body = bern + Data(repeating: 0x20, count: most + 1 - bern.count)
+        do { _ = try await loader.model("bern"); XCTFail("too long") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        Stub.body.removeLast()
+        let m = try await loader.model("bern")
+        XCTAssertEqual(m.key, "bern")
+        XCTAssertEqual(try Data(contentsOf: file).count, most)
+    }
+
+    func testNoFileIsNoStationAndABrokenServerSaysSo() async {
+        Stub.body = portal
+        for (status, want) in [(404, .unknownStation), (500, .download("HTTP 500")), (203, .download("HTTP 203"))] as [(Int, Station3DLoader.LoadError)] {
+            Stub.status = status
+            do { _ = try await loader.model("bern"); XCTFail("\(status)") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, want) }
+        }
+    }
+
+    /// A pack with one made-up layout: two levels and the stairs between them.
+    private func pack(levels: String = "0,1", stairs: String = "0,1", label: String = "0,5") -> Data {
+        Data(#"{"built":"2026-12-09","stations":{"8500016":{"name":"Test","origin":[7.5,47],"bbox":[-50,-20,50,20],"levels":[\#(levels)],"slabs":[],"tracks":[],"rooms":[],"walls":[],"stairs":[[\#(stairs),[[0,0],[10,0]],"stairs"]],"lifts":[],"labels":[[\#(label),0,"1",""]],"evidence":[]}}}"#.utf8)
+    }
+
+    func testALayoutWithLevelsNoStationHasIsNone() throws {
+        let (model, solid) = try StationLayout.decode(pack(), uic: "8500016")
+        XCTAssertEqual(model.levels.map(\.z), [0, 4.5])
+        XCTAssertEqual(solid.connectors.map(\.steps), [26])
+        XCTAssertTrue(model.isPlausible && solid.isPlausible)
+        XCTAssertThrowsError(try StationLayout.decode(pack(stairs: "0,1e300"), uic: "8500016"))
+        XCTAssertThrowsError(try StationLayout.decode(pack(stairs: "-1e19,0"), uic: "8500016"))
+        XCTAssertThrowsError(try StationLayout.decode(pack(levels: "0,1e300"), uic: "8500016"))
+    }
+
+    func testALayoutWithNumbersNoStationHasIsNotKept() async throws {
+        let file = dir.appendingPathComponent("layouts-85000.json").path
+        for bad in [pack(stairs: "0,1e300"), pack(label: "0,1e12"), pack(levels: "0,0")] {
+            Stub.body = bad
+            do { _ = try await loader.model("rail-8500016"); XCTFail("no such station") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+        }
+        Stub.body = pack()
+        let m = try await loader.model("rail-8500016")
+        XCTAssertEqual(m.name, "Test")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file))
     }
 
     func testAnotherStationsFileIsNotKept() async {

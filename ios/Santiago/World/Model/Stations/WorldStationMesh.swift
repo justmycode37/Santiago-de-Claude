@@ -42,9 +42,11 @@ nonisolated struct WorldStationMesh: Sendable {
     struct Piece: Sendable {
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
         var spans = [Range<Int>](repeating: 0..<0, count: 3)
-        /// Not 0: only this surveyed building, which a landmark may stand for.
+        /// Not 0: only this surveyed building, which a landmark may stand for, or the rails on a landmark's bridge.
         var key: UInt64 = 0
     }
+    /// A landmark's bridge that has its rails itself: by which key it is known, its middle in the station's metres, and how far they go from there.
+    struct Carrier: Sendable { var key: UInt64, middle: SIMD2<Float>, reach: Float }
 
     var step: Float
     var vertices: [StationVertex] = [], indices: [UInt32] = [], pieces: [Piece] = [], mouths: [StationMouth] = []
@@ -59,10 +61,10 @@ nonisolated struct WorldStationMesh: Sendable {
 
     static let piece: Float = 110
 
-    init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = [], clock: (hour: Int, minute: Int) = (10, 8), isFilm: Bool = false) {
+    init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = [], carriers: [Carrier] = [], clock: (hour: Int, minute: Int) = (10, 8), isFilm: Bool = false) {
         step = max(0.02, reach / 32_000)
         var b = Builder(step: step, letters: letters)
-        (b.apart, b.clock, b.isFilm) = (apart, clock, isFilm)
+        (b.apart, b.carriers, b.clock, b.isFilm) = (apart, carriers, clock, isFilm)
         b.build(plan)
         // The solid triangles, piece by piece and level by level, so that neighbours at the same level are one draw.
         let cells = b.cells()
@@ -96,7 +98,7 @@ private nonisolated struct Builder {
     /// The buildings a landmark may stand for: pieces of their own.
     /// Stops of trams and buses, which have no tracks of their own.
     var inStreet = false
-    var apart: Set<UInt64> = [], keyed: [(key: UInt64, solids: Range<Int>)] = []
+    var apart: Set<UInt64> = [], carriers: [WorldStationMesh.Carrier] = [], keyed: [(key: UInt64, solids: Range<Int>)] = []
     /// Where new faces go, and for which levels.
     enum Goal { case solid, well, tail, text, glass, wire, pane }
     var goal = Goal.solid, levels = Builder.all
@@ -206,10 +208,26 @@ private nonisolated struct Builder {
         func part(_ a: Float, _ b: Float) -> [P] { [cut(a)] + zip(t.line, d).filter { $0.1 > a + 0.05 && $0.1 < b - 0.05 }.map(\.0) + [b >= all ? t.line.last! : cut(b)] }
         if from > 0 { goal = .tail; ribbon(part(0, from), t, start: 0) { $0 / from }; goal = .solid }
         if to < all { goal = .tail; ribbon(part(to, all), t, start: to) { 1 - $0 / (all - to) }; goal = .solid }
-        line = part(from, to)
-        guard line.count > 1, to - from > 0.5 else { return }
+        guard to - from > 0.5 else { return }
+        for p in carried(t, d, from...to) {
+            let first = solid.count
+            line = part(p.from, p.to)
+            lay(line, t, start: p.from)
+            // (it goes when the landmark comes, which has rails of its own)
+            if p.key != 0 { keyed.append((p.key, first..<solid.count)) }
+        }
+        for r in t.wires {
+            let a = max(from, r.lowerBound), b = min(to, r.upperBound)
+            if b - a > 5 { let l = part(a, b); wire(l, Self.across(l)) }
+        }
         levels = Self.all
-        ribbon(line, t, start: from) { _ in 1 }
+    }
+
+    /// The bed, and near by the rails on it.
+    mutating func lay(_ line: [P], _ t: WorldStationPlan.Track, start: Float) {
+        guard line.count > 1 else { return }
+        levels = Self.all
+        ribbon(line, t, start: start) { _ in 1 }
         // rails
         levels = Self.near; tone = .rail; shade = 1; foot = nil
         let w = Self.across(line), half = t.gauge / 2 + 0.036
@@ -223,11 +241,33 @@ private nonisolated struct Builder {
         if t.rack {
             for i in 1..<line.count { let up = P(0, 0, 0.03), a = line[i - 1] + up, b = line[i] + up, x = w[i - 1] * 0.05, y = w[i] * 0.05, h = P(0, 0, 0.16); quad(a - x, b - y, b + y, a + x); quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h) }
         }
-        for r in t.wires {
-            let a = max(from, r.lowerBound), b = min(to, r.upperBound)
-            if b - a > 5 { let l = part(a, b); wire(l, Self.across(l)) }
-        }
         levels = Self.all
+    }
+
+    /// A track cut where it comes onto a landmark's bridge and leaves it: metres along it, and that one's key, 0 for the rest. `d`: how far along its corners are.
+    func carried(_ t: WorldStationPlan.Track, _ d: [Float], _ all: ClosedRange<Float>) -> [(from: Float, to: Float, key: UInt64)] {
+        var on: [(from: Float, to: Float, key: UInt64)] = []
+        if t.onBridge { for c in carriers {
+            var span: (Float, Float)?
+            for i in t.line.indices.dropFirst() {
+                let a = SIMD2(t.line[i - 1].x, t.line[i - 1].y) - c.middle, u = SIMD2(t.line[i].x, t.line[i].y) - c.middle - a, l = simd_length_squared(u)
+                guard l > 1e-6 else { continue }
+                let m = -simd_dot(a, u) / l, h = (c.reach * c.reach - simd_length_squared(a + u * m)) / l
+                guard h > 0 else { continue }
+                let from = max(0, m - h.squareRoot()), to = min(1, m + h.squareRoot())
+                guard from < to else { continue }
+                let long = d[i] - d[i - 1]
+                span = (span?.0 ?? d[i - 1] + long * from, d[i - 1] + long * to)
+            }
+            if let s = span, min(s.1, all.upperBound) - max(s.0, all.lowerBound) > 0.5 { on.append((max(s.0, all.lowerBound), min(s.1, all.upperBound), c.key)) }
+        } }
+        var out: [(from: Float, to: Float, key: UInt64)] = [], at = all.lowerBound
+        for p in on.sorted(by: { $0.from < $1.from }) where p.to > at {
+            if p.from - at > 0.05 { out.append((at, p.from, 0)) }
+            out.append((max(at, p.from), p.to, p.key)); at = p.to
+        }
+        if all.upperBound - at > 0.05 || out.isEmpty { out.append((at, all.upperBound, 0)) }
+        return out
     }
 
     mutating func ribbon(_ line: [P], _ t: WorldStationPlan.Track, start: Float, _ share: (Float) -> Float) {

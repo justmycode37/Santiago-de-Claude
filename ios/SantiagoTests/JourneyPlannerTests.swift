@@ -7,6 +7,7 @@ import XCTest
 final class JourneyPlannerTests: XCTestCase {
     private let bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.439), zurich = CLLocationCoordinate2D(latitude: 47.378, longitude: 8.54)
     private let pin = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5, kanteID: "poi:1"), stayS: 900)
+    private let olten = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 47.35, longitude: 7.9, kanteID: "st:o"), stayS: 0)
     private let atEnd = KanteError(reason: .refused, code: 3, message: "engine: a via station or place is an end of the journey")
 
     /// Answers from a list, and notes what was asked.
@@ -34,7 +35,6 @@ final class JourneyPlannerTests: XCTestCase {
     func testAViaGoesAsAPlaceOrAsAStationToAnOlderEngine() {
         XCTAssertEqual(request(via: pin).via.first?.place.id, "", "only a station by its id")
         XCTAssertEqual(request(via: pin).via.first?.stayS, 900)
-        let olten = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 47.35, longitude: 7.9, kanteID: "st:o"), stayS: 0)
         XCTAssertEqual(request(via: olten).via.first?.place.id, "st:o")
         XCTAssertEqual(request(via: olten, byPlace: false).via.first?.station, "st:o")
         XCTAssertFalse(request(via: olten, byPlace: false).via.first!.hasPlace)
@@ -51,6 +51,26 @@ final class JourneyPlannerTests: XCTestCase {
         let stays = await e.stays, pages = await e.asked.map(\.page)
         XCTAssertEqual(stays, [900, nil, 900, nil])
         XCTAssertEqual(pages, ["", "", "e1", "e1"])
+    }
+
+    func testOneOfSeveralViasIsNotLeftOut() async throws {
+        let both = JourneyVia.chain([pin, olten])!
+        XCTAssertEqual(request(via: both).via.map(\.stayS), [pin.stayS, olten.stayS].map(UInt32.init))
+        XCTAssertEqual(request(via: .chain([olten, olten])!, byPlace: false).via.map(\.station), ["st:o", "st:o"])
+        for (message, says) in [("engine: a via station or place is an end of the journey", "A via stop is too close"),
+                                ("engine: two via places in a row are within walking distance of each other: give them as one via", "Two via stops in a row")] {
+            let refusal = KanteError(reason: .refused, code: 3, message: message), e = Engine { _ in throw refusal }
+            do {
+                _ = try await e.planner.journeys(request(via: both), lessOutside: false)
+                XCTFail("refused")
+            } catch { XCTAssertEqual(JourneyPlanner.viaRefusal(error)?.hasPrefix(says), true) }
+            let asked = await e.asked.count
+            XCTAssertEqual(asked, 1, "nor asked without them")
+        }
+        XCTAssertNil(JourneyPlanner.viaRefusal(KanteError(reason: .refused, code: 3, message: "engine: no such place")))
+        let meta = Kante_V1_Meta.with { $0.features = ["via"] }
+        XCTAssertEqual(JourneyTrip.viaBy(.chain([olten, olten])!, meta), .station)
+        XCTAssertEqual(JourneyTrip.viaBy(both, meta), .none, "an older engine takes stations only")
     }
 
     func testOnlyTheCompanionLeavesTheViaOut() async throws {

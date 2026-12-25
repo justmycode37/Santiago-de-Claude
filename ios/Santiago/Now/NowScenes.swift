@@ -8,7 +8,8 @@ enum NowScenes {
         #if DEBUG
         // (before the simulator's own place is there)
         if let scene = DebugScene.requested?.name, let accuracy = ["now-rough": 3000.0, "now-missing": -1][scene] { place(app, accuracy: accuracy, isPrecise: scene != "now-rough") }
-        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder"].contains(scene) else { return nil }
+        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder", "now-last-way", "now-last-way-near"].contains(scene) else { return nil }
+        if scene.hasPrefix("now-last-way") { evening() }
         let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
         let here = LatLon(lat: 46.9490, lon: 7.4390)
         store.show(scene == "now-first" ? [] : cards(scene), here: scene == "now-finding" ? nil : here) // (the simulator may have searched before)
@@ -44,7 +45,22 @@ enum NowScenes {
         "now-lost": { app, _ in SearchScenes.fill(); app.page = .now; try? await Task.sleep(for: .seconds(6)); place(app, accuracy: 800) },
         // a reminder set for a trip whose page is closed
         "now-reminder": { app, _ in SearchScenes.fill(); app.page = .now; await LiveScenes.remind() },
+        // the last way home, two hours ahead and with a quarter of an hour to go
+        "now-last-way": { app, _ in SearchScenes.fill(); app.page = .now; lastWay(in: 7200) },
+        "now-last-way-near": { app, _ in SearchScenes.fill(); app.page = .now; lastWay(in: 15 * 60 + 30) },
     ]
+
+    /// The last way home is an evening's: the app runs at 21:20 (Swiss time).
+    private static func evening() {
+        guard !AppClock.shared.isSimulated, let date = AppClock.parse(SwissTime.posix("yyyy-MM-dd").string(from: .now) + " 21:20") else { return }
+        AppClock.shared.start(at: date)
+    }
+
+    private static func lastWay(in s: Double) {
+        evening()
+        let now = AppClock.now.timeIntervalSince1970
+        LastWayStore.ofScenes?.stand(LastWay(leave: now + s, ride: now + s + 480, from: LatLon(lat: 46.9490, lon: 7.4390), asked: now, line: "S3", stop: "Bern"))
+    }
 
     private static func place(_ app: AppModel, accuracy: Double, isPrecise: Bool = true) {
         app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9490, longitude: 7.4390), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: .now))
