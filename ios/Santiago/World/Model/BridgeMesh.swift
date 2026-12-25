@@ -69,6 +69,10 @@ nonisolated struct BridgeMesh {
     private var modelled: Set<UInt32> = []
     /// The decks that others have beside them (`runs`), by piece.
     var others: [Int: Beside] = [:]
+    /// The slip roads that run out beside a carriageway of this square (`BridgeJoints.Lane`): much further than the survey's line goes, so they are looked for once for all.
+    var laned: [(piece: Int, deck: Beside)] = []
+    /// The ends drawn here that leave the survey's line, and so many metres before them (for the test that no joint leaves a hole).
+    private(set) var hooks: [(piece: Int, end: Int, from: Double)] = []
     private var made = [[UInt32]](repeating: [], count: Layer.allCases.count)
     /// What was made up to here is one of the `runs`.
     private mutating func close() {
@@ -95,12 +99,13 @@ nonisolated struct BridgeMesh {
         var on: [Int: [Int]] = [:]
         for i in order { if let b = file.pieces[i].body { on[b, default: []].append(i) } }
         // (asked for by all of their neighbours, too: once is enough)
-        let joints = BridgeJoints(index: index) { i in
+        let joints = BridgeJoints(index: index, frame: frame) { i in
             let p = file.pieces[i], m = Self.margins(p)
             let given = Line(p.points.map { bare.point(file.points[$0]) }, [SIMD2(Double(p.width) / 2 + m.x, Double(p.width) / 2 + m.y)]), rest = bare.settled(given, p.goesOn, stays: file.stays(i))
             return BridgeJoints.Deck(line: rest.line, half: Double(p.width) / 2 + (m.x + m.y) / 2, sink: bare.sink(i, p), rest: rest)
         }
         let plan = Plan(joints: joints, on: on, isLong: isLong)
+        if isWhole { findLanes(pieces, joints) }
         func has(_ ids: Set<UInt32>, _ i: Int) -> Bool { !ids.isEmpty && ids.contains(file.pieces[i].id) }
         // Each that may be swapped is on its own, with the body it lies on and what else does.
         var groups: [(body: Int?, pieces: [Int])] = [], isIn: Set<Int> = [], bodies: Set<Int> = []
@@ -120,6 +125,23 @@ nonisolated struct BridgeMesh {
             if runs[first...].contains(where: { $0.contains { !$0.isEmpty } }) { self.swaps.append(Swap(ids: swaps.intersection(g.pieces.map { file.pieces[$0].id }), plain: first, gone: first + 1)) }
         }
         pack()
+    }
+
+    private mutating func findLanes(_ pieces: [Int], _ joints: BridgeJoints) {
+        var (low, high) = (SIMD2(repeating: Double.infinity), SIMD2(repeating: -Double.infinity))
+        for i in pieces where BridgeJoints.has(index.file.pieces[i].way) && (index.file.pieces[i].goesOn.first || index.file.pieces[i].goesOn.last) {
+            for k in index.file.pieces[i].points { let p = point(index.file.points[k]), q = SIMD2(p.x, p.y); (low, high) = (simd_min(low, q), simd_max(high, q)) }
+        }
+        guard low.x <= high.x else { return }
+        let far = SIMD2(repeating: BridgeJoints.runsOut + 10)
+        var found: [Int] = []
+        index.pieces(from: frame.place(low - far), to: frame.place(high + far)) { i in if (0..<2).contains(where: { joints.turns(i, $0) && joints.lane(i, $0) != nil }) { found.append(i) } }
+        for i in found {
+            let r = joints.led(i), p = index.file.pieces[i]
+            var b = Beside(r.line, room: 0)
+            for (e, isOn) in [p.goesOn.first, p.goesOn.last].enumerated() where isOn && r.lanes[e] == nil { b.open(e) }
+            laned.append((i, b))
+        }
     }
 
     /// What is the same for all bridges of the square.
@@ -143,8 +165,9 @@ nonisolated struct BridgeMesh {
         for i in pieces {
             let p = file.pieces[i], on = p.body.flatMap { gone.contains($0) ? nil : $0 }
             guard !without.contains(p.id), ((on.map { lengths[$0] ?? 0 } ?? joints.deck(i).line.length) >= Self.long) == plan.isLong else { continue }
-            let rest = joints.deck(i).rest, m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
-            let thick = min(Self.thick(p.way), 0.25 + rest.line.length * 0.04), sink = sink(i, p)
+            let rest = joints.led(i), m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
+            for e in 0..<2 { if let l = joints.lane(i, e) { hooks.append((i, e, l.from)) } }
+            let thick = min(Self.thick(p.way), 0.25 + rest.line.length * 0.04), sink = self.sink(i, p)
             // (where two of them meet they overlap: never at one height, or they would flicker; rails in a road stay on top)
             let ends = [joints.end(i, 0), joints.end(i, 1)]
             if on == nil {
@@ -170,7 +193,7 @@ nonisolated struct BridgeMesh {
     private mutating func whole(_ rest: Rest, _ structure: BridgeFile.Structure, _ goesOn: BridgeFile.Ends, _ kind: Kind, build: Int?, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double, thick: Double, sink: Double,
                                 ends: [BridgeJoints.End?] = [nil, nil], fades: Bool = true, own: (Int) -> Bool) {
         if structure == .ramp { return ramp(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, sink: sink, ends: ends) }
-        let stand = plan(rest.line, structure, build, kind, thick: thick, own: own)
+        let stand = plan(rest, structure, build, kind, thick: thick, own: own)
         let d = deck(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: stand, thick: thick, sink: sink, ends: ends)
         for e in 0..<2 where fades && rest.lands[e] && (tone < Self.body || !kind.isRail) { apron(d, e, tone: tone, width: width, margins: margins, painted: painted) }
         guard structure != .dam else { return walls(rest.line, thick: thick + sink) }
@@ -342,7 +365,7 @@ nonisolated struct BridgeMesh {
             Vertex(x: small(c.p.x, step), y: small(c.p.y, step), z: small(c.p.z - base, step), beside: small(c.beside, 0.01), nx: Int8(c.n.x * 127), ny: Int8(c.n.y * 127), nz: Int8(c.n.z * 127),
                    tone: c.tone, edge: UInt16(min(65_535, max(0, c.edge * 100))), high: small(c.high, c.tone >= Self.laid ? 0.01 : 0.1))
         }
-        (corners, others) = ([], [:])
+        (corners, others, laned) = ([], [:], [])
     }
 }
 

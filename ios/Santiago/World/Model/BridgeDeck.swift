@@ -31,6 +31,24 @@ nonisolated extension BridgeMesh {
         var lands = [false, false]
         /// … or it is far above it, and nothing goes on.
         var hangs = [false, false]
+
+        /// A slip road that runs out beside a carriageway there (`BridgeJoints.Lane`).
+        struct Lane {
+            /// Metres of the line that are not the survey's, and the last ones of those, with one side on the carriageway: its right one, as the line runs, or its left one.
+            var long: Double, over: Double, isRight: Bool
+            /// The carriageway's pieces.
+            var onto: Set<Int>
+        }
+        var lanes: [Lane?] = [nil, nil]
+        /// Metres the line begins before the survey's.
+        var start = 0.0
+        /// Where it stands on its own: a lane beside a carriageway is held by what holds that.
+        var free: ClosedRange<Double> { let a = lanes[0]?.long ?? 0; return a...max(a, line.length - (lanes[1]?.long ?? 0)) }
+        /// Whether a side lies on a carriageway so many metres along a line that is this one there: then it has neither an edge nor a line. Less than none: its left one; more: its right one.
+        func open(_ s: Double, _ whole: Double) -> Int {
+            for (e, lane) in lanes.enumerated() { if let lane, (e == 0 ? s : whole - s) < lane.over + 0.01 { return lane.isRight ? 1 : -1 } }
+            return 0
+        }
     }
     func settled(_ given: Line, _ goesOn: BridgeFile.Ends, stays: Bool) -> Rest {
         var out = Rest(line: given)
@@ -106,7 +124,8 @@ nonisolated extension BridgeMesh {
             let off = SIMD2(d.y, -d.x) * bent, side = SIMD3(d.y, -d.x, 0), high = clear(p)
             let left = line.sides[i].x, right = line.sides[i].y, round = min(0.3, (left + right) / 6)
             // What is painted along its edge stays there also where one side gets wider: it is as far from the middle of both sides.
-            let ways = SIMD2(left - margins.x, right - margins.y), middle = (ways.x - ways.y) / 2
+            // (a line beside the carriageway would be another one next to that one's: it falls out)
+            let open = rest.open(line.along[i], whole), ways = SIMD2(left - (open < 0 ? -1 : margins.x), right - (open > 0 ? -1 : margins.y)), middle = (ways.x - ways.y) / 2
             var paint = max(0.1, (ways.x + ways.y) / 2)
             if isPainted, !isWider {
                 for e in 0..<2 where rest.lands[e] {
@@ -123,29 +142,32 @@ nonisolated extension BridgeMesh {
                 add(-left, 0, up)
                 add(right, 0, up)
             case .board, .slab:
-                add(-left, 0, simd_normalize(up - side))
+                add(-left, 0, open < 0 ? up : simd_normalize(up - side))
                 add(-left + round, 0, up)
                 add(right - round, 0, up)
-                add(right, 0, simd_normalize(up + side))
+                add(right, 0, open > 0 ? up : simd_normalize(up + side))
             }
+            // (nor is there a step down to it)
+            func edge(_ deep: Double, _ sign: Int) -> Double { open == sign ? 0 : deep }
             switch shape {
             case .strip, .board:
-                add(right, thick, simd_normalize(side - up * 0.35))
-                add(-left, thick, simd_normalize(-side - up * 0.35))
+                add(right, edge(thick, 1), simd_normalize(side - up * 0.35))
+                add(-left, edge(thick, -1), simd_normalize(-side - up * 0.35))
             case .slab:
                 let inner = min(1, (left + right) / 6)
-                add(right, thick * 0.6, simd_normalize(side - up * 0.35))
+                add(right, edge(thick * 0.6, 1), simd_normalize(side - up * 0.35))
                 add(right - inner, thick, -up)
                 add(-left + inner, thick, -up)
-                add(-left, thick * 0.6, simd_normalize(-side - up * 0.35))
+                add(-left, edge(thick * 0.6, -1), simd_normalize(-side - up * 0.35))
             case .box:
                 // The edge of a plate that reaches out over the beam; each face has its own tone.
-                let deep = under!.depth(line.along[i], whole), wide = (left + right) / 2, m = (right - left) / 2, web = wide * 0.56, foot = wide * 0.46
+                // (a lane's gets less deep as it gets narrower)
+                let full = under!.depth(line.along[i], whole), deep = open == 0 ? full : min(full, 0.7 + (left + right) * 0.6), wide = (left + right) / 2, m = (right - left) / 2, web = wide * 0.56, foot = wide * 0.46
                 for s in [1.0, -1] {
-                    let e = s > 0 ? right : -left, o = side * s
+                    let e = s > 0 ? right : -left, o = side * s, rim = edge(0.4, s > 0 ? 1 : -1)
                     add(e, 0, simd_normalize(o - up * 0.2))
-                    add(e, 0.4, simd_normalize(o - up * 0.2))
-                    add(e, 0.4, -up)
+                    add(e, rim, simd_normalize(o - up * 0.2))
+                    add(e, rim, -up)
                     add(m + web * s, 0.65, -up)
                     add(m + web * s, 0.65, simd_normalize(o - up * 0.15))
                     add(m + foot * s, deep, simd_normalize(o - up * 0.15))

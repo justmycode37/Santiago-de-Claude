@@ -45,11 +45,11 @@ nonisolated extension BridgeMesh {
 
     // MARK: Which
 
-    func plan(_ line: Line, _ given: BridgeFile.Structure, _ build: Int?, _ kind: Kind, thick: Double, own: (Int) -> Bool) -> Stand {
+    func plan(_ rest: Rest, _ given: BridgeFile.Structure, _ build: Int?, _ kind: Kind, thick: Double, own: (Int) -> Bool) -> Stand {
         // (nearly every truss under a road or a path that nothing is measured of is in the walls of a covered bridge of wood, and that is there with the houses)
         let structure = given == .truss && !kind.isRail && build.map({ index.file.builds[$0].depth <= 0 }) ?? true ? .beam : given
         var out = Stand(structure: structure, thick: thick)
-        let l = line.length
+        let line = rest.line, l = line.length
         guard line.points.count > 1, !structure.isBank else { return out }
         for i in 1..<max(2, Int(l / 8)) { out.most = max(out.most, clear(line.at(min(l, Double(i) * 8)).p) - thick) }
         let wide = line.widest, given = build.map { index.file.builds[$0] }
@@ -57,7 +57,7 @@ nonisolated extension BridgeMesh {
             out.isAbove = given.isAbove
             for i in given.supports {
                 let s = index.file.supports[i], n = given.supports.count { abs(index.file.supports[$0].at - s.at) < 0.6 }
-                out.posts.append(Post(at: Double(s.at), beside: Double(s.beside), long: Double(s.long), wide: Double(s.wide), turn: Double(s.turn), isRound: s.isRound, kind: s.kind, high: Double(s.high), count: s.wide == 0 && s.beside == 0 ? 0 : n))
+                out.posts.append(Post(at: Double(s.at) + rest.start, beside: Double(s.beside), long: Double(s.long), wide: Double(s.wide), turn: Double(s.turn), isRound: s.isRound, kind: s.kind, high: Double(s.high), count: s.wide == 0 && s.beside == 0 ? 0 : n))
             }
         } else if structure == .arch, l >= 9, out.most > 3 {
             // The usual viaduct of stone: 20 m from pier to pier; one that is short is a single arch, and a wide road's have more room.
@@ -75,6 +75,7 @@ nonisolated extension BridgeMesh {
             let n = Int((l / span).rounded())
             if n > 1 { out.posts = (1..<n).map { Post(at: l * Double($0) / Double(n)) } }
         }
+        if rest.lanes.contains(where: { $0 != nil }) { let free = rest.free; out.posts.removeAll { !free.contains($0.at) } }
         out.held = [0]
         for p in out.posts where p.at > 0.5 && p.at < l - 0.5 { out.held.append(p.at) }
         out.held.append(l)
