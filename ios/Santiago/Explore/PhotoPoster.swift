@@ -4,8 +4,12 @@ import SwiftUI
 /// its own (`PhotoShade`), as far as white needs on this very photo. All of that is made into its picture beside the main thread (`PhotoFinish`).
 struct PhotoPoster<Words: View>: View {
     let photo: ExplorePhoto?
-    /// The place's own, for which `photo` stands until it is loaded: that is done here, as soon as this is on the screen or the next to come.
+    /// The place's own, to be loaded: that is done here, as soon as this is on the screen or the next to come.
     var next: ExplorePhoto?
+    /// Without a photo it is a plain card in the tone of this one.
+    var tone: ExplorePhoto?
+    /// The one the page opens with: made before anybody looks (`PhotoStage`).
+    var isFirst = false
     /// Where the words stand.
     var edge: VerticalEdge = .bottom
     /// It goes slower than its words as one swipes.
@@ -33,7 +37,7 @@ struct PhotoPoster<Words: View>: View {
 
     private struct Shown {
         var file: String
-        var image: CGImage
+        var image: FinishedPhoto
         /// The new one lies over the last.
         var turn: Int
     }
@@ -42,11 +46,13 @@ struct PhotoPoster<Words: View>: View {
         var file: String?
         var isNear: Bool
         var size: CGSize
+        var turn: Int
     }
 
     /// All its picture depends on.
     private struct Wanted: Equatable, Sendable {
         var file: String?
+        var isMade: Bool
         var size: CGSize
         var words: CGFloat
         var isFromTop: Bool
@@ -56,7 +62,7 @@ struct PhotoPoster<Words: View>: View {
     }
 
     private var wanted: Wanted {
-        Wanted(file: photo?.file, size: size, words: wordsHeight, isFromTop: edge == .top, clock: clock, contrast: contrast == .increased ? PhotoShade.strong : PhotoShade.words,
+        Wanted(file: photo?.file, isMade: gallery.stage.makes(first: isFirst), size: size, words: wordsHeight, isFromTop: edge == .top, clock: clock, contrast: contrast == .increased ? PhotoShade.strong : PhotoShade.words,
                end: softEnd > 0 ? PhotoFinish.End(length: softEnd, page: Self.page(scheme), isBlurred: !isPlain) : nil)
     }
 
@@ -73,7 +79,7 @@ struct PhotoPoster<Words: View>: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .onGeometryChange(for: Bool.self) { Self.isNear($0) } action: { isNear = $0 }
             .task(id: wanted) { await show() }
-            .task(id: Ask(file: next?.file, isNear: next != nil && isNear, size: size)) { await load() }
+            .task(id: Ask(file: next?.file, isNear: next != nil && isNear && gallery.stage.makes(first: isFirst), size: size, turn: gallery.shelf.turn)) { await load() }
     }
 
     /// On the screen, or beside or below it so near that it comes next.
@@ -93,18 +99,21 @@ struct PhotoPoster<Words: View>: View {
     }
 
     private func show() async {
-        guard let photo, size.width > 1, size.height > 1, Words.self == EmptyView.self || wordsHeight > 0 else { return }
         let wanted = wanted
-        if shown?.file != photo.file, let soon = gallery.ready(photo, in: size, scale: scale, height: height), let image = await Self.finished(soon, wanted) {
+        guard wanted.isMade, let photo else { return shown = nil }
+        guard size.width > 1, size.height > 1, Words.self == EmptyView.self || wordsHeight > 0 else { return }
+        var soon: PhotoPicture?
+        if shown?.file != photo.file, let ready = gallery.ready(photo, in: size, scale: scale, height: height), let image = await Self.finished(ready, wanted) {
             guard !Task.isCancelled else { return }
             change(to: image, of: photo)
+            soon = ready
         }
-        guard let picture = await gallery.picture(photo, in: size, scale: scale, height: height), !Task.isCancelled, let image = await Self.finished(picture, wanted), !Task.isCancelled else { return }
+        guard let picture = await gallery.picture(photo, in: size, scale: scale, height: height), picture !== soon, !Task.isCancelled, let image = await Self.finished(picture, wanted), !Task.isCancelled else { return }
         change(to: image, of: photo)
     }
 
     /// Another photo comes softly over the last one; the same one in another size is simply there.
-    private func change(to image: CGImage, of photo: ExplorePhoto) {
+    private func change(to image: FinishedPhoto, of photo: ExplorePhoto) {
         let isSame = shown?.file == photo.file
         withAnimation(isSame ? nil : .easeInOut(duration: still ? 0.25 : photoFade)) { shown = Shown(file: photo.file, image: image, turn: (shown?.turn ?? 0) + (isSame ? 0 : 1)) }
     }
@@ -117,17 +126,18 @@ struct PhotoPoster<Words: View>: View {
         return PhotoGround.Pixel(red: Double(c.red), green: Double(c.green), blue: Double(c.blue))
     }
 
-    @concurrent private static func finished(_ p: PhotoPicture, _ w: Wanted) async -> CGImage? {
-        PhotoFinish.of(p.ground, image: p.size, in: w.size, words: w.words, isFromTop: w.isFromTop, clock: w.clock, contrast: w.contrast, end: w.end).made(of: p.image, in: w.size)
+    /// (in the same line as they are decoded: ten at once would be 200 MB for a moment)
+    private static func finished(_ p: PhotoPicture, _ w: Wanted) async -> FinishedPhoto? {
+        await ExploreGallery.line.turn { PhotoFinish.of(p.ground, image: p.size, in: w.size, words: w.words, isFromTop: w.isFromTop, clock: w.clock, contrast: w.contrast, end: w.end).made(of: p.image, in: w.size).map(FinishedPhoto.init) }
     }
 
     // MARK: Drawing
 
     private var look: some View {
         ZStack {
-            tone
+            plain
             if let shown {
-                Image(decorative: shown.image, scale: 1).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
+                Image(decorative: shown.image.image, scale: 1).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
                     .id(shown.turn)
                     // (the last one stays whole under it until it is covered: no colour shines through between them)
                     .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.linear(duration: 0.1).delay(photoFade))))
@@ -148,11 +158,12 @@ struct PhotoPoster<Words: View>: View {
             }
     }
 
-    /// Its colour until it is there, dark enough for the words.
-    private var tone: some View {
-        let p = photo.map(\.pixel) ?? PhotoGround.Pixel(red: 0.3, green: 0.36, blue: 0.4), ground = PhotoGround(width: 1, height: 1, pixels: [p])
+    /// Its colour until it is there, dark enough for the words, and a little darker further down.
+    private var plain: some View {
+        let p = (photo ?? tone).map(\.pixel) ?? PhotoGround.Pixel(red: 0.3, green: 0.36, blue: 0.4), ground = PhotoGround(width: 1, height: 1, pixels: [p])
         let s = PhotoShade.needed([p], hue: ground.hue, contrast: contrast == .increased ? PhotoShade.strong : PhotoShade.words)
-        return Color(red: p.red * s.red, green: p.green * s.green, blue: p.blue * s.blue).overlay(alignment: .bottom) {
+        func colour(_ by: Double) -> Color { Color(red: p.red * s.red * by, green: p.green * s.green * by, blue: p.blue * s.blue * by) }
+        return LinearGradient(colors: [colour(1), colour(0.62)], startPoint: .top, endPoint: .bottom).overlay(alignment: .bottom) {
             if softEnd > 0 {
                 LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(PhotoFinish.Shade.eased(Double($0) / 11.5)), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
                     .frame(height: softEnd)

@@ -13,9 +13,11 @@ actor PhotoDoor {
     func pass<T: Sendable>(_ name: String, _ load: @Sendable () async -> T?) async -> T? {
         guard await enter(name) else { return nil }
         defer { leave(name) }
-        guard !Task.isCancelled, .now >= closedUntil else { return nil }
+        guard !Task.isCancelled, !isClosed else { return nil }
         return await load()
     }
+
+    var isClosed: Bool { .now < closedUntil }
 
     /// It was too much: nobody asks for so long.
     func close(for time: Duration) { closedUntil = max(closedUntil, .now + time) }

@@ -46,7 +46,7 @@ nonisolated struct PhotoFinish: Equatable, Sendable {
         /// The colour it goes into there.
         func colour(at y: CGFloat, of height: CGFloat) -> PhotoGround.Pixel {
             guard isLight else { return page }
-            let t = Self.soft((depth(y, height) - 0.15) / 0.8), haze = PhotoGround.Pixel(hue: hue, saturation: 0.5, value: 0.93)
+            let t = Self.soft((depth(y, height) - 0.15) / 0.8), haze = PhotoGround.Pixel(hue: hue, saturation: 0.16 + 0.34 * PhotoShade.blueness(hue), value: 0.93)
             return PhotoGround.Pixel(red: haze.red + (page.red - haze.red) * t, green: haze.green + (page.green - haze.green) * t, blue: haze.blue + (page.blue - haze.blue) * t)
         }
 
@@ -95,6 +95,7 @@ nonisolated struct PhotoFinish: Equatable, Sendable {
 
     /// `image` as it fills `place` (points), with all of this in it. nil: no memory for it.
     func made(of image: CGImage, in place: CGSize) -> CGImage? {
+        guard place.width > 0, place.height > 0 else { return nil }
         let w = image.width, h = image.height, lies = PhotoCrop.frame(of: CGSize(width: w, height: h), focus: CGPoint(x: 0.5, y: 0.5), in: place), scale = CGFloat(h) / max(1, lies.height)
         guard w > 0, h > 0, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                               bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), let data = c.data else { return nil }
@@ -118,11 +119,10 @@ nonisolated struct PhotoFinish: Equatable, Sendable {
             }
         }
 
-        let light: [Double] = (0..<256).map { PhotoShade.linear(Double($0) / 255) }
         let n = vDSP_Length(w)
         // (a little noise in the rounding: a slow change of one colour would show its steps)
         let noise: [Float] = (0..<w + 997).map { _ in Float.random(in: -0.5..<0.5) }
-        var a = [Float](repeating: 0, count: w), b = a, out = a, table = [Float](repeating: 0, count: 256)
+        var a = [Float](repeating: 0, count: w), b = a, out = a, table = [Float](repeating: 0, count: 257)
         for i in 0..<h {
             let at = y(i), gone = end?.share(at: at, of: place.height) ?? 0, blur = i < first ? 0 : end?.blur(at: at, of: place.height) ?? 0
             let into = end?.colour(at: at, of: place.height), gain = end?.gain(at: at, of: place.height) ?? 1
@@ -138,13 +138,7 @@ nonisolated struct PhotoFinish: Equatable, Sendable {
                 }
                 let isPlain = gone == 0 && gain == 1, page = into.map { channel == 0 ? $0.blue : channel == 1 ? $0.green : $0.red } ?? 0
                 if !isPlain {
-                    for v in 0..<256 {
-                        let k = Double(v) * by, l = Int(k), next = light[min(255, l + 1)]
-                        let lit = light[l] + (next - light[l]) * (k - Double(l))
-                        // (more light, and never more than white)
-                        let seen = Self.shown(1 - pow(1 - lit, gain))
-                        table[v] = Float((seen * (1 - gone) + page * gone) * 255)
-                    }
+                    Self.fill(&table, by: by, gain: gain, page: page, gone: gone)
                 }
                 let target = bytes + i * row + channel
                 if blur > 0, !soft.isEmpty {
@@ -161,6 +155,21 @@ nonisolated struct PhotoFinish: Equatable, Sendable {
             }
         }
         return c.makeImage()
+    }
+
+    private static let light: [Double] = (0..<256).map { PhotoShade.linear(Double($0) / 255) }
+
+    /// What becomes of each of the 256 numbers a channel can have. One more stands behind them: between two of them `vDSP_vlint` reads the next one too, and
+    /// for white (255) that is the 257th.
+    static func fill(_ table: inout [Float], by: Double, gain: Double, page: Double, gone: Double) {
+        for v in 0..<256 {
+            let k = Double(v) * by, l = Int(k), next = light[min(255, l + 1)]
+            let lit = light[l] + (next - light[l]) * (k - Double(l))
+            // (more light, and never more than white)
+            let seen = shown(1 - pow(1 - lit, gain))
+            table[v] = Float((seen * (1 - gone) + page * gone) * 255)
+        }
+        table[256] = table[255]
     }
 
     /// Light as a number of the screen.

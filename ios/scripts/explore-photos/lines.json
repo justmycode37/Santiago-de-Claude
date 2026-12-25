@@ -607,16 +607,6 @@
   "lineSource": "https://de.wikipedia.org/wiki/Lavaux",
   "name": "Terrasses de Lavaux: St-Saphorin – Lutry"
  },
- "hikes/2.11": {
-  "line": {
-   "en": "Over green hills and past big farmhouses",
-   "de": "Über grüne Hügel, vorbei an grossen Bauernhäusern",
-   "fr": "Par des collines vertes et de grandes fermes",
-   "it": "Tra colline verdi e grandi fattorie"
-  },
-  "lineSource": "https://de.wikipedia.org/wiki/Emmental",
-  "name": "Trans Swiss Trail: Worb – Lützelflüh"
- },
  "hikes/38.09": {
   "line": {
    "en": "From the bears and the old town along the river Aare",
@@ -829,10 +819,10 @@
  },
  "sights/node/454093040": {
   "line": {
-   "en": "Snow up front, and the high Alps on the horizon",
-   "de": "Vorne der Schnee, am Horizont die hohen Alpen",
-   "fr": "La neige devant soi, les Alpes à l'horizon",
-   "it": "La neve davanti, le Alpi all'orizzonte"
+   "en": "The high Alps all along the horizon",
+   "de": "Die hohen Alpen am ganzen Horizont",
+   "fr": "Les Alpes tout le long de l'horizon",
+   "it": "Le Alpi lungo tutto l'orizzonte"
   },
   "lineSource": "https://commons.wikimedia.org/wiki/File:Chaux_Ronde.jpg",
   "name": "La Chaux-Ronde"
@@ -968,10 +958,10 @@
  },
  "sights/node/381026879": {
   "line": {
-   "en": "Skiing above Zinal, among the peaks of the Valais",
-   "de": "Skifahren über Zinal, mitten in den Walliser Alpen",
-   "fr": "Skier au-dessus de Zinal, parmi les sommets du Valais",
-   "it": "Sciare sopra Zinal, tra le vette del Vallese"
+   "en": "High above Zinal, among the peaks of the Valais",
+   "de": "Hoch über Zinal, mitten in den Walliser Alpen",
+   "fr": "Au-dessus de Zinal, parmi les sommets du Valais",
+   "it": "Sopra Zinal, tra le vette del Vallese"
   },
   "lineSource": "https://commons.wikimedia.org/wiki/File:Espace_Weisshorn.jpg; https://de.wikipedia.org/wiki/Grimentz",
   "name": "Corne de Sorebois"
@@ -1472,16 +1462,6 @@
   },
   "lineSource": "https://de.wikipedia.org/wiki/Morcote",
   "name": "Trans Swiss Trail: Lugano (Paradiso) – Morcote"
- },
- "hikes/2.12": {
-  "line": {
-   "en": "Over green hills and past big farmhouses",
-   "de": "Über grüne Hügel, vorbei an grossen Bauernhäusern",
-   "fr": "Par des collines vertes et de grandes fermes",
-   "it": "Tra colline verdi e grandi fattorie"
-  },
-  "lineSource": "https://de.wikipedia.org/wiki/Emmental",
-  "name": "Trans Swiss Trail: Lützelflüh – Langnau i.E."
  },
  "sights/isos/1440": {
   "line": {

@@ -25,11 +25,11 @@ enum ExploreScenes {
         // how fast it moves and what it costs, written over it
         "explore-meter": { app, _ in
             app.page = .now
-            try? await Task.sleep(for: .seconds(3))
-            let before = WorldWatch.memory()
+            try? await Task.sleep(for: .seconds(8))
+            let before = ExploreMeter.memory
             show(app, "2026-12-28T08:00", Addon.allCases)
             try? await Task.sleep(for: .seconds(12))
-            await ExploreMeter().run(before: before)
+            await ExploreMeter().run(before: before) { app.page = .map }
         },
         // explore-list:hikes (ski, mtb, trips, events), opened from the page as one does
         "explore-list": { app, list in

@@ -11,7 +11,7 @@ final class ExplorePhotosTests: XCTestCase {
     private var summer: Date { at("2027-07-15T09:00") }
 
     private func photo(_ file: String, _ more: [String: Any] = [:]) -> [String: Any] {
-        ["file": file, "commons": "File:\(file)", "source": "https://commons.wikimedia.org/wiki/File:\(file)", "author": "Ann", "licence": "CC BY 4.0", "focus": [0.3, 0.4], "tone": "#5A7F9C", "bundled": true]
+        ["file": file, "commons": "File:\(file)", "source": "https://commons.wikimedia.org/wiki/File:\(file)", "author": "Ann", "licence": "CC BY 4.0", "licenceURL": "https://creativecommons.org/licenses/by/4.0", "focus": [0.3, 0.4], "tone": "#5A7F9C", "bundled": true]
             .merging(more) { $1 }
     }
     private func photos(activities: [String: Any] = [:], places: [String: Any] = [:]) throws -> ExplorePhotos {
@@ -23,53 +23,75 @@ final class ExplorePhotosTests: XCTestCase {
 
     // MARK: Which
 
-    func testThePhotoOfThePlaceBeforeOneOfItsKind() throws {
-        let p = try photos(activities: ["ski": [photo("kind.jpg")], "castle": [photo("castle.jpg")], "trip": [photo("trip.jpg")]],
-                           places: ["ski/murren": photo("murren.jpg"), "sights/isos/1": photo("aarau.jpg")])
-        let ski = suggestion("ski:murren", .lifts(open: nil, all: 17)), other = suggestion("ski:elm", .lifts(open: nil, all: 5)), town = suggestion("trip:isos/1", .sight(kind: "town"))
-        let castle = suggestion("trip:node/7", .visit(kind: "castle", from: nil, until: "17:00")), attraction = suggestion("trip:node/8", .check(kind: "attraction"))
-        let got = p.picks(for: [ski, other, town, castle, attraction], now: winter)
-        XCTAssertEqual(got[ski.id].map { [$0.photo.file, "\($0.isOfPlace)"] }, ["murren.jpg", "true"])
-        XCTAssertEqual(got[other.id].map { [$0.photo.file, "\($0.isOfPlace)"] }, ["kind.jpg", "false"])
-        XCTAssertEqual(got[town.id]?.photo.file, "aarau.jpg")
-        XCTAssertEqual(got[castle.id]?.photo.file, "castle.jpg")
-        XCTAssertEqual(got[attraction.id]?.photo.file, "trip.jpg")
+    /// A named place never has the photo of another one. Only what one does there has an example, and that says so.
+    func testANamedPlaceHasItsOwnPhotoOrNone() throws {
+        let p = try photos(activities: ["ski": [photo("skier.jpg")], "event": [photo("concert.jpg")], "castle": [photo("castle.jpg")], "town": [photo("town.jpg")], "trip": [photo("trip.jpg")]],
+                           places: ["ski/murren": photo("murren.jpg"), "sights/isos/1": photo("aarau.jpg"), "sights/isos/2": photo("zug.jpg", ["bundled": false, "line": ["en": "By the lake"]])])
+        let ski = suggestion("ski:murren", .lifts(open: nil, all: 17)), other = suggestion("ski:elm", .lifts(open: nil, all: 5)), event = suggestion("event:1", .event(start: winter, end: nil, venue: ""))
+        let town = suggestion("trip:isos/1", .sight(kind: "town")), away = suggestion("trip:isos/2", .sight(kind: "town")), castle = suggestion("trip:node/7", .visit(kind: "castle", from: nil, until: "17:00"))
+        let got = p.picks(for: [ski, other, event, town, away, castle], now: winter, there: [])
+        func see(_ s: Suggestion) -> [String?]? { got[s.id].map { [$0.photo?.file, "\($0.isOfPlace)", "\($0.isExample)", $0.next?.file] } }
+        XCTAssertEqual(see(ski), ["murren.jpg", "true", "false", nil])
+        XCTAssertEqual(see(other), ["skier.jpg", "false", "true", nil])
+        XCTAssertEqual(see(event), ["concert.jpg", "false", "true", nil])
+        XCTAssertEqual(see(town), ["aarau.jpg", "true", "false", nil])
+        XCTAssertEqual(see(away), [nil, "false", "false", "zug.jpg"], "a plain card until its own has come")
+        XCTAssertEqual(got[away.id]?.tone?.file, "zug.jpg", "in its colour")
+        XCTAssertNil(see(castle))
         XCTAssertNil(p.picks(for: [suggestion("hike:1.01", .hike(minutes: 60, light: winter))], now: winter)["hike:1.01"], "nothing: its tone is shown")
+        // offline the same, and in the list
+        XCTAssertNil(p.picks(for: [away], now: winter, missing: ["zug.jpg"], there: [])[away.id]?.photo)
+        let row = ExploreRow(id: "isos/2", title: "Zug", line: "", place: .init(id: "isos/2", kind: "town", name: "Zug", town: "", hours: "", website: "", wheelchair: "", at: SportPoint(8.5, 47.2)))
+        for missing: Set<String> in [[], ["zug.jpg"]] {
+            let pick = try XCTUnwrap(p.pick(for: row, of: .trips, winter, missing: missing, there: []))
+            XCTAssertNil(pick.photo)
+            XCTAssertNil(pick.line)
+        }
     }
 
     func testTheSeason() throws {
         let p = try photos(activities: ["hike": [photo("meadow.jpg", ["season": "summer"]), photo("snow.jpg", ["season": "winter"]), photo("any.jpg")]],
-                           places: ["hikes/1.01": ["winter": photo("w.jpg"), "summer": photo("s.jpg")], "hikes/1.02": photo("only.jpg", ["season": "summer"])])
+                           places: ["hikes/1.01": ["winter": photo("w.jpg"), "summer": photo("s.jpg")], "hikes/1.02": photo("only.jpg", ["season": "summer"]),
+                                    "sights/node/1": photo("peak.jpg", ["season": "summer"]), "sights/isos/1": photo("town.jpg", ["season": "summer"])])
         XCTAssertEqual(p.ofPlace(["hikes/1.01"], winter)?.file, "w.jpg")
         XCTAssertEqual(p.ofPlace(["hikes/1.01"], summer)?.file, "s.jpg")
-        XCTAssertEqual(p.ofPlace(["hikes/1.02"], winter)?.file, "only.jpg", "the place itself, in another season, before any other place")
         XCTAssertEqual(Set((0..<4).compactMap { p.ofKind(["hike"], winter, turn: $0)?.file }), ["snow.jpg", "any.jpg"])
         XCTAssertEqual(Set((0..<4).compactMap { p.ofKind(["hike"], summer, turn: $0)?.file }), ["meadow.jpg", "any.jpg"])
         // for Saturday the season of Saturday
         let hike = suggestion("hike:1.01", .hike(minutes: 60, light: winter), day: summer)
-        XCTAssertEqual(p.picks(for: [hike], now: winter)[hike.id]?.photo.file, "s.jpg")
+        XCTAssertEqual(p.picks(for: [hike], now: winter)[hike.id]?.photo?.file, "s.jpg")
+        // no meadow in the snow: an example in place of the hike's own, none for the viewpoint; a town is itself all year round
+        let green = suggestion("hike:1.02", .hike(minutes: 60, light: winter)), peak = suggestion("trip:node/1", .sight(kind: "viewpoint")), town = suggestion("trip:isos/1", .sight(kind: "town"))
+        let cold = p.picks(for: [green, peak, town], now: winter), warm = p.picks(for: [green, peak, town], now: summer)
+        XCTAssertEqual(cold[green.id]?.isExample, true)
+        XCTAssertNil(cold[green.id]?.next)
+        XCTAssertNil(cold[peak.id])
+        XCTAssertEqual(cold[town.id]?.photo?.file, "town.jpg")
+        XCTAssertEqual([green, peak, town].map { warm[$0.id]?.photo?.file }, ["only.jpg", "peak.jpg", "town.jpg"])
+        XCTAssertNil(p.pick(for: ExploreRow(id: "s:1.02", title: "", line: ""), of: .hikes, winter))
+        XCTAssertNotNil(p.pick(for: ExploreRow(id: "s:1.02", title: "", line: ""), of: .hikes, summer))
     }
 
     func testNoPhotoTwiceWhileThereAreOthers() throws {
         let p = try photos(activities: ["ski": [photo("a.jpg"), photo("b.jpg"), photo("c.jpg")]])
         let list = (1...4).map { suggestion("ski:\($0)", .lifts(open: nil, all: 4)) }
         let got = p.picks(for: list, now: winter, without: ["a.jpg"])
-        XCTAssertEqual(list.prefix(2).compactMap { got[$0.id]?.photo.file }, ["b.jpg", "c.jpg"])
+        XCTAssertEqual(list.prefix(2).compactMap { got[$0.id]?.photo?.file }, ["b.jpg", "c.jpg"])
         XCTAssertNotNil(got["ski:4"], "then one again")
         // the first two go: the others do not change under one's eyes
         let next = p.picks(for: [list[2], suggestion("ski:9", .lifts(open: nil, all: 4))], now: winter, before: p.picks(for: Array(list.prefix(3)), now: winter))
-        XCTAssertEqual(next["ski:3"]?.photo.file, "c.jpg")
-        XCTAssertEqual(next["ski:9"]?.photo.file, "a.jpg")
+        XCTAssertEqual(next["ski:3"]?.photo?.file, "c.jpg")
+        XCTAssertEqual(next["ski:9"]?.photo?.file, "a.jpg")
         // the photo of a place on the page does not stand for another one there
-        let towns = try photos(activities: ["town": [photo("zug.jpg"), photo("other.jpg")]], places: ["trips/zug": photo("zug.jpg")]), both = [suggestion("trip:baar", .sight(kind: "town")), suggestion("trip:zug", .sight(kind: "town"))]
-        XCTAssertEqual(both.compactMap { towns.picks(for: both, now: winter)[$0.id]?.photo.file }, ["other.jpg", "zug.jpg"])
+        let two = try photos(activities: ["ski": [photo("elm.jpg"), photo("other.jpg")]], places: ["ski/elm": photo("elm.jpg")]), both = ["ski:arosa", "ski:elm"].map { suggestion($0, .lifts(open: nil, all: 4)) }
+        XCTAssertEqual(both.compactMap { two.picks(for: both, now: winter)[$0.id]?.photo?.file }, ["other.jpg", "elm.jpg"])
     }
 
     /// Offline: what cannot be loaded gives way to the next best, last to a photo of the kind, which is said to be one.
     func testWhatCannotBeLoaded() throws {
         let p = try photos(activities: ["ski": [photo("a.jpg"), photo("b.jpg")]], places: ["ski/1": ["winter": photo("w.jpg"), "summer": photo("s.jpg")]])
         let ski = suggestion("ski:1", .lifts(open: nil, all: 4))
-        func file(_ missing: Set<String>) -> [String]? { p.picks(for: [ski], now: winter, missing: missing)[ski.id].map { [$0.photo.file, "\($0.isOfPlace)"] } }
+        func file(_ missing: Set<String>) -> [String]? { p.picks(for: [ski], now: winter, missing: missing)[ski.id].flatMap { p in p.photo.map { [$0.file, "\(p.isOfPlace)"] } } }
         XCTAssertEqual(file([]), ["w.jpg", "true"])
         XCTAssertEqual(file(["w.jpg"]), ["s.jpg", "true"])
         XCTAssertEqual(file(["w.jpg", "s.jpg"]), ["a.jpg", "false"])
@@ -77,24 +99,25 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertNil(file(["w.jpg", "s.jpg", "a.jpg", "b.jpg"]))
     }
 
-    /// Until the place's own is loaded one of its kind stands there, said to be an example, and the words are the place's from the start.
+    /// Until the place's own is loaded an example of what one does there stands in, and the words say nothing that this one does not show.
     func testUntilItIsLoaded() throws {
         let line = ["line": ["en": "High above the valley"]]
         let p = try photos(activities: ["ski": [photo("a.jpg"), photo("b.jpg")], "castle": [photo("castle.jpg")]],
-                           places: ["ski/1": photo("own.jpg", ["bundled": false].merging(line) { $1 }), "ski/2": photo("in.jpg"), "trips/node/7": photo("chillon.jpg", ["bundled": false])])
+                           places: ["ski/1": photo("own.jpg", ["bundled": false].merging(line) { $1 }), "ski/2": photo("in.jpg")])
         let one = suggestion("ski:1", .lifts(open: nil, all: 4)), two = suggestion("ski:2", .lifts(open: nil, all: 4))
-        func see(_ x: ExplorePhotos.Pick?) -> [String?] { [x?.photo.file, x.map { "\($0.isOfPlace)" }, x?.next?.file] }
+        func see(_ x: ExplorePhotos.Pick?) -> [String?] { [x?.photo?.file, x.map { "\($0.isOfPlace)" }, x?.next?.file] }
         let first = p.picks(for: [one, two], now: winter, there: [])
         XCTAssertEqual(see(first[one.id]), ["a.jpg", "false", "own.jpg"])
         XCTAssertEqual(see(first[two.id]), ["in.jpg", "true", nil], "what the app has is there")
-        XCTAssertEqual(ExploreText.line(one, first[one.id], data: ExploreData(), now: winter), "High above the valley")
+        XCTAssertEqual(ExploreText.line(one, first[one.id], data: ExploreData(), now: winter), "4 ski lifts", "its own line belongs to its own photo")
         // the same one stands there while it is loaded, though another would be free by now, and when it cannot be had
         let later = p.picks(for: [two, one], now: winter, before: first, without: ["b.jpg"], there: [])
         XCTAssertEqual(see(later[one.id]), ["a.jpg", "false", "own.jpg"])
         let never = p.picks(for: [one], now: winter, before: first, missing: ["own.jpg"], there: [])[one.id]
         XCTAssertEqual(see(never), ["a.jpg", "false", nil])
-        XCTAssertEqual(never?.line?["en"], "High above the valley", "the place has not changed")
-        XCTAssertEqual(see(p.picks(for: [one], now: winter, before: first, there: ["own.jpg"])[one.id]), ["own.jpg", "true", nil])
+        let come = p.picks(for: [one], now: winter, before: first, there: ["own.jpg"])[one.id]
+        XCTAssertEqual(see(come), ["own.jpg", "true", nil])
+        XCTAssertEqual(come?.line?["en"], "High above the valley")
 
         // in a list the same, and without one of its own there is none
         let row = ExploreRow(id: "1", title: "Elm", line: "")
@@ -137,7 +160,10 @@ final class ExplorePhotosTests: XCTestCase {
         open.continuation.finish()
         for t in two { let got = await t.value; XCTAssertEqual(got, 1) }
 
+        let before = await door.isClosed
         await door.close(for: .seconds(60))
+        let after = await door.isClosed
+        XCTAssertEqual([before, after], [false, true])
         let closed = await door.pass("d") { XCTFail("it is closed"); return 1 }
         XCTAssertNil(closed)
         XCTAssertEqual([nil, "120", "1", "9999", "Wed, 21 Oct"].map { PhotoDoor.pause($0) }, [60, 120, 10, 600, 60].map { .seconds($0) })
@@ -148,15 +174,97 @@ final class ExplorePhotosTests: XCTestCase {
         let p = try photos(activities: ["ski": [photo("kind.jpg")]], places: ["ski/1": photo("own.jpg")])
         var ski = suggestion("ski:1", .lifts(open: nil, all: 4))
         ski.isAsked = true
-        XCTAssertEqual(p.picks(for: [ski], now: winter)[ski.id]?.photo.file, "kind.jpg")
+        XCTAssertEqual(p.picks(for: [ski], now: winter)[ski.id]?.photo?.file, "kind.jpg")
+    }
+
+    /// What the door did not let through is not missing: it comes as soon as the door is open again. And what was forgotten does not come back with
+    /// a photo that was on its way.
+    func testTheShelf() {
+        var s = PhotoShelf(there: ["old"])
+        s.came("a", era: 0)
+        s.failed("b", isClosed: false, era: 0)
+        s.failed("c", isClosed: true, era: 0)
+        XCTAssertEqual([s.there, s.missing], [["old", "a"], ["b"]])
+        s.retry()
+        XCTAssertEqual(s.missing, [])
+        XCTAssertEqual(s.turn, 1, "all that wait ask again")
+        s.retry()
+        XCTAssertEqual(s.turn, 1, "once")
+        s.failed("c", isClosed: true, era: 0)
+        s.retry()
+        XCTAssertEqual(s.turn, 2, "also where none is missing")
+        s.forget()
+        s.came("late", era: 0)
+        s.failed("late", isClosed: false, era: 0)
+        XCTAssertEqual([s.there, s.missing], [[], []])
+        s.came("new", era: s.era)
+        XCTAssertEqual(s.there, ["new"])
+    }
+
+    func testTheFiles() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "photos-\(UUID())"), files = PhotoFiles(folder: folder, most: 250)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func age(_ name: String, _ s: TimeInterval) throws { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -s)], ofItemAtPath: folder.appending(path: name).path(percentEncoded: false)) }
+        XCTAssertNotNil(files.keep(Data(count: 100), "a-b.jpg", width: 960, era: 0))
+        XCTAssertNotNil(files.keep(Data(count: 100), "c.jpg", width: 500, era: 0))
+        XCTAssertEqual(files.names(), ["a-b.jpg", "c.jpg"])
+        XCTAssertEqual(files.find("a-b.jpg", width: 500)?.lastPathComponent, "960px-a-b.jpg", "a larger one does")
+        XCTAssertNil(files.find("c.jpg", width: 960))
+        XCTAssertEqual(files.find("c.jpg", width: 960, orSmaller: true)?.lastPathComponent, "500px-c.jpg")
+        try age("960px-a-b.jpg", 60)
+        XCTAssertEqual(files.keep(Data(count: 100), "d.jpg", width: 500, era: 0)?.gone, ["a-b.jpg"], "the oldest goes")
+        // erased while one is loaded
+        let era = files.era
+        files.forget()
+        XCTAssertNil(files.keep(Data(count: 100), "late.jpg", width: 500, era: era))
+        XCTAssertEqual(files.names(), [])
+        XCTAssertNotNil(files.keep(Data(count: 100), "new.jpg", width: 500, era: files.era))
+    }
+
+    /// The app keeps its pages alive: until Explore is opened there is one photo, and behind the map none once the memory was short.
+    func testTheStage() {
+        var s = PhotoStage()
+        func makes() -> [Bool] { [s.makes(first: true), s.makes(first: false)] }
+        XCTAssertEqual(makes(), [true, false])
+        s.turn(inFront: true)
+        XCTAssertEqual(makes(), [true, true])
+        s.memoryIsShort()
+        XCTAssertEqual(makes(), [true, true], "what one looks at stays")
+        s.turn(inFront: false)
+        XCTAssertEqual(makes(), [true, true], "at once there when one comes back")
+        s.memoryIsShort()
+        XCTAssertEqual(makes(), [false, false])
+        XCTAssertTrue(s.makesNone)
+        s.turn(inFront: true)
+        XCTAssertEqual(makes(), [true, true])
+        var never = PhotoStage()
+        never.turn(inFront: false)
+        XCTAssertEqual([never.makes(first: true), never.makes(first: false)], [true, false])
+        never.memoryIsShort()
+        XCTAssertFalse(never.makes(first: true))
     }
 
     // MARK: Whose, and where from
 
+    /// Without author, licence or page a photo may not be shown; one that cannot be read takes no other with it.
+    func testOnlyNamedPhotos() throws {
+        let p = try photos(activities: ["ski": [photo("a.jpg", ["author": ""]), [:], ["file": 7], photo("b.jpg"), photo("c.jpg", ["focus": "x"])], "event": photo("e.jpg", ["licence": ""])],
+                           places: ["ski/1": photo("d.jpg", ["source": "http://commons.wikimedia.org/x"]), "ski/2": ["winter": photo("w.jpg"), "summer": ["file": "s.jpg"]], "ski/3": "?", "ski/4": photo("f.jpg")])
+        XCTAssertEqual(p.activities.mapValues { $0.map(\.file) }, ["ski": ["b.jpg"]])
+        XCTAssertEqual(p.places.mapValues { $0.map(\.file) }, ["ski/2": ["w.jpg"], "ski/4": ["f.jpg"]])
+    }
+
+    func testWhereAPhotoMayComeFrom() {
+        for (url, isRight) in ["https://thumb.wikimedia.org/a.jpg": true, "https://wikimedia.org/a": true, "HTTPS://Upload.Wikimedia.org/a": true, "http://upload.wikimedia.org/a": false,
+                               "https://evilwikimedia.org/a": false, "https://wikimedia.org.evil.com/a": false, "https://evil.com/wikimedia.org": false, "file:///a": false] {
+            XCTAssertEqual(ExplorePhoto.isWikimedia(URL(string: url)!), isRight, url)
+        }
+    }
+
     func testEveryPhotoIsNamedOnce() throws {
         let p = try photos(activities: ["ski": [photo("b_c.jpg"), photo("a.jpg")]], places: ["ski/1": photo("a.jpg"), "ski/2": photo("d.jpg", ["source": ""])])
         XCTAssertEqual(p.credits.map(\.title), ["a", "b c"])
-        XCTAssertEqual(p.credits.first?.credit, "Ann, CC BY 4.0")
+        XCTAssertEqual(p.credits.first.map { [$0.author, $0.licence, $0.terms?.absoluteString] }, ["Ann", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0"])
     }
 
     func testCreditAndAddress() throws {
@@ -178,6 +286,7 @@ final class ExplorePhotosTests: XCTestCase {
             XCTAssertFalse(photo.author.isEmpty, photo.file)
             XCTAssertFalse(photo.licence.isEmpty, photo.file)
             XCTAssertNotNil(photo.page, photo.file)
+            XCTAssertTrue(photo.licenceURL?.hasPrefix("https://") ?? false, photo.file)
             XCTAssertTrue((0...1).contains(photo.focus.x) && (0...1).contains(photo.focus.y), photo.file)
             if photo.isBundled { XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: photo.file).path(percentEncoded: false)), "\(photo.file) is not there") } else { XCTAssertNotNil(photo.address(width: 960), photo.file) }
         }
@@ -191,8 +300,7 @@ final class ExplorePhotosTests: XCTestCase {
     private func own() throws -> (ExplorePhotos, URL) {
         let root = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0) } ?? URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago/Resources/Data")
         let folder = root.appending(path: "Explore")
-        guard let data = try? Data(contentsOf: folder.appending(path: "photos.json")) else { throw XCTSkip("the photos have not come yet") }
-        return (ExplorePhotos.read(data), folder)
+        return (ExplorePhotos.read(try Data(contentsOf: folder.appending(path: "photos.json"))), folder)
     }
 
     // MARK: White words
@@ -210,6 +318,10 @@ final class ExplorePhotosTests: XCTestCase {
         }
         let blue = PhotoShade.needed([snow], hue: 0.58)
         XCTAssertGreaterThan(blue.blue, blue.red * 1.8, "snow gets a blue shadow, no grey")
+        for hue in [0, 0.08, 0.2, 0.35, 0.8] {
+            let s = PhotoShade.needed([snow], hue: hue), all = [s.red, s.green, s.blue]
+            XCTAssertLessThan(all.max()! - all.min()!, all.max()! * 0.2, "any other colour as strong as that looks like a filter")
+        }
     }
 
     /// The word on a tile is not written over a face, and in the first one the face lies above the strip.
@@ -338,7 +450,7 @@ final class ExplorePhotosTests: XCTestCase {
                 XCTAssertLessThan(b.green - a.green, 0.03, "no line")
             }
             let half = try XCTUnwrap(day.first { $0.green > 0.55 })
-            XCTAssertGreaterThan(half.green - half.red, 0.08, "in the forest's green, not in grey")
+            XCTAssertGreaterThan(half.green - half.red, 0.04, "in a breath of the forest's green, not in grey")
         }
         let night = try rows(0.08)
         XCTAssertLessThan(night[280...].map(\.green).max() ?? 1, 0.15, "into a dark page it only sinks")
@@ -351,7 +463,49 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertEqual(plain.share(at: 400, of: 400), 1)
     }
 
+    /// White is the last of the 256 numbers, and what stands behind it is read too (`vDSP_vlint`).
+    func testAWhitePhoto() throws {
+        var table = [Float](repeating: .nan, count: 257)
+        PhotoFinish.fill(&table, by: 1, gain: 8, page: 1, gone: 0.5)
+        XCTAssertEqual(table[256], table[255])
+        XCTAssertFalse(table.contains(where: \.isNaN))
+        let c = try XCTUnwrap(CGContext(data: nil, width: 1206, height: 1980, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        c.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 1206, height: 1980))
+        let white = try XCTUnwrap(c.makeImage()), place = CGSize(width: 402, height: 660), end = PhotoFinish.End(length: 112, page: .init(red: 1, green: 1, blue: 1))
+        for isBlurred in [true, false] {
+            var end = end
+            end.isBlurred = isBlurred
+            let made = try XCTUnwrap(PhotoFinish(shades: [], end: end).made(of: white, in: place))
+            XCTAssertGreaterThan(try XCTUnwrap(PhotoGround(made)).pixels.map { min($0.red, $0.green, $0.blue) }.min() ?? 0, 0.8, "white stays light, all the way into the page")
+        }
+        for none in [CGSize.zero, CGSize(width: 402, height: 0)] { XCTAssertNil(PhotoFinish(shades: [], end: end).made(of: white, in: none)) }
+        XCTAssertEqual(PhotoGround(width: 0, height: 0, pixels: []).pixels(in: CGRect(x: 0, y: 0, width: 1, height: 1)), [])
+        XCTAssertEqual(PhotoGround(width: 1, height: 1, pixels: [.init(red: 1, green: 1, blue: 1)]).pixels(in: CGRect(x: CGFloat.nan, y: 0, width: 1, height: 1)), [])
+    }
+
+    /// A file of some kilobytes can say it is as large as a wall.
+    func testNoPhotoLargerThanItMayBe() throws {
+        func file(_ w: Int, _ h: Int) throws -> CGImageSource {
+            let c = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            let data = NSMutableData(), to = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+            CGImageDestinationAddImage(to, try XCTUnwrap(c.makeImage()), nil)
+            XCTAssertTrue(CGImageDestinationFinalize(to))
+            return try XCTUnwrap(CGImageSourceCreateWithData(data, nil))
+        }
+        let place = CGSize(width: 100, height: 100), centre = CGPoint(x: 0.5, y: 0.5), right = try file(400, 300), wall = try file(41_000, 1000)
+        XCTAssertTrue(PhotoCrop.canBeMade(right))
+        XCTAssertNotNil(PhotoCrop.cut(right, focus: centre, to: place))
+        XCTAssertNil(PhotoCrop.cut(right, focus: centre, to: CGSize(width: CGFloat.infinity, height: 100)))
+        XCTAssertFalse(PhotoCrop.canBeMade(wall))
+        XCTAssertNil(PhotoCrop.cut(wall, focus: centre, to: place))
+    }
+
     // MARK: The words on it
+
+    func testWhatWasOpenedYesterdayIsOver() {
+        XCTAssertFalse(ExploreText.isOver(at("2027-01-14T00:01"), now: at("2027-01-14T23:59")))
+        XCTAssertTrue(ExploreText.isOver(at("2027-01-14T23:59"), now: at("2027-01-15T00:00")), "\u{201C}today\u{201D} would be yesterday")
+    }
 
     func testKicker() {
         let now = at("2027-01-14T09:00") // (a Thursday)

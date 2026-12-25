@@ -27,6 +27,7 @@ struct ExploreCover: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.accessibilityVoiceOverEnabled) private var isSpoken
     @Environment(\.accessibilitySwitchControlEnabled) private var isSwitched
+    @ScaledMetric(relativeTo: .largeTitle) private var scale = 1.0
     @State private var page: String?
     @State private var isTouched = false
 
@@ -37,14 +38,15 @@ struct ExploreCover: View {
         .frame(width: size.width, height: size.height)
         // (VoiceOver's name for the page: nobody else needs it over the photo)
         .overlay(alignment: .topLeading) {
-            Text("Explore").font(.largeTitle).foregroundStyle(.clear).padding(.top, clock).padding(.leading, 80).allowsHitTesting(false).accessibilityAddTraits(.isHeader)
+            Text("Explore").font(.largeTitle).foregroundStyle(.clear).padding(.top, clock).padding(.leading, 80).allowsHitTesting(false).accessibilityAddTraits(.isHeader).accessibilitySortPriority(1)
         }
+        .accessibilityElement(children: .contain) // (the heading is the first of these)
     }
 
     private var empty: some View {
-        PhotoPoster(photo: opening, clock: clock, meetsClock: true, softEnd: softEnd) {
+        PhotoPoster(photo: opening, isFirst: true, clock: clock, meetsClock: true, softEnd: softEnd) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Today").font(.system(size: 46, weight: .bold)).tracking(-0.6)
+                Text("Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
                 if isReady { Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText() }
             }
             .foregroundStyle(.white)
@@ -60,8 +62,8 @@ struct ExploreCover: View {
     private var pages: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
-                ForEach(list) { s in
-                    ExploreCard(suggestion: s, pick: picks[s.id], fallback: opening, data: data, isLarge: true, room: size.height - clock - below - 30, clock: clock, softEnd: softEnd,
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
+                    ExploreCard(suggestion: s, pick: picks[s.id], data: data, isLarge: true, number: list.count > 1 ? (i + 1, list.count) : nil, room: size.height - clock - below - 30, clock: clock, softEnd: softEnd,
                                 margins: EdgeInsets(top: 0, leading: 20, bottom: below + (list.count > 1 ? 24 : 10), trailing: 20), open: open)
                     .frame(width: size.width, height: size.height)
                     .modifier(ZoomSource(id: s.id, zoom: zoom, corner: 0))
@@ -127,10 +129,10 @@ struct ZoomSource: ViewModifier {
 struct ExploreCard: View {
     let suggestion: Suggestion
     let pick: ExplorePhotos.Pick?
-    /// Where there is no photo even of its kind.
-    var fallback: ExplorePhoto?
     let data: ExploreData
     var isLarge = false
+    /// The how-manieth of how many, for VoiceOver: the dots are not read.
+    var number: (Int, Int)?
     /// So high the words may be.
     let room: CGFloat
     /// So much of it lies under the clock.
@@ -149,21 +151,22 @@ struct ExploreCard: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(Text(verbatim: spoken))
+                .accessibilityValue(Text(verbatim: number.map { String(localized: "\($0.0) of \($0.1)") } ?? ""))
                 .accessibilityInputLabels([ExploreText.name(suggestion)])
                 .accessibilityAction { open(suggestion) }
         }
     }
 
     private var poster: some View {
-        PhotoPoster(photo: pick?.photo ?? fallback, next: pick?.next, isParallax: isLarge, clock: clock, meetsClock: true, softEnd: softEnd) {
-            SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now), size: isLarge ? 46 : 28, room: room)
+        PhotoPoster(photo: pick?.photo, next: pick?.next, tone: pick?.tone, isParallax: isLarge, clock: clock, meetsClock: true, softEnd: softEnd) {
+            SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now), size: isLarge ? 46 : 28, room: room, isExample: pick?.isExample == true && !suggestion.isAsked)
                 .redacted(reason: suggestion.isAsked ? .placeholder : [])
                 .padding(margins)
         }
     }
 
     private var spoken: String {
-        let now = AppClock.now, isExample = pick.map { !$0.isOfPlace } ?? false
+        let now = AppClock.now, isExample = pick?.isExample == true
         return [ExploreText.kicker(suggestion, now: now), ExploreText.spoken(suggestion, now: now), isExample ? String(localized: "The photo is an example.") : ""].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
@@ -176,18 +179,20 @@ struct SuggestionWords: View {
     var size: CGFloat = 46
     var room: CGFloat = .infinity
     var hasPromise = true
+    /// It stands on the photo of another place, and says so.
+    var isExample = false
     @ScaledMetric(relativeTo: .largeTitle) private var scale = 1.0
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            words(line: true, note: true)
-            words(line: false, note: true)
-            words(line: false, note: false)
-            words(line: false, note: false, isSmall: true)
+        WithinHeight(most: max(0, room)) {
+            ViewThatFits(in: .vertical) {
+                words(line: true, note: true)
+                words(line: false, note: true)
+                words(line: false, note: false)
+                words(line: false, note: false, isSmall: true)
+            }
         }
-        .frame(maxHeight: room, alignment: .bottom)
-        .fixedSize(horizontal: false, vertical: true)
         .multilineTextAlignment(.leading)
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -201,6 +206,7 @@ struct SuggestionWords: View {
             if hasLine, !line.isEmpty { Text(line: line).font(size > 40 ? .title3 : .body).lineLimit(3).goesUnderClock() }
             if hasNote, let note = ExploreText.note(suggestion) { Text(verbatim: note).font(.subheadline).goesUnderClock() }
             if hasPromise { SuggestionPromise(suggestion: suggestion).padding(.top, 8).goesUnderClock() }
+            if isExample { Text("Example photo").font(.caption).goesUnderClock() }
         }
     }
 
@@ -216,6 +222,19 @@ struct SuggestionWords: View {
             text(size * 0.86).lineLimit(3).minimumScaleFactor(0.6)
         }
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// As high as what is in it, which is told that it may be so high and no higher. (`frame(maxHeight:)` with `fixedSize` asks how high it would like to be: then
+/// nothing has to fit.)
+struct WithinHeight: Layout {
+    let most: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: most)) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: most))
     }
 }
 

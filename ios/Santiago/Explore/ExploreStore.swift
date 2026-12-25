@@ -73,6 +73,8 @@ final class ExploreStore {
     /// Where the day's choice was made.
     @ObservationIgnored private var home: SportPoint?
     @ObservationIgnored private var options = 0
+    /// The day the choice is for.
+    @ObservationIgnored private var chosenOn: String?
     @ObservationIgnored private var hasData = false
     /// The rows that can be read since the page came to the front, by day.
     @ObservationIgnored private var front: [String: Set<String>] = [:]
@@ -96,6 +98,14 @@ final class ExploreStore {
         let all = await read()
         guard !hasData else { return }
         (data, hasData) = (all, true)
+    }
+
+    /// On another day than the last choice nothing of it is shown any more: "today" would be yesterday.
+    func turnDay(_ now: Date) {
+        let day = Self.key(now)
+        defer { chosenOn = day }
+        guard let chosenOn, chosenOn != day else { return }
+        (today, cover, laterDays, byDay, inFront, front, kept, isReady) = ([], [], [], [:], nil, [:], [:], false)
     }
 
     /// Chooses for this moment. Cancelled with the task it runs in: what was known by then stays.
@@ -222,18 +232,21 @@ final class ExploreStore {
                 show(rows())
                 isRead()
             }
-            async let states = Self.states(Array(areas), openLifts)
-            let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, Self.rounded(c.here), ask) { id, t in
-                // (a quick answer does not wait for a slow one: where it stays with that, its time is there at once)
-                guard t.minutes != nil else { return }
-                var q = q
-                q.travel[id] = t
-                guard let s = await Self.choose(q, count).first(where: { $0.id == id }), !Task.isCancelled else { return }
-                heard[id] = s
-                show(rows())
-                isRead()
-            }
-            let found = await states
+            // (whoever leaves the page while the lifts are still asked about is shown nothing more)
+            let (got, found) = await withTaskCancellationHandler {
+                async let states = Self.states(Array(areas), openLifts)
+                let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, Self.rounded(c.here), ask) { id, t in
+                    // (a quick answer does not wait for a slow one: where it stays with that, its time is there at once)
+                    guard t.minutes != nil else { return }
+                    var q = q
+                    q.travel[id] = t
+                    guard let s = await Self.choose(q, count).first(where: { $0.id == id }), !Task.isCancelled else { return }
+                    heard[id] = s
+                    show(rows())
+                    isRead()
+                }
+                return (got, await states)
+            } onCancel: { waiting?.cancel() }
             waiting?.cancel()
             answered = got.map(\.0)
             guard !Task.isCancelled else { return nil }

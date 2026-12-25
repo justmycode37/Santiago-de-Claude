@@ -57,7 +57,7 @@ struct RootView: View {
         ZStack {
             page(.map) { MapPage() }
             page(.now) { PageStack(page: .now) { NowPage() } }
-            page(.explore) { PageStack(page: .explore) { ExplorePage() } }
+            page(.explore) { PageStack(page: .explore) { ExplorePage() } }.modifier(PhotosOfExplore())
         }
     }
 
@@ -73,6 +73,20 @@ struct RootView: View {
     }
 }
 
+/// When Explore's photos are made and loaded, and when they have to go (`PhotoStage`, `PhotoShelf`).
+private struct PhotosOfExplore: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scene
+    private let gallery = ExploreGallery.shared
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.page == .explore && scene != .background, initial: true) { gallery.turn(inFront: $1) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in gallery.memoryIsShort() }
+            .onChange(of: app.journeys.isOnline) { if $1 { gallery.retry() } }
+    }
+}
+
 /// Whether the clock is white. (Of its own: as one scrolls through the photos of Explore it changes, and the frame need not be made anew.)
 private struct PageClock: View {
     @Environment(AppModel.self) private var app
@@ -82,7 +96,7 @@ private struct PageClock: View {
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
-    var body: some View { WhiteClock(isOn: scheme == .light && contrast != .increased && !isOpaque && app.isTopOnPhoto && !app.hasCover(search)) }
+    var body: some View { WhiteClock(isOn: scheme == .light && app.isTopDark(isSolid: contrast == .increased || isOpaque) && !app.hasCover(search)) }
 }
 
 extension AppModel {

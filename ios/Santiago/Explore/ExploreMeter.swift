@@ -11,10 +11,13 @@ final class ExploreMeter: NSObject {
     private var last: CFTimeInterval?, worked = 0.0, every = 1 / 60.0, began: CFTimeInterval = 0
     private var move: ((Double) -> Void)?
 
+    /// The app's, and what of it the photos have.
+    static var memory: String { "\(WorldWatch.memory() / 1_000_000) MB, photos \(PhotoMemory.bytes / 1_000_000)" }
+
     /// - Parameter before: the memory before the page was opened
-    func run(before: UInt64) async {
-        func mb(_ b: UInt64) -> String { "\(b / 1_000_000) MB" }
-        var lines = ["before \(mb(before)), open \(mb(WorldWatch.memory()))"]
+    /// - Parameter behind: opens the map in front of it, and comes back when a warning that the memory is short was given
+    func run(before: String, behind: () -> Void) async {
+        var lines = ["before \(before)", "open \(Self.memory)"]
         guard let (cover, page) = Self.parts else { return show("no cover") }
         let link = CADisplayLink(target: self, selector: #selector(tick))
         place = { page.contentOffset.y }
@@ -27,7 +30,13 @@ final class ExploreMeter: NSObject {
         lines.append(await leg("page", 6) { t in page.contentOffset.y = top + (long - top) * (0.5 - 0.5 * cos(t * 2.2)) })
         page.contentOffset.y = top
         link.invalidate()
-        lines.append("after \(mb(WorldWatch.memory()))")
+        lines.append("after \(Self.memory)")
+        behind()
+        try? await Task.sleep(for: .seconds(6))
+        lines.append("behind the map \(Self.memory)")
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        try? await Task.sleep(for: .seconds(4))
+        lines.append("and after a warning \(Self.memory)")
         show(lines.joined(separator: "\n"))
     }
 
@@ -70,7 +79,7 @@ final class ExploreMeter: NSObject {
     }
 
     private static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
-    private static func scrolls(_ v: UIView) -> [UIScrollView] { ((v as? UIScrollView).map { [$0] } ?? []) + v.subviews.flatMap(scrolls) }
+    private static func scrolls(_ v: UIView) -> [UIScrollView] { ((v as? UIScrollView).map { [$0] } ?? []) + v.subviews.flatMap { scrolls($0) } }
 
     private func show(_ text: String) {
         guard let window = Self.window else { return }

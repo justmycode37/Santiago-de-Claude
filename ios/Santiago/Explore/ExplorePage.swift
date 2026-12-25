@@ -37,7 +37,7 @@ struct ExplorePage: View {
                     notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
                     tiles(now).padding(.top, notesHeight > 0 ? 16 : -Self.overlap)
                     later(picks, whole).padding(.top, 44)
-                    if store.cover.contains(where: { $0.kind != .event }) || !store.later.isEmpty { OutdoorAttribution(text: ExploreText.attribution).padding(.horizontal, 20).padding(.top, 28) }
+                    sources.padding(.horizontal, 20).padding(.top, 28)
                 }
                 .padding(.top, -safe.top)
                 .padding(.bottom, 24)
@@ -71,7 +71,7 @@ struct ExplorePage: View {
     /// The cover's last points, in which it goes over into the page.
     private func softEnd(_ screen: CGSize) -> CGFloat { min(124, max(84, coverHeight(screen) * 0.17)) }
 
-    private func opening(_ now: Date) -> ExplorePhoto? { gallery.photos.ofKind(ExploreGallery.opening(now), now, missing: gallery.missing) }
+    private func opening(_ now: Date) -> ExplorePhoto? { gallery.photos.ofKind(ExploreGallery.opening(now), now, missing: gallery.shelf.missing) }
 
     // MARK: The days to come
 
@@ -98,6 +98,16 @@ struct ExplorePage: View {
                 .modifier(MeetsClock(name: "later", list: underClock))
             }
             .animation(still ? nil : .smooth, value: store.later)
+        }
+    }
+
+    /// Where the suggestions come from, and whose the photos are.
+    private var sources: some View {
+        let kinds = Set((store.cover + store.later).map(\.kind))
+        return VStack(alignment: .leading, spacing: 4) {
+            if !kinds.subtracting([.event, .hike]).isEmpty { OutdoorAttribution(text: ExploreText.attribution) }
+            if kinds.contains(.hike) { OutdoorAttribution(text: Wanderland.attribution) }
+            PhotoCredits()
         }
     }
 
@@ -151,7 +161,7 @@ struct ExplorePage: View {
 
     /// Another one than the page opens with, where there are more; the suggestions have others again.
     private func tilePhoto(_ t: ExploreTile, _ now: Date) -> ExplorePhoto? {
-        gallery.photos.ofTile(t.photoKind, now, isTitleLeft: direction == .leftToRight, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.missing)
+        gallery.photos.ofTile(t.photoKind, now, isTitleLeft: direction == .leftToRight, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.shelf.missing)
     }
 
     private func tile(_ t: ExploreTile, _ now: Date, height: CGFloat) -> some View {
@@ -216,6 +226,7 @@ struct ExplorePage: View {
     /// Now and every minute: things begin and close, and one moves on.
     private func keepUpToDate() async {
         guard isShown else { return }
+        store.turnDay(AppClock.now)
         await events.load()
         #if DEBUG
         if ExploreScenes.isWaiting { store.patience = .seconds(3600) }

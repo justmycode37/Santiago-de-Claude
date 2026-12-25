@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// What stands over the aerial photos wears the dark look, white on the blurred photo (`EdgeBlur`), whatever the app looks like: a page's
-/// pale colour there would be a fog. With Increase Contrast or Reduce Transparency the edges are solid, and it all looks as on every page.
+/// pale colour there would be a fog. With Increase Contrast or Reduce Transparency the map's edges are solid, and it all looks as on every page.
 struct OnPhoto: ViewModifier {
     /// At the top of the screen, where also the photos of Explore are.
     var isTop = false
@@ -12,7 +12,7 @@ struct OnPhoto: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     func body(content: Content) -> some View {
-        let isOn = (isTop ? app.isTopOnPhoto : app.isOnPhoto) && contrast != .increased && !isOpaque
+        let isSolid = contrast == .increased || isOpaque, isOn = isTop ? app.isTopDark(isSolid: isSolid) : app.isOnPhoto && !isSolid
         content
             .environment(\.colorScheme, isOn ? .dark : scheme)
             .animation(.smooth(duration: 0.3), value: isOn)
@@ -88,6 +88,12 @@ extension AppModel {
         if case .suggestion? = path.last { return photoTop.card }
         return path.isEmpty && photoTop.page
     }
+}
+
+extension AppModel {
+    /// The clock and what stands beside it are white: not on the map where its edge is solid; Explore's photos lie under the clock with every setting, and are
+    /// shaded for white.
+    func isTopDark(isSolid: Bool) -> Bool { isTopOnPhoto && !(isOnPhoto && isSolid) }
 }
 
 /// What lies under the clock on Explore: on the page itself, and on the card of a suggestion.

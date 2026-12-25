@@ -9,6 +9,7 @@ struct ExploreListScreen: View {
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scene // (back in front on another day it is made anew)
     @State private var query = ""
     /// Hikes and day trips free of barriers only; at first as the settings say.
     @State private var isBarrierFree: Bool?
@@ -19,7 +20,7 @@ struct ExploreListScreen: View {
     var body: some View {
         List {
             // (while one searches the results are what counts)
-            if query.isEmpty, let photo = gallery.photos.ofKind([list.photoKind], AppClock.now, turn: 1, missing: gallery.missing) {
+            if query.isEmpty, let photo = gallery.photos.ofKind([list.photoKind], AppClock.now, turn: 1, missing: gallery.shelf.missing) {
                 PhotoPoster(photo: photo) { EmptyView() }.aspectRatio(16 / 9, contentMode: .fit).clipShape(.rect(cornerRadius: 26, style: .continuous)).plain()
             }
             if list == .hikes || list == .trips {
@@ -59,11 +60,11 @@ struct ExploreListScreen: View {
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(list.prompt))
         .task { await gallery.load(); gallery.retry() }
-        .task(id: Question(query: query, isBarrierFree: free)) { await fill() }
+        .task(id: Question(query: query, isBarrierFree: free, isActive: scene == .active, day: SwissTime.calendar.startOfDay(for: AppClock.now))) { await fill() }
         .onChange(of: isOn) { _, isOn in if !isOn { dismiss() } } // (its add-on was switched off meanwhile)
     }
 
-    private struct Question: Equatable { var query: String, isBarrierFree: Bool }
+    private struct Question: Equatable { var query: String, isBarrierFree: Bool, isActive: Bool, day: Date }
     private var free: Bool { isBarrierFree ?? settings.settings.effective.stepFree }
     private var isOn: Bool {
         switch list {
@@ -94,6 +95,7 @@ struct ExploreListScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             if list == .hikes, let note = ExploreText.snow(AppClock.now) { Text(verbatim: note).font(.footnote).foregroundStyle(.secondary).wholeText() }
             OutdoorAttribution(text: list == .hikes ? Wanderland.attribution : ExploreText.attribution)
+            PhotoCredits()
         }
         .padding(.vertical, 16)
         .plain()
@@ -104,14 +106,15 @@ struct ExploreListScreen: View {
         if let pick, query.isEmpty { picture(r, pick) } else { line(r, pick) }
     }
 
-    /// A place with a photo of its own; until that is loaded, one of its kind.
+    /// A place with a photo of its own. Until that is loaded an example of what one does there, a town's card is plain.
     private func picture(_ r: ExploreRow, _ pick: ExplorePhotos.Pick) -> some View {
         Button { open(r) } label: {
-            PhotoPoster(photo: pick.photo, next: pick.next) {
+            PhotoPoster(photo: pick.photo, next: pick.next, tone: pick.tone) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: r.title).font(.title3.bold()).lineLimit(3)
                     let about = [r.line, r.km.map(ExploreText.distance) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                     if !about.isEmpty { PartsText(NumberUnit.tied(about)).font(.subheadline).monospacedDigit() }
+                    if pick.isExample { Text("Example photo").font(.caption) }
                 }
                 .multilineTextAlignment(.leading)
                 .foregroundStyle(.white)
@@ -126,7 +129,7 @@ struct ExploreListScreen: View {
         .buttonStyle(PressFade())
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(Text(verbatim: [r.title, r.line, r.km.map(ExploreText.away) ?? "", pick.isOfPlace ? "" : String(localized: "The photo is an example.")].filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [r.title, r.line, r.km.map(ExploreText.away) ?? "", pick.isExample ? String(localized: "The photo is an example.") : ""].filter { !$0.isEmpty }.joined(separator: ", ")))
         .accessibilityAction { open(r) }
         .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
         .listRowBackground(Color.clear)
@@ -137,7 +140,7 @@ struct ExploreListScreen: View {
         Button { open(r) } label: {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                if let pick, !typeSize.isAccessibilitySize { PhotoPoster(photo: pick.photo, next: pick.next) { EmptyView() }.frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 12, style: .continuous)) }
+                if let pick, pick.isOfPlace, !typeSize.isAccessibilitySize { PhotoPoster(photo: pick.photo) { EmptyView() }.frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 12, style: .continuous)) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: r.title).foregroundStyle(.primary)
                     if !r.line.isEmpty { PartsText(NumberUnit.tied(r.line)).font(.subheadline).foregroundStyle(.secondary) }
@@ -165,6 +168,18 @@ struct ExploreListScreen: View {
         case .hikes: app.open(.outdoor(.hike(r.id)))
         case .trips: if let t = r.place { app.open(.place(t.place)) }
         }
+    }
+}
+
+/// Whose the photos are: a quiet line at the end of what shows them.
+struct PhotoCredits: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Button { app.openSettings(at: .acknowledgement(Acknowledgement.photos)) } label: {
+            Text("Photo credits").font(.caption2).underline().foregroundStyle(Color.secondary).frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.words)
     }
 }
 

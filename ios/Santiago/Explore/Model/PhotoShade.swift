@@ -32,10 +32,13 @@ nonisolated struct PhotoShade: Equatable, Sendable {
 
     /// The colour goes from none over a clear one to a dark one of this hue, `t` 0…1.
     static func step(_ t: Double, hue: Double) -> PhotoShade {
-        // (yellow and green turn to mustard where they are as strong as blue can be)
-        let most = 0.5 + 0.32 * max(0, cos((hue - 0.58) * 2 * .pi)), p = PhotoGround.Pixel(hue: hue, saturation: min(most, t * 1.7), value: 1 - 0.86 * t)
+        // (blue as a sky or a shadow on snow is; anything else as strong as that looks like a filter)
+        let most = 0.14 + 0.62 * blueness(hue), p = PhotoGround.Pixel(hue: hue, saturation: min(most, t * 1.7), value: 1 - 0.86 * t)
         return PhotoShade(red: p.red, green: p.green, blue: p.blue)
     }
+
+    /// 1 for the blue of a clear sky, near nothing from green round to violet.
+    static func blueness(_ hue: Double) -> Double { pow(max(0, cos((hue - 0.58) * 2 * .pi)), 5) }
 
     /// The least that gives white its contrast on all of `ground`.
     static func needed(_ ground: some Collection<PhotoGround.Pixel>, hue: Double, contrast: Double = words) -> PhotoShade {
@@ -94,6 +97,7 @@ nonisolated struct PhotoGround: Equatable, Sendable {
 
     /// The pixels of a part of it, 0…1 from the upper left.
     func pixels(in part: CGRect) -> [Pixel] {
+        guard width > 0, height > 0, part.minX.isFinite, part.minY.isFinite, part.maxX.isFinite, part.maxY.isFinite else { return [] }
         let x0 = max(0, min(width - 1, Int(part.minX * Double(width)))), x1 = max(x0 + 1, min(width, Int((part.maxX * Double(width)).rounded(.up))))
         let y0 = max(0, min(height - 1, Int(part.minY * Double(height)))), y1 = max(y0 + 1, min(height, Int((part.maxY * Double(height)).rounded(.up))))
         return (y0..<y1).flatMap { pixels[($0 * width + x0)..<($0 * width + x1)] }
@@ -148,13 +152,23 @@ nonisolated enum PhotoCrop {
         return Int((max(f.width, f.height) * scale).rounded(.up))
     }
 
+    /// So many pixels a photo may have: a small file can say it is as large as a wall, and to decode it would take all the memory.
+    static let most: CGFloat = 40_000_000
+
+    static func canBeMade(_ source: CGImageSource) -> Bool { size(source) != nil }
+
+    /// Upright, in pixels, as the file says; nil where that is none or too much.
+    private static func size(_ source: CGImageSource) -> CGSize? {
+        guard let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = about[kCGImagePropertyPixelWidth] as? CGFloat, let h = about[kCGImagePropertyPixelHeight] as? CGFloat, w >= 1, h >= 1, w * h <= most else { return nil }
+        return (about[kCGImagePropertyOrientation] as? Int ?? 1) > 4 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+    }
+
     /// The part that fills a place of so many pixels, and no more of the photo: a wide one behind a tall card would take three times the
     /// memory. Smaller where the photo has less.
     static func cut(_ source: CGImageSource, focus: CGPoint, to place: CGSize, height: CGFloat = 0.5) -> CGImage? {
-        guard place.width >= 1, place.height >= 1, let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let w = about[kCGImagePropertyPixelWidth] as? CGFloat, let h = about[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
-        let lies = (about[kCGImagePropertyOrientation] as? Int ?? 1) > 4, asked = pixels(of: lies ? CGSize(width: h, height: w) : CGSize(width: w, height: h), in: place, scale: 1)
-        let side = min(asked, Int(max(w, h)))
+        guard place.width >= 1, place.height >= 1, place.width.isFinite, place.height.isFinite, let size = size(source) else { return nil }
+        let asked = pixels(of: size, in: place, scale: 1), side = min(asked, Int(max(size.width, size.height)))
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side,
         ] as CFDictionary) else { return nil }

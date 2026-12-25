@@ -62,10 +62,18 @@ nonisolated struct ExplorePhoto: Decodable, Hashable, Sendable {
         return URL(string: "https://thumb.wikimedia.org/wikipedia/commons/thumb/\(folder.prefix(1))/\(folder)/\(path)/\(w)px-\(path)")
     }
 
+    /// Where a photo may come from, also when Wikimedia sends us on.
+    static func isWikimedia(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", let host = url.host()?.lowercased() else { return false }
+        return host == "wikimedia.org" || host.hasSuffix(".wikimedia.org")
+    }
+
     /// It can be shown at once, or nearly.
     func isHere(_ there: Set<String>?) -> Bool { isBundled || there?.contains(file) ?? true }
 
-    var page: URL? { URL(string: source) }
+    var page: URL? { URL(string: source).flatMap { $0.scheme == "https" ? $0 : nil } }
+    /// It says whose it is, and where that can be read. (Without that none may be shown.)
+    var isNamed: Bool { !author.isEmpty && !licence.isEmpty && page != nil }
     /// "Zach Dischner, CC BY 2.0"
     var credit: String { [author, licence].filter { !$0.isEmpty }.joined(separator: ", ") }
 }
@@ -78,14 +86,20 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
     var places: [String: [ExplorePhoto]] = [:]
 
     struct Pick: Hashable, Sendable {
-        var photo: ExplorePhoto
-        /// It shows that very place. Else it stands for what one does there, and is said to.
+        /// nil: the place's own is not here yet, or cannot be had; its card is plain until then.
+        var photo: ExplorePhoto?
+        /// It shows that very place.
         var isOfPlace: Bool
-        /// The place's own, while this one stands in: `next` is to be loaded, and not even `own` can be had when that is nil.
-        var next: ExplorePhoto?, own: ExplorePhoto?
+        /// The place's own, to be loaded.
+        var next: ExplorePhoto?
+        /// The place's own, whether it can be had or not: a plain card has its tone.
+        var own: ExplorePhoto?
 
-        /// What one will see there, by language: true of the place whatever photo is there just now.
-        var line: [String: String]? { (isOfPlace ? photo : own)?.line }
+        /// It stands for what one does there, somebody on skis for a ski area, and is said to.
+        var isExample: Bool { photo != nil && !isOfPlace }
+        /// What one will see there, by language: said only over the photo that shows it.
+        var line: [String: String]? { isOfPlace ? photo?.line : nil }
+        var tone: ExplorePhoto? { photo ?? own }
     }
 
     init(activities: [String: [ExplorePhoto]] = [:], places: [String: [ExplorePhoto]] = [:]) { (self.activities, self.places) = (activities, places) }
@@ -94,21 +108,27 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
-        activities = try c.decodeIfPresent([String: Some].self, forKey: .activities)?.mapValues(\.photos) ?? [:]
-        places = try c.decodeIfPresent([String: Some].self, forKey: .places)?.mapValues(\.photos) ?? [:]
+        activities = try c.decodeIfPresent([String: Some].self, forKey: .activities)?.mapValues(\.photos).filter { !$0.value.isEmpty } ?? [:]
+        places = try c.decodeIfPresent([String: Some].self, forKey: .places)?.mapValues(\.photos).filter { !$0.value.isEmpty } ?? [:]
     }
 
-    /// One photo, a list, or one for each season ({"winter": …, "summer": …}).
+    /// One photo, a list, or one for each season ({"winter": …, "summer": …}). One that cannot be read, or does not say whose it is, is left
+    /// out, and only that one.
     private struct Some: Decodable {
+        private struct One: Decodable {
+            var photo: ExplorePhoto?
+            init(from decoder: any Decoder) throws { photo = (try? ExplorePhoto(from: decoder)).flatMap { $0.isNamed ? $0 : nil } }
+        }
+
         var photos: [ExplorePhoto]
         init(from decoder: any Decoder) throws {
             let c = try decoder.singleValueContainer()
-            if let one = try? c.decode(ExplorePhoto.self) { photos = [one] }
-            else if let list = try? c.decode([ExplorePhoto].self) { photos = list }
+            if let one = try? c.decode(ExplorePhoto.self) { photos = one.isNamed ? [one] : [] }
+            else if let list = try? c.decode([One].self) { photos = list.compactMap(\.photo) }
             else {
-                photos = try c.decode([String: ExplorePhoto].self).sorted { $0.key < $1.key }.map { key, photo in
-                    var photo = photo
-                    photo.season = photo.season ?? ExplorePhoto.Season(rawValue: key)
+                photos = ((try? c.decode([String: One].self)) ?? [:]).sorted { $0.key < $1.key }.compactMap { key, one in
+                    var photo = one.photo
+                    if let season = ExplorePhoto.Season(rawValue: key), photo?.season == nil { photo?.season = season }
                     return photo
                 }
             }
@@ -121,7 +141,9 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
 
     /// A photo by its name, with its author and licence, and the page that says so.
     struct Credit: Identifiable, Hashable, Sendable {
-        var title: String, credit: String, page: URL
+        var title: String, author: String, licence: String, page: URL
+        /// What the licence says.
+        var terms: URL?
         var id: URL { page }
     }
 
@@ -131,7 +153,7 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
         return (activities.values.flatMap(\.self) + places.values.flatMap(\.self)).compactMap { p in
             guard let page = p.page, seen.insert(page).inserted else { return nil }
             let name = p.commons.map { ($0.dropFirst(5) as Substring).replacingOccurrences(of: "_", with: " ") } ?? p.file
-            return Credit(title: (name as NSString).deletingPathExtension, credit: p.credit, page: page)
+            return Credit(title: (name as NSString).deletingPathExtension, author: p.author, licence: p.licence, page: page, terms: p.licenceURL.flatMap(URL.init))
         }
         .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
@@ -149,9 +171,14 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
     }
 
     /// The photo of the very place; nil: there is none.
-    /// - Parameter missing: those that could not be loaded
-    func ofPlace(_ keys: [String], _ day: Date, missing: Set<String> = []) -> ExplorePhoto? {
-        keys.lazy.compactMap { places[$0] }.first.flatMap { Self.sorted($0, Self.season(day)).first { !missing.contains($0.file) } }
+    /// - Parameters:
+    ///   - isSeasonal: one of the other season is none (a hike, a viewpoint: the meadow would be promised in the snow)
+    ///   - missing: those that could not be loaded
+    func ofPlace(_ keys: [String], _ day: Date, isSeasonal: Bool = false, missing: Set<String> = []) -> ExplorePhoto? {
+        let season = Self.season(day)
+        return keys.lazy.compactMap { places[$0] }.first.flatMap { all in
+            Self.sorted(all, season).first { !missing.contains($0.file) && (!isSeasonal || $0.season == nil || $0.season == season) }
+        }
     }
 
     /// A photo for a kind, by the first of these names that has any; `turn` takes another one of the season's. One that is on the screen
@@ -173,39 +200,39 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
         return all.first { isTitleLeft ? $0.focus.x >= 0.45 : $0.focus.x <= 0.55 } ?? all.first
     }
 
-    /// Of everything on the page in turn, each its own as far as there are enough. One that is still being asked about may go again: it has
-    /// a photo of its kind until then.
+    /// Of everything on the page in turn, each its own as far as there are enough. A named place never has the photo of another one: without its own it
+    /// has none. Only what one does there can be shown by an example (`photoKinds`). One that is still being asked about may go again: it has
+    /// no photo of its own until then.
     /// - Parameters:
-    ///   - before: the last ones: a photo of a kind stays with its suggestion when others come and go
-    ///   - there: those not in the app that are on this device; until it is, a place's own has one of its kind before it. nil: all
+    ///   - before: the last ones: an example stays with its suggestion when others come and go
+    ///   - there: those not in the app that are on this device; until it is, a place's own is only `next`. nil: all
     func picks(for list: [Suggestion], now: Date, before: [String: Pick] = [:], without: Set<String> = [], missing: Set<String> = [], there: Set<String>? = nil) -> [String: Pick] {
-        let stay = Dictionary(list.compactMap { s in before[s.id].flatMap { $0.isOfPlace || missing.contains($0.photo.file) ? nil : (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        func own(_ s: Suggestion, _ missing: Set<String>) -> ExplorePhoto? { s.isAsked ? nil : ofPlace(s.photoKeys, s.day ?? now, isSeasonal: s.isSeasonal, missing: missing) }
+        let stay = Dictionary(list.compactMap { s in before[s.id].flatMap { p in p.isOfPlace ? nil : p.photo.flatMap { missing.contains($0.file) ? nil : (s.id, $0) } } }, uniquingKeysWith: { a, _ in a })
         // (their own first, so that none of them stands for another place at the same time)
-        let own = Dictionary(list.compactMap { s in s.isAsked ? nil : ofPlace(s.photoKeys, s.day ?? now, missing: missing).map { (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
-        var used = without.union(stay.values.map(\.photo.file)).union(own.values.map(\.file)), out: [String: Pick] = [:]
+        let owns = Dictionary(list.compactMap { s in own(s, missing).map { (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        var used = without.union(stay.values.map(\.file)).union(owns.values.map(\.file)), out: [String: Pick] = [:]
         for s in list {
-            let day = s.day ?? now, own = own[s.id]
-            if let own, own.isHere(there) {
-                out[s.id] = Pick(photo: own, isOfPlace: true)
-            } else if let any = stay[s.id]?.photo ?? ofKind(s.photoKinds, day, without: used, missing: missing) {
-                out[s.id] = Pick(photo: any, isOfPlace: false, next: own, own: s.isAsked ? nil : ofPlace(s.photoKeys, day))
-            } else if let own {
-                out[s.id] = Pick(photo: own, isOfPlace: true)
+            let mine = owns[s.id]
+            if let mine, mine.isHere(there) {
+                out[s.id] = Pick(photo: mine, isOfPlace: true)
+            } else {
+                let any = stay[s.id] ?? ofKind(s.photoKinds, s.day ?? now, without: used, missing: missing), best = own(s, [])
+                if any != nil || best != nil { out[s.id] = Pick(photo: any, isOfPlace: false, next: mine, own: best) }
             }
-            if let file = out[s.id]?.photo.file { used.insert(file) }
+            if let file = out[s.id]?.photo?.file { used.insert(file) }
         }
         return out
     }
 
     /// For a row of a list: nil where the place has no photo of its own.
     func pick(for r: ExploreRow, of list: ExploreList, _ day: Date, missing: Set<String> = [], there: Set<String>? = nil) -> Pick? {
-        let keys = r.photoKeys(list)
-        guard let best = ofPlace(keys, day) else { return nil }
-        let own = ofPlace(keys, day, missing: missing)
+        let keys = r.photoKeys(list), isSeasonal = r.isSeasonal(list)
+        guard let best = ofPlace(keys, day, isSeasonal: isSeasonal) else { return nil }
+        let own = ofPlace(keys, day, isSeasonal: isSeasonal, missing: missing)
         if let own, own.isHere(there) { return Pick(photo: own, isOfPlace: true) }
         // (always the same one for the same place)
-        guard let any = ofKind(r.photoKinds(list), day, turn: r.id.utf8.reduce(0) { $0 + Int($1) }, missing: missing) else { return own.map { Pick(photo: $0, isOfPlace: true) } }
-        return Pick(photo: any, isOfPlace: false, next: own, own: best)
+        return Pick(photo: ofKind(r.photoKinds(list), day, turn: r.id.utf8.reduce(0) { $0 + Int($1) }, missing: missing), isOfPlace: false, next: own, own: best)
     }
 }
 
@@ -221,29 +248,30 @@ nonisolated extension Suggestion {
         }
     }
 
-    /// The kinds whose photos can stand for it, the closest first.
+    /// What one does there: somebody at it can stand for it, said to be an example. Nothing stands for a town, a castle or a museum.
     var photoKinds: [String] {
-        switch why {
+        switch kind {
         case .event: ["event"]
-        case .lifts: ["ski"]
-        case .trails: ["mtb"]
+        case .ski: ["ski"]
+        case .bike: ["mtb"]
         case .hike: ["hike"]
-        case .visit(let kind, _, _), .check(let kind), .sight(let kind): Self.photoKinds(ofPlace: kind)
+        case .trip: []
         }
     }
 
-    static func photoKinds(ofPlace kind: String) -> [String] {
-        switch kind {
-        case "aquarium": ["aquarium", "zoo", "trip"]
-        case "tower": ["tower", "viewpoint", "trip"]
-        case "theme_park": ["theme_park", "trip"]
-        default: [kind, "trip"]
+    /// Its photo has to be of the season.
+    var isSeasonal: Bool {
+        switch why {
+        case .hike: true
+        case .visit(let kind, _, _), .check(let kind), .sight(let kind): kind == "viewpoint"
+        default: false
         }
     }
 }
 
 nonisolated extension ExploreRow {
-    func photoKinds(_ list: ExploreList) -> [String] { place.map { Suggestion.photoKinds(ofPlace: $0.kind) } ?? [list.photoKind] }
+    func photoKinds(_ list: ExploreList) -> [String] { list == .trips ? [] : [list.photoKind] }
+    func isSeasonal(_ list: ExploreList) -> Bool { list == .hikes || place?.kind == "viewpoint" }
 
     func photoKeys(_ list: ExploreList) -> [String] {
         switch list {

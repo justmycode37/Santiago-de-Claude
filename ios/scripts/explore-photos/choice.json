@@ -89,7 +89,6 @@
      0.533
     ],
     "bundled": true,
-    "season": "summer",
     "line": {
      "en": "Up at the top, with nothing but peaks around",
      "de": "Ganz oben stehen, ringsum nur Gipfel",
@@ -290,303 +289,6 @@
      "it": "Un nastro di sentiero, curva dopo curva"
     }
    }
-  ],
-  "attraction": [
-   {
-    "commons": "Gorges de l'Areuse waterfall 20200529.jpg",
-    "at": [
-     0.6,
-     0.5
-    ],
-    "crop": [
-     0.3,
-     0,
-     0.61
-    ],
-    "bundled": true,
-    "season": "summer"
-   },
-   {
-    "commons": "Aareschlucht Ost (Innertkirchen).jpg",
-    "at": [
-     0.55,
-     0.3
-    ],
-    "crop": [
-     0,
-     0,
-     1
-    ],
-    "bundled": true,
-    "season": "summer"
-   }
-  ],
-  "bridge": [
-   {
-    "commons": "Bergtocht van Val Sinestra via Vnà naar Zuort. 16-09-2019. (d.j.b) 25.jpg",
-    "at": [
-     0.75,
-     0.42
-    ],
-    "crop": [
-     0.45,
-     0,
-     0.5333
-    ],
-    "bundled": true,
-    "season": "summer"
-   }
-  ],
-  "fountain": [
-   {
-    "commons": "Geneva, Switzerland (Unsplash N6szxrwGOOo).jpg",
-    "at": [
-     0.51,
-     0.4
-    ],
-    "crop": [
-     0.25,
-     0,
-     0.5325
-    ],
-    "bundled": true,
-    "season": "summer"
-   },
-   {
-    "commons": "Dorfbrunnen auf dem Kirchplatz und Haus zum Sternen in Thayngen (2017).jpg",
-    "at": [
-     0.75,
-     0.45
-    ],
-    "crop": [
-     0.36,
-     0,
-     0.64
-    ],
-    "bundled": true
-   }
-  ],
-  "zoo": [
-   {
-    "commons": "Ailurus fulgens - Karlsruhe Zoo 01.jpg",
-    "at": [
-     0.6,
-     0.5
-    ],
-    "crop": [
-     0.25,
-     0,
-     0.652
-    ],
-    "bundled": true
-   },
-   {
-    "commons": "Lion friendship (Unsplash).jpg",
-    "at": [
-     0.47,
-     0.42
-    ],
-    "crop": [
-     0.2,
-     0,
-     0.5333
-    ],
-    "bundled": true
-   },
-   {
-    "commons": "Suricata suricatta - Oasis Park - Fuerteventura.jpg",
-    "at": [
-     0.62,
-     0.42
-    ],
-    "crop": [
-     0.36,
-     0,
-     0.4695
-    ],
-    "bundled": true
-   }
-  ],
-  "aquarium": [
-   {
-    "commons": "Girl in the aqua (Unsplash).jpg",
-    "at": [
-     0.49,
-     0.52
-    ],
-    "crop": [
-     0.22,
-     0,
-     0.5327
-    ],
-    "bundled": true
-   }
-  ],
-  "theme_park": [
-   {
-    "commons": "Ferris wheel at night (Unsplash).jpg",
-    "at": [
-     0.45,
-     0.4
-    ],
-    "crop": [
-     0,
-     0,
-     1
-    ],
-    "bundled": true
-   }
-  ],
-  "viewpoint": [
-   {
-    "commons": "CH.SZ.Arth.Goldau Rossberg Gnipen 2016-10-30 92 16x9-R 5120x2880.jpg",
-    "at": [
-     0.5,
-     0.38
-    ],
-    "crop": [
-     0.3,
-     0,
-     0.45
-    ],
-    "bundled": true
-   },
-   {
-    "commons": "Blick von Rigi-Känzeli.jpg",
-    "at": [
-     0.4,
-     0.6
-    ],
-    "bundled": true,
-    "season": "winter"
-   }
-  ],
-  "tower": [
-   {
-    "commons": "Tour de Moron 2018.jpg",
-    "at": [
-     0.5,
-     0.2
-    ],
-    "crop": [
-     0,
-     0.04,
-     1
-    ],
-    "bundled": true
-   }
-  ],
-  "castle": [
-   {
-    "commons": "Château d'Aigle depuis les vignes, Vaud.jpg",
-    "at": [
-     0.5,
-     0.35
-    ],
-    "crop": [
-     0.28,
-     0,
-     0.45
-    ],
-    "bundled": true,
-    "season": "summer"
-   },
-   {
-    "commons": "Blick auf Schloss Spiez und Thunersee.jpg",
-    "at": [
-     0.38,
-     0.38
-    ],
-    "crop": [
-     0.11,
-     0,
-     0.5333
-    ],
-    "bundled": true,
-    "season": "summer"
-   },
-   {
-    "commons": "Weiherschloss Bottmingen.jpg",
-    "at": [
-     0.55,
-     0.35
-    ],
-    "crop": [
-     0.28,
-     0,
-     0.6535
-    ],
-    "bundled": true,
-    "season": "winter"
-   }
-  ],
-  "town": [
-   {
-    "commons": "Schweiz - Vierwaldstättersee - Beckenried 0236.jpg",
-    "at": [
-     0.47,
-     0.5
-    ],
-    "crop": [
-     0.25,
-     0,
-     0.4632
-    ],
-    "bundled": true,
-    "season": "summer"
-   },
-   {
-    "commons": "CH.ZG.Zug Old-Town-at-blue-hour 03 16x9-R 16384x9216.jpg",
-    "at": [
-     0.45,
-     0.48
-    ],
-    "crop": [
-     0.22,
-     0,
-     0.45
-    ],
-    "bundled": true,
-    "season": "winter"
-   }
-  ],
-  "park": [
-   {
-    "commons": "Arboretum Zürich 2011-03-29 14-14-58.JPG",
-    "at": [
-     0.33,
-     0.5
-    ],
-    "bundled": true
-   }
-  ],
-  "museum": [
-   {
-    "commons": "Centre Le Corbusier Zürich - 20220403-IMG 6401.jpg",
-    "at": [
-     0.5,
-     0.5
-    ],
-    "crop": [
-     0.3,
-     0,
-     0.45
-    ],
-    "bundled": true
-   },
-   {
-    "commons": "Zentrum Paul Klee, Bern, Switzerland (Unsplash).jpg",
-    "at": [
-     0.6,
-     0.45
-    ],
-    "crop": [
-     0.4,
-     0,
-     0.4887
-    ],
-    "bundled": true
-   }
   ]
  },
  "places": {
@@ -698,8 +400,7 @@
     0.2,
     0.339
    ],
-   "bundled": true,
-   "season": "summer"
+   "bundled": true
   },
   "hikes/74.01": {
    "commons": "Roman era stone arch bridge, Ticino, Switzerland.JPG",
@@ -707,6 +408,7 @@
     0.36,
     0.5
    ],
+   "season": "summer",
    "bundled": true
   },
   "sights/isos/3975": {
@@ -734,8 +436,7 @@
     0,
     0.2728
    ],
-   "bundled": true,
-   "season": "summer"
+   "bundled": true
   },
   "ski/grindelwald-wengen": {
    "commons": "Lauberhorn im Winter.jpg",
@@ -1091,6 +792,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1109,6 +811,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1226,6 +929,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1267,15 +971,6 @@
   },
   "trips/way/375091463": {
    "commons": "Seedorf-A-Pro.jpg",
-   "at": [
-    0.5,
-    0.5
-   ],
-   "bundled": false,
-   "auto": true
-  },
-  "trips/way/156471728": {
-   "commons": "Lugano San Lorenzo 02.JPG",
    "at": [
     0.5,
     0.5
@@ -1334,6 +1029,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1364,23 +1060,13 @@
    "bundled": false,
    "auto": true
   },
-  "hikes/2.11": {
-   "commons": "Emmentaler Bauernhäuser und Landschaft bei Sumiswald (2014).jpg",
-   "at": [
-    0.5,
-    0.5
-   ],
-   "bundled": false,
-   "auto": true
-  },
   "hikes/38.09": {
-   "commons": "Berner Muenster mit Plattform und Aare.jpg",
+   "commons": "Bern Altstadt von Rosengarten 20211007.jpg",
    "at": [
-    0.35,
-    0.5
+    0.337,
+    0.38
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": false
   },
   "hikes/566.00": {
    "commons": "Hammentschwand.jpg",
@@ -1397,6 +1083,7 @@
     0.42,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1424,6 +1111,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1433,6 +1121,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1442,6 +1131,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1451,6 +1141,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1469,6 +1160,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1501,15 +1193,6 @@
   },
   "sights/isos/1244": {
    "commons": "CH.BE.Interlaken.Unterseen 2021-04-23 16x9+R 16384x9216.jpg",
-   "at": [
-    0.5,
-    0.5
-   ],
-   "bundled": false,
-   "auto": true
-  },
-  "sights/isos/2717": {
-   "commons": "2014-08-28 Neushatelo (Foto Dietrich Michael Weidmann) 043.JPG",
    "at": [
     0.5,
     0.5
@@ -1598,15 +1281,6 @@
    "bundled": false,
    "auto": true
   },
-  "ski/glacier-3000": {
-   "commons": "Glacier-des-Diablerets cable car from Tête aux Chamois, Ormont-Dessus, Switzerland.jpg",
-   "at": [
-    0.72,
-    0.5
-   ],
-   "bundled": false,
-   "auto": true
-  },
   "ski/leysin": {
    "commons": "Alessandro Boyens.jpg",
    "at": [
@@ -1669,15 +1343,6 @@
    "bundled": false,
    "auto": true
   },
-  "sights/isos/378": {
-   "commons": "Brennerei \"Appenzeller Alpenbitter\" an der Sitter in Appenzell.jpg",
-   "at": [
-    0.5,
-    0.5
-   ],
-   "bundled": false,
-   "auto": true
-  },
   "sights/isos/4782": {
    "commons": "Vevey–Chardonne–Mont Pèlerin funicular railway 01.jpg",
    "at": [
@@ -1734,15 +1399,6 @@
   },
   "sights/isos/5367": {
    "commons": "Eglisau - Rhein 2011-09-21 12-18-22.jpg",
-   "at": [
-    0.5,
-    0.5
-   ],
-   "bundled": false,
-   "auto": true
-  },
-  "sights/isos/171": {
-   "commons": "Lenzburg DJI 0960.jpg",
    "at": [
     0.5,
     0.5
@@ -1900,6 +1556,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1909,6 +1566,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -1918,20 +1576,12 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
   "hikes/2.31": {
    "commons": "Morcote, Lago di Lugano & Brusino Asizio (2017).jpg",
-   "at": [
-    0.5,
-    0.5
-   ],
-   "bundled": false,
-   "auto": true
-  },
-  "hikes/2.12": {
-   "commons": "Emmentaler Bauernhäuser und Landschaft bei Sumiswald (2014).jpg",
    "at": [
     0.5,
     0.5
@@ -2014,20 +1664,18 @@
   "mtb/bern": {
    "commons": "Bern Altstadt von Rosengarten 20211007.jpg",
    "at": [
-    0.5,
-    0.5
+    0.337,
+    0.38
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": false
   },
   "sights/isos/499": {
    "commons": "Bern Altstadt von Rosengarten 20211007.jpg",
    "at": [
-    0.5,
-    0.5
+    0.337,
+    0.38
    ],
-   "bundled": false,
-   "auto": true
+   "bundled": false
   },
   "ski/saas-fee": {
    "commons": "Mittelallalin.jpg",
@@ -2166,6 +1814,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   },
@@ -2184,6 +1833,7 @@
     0.5,
     0.5
    ],
+   "season": "summer",
    "bundled": false,
    "auto": true
   }

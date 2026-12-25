@@ -42,13 +42,20 @@ struct AcknowledgementScreen: View {
             if !photos.isEmpty {
                 Section("Photos in Explore") {
                     ForEach(photos) { p in
-                        Link(destination: p.page) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: p.title).foregroundStyle(.primary)
-                                Text(verbatim: p.credit).font(.subheadline).foregroundStyle(.secondary)
+                        // (two links in one row: each its own, not the row's)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Link(destination: p.page) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: p.title).foregroundStyle(.primary)
+                                    Text(verbatim: p.author).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                             }
-                            .multilineTextAlignment(.leading)
+                            if let terms = p.terms {
+                                Link(destination: terms) { Text(verbatim: p.licence).font(.subheadline).frame(minHeight: 44).contentShape(Rectangle()) }
+                            } else { Text(verbatim: p.licence).font(.subheadline).foregroundStyle(.secondary) }
                         }
+                        .buttonStyle(.borderless)
                         .accessibilityHint("Opens in the browser")
                     }
                 }
@@ -75,7 +82,7 @@ struct AcknowledgementScreen: View {
         .navigationTitle(Text(verbatim: item.name))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            if item.name == "Wikimedia Commons" {
+            if item.name == Acknowledgement.photos {
                 await ExploreGallery.shared.load()
                 photos = ExploreGallery.shared.photos.credits
             }

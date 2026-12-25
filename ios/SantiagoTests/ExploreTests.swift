@@ -333,6 +333,41 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(store.cover, [], "nobody is sent to lifts that stand still")
     }
 
+    /// Whoever leaves the page while the lifts are still asked about: nothing is shown after that.
+    func testNothingComesAfterOneHasLeft() async {
+        let store = ExploreStore(patience: .seconds(3600)) { [data] in data }
+        var isPatienceOver = false, isLeft = false, isWaiting = false
+        store.wait = { _ in
+            isWaiting = true
+            while !isPatienceOver { try? await Task.sleep(for: .milliseconds(5)); if Task.isCancelled { await Task.yield() } }
+        }
+        let page = Task {
+            await store.update(circumstances(kinds: [.ski]), now: winter, openLifts: { _ in while !isLeft { await Task.yield() }; return 3 }) { _, _, _ in .takes(minutes: 40, arrival: self.winter + 2400, by: .train) }
+        }
+        while !isWaiting || !store.today.contains(where: \.isAsked) { try? await Task.sleep(for: .milliseconds(5)) }
+        try? await Task.sleep(for: .milliseconds(50)) // (the journeys are known, the lifts not)
+        page.cancel()
+        let was = store.today
+        isPatienceOver = true
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(store.today, was)
+        isLeft = true
+        await page.value
+    }
+
+    /// Left open over night: nothing is "today" any more until it has been chosen anew.
+    func testAnotherDay() async {
+        let store = ExploreStore { [data] in data }
+        store.turnDay(winter)
+        await store.update(circumstances(), now: winter) { _, _, _ in .takes(minutes: 40, arrival: self.winter + 2400, by: .train) }
+        XCTAssertFalse(store.cover.isEmpty)
+        store.turnDay(winter + 3600)
+        XCTAssertFalse(store.cover.isEmpty, "the same day")
+        store.turnDay(winter + 86400)
+        XCTAssertEqual(store.cover + store.today + store.later, [])
+        XCTAssertFalse(store.isReady)
+    }
+
     func testRowsKeepTheirPlace() {
         func s(_ id: String) -> Suggestion { .init(id: id, kind: .trip, name: id, why: .sight(kind: "town"), at: bern, km: 1) }
         func rows(_ list: [String], _ before: [String]) -> [String] { ExploreStore.inPlace(list.map(s), before).map(\.id) }

@@ -96,6 +96,9 @@ nonisolated enum ExploreText {
         }
     }
 
+    /// What was opened on another day is over: "today" would be yesterday.
+    static func isOver(_ opened: Date, now: Date) -> Bool { !SwissTime.calendar.isDate(opened, inSameDayAs: now) }
+
     /// "today", "tomorrow", "Saturday"
     static func when(_ day: Date?, now: Date) -> String {
         guard let day, !SwissTime.calendar.isDate(day, inSameDayAs: now) else { return String(localized: "today") }

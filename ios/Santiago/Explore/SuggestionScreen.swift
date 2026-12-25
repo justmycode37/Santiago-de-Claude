@@ -10,6 +10,7 @@ struct SuggestionScreen: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var data = ExploreData()
     @State private var now = AppClock.now
+    @State private var opened = AppClock.now
     @State private var isUnderClock = true
     private let gallery = ExploreGallery.shared
 
@@ -29,7 +30,7 @@ struct SuggestionScreen: View {
             let safe = g.safeAreaInsets, height = min((g.size.height + safe.top + safe.bottom) * 0.6, 560)
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    PhotoPoster(photo: pick?.photo, next: pick?.next, clock: safe.top, meetsClock: true, softEnd: Self.softEnd) {
+                    PhotoPoster(photo: pick?.photo, next: pick?.next, tone: pick?.tone, clock: safe.top, meetsClock: true, softEnd: Self.softEnd) {
                         SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: now), size: 40, room: height - safe.top - Self.softEnd - 8, hasPromise: false)
                             .padding(.horizontal, 20).padding(.bottom, Self.softEnd + 4)
                     }
@@ -41,7 +42,7 @@ struct SuggestionScreen: View {
                     }
                     .padding(.horizontal, 20).padding(.top, -20)
                     more.padding(.horizontal, 20)
-                    if suggestion.kind != .event { OutdoorAttribution(text: ExploreText.attribution).padding(.horizontal, 20) }
+                    if suggestion.kind != .event { OutdoorAttribution(text: suggestion.kind == .hike ? Wanderland.attribution : ExploreText.attribution).padding(.horizontal, 20) }
                 }
                 .padding(.top, -safe.top)
                 .padding(.bottom, 32)
@@ -59,6 +60,13 @@ struct SuggestionScreen: View {
         .task { data = await ExploreData.bundled.value }
         .task { while !Task.isCancelled { now = AppClock.now; try? await Task.sleep(for: .seconds(20)) } }
         .task { await gallery.load() }
+        .onChange(of: now) { close() }
+    }
+
+    /// It was for the day it was opened on. (What was opened from it, a journey after midnight, stays; then it closes when one comes back to it.)
+    private func close() {
+        guard ExploreText.isOver(opened, now: now), case .suggestion(let s)? = app.paths[.explore].last, s.id == suggestion.id else { return }
+        app.paths[.explore].removeLast()
     }
 
     // MARK: What one has to know
@@ -108,9 +116,9 @@ struct SuggestionScreen: View {
 
     /// Whose photo it is, right under it: at rest one reads it without scrolling.
     @ViewBuilder private var credit: some View {
-        if let pick, let page = pick.photo.page {
+        if let pick, let photo = pick.photo, let page = photo.page {
             Link(destination: page) {
-                Text(pick.isOfPlace ? "Photo: \(pick.photo.credit)" : "Example photo: \(pick.photo.credit)").font(.caption).foregroundStyle(Color.secondary)
+                Text(pick.isOfPlace ? "Photo: \(photo.credit)" : "Example photo: \(photo.credit)").font(.caption).foregroundStyle(Color.secondary)
                     .multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityHint("Opens in the browser")

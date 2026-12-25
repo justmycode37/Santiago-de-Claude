@@ -46,7 +46,7 @@ def one(key, ch, meta):
     q = Image.open(tmp)
     x, y = ch['at']; near = [round(min(1, max(0, (x * i['w'] - box[0]) / wide)), 3), round(min(1, max(0, (y * i['h'] - box[1]) / (box[3] - box[1]))), 3)]
     name = slug(key); out = dict(file=None, commons='File:' + ch['commons'], source=i['page'], author=author(i), licence=i['licence'],
-        licenceURL=i['licenceURL'] or CC.get(i['licence']), focus=ch['at'], tone='#%02x%02x%02x' % q.resize((1, 1), Image.BOX).getpixel((0, 0)),
+        licenceURL=(i['licenceURL'] or CC.get(i['licence']) or '').replace('http://', 'https://'), focus=ch['at'], tone='#%02x%02x%02x' % q.resize((1, 1), Image.BOX).getpixel((0, 0)),
         line=ch.get('line'), lineSource=ch.get('lineSource'), season=ch.get('season'), bundled=bool(ch.get('bundled')), cropped=False,
         size=[i['w'], i['h']])
     if out['bundled']:
