@@ -546,7 +546,6 @@ struct MapHostTests {
         func heights(of ride: RideWay, near metres: Double) -> RideHeights? { asked.append(metres); return hangs?(ride) ?? ways.map { RideHeights(ride, now: $0) } }
         /// Those of what hangs on a rope, and where that is only a mark.
         var hangs: ((RideWay) -> RideHeights?)?, marks: ((CLLocationCoordinate2D, SIMD2<Double>) -> Double?)?
-        func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? { marks?(c, toward).map { ($0, 0) } ?? land(at: c).map { ($0, 1) } }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         var labels: [CGRect] = [], signs: [WorldSign] = [], reserved: [CGRect] = []
@@ -564,7 +563,9 @@ struct MapHostTests {
         func goAlong(with l: WorldLead) { if leads.last != l { leads.append(l) } }
         /// Rails under the land, where a tunnel is asked for.
         var rails: Double?
-        func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? { (under ? rails : nil).map { ($0, 1) } ?? land(at: c).map { ($0, 1) } }
+        func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? {
+            marks?(c, toward).map { ($0, 0) } ?? (under ? rails : nil).map { ($0, 1) } ?? land(at: c).map { ($0, 1) }
+        }
         func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { mountains?(shot, leads.last ?? .none) ?? mountain }
         /// The same, by where the camera is to be and how high that stands which it follows.
         var mountains: ((MapShot, WorldLead) -> Double)?
