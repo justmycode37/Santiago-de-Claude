@@ -13,12 +13,12 @@ struct BridgeTests {
         var way: UInt8
         var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, isCut = false, isOpenBelow = false, isFunicular = false
         var line: [SIMD3<Double>]
-        var margins = SIMD2(0.4, 0.4), painted = 0.0, build: Build?
+        var margins = SIMD2(0.4, 0.4), painted = 0.0, build: Build? = nil
     }
     struct Body {
         var structure: UInt8 = 0, joined: UInt8 = 0, isFunicular = false
         var line: [SIMD3<Double>]
-        var left = 6.0, right = 6.0, build: Build?
+        var left = 6.0, right = 6.0, build: Build? = nil
     }
     struct Build { var isMeasured = true, isAbove = false, depth = 0.0, supports: [BridgeFile.Support] = [] }
     /// All of Switzerland, read once.

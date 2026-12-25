@@ -45,11 +45,11 @@ nonisolated struct BridgeFile: Sendable {
         var margins = SIMD2<Float>.zero
         /// Metres the road is wide as the ground's picture has it where it goes on on the land; 0: as wide as the deck.
         var painted: Float = 0
-        /// What holds it, for one on its own; nil: a short or a low one, that needs nothing.
+        /// What holds it, for one on its own. nil: not known, it gets the usual spans; one that needs no pier has a `Build` without supports.
         var build: Int?
     }
     /// What several pieces side by side lie on.
-    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int>, isFunicular = false, build: Int? }
+    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int>, isFunicular = false, build: Int? = nil }
 
     /// How a bridge stands: of a body, or of a piece on its own.
     struct Build: Sendable {
