@@ -36,11 +36,12 @@ final class MapKeep {
             guard let packs = await Self.packs() else { return }
             let gone = packs.filter { MapKept.isPlace(Self.name($0)) }
             if gone.isEmpty { return }
-            let store = MLNOfflineStorage.shared
-            store.setMaximumAmbientCacheSize(MapStyle.kept) { _ in } // (there may be no map yet, and with a pack MapLibre clears what is over its limit)
-            for p in gone where p.state != .invalid { try? await store.removePack(p) }
+            Self.limitTiles()
+            for p in gone where p.state != .invalid { try? await MLNOfflineStorage.shared.removePack(p) }
         }
     }
+    /// (there may be no map yet, and with a pack MapLibre clears what is over its limit; not waited for, as where the map is made)
+    private static func limitTiles() { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in } }
 
     private func isForgotten(_ kind: Kind, since times: Int) -> Bool { kind == .place && times != timesForgotten }
 
