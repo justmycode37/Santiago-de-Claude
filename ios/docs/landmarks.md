@@ -96,7 +96,29 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
   recognised from 1 km. Its walls get the tone of their windows by themselves.
 - The three levels must keep the same outline, or the building jumps.
 - A flat course or plinth between two storeys becomes a plain strip at levels 1 and 2, so the wall stays closed; you need no wall behind it.
-- Improve the kit where it lacks something, in its own small commit, and run `$PY -m unittest kit.test_kit`. Do not change what others use without need, and never the order of the materials.
+- Improve the kit where it lacks something, in its own small commit, and run `$PY -m unittest kit.test_kit kit.test_bridge`. Do not change what others use without need, and never the order of the materials.
+
+## Bridges
+
+The best known bridges are landmarks, too (group 8), each better than the bridge the app builds by itself from the survey's line. The rest is as above; what is different:
+
+- `bridge: {"pieces": ["5D51F25F"], "room": 20}` in `landmarks.json` names the pieces of the survey the model stands for (the first eight digits of their UUIDs, as in `bridges.bin`; `replaces` has the
+  same ones) and how many metres beside them the scan is looked at. `unsurveyed` says that no surveyed building belongs to it.
+- **The deck lies where the app's line lies.** Trains, buses and walkers take their height from `bridges.bin`, so `kit/bridge.py` reads its lines from the same file and lays the deck on them, with the same
+  easing at an end where no other piece goes on. `check.py` allows 5 cm. Only the first 32 bits of an id count there; the other digits are zero where the whole number is not known.
+- `from kit.bridge import Bridge`; `m = Bridge(id)`. Places are (s, o, z): metres along the bridge, metres to its right, metres above sea. `deck`, `arcade` (walls over a row of arches), `rib` (a bent band: an
+  arch, a haunch), `pier`, `tower`, `shaft` (a leg that leans), `beam`, `stick`, `rail`, `mast`. `AXIS = [0, 1]` in the model measures along the middle of two tracks.
+- `SUPPORTS = (24.5, 71.0, …)` in the model: where the bridge stands on the land, in metres along it. `check.py` looks for what really stands on the land in the model: every one of these within 0.75 m, and nothing else between the first and the last of them. (Before and behind them the bridge comes to the land.)
+- `OFF_LINE = {"9FC3B7C5": "the reason"}`: a way of the survey that is measurably wrong is left out of the deck's check, with its reason.
+- What is no part of the bridge is left out of its tops and counted in what `check.py` prints: a vehicle on the road or the track, wires over tracks, what lies on a stay and within 0.5 m of the model's, a building beside it
+  (class 6 in the scan) and what fewer than eight points show (a lamp, a post). Where trolleybus or tram wires hang over the road, `WIRES = "the reason"` leaves them out of the distance to the scan, too.
+- `m.flat = {1: 0}`: way 1 is drawn at the height of way 0 (tram tracks that lie in the road). `AXIS = '0+1'`: two pieces that go on into each other are one line.
+- Many bridges are best made on GitHub's Linux machines, eight at once: a workflow that runs `fetch.py`, `make.py --parts` and `check.py` for each id and keeps `<id>.slm`
+  and `passed/<id>.txt` as its result is enough, since all of the data is public.
+- Piers go 2.5 m into the drawn land. The land counts when faces seen from behind are looked for: nobody sees a pier's open foot through the ground.
+- Look with `look_bridge.py <id>`: the scan unrolled along the bridge from the side, `--plan` from above, `--cross 165,172` a slice of it, `--piers --at 20` what stands 20 m under the deck, `--arch` the back of an arch
+  as a curve, `--model` with the model's edges over it.
+- `bash scripts/prove-bridges.py` fails when the deck of another bridge runs through a landmark's model that does not stand for it.
 
 ## The limits
 
@@ -110,7 +132,9 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 | Faces seen from behind | 0.5 m² near, 1.0 m² middle, the mean of 90 directions |
 | Flicker (different tones in one plane) | 0.5 m² near, 1.0 m² middle |
 | Loose pieces, exclusions without a reason | none |
-| Triangles, near / middle / far | 20,000 / 3,000 / 500; the three marked ★ 40,000 / 6,000 / 600 |
+| A bridge's deck against the line everything runs on | 0.05 m |
+| A bridge's supports | each one given within 0.75 m, and no other between them |
+| Triangles, near / middle / far | 20,000 / 3,000 / 500; the three marked ★ 40,000 / 6,000 / 600; bridges 12,000 / 4,000 / 1,200 (they are long, and the app changes the level by distance, not by size) |
 
 **The budget is a limit, not a goal**: most need 8,000 to 20,000. Several landmarks can stand in one picture, on a phone that also draws the town, and the whole set ships
 with the app (under 25 MB for all). Thin first what nobody sees: backs of balusters, undersides, faces of statues, the pieces of round things (`n`).
