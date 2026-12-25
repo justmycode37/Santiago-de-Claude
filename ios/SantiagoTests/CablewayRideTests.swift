@@ -146,7 +146,8 @@ struct CablewayRideTests {
             #expect(LiveGeo.distM(p.middle, last) < 8, "\(k)")
             last = p.middle
         }
-        let car = try #require(p.cars?.first), rear = Self.frame.metres(car.0), front = Self.frame.metres(car.1), up = try #require(Self.ride(try #require(hop.way?.path).line.points, i)), along = try #require(p.along.first)
+        let car = try #require(p.cars?.first), rear = Self.frame.metres(car.0), front = Self.frame.metres(car.1), path = try #require(hop.way?.path)
+        let up = try #require(Self.ride(path.line.points, i)), along = try #require(p.along.first)
         let there = up.at((along.0 + along.1) / 2)
         #expect(simd_distance((rear + front) / 2, Self.frame.metres(there.place)) < 0.05 && abs(simd_distance(rear, front) - make.length) < 0.05)
         #expect(simd_dot(simd_normalize(front - rear), there.toward) > 0.999)
