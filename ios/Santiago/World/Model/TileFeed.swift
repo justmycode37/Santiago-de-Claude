@@ -17,6 +17,8 @@ nonisolated protocol TileSource: Sendable {
     var countsTowardUpload: Bool { get }
     /// Primary network host used for per-host concurrency accounting and host-wide rate-limit pauses ("" when unspecified).
     var networkHost: String { get }
+    /// Whether this source paints the ground texture itself (so urgent bare-ground fetches get brief pipe priority over bulk 3D meshes).
+    var isGround: Bool { get }
     /// Answers that mean "there is nothing here".
     var empty: Set<Int> { get }
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
@@ -40,6 +42,7 @@ nonisolated extension TileSource {
     var isSlow: Bool { false }
     var countsTowardUpload: Bool { true }
     var networkHost: String { "" }
+    var isGround: Bool { false }
     var empty: Set<Int> { [204, 403, 404] }
     func proof(_ key: TileKey) -> URL? { nil }
     func refused(_ key: TileKey) {}
@@ -252,12 +255,24 @@ final class TileFeed {
         }
         // 2. Network lane: seats counted per host so one host (e.g. 3d.geo.admin.ch) never occupies global seats while
         // another host (vectortiles.geo.admin.ch) sits idle, and a quarter of shared hosts is reserved for slow (house) tiles.
+        // While urgent bare-ground tiles (`isGround`, rank < 200) are actively fetching or runnable on the network, briefly trim
+        // `3d.geo.admin.ch` concurrency so base/relief finish first on 4G; failed, empty, paused, or cancelled ground tiles immediately reopen all 16 seats.
+        let urgentGroundRank: Float = 200
+        let hasUrgentGround = !isConstrained && (
+            loads.values.contains { load in
+                !load.isLocal && load.jobs.contains { job in
+                    sources[job.source].source.isGround && (queue.rank(of: job) ?? .infinity) < urgentGroundRank
+                }
+            } || queue.hasRunnable(now: now) { job, rank in
+                !self.isLocalJob(job) && self.sources[job.source].source.isGround && rank < urgentGroundRank
+            }
+        )
         let netCap = isConstrained ? Self.maxNetworkConstrained : Self.maxNetwork
         for host in networkHosts {
             let globalFree = max(0, netCap - netRunning)
             guard globalFree > 0 else { break }
             let hostCap: Int
-            if host == "3d.geo.admin.ch" { hostCap = min(netCap, isConstrained ? 4 : 16) }
+            if host == "3d.geo.admin.ch" { hostCap = min(netCap, isConstrained ? 4 : hasUrgentGround ? 6 : 16) }
             else if host.isEmpty { hostCap = netCap }
             else { hostCap = min(netCap, isConstrained ? 3 : 8) }
             let hRunning = hostRunning[host] ?? 0
@@ -688,7 +703,7 @@ nonisolated final class TileShelf: Sendable {
     /// How long "there is nothing" is believed, seconds: a service sometimes says so in passing.
     private static let emptyFor = 14 * 86400.0, brokenFor = 86400.0
 
-    init(folder: URL, name: String, version: Int, limit: Int) {
+    init(folder: URL, name: String, version: Int, limit: Int, onIndexReady: (@Sendable () -> Void)? = nil) {
         self.name = "\(name)-\(version)"
         self.folder = folder.appending(path: self.name, directoryHint: .isDirectory)
         self.limit = limit
@@ -711,6 +726,7 @@ nonisolated final class TileShelf: Sendable {
                 if exists { s.index.formUnion(scanned); s.dirReady = true }
                 s.indexReady = true
             }
+            onIndexReady?()
         }
         // (what an older version of the app wrote goes, not in the frame that asks for this)
         Task.detached(priority: .utility) {

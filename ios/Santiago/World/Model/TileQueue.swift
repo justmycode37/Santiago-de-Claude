@@ -59,6 +59,13 @@ nonisolated struct TileQueue: Sendable {
     /// Current priority rank of a wanted job, if still queued.
     func rank(of job: Job) -> Float? { wishes[job] }
 
+    /// Whether any queued job (not currently running, not backed off, not paused) satisfies `keep`.
+    func hasRunnable(now: Double, matching keep: (Job, Float) -> Bool) -> Bool {
+        wishes.contains { job, rank in
+            !running.contains(job) && (failed[job]?.until ?? 0) <= now && (pauses[job.source] ?? 0) <= now && keep(job, rank)
+        }
+    }
+
     /// The jobs to start now (used by unit tests and single-lane callers).
     mutating func start(now: Double) -> [Job] {
         let room = max(0, most - running.count)
@@ -71,7 +78,7 @@ nonisolated struct TileQueue: Sendable {
     mutating func start(now: Double, upTo room: Int, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, matching keep: (Job) -> Bool) -> [Job] {
         pauses = pauses.filter { $0.value > now }
         guard room > 0 else { return [] }
-        func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.source, a.job.key.x, a.job.key.y) < (b.rank, b.job.source, b.job.key.x, b.job.key.y) }
+        func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.key.level, a.job.key.x, a.job.key.y, a.job.source) < (b.rank, b.job.key.level, b.job.key.x, b.job.key.y, b.job.source) }
         // (a few of a thousand, after every tile that comes: they are picked, not all of them sorted)
         func pick(_ limit: Int, isSlow: Bool) -> [(job: Job, rank: Float)] {
             var next: [(job: Job, rank: Float)] = []

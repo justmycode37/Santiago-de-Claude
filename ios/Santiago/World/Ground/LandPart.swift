@@ -63,6 +63,7 @@ final class LandPart: WorldPart, WorldGround {
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting)
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
+        let isFirstAsk = seen == -1
         var landAsked = false
         if let source, due {
             (asked, seen) = (frame.time, store.version)
@@ -74,8 +75,9 @@ final class LandPart: WorldPart, WorldGround {
                 landAsked = true
             }
         }
-        // Never defer ground work on two consecutive frames so streaming terrain tiles cannot starve vector/page asks.
-        let groundBusy = landAsked && !groundDeferred
+        // Never defer ground work on the very first frame (so GroundMaker opens its page shelf and wins `vectortiles` ahead of NamePart)
+        // or on two consecutive frames (so streaming terrain tiles never starve vector/page asks).
+        let groundBusy = landAsked && !groundDeferred && !isFirstAsk
         groundDeferred = groundBusy
         let paints = picture.prepare(frame, world, store, isBusy: groundBusy)
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }

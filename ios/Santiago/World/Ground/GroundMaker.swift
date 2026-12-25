@@ -50,6 +50,8 @@ final class GroundMaker {
     private var pageShelves: [Int: TileShelf] = [:]
     private var cacheFolder: URL?
     private var cacheMissed: Set<TileKey> = []
+    /// Pending ground wishes captured while a page shelf's background directory scan finishes (~0.2 ms), flushed immediately on MainActor so ground queues before NamePart fills `vectortiles.geo.admin.ch`.
+    private var pendingScan: (kind: Kind, wishes: [GroundPages.Wish], hash: Int, frameTime: Double, count: Int, feed: TileFeed, turn: Int)?
     /// Style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads or hashes style JSON.
     var styleHashes: StyleHashes?
     private var warmingStyleHashes = false
@@ -129,6 +131,7 @@ final class GroundMaker {
         making = [:]
         workerLoad = [0, 0, 0, 0]
         cacheMissed = []
+        pendingScan = nil
         if !keeping {
             packTasks.values.forEach { $0.cancel() }
             packTasks = [:]
@@ -164,9 +167,52 @@ final class GroundMaker {
         if usesDecks, decks == nil { return nil }
         let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) : 0
         let version = Self.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: bridges, build: Self.appBuild)
-        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 15_000_000)
+        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 15_000_000) { [weak self] in
+            Task { @MainActor [weak self] in self?.flushPendingScan() }
+        }
         pageShelves[look] = shelf
         return shelf
+    }
+
+    /// Immediately dispatches ground vector wishes (or starts warm-cache page unpacks) once a page shelf's initial directory scan finishes (~0.2 ms) instead of waiting for the next frame.
+    private func flushPendingScan() {
+        guard let pending = pendingScan, pending.turn == turn, self.kind == pending.kind else {
+            pendingScan = nil
+            return
+        }
+        let kind = pending.kind, feed = pending.feed
+        let maxWorkers = 4
+        missing.removeAll(keepingCapacity: true)
+        var stillScanning = false, hasOnDisk = false
+        for w in pending.wishes.prefix(48) {
+            if let pageShelf = shelf(kind, w.key), !cacheMissed.contains(w.key) {
+                let onDisk = pageShelf.isOnDisk(w.key)
+                if onDisk == true {
+                    hasOnDisk = true
+                    if !free.isEmpty, making.count < maxWorkers, making[w.key] == nil, !ready.contains(where: { $0.key == w.key }) {
+                        makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
+                    }
+                    continue
+                }
+                if onDisk == nil { stillScanning = true; continue }
+            }
+            for i in 0..<self.count(kind, w.key) {
+                let j = need(kind, w.key, i)
+                if let t = tiles[j] { t.used = pending.count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
+            }
+        }
+        if !stillScanning {
+            pendingScan = nil
+            (asked, seen, looked) = (pending.frameTime, version, pending.hash)
+        }
+        let keys = Set(missing.keys)
+        if !keys.isEmpty, keys != wanted || pending.frameTime - told > 1 {
+            (wanted, told) = (keys, pending.frameTime)
+            for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
+                feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
+            }
+        }
+        if hasOnDisk { feed.arrived() }
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
@@ -214,8 +260,8 @@ final class GroundMaker {
                 })
             }
             add(PhotoSource(), 0)
-            add(VectorSource(name: "base"), 1)
-            add(VectorSource(name: "relief"), 2)
+            add(VectorSource(name: "base", isGround: true), 1)
+            add(VectorSource(name: "relief", isGround: true), 2)
         }
         if self.kind != kind {
             self.kind = kind
@@ -262,7 +308,12 @@ final class GroundMaker {
                     if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
                 }
             }
-            if !scanning { (asked, seen, looked) = (frame.time, version, now) }
+            if !scanning {
+                pendingScan = nil
+                (asked, seen, looked) = (frame.time, version, now)
+            } else {
+                pendingScan = (kind, wishes, now, frame.time, count, feed, turn)
+            }
             let keys = Set(missing.keys)
             if keys != wanted || frame.time - told > 1 && !keys.isEmpty {
                 (wanted, told) = (keys, frame.time)
@@ -439,6 +490,7 @@ nonisolated struct PhotoSource: TileSource {
     let name = "photo", version = 1, networkHost = "wmts.geo.admin.ch"
     let limit = 200_000_000
     var countsTowardUpload: Bool { false }
+    var isGround: Bool { true }
     /// (400: outside Switzerland)
     let empty: Set<Int> = [204, 400, 403, 404]
     func proof(_ key: TileKey) -> URL? { url(TileKey(7, 66, 45)) }
@@ -456,7 +508,9 @@ nonisolated struct VectorSource: TileSource {
     let name: String, version = 3, networkHost = "vectortiles.geo.admin.ch"
     /// 40 MB each for `base` and `relief` vector tiles + 15 MB × 4 rendered-page cache looks in `GroundMaker` = 140 MB base map disk budget.
     let limit = 40_000_000
+    let isGround: Bool
     var countsTowardUpload: Bool { false }
+    init(name: String, isGround: Bool = false) { (self.name, self.isGround) = (name, isGround) }
     private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
                                               "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
     func proof(_ key: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json") }
