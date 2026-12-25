@@ -289,9 +289,9 @@ nonisolated struct RideHeightsTests {
 
     /// As little as it needs to have all of it on the deck, in the middle where there is room for one only, and nothing where it is not on that deck, where the deck is too far away to be its own, or on rails.
     @Test func aBusIsPulledOnlyOntoItsOwnDeck() throws {
-        func aside(_ road: ClosedRange<Double>, _ mode: Kante_V1_Mode = .bus, deck: @escaping @Sendable (Double) -> Double? = { (300...600).contains($0) ? 509 : nil }) throws -> [Double] {
+        func aside(_ road: ClosedRange<Double>, _ mode: Kante_V1_Mode = .bus, deck: @escaping @Sendable (Double) -> Double? = { (300...600).contains($0) ? 509 : nil }, then: ClosedRange<Double>? = nil) throws -> [Double] {
             let t = try Self.way(1000, mode)
-            let g = RideGround(land: { _ in (500, 0.4) }, rails: { _ in nil }, decks: { p, _, _, add in if let d = deck(Self.east(p)) { add(d, 0) } }, road: { p, _, _ in deck(Self.east(p)) == nil ? nil : road })
+            let g = RideGround(land: { _ in (500, 0.4) }, rails: { _ in nil }, decks: { p, _, _, add in if let d = deck(Self.east(p)) { add(d, 0) } }, road: { p, _, _ in deck(Self.east(p)) == nil ? nil : Self.east(p) > 448 ? then ?? road : road })
             return try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).aside.map { Double($0) * 0.06 }
         }
         let left = try aside(-8...0)
@@ -300,6 +300,9 @@ nonisolated struct RideHeightsTests {
         let right = try aside(0...8), narrow = try aside(-3...1)
         #expect(right[90] > 1.4 && abs(narrow[90] + 1) < 0.1)
         for none in [try aside(-5...5), try aside(-12 ... -7), try aside(-8...0, .tram), try aside(-8...0, .rail)] { #expect(none.isEmpty) }
+        // (it does not come off on the other side: a deck far to its left, and right behind it one it is on already)
+        let bend = try aside(-8 ... -2, then: -2.3...2.3)
+        #expect(bend[70] < -3.4 && abs(bend[100]) < 0.9 && bend[89] < -1.8 && bend[90] > -2.5, "\(bend[80..<100])")
         // (under a bridge)
         let under = try aside(-8...0, deck: { (300...310).contains($0) ? 507 : nil })
         #expect(under.isEmpty)
