@@ -205,6 +205,38 @@ import Testing
         #expect((0..<5).map { Int(v[$0]) } == [MemoryLayout<WorldUniforms>.stride, MemoryLayout<WorldPlace>.stride, 17, 5, 9])
     }
 
+    /// Land is drawn in triangles of up to 26 km: on a map that lies nearly flat their corners may be beside the eye or behind it, and what is between them has its right depth all the same.
+    @Test(arguments: [2.01, 2.5, 2.76, 3]) func aLargeTriangleKeepsItsDepthOnAFlatMap(pitch: Double) async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let l = try await device.makeLibrary(source: WorldShaders.common + "kernel void clips(device float4* out [[buffer(0)]], constant World& w [[buffer(1)]], constant float4* p [[buffer(2)]], uint i [[thread_position_in_grid]]) { out[i] = clipOf(w, p[i].xyz); }", options: nil)
+        let state = try await device.makeComputePipelineState(function: try #require(l.makeFunction(name: "clips")))
+        let place = CLLocationCoordinate2D(latitude: 46.6, longitude: 8), camera = MapCamera(middle: place, zoom: 15.5, pitch: pitch, bearing: 0, size: CGSize(width: 402, height: 874))
+        let f = WorldFrame(camera, anchor: LocalFrame(place), shift: 600), eye = SIMD3<Float>(f.eye)
+        func at(_ x: Float, _ y: Float, _ height: Float) -> SIMD4<Float> { SIMD4(SIMD3(x, y, height * Float(f.order)) - eye, 1) }
+        // Corners: far in the south and high, where the eye's own plane cuts the land; the middle of the picture lies between them. Then a place of 10 m and one of the ground, seen in one pixel.
+        let corners = [at(-9000, -16_000, 1500), at(9000, -16_000, 1500), at(0, 16_000, 0)], p = corners + [(corners[0] + corners[1]) / 4 + corners[2] / 2, at(20, 30, 10), at(20, 30, 0), at(300, 500, 1500)]
+        var u = WorldUniforms()
+        (u.clip, u.eyeHeight, u.rise) = (f.clip, Float(f.eye.z), Float(f.rise))
+        let c = try #require(device.makeCommandQueue()?.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder()), out = try #require(device.makeBuffer(length: p.count * 16, options: .storageModeShared))
+        e.setComputePipelineState(state)
+        e.setBuffer(out, offset: 0, index: 0)
+        e.setBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+        e.setBytes(p, length: p.count * 16, index: 2)
+        e.dispatchThreads(MTLSize(width: p.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        e.endEncoding()
+        await withCheckedContinuation { done in c.addCompletedHandler { _ in done.resume() }; c.commit() }
+        let v = (0..<p.count).map { out.contents().bindMemory(to: SIMD4<Float>.self, capacity: p.count)[$0] }, between = (v[0] + v[1]) / 4 + v[2] / 2
+        #expect(f.rise < WorldFrame.least || pitch > 2.7)
+        // On the screen a height of 1500 m is where the camera sees it, and not where a hundredth of it would be.
+        let seen = CGPoint(x: Double(v[6].x / v[6].w + 1) / 2 * 402, y: Double(1 - v[6].y / v[6].w) / 2 * 874), high = f.anchor.place(SIMD2(300, 500)), there = try #require(f.point(f.metres(high, height: 2100)))
+        #expect(hypot(seen.x - there.x, seen.y - there.y) < 0.05, "\(seen) \(there)")
+        // The graphics chip mixes the corners: that is what the middle has itself.
+        #expect(abs(between.z - v[3].z) < 0.002 * abs(v[3].z) && abs(between.w - v[3].w) < 0.002 * v[3].w, "\(between) \(v[3])")
+        // What is 10 m higher is nearer, by 10 m of those heights.
+        let nearer = (v[4].z / v[4].w) / (v[5].z / v[5].w) - 1, right = 10 * Float(f.order) / Float(f.eye.z)
+        #expect(abs(nearer / right - 1) < 0.1, "\(nearer) \(right)")
+    }
+
     /// A red post of 100 m at the middle of the map stands on the middle of the screen, as tall as the camera says.
     @Test(arguments: [(60.0, 0.0), (35, 200)]) func thePostStandsWhereItShould(pitch: Double, bearing: Double) async throws {
         try await grid { p in
@@ -365,6 +397,26 @@ import Testing
         let without = await triangles(0), with = await triangles(1)
         #expect(with > without && with <= 2 * without, "\(without), \(with)")
         #expect(await triangles(0) == without)
+    }
+
+    /// On a map that lies flat a roof is still above the floor of its house: else all of the old town of Bern flickered, best seen in dark, while 3D was left.
+    @MainActor @Test func aRoofStaysOverItsFloorOnAFlatMap() async throws {
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "floors-\(UUID())"), buildings = BuildingPart(sets: .built)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix("/1320/1630.b3dm") ? (houses, 200) : url.path.hasSuffix(".b3dm") ? (Data(), 404) : (Data(), 200) })
+        let made = await WorldPicture(feed: feed) { $0.add(GridPart(cell.middle, height: 540)); $0.add(buildings) }, p = try #require(made), world = p.renderer.context
+        world.look = .dark
+        func camera(_ pitch: Double) -> MapCamera { p.camera(cell.middle.latitude, cell.middle.longitude, 16, pitch) }
+        var points: [CGPoint] = []
+        for x in stride(from: 8.0, to: 394, by: 4) { for y in stride(from: 8.0, to: 866, by: 4) { for (a, b) in [(0.0, 0.0), (3, 0), (-3, 0), (0, 3), (0, -3)] { points.append(CGPoint(x: x + a, y: y + b)) } } }
+        #expect(await p.rest(camera(3.5), isStill: true) { buildings.numbers.drawn > 0 && world.triangles > 0 })
+        let tilted = p.colours(points).map(\.y)
+        #expect(await p.rest(camera(WorldFrame.flat + 0.01), isStill: true) { buildings.numbers.drawn > 0 })
+        let flat = p.colours(points).map(\.y)
+        // Tilted a little more the heights are clear: where that picture has one colour all round a point, the flat one has the same.
+        let even = stride(from: 0, to: points.count, by: 5).filter { i in (1..<5).allSatisfy { abs(tilted[i + $0] - tilted[i]) < 0.01 } }, wrong = even.count { abs(flat[$0] - tilted[$0]) > 0.02 }
+        #expect(even.count > 5000 && Double(wrong) < Double(even.count) * 0.005, "\(wrong) of \(even.count)")
     }
 
     /// Too much for the chip's own memory: less is drawn, for a while with a copy outside; and it is said once, not for ever.

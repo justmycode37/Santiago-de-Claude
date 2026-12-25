@@ -417,6 +417,57 @@ struct WorldNamesTests {
         #expect(f.was > 0.4 && f.there < 0.1, "\(f)")
     }
 
+    /// Beside a dot a name stands higher or lower than the flat map writes it. When 3D is left it is where that one has it before that one's names come: else it was to be read twice.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameGoesBackToItsPlaceAsTheMapGetsFlat() async throws {
+        let part = NamePart(), made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made), r = p.renderer
+        r.fades = true
+        _ = part.stand(beside: [WorldSign(at: Self.valley, area: CGRect(x: -30, y: 3, width: 60, height: 8))], labels: [])
+        // (until they are the world's altogether: before that the flat map's never went, and the world's would only go again. No flat map draws here, and its time does not run out)
+        var isOurs = false
+        r.naming = { isOurs = $0 }
+        r.returns = 1000
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)) { isOurs && Self.letters(p, at: -13) > 0.4 })
+        #expect(Self.letters(p, at: 13) < 0.1)
+        // (from 6° down the flat map's may be there: `WorldRenderer.hides`)
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 6)) { Self.letters(p, at: 0) > 0.4 && Self.letters(p, at: -13) < 0.1 }, "\(Self.letters(p, at: 0)) \(Self.letters(p, at: -13))")
+        // (the flat map has not drawn a frame yet: they are the world's still)
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 2.5)) { Self.letters(p, at: 0) > 0.4 && Self.letters(p, at: -13) < 0.1 }, "\(Self.letters(p, at: 0)) \(Self.letters(p, at: -13))")
+    }
+
+    /// Zoomed out faster than new names come: those that are there go, and do not lie in a heap in the middle. What the next answer finds right for there comes back softly.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesOfATownDoNotPileUp() async throws {
+        let part = NamePart(), made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made)
+        func camera(_ zoom: Double) -> MapCamera { p.camera(Self.valley.latitude, Self.valley.longitude, zoom, 50) }
+        #expect(await p.rest(camera(16)) { Self.letters(p, at: 0) > 0.4 && part.isSettled })
+        // (its tile is one of level 14: further out there would be none)
+        // (the frame right after a leap: the answer for there is not made yet)
+        await p.draw(camera(14.4))
+        #expect(Self.letters(p, at: 0) < 0.1)
+        #expect(await p.rest(camera(14.4)) { Self.letters(p, at: 0) > 0.4 && part.isSettled })
+        // From zoom 16 on a quarter's name is written the same: the answer has nothing new, and says that it is right there too.
+        #expect(await p.rest(camera(18)) { Self.letters(p, at: 0) > 0.4 && part.rightFor == 18 })
+        await p.draw(camera(16.4))
+        #expect(Self.letters(p, at: 0) < 0.1)
+        #expect(await p.rest(camera(16.4)) { Self.letters(p, at: 0) > 0.4 }, "it was last found right for \(part.rightFor ?? 0)")
+    }
+
+    /// Names that had gone by the zoom do not flash up when the next ones take their place, and those that stay come back in the time a name takes.
+    @Test func whatHasGoneByTheZoomDoesNotFlashUp() {
+        #expect([(15.0, 14.0), (14, 15), (13.75, 15), (13.5, 15), (12, 15)].map { NameFade.share(at: $0.0, from: $0.1) } == [1, 1, 0.5, 0, 0])
+        let first = NameFade().with(15, at: 15, 10), fade = NameShader.fade
+        #expect(first.shown(at: 15, 10) == (1, 1, 1) && !first.isMoving(10) && first.shown(at: 13, 11) == (0, 0, 0))
+        let next = first.with(13, at: 13, 11), half = next.shown(at: 13, 11 + fade / 2), done = next.shown(at: 13, 11 + fade)
+        #expect(next.shown(at: 13, 11) == (0, 0, 0) && next.isMoving(11 + fade / 2) && !next.isMoving(11 + fade + 0.001))
+        #expect(abs(half.stay - 0.5) < 1e-9 && half.leave == 0 && abs(done.stay - 1) < 1e-9 && done.leave == 0)
+        // (one that comes while the last still comes in goes on from there)
+        #expect(abs(next.with(13, at: 13, 11 + fade / 2).shown(at: 13, 11 + fade / 2).stay - 0.5) < 1e-9)
+        // Those that were going already are seen no more than before, however much of the others is by now.
+        let some = first.with(14, at: 13.75, 11), before = some.shown(at: 13.75, 11 + fade / 2), after = some.with(13.75, at: 13.75, 11 + fade / 2).shown(at: 13.75, 11 + fade / 2)
+        #expect(before.leave == 0.5 && after.gone == before.leave && abs(after.leave - before.stay) < 1e-9 && after.leave > 0.7, "\(before) \(after)")
+    }
+
     /// The same name further along the street, or in a part of the map that is there already, takes nobody's place; close by it does. And far above, a street's name is not left standing.
     @Test func theSameNameFarAwayTakesNoPlace() throws {
         let street = Thing(layer: "transportation_name", points: [Self.at(-300, 0), Self.at(300, 0)], words: ["name:latin": "Fuhren", "class": "minor"]), near = Self.frame(zoom: 15.4, pitch: 45)

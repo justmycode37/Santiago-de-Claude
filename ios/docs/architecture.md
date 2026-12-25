@@ -117,3 +117,6 @@ scripts/dev.sh shot home /tmp/home.png --dark
 
 `dev.sh` queues builds and simulators between checkouts, so several can work on one Mac. A new file in a source folder is in
 the target by itself; `scripts/dev.sh gen` after a change to `project.yml`.
+
+A UI test whose tap did nothing: `already have a main display digitizer` and then `skipping event` from `backboardd` in the simulator's log
+at that second (`xcrun simctl spawn <id> log show --start … --end …`) mean the simulator lost the tap, not the app. Run the test again.
