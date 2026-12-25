@@ -23,7 +23,7 @@ struct MapSheetHost: ViewModifier {
             }) {
                 MapSheet(screen: app.screenHeight)
                     .notices()
-                    .modifier(Covers(isOn: turn.host == .sheet, gone: gone))
+                    .modifier(Covers(isOn: turn.host == .sheet, isOnPage: false, gone: gone))
             }
             .modifier(Covers(isOn: turn.host == .page, gone: gone))
             .onChange(of: isShown, initial: true) { _, shown in if shown { turn.isSheetThere = true } }
@@ -64,6 +64,8 @@ struct MapSheetHost: ViewModifier {
 
 private struct Covers: ViewModifier {
     let isOn: Bool
+    /// The page presents it, not the sheet over the map.
+    var isOnPage = true
     let gone: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
@@ -90,16 +92,21 @@ private struct Covers: ViewModifier {
                 Station3DScreen(request: r, settings: app.settings, onDone: { app.station3DDone(r) }, close: { app.station3D = nil })
             }
             .fullScreenCover(item: $outdoors.openMap.only(isOn), onDismiss: gone) { PisteMapScreen(area: $0.area, map: $0.map, position: outdoors.ski.position) }
-            .fullScreenCover(isPresented: $app.showOnboarding.only(isOn), onDismiss: gone) { TourScreen() }
+            .fullScreenCover(isPresented: $app.showOnboarding.only(isOn), onDismiss: {
+                app.tourHasGone()
+                gone()
+            }) { TourScreen() }
             .onChange(of: isOn && app.wantsOnboarding, initial: true) { _, wants in
                 guard wants else { return }
                 if app.showSettings { app.showSettings = false } else { startTour() }
             }
     }
 
+    /// (is a sheet still over the map, that goes first, and with it this place: the page's has the next turn)
     private func startTour() {
+        app.makeRoomForTour()
+        guard isOnPage else { return }
         app.wantsOnboarding = false
-        app.page = .map // (its stage)
         app.showOnboarding = true
     }
 }

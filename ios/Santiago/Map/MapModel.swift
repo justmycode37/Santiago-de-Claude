@@ -477,6 +477,8 @@ final class MapModel {
 
     /// All of what is seen now is drawn, in 3D where it is to be.
     var isWhole: Bool { host?.isWhole ?? false }
+    /// Somewhere in it there is nothing yet, or something far too coarse.
+    var isBare: Bool { host?.isBare ?? true }
 
     // MARK: Plumbing
 

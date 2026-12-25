@@ -36,24 +36,16 @@ extension DebugScene {
         "addons": { app, _ in app.openSettings(at: .addons) },
         "addon-detail": { app, id in app.openSettings(at: .addon(Addon(rawValue: id) ?? .events)) },
         "tour": { app, _ in app.wantsOnboarding = true },
-        // tour-page:hello, or with a camera tour-page:hello/46.9483,7.4368,16.6,58,62; tour-page:guide/<second of its journey>
+        // tour-page:places; tour-page:hello/3.5, tour-page:guide/12: that second of what moves there; tour-page:explore/done: the tabs are slid;
+        // tour-page:hello/0/bare: without a word on it, for the tour's own pictures (docs/tour.md)
         "tour-page": { app, text in
-            let parts = text.split(separator: "/").map(String.init), n = (parts.count > 1 ? parts[1] : "").split(separator: ",").compactMap { Double($0) }
-            let page = TourPage.allCases.first { "\($0)" == parts.first } ?? .hello
-            if n.count == 5 { TourStage.station = .init(center: .init(latitude: n[0], longitude: n[1]), zoom: n[2], pitch: n[3], heading: n[4]) }
-            if page == .guide, let t = n.first { TourScreen.moment = t }
-            TourScreen.firstPage = page
-            if page == .guide { app.settings.settings.liveVehicles = false }
-            if page == .search {
-                await DebugScene.plan(app, "Bern>Zermatt")
-                app.journeys.plan()
-                for _ in 0..<60 where app.journeys.journeys.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
-            }
+            let parts = text.split(separator: "/").map(String.init)
+            TourScreen.firstPage = parts.first.flatMap(TourPage.init) ?? .hello
+            (TourScreen.moment, TourScreen.isDone, TourScreen.isBare) = (parts.count > 1 ? Double(parts[1]) : nil, parts.last == "done", parts.last == "bare")
             app.wantsOnboarding = true
         },
-        "tour-demo": { app, _ in OnboardingScreen.firstPage = .demo; app.wantsOnboarding = true },
-        "tour-speed": { app, _ in OnboardingScreen.firstPage = .speed; app.wantsOnboarding = true },
-        "tour-access": { app, _ in OnboardingScreen.firstPage = .access; app.wantsOnboarding = true },
+        // all of it, one page after the other, as a hand would go through it: for a recording
+        "tour-play": { app, _ in TourScreen.plays = true; app.wantsOnboarding = true },
         "events": { app, _ in app.open(.events); app.detent = .large },
         "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)); app.detent = .large },
         "language-courses": { app, _ in app.open(.languageCourses); app.detent = .large },

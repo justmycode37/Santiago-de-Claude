@@ -787,6 +787,7 @@ final class MapHost: NSObject {
     }
 
     /// The picture of where the map is has been drawn, in 3D where it is to be.
+    var isBare: Bool { !isDrawn || (model.in3D && world?.isBare ?? true) }
     var isWhole: Bool { isDrawn && ahead == nil && (!model.in3D || world?.isWhole ?? true) }
 
     /// Behind another page it shows something else from now on: one picture of that, and it sleeps again. Is it awake still, it has all the time for it anew.
