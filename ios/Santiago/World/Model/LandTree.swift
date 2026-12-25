@@ -91,8 +91,8 @@ nonisolated struct LandPlace: BitwiseCopyable, Sendable {
 /// A run of triangles of one tile.
 nonisolated struct LandRun: Sendable {
     var place: Int, uniform: Int, first: Int, count: Int
-    /// Approximate distance from the eye (metres) for front-to-back ordering, and whether clip planes are active.
-    var away: Float = 0, isCut: Bool = false
+    /// Approximate distance from the eye (metres) for front-to-back ordering, whether clip planes are active, and whether this is a skirt strip.
+    var away: Float = 0, isCut: Bool = false, isSkirt: Bool = false
 }
 
 /// Which tiles of the land are drawn, and which are missing for it.
@@ -130,6 +130,11 @@ nonisolated struct LandTree: Sendable {
     private var stack: [TileKey] = []
     /// Reusable stack for virtual multi-level descent so all required terrain levels load in parallel instead of level-by-level.
     private var predictStack: [(key: TileKey, low: Float, high: Float, maxDepth: Int)] = []
+    /// Reusable occluder & tile bounding-box scratch buffers for conservative mountain horizon culling (zero per-frame allocations).
+    private struct Occluder { var west: Double, north: Double, wide: Double, tall: Double, zLow: Double, minAway: Double, maxAway: Double }
+    private struct PlaceBox { var low: SIMD3<Double>, high: SIMD3<Double>, minAway: Double }
+    private var occluders: [Occluder] = []
+    private var placeBoxes: [PlaceBox] = []
 
     /// How far from the eye tiles of a level are used, metres.
     /// - Parameter error: points the coarser level may be off
@@ -188,12 +193,19 @@ nonisolated struct LandTree: Sendable {
     ///   - allowPredict: whether to predict deeper levels whose parents are not yet loaded (false when `LandStore.isEarlyFull`)
     ///   - essential: first-look terrain column under camera middle (`WorldRenderer.isClear`) that keeps direct rank during prediction
     mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true, essential: Set<TileKey> = []) {
+        var unused = HorizonCull()
+        choose(frame, error: error, isLight: isLight, slots: slots, empty: empty, allowPredict: allowPredict, essential: essential, horizon: &unused)
+    }
+
+    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>, allowPredict: Bool = true, essential: Set<TileKey> = [], horizon: inout HorizonCull) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         visited.removeAll(keepingCapacity: true)
         wishes.removeAll(keepingCapacity: true)
         stack.removeAll(keepingCapacity: true)
         predictStack.removeAll(keepingCapacity: true)
+        occluders.removeAll(keepingCapacity: true)
+        placeBoxes.removeAll(keepingCapacity: true)
         (triangles, tiles, moving) = (0, 0, false)
         measure(frame)
         let fine: Float = isLight ? 0 : 1
@@ -263,15 +275,53 @@ nonisolated struct LandTree: Sendable {
             p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
             p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
-            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil, away: Float(minQuarterAway), fullyInside: allFullySeen) } else {
+            if own == 15 {
+                p.cut = SIMD4(-1, -1, 1, 1)
+                let tileBox = square.box(frame, 0, 0, 1, 1, slot.low, slot.low + slot.range)
+                let minD = tileBox.away(eye)
+                add(p, slot, square, frame, nil, away: Float(minD), fullyInside: allFullySeen, tileBox: tileBox, minAway: minD)
+                // Record opaque uncut terrain tiles as conservative mountain occluders (front-to-back insertion below).
+                if shown >= 1.0 && frame.rise >= 0.99 {
+                    let farDist = simd_length(simd_max(simd_abs(tileBox.low - eye), simd_abs(tileBox.high - eye)))
+                    let zLow = frame.up(Double(slot.low)) - LandCurve.drop(farDist)
+                    occluders.append(Occluder(west: west, north: north, wide: wide, tall: tall, zLow: zLow, minAway: minD, maxAway: farDist))
+                }
+            } else {
                 for q in 0..<4 where own >> q & 1 == 1 {
                     let qa = q == 0 ? qAway0 : q == 1 ? qAway1 : q == 2 ? qAway2 : qAway3
                     let qf = q == 0 ? qFull0 : q == 1 ? qFull1 : q == 2 ? qFull2 : qFull3
                     p.cut = SIMD4(0.5, Float(slot.waist), q & 1 == 0 ? -1 : 1, q >> 1 == 0 ? -1 : 1)
-                    add(p, slot, square, frame, q, away: Float(qa), fullyInside: qf)
+                    let qBox = square.box(frame, q & 1 == 0 ? 0 : 0.5, q >> 1 == 0 ? 0 : slot.waist, q & 1 == 0 ? 0.5 : 1, q >> 1 == 0 ? slot.waist : 1, slot.low, slot.low + slot.range)
+                    add(p, slot, square, frame, q, away: Float(qa), fullyInside: qf, tileBox: qBox, minAway: qa)
                 }
             }
         }
+
+        // Build conservative front-to-back mountain horizon and cull terrain runs provably hidden behind closer mountains.
+        if !occluders.isEmpty {
+            if occluders.count > 1 { occluders.sort { $0.minAway < $1.minAway } }
+            for oc in occluders {
+                horizon.insertQuad(frame, west: oc.west, north: oc.north, wide: oc.wide, tall: oc.tall, zLow: oc.zLow, maxAway: oc.maxAway)
+            }
+            if horizon.isActive && !runs.isEmpty {
+                var kept = 0, removedTris = 0
+                for i in runs.indices {
+                    let r = runs[i], pb = placeBoxes[r.uniform]
+                    if horizon.isHidden(frame, low: pb.low, high: pb.high, minAway: pb.minAway) {
+                        removedTris += r.count / 3
+                    } else {
+                        runs[kept] = r
+                        kept += 1
+                    }
+                }
+                if kept < runs.count {
+                    runs.removeLast(runs.count - kept)
+                    triangles = max(0, triangles - removedTris)
+                }
+            }
+        }
+        // Sort remaining runs front-to-back for Early-Z / TBDR HSR rejection.
+        if runs.count > 1 { runs.sort { $0.away < $1.away } }
 
         // Breadth-first virtual descent for missing subtrees so coarse z10..z14 levels across the whole view are queued before deep z15..z18 tiles fill `maxWishes`.
         if allowPredict, !predictStack.isEmpty {
@@ -309,29 +359,37 @@ nonisolated struct LandTree: Sendable {
     }
 
     /// The triangles of a tile, or of a quarter of it, that may be on the screen.
-    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?, away: Float, fullyInside: Bool) {
+    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?, away: Float, fullyInside: Bool, tileBox: Box, minAway: Double) {
         let n = places.count, eye = frame.eye, isCut = quarter != nil
         places.append(p)
+        placeBoxes.append(PlaceBox(low: tileBox.low, high: tileBox.high, minAway: minAway))
         var first = 0, count = 0
-        for i in 0...17 {
-            let part = i < 17 ? slot.parts[i] : LandMesh.Part()
-            if i < 17 {
+        // Surface parts (0..<16): consistently front-facing up so they use backface culling.
+        for i in 0...16 {
+            let part = i < 16 ? slot.parts[i] : LandMesh.Part()
+            if i < 16 {
                 guard part.count > 0 else { continue }
-                if i < 16 {
-                    let (x0, y0, x1, y1) = (Double(part.west) / 32767, Double(part.north) / 32767, Double(part.east) / 32767, Double(part.south) / 32767)
-                    if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
-                    if !fullyInside {
-                        let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
-                        guard b.isSeen(frame, b.away(eye)) else { continue }
-                    }
+                let (x0, y0, x1, y1) = (Double(part.west) / 32767, Double(part.north) / 32767, Double(part.east) / 32767, Double(part.south) / 32767)
+                if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
+                if !fullyInside {
+                    let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
+                    guard b.isSeen(frame, b.away(eye)) else { continue }
                 }
                 if count > 0, first + count == Int(part.first) { count += Int(part.count); continue }
             }
             if count > 0 {
-                runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count, away: away, isCut: isCut))
+                runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count, away: away, isCut: isCut, isSkirt: false))
                 triangles += count / 3
             }
             (first, count) = (Int(part.first), Int(part.count))
+        }
+        // Skirt strip (part 16): two-sided across opposite edges, kept separate so surface draws keep backface culling.
+        if slot.parts.count > 16 {
+            let skirt = slot.parts[16]
+            if skirt.count > 0 {
+                runs.append(LandRun(place: slot.place, uniform: n, first: Int(skirt.first), count: Int(skirt.count), away: away, isCut: isCut, isSkirt: true))
+                triangles += Int(skirt.count) / 3
+            }
         }
     }
 

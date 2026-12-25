@@ -155,6 +155,12 @@ nonisolated struct WorldFrame: Sendable {
         return CGPoint(x: (simd_dot(rows.x, d) / w + 1) / 2 * Double(size.width), y: (1 - simd_dot(rows.y, d) / w) / 2 * Double(size.height))
     }
 
+    /// Clip-space `(x, y, w)` relative to the eye, for fast near-plane clipping in `HorizonCull`.
+    @inline(__always) func clipCoords(_ p: SIMD3<Double>) -> SIMD3<Double> {
+        let d = p - eye
+        return SIMD3(simd_dot(rows.x, d), simd_dot(rows.y, d), simd_dot(rows.w, d))
+    }
+
     /// Points one metre at `p` is wide.
     func points(at p: SIMD3<Double>) -> Double { focal / max(Self.near, simd_dot(rows.w, p - eye)) }
 

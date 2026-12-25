@@ -15,9 +15,10 @@ nonisolated enum LandShader {
     };
     struct LandPoint { LandOut out; float cut [[clip_distance]] [2]; };
 
-    vertex LandPoint landVertex(uint id [[vertex_id]], constant World& w [[buffer(0)]], constant LandPlace& t [[buffer(2)]], const device LandVertex* points [[buffer(3)]]) {
+    inline LandOut landOut(uint id, constant World& w, constant LandPlace& t, const device LandVertex* points, thread float2& frac) {
         const device LandVertex& v = points[id];
         float2 f = float2(v.x & 0x7fff, v.y) / 32767;
+        frac = f;
         float3 p = float3(t.place.x + f.x * t.place.z, t.place.y - f.y * t.place.w, t.heights.x + float(v.h) / 65535 * t.heights.y);
         float away = length(p);
         float m = 1 - (1 - saturate((away - t.morph.x) * t.morph.y)) * t.morph.z;
@@ -25,13 +26,25 @@ nonisolated enum LandShader {
         if (v.x & 0x8000) p.z -= t.heights.w;
         float bent = max(0.0, away - \(LandCurve.begin));
         p.z -= bent * bent * \(1 / (2 * LandCurve.radius));
-        LandPoint all;
-        thread LandOut& o = all.out;
+        LandOut o;
         o.p = p;
         o.skirt = v.x & 0x8000 ? 1 : 0;
         o.fine = t.morph.w;
         o.at = clipOf(w, p);
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
+        return o;
+    }
+
+    /// Clip-free fast path for uncut terrain tiles (~90% of tiles, avoids hardware clip-distance overhead).
+    vertex LandOut landVertex(uint id [[vertex_id]], constant World& w [[buffer(0)]], constant LandPlace& t [[buffer(2)]], const device LandVertex* points [[buffer(3)]]) {
+        float2 f;
+        return landOut(id, w, t, points, f);
+    }
+
+    vertex LandPoint landCutVertex(uint id [[vertex_id]], constant World& w [[buffer(0)]], constant LandPlace& t [[buffer(2)]], const device LandVertex* points [[buffer(3)]]) {
+        float2 f;
+        LandPoint all;
+        all.out = landOut(id, w, t, points, f);
         float2 cut = t.cut.x < 0 ? float2(1) : (f - t.cut.xy) * t.cut.zw;
         all.cut[0] = cut.x;
         all.cut[1] = cut.y;

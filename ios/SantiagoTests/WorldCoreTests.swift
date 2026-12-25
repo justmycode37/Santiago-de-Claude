@@ -79,6 +79,37 @@ struct WorldFrameTests {
         #expect(lifted.sees(low: SIMD3(600, 0, 0), high: SIMD3(620, 20, 20)) == direct.sees(low: SIMD3(600, 0, 0), high: SIMD3(620, 20, 20)))
     }
 
+    @Test func mountainHorizonCullsOnlyWhatLiesBehindIt() {
+        let cam = MapCamera(middle: zurich, zoom: 14.2, pitch: 60, bearing: 0, size: size)
+        let f = WorldFrame(cam, anchor: LocalFrame(zurich), shift: 500)
+        var h = HorizonCull()
+        #expect(!h.isActive)
+        // Wide foreground valley floor reaching under camera connects with bottom edge (`y = -1`).
+        h.insertQuad(f, west: -3000, north: 500, wide: 6000, tall: 2000, zLow: 0, maxAway: 2200)
+        // Tall mountain ridge 1–2 km north rising 800 m above valley floor, seamlessly connected.
+        h.insertQuad(f, west: -3000, north: 2000, wide: 6000, tall: 1500, zLow: 800, maxAway: 3600)
+        #expect(h.isActive)
+
+        // Low village 5 km north (behind the 800 m ridge): provably hidden.
+        let hiddenLow = SIMD3(-200.0, 5000.0, 0.0), hiddenHigh = SIMD3(200.0, 5400.0, 150.0)
+        let hiddenAway = simd_distance(simd_clamp(f.eye, hiddenLow, hiddenHigh), f.eye)
+        #expect(h.isHidden(f, low: hiddenLow, high: hiddenHigh, minAway: hiddenAway))
+
+        // High summit 5 km north rising well above the foreground ridge: must stay visible.
+        let peakHigh = SIMD3(200.0, 5400.0, 3200.0)
+        #expect(!h.isHidden(f, low: hiddenLow, high: peakHigh, minAway: hiddenAway))
+
+        // House standing in the foreground valley IN FRONT of the ridge: must stay visible.
+        let frontLow = SIMD3(-50.0, 100.0, 0.0), frontHigh = SIMD3(50.0, 200.0, 30.0)
+        let frontAway = simd_distance(simd_clamp(f.eye, frontLow, frontHigh), f.eye)
+        #expect(!h.isHidden(f, low: frontLow, high: frontHigh, minAway: frontAway))
+
+        // A floating quad with a gap below it cannot raise the horizon from `-1`.
+        var disconnected = HorizonCull()
+        disconnected.insertQuad(f, west: -500, north: 4000, wide: 1000, tall: 200, zLow: 1500, maxAway: 4500)
+        #expect(!disconnected.isActive)
+    }
+
     @Test func heightsGrowWithTheTilt() {
         func up(_ pitch: Double) -> Double { WorldFrame(camera(pitch: pitch, bearing: 0), anchor: LocalFrame(zurich), shift: 400).up(1400) }
         #expect(up(0) == 0 && up(2) == 0 && up(15) == 1000 && up(60) == 1000)

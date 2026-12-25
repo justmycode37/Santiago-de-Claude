@@ -92,6 +92,26 @@ def build_ref(work: str, tag: str, git_ref: str):
         }""",
         1,
     )
+    wr = wr.replace(
+        "for p in parts where p !== context.ground { p.encode(pass, e, frame, context) }\n                if let g = context.ground as? any WorldPart { g.encode(pass, e, frame, context) }",
+        """for p in parts where p !== context.ground {
+                    let _e0 = benchCpuMs()
+                    p.encode(pass, e, frame, context)
+                    let _dt = benchCpuMs() - _e0, _k = String(describing: type(of: p))
+                    var _st = benchPartStats[_k] ?? BenchPartStat()
+                    if _st.encMs.count < _st.prepMs.count { _st.encMs.append(_dt) } else if !_st.encMs.isEmpty { _st.encMs[_st.encMs.count - 1] += _dt }
+                    benchPartStats[_k] = _st
+                }
+                if let g = context.ground as? any WorldPart {
+                    let _e0 = benchCpuMs()
+                    g.encode(pass, e, frame, context)
+                    let _dt = benchCpuMs() - _e0, _k = String(describing: type(of: g))
+                    var _st = benchPartStats[_k] ?? BenchPartStat()
+                    if _st.encMs.count < _st.prepMs.count { _st.encMs.append(_dt) } else if !_st.encMs.isEmpty { _st.encMs[_st.encMs.count - 1] += _dt }
+                    benchPartStats[_k] = _st
+                }""",
+        1,
+    )
     assert "for p in parts { p.encode(pass, e, frame, context) }" in wr
     wr = wr.replace(
         "for p in parts { p.encode(pass, e, frame, context) }",

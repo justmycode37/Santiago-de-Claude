@@ -117,7 +117,8 @@ final class TreePart: WorldPart {
         // Wait for land before queuing trees so Frame 1 does not grab slow seats ahead of terrain/buildings,
         // and fall back to `frame.shift` when the middle height is nil (matches BuildingPart) so drawn groves never vanish.
         let ground = world.height(at: frame.middle) ?? frame.shift
-        if let land, land.isThere, frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, ground, full, gpu.ring.frame) }
+        if let land, land.isThere, frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, world, ground, full, gpu.ring.frame) }
+        if seen.count > 1 { seen.sort { $0.away < $1.away } }
         var moving = false
         if let land { for s in seen { if let wait = settle(s, land.store, frame.time, gpu, feed) { world.soon(wait) } } }
 
@@ -191,7 +192,7 @@ final class TreePart: WorldPart {
     }
 
     /// The tiles within `reach` that may be on the screen: those that are there, and those to be loaded.
-    private func look(_ frame: WorldFrame, _ ground: Double, _ reach: Double, _ count: Int) {
+    private func look(_ frame: WorldFrame, _ world: WorldContext, _ ground: Double, _ reach: Double, _ count: Int) {
         let anchor = frame.anchor, eye = frame.eye, k = TreeGrid.key(anchor.place(SIMD2(eye.x, eye.y))), size = TreeGrid.rect(k)
         let across = max(1, Int((reach / (size.width / anchor.metre)).rounded(.up))), down = max(1, Int((reach / (size.height / anchor.metre)).rounded(.up)))
         let index = WorldIndex.app, treeDay = DatedSet.trees.now.day, hasPan = simd_length_squared(panDir) > 0.04
@@ -211,7 +212,9 @@ final class TreePart: WorldPart {
                 guard away < reach, frame.sees(low: a, high: b) else { continue }
                 if let g {
                     g.used = count
-                    seen.append(Seen(grove: g, away: away, place: SIMD4(Float(west - eye.x), Float(north - eye.y), Float(w), Float(h))))
+                    if !world.horizon.isHidden(frame, low: a, high: b, minAway: away) {
+                        seen.append(Seen(grove: g, away: away, place: SIMD4(Float(west - eye.x), Float(north - eye.y), Float(w), Float(h))))
+                    }
                 } else if !nothing.contains(key) {
                     let mid = (a + b) * 0.5
                     let side: Double
@@ -308,19 +311,28 @@ final class TreePart: WorldPart {
         e.setVertexBuffer(shapes, offset: 0, index: 2)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: 0, index: 3)
         var now = -1
+        var lastBuf: ObjectIdentifier?
         for d in draws {
             guard let slice = d.grove.slice, pass == .solid || d.form < Self.forms.count else { continue }
             let kind = pass == .decal ? 2 : d.form == Self.forms.count ? 1 : 0
             if kind != now {
                 let p = kind == 0 ? near : kind == 1 ? far : shade
                 e.setRenderPipelineState(p)
+                e.setCullMode(kind == 0 ? .back : .none)
                 now = kind
             }
             e.setVertexBufferOffset(d.uniform, index: 3)
-            e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 4)
+            let id = ObjectIdentifier(slice.buffer)
+            if id == lastBuf {
+                e.setVertexBufferOffset(slice.offset, index: 4)
+            } else {
+                lastBuf = id
+                e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 4)
+            }
             if pass == .decal { e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.count); continue }
             e.drawIndexedPrimitives(type: .triangle, indexCount: spans[d.form].count, indexType: .uint16, indexBuffer: corners, indexBufferOffset: spans[d.form].first * 2, instanceCount: d.count)
         }
+        if now == 0 { e.setCullMode(.none) }
     }
 
     private func put(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU) {

@@ -335,7 +335,13 @@ final class WorldRenderer {
         context.ground?.bind(e)
         for pass in WorldPass.allCases {
             e.setDepthStencilState(pass == .solid || pass == .fading ? gpu.nearest : gpu.tested)
-            for p in parts { p.encode(pass, e, frame, context) }
+            if pass == .solid {
+                // Draw foreground occluders before terrain so Early-Z / TBDR HSR skips landFragment behind buildings, stations, bridges, landmarks, and trees.
+                for p in parts where p !== context.ground { p.encode(pass, e, frame, context) }
+                if let g = context.ground as? any WorldPart { g.encode(pass, e, frame, context) }
+            } else {
+                for p in parts { p.encode(pass, e, frame, context) }
+            }
         }
         e.endEncoding()
         drawn = true

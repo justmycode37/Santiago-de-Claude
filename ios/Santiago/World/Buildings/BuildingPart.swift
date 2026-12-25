@@ -104,13 +104,14 @@ final class BuildingPart: WorldPart {
             let box = b.box(frame)
             guard frame.sees(low: box.low, high: box.high) else { continue }
             let away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
+            guard !world.horizon.isHidden(frame, low: box.low, high: box.high, minAway: away) else { continue }
             batchDraws.append(BatchDraw(batch: b, away: away))
             calls += 1
             triangles += b.triangles
         }
         for item in batchedCanopyScratch {
             let c = item.cell, box = c.box(frame)
-            guard frame.sees(low: box.low, high: box.high) else { continue }
+            guard frame.sees(low: box.low, high: box.high), !world.horizon.isHidden(frame, low: box.low, high: box.high, minAway: c.away) else { continue }
             var canopyCalls = 0
             for has in c.canopies where has { canopyCalls += 3 }
             calls += canopyCalls
@@ -121,7 +122,7 @@ final class BuildingPart: WorldPart {
             let changes = c.fade.isMoving(now)
             moving = moving || changes
             let box = c.box(frame)
-            guard frame.sees(low: box.low, high: box.high) else { continue }
+            guard frame.sees(low: box.low, high: box.high), !world.horizon.isHidden(frame, low: box.low, high: box.high, minAway: c.away) else { continue }
             let t = Float(c.fade.share(now))
             var each = c.parts.count, hasCanopy = false
             for has in c.canopies where has { each += 3; hasCanopy = true }

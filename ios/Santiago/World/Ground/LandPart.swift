@@ -7,7 +7,7 @@ final class LandPart: WorldPart, WorldGround {
     let store = LandStore(), picture: GroundPicture
     private weak var world: WorldContext?
     private var tree = LandTree()
-    private var pipeline: (any MTLRenderPipelineState)?
+    private var pipeline: (any MTLRenderPipelineState)?, cutPipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
     private var landGPUVersion: Int?
@@ -61,7 +61,10 @@ final class LandPart: WorldPart, WorldGround {
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
         try picture.build(gpu)
-        pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
+        let lib = try await gpu.library(GroundShader.source + LandShader.source)
+        async let plain = gpu.pipeline(lib, "landVertex", "landFragment")
+        async let cut = gpu.pipeline(lib, "landCutVertex", "landFragment")
+        (pipeline, cutPipeline) = try await (plain, cut)
         _ = await indexWarm
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)
@@ -96,7 +99,7 @@ final class LandPart: WorldPart, WorldGround {
         // (what is wanted changes slowly: asked ten times a second, or when something came; predict only on frames that actually ask)
         let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
-        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand)
+        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand, horizon: &world.horizon)
         wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
@@ -143,20 +146,34 @@ final class LandPart: WorldPart, WorldGround {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard pass == .solid, let pipeline, !tree.runs.isEmpty else { return }
-        e.setRenderPipelineState(pipeline)
+        guard pass == .solid, let pipeline, let cutPipeline, !tree.runs.isEmpty else { return }
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
-        var last = -1
-        for r in tree.runs {
-            guard let place = store.places[r.place] else { continue }
-            if last != r.uniform {
-                last = r.uniform
-                e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
-                e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3)
+        var lastBuf: ObjectIdentifier?
+        func drawRuns(_ wantCut: Bool, _ wantSkirt: Bool, _ pso: any MTLRenderPipelineState, _ cull: MTLCullMode) {
+            var set = false, last = -1
+            for r in tree.runs where r.isCut == wantCut && r.isSkirt == wantSkirt {
+                guard let place = store.places[r.place] else { continue }
+                if !set { e.setRenderPipelineState(pso); e.setCullMode(cull); set = true }
+                if last != r.uniform {
+                    last = r.uniform
+                    e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
+                    let id = ObjectIdentifier(place.slice.buffer)
+                    if id == lastBuf {
+                        e.setVertexBufferOffset(place.slice.offset, index: 3)
+                    } else {
+                        lastBuf = id
+                        e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3)
+                    }
+                }
+                e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
+                                        indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
             }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
-                                    indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
         }
+        drawRuns(false, false, pipeline, .back)
+        drawRuns(true, false, cutPipeline, .back)
+        drawRuns(false, true, pipeline, .none)
+        drawRuns(true, true, cutPipeline, .none)
+        e.setCullMode(.none)
     }
 
     /// What is on the screen stays, and half of the rest; when nobody sees the world only what the app has itself: with that it begins again.
