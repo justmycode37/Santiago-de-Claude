@@ -246,6 +246,8 @@ nonisolated final class LandSheet: Sendable {
     let short: Bool
     /// Which triangles touch which square of a grid over the tile: for square i those from `starts[i]` to `starts[i + 1]`.
     private let squares: Int, starts: [UInt32], touching: [UInt32]
+    /// As many entries as that grid may have, 16 MB. (The app's own tiles have 33,000 at most, for 18,500 triangles; only triangles that lie on each other need this many.)
+    static let most = 4_000_000
 
     init?(_ key: TileKey, _ blob: TileBlob) {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
@@ -264,20 +266,26 @@ nonisolated final class LandSheet: Sendable {
 
         let surface = Int(parts[16].first) / 3, side = max(4, min(64, Int(Double(surface).squareRoot() / 3)))
         squares = side
-        func each(_ body: (Int, Int) -> Void) {
+        var entries = 0
+        func each(isFirst: Bool = false, _ body: (Int, Int) -> Void) {
             blob.read(2, as: LandMesh.Point.self) { p in
                 Self.read(blob, short) { corner in
                     for i in 0..<surface {
                         let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
                         let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
                         let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
+                        if isFirst {
+                            entries += (x1 - x0 + 1) * (y1 - y0 + 1)
+                            if entries > Self.most { return }
+                        }
                         for y in min(y0, side - 1)...min(y1, side - 1) { for x in min(x0, side - 1)...min(x1, side - 1) { body(y * side + x, i) } }
                     }
                 }
             }
         }
         var starts = [UInt32](repeating: 0, count: side * side + 1)
-        each { s, _ in starts[s + 1] += 1 }
+        each(isFirst: true) { s, _ in starts[s + 1] += 1 }
+        guard entries <= Self.most else { return nil }
         for i in 0..<side * side { starts[i + 1] += starts[i] }
         var at = starts, touching = [UInt32](repeating: 0, count: Int(starts[side * side]))
         each { s, i in touching[Int(at[s])] = UInt32(i); at[s] += 1 }

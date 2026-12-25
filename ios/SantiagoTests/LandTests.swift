@@ -111,6 +111,28 @@ import Testing
         for i in 0..<good.count { var d = good; d[i] = d[i] &+ 0x81; if let m = try? QuantizedMesh(d) { #expect(m.triangles.allSatisfy { Int($0) < m.u.count }) } }
     }
 
+    /// Triangles that all lie on each other, each over the whole tile: its grid would have thousands of entries for each. The highest mountains' tile is far from that.
+    @Test func trianglesOnEachOtherAreRefused() throws {
+        let k = TileKey(13, 8530, 6232)
+        func pile(_ n: Int) throws -> LandSheet? {
+            var codes: [UInt16] = [0, 0, 0]
+            for _ in 1..<n { codes += [3, 2, 1] }
+            return LandSheet(k, try LandMesh(QuantizedMesh(Self.tile(low: 0, high: 0, u: [0, 32767, 0], v: [32767, 32767, 0], codes: codes)), k).blob())
+        }
+        #expect(try pile(40_000) == nil)
+        #expect(try pile(100) != nil)
+        let high = LandGrid.key(9, CLLocationCoordinate2D(latitude: 45.9764, longitude: 7.6586)), d = try #require(try Self.overview().tile(high))
+        let s = try #require(LandSheet(high, LandMesh(QuantizedMesh(d), high).blob()))
+        #expect(s.corners > 3000 && s.bytes / 4 < LandSheet.most / 50)
+    }
+
+    /// More triangles than any land has are not even read.
+    @Test func farTooManyTrianglesAreRefused() throws {
+        func many(_ n: Int) -> Data { Self.tile(low: 0, high: 0, u: [0, 32767, 0], v: [32767, 32767, 0], codes: [0, 0, 0] + [UInt16](repeating: 1, count: (n - 1) * 3)) }
+        #expect(try QuantizedMesh(many(71_000)).triangles.count == 213_000)
+        #expect(throws: QuantizedMesh.Failure.self) { try QuantizedMesh(many(QuantizedMesh.most + 1)) }
+    }
+
     /// Heights between the points, on the mesh itself, within a metre: a slope even in degrees, asked for by its place on the map.
     @Test(arguments: [8, 11, 14]) func heightsWithinAMetre(_ level: Int) throws {
         let k = LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9)), n = Double(1 << level)
