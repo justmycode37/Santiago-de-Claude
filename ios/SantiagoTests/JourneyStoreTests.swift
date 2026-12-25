@@ -1716,6 +1716,24 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(store.via)
     }
 
+    /// The engine answers that there is no way through the new stop: what is followed stays on the page, as without an answer.
+    func testAFollowedTripStaysOnThePageWhereThereIsNoOtherWay() async throws {
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        let trip = try XCTUnwrap(store.followed("a"))
+        engine.plan = { _ in .init() }
+        store.replan(trip.by([JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600)]), isFromHere: false)
+        await store.settled()
+        XCTAssertTrue(store.wentBack)
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertEqual(store.all.map(\.id), ["a"])
+        XCTAssertNil(store.via)
+        XCTAssertEqual(store.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+        // (pulled to refresh there is nothing to stay with)
+        await store.refresh()
+        XCTAssertFalse(store.wentBack)
+    }
+
     /// The traveller has closed the trip, or is planning another one, while it is followed: the new way still goes where they are going.
     func testAFollowedTripIsPlannedOnWhateverIsOnThePage() async throws {
         let stay = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600), here = CLLocationCoordinate2D(latitude: 47.1, longitude: 7.6)

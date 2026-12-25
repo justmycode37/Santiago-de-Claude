@@ -718,10 +718,19 @@ final class TrackingStore {
     // MARK: Other stops on the way
 
     /// The vias still to come, to be changed, and how many look done with.
-    struct ViasAhead: Identifiable { let id = 0; var vias: [JourneyVia], behind: Int }
+    struct ViasAhead: Identifiable {
+        /// Whose they are: with another journey or other vias they are no longer the ones to change.
+        struct ID: Hashable {
+            let journey: String?
+            let vias: [JourneyVia]
+        }
+        let id: ID
+        var vias: [JourneyVia], behind: Int
+    }
+    var viasID: ViasAhead.ID { .init(journey: journeyID, vias: own?.via?.all ?? []) }
     func viasAhead() -> ViasAhead {
         let behind = follower.map { $0.viasBehind(onBoard: $0.aboard(now: now) != nil, now: now) } ?? 0
-        return ViasAhead(vias: own?.after(behind).via?.all ?? [], behind: behind)
+        return ViasAhead(id: viasID, vias: own?.after(behind).via?.all ?? [], behind: behind)
     }
 
     /// The trip goes on by these vias (`replanVia` of src/app/pill.ts): from the vehicle they are on, else from where they are, without a position from the

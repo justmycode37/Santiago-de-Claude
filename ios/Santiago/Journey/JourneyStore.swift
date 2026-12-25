@@ -479,6 +479,8 @@ final class JourneyStore {
         var detourKey: TripKey?
         /// Nobody asked for the plan: nothing is said where it comes to nothing.
         var isQuiet = false
+        /// Of a trip that is followed: gone back to as well where the answer is that there is no way.
+        var isFollowed = false
     }
     private var kept: Kept? { phase == .loaded ? pageNow : nil }
     /// The page as it is, whatever is on it.
@@ -533,13 +535,15 @@ final class JourneyStore {
 
     /// Plans the followed trip on ("Replan" while following it), leaving now and with the settings as they are, whatever is
     /// on the page: it comes back to this trip.
-    /// Without an answer all stays as it was (`wentBack`).
+    /// Without an answer, or where there is no way, all stays as it was (`wentBack`).
     /// - Parameters:
     ///   - trip: from where they are, by what is still ahead (`FollowedTrip.ahead`)
     ///   - isFromHere: they are on the way, at a place GPS has told
-    ///   - leaving: the journey has not begun, and leaves then: the time that was asked for stays, or is this where the page is on another trip
+    ///   - leaving: the journey has not begun, and leaves then: the time that was asked for stays, or is this where that was "now" or the page is on another trip
     func replan(_ trip: FollowedTrip, isFromHere: Bool, leaving: Double? = nil) {
-        let back = pageNow, wanted = leaving.map { isOnPage(trip) ? query : TimeQuery(date: Date(timeIntervalSince1970: $0)) }
+        var back = pageNow
+        back.isFollowed = true
+        let wanted = leaving.map { isOnPage(trip) && !query.isNow ? query : TimeQuery(date: Date(timeIntervalSince1970: $0)) }
         put(trip)
         // (neither their position nor the trip's start is known: there is nothing to plan from)
         if app.origin == nil, detour?.from == nil { return goBack(to: back) }
@@ -621,6 +625,7 @@ final class JourneyStore {
             guard started == generation, !Task.isCancelled else { return }
             // (what is known live of a journey the engine has no more is not to be had again)
             if let k = kept, !known.contains(where: { $0.id == k.id }), let t = timelines[k.id] { lines[k.id] = t }
+            if out.result == nil, let back, back.isFollowed { return goBack(to: back) }
             detour = planned.detour
             if out.result == nil, isBackFromDetour(noRoute: true) { return }
             (plannedFrom, plannedTo, plannedOwn) = (planned.from, planned.to, planned.own)

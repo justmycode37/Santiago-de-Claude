@@ -279,6 +279,8 @@ private struct TripButtons: View {
         .task { if LiveScenes.opensVias, (try? await Task.sleep(for: .seconds(8))) != nil { changing = tracking.viasAhead() } }
         #endif
         .sheet(item: $changing) { ahead in TripViasSheet(ahead: ahead) { tracking.changeVias($0, behind: ahead.behind) } }
+        // (another way was found meanwhile)
+        .onChange(of: tracking.viasID) { _, id in if let c = changing, c.id != id { changing = nil } }
         .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
         } message: { Text("There is no link to the journey right now. Try again in a moment.") }
@@ -301,7 +303,7 @@ private struct TripButtons: View {
         Menu {
             if !tracking.isArrived { Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }.disabled(tracking.isReplanning) }
             if !tracking.isArrived, app.journeys.features.contains("via") {
-                Button(trip.via == nil ? "Add a via stop" : "Change the via stops", systemImage: "mappin.and.ellipse") { changing = tracking.viasAhead() }.disabled(tracking.isReplanning)
+                Button(trip.via == nil || tracking.viasAhead().vias.isEmpty ? "Add a via stop" : "Change the via stops", systemImage: "mappin.and.ellipse") { changing = tracking.viasAhead() }.disabled(tracking.isReplanning)
             }
             Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
             if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
