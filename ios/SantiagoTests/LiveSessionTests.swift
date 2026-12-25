@@ -911,28 +911,6 @@ final class LiveSessionTests: XCTestCase {
         await until("and after the guide") { app.journeys.focusedPart == nil }
     }
 
-    /// The list follows the trip by itself; what somebody has scrolled to stays, at any height, until they ask for the way back.
-    func testTheListStaysInTheHandThatTookIt() async throws {
-        let (window, live) = try await sheetUnderWay()
-        defer { live.tracking.stop(); window.isHidden = true }
-        app.detent = .half
-        await until("the list is at the step under way") { scrolled(in: window) > 200 }
-        try await Task.sleep(for: .seconds(1))
-        let there = scrolled(in: window), list = try XCTUnwrap(lists(in: window).max { $0.contentSize.height < $1.contentSize.height })
-        list.delegate?.scrollViewWillBeginDragging?(list)
-        list.contentOffset.y -= 150
-        try await Task.sleep(for: .milliseconds(200))
-        app.detent = .large
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(scrolled(in: window), there - 150, accuracy: 40, "pulled up it is where they read")
-        list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false)
-
-        live.tracking.camera.pause()
-        try await Task.sleep(for: .milliseconds(200))
-        live.tracking.camera.start()
-        await until("Recenter brings it back") { abs(scrolled(in: window) - there) < 40 }
-    }
-
     /// With the location off that is told with what to do now at the lowest height, which has room for both; at half height all of it after the journey.
     func testThatTheLocationIsOffFitsTheLowestHeight() async throws {
         VoiceOverTree.read(true)

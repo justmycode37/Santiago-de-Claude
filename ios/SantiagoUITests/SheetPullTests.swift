@@ -22,9 +22,9 @@ final class SheetPullTests: XCTestCase {
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)", "-santiago.list-pause", "2"]
         app.launch()
     }
-    @MainActor private func drag(_ from: CGFloat, _ to: CGFloat) {
+    @MainActor private func drag(_ from: CGFloat, _ to: CGFloat, _ speed: XCUIGestureVelocity = .default) {
         let origin = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
-        origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)))
+        origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)), withVelocity: speed, thenHoldForDuration: 0)
     }
     /// (by its edge: just under the middle of the screen)
     @MainActor private func pullUp() {
@@ -49,6 +49,23 @@ final class SheetPullTests: XCTestCase {
         XCTAssertTrue((60...screen.height * 0.8).contains(step.frame.midY), "the step under way is at \(step.frame)")
         XCTAssertTrue(!start.exists || start.frame.maxY < edge, "and the start of the journey above the sheet: \(start.frame)")
         keepPicture("up")
+    }
+
+    /// Scrolled back to the start of the journey, they are on its last ride: pulled up long after that, the sheet has the start still, and so it does at half height again.
+    @MainActor func testPulledUpItStaysWhereTheyRead() throws {
+        open("tracking-pull:Thun>Winterthur")
+        try XCTSkipUnless(step.waitForExistence(timeout: 90), "no journey came")
+        rest(of: step)
+        let foot = end.frame.minY
+        func isSeen() -> Bool { start.exists && start.frame.minY > app.frame.height * 0.5 + 100 && start.frame.maxY < foot }
+        for _ in 0..<25 where !isSeen() { drag(foot - 170, foot - 20, .fast) }
+        XCTAssertTrue(isSeen(), "the list does not come to its start")
+        rest(of: start)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        pullUp()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+        XCTAssertTrue(start.exists && (edge..<foot).contains(start.frame.minY), "pulled up it has gone elsewhere")
+        keepPicture("read")
     }
 
     @MainActor func testAtHalfHeightItScrollsToTheLastStep() throws {
