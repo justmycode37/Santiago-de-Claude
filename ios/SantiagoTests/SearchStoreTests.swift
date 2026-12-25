@@ -48,6 +48,16 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertFalse(app.uncover())
     }
 
+    /// The way back goes by the same stops the other way round, each with its stay.
+    func testTheWayBackTurnsTheStopsRound() {
+        (app.from, app.to) = (place("One", 7.44).appPlace, place("Two", 7.45).appPlace)
+        app.journeys.via = .chain([("A", 600), ("B", 0), ("C", 1800)].map { JourneyVia(place: JourneyEnd(title: $0.0, latitude: 47, longitude: 7.5), stayS: $0.1) })
+        XCTAssertEqual(store.swapEnds(), .trip)
+        XCTAssertEqual(app.to?.name, "One")
+        XCTAssertEqual(app.journeys.vias.map(\.place.title), ["C", "B", "A"])
+        XCTAssertEqual(app.journeys.vias.map(\.stayS), [1800, 0, 600])
+    }
+
     // MARK: Home by a tap on the map
 
     func testTheMapSaysWhatItWaitsFor() {
@@ -120,7 +130,7 @@ final class SearchStoreTests: XCTestCase {
         app.open(.journeys)
         app.paths[.map] = [.place(place("One", 7.44).appPlace)]
         app.to = place("Two", 7.45).appPlace
-        store.pickOnMap(.trip(.via))
+        store.pickOnMap(.trip(.via(0)))
         XCTAssertEqual(app.page, .map)
         XCTAssertTrue(app.mapPath.isEmpty, "what was open over the map makes way")
         XCTAssertTrue(app.sheetIsUp(store))
@@ -169,7 +179,7 @@ final class SearchStoreTests: XCTestCase {
         app.page = .now
         app.open(.journeys)
         app.showOnMap()
-        store.pickOnMap(.trip(.via))
+        store.pickOnMap(.trip(.via(0)))
         XCTAssertFalse(app.showsTrip)
         store.leavePicking()
         XCTAssertTrue(app.showsTrip)

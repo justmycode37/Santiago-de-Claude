@@ -116,6 +116,27 @@ struct MapDollyTests {
         #expect(abs(Self.metres(d.shot) - 5000) < 0.1)
     }
 
+    /// Out of the way of a mountain and back: softly, without a word to the zoom that was chosen, and counted by nobody who asks whether it is with the vehicle. Let go there, it stays there.
+    @Test func itGoesOutOfTheWayAndComesBack() {
+        var d = MapDolly(Self.shot(0), insets: .zero, at: 0), t = 0.0
+        d.goAlong(zoom: Self.zoom, heading: 0, pitch: 45, takes: 0.9)
+        func run(_ seconds: Double) -> [Double] { (0..<Int(seconds * 60)).map { _ in t += Self.rate; d.move(to: t, place: Self.at(20 * t)); return d.shot.zoom } }
+        _ = run(2)
+        d.set(lift: 1.2, takes: 1.5)
+        let out = run(3), steps = zip(out, out.dropFirst()).map { $0 - $1 }
+        #expect(steps.allSatisfy { $0 > -1e-9 && $0 < 0.04 } && abs(out.last! - Self.zoom + 1.2) < 0.001 && abs(d.lift - 1.2) < 0.001)
+        #expect(abs(d.pace.x - 20) < 0.1 && abs(d.pace.y) < 0.1)
+        d.set(lift: 0, takes: 1.5)
+        #expect(d.isBeside && !d.isThere)
+        #expect(abs(run(3).last! - Self.zoom) < 0.001)
+        // (a finger had it meanwhile: a new one goes on from what is seen)
+        #expect(abs(MapDolly(Self.shot(0, zoom: 15), insets: .zero, lift: 1, at: 0).shot.zoom - 15) < 1e-9)
+        d.set(lift: 1, takes: 0)
+        #expect(abs(d.shot.zoom - Self.zoom + 1) < 0.001)
+        d.halt()
+        #expect(abs(run(2).last! - Self.zoom + 1) < 0.001 && d.lift == 0)
+    }
+
     /// The app was away for a while.
     @Test func afterAPauseItIsWhereItBelongs() {
         var d = MapDolly(Self.shot(0), insets: .zero, at: 0)

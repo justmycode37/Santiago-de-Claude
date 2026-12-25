@@ -1,0 +1,1713 @@
+{
+ "sights/node/31664300": {
+  "name": "Stockhorn",
+  "line": {
+   "en": "Cable car up to the summit, a lake halfway",
+   "de": "Mit der Seilbahn zum Gipfel, unterwegs ein Bergsee",
+   "fr": "En téléphérique au sommet, un lac à mi-chemin",
+   "it": "In funivia fino in vetta, un lago a metà strada"
+  },
+  "lineSource": "https://www.interlaken.swiss/en/experiences/poi/stockhorn-cableway"
+ },
+ "ski/murren-schilthorn": {
+  "name": "Mürren",
+  "line": {
+   "en": "Car-free village facing Eiger, Mönch and Jungfrau",
+   "de": "Autofreies Dorf vor Eiger, Mönch und Jungfrau",
+   "fr": "Village sans voitures face à l'Eiger et à la Jungfrau",
+   "it": "Villaggio senza auto di fronte a Eiger e Jungfrau"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Mürren; https://en.wikipedia.org/wiki/Mürren"
+ },
+ "hikes/352.00": {
+  "name": "Kleine Scheidegg",
+  "line": {
+   "en": "Over the Lauberhorn to the pass below the Eiger",
+   "de": "Über das Lauberhorn zum Pass am Fuss des Eigers",
+   "fr": "Par le Lauberhorn jusqu'au col au pied de l'Eiger",
+   "it": "Dal Lauberhorn al passo ai piedi dell'Eiger"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Kleine_Scheidegg"
+ },
+ "hikes/186.00": {
+  "name": "5-Seenweg Zermatt",
+  "line": {
+   "en": "Five lakes, and the Matterhorn mirrored in three",
+   "de": "Fünf Seen, in dreien spiegelt sich das Matterhorn",
+   "fr": "Cinq lacs, et le Cervin se reflète dans trois d'entre eux",
+   "it": "Cinque laghi, e in tre si specchia il Cervino"
+  },
+  "lineSource": "https://www.myswitzerland.com/en-ch/experiences/route/5-seenweg-zermatt/"
+ },
+ "hikes/1.13": {
+  "name": "Oeschinensee",
+  "line": {
+   "en": "Over the Hohtürli and down to Lake Oeschinen",
+   "de": "Über das Hohtürli hinunter zum Oeschinensee",
+   "fr": "Par le Hohtürli, puis descente au lac d'Oeschinen",
+   "it": "Oltre l'Hohtürli e giù fino al lago di Oeschinen"
+  },
+  "lineSource": "https://www.myswitzerland.com/en-ch/experiences/route/via-alpina-1_13/"
+ },
+ "hikes/896.00": {
+  "name": "Rheinfall-Rundweg",
+  "line": {
+   "en": "All around the most powerful waterfall in Europe",
+   "de": "Rund um den mächtigsten Wasserfall Europas",
+   "fr": "Autour de la plus puissante chute d'eau d'Europe",
+   "it": "Intorno alla cascata più potente d'Europa"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Rhine_Falls"
+ },
+ "trips/relation/6501627": {
+  "name": "Château de Chillon",
+  "line": {
+   "en": "Medieval castle on its own island in Lake Geneva",
+   "de": "Mittelalterliche Burg auf einer Insel im Genfersee",
+   "fr": "Château médiéval sur son île du lac Léman",
+   "it": "Castello medievale su un'isola del lago Lemano"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Chillon_Castle"
+ },
+ "sights/isos/1616": {
+  "name": "Gruyères",
+  "line": {
+   "en": "Medieval hilltop town that gave the cheese its name",
+   "de": "Mittelalterstadt auf dem Hügel, Namensgeberin des Käses",
+   "fr": "Cité médiévale sur sa colline, berceau d'un fromage",
+   "it": "Borgo medievale sul colle che ha dato nome al formaggio"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Gruyères"
+ },
+ "hikes/286.00": {
+  "name": "Creux du Van",
+  "line": {
+   "en": "A vast natural arena of rock, and ibex up on the rim",
+   "de": "Eine riesige Felsarena, oben am Rand leben Steinböcke",
+   "fr": "Un immense cirque rocheux, royaume des bouquetins",
+   "it": "Un immenso anfiteatro di roccia, regno di stambecchi"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Creux_du_Van"
+ },
+ "hikes/74.01": {
+  "name": "Verzasca",
+  "line": {
+   "en": "Along emerald water to the old double-arched bridge",
+   "de": "Dem smaragdgrünen Fluss entlang zur Doppelbogenbrücke",
+   "fr": "Le long d'une eau émeraude jusqu'au pont à deux arches",
+   "it": "Lungo l'acqua color smeraldo fino al ponte a due arcate"
+  },
+  "lineSource": "https://www.outdoor-magazin.com/wanderwege/tessin-sentiero-verzascatal/; https://en.wikipedia.org/wiki/Lavertezzo"
+ },
+ "trips/way/135207248": {
+  "name": "Verkehrshaus der Schweiz",
+  "line": {
+   "en": "Trains, ships and aircraft to look at and climb aboard",
+   "de": "Züge, Schiffe und Flugzeuge zum Anschauen und Einsteigen",
+   "fr": "Trains, bateaux et avions à admirer et à visiter",
+   "it": "Treni, navi e aerei da ammirare e da visitare"
+  },
+  "lineSource": "https://www.luzern.com/de/stadt/verkehrshaus-der-schweiz"
+ },
+ "trips/relation/9344765": {
+  "name": "Zoo Zürich",
+  "line": {
+   "en": "Elephants, giraffes and a rainforest under a roof",
+   "de": "Elefanten, Giraffen und ein Regenwald unter Dach",
+   "fr": "Éléphants, girafes et une forêt tropicale sous un toit",
+   "it": "Elefanti, giraffe e una foresta pluviale al coperto"
+  },
+  "lineSource": "https://www.zuerich.com/en/visit/nature/zurich-zoo-masoala-rainforest"
+ },
+ "sights/isos/3975": {
+  "name": "Lugano",
+  "line": {
+   "en": "City on the bay, with lake and mountains all around",
+   "de": "Stadt an der Bucht, rundum See und Berge",
+   "fr": "Ville au bord de la baie, entre lac et montagnes",
+   "it": "Città sulla baia, tra lago e montagne"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Lugano"
+ },
+ "ski/grindelwald-wengen": {
+  "name": "Grindelwald – Wengen",
+  "line": {
+   "en": "Skiing at the foot of the Eiger, around Kleine Scheidegg",
+   "de": "Skifahren am Fuss des Eigers, rund um die Kleine Scheidegg",
+   "fr": "À skis au pied de l'Eiger, autour de la Kleine Scheidegg",
+   "it": "Sugli sci ai piedi dell'Eiger, attorno a Kleine Scheidegg"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Kleine_Scheidegg"
+ },
+ "mtb/murren-schilthorn": {
+  "name": "Mürren",
+  "line": {
+   "en": "Car-free village facing Eiger, Mönch and Jungfrau",
+   "de": "Autofreies Dorf vor Eiger, Mönch und Jungfrau",
+   "fr": "Village sans voitures face à l'Eiger et à la Jungfrau",
+   "it": "Villaggio senza auto di fronte a Eiger e Jungfrau"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Mürren; https://en.wikipedia.org/wiki/Mürren"
+ },
+ "hikes/351.00": {
+  "name": "Mountain View Trail",
+  "line": {
+   "en": "High above the valley to car-free Mürren",
+   "de": "Hoch über dem Tal ins autofreie Mürren",
+   "fr": "Au-dessus de la vallée vers Mürren, sans voitures",
+   "it": "Alti sopra la valle fino a Mürren, senza auto"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Mürren; https://en.wikipedia.org/wiki/Mürren"
+ },
+ "trips/node/948595022": {
+  "name": "Staubbachfall",
+  "line": {
+   "en": "A 297-metre waterfall that turns to spray in the wind",
+   "de": "297 Meter Wasserfall, vom Wind zu Staub verweht",
+   "fr": "Une chute de 297 mètres que le vent change en poussière",
+   "it": "Una cascata di 297 metri che il vento muta in pulviscolo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Staubbachfall"
+ },
+ "sights/node/8594635402": {
+  "name": "Säntis Gipfel",
+  "line": {
+   "en": "A view into six countries from 2,502 metres",
+   "de": "Blick in sechs Länder auf 2502 Metern",
+   "fr": "Vue sur six pays à 2502 mètres d'altitude",
+   "it": "Vista su sei Paesi da 2502 metri"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Säntis"
+ },
+ "trips/relation/6895149": {
+  "name": "Château de Nyon",
+  "line": {
+   "en": "White towers above the lanes of a town on Lake Geneva",
+   "de": "Weisse Türme über den Gassen einer Stadt am Genfersee",
+   "fr": "Tours blanches au-dessus des ruelles, au bord du Léman",
+   "it": "Torri bianche sopra i vicoli di una città sul Lemano"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Nyon; https://fr.wikipedia.org/wiki/Château_de_Nyon"
+ },
+ "hikes/912.00": {
+  "name": "Thurgauer Napoleon-Weg: Siegershausen – Mannenbach-Salenstein",
+  "line": {
+   "en": "To the lakeside palace where Napoleon III once lived",
+   "de": "Zum Schloss am Untersee, in dem Napoleon III. lebte",
+   "fr": "Vers le château où vécut Napoléon III, au bord du lac",
+   "it": "Fino al castello sul lago dove visse Napoleone III"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Arenenberg"
+ },
+ "sights/isos/2536": {
+  "name": "Luzern",
+  "line": {
+   "en": "Medieval covered bridge and Water Tower on the Reuss",
+   "de": "Mittelalterliche Holzbrücke und Wasserturm in der Reuss",
+   "fr": "Pont couvert médiéval et tour de l'eau sur la Reuss",
+   "it": "Ponte coperto medievale e torre dell'acqua sulla Reuss"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Kapellbrücke"
+ },
+ "sights/isos/5216": {
+  "name": "Zug",
+  "line": {
+   "en": "An old town of steep roofs right by the lake",
+   "de": "Altstadt mit steilen Dächern direkt am See",
+   "fr": "Vieille ville aux toits pentus, tout au bord du lac",
+   "it": "Città vecchia dai tetti ripidi, proprio in riva al lago"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/File:CH.ZG.Zug_Old-Town-at-blue-hour_03_16x9-R_16384x9216.jpg"
+ },
+ "ski/klewenalp-stockhutte": {
+  "line": {
+   "en": "Snow and wide views high above Beckenried",
+   "de": "Schnee und Weitblick hoch über Beckenried",
+   "fr": "Neige et vue dégagée, très haut au-dessus de Beckenried",
+   "it": "Neve e grandi vedute, in alto sopra Beckenried"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Klewenalp",
+  "name": "Klewenalp - Stockhütte"
+ },
+ "ski/flumserberg": {
+  "line": {
+   "en": "Pistes from 2,222 metres down, above Lake Walen",
+   "de": "Pisten ab 2222 Metern, hoch über dem Walensee",
+   "fr": "Des pistes dès 2222 mètres, au-dessus du lac de Walen",
+   "it": "Piste da 2222 metri, sopra il lago di Walen"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Flumserberg",
+  "name": "Flumserberg"
+ },
+ "ski/engelberg-titlis": {
+  "line": {
+   "en": "Winter up to 3,238 metres, in Central Switzerland",
+   "de": "Winter bis auf 3238 Meter, mitten in der Zentralschweiz",
+   "fr": "L'hiver jusqu'à 3238 mètres, en Suisse centrale",
+   "it": "L'inverno fino a 3238 metri, nella Svizzera centrale"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Titlis",
+  "name": "Engelberg-Titlis"
+ },
+ "mtb/kriens": {
+  "line": {
+   "en": "Lucerne's own mountain, 2,128 metres high",
+   "de": "Der Hausberg von Luzern, 2128 Meter hoch",
+   "fr": "La montagne de Lucerne, à 2128 mètres",
+   "it": "La montagna di Lucerna, alta 2128 metri"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Pilatus_(Bergmassiv)",
+  "name": "Kriens"
+ },
+ "mtb/biel-bienne": {
+  "line": {
+   "en": "Vineyards and water at the foot of the Jura",
+   "de": "Reben und Wasser am Fuss des Juras",
+   "fr": "Des vignes et de l'eau au pied du Jura",
+   "it": "Vigne e acqua ai piedi del Giura"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Bielersee",
+  "name": "Biel/Bienne"
+ },
+ "mtb/brunni-holzegg-rotenflue": {
+  "line": {
+   "en": "Trails around the two rock pyramids above Schwyz",
+   "de": "Trails rund um die zwei Felspyramiden über Schwyz",
+   "fr": "Des sentiers autour des deux pyramides au-dessus de Schwytz",
+   "it": "Sentieri attorno alle due piramidi di roccia sopra Svitto"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Mythen",
+  "name": "Brunni-Holzegg-Rotenflue"
+ },
+ "trips/way/27644714": {
+  "line": {
+   "en": "Late Gothic church above the roofs of the old town",
+   "de": "Spätgotische Kirche über den Dächern der Altstadt",
+   "fr": "Église gothique tardive au-dessus de la vieille ville",
+   "it": "Chiesa tardogotica sopra i tetti della città vecchia"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Stadtkirche_Aarau",
+  "name": "Stadtkirche"
+ },
+ "trips/relation/1169711": {
+  "line": {
+   "en": "A medieval castle high above the river Töss",
+   "de": "Mittelalterliche Burg hoch über der Töss",
+   "fr": "Un château médiéval bien au-dessus de la Töss",
+   "it": "Un castello medievale alto sopra la Töss"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Kyburg"
+ },
+ "trips/way/548140156": {
+  "line": {
+   "en": "Where knights of St John lived from the 12th century",
+   "de": "Hier lebten ab dem 12. Jahrhundert Johanniter",
+   "fr": "Demeure des chevaliers de Saint-Jean dès le XIIe siècle",
+   "it": "Dimora dei cavalieri di San Giovanni dal XII secolo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Ritterhaus_Bubikon",
+  "name": "Ritterhaus Bubikon"
+ },
+ "trips/relation/2648960": {
+  "line": {
+   "en": "Animals in a landscape shaped by a rockslide",
+   "de": "Tiere in einer Landschaft, die ein Bergsturz formte",
+   "fr": "Des animaux dans un paysage né d'un éboulement",
+   "it": "Animali in un paesaggio nato da una frana"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Natur-_und_Tierpark_Goldau",
+  "name": "Tierpark Goldau"
+ },
+ "trips/way/24156980": {
+  "line": {
+   "en": "One of the oldest hilltop castles in the country",
+   "de": "Eine der ältesten Höhenburgen der Schweiz",
+   "fr": "L'un des plus anciens châteaux perchés de Suisse",
+   "it": "Uno dei più antichi castelli in altura della Svizzera"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Lenzburg",
+  "name": "Schloss Lenzburg"
+ },
+ "sights/node/268134047": {
+  "line": {
+   "en": "On the castle hill, with the lake on three sides",
+   "de": "Auf dem Schlosshügel, auf drei Seiten der See",
+   "fr": "Sur la colline du château, le lac de trois côtés",
+   "it": "Sul colle del castello, con il lago su tre lati"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Rapperswil",
+  "name": "Lindenhof"
+ },
+ "sights/relation/6799039": {
+  "line": {
+   "en": "Old trees and lawns right by Lake Zurich",
+   "de": "Alte Bäume und Wiesen direkt am Zürichsee",
+   "fr": "De vieux arbres et des pelouses au bord du lac de Zurich",
+   "it": "Vecchi alberi e prati in riva al lago di Zurigo"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/Category:Arboretum_Zürich",
+  "name": "Arboretum"
+ },
+ "trips/way/1258722721": {
+  "line": {
+   "en": "Deer out on the meadow, the Alps on the horizon",
+   "de": "Hirsche auf der Wiese, am Horizont die Alpen",
+   "fr": "Des cerfs dans le pré, les Alpes à l'horizon",
+   "it": "Cervi sul prato, le Alpi all'orizzonte"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Wildnispark_Zürich; https://commons.wikimedia.org/wiki/File:Deer_grazing_with_mountain_view.jpg",
+  "name": "Wildnispark Zürich Langenberg West"
+ },
+ "trips/relation/8463676": {
+  "line": {
+   "en": "Where the Habsburgs' rise began around 1030",
+   "de": "Hier begann um 1030 der Aufstieg der Habsburger",
+   "fr": "Vers 1030, c'est ici que commença l'essor des Habsbourg",
+   "it": "Qui, verso il 1030, cominciò l'ascesa degli Asburgo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Habsburg_(Burg)",
+  "name": "Habsburg"
+ },
+ "trips/way/29995256": {
+  "line": {
+   "en": "Golden roofs and red columns by Lake Zurich",
+   "de": "Goldene Dächer und rote Säulen beim Zürichhorn",
+   "fr": "Toits dorés et colonnes rouges au bord du lac de Zurich",
+   "it": "Tetti dorati e colonne rosse sul lago di Zurigo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Chinagarten_Zürich",
+  "name": "Chinagarten Zürich"
+ },
+ "trips/relation/11379404": {
+  "line": {
+   "en": "One of the country's great medieval fortresses",
+   "de": "Eine der bedeutendsten Burgen der Schweiz",
+   "fr": "L'une des grandes forteresses médiévales du pays",
+   "it": "Una delle grandi fortezze medievali del Paese"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Grandson",
+  "name": "Château de Grandson"
+ },
+ "sights/node/766711594": {
+  "line": {
+   "en": "Below the Rochers de Naye, high above Montreux",
+   "de": "Unter den Rochers de Naye, hoch über Montreux",
+   "fr": "Sous les Rochers de Naye, au-dessus de Montreux",
+   "it": "Sotto i Rochers de Naye, in alto sopra Montreux"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Rochers_de_Naye",
+  "name": "Le Merdasson"
+ },
+ "trips/relation/6416843": {
+  "line": {
+   "en": "A castle on a rock by the water, among the vines",
+   "de": "Schloss auf einem Felsen am See, mitten im Lavaux",
+   "fr": "Un château sur un rocher du lac, au cœur de Lavaux",
+   "it": "Un castello su una roccia del lago, nel cuore di Lavaux"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Glérolles"
+ },
+ "sights/node/554847668": {
+  "line": {
+   "en": "All of Lake Maggiore at your feet, from 1,671 metres",
+   "de": "Der Lago Maggiore zu Füssen, von 1671 Metern aus",
+   "fr": "Le lac Majeur à vos pieds, depuis 1671 mètres",
+   "it": "Il lago Maggiore ai piedi, da 1671 metri"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Cardada",
+  "name": "Cimetta"
+ },
+ "trips/way/523340227": {
+  "line": {
+   "en": "Bern's bears, on the slope by the river Aare",
+   "de": "Die Berner Bären, am Hang über der Aare",
+   "fr": "Les ours de Berne, sur la pente au bord de l'Aar",
+   "it": "Gli orsi di Berna, sul pendio lungo l'Aare"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Bärenpark_Bern",
+  "name": "Bärengraben"
+ },
+ "trips/way/4812268": {
+  "line": {
+   "en": "A round fortress among vines, Schaffhausen's landmark",
+   "de": "Runde Festung über den Reben, Schaffhausens Wahrzeichen",
+   "fr": "Une forteresse ronde, emblème de Schaffhouse",
+   "it": "Una fortezza rotonda, simbolo di Sciaffusa"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Munot",
+  "name": "Munot"
+ },
+ "sights/isos/5800": {
+  "line": {
+   "en": "Two church towers, one river, and the lake beyond",
+   "de": "Kirchtürme, die Limmat und gleich dahinter der See",
+   "fr": "Des clochers, une rivière et le lac tout près",
+   "it": "Campanili, un fiume e il lago lì accanto"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Zürich; https://commons.wikimedia.org/wiki/File:Zürich_view_Quaibrücke_20200702.jpg",
+  "name": "Zürich"
+ },
+ "trips/way/184450308": {
+  "line": {
+   "en": "A church by the Aare, known since Carolingian times",
+   "de": "Kirche am Wasser, bezeugt seit den Karolingern",
+   "fr": "Une église au bord de l'eau, connue dès les Carolingiens",
+   "it": "Una chiesa sull'acqua, nota dai tempi dei Carolingi"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Kirche_Scherzligen",
+  "name": "Kirche Scherzligen"
+ },
+ "trips/way/51360419": {
+  "line": {
+   "en": "A white castle with four towers above the old town",
+   "de": "Weisse Burg mit vier Ecktürmen über der Altstadt",
+   "fr": "Un château blanc à quatre tours sur la vieille ville",
+   "it": "Un castello bianco a quattro torri sulla città vecchia"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Thun",
+  "name": "Schloss Thun"
+ },
+ "trips/node/2314702789": {
+  "line": {
+   "en": "Europe's highest free-standing open-air lift",
+   "de": "Der höchste freistehende Freiluft-Aufzug Europas",
+   "fr": "Le plus haut ascenseur en plein air d'Europe",
+   "it": "Il più alto ascensore all'aperto d'Europa"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Hammetschwand-Lift",
+  "name": "Hammetschwand-Lift"
+ },
+ "hikes/566.00": {
+  "line": {
+   "en": "A path cut into the rock, and a lift into the sky",
+   "de": "Ein Weg im Fels und ein Lift, der in den Himmel führt",
+   "fr": "Un sentier dans la roche et un ascenseur vers le ciel",
+   "it": "Un sentiero nella roccia e un ascensore verso il cielo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Hammetschwand-Lift; https://de.wikipedia.org/wiki/Bürgenstock",
+  "name": "Felsenweg Bürgenstock: Bürgenstock – Bürgenstock"
+ },
+ "sights/way/424743187": {
+  "line": {
+   "en": "Bathing ponds in summer, high above St. Gallen",
+   "de": "Weiher zum Baden im Sommer, hoch über St. Gallen",
+   "fr": "Des étangs pour se baigner l'été, au-dessus de Saint-Gall",
+   "it": "Laghetti per fare il bagno d'estate, sopra San Gallo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Drei_Weieren",
+  "name": "Drei Weieren"
+ },
+ "trips/node/3256443027": {
+  "line": {
+   "en": "Battlements above the vines, World Heritage since 2000",
+   "de": "Zinnen über den Reben, seit 2000 Welterbe",
+   "fr": "Des créneaux sur les vignes, au patrimoine mondial",
+   "it": "Merli sopra le vigne, patrimonio mondiale dal 2000"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Burgen_von_Bellinzona",
+  "name": "Castello di Montebello"
+ },
+ "trips/way/375091463": {
+  "line": {
+   "en": "A small moated castle among the mountains of Uri",
+   "de": "Kleines Wasserschloss zwischen den Urner Bergen",
+   "fr": "Un petit château d'eau parmi les montagnes d'Uri",
+   "it": "Un piccolo castello sull'acqua tra i monti di Uri"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_A_Pro",
+  "name": "Schloss A Pro"
+ },
+ "trips/way/156471728": {
+  "line": {
+   "en": "Lugano's cathedral, high above the lanes",
+   "de": "Die Bischofskirche von Lugano, hoch über den Gassen",
+   "fr": "La cathédrale de Lugano, au-dessus des ruelles",
+   "it": "La cattedrale di Lugano, sopra i vicoli"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Kathedrale_San_Lorenzo_(Lugano)",
+  "name": "Cattedrale di San Lorenzo"
+ },
+ "sights/isos/3247": {
+  "line": {
+   "en": "The most famous Baroque building in Switzerland",
+   "de": "Der berühmteste Barockbau der Schweiz",
+   "fr": "Le plus célèbre édifice baroque de Suisse",
+   "it": "Il più celebre edificio barocco della Svizzera"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Kloster_Einsiedeln",
+  "name": "Einsiedeln"
+ },
+ "trips/way/210291944": {
+  "line": {
+   "en": "Towers and a church on a cliff in Domleschg",
+   "de": "Türme und eine Kirche auf dem Felsen im Domleschg",
+   "fr": "Des tours et une église sur un rocher du Domleschg",
+   "it": "Torri e una chiesa su una rupe della Domigliasca"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Hohen_Rätien",
+  "name": "Hohen Rätien"
+ },
+ "sights/isos/2749": {
+  "line": {
+   "en": "By old funicular and open-top cable car up the mountain",
+   "de": "Mit Standseilbahn und offener Cabrio-Bahn auf den Berg",
+   "fr": "En funiculaire, puis en téléphérique à toit ouvert",
+   "it": "Con la funicolare e la funivia dal tetto aperto"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Stanserhorn-Bahn",
+  "name": "Stans"
+ },
+ "hikes/84.10": {
+  "line": {
+   "en": "Along Lake Zurich to the lawns of the Zürichhorn",
+   "de": "Dem Zürichsee entlang zu den Wiesen am Zürichhorn",
+   "fr": "Le long du lac de Zurich vers les pelouses du Zürichhorn",
+   "it": "Lungo il lago di Zurigo fino ai prati dello Zürichhorn"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Zürichhorn",
+  "name": "Zürichsee-Rundweg: Küsnacht ZH – Zürich, Bürkliplatz"
+ },
+ "hikes/866.00": {
+  "line": {
+   "en": "A forest left to itself, close to Zurich",
+   "de": "Ein Wald, der sich selbst gehört, gleich bei Zürich",
+   "fr": "Une forêt laissée à elle-même, tout près de Zurich",
+   "it": "Una foresta lasciata a sé stessa, vicino a Zurigo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Sihlwald",
+  "name": "Wildnispfad Sihlwald: Hausen am Albis – Sihlwald"
+ },
+ "hikes/47.01": {
+  "line": {
+   "en": "Over Zurich's own mountain and along the Albis ridge",
+   "de": "Über den Zürcher Hausberg und den Grat des Albis",
+   "fr": "Par la montagne de Zurich et la crête de l'Albis",
+   "it": "Sulla montagna di Zurigo e lungo la cresta dell'Albis"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Uetliberg",
+  "name": "Zürich-Zugerland-Panoramaweg: Zürich (Triemli) – Albis Passhöhe"
+ },
+ "hikes/3.24": {
+  "line": {
+   "en": "Through vineyard terraces above Lake Geneva",
+   "de": "Durch Rebterrassen hoch über dem Genfersee",
+   "fr": "À travers les terrasses de vignes au-dessus du Léman",
+   "it": "Tra vigneti a terrazze sopra il lago Lemano"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Lavaux",
+  "name": "Alpenpanorama-Weg: Vevey (Corseaux) – Lausanne"
+ },
+ "hikes/113.00": {
+  "line": {
+   "en": "Vineyard terraces, villages and the lake below",
+   "de": "Rebterrassen, Winzerdörfer und unten der See",
+   "fr": "Des vignes en terrasses, des villages et le lac en bas",
+   "it": "Vigneti a terrazze, villaggi e il lago in basso"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Lavaux",
+  "name": "Terrasses de Lavaux: St-Saphorin – Lutry"
+ },
+ "hikes/38.09": {
+  "line": {
+   "en": "From the bears and the old town along the river Aare",
+   "de": "Von den Bären und der Altstadt der Aare entlang",
+   "fr": "Des ours et de la vieille ville, le long de l'Aar",
+   "it": "Dagli orsi e dalla città vecchia lungo l'Aare"
+  },
+  "lineSource": "https://schweizmobil.ch/de/wanderland/route-38; https://de.wikipedia.org/wiki/Berner_Münster",
+  "name": "ViaBerna: Bern, Bärenpark – Münsingen, Schützenfahrbrügg"
+ },
+ "hikes/98.07": {
+  "line": {
+   "en": "To the meadow where, legend says, Switzerland began",
+   "de": "Zur Wiese, auf der laut Legende die Schweiz begann",
+   "fr": "Vers la prairie où, dit-on, naquit la Suisse",
+   "it": "Al prato dove, si narra, nacque la Svizzera"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Rütli",
+  "name": "Waldstätterweg: Beckenried – Rütli"
+ },
+ "hikes/2.08": {
+  "line": {
+   "en": "Out of the lakeside town and over to Laupen Castle",
+   "de": "Vom Städtchen am See hinüber zum Schloss Laupen",
+   "fr": "De la petite ville au bord du lac jusqu'à Laupen",
+   "it": "Dalla cittadina sul lago fino al castello di Laupen"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Murten; https://de.wikipedia.org/wiki/Schloss_Laupen",
+  "name": "Trans Swiss Trail: Murten – Laupen"
+ },
+ "hikes/7.18": {
+  "line": {
+   "en": "Over the hills to arcades and palazzi by the lake",
+   "de": "Über die Hügel zu Arkaden und Palazzi am See",
+   "fr": "Par les collines vers les arcades et les palais du lac",
+   "it": "Per le colline verso portici e palazzi sul lago"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Morcote",
+  "name": "ViaGottardo: Lugano (Paradiso) – Morcote"
+ },
+ "hikes/261.03": {
+  "line": {
+   "en": "Along the lake with two castle ruins on an island",
+   "de": "Dem See entlang, in dem zwei Burgruinen stehen",
+   "fr": "Le long du lac et de son île aux deux ruines",
+   "it": "Lungo il lago con due rovine su un'isola"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Île_d'Ogoz",
+  "name": "Sentier du Lac de la Gruyère: Rossens FR – Corbières"
+ },
+ "hikes/3.02": {
+  "line": {
+   "en": "Over green hills into the village of painted houses",
+   "de": "Über grüne Hügel ins Dorf der bemalten Häuser",
+   "fr": "Par des collines vertes au village des maisons peintes",
+   "it": "Tra colline verdi al villaggio dalle case dipinte"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Appenzell_(Ort)",
+  "name": "Alpenpanorama-Weg: Trogen – Appenzell"
+ },
+ "sights/node/440302682": {
+  "line": {
+   "en": "A house on top of the larger of two rock pyramids",
+   "de": "Ein Berghaus auf der grösseren der zwei Felspyramiden",
+   "fr": "Une auberge au sommet de la grande pyramide de roche",
+   "it": "Un rifugio in cima alla più grande delle due piramidi"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Mythen",
+  "name": "Grosser Mythen"
+ },
+ "trips/node/260938019": {
+  "line": {
+   "en": "Waterfalls inside the mountain, near Lauterbrunnen",
+   "de": "Wasserfälle im Innern des Bergs, bei Lauterbrunnen",
+   "fr": "Des chutes d'eau au cœur de la montagne",
+   "it": "Cascate nel cuore della montagna"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Trümmelbachfälle",
+  "name": "Trümmelbachfälle"
+ },
+ "sights/isos/3755": {
+  "line": {
+   "en": "Three castles watch over yellow lanes",
+   "de": "Drei Burgen wachen über gelbe Gassen",
+   "fr": "Trois châteaux veillent sur des ruelles jaunes",
+   "it": "Tre castelli vegliano su vicoli gialli"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Burgen_von_Bellinzona",
+  "name": "Bellinzona"
+ },
+ "sights/isos/1991": {
+  "line": {
+   "en": "Capital of Graubünden, with mountains on every side",
+   "de": "Hauptort Graubündens, rundum Berge",
+   "fr": "Chef-lieu des Grisons, entouré de montagnes",
+   "it": "Capoluogo dei Grigioni, circondato da montagne"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Chur",
+  "name": "Chur"
+ },
+ "sights/isos/1216": {
+  "line": {
+   "en": "Where the Aare leaves the lake, gateway to the Alps",
+   "de": "Tor zum Berner Oberland, wo die Aare den See verlässt",
+   "fr": "Porte de l'Oberland, où l'Aar quitte le lac",
+   "it": "Porta dell'Oberland, dove l'Aare lascia il lago"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Thun",
+  "name": "Thun"
+ },
+ "sights/isos/1": {
+  "line": {
+   "en": "Old town above the Aare, roof beside roof",
+   "de": "Altstadt über der Aare, Dach an Dach",
+   "fr": "Vieille ville au-dessus de l'Aar, toit contre toit",
+   "it": "Città vecchia sopra l'Aare, tetto accanto a tetto"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Aarau",
+  "name": "Aarau"
+ },
+ "trips/node/3256443038": {
+  "line": {
+   "en": "The highest of Bellinzona's three World Heritage castles",
+   "de": "Die höchste der drei Welterbe-Burgen von Bellinzona",
+   "fr": "Le plus haut des trois châteaux classés de Bellinzone",
+   "it": "Il più alto dei tre castelli UNESCO di Bellinzona"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Castello_di_Sasso_Corbaro",
+  "name": "Castello di Sasso Corbaro"
+ },
+ "sights/isos/856": {
+  "line": {
+   "en": "A 12th-century castle where Sense and Saane meet",
+   "de": "Burg aus dem 12. Jahrhundert über Sense und Saane",
+   "fr": "Un château du XIIe siècle, où la Singine rejoint la Sarine",
+   "it": "Un castello del XII secolo dove si incontrano due fiumi"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Laupen",
+  "name": "Laupen"
+ },
+ "ski/villars-gryon-les-diablerets": {
+  "line": {
+   "en": "Pistes up to 2,112 metres, facing the high peaks",
+   "de": "Pisten bis auf 2112 Meter, vor den hohen Gipfeln",
+   "fr": "Des pistes jusqu'à 2112 mètres, face aux sommets",
+   "it": "Piste fino a 2112 metri, di fronte alle vette"
+  },
+  "lineSource": "https://fr.wikipedia.org/wiki/Le_Chamossaire",
+  "name": "Villars/Gryon/Les Diablerets"
+ },
+ "ski/stoos": {
+  "line": {
+   "en": "Up by the steepest funicular in the world",
+   "de": "Hinauf mit der steilsten Standseilbahn der Welt",
+   "fr": "On y monte par le funiculaire le plus raide du monde",
+   "it": "Si sale con la funicolare più ripida del mondo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Standseilbahn_Schwyz–Stoos",
+  "name": "Stoos"
+ },
+ "ski/schonried-saanenmoser-zweisimmen-st-stephan": {
+  "line": {
+   "en": "Sunny slopes above the chalets of the Saanenland",
+   "de": "Sonnige Hänge über den Chalets im Saanenland",
+   "fr": "Des pentes ensoleillées au-dessus des chalets",
+   "it": "Pendii soleggiati sopra gli chalet del Saanenland"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Saanenmöser_(Pass)",
+  "name": "Schönried - Saanenmöser - Zweisimmen - St. Stephan"
+ },
+ "trips/way/31730851": {
+  "line": {
+   "en": "A castle above the vines, near Lake Neuchâtel",
+   "de": "Ein Schloss über den Reben, nahe am Neuenburgersee",
+   "fr": "Un château sur les vignes, près du lac de Neuchâtel",
+   "it": "Un castello sopra le vigne, vicino al lago di Neuchâtel"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Boudry",
+  "name": "Château de Boudry"
+ },
+ "sights/isos/5624": {
+  "line": {
+   "en": "A hilltop town with a round tower, on the Lägern ridge",
+   "de": "Städtchen mit rundem Turm, oben auf der Lägern",
+   "fr": "Un bourg perché et sa tour ronde, sur la Lägern",
+   "it": "Un borgo in collina con la torre rotonda, sulla Lägern"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Regensberg",
+  "name": "Regensberg"
+ },
+ "sights/way/26619551": {
+  "line": {
+   "en": "Wide lawns and tall old trees in Lausanne",
+   "de": "Weite Wiesen und hohe alte Bäume in Lausanne",
+   "fr": "De grandes pelouses et de vieux arbres à Lausanne",
+   "it": "Ampi prati e grandi vecchi alberi a Losanna"
+  },
+  "lineSource": "https://fr.wikipedia.org/wiki/Parc_du_Denantou",
+  "name": "Parc du Denantou"
+ },
+ "trips/way/37008739": {
+  "line": {
+   "en": "A family zoo at the edge of the forest",
+   "de": "Ein Zoo am Waldrand, nicht weit von Lausanne",
+   "fr": "Un zoo en lisière de forêt, non loin de Lausanne",
+   "it": "Uno zoo ai margini del bosco, non lontano da Losanna"
+  },
+  "lineSource": "https://fr.wikipedia.org/wiki/Zoo_de_Servion",
+  "name": "Zoo de Servion"
+ },
+ "sights/node/454093040": {
+  "line": {
+   "en": "The high Alps all along the horizon",
+   "de": "Die hohen Alpen am ganzen Horizont",
+   "fr": "Les Alpes tout le long de l'horizon",
+   "it": "Le Alpi lungo tutto l'orizzonte"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/File:Chaux_Ronde.jpg",
+  "name": "La Chaux-Ronde"
+ },
+ "sights/way/28278689": {
+  "line": {
+   "en": "Across the Reuss, with the old town reflected in it",
+   "de": "Über die Reuss, in der sich die Altstadt spiegelt",
+   "fr": "Par-dessus la Reuss, où se reflète la vieille ville",
+   "it": "Sopra la Reuss, dove si specchia la città vecchia"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/File:Rathaussteg_Reuss_Luzern_LU_20190320-jag9889.jpg",
+  "name": "Rathaussteg"
+ },
+ "sights/way/87680819": {
+  "line": {
+   "en": "Ponds, reeds and meadows in the middle of the city",
+   "de": "Teiche, Schilf und Wiesen mitten in der Stadt",
+   "fr": "Des étangs, des roseaux et des prés en pleine ville",
+   "it": "Stagni, canneti e prati in mezzo alla città"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Irchelpark"
+ },
+ "sights/isos/4593": {
+  "line": {
+   "en": "A small town right by Lake Geneva",
+   "de": "Kleines Städtchen direkt am Genfersee",
+   "fr": "Une petite ville au bord du Léman",
+   "it": "Una cittadina in riva al Lemano"
+  },
+  "lineSource": "https://fr.wikipedia.org/wiki/Coppet",
+  "name": "Coppet"
+ },
+ "trips/way/313876050": {
+  "line": {
+   "en": "Bern's bears, on the slope by the river Aare",
+   "de": "Die Berner Bären, am Hang über der Aare",
+   "fr": "Les ours de Berne, sur la pente au bord de l'Aar",
+   "it": "Gli orsi di Berna, sul pendio lungo l'Aare"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Bärenpark_Bern",
+  "name": "Bärenpark"
+ },
+ "sights/node/262497471": {
+  "line": {
+   "en": "A suspension bridge from one peak to the next",
+   "de": "Eine Hängebrücke von einem Gipfel zum nächsten",
+   "fr": "Un pont suspendu d'un sommet à l'autre",
+   "it": "Un ponte sospeso da una vetta all'altra"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Peak_Walk",
+  "name": "Scex Rouge"
+ },
+ "sights/node/436629041": {
+  "line": {
+   "en": "From the Pilatus summit out over Lake Lucerne",
+   "de": "Vom Pilatus weit über den Vierwaldstättersee",
+   "fr": "Du Pilate, vue sur tout le lac des Quatre-Cantons",
+   "it": "Dal Pilatus, vista su tutto il lago dei Quattro Cantoni"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Pilatus_(Bergmassiv); https://commons.wikimedia.org/wiki/File:Esel-Pilatus_Kulm.jpg",
+  "name": "Esel"
+ },
+ "hikes/471.00": {
+  "line": {
+   "en": "Through orchards and fields to a village in the Jura",
+   "de": "Durch Obstgärten und Felder in ein Dorf im Jura",
+   "fr": "Par les vergers et les champs vers un village du Jura",
+   "it": "Tra frutteti e campi verso un villaggio del Giura"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Oltingen",
+  "name": "Baselbieter Chirsiweg: Sommerau bei Rümlingen – Oltingen"
+ },
+ "sights/node/474774710": {
+  "line": {
+   "en": "Take the cogwheel train, then walk along the ridge",
+   "de": "Mit der Zahnradbahn hinauf, dann auf dem Grat weiter",
+   "fr": "En train à crémaillère, puis à pied sur la crête",
+   "it": "Con il treno a cremagliera, poi a piedi sulla cresta"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schynige_Platte-Bahn; https://en.wikipedia.org/wiki/Schynige_Platte",
+  "name": "Oberberghorn"
+ },
+ "sights/node/3102413448": {
+  "line": {
+   "en": "A suspension bridge along the cliff at 3,000 metres",
+   "de": "Eine Hängebrücke am Fels, auf 3000 Metern",
+   "fr": "Un pont suspendu le long de la falaise, à 3000 mètres",
+   "it": "Un ponte sospeso lungo la roccia, a 3000 metri"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Titlis_Cliff_Walk",
+  "name": "Klein Titlis"
+ },
+ "sights/isos/5426": {
+  "line": {
+   "en": "A small old town with a white church and quiet lanes",
+   "de": "Kleines altes Städtchen mit weisser Kirche",
+   "fr": "Une petite ville ancienne et son église blanche",
+   "it": "Una piccola città antica con la sua chiesa bianca"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Grüningen_ZH",
+  "name": "Grüningen"
+ },
+ "trips/way/328748807": {
+  "line": {
+   "en": "A world of fantastic creatures, built by one artist",
+   "de": "Eine Welt voller Fabelwesen, gebaut von einem Künstler",
+   "fr": "Un monde de créatures fantastiques, né d'un artiste",
+   "it": "Un mondo di creature fantastiche, opera di un artista"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Bruno_Weber",
+  "name": "Bruno Weber Park"
+ },
+ "sights/isos/1244": {
+  "line": {
+   "en": "Historic little town on the Aare, between two lakes",
+   "de": "Altes Städtchen an der Aare, zwischen zwei Seen",
+   "fr": "Petite ville ancienne sur l'Aar, entre deux lacs",
+   "it": "Antica cittadina sull'Aare, tra due laghi"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Unterseen",
+  "name": "Unterseen"
+ },
+ "sights/isos/2717": {
+  "line": {
+   "en": "A small place gathered around its castle",
+   "de": "Ein kleiner Ort rund um sein Schloss",
+   "fr": "Un petit bourg autour de son château",
+   "it": "Un piccolo borgo attorno al suo castello"
+  },
+  "lineSource": "https://fr.wikipedia.org/wiki/Château_de_Valangin",
+  "name": "Valangin"
+ },
+ "sights/node/381026879": {
+  "line": {
+   "en": "High above Zinal, among the peaks of the Valais",
+   "de": "Hoch über Zinal, mitten in den Walliser Alpen",
+   "fr": "Au-dessus de Zinal, parmi les sommets du Valais",
+   "it": "Sopra Zinal, tra le vette del Vallese"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/File:Espace_Weisshorn.jpg; https://de.wikipedia.org/wiki/Grimentz",
+  "name": "Corne de Sorebois"
+ },
+ "ski/zermatt-breuil-cervinia": {
+  "line": {
+   "en": "Skiing all day with the Matterhorn in view",
+   "de": "Skifahren, das Matterhorn immer im Blick",
+   "fr": "Skier toute la journée face au Cervin",
+   "it": "Sciare tutto il giorno con vista sul Cervino"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Zermatt",
+  "name": "Zermatt - Breuil-Cervinia"
+ },
+ "ski/4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon": {
+  "line": {
+   "en": "Six villages and four valleys, one huge ski area",
+   "de": "Sechs Dörfer, vier Täler, ein riesiges Skigebiet",
+   "fr": "Six villages, quatre vallées, un immense domaine",
+   "it": "Sei villaggi, quattro valli, un immenso comprensorio"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/4_Vallées",
+  "name": "4 Vallées – Verbier/La Tzoumaz/Nendaz/Veysonnaz/Thyon"
+ },
+ "ski/arosa-lenzerheide": {
+  "line": {
+   "en": "225 kilometres of pistes between Arosa and Lenzerheide",
+   "de": "225 Pistenkilometer zwischen Arosa und Lenzerheide",
+   "fr": "225 kilomètres de pistes entre Arosa et Lenzerheide",
+   "it": "225 chilometri di piste tra Arosa e Lenzerheide"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Arosa_Lenzerheide",
+  "name": "Arosa Lenzerheide"
+ },
+ "ski/laax-flims-falera": {
+  "line": {
+   "en": "Wide white slopes above the woods of Flims",
+   "de": "Weite weisse Hänge über den Wäldern von Flims",
+   "fr": "De vastes pentes blanches au-dessus des forêts de Flims",
+   "it": "Ampi pendii bianchi sopra i boschi di Flims"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Flims"
+ },
+ "ski/aletsch-arena": {
+  "line": {
+   "en": "Skiing beside the longest glacier in the Alps",
+   "de": "Skifahren neben dem längsten Gletscher der Alpen",
+   "fr": "Skier à côté du plus long glacier des Alpes",
+   "it": "Sciare accanto al ghiacciaio più lungo delle Alpi"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Aletschgletscher",
+  "name": "Aletsch Arena"
+ },
+ "ski/crans-montana": {
+  "line": {
+   "en": "Sunny pistes high above the Rhone valley",
+   "de": "Sonnige Pisten hoch über dem Rhonetal",
+   "fr": "Des pistes ensoleillées au-dessus de la vallée du Rhône",
+   "it": "Piste soleggiate sopra la valle del Rodano"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Crans-Montana",
+  "name": "Crans-Montana"
+ },
+ "ski/melchsee-frutt": {
+  "line": {
+   "en": "A snowy high plateau in the heart of Switzerland",
+   "de": "Verschneite Hochebene mitten in der Zentralschweiz",
+   "fr": "Un haut plateau enneigé en Suisse centrale",
+   "it": "Un altopiano innevato nel cuore della Svizzera"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Melchsee-Frutt",
+  "name": "Melchsee-Frutt"
+ },
+ "ski/glacier-3000": {
+  "line": {
+   "en": "By cable car up to the glacier above Les Diablerets",
+   "de": "Mit der Seilbahn auf den Gletscher über Les Diablerets",
+   "fr": "En téléphérique jusqu'au glacier des Diablerets",
+   "it": "In funivia fino al ghiacciaio sopra Les Diablerets"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Peak_Walk; https://de.wikipedia.org/wiki/Sex_Rouge_(Les_Diablerets)",
+  "name": "Glacier 3000"
+ },
+ "ski/leysin": {
+  "line": {
+   "en": "Big jumps under a blue sky",
+   "de": "Grosse Sprünge unter blauem Himmel",
+   "fr": "De grands sauts sous un ciel bleu",
+   "it": "Grandi salti sotto un cielo blu"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/File:Alessandro_Boyens.jpg",
+  "name": "Leysin"
+ },
+ "ski/les-pleiades": {
+  "line": {
+   "en": "A sunny summit above Montreux, by train to the snow",
+   "de": "Sonniger Gipfel über Montreux, mit dem Zug in den Schnee",
+   "fr": "Un sommet au-dessus de Montreux, en train dans la neige",
+   "it": "Una cima soleggiata sopra Montreux, in treno sulla neve"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Les_Pléiades",
+  "name": "Les Pléiades"
+ },
+ "ski/le-moleson": {
+  "line": {
+   "en": "A lone summit at the edge of the Alps, above Gruyères",
+   "de": "Ein Gipfel ganz am Rand der Alpen, im Greyerzerland",
+   "fr": "Un sommet au bord des Alpes, en Gruyère",
+   "it": "Una cima ai margini delle Alpi, nella Gruyère"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Moléson",
+  "name": "Le Moléson"
+ },
+ "ski/meiringen-hasliberg": {
+  "line": {
+   "en": "Long lifts and wide pistes high above Meiringen",
+   "de": "Lange Bahnen und breite Pisten hoch über Meiringen",
+   "fr": "De longues remontées et de larges pistes sur Meiringen",
+   "it": "Lunghe risalite e ampie piste sopra Meiringen"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/Category:Planplatten"
+ },
+ "ski/diavolezza-lagalb": {
+  "line": {
+   "en": "Skiing at almost 3,000 metres, by the Bernina peaks",
+   "de": "Skifahren auf fast 3000 Metern, vor der Bernina",
+   "fr": "Skier à près de 3000 mètres, face à la Bernina",
+   "it": "Sciare a quasi 3000 metri, davanti al Bernina"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Diavolezza",
+  "name": "Diavolezza-Lagalb"
+ },
+ "ski/zinal-grimentz": {
+  "line": {
+   "en": "Skiing above Zinal, among the peaks of the Valais",
+   "de": "Skifahren über Zinal, mitten in den Walliser Alpen",
+   "fr": "Skier au-dessus de Zinal, parmi les sommets du Valais",
+   "it": "Sciare sopra Zinal, tra le vette del Vallese"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/File:Espace_Weisshorn.jpg; https://de.wikipedia.org/wiki/Grimentz",
+  "name": "Zinal / Grimentz"
+ },
+ "ski/skiarena-andermatt-sedrun-gemsstockandermatt": {
+  "line": {
+   "en": "The red train runs right through the ski area",
+   "de": "Der rote Zug fährt mitten durchs Skigebiet",
+   "fr": "Le train rouge traverse le domaine skiable",
+   "it": "Il treno rosso passa in mezzo al comprensorio"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/Category:Oberalp_Pass",
+  "name": "Skiarena Andermatt-Sedrun / Gemsstock–Andermatt"
+ },
+ "ski/adelboden-lenk": {
+  "line": {
+   "en": "Wide slopes beneath the white Wildstrubel",
+   "de": "Weite Hänge am Fuss des weissen Wildstrubels",
+   "fr": "De vastes pentes au pied du Wildstrubel",
+   "it": "Ampi pendii ai piedi del bianco Wildstrubel"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Adelboden; https://commons.wikimedia.org/wiki/File:Wildstrubel_(16508016411).jpg"
+ },
+ "sights/isos/499": {
+  "line": {
+   "en": "Old town in a bend of the Aare, seen from the roses",
+   "de": "Altstadt in der Aareschlaufe, vom Rosengarten aus",
+   "fr": "La vieille ville dans la boucle de l'Aar",
+   "it": "La città vecchia nell'ansa dell'Aare"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Rosengarten_(Bern); https://en.wikipedia.org/wiki/Old_City_(Bern)",
+  "name": "Bern"
+ },
+ "mtb/bern": {
+  "line": {
+   "en": "Trails near the old town in the bend of the Aare",
+   "de": "Trails gleich bei der Altstadt in der Aareschlaufe",
+   "fr": "Des sentiers près de la vieille ville et de l'Aar",
+   "it": "Sentieri vicino alla città vecchia e all'Aare"
+  },
+  "lineSource": "https://en.wikipedia.org/wiki/Old_City_(Bern)",
+  "name": "Bern"
+ },
+ "sights/isos/3203": {
+  "line": {
+   "en": "Baroque towers and white walls along the Aare",
+   "de": "Barocke Türme und weisse Mauern an der Aare",
+   "fr": "Tours baroques et murs blancs au bord de l'Aar",
+   "it": "Torri barocche e mura bianche lungo l'Aare"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Solothurn; https://commons.wikimedia.org/wiki/File:Solothurn_2023.jpg",
+  "name": "Solothurn"
+ },
+ "sights/isos/378": {
+  "line": {
+   "en": "A village at the foot of the Alpstein",
+   "de": "Ein Dorf am Fuss des Alpsteins",
+   "fr": "Un village au pied de l'Alpstein",
+   "it": "Un villaggio ai piedi dell'Alpstein"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Appenzell_(Ort)",
+  "name": "Appenzell"
+ },
+ "sights/isos/4782": {
+  "line": {
+   "en": "A town on the lake, with vineyards rising behind it",
+   "de": "Stadt am Genfersee, gleich dahinter die Reben",
+   "fr": "Une ville au bord du Léman, les vignes juste derrière",
+   "it": "Una città sul Lemano, con le vigne subito dietro"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Vevey",
+  "name": "Vevey"
+ },
+ "sights/isos/3965": {
+  "line": {
+   "en": "Pilgrimage church on a rock high above the lake",
+   "de": "Wallfahrtskirche auf dem Felsen hoch über dem See",
+   "fr": "Une église de pèlerinage sur son rocher, face au lac",
+   "it": "Un santuario sulla roccia, alto sopra il lago"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/Category:Madonna_del_Sasso_(Orselina)",
+  "name": "Locarno"
+ },
+ "sights/isos/3741": {
+  "line": {
+   "en": "On the delta by Lake Maggiore, with a long promenade",
+   "de": "Am Delta im Lago Maggiore, mit Promenade am See",
+   "fr": "Sur le delta du lac Majeur, avec sa promenade",
+   "it": "Sul delta del lago Maggiore, con il suo lungolago"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Ascona; https://commons.wikimedia.org/wiki/File:Ascona_and_Lago_Maggiore_from_Cardada.jpg",
+  "name": "Ascona"
+ },
+ "sights/isos/1675": {
+  "line": {
+   "en": "Medieval walls, bridges and the river Sarine below",
+   "de": "Mittelalterliche Mauern, Brücken und unten die Saane",
+   "fr": "Des remparts, des ponts et la Sarine en bas",
+   "it": "Mura medievali, ponti e la Sarine in basso"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Freiburg_im_Üechtland",
+  "name": "Fribourg/Freiburg"
+ },
+ "sights/isos/3053": {
+  "line": {
+   "en": "Painted houses in a beautifully kept old town",
+   "de": "Bemalte Häuser in einer gut erhaltenen Altstadt",
+   "fr": "Des maisons peintes dans une vieille ville préservée",
+   "it": "Case dipinte in un centro storico ben conservato"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Stein_am_Rhein",
+  "name": "Stein am Rhein"
+ },
+ "sights/isos/2819": {
+  "line": {
+   "en": "A small place at the western end of Lake Walen",
+   "de": "Kleiner Ort am westlichen Ende des Walensees",
+   "fr": "Un petit bourg à l'extrémité ouest du lac de Walen",
+   "it": "Un piccolo borgo all'estremità ovest del lago di Walen"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Weesen",
+  "name": "Weesen"
+ },
+ "sights/isos/5367": {
+  "line": {
+   "en": "A small old town on the Rhine, among sunny vineyards",
+   "de": "Altes Städtchen am Rhein, mitten in sonnigen Reben",
+   "fr": "Une petite ville ancienne sur le Rhin, parmi les vignes",
+   "it": "Un'antica cittadina sul Reno, tra vigneti soleggiati"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Eglisau",
+  "name": "Eglisau"
+ },
+ "sights/isos/171": {
+  "line": {
+   "en": "A small old town with its castle on the hill",
+   "de": "Kleine Altstadt, und oben auf dem Hügel das Schloss",
+   "fr": "Une petite vieille ville et son château sur la colline",
+   "it": "Un piccolo centro storico e il castello sul colle"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Lenzburg; https://de.wikipedia.org/wiki/Schloss_Lenzburg",
+  "name": "Lenzburg"
+ },
+ "sights/isos/552": {
+  "line": {
+   "en": "A great medieval castle at the gate to the Emmental",
+   "de": "Eine grosse Burg aus dem Mittelalter, am Tor zum Emmental",
+   "fr": "Un grand château médiéval à la porte de l'Emmental",
+   "it": "Un grande castello medievale alle porte dell'Emmental"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Burgdorf",
+  "name": "Burgdorf"
+ },
+ "sights/isos/4225": {
+  "line": {
+   "en": "A castle in the middle of golden vineyards",
+   "de": "Ein Schloss mitten in goldenen Reben",
+   "fr": "Un château au milieu des vignes dorées",
+   "it": "Un castello in mezzo a vigne dorate"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Château_d'Aigle",
+  "name": "Aigle"
+ },
+ "sights/isos/2096": {
+  "line": {
+   "en": "Among vines, where Heidi arrives in the novel",
+   "de": "Zwischen Reben, wo Heidi im Roman ankommt",
+   "fr": "Parmi les vignes, là où Heidi arrive dans le roman",
+   "it": "Tra le vigne, dove Heidi arriva nel romanzo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Maienfeld",
+  "name": "Maienfeld"
+ },
+ "sights/node/434306780": {
+  "line": {
+   "en": "A view of more than twenty peaks over 4,000 metres",
+   "de": "Blick auf mehr als zwanzig Viertausender",
+   "fr": "Vue sur plus de vingt sommets de 4000 mètres",
+   "it": "Vista su più di venti cime oltre i 4000 metri"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Gornergrat",
+  "name": "Gornergrat"
+ },
+ "mtb/interlaken": {
+  "line": {
+   "en": "Up the Harder Kulm, with the town far below",
+   "de": "Hinauf zum Harder Kulm, die Stadt weit unten",
+   "fr": "Montée au Harder Kulm, la ville loin en bas",
+   "it": "Su all'Harder Kulm, con la città lontano in basso"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Harder_Kulm",
+  "name": "Interlaken"
+ },
+ "mtb/braunwald": {
+  "line": {
+   "en": "A car-free village high above the valley",
+   "de": "Autofreies Dorf hoch über dem Tal",
+   "fr": "Un village sans voitures, au-dessus de la vallée",
+   "it": "Un villaggio senza auto, alto sopra la valle"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Braunwald_GL",
+  "name": "Braunwald"
+ },
+ "mtb/rigi-scheidegg-burggeist": {
+  "line": {
+   "en": "Between three lakes, with the Alps in front",
+   "de": "Zwischen drei Seen, vor sich die Alpen",
+   "fr": "Entre trois lacs, avec les Alpes en face",
+   "it": "Tra tre laghi, con le Alpi di fronte"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Rigi",
+  "name": "Rigi-Scheidegg/Burggeist"
+ },
+ "mtb/laax-flims-falera": {
+  "line": {
+   "en": "Forest trails and a turquoise lake among the trees",
+   "de": "Waldtrails und ein türkisfarbener See unter Bäumen",
+   "fr": "Des sentiers en forêt et un lac turquoise",
+   "it": "Sentieri nel bosco e un lago turchese tra gli alberi"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Caumasee",
+  "name": "Laax-Flims-Falera"
+ },
+ "mtb/corvatsch-furtschellas": {
+  "line": {
+   "en": "Trails above the lakes of the Upper Engadine",
+   "de": "Trails über den Seen des Oberengadins",
+   "fr": "Des sentiers au-dessus des lacs de Haute-Engadine",
+   "it": "Sentieri sopra i laghi dell'Alta Engadina"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Silsersee",
+  "name": "Corvatsch-Furtschellas"
+ },
+ "mtb/corviglia": {
+  "line": {
+   "en": "Golden larches around the lake of St. Moritz",
+   "de": "Goldene Lärchen rund um den St. Moritzersee",
+   "fr": "Des mélèzes dorés autour du lac de Saint-Moritz",
+   "it": "Larici dorati attorno al lago di St. Moritz"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/St._Moritzersee",
+  "name": "Corviglia"
+ },
+ "mtb/first-grindelwald": {
+  "line": {
+   "en": "The high peaks mirrored in a lake at 2,266 metres",
+   "de": "Hohe Gipfel spiegeln sich im See auf 2266 Metern",
+   "fr": "Les hauts sommets se reflètent dans un lac à 2266 mètres",
+   "it": "Le alte vette si specchiano in un lago a 2266 metri"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Bachalpsee",
+  "name": "First – Grindelwald"
+ },
+ "trips/way/201332111": {
+  "line": {
+   "en": "The house where Charlie Chaplin lived until 1977",
+   "de": "Das Haus, in dem Charlie Chaplin bis 1977 lebte",
+   "fr": "La maison où Charlie Chaplin vécut jusqu'en 1977",
+   "it": "La casa in cui Charlie Chaplin visse fino al 1977"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Chaplin's_World",
+  "name": "Manoir de Ban"
+ },
+ "trips/relation/8224276": {
+  "line": {
+   "en": "Palms and glasshouses close to Lake Geneva",
+   "de": "Palmen und Gewächshäuser nahe am Genfersee",
+   "fr": "Des palmiers et des serres tout près du Léman",
+   "it": "Palme e serre vicino al Lemano"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/File:Geneva_Botanical_Garden_2.jpg",
+  "name": "Jardin botanique de Genève"
+ },
+ "trips/node/255551847": {
+  "line": {
+   "en": "The most important Paul Klee collection, under three waves",
+   "de": "Die wichtigste Klee-Sammlung, unter drei Wellen",
+   "fr": "La plus importante collection Klee, sous trois vagues",
+   "it": "La più importante collezione Klee, sotto tre onde"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Zentrum_Paul_Klee",
+  "name": "Zentrum Paul Klee"
+ },
+ "sights/way/4743823": {
+  "line": {
+   "en": "Old trees and a big lawn in the middle of the city",
+   "de": "Alte Bäume und eine grosse Wiese mitten in der Stadt",
+   "fr": "De vieux arbres et une grande pelouse en pleine ville",
+   "it": "Vecchi alberi e un grande prato in piena città"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Bäckeranlage",
+  "name": "Bäckeranlage"
+ },
+ "hikes/98.06": {
+  "line": {
+   "en": "From the Bürgenstock down to Lake Lucerne",
+   "de": "Vom Bürgenstock hinunter an den Vierwaldstättersee",
+   "fr": "Du Bürgenstock au bord du lac des Quatre-Cantons",
+   "it": "Dal Bürgenstock fino al lago dei Quattro Cantoni"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Bürgenstock; https://commons.wikimedia.org/wiki/File:Hammentschwand.jpg",
+  "name": "Waldstätterweg: Bürgenstock – Beckenried"
+ },
+ "hikes/3.25": {
+  "line": {
+   "en": "Always along the lake, from Ouchy to Morges",
+   "de": "Immer am See entlang, von Ouchy bis Morges",
+   "fr": "Toujours le long du lac, d'Ouchy à Morges",
+   "it": "Sempre lungo il lago, da Ouchy a Morges"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Ouchy",
+  "name": "Alpenpanorama-Weg: Lausanne – Morges"
+ },
+ "hikes/3.26": {
+  "line": {
+   "en": "From the castle by the lake up into the vineyards",
+   "de": "Vom Schloss am See hinauf in die Reben",
+   "fr": "Du château au bord du lac jusque dans les vignes",
+   "it": "Dal castello sul lago su tra le vigne"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/Category:Château_de_Morges",
+  "name": "Alpenpanorama-Weg: Morges – Aubonne"
+ },
+ "hikes/608.00": {
+  "line": {
+   "en": "Along the shore, with Gandria on the far side",
+   "de": "Dem Ufer entlang, gegenüber liegt Gandria",
+   "fr": "Le long de la rive, face à Gandria",
+   "it": "Lungo la riva, di fronte a Gandria"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Gandria",
+  "name": "Sentiero Caprino–Cantine di Gandria: Caprino – Cantine di Gandria"
+ },
+ "hikes/60.05": {
+  "line": {
+   "en": "From the abbey on its island down the Rhine",
+   "de": "Vom Kloster auf der Insel den Rhein hinunter",
+   "fr": "De l'abbaye sur son île au fil du Rhin",
+   "it": "Dall'abbazia sull'isola lungo il Reno"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Kloster_Rheinau",
+  "name": "ViaRhenana: Rheinau – Eglisau"
+ },
+ "hikes/38.10": {
+  "line": {
+   "en": "Up the Aare to the old town of Thun",
+   "de": "Der Aare entlang bis in die Altstadt von Thun",
+   "fr": "Le long de l'Aar jusqu'à la vieille ville de Thoune",
+   "it": "Lungo l'Aare fino alla città vecchia di Thun"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Thun",
+  "name": "ViaBerna: Münsingen, Schützenfahrbrügg – Thun"
+ },
+ "hikes/2.31": {
+  "line": {
+   "en": "Over the hills to arcades and palazzi by the lake",
+   "de": "Über die Hügel zu Arkaden und Palazzi am See",
+   "fr": "Par les collines vers les arcades et les palais du lac",
+   "it": "Per le colline verso portici e palazzi sul lago"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Morcote",
+  "name": "Trans Swiss Trail: Lugano (Paradiso) – Morcote"
+ },
+ "sights/isos/1440": {
+  "line": {
+   "en": "Red sandstone towers high above the Rhine",
+   "de": "Rote Türme aus Sandstein hoch über dem Rhein",
+   "fr": "Des tours de grès rouge au-dessus du Rhin",
+   "it": "Torri di arenaria rossa sopra il Reno"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Basler_Münster",
+  "name": "Basel"
+ },
+ "sights/isos/4397": {
+  "line": {
+   "en": "Down to the lake, where the castle of Ouchy stands",
+   "de": "Hinunter an den See, wo das Schloss Ouchy steht",
+   "fr": "Descendre au lac, où se dresse le château d'Ouchy",
+   "it": "Giù al lago, dove sorge il castello di Ouchy"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Ouchy",
+  "name": "Lausanne"
+ },
+ "sights/isos/1840": {
+  "line": {
+   "en": "A jet of water 140 metres high above the lake",
+   "de": "Ein Wasserstrahl, bis zu 140 Meter hoch über dem See",
+   "fr": "Un jet d'eau de 140 mètres au-dessus du lac",
+   "it": "Un getto d'acqua alto 140 metri sopra il lago"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Jet_d'eau",
+  "name": "Genève"
+ },
+ "hikes/124.00": {
+  "line": {
+   "en": "Around a small town and its old abbey church",
+   "de": "Rund um ein Städtchen und seine alte Klosterkirche",
+   "fr": "Autour d'un bourg et de sa vieille abbatiale",
+   "it": "Attorno a un borgo e alla sua antica abbazia"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Kloster_Romainmôtier",
+  "name": "Sentier du patrimoine de Romainmôtier: Romainmôtier – Romainmôtier"
+ },
+ "sights/isos/5422": {
+  "line": {
+   "en": "A small castle and half-timbered houses by the lake",
+   "de": "Kleines Schloss und Riegelhäuser nahe am See",
+   "fr": "Un petit château et des maisons à colombages",
+   "it": "Un piccolo castello e case a graticcio vicino al lago"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Greifensee",
+  "name": "Greifensee"
+ },
+ "hikes/138.00": {
+  "line": {
+   "en": "From the lakeside at Ouchy around Lausanne and back",
+   "de": "Vom Seeufer in Ouchy rund um Lausanne und zurück",
+   "fr": "Des rives d'Ouchy autour de Lausanne, puis retour",
+   "it": "Dalle rive di Ouchy attorno a Losanna e ritorno"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Ouchy",
+  "name": "Sentier nature Grand Lausanne: Lausanne, Ouchy – Lausanne, Ouchy"
+ },
+ "ski/rinerhorn": {
+  "line": {
+   "en": "Quiet pistes near Davos, up to 2,500 metres",
+   "de": "Pisten bei Davos, bis hinauf auf rund 2500 Meter",
+   "fr": "Des pistes près de Davos, jusqu'à près de 2500 mètres",
+   "it": "Piste vicino a Davos, fin verso i 2500 metri"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Rinerhorn",
+  "name": "Rinerhorn"
+ },
+ "ski/saas-fee": {
+  "line": {
+   "en": "On the snow at 3,457 metres, by an underground train",
+   "de": "Schnee auf 3457 Metern, hinauf mit der Metro Alpin",
+   "fr": "De la neige à 3457 mètres, au bout du Metro Alpin",
+   "it": "Neve a 3457 metri, in cima al Metro Alpin"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Mittelallalin",
+  "name": "Saas Fee"
+ },
+ "mtb/pizol-bad-ragaz": {
+  "line": {
+   "en": "Turquoise mountain lakes below the Pizol",
+   "de": "Türkisfarbene Bergseen unter dem Pizol",
+   "fr": "Des lacs de montagne turquoise sous le Pizol",
+   "it": "Laghi di montagna turchesi sotto il Pizol"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Pizol; https://commons.wikimedia.org/wiki/File:Pizol,_St._Gallen,_Switzerland15.jpg",
+  "name": "Pizol Bad Ragaz"
+ },
+ "sights/isos/2644": {
+  "line": {
+   "en": "A small wine town with a castle above the vines",
+   "de": "Weinstädtchen mit einem Schloss über den Reben",
+   "fr": "Un bourg viticole et son château sur les vignes",
+   "it": "Un borgo vinicolo con il castello sopra le vigne"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Boudry; https://commons.wikimedia.org/wiki/Category:Château_de_Boudry",
+  "name": "Boudry"
+ },
+ "sights/isos/2929": {
+  "line": {
+   "en": "Harbour, old town and castle right by Lake Zurich",
+   "de": "Hafen, Altstadt und Schloss direkt am Zürichsee",
+   "fr": "Port, vieille ville et château au bord du lac de Zurich",
+   "it": "Porto, città vecchia e castello sul lago di Zurigo"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Rapperswil",
+  "name": "Rapperswil"
+ },
+ "sights/way/396669328": {
+  "line": {
+   "en": "A medieval covered bridge, with its Water Tower",
+   "de": "Gedeckte Holzbrücke aus dem Mittelalter mit Wasserturm",
+   "fr": "Un pont couvert du Moyen Âge et sa tour de l'eau",
+   "it": "Un ponte coperto medievale con la sua torre dell'acqua"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Kapellbrücke",
+  "name": "Kapellbrücke"
+ },
+ "sights/isos/5824": {
+  "line": {
+   "en": "A Baroque cathedral in a World Heritage abbey precinct",
+   "de": "Barocke Kathedrale mitten im UNESCO-Stiftsbezirk",
+   "fr": "Une cathédrale baroque dans un ensemble de l'UNESCO",
+   "it": "Una cattedrale barocca in un complesso UNESCO"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Stiftskirche_St._Gallen",
+  "name": "St. Gallen"
+ },
+ "sights/isos/251": {
+  "line": {
+   "en": "An old town right on the Rhine, facing Germany",
+   "de": "Altstadt direkt am Rhein, gegenüber liegt Deutschland",
+   "fr": "Une vieille ville sur le Rhin, face à l'Allemagne",
+   "it": "Una città vecchia sul Reno, di fronte alla Germania"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Rheinfelden_AG",
+  "name": "Rheinfelden"
+ },
+ "sights/isos/2700": {
+  "line": {
+   "en": "A castle and collegiate church above the town",
+   "de": "Schloss und Stiftskirche hoch über der Stadt",
+   "fr": "Un château et une collégiale au-dessus de la ville",
+   "it": "Un castello e una collegiata sopra la città"
+  },
+  "lineSource": "https://commons.wikimedia.org/wiki/Category:Château_de_Neuchâtel",
+  "name": "Neuchâtel"
+ },
+ "sights/isos/5131": {
+  "line": {
+   "en": "Two hills, a castle ruin and a fortified church",
+   "de": "Zwei Hügel, eine Burgruine und eine Wehrkirche",
+   "fr": "Deux collines, un château en ruine et une basilique",
+   "it": "Due colline, un castello in rovina e una basilica"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Schloss_Tourbillon",
+  "name": "Sion"
+ },
+ "sights/isos/19": {
+  "line": {
+   "en": "An old town above the Limmat, among green hills",
+   "de": "Altstadt an der Limmat, zwischen grünen Hügeln",
+   "fr": "Une vieille ville sur la Limmat, parmi les collines",
+   "it": "Una città vecchia sulla Limmat, tra verdi colline"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Baden_AG"
+ },
+ "sights/isos/5791": {
+  "line": {
+   "en": "Two church towers over a town full of museums",
+   "de": "Zwei Kirchtürme über einer Stadt voller Museen",
+   "fr": "Deux clochers au-dessus d'une ville de musées",
+   "it": "Due campanili sopra una città di musei"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Winterthur; https://commons.wikimedia.org/wiki/File:Winterthur_Stadtkirche_nordost.jpg",
+  "name": "Winterthur"
+ },
+ "mtb/aletsch-arena": {
+  "line": {
+   "en": "Forest trails where chamois live, near the great glacier",
+   "de": "Waldtrails im Reich der Gämsen, nahe am Gletscher",
+   "fr": "Des sentiers au pays des chamois, près du glacier",
+   "it": "Sentieri nel regno dei camosci, vicino al ghiacciaio"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Aletschgletscher; https://commons.wikimedia.org/wiki/Category:Aletschgletscher",
+  "name": "Aletsch Arena"
+ },
+ "trips/way/94381932": {
+  "line": {
+   "en": "More than 120 species in the hills above Gossau",
+   "de": "Über 120 Tierarten in den Hügeln über Gossau",
+   "fr": "Plus de 120 espèces dans les collines de Gossau",
+   "it": "Oltre 120 specie sulle colline sopra Gossau"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Walter_Zoo",
+  "name": "Walter Zoo"
+ },
+ "hikes/42.05": {
+  "line": {
+   "en": "Along the Reuss to the old town of Bremgarten",
+   "de": "Der Reuss entlang in die Altstadt von Bremgarten",
+   "fr": "Le long de la Reuss jusqu'à Bremgarten",
+   "it": "Lungo la Reuss fino alla città vecchia di Bremgarten"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Bremgarten_AG"
+ },
+ "hikes/3.09": {
+  "line": {
+   "en": "From Lake Ägeri over green hills down to Zug",
+   "de": "Vom Ägerisee über grüne Hügel hinunter nach Zug",
+   "fr": "Du lac d'Ägeri à Zoug, par des collines vertes",
+   "it": "Dal lago di Ägeri a Zugo, tra verdi colline"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Ägerisee",
+  "name": "Alpenpanorama-Weg: Unterägeri – Zug"
+ },
+ "sights/isos/4461": {
+  "line": {
+   "en": "A wine village with lanes down to Lake Geneva",
+   "de": "Winzerort mit Gassen bis hinunter an den Genfersee",
+   "fr": "Un bourg vigneron aux ruelles menant au Léman",
+   "it": "Un borgo di vignaioli con vicoli fino al Lemano"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Lutry; https://de.wikipedia.org/wiki/Lavaux"
+ },
+ "mtb/le-moleson": {
+  "line": {
+   "en": "Trails below a summit at the edge of the Alps",
+   "de": "Trails unter einem Gipfel ganz am Rand der Alpen",
+   "fr": "Des sentiers sous un sommet au bord des Alpes",
+   "it": "Sentieri sotto una cima ai margini delle Alpi"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Moléson",
+  "name": "Le Moléson"
+ },
+ "hikes/270.00": {
+  "line": {
+   "en": "Along the ridge to a summit at the edge of the Alps",
+   "de": "Über den Grat auf einen Gipfel am Rand der Alpen",
+   "fr": "Par la crête vers un sommet au bord des Alpes",
+   "it": "Lungo la cresta fino a una cima ai margini delle Alpi"
+  },
+  "lineSource": "https://de.wikipedia.org/wiki/Moléson",
+  "name": "Sentier de la crête du Moléson: Moléson-sur-Gruyères, Plan Francey – Le Moléson, station supérieure du téléphérique"
+ }
+}

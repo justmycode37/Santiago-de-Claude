@@ -12,7 +12,9 @@ struct JourneyDetailScreen: View {
     @Environment(SearchStore.self) private var search
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
+    @Environment(LastWayStore.self) private var lastWay: LastWayStore?
 
+    @Environment(\.scenePhase) private var scene
     @Environment(\.page) private var page
     @Environment(\.route) private var route
 
@@ -45,6 +47,7 @@ struct JourneyDetailScreen: View {
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
                 .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
+                .task(id: scene == .active ? j.id : nil) { if scene == .active { await lastWay?.watchThere { [store] in store.journey(id: journeyID).map { ($0.id, store.timelines[$0.id]?.end) } } } }
             } else {
                 SheetNote("This journey is no longer offered", detail: Text("Go back and choose another one."), symbol: "tram")
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -99,16 +102,23 @@ struct JourneyDetailScreen: View {
         VStack(alignment: .leading, spacing: 18) {
             if isPage { PageTitle(title).padding(.bottom, -18) }
             JourneyHead(timeline: t, context: c, shared: store.shared)
-            let notices = t.notices()
+            let way = lastWay?.there(j), isTooLate = way.map { $0.leave < end(t, c) } == true
+            let notices = t.notices() + (way.flatMap { isTooLate ? [LastWay.tooLate($0)] : nil } ?? [])
             if !notices.isEmpty {
                 VStack(alignment: .leading, spacing: 8) { ForEach(Array(notices.enumerated()), id: \.offset) { StepNoteView(note: $1) } }
             }
             if showsOnboard { OnboardCard() }
             JourneyStepsView(timeline: t, context: c, before: tripAddons?.part(.start, of: j), after: tripAddons?.part(.end, of: j), focus: $focus)
+            if let way, !isTooLate {
+                QuietLine(text: Text(line: "\(String(localized: "Last way home from there")) · \(String(localized: "Leave by \(SwissTime.clock(UInt32(way.leave)))"))"), symbol: "house")
+            }
             if store.shared == nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "person.2") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// When they are there, with what an add-on puts behind the journey.
+    private func end(_ t: JourneyTimeline, _ c: SheetContext) -> Double { c.span.end ?? t.end }
 
     /// Where the list is not needed to choose, "Already on board?" stands here; and while it is about this journey.
     private var showsOnboard: Bool {

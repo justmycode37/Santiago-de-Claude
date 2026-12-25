@@ -268,6 +268,14 @@ final class PlacesTests: XCTestCase {
         XCTAssertThrowsError(try PlaceParsing.index(index(version: "index.json", tile: "3-1-2")))
     }
 
+    func testAnIndexWithARankThatIsNoneIsRefused() throws {
+        func index(rank: String) -> Data {
+            Data(#"{"generated":"g","version":"v1","sources":[],"cats":[["rest","bench",\#(rank),"Bench"]],"tiles":[]}"#.utf8)
+        }
+        for rank in ["1", "5", "0", "1000"] { XCTAssertNoThrow(try PlaceParsing.index(index(rank: rank)), rank) }
+        for rank in ["\(Int.max)", "\(Int.min)", "-1", "1001"] { XCTAssertThrowsError(try PlaceParsing.index(index(rank: rank)), rank) }
+    }
+
     /// A star saves a place: as the sign of a sight it was taken for that button.
     func testNoKindOfPlaceIsAStar() {
         let signs = MapGroup.allCases.map { PlaceGlyph.symbol($0.glyph) } + [PlaceGlyph.symbol("star")] + KanteSearch.engineIcons.values.map(\.symbol) + SearchKind.allCases.map(\.icon.symbol)

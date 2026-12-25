@@ -21,7 +21,7 @@ for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do n=$((n+1))
 # (the world's drawing, but for the one file that knows the map: Metal is on the Mac too)
 for f in "$S"/World/*/*.swift; do case "$f" in */Model/*|*/WorldLayer.swift|*/WorldScenes.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/World-$(basename "$f")" ;; esac; done
 # (stores that need neither the app's model nor a screen)
-for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Hiking/HikeStore Explore/ExploreStore; do
+for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
 done
 # (the 3D stations' scene: SceneKit and Core Text only, but for the view it is shown in)
@@ -55,7 +55,7 @@ log="$work/test.log"; ok=0
 # Those that draw the world or wait for its tiles run after all the others, one by one. They live on the main thread: all at once each of them only waits for the
 # others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
-one='(Bridge|FlatSight|GroundPages|GroundShelf|Station|Traffic|TrafficModels|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
+one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|Station|Traffic|TrafficModels|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
 xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 both() {
   local ok=0 ran all which extra=()

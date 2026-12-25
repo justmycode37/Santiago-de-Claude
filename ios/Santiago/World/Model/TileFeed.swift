@@ -322,6 +322,16 @@ final class TileFeed {
         return source.hasInside(job.key) || shelf.isOnDisk(job.key) == true
     }
 
+    /// A tile was found to be on the disk (the look into its folder ended just then) after the local lane had been filled.
+    private var foundLate = false
+    /// For the network lane. What belongs in the local one, and has room there, was not known when that was filled: the feed goes round once more, or it would
+    /// be loaded by neither, and on a still map nobody asks again.
+    private func isRemoteJob(_ job: TileQueue.Job) -> Bool {
+        guard isLocalJob(job) else { return true }
+        if localRunning < Self.maxLocal, !sources[job.source].source.isSlow || localSlowRunning < Self.maxLocalSlow { foundLate = true }
+        return false
+    }
+
     private func pump() {
         let now = clock()
         // 1. Local lane (disk + bundled + shared in-flight): stored tiles never wait behind network transfers or host rate-limit pauses.
@@ -409,7 +419,7 @@ final class TileFeed {
             guard hostFree > 0 else { continue }
             let capLandBytes = hasUrgentGround && host == "3d.geo.admin.ch"
             if !capLandBytes {
-                for job in queue.start(now: now, upTo: hostFree, maxFast: hostMaxFast, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { self.sources[$0.source].source.networkHost == host && !self.isLocalJob($0) }) {
+                for job in queue.start(now: now, upTo: hostFree, maxFast: hostMaxFast, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { self.sources[$0.source].source.networkHost == host && self.isRemoteJob($0) }) {
                     start(job, isLocal: false)
                 }
             } else {
@@ -421,7 +431,7 @@ final class TileFeed {
                 // Refill seats freed when non-essential land exceeds the updated allowance so essential/smaller tiles start in the same pump.
                 while remFree > 0 {
                     let picked = queue.start(now: now, upTo: remFree, maxFast: remFast, maxSlow: remSlow, minSlow: remMinSlow, matching: { job in
-                        guard self.sources[job.source].source.networkHost == host, !self.isLocalJob(job) else { return false }
+                        guard self.sources[job.source].source.networkHost == host, self.isRemoteJob(job) else { return false }
                         if self.sources[job.source].source.isLand, !self.isEssentialLand(job.key) {
                             return self.estimatedLandBytes(for: job.key) <= landAllowance
                         }
@@ -452,6 +462,14 @@ final class TileFeed {
                     }
                     if !cancelledAny || !startedAny { break }
                 }
+            }
+        }
+
+        if foundLate {
+            foundLate = false
+            if !isPumping {
+                isPumping = true
+                Task { isPumping = false; pump() }
             }
         }
 

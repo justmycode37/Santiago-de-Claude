@@ -149,6 +149,23 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(away.cards.map { away.shown($0, now: answers.now.timeIntervalSince1970) }, [.noInternet, .noInternet])
     }
 
+    /// What has gone is not on the device any more once the app was started again; the cards show what they did.
+    /// (The store goes by the earlier of its clock and the device's: the day of these answers is over.)
+    func testAnswersThatHaveGoneAreNotKept() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        answers.isOnline = false
+        pass(120)
+        let later = newStore()
+        later.update()
+        XCTAssertEqual(later.cards.map(\.asked), [Double(Fx.noon), Double(Fx.noon)])
+        XCTAssertTrue(NowKept.read(defaults).answers.isEmpty)
+        let again = newStore()
+        again.update()
+        XCTAssertEqual(again.cards.map { again.shown($0, now: answers.now.timeIntervalSince1970) }, later.cards.map { later.shown($0, now: answers.now.timeIntervalSince1970) })
+    }
+
     /// A fix as the phone gives it; the simulator's own position is left aside.
     private func fix(_ lat: Double, _ lon: Double, accuracy: Double = 10, age: Double = 0) {
         app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: lon), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
@@ -284,6 +301,20 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(app.to?.name, "Home street")
         XCTAssertEqual(app.journeys.query, JourneyTimeQuery())
         XCTAssertNil(app.journeys.via)
+    }
+
+    /// What Explore promised: the same start afresh, at the time that was said; and the same trip again is planned again.
+    func testASuggestionStartsAfreshAtItsTime() {
+        search.attach(app)
+        app.from = place("Thun", 46.7549, 7.6295).searchResult.appPlace
+        let there = place("Home street", 46.9527, 7.4525).searchResult.appPlace
+        for minutes in [60, 120] {
+            let at = JourneyTimeQuery(date: Date(kante: Fx.at(minutes)))
+            search.planFromHere(to: there, at: at)
+            XCTAssertNil(app.from)
+            XCTAssertEqual(app.journeys.query, at)
+            XCTAssertEqual(app.path.last, .journeys)
+        }
     }
 
     func testWithoutAPositionNothingIsAsked() async {

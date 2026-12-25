@@ -469,7 +469,9 @@ nonisolated enum StationRouter {
     }
 
     static func sectorsOf(_ model: Station3D.Model, _ key: String) -> [Station3D.Sector] {
-        model.sectors.filter { platformKey($0.ref) == key && ($0.xy != nil || $0.node != nil) }.sorted { $0.name < $1.name }
+        // (a sector is where it says, else at its node: there has to be one)
+        let nodes = model.graph.nodes.indices
+        return model.sectors.filter { s in platformKey(s.ref) == key && (s.xy != nil || s.node.map { nodes.contains($0) } == true) }.sorted { $0.name < $1.name }
     }
 
     /// The point to aim at for some sectors of a platform: the sector's node (one sector), else the middle of the

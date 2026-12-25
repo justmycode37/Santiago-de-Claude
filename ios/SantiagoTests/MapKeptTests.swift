@@ -47,6 +47,22 @@ struct MapKeptTests {
         #expect(kept == (720...900).map(Double.init))
     }
 
+    /// (what is forgotten with the last place)
+    @Test func onlyAPlacesMapIsAPlaces() {
+        for c in [bern, CLLocationCoordinate2D(latitude: 0, longitude: 0), CLLocationCoordinate2D(latitude: -33.4, longitude: -70.6)] { #expect(MapKept.isPlace(MapKept.key(c))) }
+        for name in ["journey|place|1", "journey|", "", "a pack of somebody else"] { #expect(!MapKept.isPlace(name), "\(name)") }
+    }
+
+    /// Location was off for a while: the first place after it counts at once, also after a ride.
+    @Test func afterAFreshStartThePlaceIsKeptAtOnce() {
+        var stay = MapKept.Stay()
+        let onARide = stay.isWorthIt(bern, speed: 30, at: 0), atItsStop = stay.isWorthIt(bern, speed: 0, at: 10)
+        #expect(!onARide && !atItsStop)
+        stay = MapKept.Stay()
+        let atOnce = stay.isWorthIt(bern, speed: 0, at: 11)
+        #expect(atOnce)
+    }
+
     @Test func theSamePlaceHasTheSameName() {
         #expect(MapKept.key(bern) == MapKept.key(LiveGeo.offset(bern, east: 100, north: 100)))
         #expect(MapKept.key(bern) != MapKept.key(LiveGeo.offset(bern, east: 9000, north: 0)))

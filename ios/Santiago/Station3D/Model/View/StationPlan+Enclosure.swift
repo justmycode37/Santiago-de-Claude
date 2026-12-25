@@ -43,7 +43,7 @@ nonisolated extension StationPlan {
             if t1 > t0 { out.append(Crossing(a: a + (b - a) * t0, b: a + (b - a) * t1, gap: gap)) }
         }
         let N = model.graph.nodes
-        for e in model.graph.edges where !e.inferred {
+        for e in model.graph.edges where !e.inferred && N.indices.contains(e.a) && N.indices.contains(e.b) {
             let a = N[e.a], c = N[e.b], da = a.level - lv.id, dc = c.level - lv.id
             if abs(da) <= 1.2 || abs(dc) <= 1.2 || da * dc <= 0 { clip(a.xy, z(a.level), c.xy, z(c.level), Self.doorM) }
         }

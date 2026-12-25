@@ -128,4 +128,34 @@ nonisolated enum SkiRouter {
             .map { (point: $0.element.0, seconds: $0.element.1) }
         return SportGeo.dedup(timed, max: n) { $0.point }
     }
+
+    /// How much of an area a start gets to.
+    struct Reach: Hashable, Sendable {
+        /// Its runs, on skis and lifts.
+        var km = 0.0
+        /// Those skied from there with no lift (from a valley: about none).
+        var downKm = 0.0
+    }
+
+    static func reach(_ area: SportArea, from froms: [SportPoint], _ prefs: SkiPrefs = SkiPrefs()) -> [Reach] {
+        var g = graph(area, to: SportPoint(area.box.west, area.box.south), prefs)
+        let n = g.S, foot = n + 2, lifts = area.lifts.count
+        // At the top of a gondola or cable car, the next lift can be a short walk through the village away (Unterterzen, Weglosen, Betten).
+        for l in area.lifts where l.ridesDown {
+            g.grid.near(l.top, 1) { i, _ in g.grid.near(l.top, SportGeo.reachM) { j, m in g.out[i].append(walk(foot + j, m)) } }
+        }
+        func km(_ allow: (SportEdge) -> Bool) -> Double {
+            let best = SportGraph.dijkstra(g.out, from: g.S, allow: allow).best
+            var m = 0.0
+            for v in 0..<n where min(best[v], best[foot + v]) < .infinity {
+                for e in g.out[v] where e.f >= lifts { m += e.m }
+            }
+            return m / 1000
+        }
+        return froms.map { from in
+            g.out[g.S] = []
+            g.grid.near(from, SportGeo.stationM) { i, m in g.out[g.S].append(walk(i, m)) }
+            return Reach(km: km { _ in true }, downKm: km { $0.f < 0 || $0.f >= lifts })
+        }
+    }
 }

@@ -114,8 +114,8 @@ final class LiveKeptTripTests: XCTestCase {
         let m = traveller("10"), home = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5), pin = JourneyVia(place: home, stayS: 600)
         let trip = FollowedTrip(from: home, to: home, via: pin)
         // without a position it starts where it did
-        XCTAssertEqual(trip.ahead(on: m.f.trip, place: nil, here: nil, isViaDone: false, now: m.now), trip)
-        let on = trip.ahead(on: m.f.trip, place: StepPlace(i: 0, kmIn: 0), here: T.at(100, 0), isViaDone: true, now: m.now)
+        XCTAssertEqual(trip.ahead(on: m.f.trip, place: nil, here: nil, now: m.now), trip)
+        let on = trip.ahead(on: m.f.trip, place: StepPlace(i: 0, kmIn: 0), here: T.at(100, 0), been: 1, now: m.now)
         XCTAssertTrue(on.startsHere)
         XCTAssertEqual(on.from?.latitude, T.at(100, 0).latitude)
         XCTAssertEqual(on.to, home)

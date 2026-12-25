@@ -920,6 +920,19 @@ struct BridgeTests {
         #expect(try Self.index([Piece(way: 0, line: deck.line)]).cuts(in: square) == [])
     }
 
+    /// A place outside of the world, or none at all, is on no bridge, and a line that goes there is on none: a tile of the map may name such points.
+    @Test(arguments: [600, -600, 1e300, .infinity, -.infinity, .nan] as [Double]) func aPlaceOutsideOfTheWorldIsOnNoBridge(_ far: Double) throws {
+        let i = try Self.index([Piece(way: 0, width: 3, isCut: true, isOpenBelow: true, line: [SIMD3(-10, 0, 424.5), SIMD3(10, 0, 424.5)])]), here = Self.middle, cuts = i.cuts(in: BridgeIndex.key(here, 14))
+        func pieces(_ p: CLLocationCoordinate2D) -> Int { var n = 0; i.each(at: p) { _ in n += 1 }; return n }
+        #expect(cuts == [0] && pieces(here) == 1)
+        for p in [CLLocationCoordinate2D(latitude: here.latitude, longitude: far), CLLocationCoordinate2D(latitude: far, longitude: here.longitude)] {
+            #expect(pieces(p) == 0)
+            #expect(i.left(.rails, by: cuts, 2) { $0 == 0 ? here : p } == nil && i.open(below: cuts, 2) { $0 == 0 ? here : p } == [])
+            // (no deck carries it: all of it is bare, but one whose length is no number)
+            #expect(i.bare(.rails, 2) { $0 == 0 ? here : p } == (far.isNaN ? [] : [0..<2]))
+        }
+    }
+
     /// The end of a deck that hangs a little over the land comes down to it, but a funicular's: its cars stay on the track, and would float 2 m over a deck that dives.
     @Test func aFunicularsDeckStaysUp() throws {
         for isFunicular in [false, true] {
@@ -1220,6 +1233,27 @@ struct BridgeTests {
         let m = try Self.mesh(try Self.index([Piece(way: 0, width: 3, body: 1, line: a), Piece(way: 0, width: 3, id: 2, body: 1, line: b)], [Body(line: a, left: 2.3, right: 6.3)])) { abs($0.x) < 90 ? 520 : 540 }
         let c = Self.corners(m), body = c.filter { $0.v.tone == BridgeMesh.body && $0.v.nz > 120 }
         #expect(!body.isEmpty && body.allSatisfy { $0.p.z < 540 } && !c.contains { $0.v.tone == 0 && $0.v.nz < -60 })
+    }
+
+    /// The two carriageways of the A9 by Vevey are cut 23 m apart, so each slab's other half goes on beside it on the next one: one of them stays as wide as up to there. In the median was a slot of 5 m.
+    /// The same with trams and railways that lie like that. Two bridges of their own keep the gap between them.
+    @Test func aSlabStaysWideUpToTheNext() throws {
+        let f = try #require(Self.whole).file
+        /// How many slabs reach over a place.
+        func slabs(_ lat: Double, _ lon: Double) -> Int {
+            let frame = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            return f.bodies.count { b in
+                guard let first = b.points.first, simd_length(frame.metres(BridgeFile.place(f.spines[first]))) < 5000 else { return false }
+                return b.points.dropFirst().contains { k in
+                    let a = frame.metres(BridgeFile.place(f.spines[k - 1])), u = frame.metres(BridgeFile.place(f.spines[k])) - a, l = simd_length_squared(u)
+                    guard l > 1e-6 else { return false }
+                    let t = -simd_dot(a, u) / l, left = (u.y * a.x - u.x * a.y) / l.squareRoot(), s = simd_mix(SIMD2<Double>(f.sides[k - 1]), SIMD2<Double>(f.sides[k]), SIMD2(repeating: t)) / 100
+                    return t >= 0 && t <= 1 && left <= s.x && -left <= s.y
+                }
+            }
+        }
+        for (lat, lon) in [(46.452885, 6.8971029), (46.2259046, 6.0830223), (47.4093474, 8.5489979), (46.8678818, 9.8808858)] { #expect(slabs(lat, lon) > 0, "\(lat), \(lon)") }
+        #expect(slabs(47.2028257, 8.6853816) == 0)
     }
 
     /// The app's own file: all of the country, and known bridges at the height they have.

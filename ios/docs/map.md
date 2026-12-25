@@ -87,7 +87,7 @@ app.map.releaseCamera(self)                                                     
 ```
 
 `goAlong` is for what moves by itself and is drawn frame by frame (a vehicle). It stands still on the screen while the ground goes by; where it turns
-out to be somewhere else than thought, the camera eases over; let go, it comes softly to a stand. While nobody sees the map (`isSeen`) nothing is asked or moved; after that it is in its place at once.
+out to be somewhere else than thought, the camera eases over; let go, it comes softly to a stand. In 3D it goes up and down with it, and the tilt stays ([map-3d.md](map-3d.md), "Along with something"). While nobody sees the map (`isSeen`) nothing is asked or moved; after that it is in its place at once.
 
 `app.map.isCovered` says that nobody sees the map (the sheet pulled all the way up, Settings, the AR camera): what moves on
 it stands still meanwhile. `MapPage` sets it.
@@ -210,6 +210,8 @@ turns them off (`Settings.liveVehicles`; the web has them off at first).
 - No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
+  Where a track in the open lies right over a tunnel and goes its way (Zürich's hall over the through line, the S18 over the S-Bahn at Stadelhofen, Aarau) the ride is on the one its way lies nearer to, over the whole
+  stretch the two share (`RailTunnels.shared`): where they cross, the wrong one is the nearer for a train's length. The world in 3D goes by its heights once it knows them; this is for the flat map and until then.
 - Tilted, the bodies have sides and windows: pictures laid over each side, not paths.
 - VoiceOver goes through those on the free part of the map, the nearest its middle first. Sorted once when the map was moved and
   has come to rest: until then each keeps its place, a new one comes last (`SpokenOrder`).
@@ -269,6 +271,7 @@ tunnels) takes 0.4 ms at zoom 14.5, 2.2 ms at 15.2, where most are in view, 0.7 
 build, on an M4 Mac). An unoptimised one takes up to 20 times as long.
 
 The tunnels are OpenStreetMap's (`Resources/Data/Map/rail-tunnels.txt`, ODbL, © OpenStreetMap contributors): `node scripts/build-rail-tunnels.mjs` fetches them again.
+The tracks in the open over them are swisstopo's (`open-tracks.txt`, 8 KB): `python3 ios/scripts/make-open-tracks.py` makes them from `rails.bin`, so run it after `make-rails.py`.
 
 Not ported: vehicles snapped to the drawn road and buses drawn pale in road tunnels (the web reads both from its vector tiles; the
 engine's way is used as it is), the platforms' outlines under a train from near, and the web's full 3D models.
@@ -350,7 +353,7 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 
 A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
 the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
-that place is forgotten and the dot goes.
+that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
 
 ## Pictures and measuring
 

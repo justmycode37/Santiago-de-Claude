@@ -26,6 +26,8 @@ enum SheetRoute: Hashable {
     case outdoor(OutdoorRoute)
     /// The lists of Explore.
     case explore(ExploreList)
+    /// Something it suggests, with its photo.
+    case suggestion(Suggestion)
     /// The stations that can be looked at in 3D.
     case stations3D
 
@@ -33,7 +35,7 @@ enum SheetRoute: Hashable {
     var needsMap: Bool {
         switch self {
         case .tracking, .vehicle, .line: return true
-        case .outdoor(let r): return r != .hikes
+        case .outdoor(let r): return r != .hikes && !isSkiDay
         default: return false
         }
     }
@@ -100,6 +102,8 @@ final class AppModel {
     var footInset: CGFloat = 34
     /// The keyboard is up over a page.
     var hasKeyboard = false
+    /// Where a photo of Explore lies under the clock.
+    var photoTop = PhotoTop()
     /// How tall the strip over the tabs is (App/Shell/Strip.swift).
     var stripHeight: CGFloat = 54
     /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (Map/MapTopBar.swift); 0 without one.
@@ -315,10 +319,12 @@ final class AppModel {
 }
 
 extension AppModel {
-    /// The journeys of a link or a saved trip: on the page that waits for them, else on the one on show.
+    /// The journeys of a link or a saved trip: on the page that waits for them, else on the one on show. What they were opened from (Ski day)
+    /// stays under them.
     func showJourneys(_ routes: [SheetRoute]) {
         let at = path.contains(.journeys) ? page : AppPage.allCases.first { paths[$0].contains(.journeys) } ?? page
-        paths[at] = routes
+        let under = paths[at].prefix { $0 != .journeys }
+        paths[at] = (under.last?.isSkiDay == true ? Array(under) : []) + routes
     }
 
     /// The guide of the trip that is under way.
