@@ -9,7 +9,8 @@ import simd
 /// What the tour's films have more than the map: shadows (the same world drawn once more, from the sun), the soft shade where things stand on others, a sky that gets deeper upwards, and at night the light of the
 /// train's lamps. Out of the pictures the world's renderer makes, and how far away all in them is.
 @MainActor final class TourFilmFinish {
-    struct Lamp { var at: SIMD3<Float>, toward: SIMD3<Float> }
+    /// `cab`: metres behind it in which nobody has the light on.
+    struct Lamp { var at: SIMD3<Float>, toward: SIMD3<Float>, cab: Float }
     /// `Finish` in the shaders.
     struct Lens { var from: Float = 0, to: Float = 0, wide: Float = 0 }
     /// `Finish` in the shaders.
@@ -22,7 +23,7 @@ import simd
         var low = SIMD4<Float>(), high = SIMD4<Float>()
         /// x: metres a texel of the sun's picture is, y: 1 at night, z: how much light a lamp gives, w: focal
         var more = SIMD4<Float>()
-        /// Four lamps, each its place (w: 1 if there is one) and where it shines.
+        /// Four lamps, each its place (w: metres of the dark cab behind it, 0 if there is no lamp) and where it shines.
         var lamps = simd_float4x4(), others = simd_float4x4()
         var clip = matrix_identity_float4x4
         /// x: how high water stands, from the eye, y: 1 if there is any, z: seconds, w: how much of what is behind it it mirrors
@@ -84,7 +85,7 @@ import simd
         (v.ringed.y, v.ringed.z) = (beam, isPlatform ? 1 : 0)
         for (i, l) in lamps.prefix(4).enumerated() {
             let k = i % 2 * 2
-            if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, 1), SIMD4(l.toward, 0)) } else { (v.others[k], v.others[k + 1]) = (SIMD4(l.at, 1), SIMD4(l.toward, 0)) }
+            if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) } else { (v.others[k], v.others[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) }
         }
         if let ring { (v.ring, v.ringed.x) = (ring, ringed) }
         func run(_ p: any MTLComputePipelineState, _ size: any MTLTexture, _ textures: [(any MTLTexture)?]) {
@@ -204,8 +205,17 @@ import simd
         if (night) {
             float3 q = picture.read(g).rgb;
             lamp = smoothstep(0.045, 0.085, q.r - q.b) * (1 - smoothstep(0.07, 0.12, q.r - q.g)) * smoothstep(0.0, 0.025, q.g - q.b) * smoothstep(0.12, 0.2, q.g);
-            // (the driver sits in the dark)
-            for (int i = 0; i < 8; i += 2) if (f.lamps[i].w > 0 && distance(p, f.lamps[i].xyz) < 5 && dot(n, f.lamps[i + 1].xyz) > 0.35) { if (q.g < 0.6) c *= 1 - 0.75 * lamp; lamp = 0; }
+            // (the driver sits in the dark. Where the ray gets into the box round the train, not where the picture's depth says: `forward` draws a train nearer than it is)
+            for (int i = 0; i < 8; i += 4) if (f.lamps[i].w > 0 && lamp > 0) {
+                float3 m = (f.lamps[i].xyz + f.lamps[i + 2].xyz) / 2, u = normalize(float3(f.lamps[i + 1].xy, 0)), l = float3(-u.y, u.x, 0);
+                float3 from = -float3(dot(m, u), dot(m, l), m.z), r = float3(dot(ray, u), dot(ray, l), ray.z);
+                r = select(r, float3(1e-5), abs(r) < 1e-5);
+                float3 s = (float3(-400, -1.6, -1.3) - from) / r, t = (float3(1.5, 1.6, 3.4) - from) / r, in = min(s, t), end = max(s, t);
+                float enters = max(max(in.x, in.y), in.z), leaves = min(min(end.x, end.y), end.z);
+                if (enters < 0 || enters > leaves || away < enters * 0.4 || from.x + r.x * enters < -f.lamps[i].w) continue;
+                if (q.g < 0.6) c = mix(c, float3(0.055, 0.06, 0.066), lamp);
+                lamp = 0;
+            }
             c = mix(c, float3(1.0, 0.86, 0.62) * (0.35 + 1.5 * q.g), lamp * 0.9);
         }
         if (!night) c = mix(c, 1 - (1 - mix(float3(dot(c, float3(0.3, 0.59, 0.11))) * float3(0.985, 1.0, 1.0), c, 0.45)) * 0.5, f.lens.w * smoothstep(120, 500, away));
@@ -330,7 +340,8 @@ import simd
             float d = length((uv * size - middle) / f.more.w * at.w);
             c += float3(1.0, 0.92, 0.76) * f.more.z * facing * seen * (0.85 * exp(-d * d * 14) + 0.26 * exp(-d * 1.3));
         }
-        c = saturate(c);
+        // (a sky is one long, soft gradient: a grain of one step of ten bits, and there are no steps in it)
+        c = saturate(c + (noise(float2(g)) + noise(float2(g) + 47.3) - 1) / 1023);
         out.write(float4(c, 1), g);
     }
     """

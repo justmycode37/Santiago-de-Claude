@@ -1,7 +1,8 @@
 #!/bin/bash
 # Makes the tour's film again (docs/tour.md): each shot of tour-film.json by day and by night, picture by picture with the app's own renderer, then all of them in one
 # file each, small enough for the app, and the pictures out of it. For when the world, the vehicles or the look of the map have changed. Takes hours, and a gigabyte.
-# Usage: scripts/tour-film.sh [shot …]     (only these anew: the others are taken from the last time, ~/Library/Caches/santiago-tour-film)
+# Usage: scripts/tour-film.sh [shot …]     (what is finished is kept, ~/Library/Caches/santiago-tour-film, as long as its lines in tour-film.json are the same; the shots named are
+# made anew in any case). Broken off, it goes on from the last finished shot. It stops by itself when less than 14 GB are free.
 # Needs ffmpeg with libx265.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,20 +10,28 @@ kept="$HOME/Library/Caches/santiago-tour-film"; masters="$kept/shots"; out="$her
 work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
 [ "$(df -g / | awk 'NR==2 { print $4 }')" -ge 14 ] || { echo "less than 14 GB free" >&2; exit 1; }
 "$here/scripts/test-logic.sh" --filter TourFilmTests >/dev/null # (without a plan it only builds)
-for look in light dark; do
-  python3 - "$here/scripts/tour-film.json" "$masters/plan.json" $look "$@" <<'PY'
-import json, sys
-plan = json.load(open(sys.argv[1])); only = sys.argv[4:]
-plan["shots"] = [dict(s, dark=sys.argv[3] == "dark") for s in plan["shots"] if not only or s["name"] in only]
-json.dump(plan, open(sys.argv[2], "w"))
+# (one run for all that is not there yet as the plan has it now: broken off, it goes on with the first shot that is not finished)
+left=$(python3 - "$here/scripts/tour-film.json" "$masters" "$@" <<'PY'
+import json, os, sys
+plan, folder, only = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3:]
+size, shots = {k: v for k, v in plan.items() if k != "shots"}, []
+for dark in (False, True):
+    for s in plan["shots"]:
+        s = dict(s, dark=dark); film = f"{folder}/{s['name']}{'-dark' if dark else ''}.mov"; note = film[:-3] + "json"; now = json.dumps([size, s], sort_keys=True)
+        if os.path.exists(film) and s["name"] not in only and os.path.exists(note) and open(note).read() == now: continue
+        if os.path.exists(film): os.remove(film)
+        open(note, "w").write(now); shots.append(s)
+json.dump(dict(plan, shots=shots), open(f"{folder}/plan.json", "w"))
+print(len(shots))
 PY
-  (cd "$work" && SANTIAGO_RESOURCES="$here/Santiago/Resources/Data" TOUR_FILM="$masters/plan.json" TOUR_FILM_OUT="$masters" nice -n 15 swift test --skip-build --filter TourFilmTests 2>&1 \
-    | grep --line-buffered -E "FILM|TROUBLE|NO FORM|error")
-done
+)
+echo "$left shots to make"
+[ "$left" = 0 ] || (cd "$work" && SANTIAGO_RESOURCES="$here/Santiago/Resources/Data" TOUR_FILM="$masters/plan.json" TOUR_FILM_OUT="$masters" nice -n 15 swift test --skip-build --filter TourFilmTests 2>&1 \
+  | grep --line-buffered -E "FILM|TROUBLE|NO FORM|error") || { echo "stopped: start it again and it goes on from there" >&2; exit 1; }
 names=$(python3 -c 'import json, sys; print(*[s["name"] for s in json.load(open(sys.argv[1]))["shots"]])' "$here/scripts/tour-film.json")
 colours="-color_primaries bt709 -color_trc iec61966-2-1 -colorspace bt709"
 picture() { # film second name
-  ffmpeg -v error -y -ss "$2" -i "$1" -frames:v 1 -vf "scale=in_color_matrix=bt709:out_range=pc,format=rgb24" "$masters/still.png"
+  ffmpeg -v error -y -ss "$2" -i "$1" -frames:v 1 -sws_dither ed -vf "scale=in_color_matrix=bt709:out_range=pc,format=rgb24" "$masters/still.png"
   sips -s format heic -s formatOptions 70 "$masters/still.png" --out "$out/tour-$3.heic" >/dev/null
 }
 for look in light dark; do
@@ -31,7 +40,8 @@ for look in light dark; do
     small="$masters/$n$end.small.mov"
     # (each begins with a whole picture of its own: the film can be played from there)
     [ "$small" -nt "$masters/$n$end.mov" ] || nice -n 15 ffmpeg -v error -y -i "$masters/$n$end.mov" -an -c:v libx265 -preset slow -crf "${CRF:-23}" -pix_fmt yuv420p10le -tag:v hvc1 $colours \
-      -x265-params "log-level=error:keyint=120:open-gop=0:colorprim=bt709:transfer=iec61966-2-1:colormatrix=bt709" "$small"
+      -x265-params "log-level=error:keyint=120:open-gop=0:colorprim=bt709:transfer=iec61966-2-1:colormatrix=bt709" "$masters/part.mov"
+    [ "$small" -nt "$masters/$n$end.mov" ] || mv "$masters/part.mov" "$small"
     echo "file '$small'" >> "$masters/list"
   done
   ffmpeg -v error -y -f concat -safe 0 -i "$masters/list" -c copy -tag:v hvc1 -movflags +faststart "$out/tour-$look.mov"

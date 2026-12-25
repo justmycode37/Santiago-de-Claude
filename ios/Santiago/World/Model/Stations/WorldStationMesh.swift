@@ -59,10 +59,10 @@ nonisolated struct WorldStationMesh: Sendable {
 
     static let piece: Float = 110
 
-    init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = [], clock: (hour: Int, minute: Int) = (10, 8)) {
+    init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = [], clock: (hour: Int, minute: Int) = (10, 8), isFilm: Bool = false) {
         step = max(0.02, reach / 32_000)
         var b = Builder(step: step, letters: letters)
-        (b.apart, b.clock) = (apart, clock)
+        (b.apart, b.clock, b.isFilm) = (apart, clock, isFilm)
         b.build(plan)
         // The solid triangles, piece by piece and level by level, so that neighbours at the same level are one draw.
         let cells = b.cells()
@@ -330,6 +330,7 @@ private nonisolated struct Builder {
     private mutating func line(_ p: WorldStationPlan.Platform) {
         guard let ring = p.rings.first, ring.count > 2 else { return }
         let n = ring.count, turn = inside(ring), wide: Float = 1.15, broad = inStreet ? 0.55 : wide
+        if isFilm { softLine(p, ring, turn, broad, wide); return }
         func inward(_ i: Int) -> P { let a = ring[i], b = ring[(i + 1) % n], d = SIMD2(b.x - a.x, b.y - a.y), l = max(1e-4, simd_length(d)); return P(-d.y / l, d.x / l, 0) * turn }
         (tone, levels, shade, foot) = (.kerb, Self.near, 1, nil)
         for i in 0..<n where p.kerbs[i] {
@@ -342,6 +343,40 @@ private nonisolated struct Builder {
             let a = ring[i] + P(0, 0, 0.012), b = ring[j] + P(0, 0, 0.012), x = joint(i, (i + n - 1) % n) * broad, y = joint(j, j) * broad, up = P(0, 0, 1)
             let c = [corner(a, up, 0, 0), corner(b, up, 0, 0), corner(b + y, up, 0, wide * 512), corner(a + x, up, 0, wide * 512)]
             triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3])
+        }
+    }
+
+    /// The same for a film that stands on the platform: where the edge turns a little the line goes round softly, from fifteen metres before to fifteen behind.
+    /// (in few pieces: a corner is only kept to a few centimetres, `step`, and with one each metre the line would tremble)
+    private mutating func softLine(_ p: WorldStationPlan.Platform, _ ring: [P], _ turn: Float, _ broad: Float, _ wide: Float) {
+        let n = ring.count, up = P(0, 0, 1)
+        (tone, levels, shade, foot) = (.kerb, Self.near, 1, nil)
+        for first in 0..<n where p.kerbs[first] && (!p.kerbs[(first + n - 1) % n] || first == 0 && p.kerbs.prefix(n).allSatisfy { $0 }) {
+            var way = [ring[first]], i = first
+            repeat { i = (i + 1) % n; way.append(ring[i]) } while p.kerbs[i] && i != first
+            var soft = [way[0]]
+            for (k, q) in way.enumerated().dropFirst().dropLast() {
+                let a = way[k - 1] - q, b = way[k + 1] - q, la = simd_length(a), lb = simd_length(b)
+                guard la > 0.5, lb > 0.5, simd_dot(a / la, b / lb) < -0.94 else { soft.append(q); continue }
+                let from = q + a / la * min(15, la / 2), to = q + b / lb * min(15, lb / 2)
+                for t in stride(from: Float(0), through: 1, by: 0.2) { soft.append(from * (1 - t) * (1 - t) + q * 2 * t * (1 - t) + to * t * t) }
+            }
+            soft.append(way[way.count - 1])
+            var clean: [P] = []
+            for q in soft where clean.last.map({ simd_distance($0, q) > 0.02 }) ?? true { clean.append(q) }
+            guard clean.count > 1 else { continue }
+            let sides: [P] = clean.indices.map { k in
+                func across(_ j: Int) -> P { let d = clean[j + 1] - clean[j], l = max(1e-4, simd_length(SIMD2(d.x, d.y))); return P(-d.y / l, d.x / l, 0) * turn }
+                guard k > 0 else { return across(0) }
+                guard k < clean.count - 1 else { return across(k - 1) }
+                let m = across(k - 1) + across(k), l = simd_length(m)
+                return l < 0.5 ? across(k) : m / l / max(0.6, simd_dot(m / l, across(k)))
+            }
+            for k in 0..<clean.count - 1 {
+                let a = clean[k] + up * 0.012, b = clean[k + 1] + up * 0.012
+                let c = [corner(a, up, 0, 0), corner(b, up, 0, 0), corner(b + sides[k + 1] * broad, up, 0, wide * 512), corner(a + sides[k] * broad, up, 0, wide * 512)]
+                triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3])
+            }
         }
     }
 
@@ -567,6 +602,7 @@ private nonisolated struct Builder {
 
     /// What its clocks show.
     var clock = (hour: 10, minute: 8)
+    var isFilm = false
     /// A clock: a white face to both sides, its marks and hands.
     private mutating func disc(_ at: P, _ n: P, _ r: Float) {
         let side = simd_cross(P(0, 0, 1), n), k = 20

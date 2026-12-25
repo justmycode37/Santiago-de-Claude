@@ -41,10 +41,12 @@ ios/scripts/tour-film.sh [shot …]
 
 `scripts/tour-film.json` says where each camera is, second by second: metres along a track, to its right and above it. `TourFilmTests` (it does nothing without a plan) draws every picture with `WorldRenderer`, all
 of it at its finest and at four times the pixels, and once more from the sun for the shadows; `TourFilmFinish` adds those, the soft shade where things meet, sky, haze, water, and lamps at night. It runs on the
-Mac, without a simulator. `isFilm` in the world's parts, `WorldUniforms.forward` and `sink` are for it alone. The film and its pictures together stay under 20 MB.
+Mac, without a simulator. A picture is only taken when all of its ground, houses and stations are there; what does not come within five minutes ends the run, so no hole gets into the film. Broken off, the script
+goes on from the last finished shot; under 14 GB of free disk it stops. All is 10 bit from the renderer to the file, with a very light grain, or the sky would have steps. `isFilm` in the world's parts, `WorldUniforms.forward` and `sink` are for it alone. The film and its pictures together stay under 20 MB.
 
 So close to the ground some things are too coarse on the map, and the film builds them itself (`FilmSet`, `set` in the plan): a levelled bed with sleepers and rails by the Walensee, and the snow beside it; the mouth
-of the Landwasser tunnel. `FilmHouses` puts windows into the houses' walls, at night some of them lit: how many and which is made up. The lakes mirror what stands behind them. None of it is in the app's map.
+of the Landwasser tunnel. `FilmHouses` puts windows into the houses' walls, at night some of them lit: how many and which is made up. A platform's white line goes round softly where the station's data has a
+corner (`StationPart.isFilm`). The driver sits in the dark. The lakes mirror what stands behind them. None of it is in the app's map.
 
 **What is in it is true.** The stations, the line and its bridges are the data's, the trains the ones of `fleet.json` (the IC 3 is a Giruno on some days, an IC 2000 on others). The three journeys to St. Moritz (`TourTrips`) are the
 timetable's: Zürich HB at 38 past, 07 to 17 h, from the platform of that hour, Chur at 52 past, on at 58 past, there at 55 past three hours later; the page has the next ones from now. The film is the 8:38's (`TourTrips.filmed`): its clocks and the guide's times say so. To Château de Chillon it is Bern at four past, there at two past two hours later. Look at them again when

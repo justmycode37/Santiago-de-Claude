@@ -58,13 +58,23 @@ struct FilmSet: Decodable {
                 quad(at(s, b[2], top), at(s + 1, b[2], top), at(s + 1, b[3], top), at(s, b[3], top), .ballast)
                 quad(at(s, b[2] - 2.4, top - 1.6), at(s + 1, b[2] - 2.4, top - 1.6), at(s + 1, b[2], top), at(s, b[2], top), .ballast)
                 quad(at(s, b[3], top), at(s + 1, b[3], top), at(s + 1, b[3] + 2.4, top - 1.6), at(s, b[3] + 2.4, top - 1.6), .ballast)
-                if let h = set.bank {
-                    let e = b[3]
-                    for (p, q) in [((e - 0.3, top - 0.3), (e + 0.5, top + 0.25)), ((e + 0.5, top + 0.25), (e + 1.6, h * 0.75)), ((e + 1.6, h * 0.75), (e + 3.2, h)), ((e + 3.2, h), (e + 14, h + 0.3)), ((e + 14, h + 0.3), (e + 16, h - 2))] {
-                        quad(at(s, p.0, p.1), at(s + 1, p.0, p.1), at(s + 1, q.0, q.1), at(s, q.0, q.1), .snow)
-                    }
-                }
                 for t in tracks { for x in [-0.7525, 0.7525] { beam(s, s + 1, t + x - 0.036, t + x + 0.036, 0, top, .rail) } }
+            }
+            if let h = set.bank {
+                /// Snow a plough has pushed aside: it rises softly out of the bed, is round on top and never quite even. With how steep it is there, 0…1.
+                func snow(_ s: Double, _ x: Double) -> SIMD4<Float> {
+                    func up(_ x: Double) -> Double {
+                        let a = min(1, max(0, (x + 0.3) / 5)), wave = 0.10 * sin(s / 7.3) + 0.05 * sin(s / 2.9 + 1)
+                        return top - 0.06 + (h - top + 0.06 + wave) * (1 - pow(1 - a, 2.2)) - max(0, x - 13) * 1.2
+                    }
+                    let steep = min(1, abs(up(x + 0.1) - up(x - 0.1)) / 0.2)
+                    return SIMD4(at(s, b[3] + x, up(x)), Tone.snow.rawValue + Float(steep) * 0.9)
+                }
+                let across = [-0.3, -0.05, 0.2, 0.45, 0.7, 1, 1.35, 1.75, 2.2, 2.7, 3.3, 4, 4.7, 8, 13, 16]
+                for s in stride(from: b[0], to: b[1], by: 0.25) { for (x, y) in zip(across, across.dropFirst()) {
+                    let c = [snow(s, x), snow(s + 0.25, x), snow(s + 0.25, y), snow(s, y)]
+                    out += [c[0], c[1], c[2], c[0], c[2], c[3]]
+                } }
             }
             for s in stride(from: b[0], to: b[1], by: 0.6) { for t in tracks { beam(s, s + 0.26, t - 1.3, t + 1.3, -0.16, top - 0.1, .sleeper, ends: true) } }
         }
@@ -99,18 +109,19 @@ struct FilmSet: Decodable {
     }
 
     private static let source = """
-    struct Out { float4 at [[position]]; float3 p; float tone [[flat]]; };
+    struct Out { float4 at [[position]]; float3 p; float steep; int tone [[flat]]; };
     vertex Out setVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const float4* corners [[buffer(3)]]) {
         Out o;
         o.p = place.at(corners[i].xyz);
         o.at = clipOf(w, o.p);
-        o.tone = corners[i].w;
+        o.tone = int(corners[i].w);
+        o.steep = fract(corners[i].w);
         return o;
     }
     fragment float4 setFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) {
         constexpr float day[] = {0.80, 0.735, 0.56, 0.88, 0.80, 0.10, 0.955}, night[] = {0.15, 0.20, 0.46, 0.30, 0.26, 0.012, 0.135};
-        float c = w.dark > 0 ? night[int(in.tone + 0.5)] : day[int(in.tone + 0.5)];
-        return softly(hazed(w, float3(c), in.p), 0);
+        float c = w.dark > 0 ? night[in.tone] : day[in.tone];
+        return softly(hazed(w, float3(c * (1 - 0.12 * in.steep)), in.p), 0);
     }
     """
 }

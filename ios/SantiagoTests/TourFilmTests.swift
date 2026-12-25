@@ -69,6 +69,12 @@ struct TourFilmTests {
         var shots: [Shot]
     }
 
+    /// A frame some of whose ground or houses never came: no film with a hole in it.
+    struct NotWhole: Error {}
+    struct NoRoom: Error {}
+    /// Gigabytes free on the disk.
+    private static var free: Int { ((try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? Int) ?? 0) >> 30 }
+
     /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
     @MainActor private struct Side { var picture: WorldPicture, traffic: TrafficPart, trees: TreePart, stations: StationPart, set: FilmSetPart }
 
@@ -92,6 +98,7 @@ struct TourFilmTests {
             let trees = TreePart()
             trees.isFilm = true
             let large = StationPart(file: { stations }), set = FilmSetPart()
+            large.isFilm = true
             return await WorldPicture(size: size, scale: scale, feed: feed) {
                 $0.add(LandPart(pictures: room))
                 $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
@@ -138,7 +145,7 @@ struct TourFilmTests {
                 let zero = LocalFrame(middle.at), up = (at: zero.place(SIMD2(toSun.x, toSun.y) * far), sea: middle.sea + toSun.z * far), plane = way.sea(0)
                 let cameras = [MapCamera(eye: eye, look: to, plane: plane, lens: FilmTrack.key(shot.lens, t)[0], size: size),
                                MapCamera(eye: up, look: middle, plane: plane, lens: 2 * atan(wide / 2 / far) * 180 / .pi, size: CGSize(width: across, height: across))]
-                var fronts: [(at: CLLocationCoordinate2D, sea: Double, toward: SIMD3<Float>)] = []
+                var fronts: [(at: CLLocationCoordinate2D, sea: Double, toward: SIMD3<Float>, cab: Float)] = []
                 for (i, s) in sides.enumerated() {
                     let list = Traffic()
                     list.begin(round: middle.at)
@@ -146,10 +153,13 @@ struct TourFilmTests {
                         let cars = own.coaches(make, front: FilmTrack.key(train.front, t, isEven: true)[0], up: train.up ?? 0, round: list.zero, s.picture.renderer.context)
                         list.add(cars)
                         if i == 0, let c = cars.last {
+                            // (an engine has nobody in it who reads: no doors in the first car)
+                            let length = make.parts.reduce(0, +) + make.gap * Double(make.parts.count - 1), first = make.parts.last ?? 0
+                            let cab = make.doors.contains { $0 > length - first } ? 6.5 : first
                             let u = simd_normalize(c.front - c.rear), l = simd_normalize(SIMD3(-u.y, u.x, 0))
                             for side in [-0.85, 0.85] as [Float] {
                                 let p = c.front + l * side + SIMD3(0, 0, 1.15) + u * 0.1
-                                fronts.append((list.zero.place(SIMD2(Double(p.x), Double(p.y))), Double(p.z), simd_normalize(u - SIMD3(0, 0, 0.05))))
+                                fronts.append((list.zero.place(SIMD2(Double(p.x), Double(p.y))), Double(p.z), simd_normalize(u - SIMD3(0, 0, 0.05)), Float(cab)))
                             }
                         }
                     }
@@ -157,23 +167,35 @@ struct TourFilmTests {
                 }
                 return (cameras, {
                     guard isDark, let f = main.picture.renderer.frame else { return [] }
-                    return fronts.map { TourFilmFinish.Lamp(at: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye), toward: $0.toward) }
+                    return fronts.map { TourFilmFinish.Lamp(at: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye), toward: $0.toward, cab: $0.cab) }
                 }, {
                     guard let k = shot.ring, let f = main.picture.renderer.frame else { return nil }
                     let p = way.place(k[0], right: k[1], up: k[2])
                     return SIMD4(SIMD3<Float>(f.metres(p.at, height: p.sea) - f.eye), Float(k[3]))
                 })
             }
-            func frame(_ t: Double, within: Double) async -> (isWhole: Bool, lamps: [TourFilmFinish.Lamp], ring: SIMD4<Float>?) {
-                // (what is loaded for the first frame moves nothing: the trains are laid anew once the rails are there)
-                var all = true
-                for (i, s) in sides.enumerated() {
-                    await s.picture.draw(stage(t).cameras[i])
-                    if within > 0, !s.picture.renderer.isWhole { all = await s.picture.rest(stage(t).cameras[i], within: within, isStill: within > 20) { s.picture.renderer.isWhole } && all }
+            func frame(_ t: Double, within: Double, calm: Double = 0) async -> (isWhole: Bool, lamps: [TourFilmFinish.Lamp], ring: SIMD4<Float>?) {
+                let began = ContinuousClock.now
+                // (`calm`: so many seconds nothing of it may change. A station whose file is still being read is not missed by anybody: it comes, with its shade, a moment later)
+                var last: [Int] = [], since = began
+                while true {
+                    // (what is loaded for the first frame moves nothing: the trains are laid anew once the rails are there)
+                    for (i, s) in sides.enumerated() {
+                        await s.picture.draw(stage(t).cameras[i])
+                        if !s.picture.renderer.isWhole { _ = await s.picture.rest(stage(t).cameras[i], within: within) { s.picture.renderer.isWhole } }
+                    }
+                    let now = stage(t)
+                    for (i, s) in sides.enumerated() { await s.picture.draw(now.cameras[i]) }
+                    // (as it is drawn now, not as it was before: ground that is not there yet would be a black patch in the film)
+                    let isWhole = sides.allSatisfy { $0.picture.renderer.isWhole }
+                    let drawn = sides.flatMap { [$0.picture.renderer.context.calls, $0.picture.renderer.context.triangles] }
+                    if !isWhole || drawn != last { (last, since) = (drawn, .now) }
+                    if isWhole, since.duration(to: .now) < .seconds(calm) { try? await Task.sleep(for: .milliseconds(50)); continue }
+                    if isWhole || began.duration(to: .now) > .seconds(within) { return (isWhole, now.lamps(), now.ring()) }
                 }
-                let now = stage(t)
-                for (i, s) in sides.enumerated() { await s.picture.draw(now.cameras[i]) }
-                return (all, now.lamps(), now.ring())
+            }
+            func why() -> String {
+                sides.map { s in let r = s.picture.renderer; return "ground \(r.context.ground?.pictures ?? .few) busy \(r.context.feed.isBusy) all there is \(r.hasWhatThereIs) not ready \(r.parts.filter { !$0.isReady }.map { "\(type(of: $0))" })" }.joined(separator: " | ")
             }
             func finished(_ t: Double, _ lamps: [TourFilmFinish.Lamp], _ ring: SIMD4<Float>?, _ out: any MTLTexture) async {
                 await finish.draw(main.picture, sun: sun.picture, lamps: lamps, shade: Float(shot.shade ?? (isDark ? 0.62 : 0.5)), lamplight: isDark ? 1 : 0,
@@ -182,32 +204,38 @@ struct TourFilmTests {
             let r = main.picture.renderer, end = "\(isDark ? "-dark" : "")"
             if let stills = shot.still ?? (shot.seconds == nil ? [0] : nil) {
                 for t in stills {
-                    _ = await frame(t, within: plan.within ?? 25)
-                    let f = await frame(t, within: 1)
+                    let f = await frame(t, within: plan.within ?? 240, calm: 4)
                     let name = "\(shot.name)\(stills.count > 1 ? "-\(Int(t * 10))" : "")\(end).png"
+                    guard f.isWhole else { print("TROUBLE \(name) is not whole, and not made: \(why())"); continue }
                     guard let b = writer.buffer() else { continue }
                     await finished(t, f.lamps, f.ring, b.texture)
                     try writer.still(b.pixels, to: "\(folder)/\(name)")
-                    print("\(Date.now.formatted(date: .omitted, time: .standard)) STILL \(name) \(f.isWhole ? "" : "NOT WHOLE ")calls \(r.context.calls) triangles \(r.context.triangles) trains \(main.traffic.counts) lost \(r.gpu.ring.failures) \(sides.map { "\($0.picture.renderer.isWhole)" }) busy \(r.context.feed.isBusy) track \(way.reach) \(Int(Date().timeIntervalSince(began))) s")
+                    print("\(Date.now.formatted(date: .omitted, time: .standard)) STILL \(name) calls \(r.context.calls) triangles \(r.context.triangles) trains \(main.traffic.counts) lost \(r.gpu.ring.failures) track \(way.reach) \(Int(Date().timeIntervalSince(began))) s")
                 }
             }
             if let seconds = shot.seconds, shot.still == nil {
                 let fps = plan.fps ?? 60, count = Int((seconds * Double(fps)).rounded())
                 // Once along the whole way, so that nothing comes in later than it is seen.
-                for t in stride(from: 0, through: seconds, by: 0.5) { _ = await frame(t, within: 45) }
-                let file = "\(folder)/\(shot.name)\(end).mov"
-                try writer.begin(file, fps: fps, megabits: plan.megabits ?? 80)
-                var late = 0
+                for t in stride(from: 0, through: seconds, by: 0.5) { _ = await frame(t, within: 120, calm: t == 0 ? 6 : 1.5) }
+                // (it gets its name once it is all there: one that was broken off is not taken for a film)
+                let file = "\(folder)/\(shot.name)\(end).mov", part = "\(folder)/\(shot.name)\(end).part.mov"
+                try writer.begin(part, fps: fps, megabits: plan.megabits ?? 80)
                 for i in 0..<count {
-                    let t = Double(i) / Double(fps), f = await frame(t, within: 10)
-                    if !f.isWhole { late += 1 }
+                    let t = Double(i) / Double(fps), f = await frame(t, within: 300)
+                    guard f.isWhole else { print("TROUBLE \(shot.name)\(end) at \(t) s is not whole: \(why())"); throw NotWhole() }
                     guard let b = writer.buffer() else { print("TROUBLE no buffer"); break }
                     await finished(t, f.lamps, f.ring, b.texture)
                     if i == 0 { try writer.still(b.pixels, to: "\(folder)/\(shot.name)\(end).png") }
                     try await writer.add(b.pixels, i)
+                    if i % 60 == 59 {
+                        guard Self.free >= 14 else { print("TROUBLE less than 14 GB free: stopped"); throw NoRoom() }
+                        print("FILM \(Date.now.formatted(date: .omitted, time: .standard)) \(shot.name)\(end) \(i + 1) of \(count)")
+                    }
                 }
                 let bytes = try await writer.end()
-                print("FILM \(file.split(separator: "/").last!) \(count) frames, \(late) not whole, \(bytes / 1024) kB, \(Int(Date().timeIntervalSince(began))) s")
+                try? FileManager.default.removeItem(atPath: file)
+                try FileManager.default.moveItem(atPath: part, toPath: file)
+                print("FILM \(file.split(separator: "/").last!) \(count) frames, all whole, \(bytes / 1024) kB, \(Int(Date().timeIntervalSince(began))) s")
             }
         }
         guard waits else { break }
