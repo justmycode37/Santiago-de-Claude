@@ -4114,6 +4114,86 @@ import Testing
         #expect(leanRequested.withLock { $0.isEmpty }, "Low Data Mode must not speculatively pre-warm font ranges")
         leanFeed.rest()
     }
+
+    /// Progressive `base`-before-`relief` drawing: ranks `relief` behind `base`, paints bare pages on a still map as soon as `base` arrives (without caching the interim page to disk), never paints twice while moving, and upgrades to the full `base + relief` page once `relief` arrives.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureDrawsBaseBeforeReliefOnStillBarePagesAndNeverDoublesWhileMoving() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "base-before-relief-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let releaseRelief = OSAllocatedUnfairLock(initialState: false)
+        let feed = TileFeed(folder: folder, fetch: { url in
+            if url.path.contains("relief.vt") {
+                while !releaseRelief.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+            }
+            return (minimalPbf, 200)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let store = LandStore()
+        let picture = GroundPicture(memory: 64 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.copyPrepBudget = 1.0
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let anchor = LocalFrame(bern)
+        let cam0 = MapCamera(middle: bern, zoom: 15.5, pitch: 50, bearing: 90, size: CGSize(width: 402, height: 874))
+        let f0 = WorldFrame(cam0, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0)
+        // Seed initial camera pose before starting motion.
+        let cmd0 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd0)
+        _ = picture.prepare(f0, ctx, store, isBusy: false)
+        cmd0.commit(); await cmd0.completed()
+
+        // 1. While the map is moving (different camera every frame) and `relief` is held back: NO page may be painted interim.
+        for i in 0..<15 {
+            feed.deliver()
+            let camMove = MapCamera(middle: CLLocationCoordinate2D(latitude: bern.latitude + Double(i + 1) * 0.0005, longitude: bern.longitude), zoom: 15.5, pitch: 50, bearing: 90, size: CGSize(width: 402, height: 874))
+            let fm = WorldFrame(camMove, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0 + Double(i + 1) * 0.02)
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(fm, ctx, store, isBusy: false)
+            picture.before(cmd, fm, ctx)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let nonRootPaintedWhileMoving = picture.pages.layers.compactMap { $0 }.filter { $0.born != nil && $0.key.level >= 10 }
+        #expect(nonRootPaintedWhileMoving.isEmpty, "moving camera must never draw interim base-only pages before relief arrives")
+
+        // 2. Camera stands still at `cam0` while `relief` is still held back: bare pages paint immediately with `base` only, clearing `isBare` and reaching `isReady` while `isWhole` stays false and nothing interim is written to disk!
+        for i in 0..<120 {
+            feed.deliver()
+            let fs = WorldFrame(cam0, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 3.0 + Double(i) * 0.02)
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(fs, ctx, store, isBusy: false)
+            picture.before(cmd, fs, ctx)
+            cmd.commit(); await cmd.completed()
+            if !picture.isBare && picture.isReady { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(!picture.isBare && picture.isReady, "still bare pages must paint immediately from base before relief arrives")
+        #expect(!picture.isWhole && picture.pages.interim > 0, "isWhole must wait until relief upgrades all interim pages")
+
+        // 3. Release `relief`: all interim pages upgrade to final `base + relief`, `interim` drops to 0, and `isWhole` becomes true!
+        releaseRelief.withLock { $0 = true }
+        for i in 0..<250 {
+            feed.deliver()
+            let fs = WorldFrame(cam0, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 6.0 + Double(i) * 0.02)
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(fs, ctx, store, isBusy: false)
+            picture.before(cmd, fs, ctx)
+            cmd.commit(); await cmd.completed()
+            if picture.isWhole { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(picture.isWhole && picture.pages.interim == 0, "once relief arrives all interim pages must upgrade cleanly (missing=\(picture.numbers.missing), interim=\(picture.pages.interim))")
+        feed.rest()
+    }
 }
 
 private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {

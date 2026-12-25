@@ -50,6 +50,8 @@ final class GroundPicture {
     static let looks = 8
     /// The state of the land all of them were looked up in; nil: not yet.
     private var known: Int?
+    /// Camera pose of the previous frame so interim `base`-only draws never repaint pages while the map moves.
+    private var lastEye = SIMD3<Double>(repeating: .nan), lastLook = SIMD3<Double>(repeating: .nan)
 
     init(memory: Int = 48 << 20) {
         self.memory = memory
@@ -184,7 +186,9 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
+        let cameraStill = lastEye.x.isNaN || (simd_distance(lastEye, frame.eye) < 1 && simd_dot(lastLook, frame.look) > 0.9999)
+        (lastEye, lastLook) = (frame.eye, frame.look)
+        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy, interimAllowed: { [pages] in cameraStill && pages.isBarePage($0) }) || pages.moving || late
         if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
         maker.collectReady(pages.wishes, into: &readyKeys)
@@ -264,13 +268,13 @@ final class GroundPicture {
                 if let shelf = item.take.cacheShelf {
                     pendingSaves.append((item.key, GroundMaker.SendableBuffer(buffer: astcBuf), shelf, item.take.turn))
                 }
-                pages.made(item.key, at: frame.time, count: count, immediate: hidden)
+                pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: item.take.isInterim)
                 copied += 1
             }
             if !precompressed.isEmpty, let e = commands.makeBlitCommandEncoder() {
                 for item in precompressed {
                     GroundASTC.blit(item.take.buffer, to: texture, layer: item.layer, encoder: e)
-                    pages.made(item.key, at: frame.time, count: count, immediate: hidden)
+                    pages.made(item.key, at: frame.time, count: count, immediate: hidden, isInterim: false)
                     copied += 1
                 }
                 e.endEncoding()
@@ -307,14 +311,14 @@ final class GroundPicture {
         }
         guard let e = commands.makeBlitCommandEncoder() else { return }
         for (key, layer) in coming {
-            guard let buffer = maker.takeReady(key, frame: count) else {
+            guard let take = maker.takeReadyInfo(key, frame: count) else {
                 pages.leave(key)
                 continue
             }
-            e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+            e.copy(from: take.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
                    to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
             e.generateMipmaps(for: views[layer])
-            pages.made(key, at: frame.time, count: count, immediate: hidden)
+            pages.made(key, at: frame.time, count: count, immediate: hidden, isInterim: take.isInterim)
             copied += 1
         }
         e.endEncoding()
@@ -377,8 +381,8 @@ final class GroundPicture {
 
     /// Seconds the pages took to make, in the background.
     var took: [Double] { maker.took }
-    /// Nearly all pages of this frame are there.
-    var isReady: Bool { pages.wanted > 0 && pages.lacking * 5 <= pages.wanted }
+    /// Nearly all pages of this frame are there (interim `base`-only bare pages count as ready while `isWhole` still waits for `relief`).
+    var isReady: Bool { pages.wanted > 0 && pages.lackingWithoutInterim * 5 <= pages.wanted }
     /// All of them, and each fully shown.
     var isWhole: Bool { pages.wanted > 0 && pages.lacking == 0 && !pages.moving }
     /// Pages are being made, wait to be copied, still fade in, or are missing and can be had; or it is still being looked up how high the land in them is, which says how many are wanted.

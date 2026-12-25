@@ -48,7 +48,7 @@ final class GroundMaker {
     private(set) var useASTC = false
     private struct ReadyItem {
         var key: TileKey, buffer: any MTLBuffer, rank: Float
-        var isPrecompressed: Bool, cacheShelf: TileShelf?, turn: Int
+        var isPrecompressed: Bool, isInterim: Bool, cacheShelf: TileShelf?, turn: Int
     }
     private var ready: [ReadyItem] = []
     private var making: [TileKey: (task: Task<Void, Never>, isCache: Bool)] = [:]
@@ -281,7 +281,9 @@ final class GroundMaker {
             }
             for i in 0..<self.count(kind, w.key) {
                 let j = need(kind, w.key, i)
-                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
+                // Rank `relief` behind `base` on `vectortiles.geo.admin.ch` (>= urgentGroundRank) so `base` paints bare ground first without holding back `3d.geo.admin.ch` once `base` finishes.
+                let r: Float = (kind != .photo && i == 1) ? max(w.rank + 60, TileQueue.urgentGroundRank + w.rank) : w.rank
+                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, r) }
             }
         }
         if !scanning {
@@ -343,7 +345,7 @@ final class GroundMaker {
     /// Where a page is kept. Those below `BridgePart.level` look the same with and without bridges and share a shelf, also while it is not known which bridges there are.
     private func shelf(_ kind: Kind, _ page: TileKey) -> TileShelf? { pageShelf(for: kind, usesDecks: kind.look != kind.coarse && page.level >= BridgePart.level) }
 
-    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
+    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool, interimAllowed: (TileKey) -> Bool = { _ in false }) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
         if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if sources.isEmpty {
@@ -390,9 +392,19 @@ final class GroundMaker {
                     if canCache { makeFromCache(w.key, w.rank, popCacheBuffer(), pageShelf, feed) }
                     continue
                 }
-                if canDraw, (0..<self.count(kind, w.key)).allSatisfy({ let j = need(kind, w.key, $0); return tiles[j] != nil || nothing.contains(j) }) {
-                    let worker = pickWorker(for: w.key)
-                    make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: pageShelf)
+                if canDraw {
+                    let tileCount = self.count(kind, w.key)
+                    let haveAll = (0..<tileCount).allSatisfy { let j = need(kind, w.key, $0); return tiles[j] != nil || nothing.contains(j) }
+                    if haveAll {
+                        let worker = pickWorker(for: w.key)
+                        make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: pageShelf, isInterim: false)
+                    } else if kind != .photo, tileCount == 2, interimAllowed(w.key) {
+                        let baseJob = need(kind, w.key, 0)
+                        if tiles[baseJob] != nil || nothing.contains(baseJob) {
+                            let worker = pickWorker(for: w.key)
+                            make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: nil, isInterim: true)
+                        }
+                    }
                 }
             }
         }
@@ -451,6 +463,7 @@ final class GroundMaker {
     struct ReadyTake {
         let buffer: any MTLBuffer
         let isPrecompressed: Bool
+        let isInterim: Bool
         let cacheShelf: TileShelf?
         let turn: Int
     }
@@ -460,7 +473,7 @@ final class GroundMaker {
         guard let i = ready.firstIndex(where: { $0.key == key }) else { return nil }
         let item = ready.remove(at: i)
         if item.isPrecompressed { astcLeaving.append((item.buffer, frame)) } else { leaving.append((item.buffer, frame)) }
-        return ReadyTake(buffer: item.buffer, isPrecompressed: item.isPrecompressed, cacheShelf: item.cacheShelf, turn: item.turn)
+        return ReadyTake(buffer: item.buffer, isPrecompressed: item.isPrecompressed, isInterim: item.isInterim, cacheShelf: item.cacheShelf, turn: item.turn)
     }
 
     /// Claims a ready page's staging buffer for GPU copy in `frame`; returns nil if it is no longer ready.
@@ -481,7 +494,7 @@ final class GroundMaker {
             }
             if turn == self.turn, isWhole, ok {
                 if took.count < 1000 { took.append(seconds) }
-                ready.append(ReadyItem(key: key, buffer: buffer, rank: rank, isPrecompressed: isASTC, cacheShelf: nil, turn: turn))
+                ready.append(ReadyItem(key: key, buffer: buffer, rank: rank, isPrecompressed: isASTC, isInterim: false, cacheShelf: nil, turn: turn))
                 if feed.restCount == restCount { feed.arrived() }
                 return
             }
@@ -496,7 +509,7 @@ final class GroundMaker {
         making[key] = (task, true)
     }
 
-    private func make(_ kind: Kind, _ key: TileKey, _ rank: Float, _ buffer: any MTLBuffer, _ feed: TileFeed, worker: Int, pageShelf: TileShelf?) {
+    private func make(_ kind: Kind, _ key: TileKey, _ rank: Float, _ buffer: any MTLBuffer, _ feed: TileFeed, worker: Int, pageShelf: TileShelf?, isInterim: Bool) {
         let to = Memory(to: buffer.contents()), turn = turn, drawing = drawings[worker], bridges = decks, isASTC = useASTC
         workerLoad[worker] += 1
         makingDrawCount += 1
@@ -507,8 +520,8 @@ final class GroundMaker {
                 if x == -1 || x == 2, y == -1 || y == 2 { continue }
                 if let t = tiles[TileQueue.Job(source: sources[0], key: TileKey(Int(key.level) + 1, Int(key.x) * 2 + x, Int(key.y) * 2 + y))] { photos.append((t.blob, x, y)) }
             } }
-        } else { needed = (0..<count(kind, key)).map { tiles[need(kind, key, $0)]?.blob } }
-        let cacheShelf = (pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
+        } else { needed = (0..<count(kind, key)).map { i in (isInterim && i == 1) ? nil : tiles[need(kind, key, i)]?.blob } }
+        let cacheShelf = (!isInterim && pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
         let task = Task {
             let (seconds, rawCopy) = await Self.renderPage(kind, key, drawing: drawing, bridges: bridges, photos: photos, needed: needed, to: to, shouldCopy: !isASTC && cacheShelf != nil)
             let isWhole = !Task.isCancelled
@@ -519,7 +532,7 @@ final class GroundMaker {
                 workerLoad[worker] = max(0, workerLoad[worker] - 1)
             }
             if turn == self.turn, isWhole {
-                ready.append(ReadyItem(key: key, buffer: buffer, rank: rank, isPrecompressed: false, cacheShelf: isASTC ? cacheShelf : nil, turn: turn))
+                ready.append(ReadyItem(key: key, buffer: buffer, rank: rank, isPrecompressed: false, isInterim: isInterim, cacheShelf: isASTC ? cacheShelf : nil, turn: turn))
                 if let rawCopy, let cacheShelf {
                     saveCompressedPage(rawCopy, into: cacheShelf, key: key, turn: turn)
                 }
