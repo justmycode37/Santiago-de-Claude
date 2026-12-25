@@ -2,18 +2,15 @@
 """Makes `Resources/Data/Map/cableways.bin`: every cableway of Switzerland for the 3D map, with its supports, how high the rope is on each and how far it hangs between them.
 What it is made from and how good it is: `ios/docs/cableways.md`. `CablewayFile` in the app reads it, `prove-cableways.py` checks it.
 
-The file: "SNCW", a version, how long the rest is, then all of it packed with raw deflate: the numbers of lines and spots, and columns, each with its length before it (see `write`).
-
 Usage: ~/Library/Caches/santiago-landmarks/venv/bin/python ios/scripts/make-cableways.py [--only "Titlis,Eiger Express"]      (numpy, scipy)"""
-import argparse, collections, json, math, pathlib, struct, sys, zlib
-from concurrent.futures import ThreadPoolExecutor
+import argparse, collections, json, math, pathlib, pickle, zlib
 import numpy as np
 from scipy.spatial import cKDTree
+import cableway_file, cableway_fit, cableway_scan
 import cableway_sources as src
-from swiss_land import degrees, land
+from cableway_file import LEAN
 
 OUT, FACTS = src.ROOT / "ios/Santiago/Resources/Data/Map/cableways.bin", src.ROOT / "ios/scripts/cableway-facts.json"
-VERSION = 1
 KINDS = TRAM, GONDOLA, CHAIR, MIXED, FUNITEL, DRAG, GOODS = range(7)
 KIND_NAMES = "tram gondola chair mixed funitel drag goods".split()
 SPOTS = STATION, TUBE, LATTICE, PORTAL, ROCK, BEND = range(6)
@@ -63,6 +60,17 @@ class Index:
     def near(self, line, far=NEAR + 25): return sorted({int(self.of[k]) for ks in self.tree.query_ball_point(along(line), far) for k in ks})
 
 
+def gone(ropes, mapped):
+    """Why a rope is not to be drawn, for each that is out of use or taken down: the survey says so; OpenStreetMap has a line there and none that runs; or it is a drag lift that no map but the survey's has (of 100 others 97 are there)."""
+    at, out = Index([m["line"] for m in mapped]), {}
+    for r in ropes:
+        there = [mapped[k]["runs"] for k in at.near(r["points"]) if share(r["points"], mapped[k]["line"])[0] > 0.6]
+        if r["closed"]: out[r["id"]] = "the survey has them as out of service"
+        elif there and not any(there): out[r["id"]] = "OpenStreetMap has them as disused, abandoned or razed"
+        elif not there and OF_TLM[r["kind"]] == DRAG: out[r["id"]] = "drag lifts that OpenStreetMap does not have"
+    return out
+
+
 def match(ropes, federal, mapped):
     """Gives each rope the lines of the BAV and of OpenStreetMap that run along it; and the BAV's lines that no rope runs along."""
     at, left = Index([r["points"] for r in ropes]), []
@@ -84,12 +92,13 @@ def match(ropes, federal, mapped):
         if covered.mean() > 0.8:
             for k, *_ in best: ropes[k]["federal"].append(f)
         else: left.append(f)
+    mapped = [m for m in mapped if m["runs"]]
     if not mapped: return left
     osm = Index([m["line"] for m in mapped])
-    for r in ropes + [dict(points=f["line"], new=f) for f in left]:
+    for r in ropes:
         found = [(share(r["points"], mapped[k]["line"]), mapped[k]) for k in osm.near(r["points"])]
         found = [(off, m) for (part, off), m in found if part > 0.7 and m["tags"]["aerialway"] not in ("station", "zip_line", "magic_carpet")]
-        r.get("new", r)["map"] = min(found, key=lambda m: m[0])[1] if found else None
+        r["map"] = min(found, key=lambda m: m[0])[1] if found else None
     return left
 
 
@@ -153,87 +162,131 @@ def spots(kind, points, supports, ends_at):
     return [o for i, o in enumerate(out) if not (o[4] == STATION and 0 < i < len(out) - 1 and out[i - 1][4] == STATION)]
 
 
-def sags(kind, sp, pull=None):
-    """How far the rope hangs through after each spot: by its weight, its pull and the span."""
-    c, out = pull or USUAL[kind][4], []
-    for a, b in zip(sp, sp[1:]):
-        wide, high = math.hypot(b[0] - a[0], b[1] - a[1]), b[3] - a[3]
-        out.append(c * wide * wide * (1 + (high / max(1, wide)) ** 2) / 8)
+def measure(lines):
+    """Puts in what the laser scan shows: sags, the height of the rope on its supports, how far apart the two directions are, and what kind of masts carry a cable car. What it does not show gets what the rest of the same rope says, then what is usual."""
+    some = [l for l in lines if l["kind"] <= FUNITEL]
+    # (a bend in a station carries nothing; what lies close behind another support is of one with it)
+    solid = lambda l: [i for i, s in enumerate(l["spots"]) if s[4] != BEND]
+    jobs = [(k, [l["spots"][i] for i in solid(l)], l["pull"], 2.5, l["kind"] in (TRAM, FUNITEL) or l["ropes"] > 1) for k, l in enumerate(some)]
+    # (minutes of work: kept for each rope as long as neither it nor the way of measuring changes)
+    how = zlib.crc32(pathlib.Path(cableway_fit.__file__).read_bytes() + str(len(list(cableway_scan.FOLDER.glob("*.npz")))).encode())
+    f = src.FOLDER / f"measured-{how:08x}.pickle"
+    kept = pickle.loads(f.read_bytes()) if f.exists() else {}
+    if new := [j for j in jobs if repr(j[1:]) not in kept]:
+        print(f"measuring {len(new)} of {len(jobs)} ropes", flush=True)
+        got = cableway_fit.lines(cableway_scan.FOLDER, new)
+        kept |= {repr(j[1:]): got[j[0]] for j in new}
+        for old in src.FOLDER.glob("measured-*.pickle"): old.unlink()
+        f.write_bytes(pickle.dumps(kept))
+    found = [kept[repr(j[1:])] for j in jobs]
+    pulls = collections.defaultdict(list)
+    for k, l in enumerate(some):
+        at, (spans, high, gauge, masts, years, across, feet) = solid(l), found[k]
+        sp = [l["spots"][i] for i in at]
+        lever = levers(sp)
+        ok = [i for i, f in enumerate(spans) if f]
+        l["scan"], l["seen"] = max(years, default=0), sum(lever[i] ** 0.5 for i in ok) / max(1e-9, sum(v ** 0.5 for v in lever))
+        if ok:
+            w = np.array([min(1, spans[i][1]) * lever[i] for i in ok])
+            l["pull"] = float(np.clip(sum(spans[i][0] * w[n] for n, i in enumerate(ok)) / sum(lever[i] * w[n] for n, i in enumerate(ok)), 0.4 * l["pull"], 1.6 * l["pull"]))
+            if l["seen"] > 0.4: pulls[l["kind"], l["ropes"]].append(l["pull"])
+        if gauge and 1.8 < gauge < 16: l["gauge"], l["wide"] = gauge, True
+        l["fit"], l["leans"] = {}, {}
+        for n, i in enumerate(at):
+            x, y, land_, rope, kind = l["spots"][i]
+            if kind != STATION and 0 < n < len(at) - 1:
+                a, b = sp[n - 1], sp[n + 1]
+                dx, dy = (b[0] - a[0]) / (r := math.hypot(b[0] - a[0], b[1] - a[1])), (b[1] - a[1]) / r
+                side = float(np.mean(across[n])) if across[n] else 0.0
+                if 0.3 < abs(side) < 4: x, y, land_ = x - dy * side, y + dx * side, None
+            # (stations keep the survey's height: a rope runs level through them, the parabola does not)
+            if high[n] and kind != STATION: rope += high[n][0] if high[n][1] > 1 else high[n][0] / 2
+            if masts[n] and kind in (TUBE, LATTICE, PORTAL) and (l["kind"] in (TRAM, FUNITEL) or l["ropes"] > 1): kind = {"tube": TUBE, "lattice": LATTICE, "portal": PORTAL}[masts[n]]
+            l["spots"][i] = (x, y, land_, rope, kind)
+            if spans[n]: l["fit"][i] = spans[n]
+            if feet[n] is not None: l["leans"][i] = feet[n]
+    moved = [(l, i) for l in some for i, s in enumerate(l["spots"]) if s[2] is None]
+    for (l, i), g in zip(moved, src.lands([l["spots"][i][:2] for l, i in moved])): l["spots"][i] = (*l["spots"][i][:2], float(g), *l["spots"][i][3:])
+    usual = {k: float(np.median(v)) for k, v in pulls.items()}
+    print("weight over pull, by the scan: " + ", ".join(f"{KIND_NAMES[k]}{'' if r == 1 else f' on {r} ropes'} {v:.2e} ({len(pulls[k, r])} lines, {np.percentile(pulls[k, r], 10):.1e} to {np.percentile(pulls[k, r], 90):.1e})" for (k, r), v in sorted(usual.items())))
+    for l in some:
+        if not l["fit"]: l["pull"] = usual.get((l["kind"], l["ropes"]), l["pull"])
+    return usual
+
+
+def leaning(lines):
+    """Puts in for each spot how many metres the foot of its mast is from the head, along the line from the spot before to the one after, and the land there. Masts stand about square to the rope: the scan's 465 of every fifth line lean by 0.55 of
+    its slope in the middle, and the others are taken to do so too."""
+    some = []
+    for l in lines:
+        sp, l["feet"], l["below"] = l["spots"], [0.0] * len(l["spots"]), [s[2] for s in l["spots"]]
+        for i, s in enumerate(sp):
+            if s[4] not in (TUBE, LATTICE, PORTAL) or l["kind"] >= DRAG: continue
+            (ax, ay, _, az, _), (bx, by, _, bz, _) = sp[i - 1], sp[i + 1]
+            slopes = [math.atan2(s[3] - az, math.hypot(s[0] - ax, s[1] - ay)), math.atan2(bz - s[3], math.hypot(bx - s[0], by - s[1]))]
+            some.append((l, i, l.get("leans", {}).get(i, LEAN * math.tan(sum(slopes) / 2)), (bx - ax) / (d := max(1.0, math.hypot(bx - ax, by - ay))), (by - ay) / d))
+    # (the foot is on other land than what is below the head, and that much longer or shorter is the mast)
+    for _ in range(2):
+        for l, i, k, *_ in some: l["feet"][i] = k * (l["spots"][i][3] - l["below"][i])
+        for (l, i, *_), g in zip(some, src.lands([(l["spots"][i][0] + x * l["feet"][i], l["spots"][i][1] + y * l["feet"][i]) for l, i, _, x, y in some])):
+            if g == g: l["below"][i] = float(g)
+
+
+def levers(sp):
+    """Of each span: its sag for each part of weight over pull."""
+    return [((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[3] - a[3]) ** 2) / 8 for a, b in zip(sp, sp[1:])]
+
+
+def sagging(l):
+    """The sags of a line: measured ones, drawn to what the whole rope says where little of a span was seen."""
+    out = []
+    for i, v in enumerate(levers(l["spots"])):
+        f = l.get("fit", {}).get(i)
+        # (a span that a bend divides is no longer the one measured)
+        if f and l["spots"][i + 1][4] != BEND and l["spots"][i][4] != BEND:
+            out.append(max(0.0, (f[1] * f[0] + 0.15 * l["pull"] * v) / (f[1] + 0.15)))
+        else: out.append(l["pull"] * v)
     return out + [0.0]
 
 
 def clear(lines, step=20.0):
-    """No rope hangs lower than what runs on it needs: where the usual sag would bring it down to the land, it is pulled tighter. Returns the spans where even a straight rope would touch it."""
-    spans = [(l, i, a, b) for l in lines for i, (a, b) in enumerate(zip(l["spots"], l["spots"][1:]))]
-    count = np.array([max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / step)) for _, _, a, b in spans])
+    """No rope hangs lower than what runs on it needs: where the usual sag would bring it down to the land, it is pulled tighter. Returns the spans where even a straight rope would touch it, and by how much."""
+    spans = [(l, i, a, b, s[i], s[-1] - s[i]) for l in lines for s in [chain(np.array([p[:2] for p in l["spots"]]))] for i, (a, b) in enumerate(zip(l["spots"], l["spots"][1:]))]
+    count = np.array([max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / step)) for _, _, a, b, *_ in spans])
     of = np.repeat(np.arange(len(spans)), count)
     t = (np.arange(len(of)) - np.repeat(np.cumsum(count) - count, count) + 0.5) / count[of]
     a, b = (np.array([s[k][:4] for s in spans])[of] for k in (2, 3))
     p = a + (b - a) * t[:, None]
-    f = src.FOLDER / "land-below.npz"
-    if not f.exists() or not np.array_equal((kept := np.load(f))["at"], p[:, :2].round(1)):
-        with ThreadPoolExecutor(4) as pool: high = np.concatenate(list(pool.map(land, [p[i:i + 1500, :2] for i in range(0, len(p), 1500)])))
-        np.savez(f, at=p[:, :2].round(1), high=high)
-        kept = np.load(f)
     need = np.array([NEEDS[s[0]["kind"]] for s in spans])[of]
-    # (near a station or a low support what hangs there comes down to the land by itself)
+    # (near a low support what hangs there comes down to the land by itself; and a station lies in its land, or the land's model in the station)
     need = np.minimum(need, np.minimum(a[:, 3] - a[:, 2] + 40 * t, b[:, 3] - b[:, 2] + 40 * (1 - t)))
-    room = (p[:, 3] - kept["high"] - need) / (4 * t * (1 - t))
-    most, low = np.full(len(spans), np.inf), []
-    np.minimum.at(most, of, room)
+    on = np.hypot(*(p - a)[:, :2].T)
+    start, to = (np.array([s[k] for s in spans])[of] for k in (4, 5))
+    out = np.minimum(start + on, to - on) > 40
+    room = np.where(out, p[:, 3] - src.lands(p[:, :2]) - need, np.inf)
+    most, least = np.full(len(spans), np.inf), np.full(len(spans), np.inf)
+    np.minimum.at(most, of, room / (4 * t * (1 - t)))
+    np.minimum.at(least, of, room + need)
     for (l, i, *_), m in zip(spans, most):
         if m < l["sags"][i]: l["sags"][i] = max(0.0, float(m))
-        if m < 0: low.append((l, i, float(m)))
-    return low
-
-
-def varints(values):
-    out = bytearray()
-    for v in values:
-        v = int(v)
-        while v > 127: out.append(v & 127 | 128); v >>= 7
-        out.append(v)
-    return bytes(out)
-
-
-def signed(values): return varints([(int(v) << 1) ^ (int(v) >> 63) for v in values])
-
-
-def write(lines):
-    """Lines: how many spots, kind (+ 128: measured), id, lower and upper stop, gauge (cm), ropes, vehicles, persons, names (a line each). Spots: kind; longitude, latitude (half a millionth of a degree · 4) and land (dm), each as the step
-    from the one before; the rope over the land and its sag (dm)."""
-    n, sp = lines, [s for l in lines for s in l["spots"]]
-    lon, lat = degrees([s[0] for s in sp], [s[1] for s in sp])
-    steps = lambda v: signed(np.diff(np.concatenate([[0], np.rint(v).astype(np.int64)])))
-    cols = [varints(len(l["spots"]) for l in n), bytes(l["kind"] | l["measured"] << 7 for l in n), b"".join(struct.pack("<I", l["id"]) for l in n), varints(l["stops"][0] for l in n), varints(l["stops"][1] for l in n),
-            varints(round(l["gauge"] * 100) for l in n), bytes(l["ropes"] for l in n), varints(l["cabins"] for l in n), varints(l["seats"] for l in n), "\n".join(l["name"].replace("\n", " ") for l in n).encode(),
-            bytes(s[4] for s in sp), steps(lon * 5e5), steps(lat * 5e5), steps(np.array([s[2] for s in sp]) * 10)]
-    cols += [signed(round(s[3] * 10) - round(s[2] * 10) for s in sp), varints(round(v * 10) for l in n for v in l["sags"])]
-    raw = struct.pack("<II", len(n), len(sp)) + b"".join(struct.pack("<I", len(c)) + c for c in cols)
-    c = zlib.compressobj(9, zlib.DEFLATED, -15)
-    return b"SNCW" + struct.pack("<II", VERSION, len(raw)) + c.compress(raw) + c.flush()
+    return [(l, i, float(v)) for (l, i, *_), v in zip(spans, least) if v < 0]
 
 
 def build():
     facts = json.loads(FACTS.read_text())
-    ropes = [r for r in src.surveyed() if r["kind"] in OF_TLM and not r["closed"] and len(r["points"]) > 1]
+    ropes = [r for r in src.surveyed() if r["kind"] in OF_TLM and len(r["points"]) > 1]
     federal, (mapped, pylons), stops = src.federal(), src.mapped(), src.stops()
+    out_of_use = gone(ropes, mapped)
+    print(f"{len(out_of_use)} ropes out of use are left out: " + "; ".join(f"{n} {why}" for why, n in collections.Counter(out_of_use.values()).items()))
+    print("  of these for people: " + ", ".join(f"{r['name']} ({r['kind']})" for r in ropes if r["id"] in out_of_use and OF_TLM[r["kind"]] < DRAG))
+    ropes = [r for r in ropes if r["id"] not in out_of_use]
     left = match(ropes, federal, mapped)
-    # what the survey does not have yet: the BAV's own line, its supports at a usual height
-    for f in left:
-        p = f["line"]
-        if len(f["supports"]):
-            _, s = beside(f["supports"], p)
-            p = np.concatenate([p[:1], f["supports"][np.argsort(s)], p[-1:]])
-        kind = {"Sessel": "Sesselbahn", "Kabine": "Gondelbahn" if f["nr"].startswith("72") else "Luftseilbahn"}.get(f["on"], "Gondelbahn")
-        g = land(p)
-        up = {"Sesselbahn": 11.5, "Gondelbahn": 14.0, "Luftseilbahn": 25.0}[kind]
-        z = g + np.where(np.isin(np.arange(len(p)), (0, len(p) - 1)), 5.5, up)
-        ropes.append(dict(id=f["nr"], kind=kind, name=f["name"], year=f["since"], points=np.column_stack([p, z, g]), federal=[f], map=f["map"], usual=True))
+    # (looked at one by one: replaced by a newer rope that the survey has, or drawn wrongly by the BAV; OpenStreetMap has none of them either)
+    print(f"{len(left)} lines of the BAV without a rope are left out: " + ", ".join(f"{f['nr']} {f['name']}" for f in left))
     at, out = cKDTree([s[2] for s in stops]), []
     for r in ropes:
         nrs = [f["nr"] for f in r["federal"]]
-        fact = next((facts[k] for k in (*nrs, r["id"][:8]) if k in facts), {})
+        fact = facts.get(r["id"][:8], {})
         kind, p = kind_of(OF_TLM[r["kind"]], r, fact), r["points"]
         if p[0, 2] > p[-1, 2]: p = p[::-1]
         long = chain(p)[-1]
@@ -254,10 +307,13 @@ def build():
         gauge, carry = fact.get("gauge", gauge), fact.get("ropes", carry)
         cabins, seats = vehicles(kind, long, (r["map"] or {"tags": {}})["tags"], fact)
         name = fact.get("name") or r["name"] or (nrs and r["federal"][0]["name"]) or (r["map"] or {"tags": {}})["tags"].get("name", "")
-        out.append(dict(kind=kind, id=zlib.crc32(r["id"].encode()), name=name if kind != GOODS else "", stops=(stop(p[0]), stop(p[-1])), gauge=gauge, ropes=carry, cabins=min(2000, cabins), seats=seats,
-                        spots=sp, sags=sags(kind, sp, PULL_3S if kind == GONDOLA and carry > 1 else None), measured=not r.get("usual"), year=r["year"], nrs=nrs, federal=r["federal"]))
+        out.append(dict(kind=kind, id=int(r["id"][:8], 16), name=name if kind != GOODS else "", stops=(stop(p[0]), stop(p[-1])), gauge=gauge, ropes=carry, cabins=min(2000, cabins), seats=seats,
+                        spots=sp, pull=PULL_3S if kind == GONDOLA and carry > 1 else USUAL[kind][4], measured=True, year=r["year"], nrs=nrs, federal=r["federal"]))
+    measure(out)
+    leaning(out)
+    for l in out: l["sags"] = sagging(l)
     low = clear(out)
-    print(f"{len(low)} spans go through the land: " + ", ".join(f"{l['name'] or KIND_NAMES[l['kind']]} {m:.0f} m" for l, _, m in sorted(low, key=lambda v: v[2])[:12]))
+    print(f"{len(low)} spans go through the land, even if straight ({sum(l['kind'] <= FUNITEL for l, *_ in low)} of them for people): " + ", ".join(f"{l['name'] or KIND_NAMES[l['kind']]} {m:.0f} m" for l, _, m in sorted(low, key=lambda v: v[2])[:12]))
     return sorted(out, key=lambda l: (round(l["spots"][0][0] / 5000), l["spots"][0][1]))
 
 
@@ -267,7 +323,10 @@ def main():
     a = a.parse_args()
     lines = build()
     if a.only: lines = [l for l in lines if any(w.strip().lower() in l["name"].lower() for w in a.only.split(","))]
-    OUT.write_bytes(write(lines))
+    OUT.write_bytes(data := cableway_file.pack(lines))
+    for l, there in zip(lines, cableway_file.read(data), strict=True):
+        s = np.array([(*s, *more) for s, *more in zip(l["spots"], l["sags"], l["feet"], l["below"])])
+        assert (np.abs(there["spots"] - s) < [0.3, 0.3, 0.06, 0.06, 0.1, 0.06, 0.06, 0.06]).all(), l["name"]
     n = collections.Counter(l["kind"] for l in lines)
     print(f"{OUT.name}: {len(lines)} lines ({', '.join(f'{n[k]} {w}' for k, w in enumerate(KIND_NAMES))}), {sum(len(l['spots']) for l in lines)} spots, {OUT.stat().st_size / 1000:.0f} KB")
 

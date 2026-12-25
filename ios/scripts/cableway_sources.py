@@ -2,9 +2,10 @@
 
 - BAV, "Seilbahnen mit Bundeskonzession": the lines with a federal licence, their stations with the timetable's numbers, their supports (places, no heights).
 - swissTLM3D, `TLM_UEBRIGE_BAHN`: all ropes, those with a cantonal licence, drag lifts and ropeways for goods too, each point with the surveyed height of the rope.
-- OpenStreetMap: persons in a cabin, capacity, supports, by Overpass.
+- OpenStreetMap: persons in a cabin, capacity, supports, and what is out of use, by Overpass.
 - The timetable's stops: `platforms.js` of the web app."""
 import io, json, os, pathlib, sqlite3, struct, sys, time, urllib.parse, urllib.request, zipfile
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -15,7 +16,7 @@ from swiss_land import land, metres
 AGENT = {"User-Agent": "MapClient/1.0"}
 BAV = "https://data.geo.admin.ch/ch.bav.seilbahnen-bundeskonzession/seilbahnen-bundeskonzession/seilbahnen-bundeskonzession_2056_de.gpkg"
 OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
-QUERY = """[out:json][timeout:300];area["ISO3166-1"="CH"][admin_level=2]->.ch;(way(area.ch)["aerialway"];node(area.ch)["aerialway"="pylon"];);out body geom;"""
+QUERY = """[out:json][timeout:300];area["ISO3166-1"="CH"][admin_level=2]->.ch;(way(area.ch)[~"^(disused:|abandoned:|razed:|demolished:|removed:)?aerialway$"~"."];node(area.ch)["aerialway"="pylon"];);out body geom;"""
 FOLDER = pathlib.Path.home() / "Library/Caches/santiago-cableways"
 
 
@@ -98,14 +99,39 @@ def _ask():
     raise SystemExit("Overpass does not answer")
 
 
+def _runs(tags):
+    """Whether OpenStreetMap says of a line that it is there and in use."""
+    return tags.get("aerialway", "razed") not in ("razed", "construction", "proposed", "disused", "abandoned") and "yes" not in (tags.get("disused"), tags.get("abandoned")) and tags.get("operational_status") not in ("closed", "abandoned", "out_of_order")
+
+
 def mapped():
-    """OpenStreetMap's lines (tags, points in LV95), and its pylons."""
+    """OpenStreetMap's lines (tags, points in LV95, whether they run), and its pylons."""
     all_ = json.loads(_kept("osm.json", _ask).read_text())["elements"]
-    ways = [e for e in all_ if e["type"] == "way" and "aerialway" in e["tags"] and len(e.get("geometry", [])) > 1]
+    ways = [e for e in all_ if e["type"] == "way" and len(e.get("geometry", [])) > 1]
     e, n = metres([p["lon"] for w in ways for p in w["geometry"]], [p["lat"] for w in ways for p in w["geometry"]])
     points = np.split(np.column_stack([e, n]), np.cumsum([len(w["geometry"]) for w in ways])[:-1])
     pylons = [e for e in all_ if e["type"] == "node" and e["tags"].get("aerialway") == "pylon"]
-    return [dict(tags=w["tags"], id=w["id"], line=p) for w, p in zip(ways, points)], np.column_stack(metres([p["lon"] for p in pylons], [p["lat"] for p in pylons]))
+    return [dict(tags=w["tags"], id=w["id"], line=p, runs=_runs(w["tags"])) for w, p in zip(ways, points)], np.column_stack(metres([p["lon"] for p in pylons], [p["lat"] for p in pylons]))
+
+
+def lands(places):
+    """`land`, with every place asked for once only: nan beyond the border."""
+    f, p = FOLDER / "lands.npz", np.round(np.asarray(places, float).reshape(-1, 2), 1)
+    keys = np.rint(p[:, 0] * 10).astype(np.int64) * 10 ** 8 + np.rint(p[:, 1] * 10).astype(np.int64)
+    if f.exists():
+        with np.load(f) as d: at, high = d["at"], d["high"]
+    else: at, high = np.zeros(0, np.int64), np.zeros(0)
+    new, first = np.unique(keys, return_index=True)
+    fresh = ~np.isin(new, at)
+    if fresh.any():
+        ask = p[first[fresh]]
+        with ThreadPoolExecutor(4) as pool: got = np.concatenate(list(pool.map(land, [ask[i:i + 1900] for i in range(0, len(ask), 1900)])))
+        at, high = np.concatenate([at, new[fresh]]), np.concatenate([high, got])
+        o = np.argsort(at)
+        at, high = at[o], high[o]
+        np.savez(half := f.with_suffix(f".{os.getpid()}.npz"), at=at, high=high)
+        half.replace(f)
+    return high[np.searchsorted(at, keys)]
 
 
 def stops():
@@ -115,6 +141,12 @@ def stops():
     found = [(int(k), v[0], v[2][0][0] / 1e5, v[2][0][1] / 1e5) for k, v in all_.items() if v[1] == "c" and v[2]]
     e, n = metres([f[2] for f in found], [f[3] for f in found])
     return [(k, name, np.array([x, y])) for (k, name, *_), x, y in zip(found, e, n)]
+
+
+def funiculars():
+    """Places on the tracks and at the ends of all funiculars, which the timetable has as cableways too: `funiculars.txt`, and the BAV's."""
+    db = sqlite3.connect(f"file:{_kept('bav.gpkg', lambda: _get(BAV))}?mode=ro", uri=True)
+    return np.array([_shape(g) for g, in db.execute("select t.geom from Station t join Anlage a on t.rAnlage = a.xtf_id where Bahntyp = 'Standseilbahn'")])
 
 
 if __name__ == "__main__":
