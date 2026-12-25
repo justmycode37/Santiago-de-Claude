@@ -43,6 +43,14 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual([picked.from.title, "\(picked.at)"], ["Home", "\(t.journey.dep)"], "a start picked is told")
     }
 
+    /// From on board it is looked for early enough to walk to the platform of the stop passed last.
+    func testAJourneyFromOnBoardIsFoundAgain() {
+        var leg = Fx.ride("ic", line: Fx.ic, headsign: "Zug", from: Fx.call(1, "Bern", dep: Fx.at(10)), to: Fx.call(2, "Zug", arr: Fx.at(60)))
+        leg.ride.onboard = true
+        let t = JourneyTimeline(Journey(Fx.journey("on", [leg])), destination: "Home")
+        XCTAssertEqual(t.shown(from: me, to: home, arriveBy: false, options: nil).at, Int(Fx.at(5)))
+    }
+
     func testALinkToWhereTheSenderIsEndsAtTheStop() {
         let t = timeline(), all = t.forAll(t.shown(from: home, to: me, arriveBy: true, options: nil))
         XCTAssertEqual([all.to.title, "\(all.at)"], ["Zürich HB", "\(Fx.at(67))"])

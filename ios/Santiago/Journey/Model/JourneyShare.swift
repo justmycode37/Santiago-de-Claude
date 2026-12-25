@@ -20,10 +20,12 @@ nonisolated extension JourneyTimeline {
         }).joined(separator: "\n")
     }
 
+    /// One from on board is looked for from the stop passed last: early enough to walk to its platform (`ABOARD_LEAD_S`).
+    private static let aboardLeadS = 300
     /// The journey on show, to be found again.
     func shown(from: JourneyEnd, to: JourneyEnd, arriveBy: Bool, options: Kante_V1_PlanOptions?) -> SharedJourney {
-        let core = journey.coreKey
-        return SharedJourney(from: from, to: to, arriveBy: arriveBy, at: Int(arriveBy ? journey.arr : journey.dep), rides: journey.ridesKey, options: options,
+        let core = journey.coreKey, lead = rides.first?.legs[0].onboard == true ? Self.aboardLeadS : 0
+        return SharedJourney(from: from, to: to, arriveBy: arriveBy, at: arriveBy ? Int(journey.arr) : Int(journey.dep) - lead, rides: journey.ridesKey, options: options,
                              core: core.isEmpty ? nil : core, via: via)
     }
 
@@ -32,7 +34,7 @@ nonisolated extension JourneyTimeline {
     private func stop(_ c: Kante_V1_StopCall?, viaThere: Bool) -> JourneyEnd? {
         guard let c, c.quay.hasPos, !c.stopName.isEmpty, !viaThere,
               via?.all.contains(where: { $0.place.kanteID == c.quay.stationID }) != true else { return nil }
-        return JourneyEnd(title: c.stopName, at: c.quay.pos.coordinate, kanteID: c.quay.stationID.hasPrefix("st:") ? c.quay.stationID : nil)
+        return JourneyEnd(c)
     }
 
     /// It for a link: not from where the sender is but from the stop it boards at, a minute before (and to the stop,
@@ -147,4 +149,9 @@ nonisolated struct JourneyCopy: Codable, Hashable, Sendable {
     }
     var data: Data? { try? JSONEncoder().encode(self) }
     var title: String { String(localized: "Your journey as it was at \(SwissTime.clock(at.kanteSeconds))") }
+}
+
+nonisolated extension JourneyEnd {
+    /// The stop of a call; its station where it has one.
+    init(_ c: Kante_V1_StopCall) { self.init(title: c.stopName, at: c.quay.pos.coordinate, kanteID: c.quay.stationID.hasPrefix("st:") ? c.quay.stationID : nil) }
 }
