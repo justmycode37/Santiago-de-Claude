@@ -875,6 +875,27 @@ import Testing
         }
     }
 
+    /// Lists of tens of thousands of entries, of next to nothing each, are no building tile; what a real one has a thousand times over is read.
+    @Test func endlessListsInAFileAreRefused() throws {
+        let tri1Raw: [UInt8] = [0, 0, 0, 10, 0, 0, 0, 10, 0].flatMap { le32(UInt32($0)) }
+        let draco = makeWalk0Draco(written: 3, faces: 1, steps: [7], posCoding: 0, posType: 5, posPayload: tri1Raw)
+        let lists = [
+            ("scenes", #"{"nodes":[0]}"#), ("nodes", #"{"mesh":0}"#), ("bufferViews", #"{"byteOffset":0,"byteLength":\#(draco.count)}"#),
+            ("meshes", #"{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}"#),
+        ]
+        for long in lists.map(\.0) {
+            func file(_ more: Int) -> Data {
+                let text = lists.map { name, entry in
+                    let rest = name == long ? String(repeating: ",0", count: more) : ""
+                    return #""\#(name)":[\#(entry)\#(rest)]"#
+                }
+                return wrapB3DM(gltf: "{\(text.joined(separator: ","))}", bin: draco)
+            }
+            #expect(try BuildingFile(file(3000)).meshes.count == 1, "\(long)")
+            #expect(throws: BuildingFile.Failure.damaged, "\(long)") { _ = try BuildingFile(file(70_000)) }
+        }
+    }
+
     /// `TileFeed` runs building decoders with `always: true` so a downloaded tile is decoded and kept even if the map moves on.
     @Test func cancelledTaskStillDecodesCompleteTile() async throws {
         let data = try Self.b3dmFixture()

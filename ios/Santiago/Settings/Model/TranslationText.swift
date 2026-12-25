@@ -47,12 +47,31 @@ nonisolated enum TranslationText {
         return Masked(text: ClearerEnglish.of(out), held: held, hasFormat: hasFormat)
     }
 
-    /// The answer with what was held back in its places; nil when it lost one of them, or has one twice.
+    /// The answer with what was held back in its places; nil when it lost one of them, or has one twice, or a link the text has not.
     static func unmask(_ answer: String, _ masked: Masked) -> String? {
         for i in 0..<masked.held.count where answer.ranges(of: "{\(i + 1)}").count != 1 { return nil }
         guard answer.ranges(of: "**").count == masked.text.ranges(of: "**").count, answer.ranges(of: "](").count == masked.text.ranges(of: "](").count else { return nil }
+        guard !addsLink(answer, to: masked.text) else { return nil }
         let text = masked.hasFormat ? answer.replacing("%", with: "%%") : answer
         return text.replacing(#/\{(\d+)\}/#) { m in Int(m.1).flatMap { masked.held.indices.contains($0 - 1) ? masked.held[$0 - 1] : nil } ?? String(m.0) }
+    }
+
+    /// Whether the answer, as the app shows it, has a link its text has not: SwiftUI makes one of `[a](b)`, and of an address in a text.
+    private static func addsLink(_ answer: String, to source: String) -> Bool {
+        let found = links(answer)
+        return !found.isEmpty && !found.isSubset(of: links(source))
+    }
+
+    /// No link is without one of these, or "www" ("&" begins a sign written as "&#64;").
+    private static let linkSigns = Set(":@]&".utf8)
+
+    /// The links SwiftUI makes of a text; what is filled in stands there as a letter, as an address may go on after it.
+    private static func links(_ s: String) -> Set<URL> {
+        let text = s.replacing(#/\{\d+\}/#, with: "a")
+        // (few texts have one, and reading them all takes its time)
+        guard text.utf8.contains(where: linkSigns.contains) || text.contains("www") else { return [] }
+        let shown = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        return Set(shown?.runs.compactMap(\.link) ?? [])
     }
 
     /// A text without words of its own ("{1} min", "CHF {1}", "AR") says the same everywhere.
@@ -146,7 +165,7 @@ nonisolated enum TranslationText {
     static func write(_ strings: [AppString], texts: [String: String], to url: URL) throws {
         func translation(_ s: String) -> String? {
             let m = mask(s)
-            return texts[m.text].flatMap { unmask($0, m) } ?? (needsRaw(m) ? texts[s] : nil)
+            return texts[m.text].flatMap { unmask($0, m) } ?? (needsRaw(m) ? texts[s].flatMap { addsLink($0, to: s) ? nil : $0 } : nil)
         }
         var plain: [String: String] = [:], counted: [String: Any] = [:]
         for s in strings {
