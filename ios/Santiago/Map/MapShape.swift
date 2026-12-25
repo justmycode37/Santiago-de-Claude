@@ -30,7 +30,7 @@ struct MapShape: Identifiable, Equatable {
     var trim: ClosedRange<Double>?
     /// The parts of a `.line` in a tunnel, in the same shares: in the world in 3D they go through the mountain, on the flat map nothing changes.
     var tunnels: [ClosedRange<Double>] = []
-    /// What a `.line` goes on: in the world in 3D the bridges for that carry it.
+    /// What a `.line` goes on: in the world in 3D the bridges for that carry it. `.lines` on a rope are lifts: from near the world has their ropes instead.
     var on = WorldWay.path
     /// At which zooms it is there; it comes and goes while the map is moved.
     var zooms = ZoomSpan.all
