@@ -333,7 +333,7 @@ final class VehicleLayer: MapLayer {
                         var s = scene
                         s.paints = false
                         g.body(p, s)
-                    } else if !scene.isAside(p.vehicle.id), let at = project.point(p.shown.coordinate, height: scene.height(p, scene.heights(p))) {
+                    } else if !scene.isAside(p.vehicle.id), let at = project.point(p.middle, height: scene.height(p, scene.heights(p))) {
                         g.badge(p.vehicle, at: at, there: p.shown.strength, scene)
                     }
                     isComing = isComing || g.isComing
@@ -878,7 +878,7 @@ final class VehicleGlyph {
         let v = p.vehicle, make = v.make, zoom = s.camera.zoom, perMetre = 1 / s.camera.metresPerPoint
         let W = CGFloat(VehicleLook.width(make, zoom: zoom, pointsPerMetre: perMetre)), words = words(v, signed: zoom >= VehicleLook.signZoom, s), fill = words.fill
         let marked = s.focus == v.id || s.open == v.id
-        let heights = s.heights(p), height = s.height(p, heights), pose = Pose(p.shown.coordinate, height: height, s)
+        let heights = s.heights(p), height = s.height(p, heights), at = p.middle, pose = Pose(at, height: height, s)
         let there = p.shown.strength
         isComing = p.shown.change != nil
         laidAs = (p.stamp, heights?.version)
@@ -897,7 +897,7 @@ final class VehicleGlyph {
         body.position = zero
         body.setAffineTransform(.identity)
         body.opacity = Float(s.alpha(v, faded: 0.55) * there)
-        var middle = s.point(p.shown.coordinate, height: height), lift = W / 2
+        var middle = s.point(at, height: height), lift = W / 2
         if let parts = p.cars {
             if s.paints, dot != nil || cars.count != parts.count { clearBody() }
             stand(parts, p, v, heights, W: W, fill: fill, doors: marked && zoom >= 17, s)
