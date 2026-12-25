@@ -1916,6 +1916,7 @@ import Testing
         let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
         let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.isSeen = true
         let store = LandStore()
         let picture = GroundPicture(memory: 48 << 20)
         try picture.build(gpu)
