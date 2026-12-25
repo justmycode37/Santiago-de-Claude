@@ -134,21 +134,35 @@ nonisolated extension BridgeMesh {
         guard isWhole, d.line.length > 3, d.left.count > 1 else { return }
         let onto = rest.lanes.reduce(into: Set<Int>()) { $0.formUnion($1?.onto ?? []) }
         let fence = kind.isWalled || structure == .arch && kind.isRail ? Fence(high: 0.95, thick: 0.28) : Fence(high: 1.05, thick: 0)
-        var edges: [[Edge]] = []
-        for edge in [d.left, d.right] {
-            var line = edge
+        var edges: [(line: [Edge], ends: [Bool])] = []
+        for (sign, edge) in [(-1, d.left), (1, d.right)] {
+            var line = edge, ends = [false, false]
+            // (between a lane and its carriageway up to the nose, where that edge turns onto the other one: a hand before it, or its end would stand on what one drives on)
+            for e in 0..<2 where rest.lanes[e] != nil {
+                let n = d.line.points.count
+                var gone = 0
+                while gone < n, gone < line.count, rest.open(d.line.along[e == 0 ? gone : n - 1 - gone], d.line.length) == sign { gone += 1 }
+                guard gone > 0 else { continue }
+                if e == 0 { line.removeFirst(gone) } else { line.removeLast(gone) }
+                guard line.count > 1 else { break }
+                let a = e == 0 ? 0 : line.count - 1, b = e == 0 ? 1 : line.count - 2, v = line[b].p - line[a].p, l = simd_length(v)
+                if l > 1 { line[a].p += v * (0.5 / l) } else { line.remove(at: a) }
+                ends[e] = true
+            }
+            guard line.count > 1 else { continue }
             // (on over the walls beside the road)
             for e in 0..<2 where rest.lands[e] {
                 let at = d.line.at(e == 0 ? 0 : d.line.length), out = at.d * (e == 0 ? -1 : 1) * 4, a = e == 0 ? line.first! : line.last!, new = Edge(p: a.p + SIMD3(out.x, out.y, 0), out: a.out)
                 if e == 0 { line.insert(new, at: 0) } else { line.append(new) }
             }
-            edges.append(line)
+            edges.append((line, ends))
         }
         // (what lies beside it is looked up once for both)
-        var (low, high) = (edges[0][0].p, edges[0][0].p)
-        for l in edges { for e in l { (low, high) = (simd_min(low, e.p), simd_max(high, e.p)) } }
+        var (low, high) = (SIMD3(repeating: Double.infinity), SIMD3(repeating: -Double.infinity))
+        for l in edges { for e in l.line { (low, high) = (simd_min(low, e.p), simd_max(high, e.p)) } }
+        guard low.x <= high.x else { return }
         let near = beside(low, high, own: own, onto: onto)
-        for l in edges { for run in runs(l, near) { raise(fence, run) } }
+        for l in edges { for run in runs(l.line, near, ends: l.ends) { raise(fence, run) } }
     }
 
     /// Another deck near an edge, in metres round the square's middle.
@@ -237,7 +251,8 @@ nonisolated extension BridgeMesh {
     }
 
     /// The parts of an edge at which one would fall: not where another deck lies beside it or opens into it, nor where the land is as high.
-    private func runs(_ edge: [Edge], _ all: [Stretch]) -> [[(e: Edge, isEnd: Bool)]] {
+    /// - Parameter ends: whether its first and its last end is one, and nothing goes on there
+    private func runs(_ edge: [Edge], _ all: [Stretch], ends isCut: [Bool]) -> [[(e: Edge, isEnd: Bool)]] {
         var along = [0.0]
         for i in edge.indices.dropFirst() { along.append(along[i - 1] + simd_distance(SIMD2(edge[i].p.x, edge[i].p.y), SIMD2(edge[i - 1].p.x, edge[i - 1].p.y))) }
         let whole = along.last!
@@ -265,9 +280,9 @@ nonisolated extension BridgeMesh {
         // (what is short is no parapet, unless the bridge is)
         for (a, b) in ends where b - a > min(5, whole * 0.4) {
             i = 0
-            var run = [(e: at(a), isEnd: a > 0.01)]
+            var run = [(e: at(a), isEnd: isCut[0] || a > 0.01)]
             for k in edge.indices where along[k] > a + 0.05 && along[k] < b - 0.05 { run.append((edge[k], false)) }
-            run.append((at(b), b < whole - 0.01))
+            run.append((at(b), isCut[1] || b < whole - 0.01))
             out.append(run)
         }
         return out
