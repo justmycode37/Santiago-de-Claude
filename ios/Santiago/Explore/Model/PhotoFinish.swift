@@ -34,24 +34,24 @@ nonisolated struct PhotoFinish: Equatable, Sendable {
         var hue = 0.58
 
         /// The most it is out of focus, in points; and how many times the light grows by the end.
-        static let blur = 30.0, light = 5.0
+        static let blur = 34.0, light = 8.0
 
         private var isLight: Bool { PhotoShade.luminance(page.red, page.green, page.blue) > 0.5 }
-        private func depth(_ y: CGFloat, _ height: CGFloat) -> Double { min(1, max(0, Double((y - (height - length)) / max(1, length)))) }
+        private func depth(_ y: CGFloat, _ height: CGFloat) -> Double { Double((y - (height - length)) / max(1, length)) }
         private static func soft(_ t: Double) -> Double { let t = min(1, max(0, t)); return t * t * (3 - 2 * t) }
 
         /// How much of what is seen at `y` is haze or page, no longer photo.
-        func share(at y: CGFloat, of height: CGFloat) -> Double { Self.soft((depth(y, height) - 0.04) / 0.92) }
+        func share(at y: CGFloat, of height: CGFloat) -> Double { Self.soft((depth(y, height) + 0.02) / 0.98) }
 
         /// The colour it goes into there.
         func colour(at y: CGFloat, of height: CGFloat) -> PhotoGround.Pixel {
             guard isLight else { return page }
-            let t = Self.soft((depth(y, height) - 0.15) / 0.8), haze = PhotoGround.Pixel(hue: hue, saturation: 0.4, value: 0.93)
+            let t = Self.soft((depth(y, height) - 0.15) / 0.8), haze = PhotoGround.Pixel(hue: hue, saturation: 0.5, value: 0.93)
             return PhotoGround.Pixel(red: haze.red + (page.red - haze.red) * t, green: haze.green + (page.green - haze.green) * t, blue: haze.blue + (page.blue - haze.blue) * t)
         }
 
         /// So many times its light the photo has there.
-        func gain(at y: CGFloat, of height: CGFloat) -> Double { isLight ? pow(Self.light, Self.soft(depth(y, height))) : 1 }
+        func gain(at y: CGFloat, of height: CGFloat) -> Double { isLight ? pow(Self.light, Self.soft((depth(y, height) + 0.04) / 1.04)) : 1 }
 
         /// How far out of focus, in points; from a little further up than it goes.
         func blur(at y: CGFloat, of height: CGFloat) -> Double {
@@ -91,7 +91,7 @@ nonisolated struct PhotoFinish: Equatable, Sendable {
     // MARK: Making it
 
     /// The levels of the blur, in points; a row takes from the two beside its own.
-    private static let levels: [Double] = [0, 2, 6, 14, End.blur]
+    private static let levels: [Double] = [0, 2, 6, 15, End.blur]
 
     /// `image` as it fills `place` (points), with all of this in it. nil: no memory for it.
     func made(of image: CGImage, in place: CGSize) -> CGImage? {
