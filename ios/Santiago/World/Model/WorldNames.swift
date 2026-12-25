@@ -109,7 +109,7 @@ nonisolated enum WorldNames {
             let m = LocalFrame(n.at)
             guard !ids.contains(n.id), gaps.contains(where: { $0.holds(m.x, m.y) }) else { return false }
             let p = at(n), same = Same(text: n.text, kind: n.kind), apart = apart(n.isLine) / f.points(at: p)
-            guard zoom(f, at: p) > n.zoom - 2, there[same]?.contains(where: { simd_length($0 - p) < apart }) != true else { return false }
+            guard zoom(f, at: p) > n.zoom - 1.5, there[same]?.contains(where: { simd_length($0 - p) < apart }) != true else { return false }
             there[same, default: []].append(p)
             return true
         }
