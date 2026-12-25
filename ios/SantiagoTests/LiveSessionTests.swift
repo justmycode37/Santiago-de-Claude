@@ -41,6 +41,10 @@ final class LiveSessionTests: XCTestCase {
         /// Answers what was asked until now.
         func answer() { waiting.forEach { $0.resume() }; waiting = [] }
         func open() { isOpen = true; answer() }
+        /// Answers only what was asked last.
+        func answerLast() { waiting.popLast()?.resume() }
+        /// It is asked, and knows nothing of it.
+        func refuse(_ r: Kante_V1_TripRequest) -> KanteError { asked.append(r.id); return KanteError(reason: .refused, code: KanteError.notFound) }
     }
 
     /// The engine over the wire: one journey to every plan, one answer for every ride, and no internet for all the rest.
@@ -109,13 +113,14 @@ final class LiveSessionTests: XCTestCase {
     ///   - ways: those through the 3D stations
     ///   - walk: the engine's
     ///   - isDown: the engine is not reached for the rides
+    ///   - knowsNone: it knows nothing of them
     private func restart(reopen: ((KeptTrip) async -> JourneyStore.Reopened)? = nil, ways: @escaping (Set<StationAsk>) async -> [StationAsk: StationWay] = { _ in [:] },
                          walk: @escaping @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk = { _ in throw KanteError(reason: .down) },
-                         online: @escaping () -> Bool = { true }, isDown: Bool = false) {
+                         online: @escaping () -> Bool = { true }, isDown: Bool = false, knowsNone: Bool = false) {
         let rides = rides!, clock = EngineClock()
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         let engine = JourneyEngine(known: { nil }, ready: { nil }, plan: { _ in throw KanteError(reason: .down) }, walk: walk,
-                                   trip: { r in if isDown { throw KanteError(reason: .down) }; return await rides.trip(r) }, saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
+                                   trip: { r in if isDown { throw KanteError(reason: .down) }; if knowsNone { throw await rides.refuse(r) }; return await rides.trip(r) }, saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
         tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock), reminders: reminders, clock: clock, engine: engine, defaults: defaults, reopen: reopen,
                                  stationWays: ways, online: online)
     }
@@ -556,6 +561,141 @@ final class LiveSessionTests: XCTestCase {
         tracking.setHidden(false)
         await until("it is over") { !tracking.isTracking }
         XCTAssertNil(KeptTrip(defaults))
+    }
+
+    /// Out of sight, half an hour after the arrival: it is asked for once more at once, and the app is kept running for that alone. Then it ends by itself,
+    /// without anybody opening the app, and without a network too.
+    func testOutOfSightItEndsByItself() async throws {
+        defer { EngineClock.ahead = 0 }
+        for isDown in [false, true] {
+            let what = "down: \(isDown)"
+            EngineClock.ahead = 0
+            rides = Rides()
+            restart()
+            _ = try await followed(late: 0)
+            let said = try said()
+            rides = Rides() // (it does not answer yet)
+            EngineClock.ahead = 30 * 60
+            openAgain { self.restart(isDown: isDown) }
+            await goOn()
+            if !isDown {
+                await until("it is asked for") { await rides.asked.count == 1 }
+                await rides.tell(said)
+                await rides.answer()
+            }
+            await turns()
+            tracking.setHidden(true)
+            EngineClock.ahead = 66 * 60
+            if !isDown {
+                await until("it is asked for once more") { await rides.asked.count == 2 }
+                await until("the app is kept running") { app.location.tracking == .coarse }
+                XCTAssertTrue(tracking.isTracking)
+                await rides.answer()
+            }
+            await until("it is over, \(what)") { !tracking.isTracking }
+            XCTAssertEqual(app.location.tracking, .off, what)
+            XCTAssertNil(KeptTrip(defaults), what)
+            await until("so are its alarms, \(what)") { notices.stops.isEmpty }
+            let count = await rides.asked.count
+            XCTAssertEqual(count, isDown ? 0 : 2, what)
+        }
+    }
+
+    private enum Said { case onTime, late10, late40, noNetwork, unknown, cancelled }
+    /// The clock goes on by the minute from shortly before the arrival, whatever is heard of the train, and wherever they are: the trip ends by itself, with all
+    /// that goes with it.
+    private func endsByItself(_ said: Said) async throws {
+        defer { EngineClock.ahead = 0 }
+        for isHidden in [false, true] {
+            for hasArrived in [true, false] {
+                let what = "\(said), hidden: \(isHidden), arrived: \(hasArrived)", late = said == .late10 ? 10.0 : said == .late40 ? 40 : 0
+                EngineClock.ahead = 0
+                rides = Rides()
+                app = made()
+                app.map.isAway = false
+                app.settings.settings.alightBuzz = isHidden // (in front nothing is played: a simulator has no haptics to play it with)
+                fromHereToZug()
+                restart(online: { said != .noNetwork }, isDown: said == .noNetwork, knowsNone: said == .unknown)
+                // (half an hour by train, and 200 m on foot)
+                let t = now + 300, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(19_800, 0), at: t + 1800)
+                app.journeys.showOnboard(.init(journey: Journey(Fx.journey("old", [
+                    Town.ride("old", a, b, category: "IC", mode: .rail), Town.walk(.egress, [Town.at(19_800, 0), Town.at(20_000, 0)], dep: t + 1800, seconds: 180, from: b),
+                ])), via: nil))
+                tracking.start(journeyID: "old")
+                if said != .cancelled { await rides.tell(try self.said(late: late)) }
+                await rides.open()
+                await turns()
+                if isHidden { tracking.setHidden(true) }
+                let end = 300 + 1800 + 180 + late * 60
+                var over: Double?
+                for s in stride(from: 1980.0, through: end + 4 * 3600, by: 60) {
+                    EngineClock.ahead = s
+                    let isThere = hasArrived && s >= end
+                    app.location.pretend(CLLocation(coordinate: Town.at(isThere ? 20_000 : 10_000, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+                    tracking.tick()
+                    for _ in 0..<30 { await Task.yield() }
+                    try? await Task.sleep(for: .milliseconds(2))
+                    if !tracking.isTracking { over = s; break }
+                }
+                XCTAssertLessThanOrEqual(over ?? .infinity, end + (hasArrived ? 600 : 1800) + 300, what)
+                XCTAssertGreaterThanOrEqual(over ?? 0, end, what)
+                XCTAssertEqual(app.location.tracking, .off, what)
+                XCTAssertFalse(tracking.keepsScreenOn, what)
+                XCTAssertNil(KeptTrip(defaults), what)
+                await until("no alarm is left, \(what)") { notices.pending.isEmpty }
+            }
+        }
+    }
+    func testATripEndsByItselfOnTime() async throws { try await endsByItself(.onTime) }
+    func testATripEndsByItselfTenMinutesLate() async throws { try await endsByItself(.late10) }
+    func testATripEndsByItselfFortyMinutesLate() async throws { try await endsByItself(.late40) }
+    func testATripEndsByItselfWithoutANetwork() async throws { try await endsByItself(.noNetwork) }
+    func testATripEndsByItselfUnknownToTheEngine() async throws { try await endsByItself(.unknown) }
+    func testATripEndsByItselfCancelled() async throws { try await endsByItself(.cancelled) }
+
+    /// "Go on", while it is still being asked whether it is over at all: what comes of that is too late.
+    func testWhatComesOfLookingBackIsTooLateOnceItGoesOn() async throws {
+        defer { EngineClock.ahead = 0 }
+        _ = try await followed(late: 5)
+        let over = try said(late: 5), later = try said(late: 20)
+        rides = Rides()
+        EngineClock.ahead = 43 * 60
+        openAgain()
+        await until("it is asked for") { await rides.asked.count == 1 }
+        tracking.resume()
+        await until("it is asked for by going on") { await rides.asked.count == 2 }
+        await rides.tell(later)
+        await rides.answerLast()
+        await until("it is opened") { app.mapPath.last == .tracking("old") }
+        await rides.tell(over)
+        await rides.answer()
+        await turns()
+        XCTAssertNotNil(KeptTrip(defaults))
+        XCTAssertEqual(notices.stops.count, 1)
+        XCTAssertNil(tracking.leftOff)
+        tracking.start(journeyID: "old")
+        XCTAssertTrue(tracking.isTracking)
+    }
+
+    /// The engine knows nothing of a ride: it is asked for while the ride is ahead, and no more once it should be over.
+    func testARideTheEngineKnowsNothingOfIsNotAskedForForEver() async throws {
+        defer { EngineClock.ahead = 0 }
+        _ = try await followed(late: 0)
+        rides = Rides()
+        EngineClock.ahead = 30 * 60
+        openAgain { self.restart(knowsNone: true) }
+        await goOn()
+        await until("it is asked for") { await rides.asked.count == 1 }
+        await turns()
+        for (minutes, count) in [(31.0, 2), (40, 2), (45, 2)] {
+            tracking.setHidden(true)
+            EngineClock.ahead = minutes * 60
+            tracking.setHidden(false) // (back in front it asks at once)
+            await turns()
+            let asked = await rides.asked.count
+            XCTAssertEqual(asked, count, "after \(minutes) min")
+            XCTAssertTrue(tracking.isTracking)
+        }
     }
 
     /// It was asked for before the app slept, and the answer comes long after the arrival: that is not how the train is by then, and it is asked for again.
