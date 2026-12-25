@@ -928,6 +928,8 @@ struct BridgeTests {
         for p in [CLLocationCoordinate2D(latitude: here.latitude, longitude: far), CLLocationCoordinate2D(latitude: far, longitude: here.longitude)] {
             #expect(pieces(p) == 0)
             #expect(i.left(.rails, by: cuts, 2) { $0 == 0 ? here : p } == nil && i.open(below: cuts, 2) { $0 == 0 ? here : p } == [])
+            // (no deck carries it: all of it is bare, but one whose length is no number)
+            #expect(i.bare(.rails, 2) { $0 == 0 ? here : p } == (far.isNaN ? [] : [0..<2]))
         }
     }
 

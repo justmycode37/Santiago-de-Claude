@@ -14,12 +14,19 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
 
     static let root = "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json"
     private static let levels = ["sb3_0": 11, "sb2_0": 9]
+    /// The smallest a cell may be, degrees each way: those of a set one degree wide and high at the finer level. Of smaller ones a view would hold far too many.
+    private static let leastCell = 1.0 / 2048
+    /// A set lies within these, degrees: three and more round the country.
+    private static let land = (west: 3.0, south: 43.0, east: 14.0, north: 51.0)
 
-    /// What the list at `root` names: the sets and where each says more.
+    /// Whether an address is on swisstopo's server: nothing of the sets is anywhere else.
+    static func isTheirs(_ url: URL) -> Bool { url.scheme == "https" && url.host == "3d.geo.admin.ch" }
+
+    /// What the list at `root` names: the sets and where each says more. One it says to be elsewhere than on their server is none, and is not asked for.
     static func lists(_ json: Data, at address: String = root) -> [(name: String, url: String)] {
         guard let tree = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any], let top = tree["root"] as? [String: Any], let from = URL(string: address) else { return [] }
         return (top["children"] as? [[String: Any]] ?? []).compactMap { child in
-            guard let uri = (child["content"] as? [String: Any])?["uri"] as? String, uri.hasSuffix("/tileset.json"), let url = URL(string: uri, relativeTo: from) else { return nil }
+            guard let uri = (child["content"] as? [String: Any])?["uri"] as? String, uri.hasSuffix("/tileset.json"), let url = URL(string: uri, relativeTo: from)?.absoluteURL, isTheirs(url) else { return nil }
             return (url.deletingLastPathComponent().lastPathComponent, url.absoluteString)
         }
     }
@@ -38,11 +45,11 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
         (self.base, self.name, self.west, self.south, self.east, self.north, self.level) = (base, name, west, south, east, north, level)
     }
 
-    /// Whether it can be the set of its name: on swisstopo's server, its cells of the level the app knows, more than a degree wide and high, and each edge within two degrees of where it was
-    /// when the app was built. (The country goes at most 0.9° beyond the edges they had then. A comparison with a number that is none is never true.)
+    /// Whether it can be the set of its name: on swisstopo's server, its cells of the level the app knows and no smaller than `leastCell`, and all of it round the country.
+    /// (Not where it was when the app was built: the older set shrinks as the newer one grows. A comparison with a number that is none is never true.)
     var isPlausible: Bool {
-        guard level == Self.levels[name], let was = BuildingSets.built.sets.first(where: { $0.name == name }), base.hasSuffix("/"), let url = URL(string: base), url.scheme == "https", url.host == "3d.geo.admin.ch" else { return false }
-        return east - west > 1 && north - south > 1 && abs(west - was.west) < 2 && abs(south - was.south) < 2 && abs(east - was.east) < 2 && abs(north - was.north) < 2
+        guard level == Self.levels[name], base.hasSuffix("/"), let url = URL(string: base), Self.isTheirs(url) else { return false }
+        return width >= Self.leastCell && height >= Self.leastCell && west >= Self.land.west && south >= Self.land.south && east <= Self.land.east && north <= Self.land.north
     }
 
     var count: Int { 1 << level }

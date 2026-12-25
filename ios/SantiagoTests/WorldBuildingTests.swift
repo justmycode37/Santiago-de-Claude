@@ -145,8 +145,10 @@ import Testing
 
     // MARK: Made anew
 
+    /// - Parameter sets: each by its name, or by the whole of what the list says of where it is
     nonisolated private static func list(_ sets: [String]) -> Data {
-        Data(#"{"root":{"children":[\#(sets.map { #"{"content":{"uri":"20270131/\#($0)/tileset.json"}}"# }.joined(separator: ","))]}}"#.utf8)
+        let children = sets.map { $0.contains("/") ? $0 : "20270131/\($0)/tileset.json" }.map { #"{"content":{"uri":"\#($0)"}}"# }
+        return Data(#"{"root":{"children":[\#(children.joined(separator: ","))]}}"#.utf8)
     }
 
     @Test func onlyAnAnswerWithBothSetsIsKept() async throws {
@@ -169,24 +171,49 @@ import Testing
         #expect(other.day != BuildingSets.built.day && BuildingSource(sets: other).version != BuildingSource(sets: .built).version && other.hasGrid(of: .built))
     }
 
+    /// A list that says one of the sets is on another server is not followed there: that set is none, so there is no answer. One more that is elsewhere changes nothing.
+    @Test func aSetOnAnotherServerIsNotAskedFor() async throws {
+        nonisolated final class Asked: @unchecked Sendable { var urls: [String] = [] }
+        let name = "santiago-\(UUID().uuidString)", asked = Asked(), there = "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/20270131/"
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        func ask(_ sets: [String]) async -> BuildingSets? {
+            asked.urls = []
+            return await BuildingSets.ask({ url in
+                asked.urls.append(url.absoluteString)
+                if url.absoluteString == BuildingSet.root { return (Self.list(sets), 200) }
+                return (Data(#"{"root":{"boundingVolume":{"region":[0.11,0.79,0.16,0.83,100,3000]}}}"#.utf8), 200)
+            }, { UserDefaults(suiteName: name)! })
+        }
+        for elsewhere in ["https://x.example/20270131/sb2_0/tileset.json", "http://3d.geo.admin.ch/20270131/sb2_0/tileset.json", "//x.example/sb2_0/tileset.json"] {
+            let none = await ask(["sb3_0", elsewhere])
+            #expect(none == nil && asked.urls == [BuildingSet.root, there + "sb3_0/tileset.json"], "\(elsewhere)")
+            let both = await ask(["sb3_0", "sb2_0", elsewhere.replacing("sb2_0", with: "sb4_0")])
+            #expect(both?.isWhole == true && asked.urls == [BuildingSet.root, there + "sb3_0/tileset.json", there + "sb2_0/tileset.json"], "\(elsewhere)")
+        }
+    }
+
     /// A set that cannot be the one of its name is neither taken from a list nor from what was kept: its cells would be nowhere, or its files somebody else's.
     @Test func aSetThatCannotBeIsNotTaken() throws {
         let built = BuildingSets.built, name = "santiago-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { UserDefaults().removePersistentDomain(forName: name) }
         #expect(built.isWhole)
-        func last(_ change: (inout BuildingSet) -> Void) throws -> (kept: BuildingSets, last: BuildingSets) {
+        func last(_ change: (inout BuildingSet) -> Void, of set: Int = 0) throws -> (kept: BuildingSets, last: BuildingSets) {
             var kept = built
-            change(&kept.sets[0])
+            change(&kept.sets[set])
             defaults.set(try JSONEncoder().encode(kept), forKey: "santiago.world.buildings")
             return (kept, BuildingSets.last(defaults))
         }
         // One that has moved to another day and grown over the whole country is taken.
         let grown = try last { $0.base = $0.base.replacing("20261116", with: "20270301"); $0.west = 5.9; $0.east = 10.6; $0.north = 47.9 }
         #expect(grown.last == grown.kept && grown.last != built)
+        // The older one is taken however little of the country is left to it, until its cells would be smaller than the finest there may be.
+        let left = try last({ ($0.west, $0.south, $0.east, $0.north) = (8.4, 45.85, 9.2, 46.55) }, of: 1)
+        #expect(left.last == left.kept && left.last != built)
+        #expect(try last({ ($0.west, $0.east) = (8.4, 8.6) }, of: 1).last == built)
         let wrong: [(inout BuildingSet) -> Void] = [
             { $0.level = 62 }, { $0.level = 9 }, { $0.level = -1 }, { $0.name = "sb4_0" },
             { $0.east = $0.west }, { $0.east = $0.west + 1e-30 }, { ($0.west, $0.east) = (8, 8 + 1e-14) }, { ($0.south, $0.north) = (46.81, 46.81 + 1e-14) }, { ($0.west, $0.east) = ($0.east, $0.west) },
-            { $0.west = -180 }, { $0.north = 90 }, { $0.south = 1e300 },
+            { $0.west = -180 }, { $0.north = 90 }, { $0.south = 1e300 }, { ($0.west, $0.east) = (8, 8.99) }, { $0.west = 2.9 }, { $0.south = 42.9 }, { $0.east = 14.1 }, { $0.north = 51.1 },
             { $0.base = "https://example.com/20261116/sb3_0/" }, { $0.base = "http://3d.geo.admin.ch/20261116/sb3_0/" }, { $0.base = "https://3d.geo.admin.ch.example.com/sb3_0/" }, { $0.base = "https://3d.geo.admin.ch" }, { $0.base = "" },
         ]
         for (i, change) in wrong.enumerated() { #expect(try last(change).last == built, "\(i)") }
