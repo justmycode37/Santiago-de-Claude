@@ -40,8 +40,10 @@ stays at the top and the whole journey runs under it, with its live times, from 
 scrolls at the lowest height: a finger there pulls the sheet, and the journey comes up with it. The notes about what is off come after the journey (that about the
 position in short with what to do now at the lowest height, if there is room).
 The list opens at the step under way, or at the one tapped (which the map then looks at too; Recenter brings both back), and goes on with the trip. What somebody has
-scrolled to stays, whatever height the sheet takes, until half a minute after the last touch the trip has gone on, or they ask for the way back (`TripList`, `TripListKeeper`).
-Where what to do now would take more than two fifths of the half sheet (very large text) it is not pinned but the top of the list, and what is behind them is folded. The sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
+scrolled to stays, whatever height the sheet takes, until the trip goes on (and half a minute has passed since the last touch) or they ask for the way back (`TripList`, `TripListKeeper`).
+Where what to do now would take more than half of the half sheet (very large text, a small iPhone) it is not pinned but the top of the list, and what is behind them is folded. That is
+decided as the sheet comes to that height: a line more ("Offline") does not shift the list under who reads it. The lowest height scrolls only where it has no room for
+all there is to do now; and on a small iPhone the half stays a height of its own while they are at it. The sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
 glass under the bar, whatever the sheet shows. Everywhere else the strip says how it goes, and a tap on it leads back.
 
