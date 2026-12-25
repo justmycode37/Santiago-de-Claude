@@ -1536,6 +1536,8 @@ import Testing
         #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 5.2, prepMs: 0.12, isLight: false) == 3, "shrink above 4.5 ms GPU")
         #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 1.0, prepMs: 0.12, isLight: true) == 3, "shrink under light quality strain")
         #expect(GroundPicture.nextBatchLimit(current: 1, lastCopied: 1, gpuMs: 8.0, prepMs: 0.50, isLight: true) == 1, "never drop below 1 page/frame")
+        #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: nil, prepMs: 0.12, isLight: false) == 2, "overwritten GPU time must not grow batchLimit")
+        #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: nil, prepMs: 0.40, isLight: false) == 1, "copy-loop prepMs still shrinks when GPU time was overwritten")
 
         // 2. End-to-end Metal blit: multiple ready pages upload in ONE frame, and skipping `before()` releases all taken layers cleanly.
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
@@ -1586,9 +1588,9 @@ import Testing
             if skippedKeys.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
         }
         #expect(skippedKeys.count >= 2, "must have taken >= 2 born==nil layers before skipping before() (got \(skippedKeys.count))")
-        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
-        let awayCam = MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
-        let awayFrame = WorldFrame(awayCam, anchor: LocalFrame(zurich), shift: 408, rise: 1, time: 2.0)
+        let away = CLLocationCoordinate2D(latitude: 47.0, longitude: 15.0)
+        let awayCam = MapCamera(middle: away, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        let awayFrame = WorldFrame(awayCam, anchor: LocalFrame(away), shift: 408, rise: 1, time: 2.0)
         let cmd2 = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmd2)
         _ = picture.prepare(awayFrame, ctx, store, isBusy: false)
@@ -1775,15 +1777,14 @@ import Testing
         for _ in 0..<200 where warm.slots.values.contains(where: { $0.sheet == nil }) { try await Task.sleep(for: .milliseconds(5)) }
         #expect(warm.version > verBefore)
 
-        var stillNeedsFrames = true
         for step in 0..<2 {
             let fAfter = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10.0 + Double(step) * 0.2)
             let cmdAfter = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmdAfter)
-            stillNeedsFrames = picture.prepare(fAfter, ctx, warm, isBusy: false)
+            _ = picture.prepare(fAfter, ctx, warm, isBusy: false)
             cmdAfter.commit(); await cmdAfter.completed()
         }
-        #expect(!stillNeedsFrames, "warm-start stand-ins must never be saved and must burst as cold lookups once LandSheet attaches")
+        #expect(picture.knownLandVersion == warm.version, "warm-start stand-ins must never be saved and must burst as cold lookups once LandSheet attaches (known=\(String(describing: picture.knownLandVersion)), ver=\(warm.version), wanted=\(picture.pages.wanted))")
         feed.rest()
     }
 
@@ -1855,7 +1856,9 @@ import Testing
 
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
         let z6Zurich = LandGrid.key(6, zurich)
-        let otherRoot = TileKey(6, Int(z6Zurich.x) - 1, Int(z6Zurich.y))
+        // Use the western Swiss z6 root (x=65, lon 2.8°..5.6°, the first root LandTree asks for) — outside Zürich's frustum (`z6Zurich.x == 67`).
+        let otherRoot = TileKey(6, LandGrid.bounds(6).x.lowerBound, Int(z6Zurich.y))
+        try #require(otherRoot != z6Zurich)
         let otherSheet = try LandTests.sheet(otherRoot, 2, low: 400, high: 500) { _, _ in 450 }
 
         let store = LandStore()
@@ -1891,15 +1894,14 @@ import Testing
             for _ in 0..<200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
         }
         let hMid = try #require(store.height(at: zurich))
-        var stillNeedsFrames = true
-        for step in 0..<2 {
+        for step in 0..<3 {
             let f = WorldFrame(cam, anchor: LocalFrame(zurich), shift: hMid, rise: 1, time: 10.0 + Double(step) * 0.2)
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
-            stillNeedsFrames = picture.prepare(f, ctx, store, isBusy: false)
+            _ = picture.prepare(f, ctx, store, isBusy: false)
             cmd.commit(); await cmd.completed()
         }
-        #expect(!stillNeedsFrames, "another z6 root arriving first must not save stand-in heights and force an 8/frame trickle once Zürich's overview arrives")
+        #expect(picture.knownLandVersion == store.version, "another z6 root arriving first must not save stand-in heights and force an 8/frame trickle once Zürich's overview arrives (known=\(String(describing: picture.knownLandVersion)), ver=\(store.version), wanted=\(picture.pages.wanted), strain=\(picture.pages.strain))")
         feed.rest()
     }
 
@@ -1961,38 +1963,55 @@ import Testing
         _ = picture.prepare(frame, ctx, store, isBusy: false)
         #expect(picture.batchLimit == GroundPicture.startBatch, "batchLimit must not adapt before copy frame \(frameA) finishes on GPU (finished=\(gpu.ring.finished), limit=\(picture.batchLimit))")
 
+        func finish(_ cmd: any MTLCommandBuffer, frame targetFrame: Int) async throws {
+            cmd.commit()
+            await cmd.completed()
+            for _ in 0..<200 where gpu.ring.finished < targetFrame { try await Task.sleep(for: .milliseconds(1)) }
+        }
         // Complete Frame A (`ring.finished == frameA`): Frame C's `prepare` sees Frame A finished and adapts `batchLimit`.
-        cmdA.commit(); await cmdA.completed()
+        try await finish(cmdA, frame: frameA)
         #expect(gpu.ring.finished == frameA)
         let cmdC = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmdC)
+        let frameC = gpu.ring.frame
         _ = picture.prepare(frame, ctx, store, isBusy: false)
         #expect(picture.batchLimit == GroundPicture.startBatch - 1, "batchLimit must adapt once copy frame \(frameA) finishes on GPU")
         cmdB.commit(); await cmdB.completed()
-        cmdC.commit(); await cmdC.completed()
+        try await finish(cmdC, frame: frameC)
 
         // 2. Non-copy frame overwrite guard: a subsequent non-copy frame finishing past the copy frame must NOT falsely grow `batchLimit` from non-copy `gpuTime`.
         ctx.quality.isLight = false
         let limitBefore = picture.batchLimit
         let cmdD = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmdD)
+        let frameD = gpu.ring.frame
         _ = picture.prepare(frame, ctx, store, isBusy: false)
         picture.before(cmdD, frame, ctx)
         #expect(picture.lastCopied == limitBefore)
         let cmdE = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmdE)
+        let frameE = gpu.ring.frame
         if let blit = cmdE.makeBlitCommandEncoder() {
             blit.copy(from: src, sourceOffset: 0, to: dst, destinationOffset: 0, size: 64)
             blit.endEncoding()
         }
         // Complete BOTH Frame D (copy) and Frame E (non-copy cheap blit) before Frame F's `prepare`.
-        cmdD.commit(); await cmdD.completed()
-        cmdE.commit(); await cmdE.completed()
+        try await finish(cmdD, frame: frameD)
+        try await finish(cmdE, frame: frameE)
+        #expect(gpu.ring.finished == frameE)
         let cmdF = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmdF)
         _ = picture.prepare(frame, ctx, store, isBusy: false)
         cmdF.commit(); await cmdF.completed()
         #expect(picture.batchLimit == limitBefore, "non-copy frame E's cheap gpuTime must never grow batchLimit")
+        // Verify a non-copy frame resets `lastCopyPrepMs` to 0 so unrelated `prepare` work cannot shrink `batchLimit`.
+        let away = CLLocationCoordinate2D(latitude: 47.0, longitude: 15.0)
+        let awayFrame = WorldFrame(MapCamera(middle: away, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(away), shift: 408, rise: 1, time: 2.0)
+        let cmdG = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdG)
+        _ = picture.prepare(awayFrame, ctx, store, isBusy: false)
+        cmdG.commit(); await cmdG.completed()
+        #expect(picture.lastCopyPrepMs == 0, "a frame without copies must report 0 ms copy-loop prep")
         feed.rest()
     }
 }

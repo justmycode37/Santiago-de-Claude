@@ -170,7 +170,6 @@ final class GroundMaker {
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
-    private func needs(_ kind: Kind, _ page: TileKey) -> [TileQueue.Job] { (0..<count(kind, page)).map { need(kind, page, $0) } }
     // (there is no relief worth drawing further out)
     private func count(_ kind: Kind, _ page: TileKey) -> Int { kind == .photo ? 4 : page.level < 10 ? 1 : 2 }
     private func need(_ kind: Kind, _ page: TileKey, _ i: Int) -> TileQueue.Job {
@@ -241,7 +240,7 @@ final class GroundMaker {
                     makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
                     continue
                 }
-                if needs(kind, w.key).allSatisfy({ tiles[$0] != nil || nothing.contains($0) }) {
+                if (0..<self.count(kind, w.key)).allSatisfy({ let j = need(kind, w.key, $0); return tiles[j] != nil || nothing.contains(j) }) {
                     let worker = pickWorker(for: w.key)
                     make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: pageShelf)
                 }
@@ -258,7 +257,8 @@ final class GroundMaker {
                     if onDisk == true { continue }
                     if onDisk == nil { scanning = true; continue }
                 }
-                for j in needs(kind, w.key) {
+                for i in 0..<self.count(kind, w.key) {
+                    let j = need(kind, w.key, i)
                     if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
                 }
             }
@@ -285,20 +285,31 @@ final class GroundMaker {
         return workerLoad.indices.min { workerLoad[$0] < workerLoad[$1] } ?? preferred
     }
 
-    /// The next page that is ready and still wanted, highest priority first, skipping any keys already queued for copy this frame.
-    func next(_ wishes: [GroundPages.Wish], excluding: Set<TileKey> = []) -> (key: TileKey, buffer: any MTLBuffer)? {
+    /// Collects all ready pages that are still wished into `out` (highest priority first) and returns stale buffers to `free` in a single pass.
+    func collectReady(_ wishes: [GroundPages.Wish], into out: inout [TileKey]) {
+        out.removeAll(keepingCapacity: true)
+        guard !ready.isEmpty else { return }
         if ready.count > 1 { ready.sort { $0.rank < $1.rank } }
-        var i = 0
-        while i < ready.count {
+        var kept = 0
+        for i in ready.indices {
             let item = ready[i]
-            if !wishes.contains(where: { $0.key == item.key }) {
-                free.append(ready.remove(at: i).buffer)
-                continue
+            if wishes.contains(where: { $0.key == item.key }) {
+                ready[kept] = item
+                kept += 1
+                out.append(item.key)
+            } else {
+                free.append(item.buffer)
             }
-            if !excluding.contains(item.key) { return (item.key, item.buffer) }
-            i += 1
         }
-        return nil
+        if kept < ready.count { ready.removeLast(ready.count - kept) }
+    }
+
+    /// The next page that is ready and still wanted, highest priority first (used by unit tests).
+    func next(_ wishes: [GroundPages.Wish]) -> (key: TileKey, buffer: any MTLBuffer)? {
+        var keys: [TileKey] = []
+        collectReady(wishes, into: &keys)
+        guard let first = keys.first, let item = ready.first(where: { $0.key == first }) else { return nil }
+        return (item.key, item.buffer)
     }
     /// Claims a ready page's staging buffer for GPU copy in `frame`; returns nil if it is no longer ready.
     func takeReady(_ key: TileKey, frame: Int) -> (any MTLBuffer)? {
@@ -307,8 +318,6 @@ final class GroundMaker {
         leaving.append((buffer, frame))
         return buffer
     }
-    /// That one is copied in this frame.
-    func sent(_ frame: Int) { leaving.append((ready.removeFirst().buffer, frame)) }
 
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
@@ -344,7 +353,7 @@ final class GroundMaker {
                 if x == -1 || x == 2, y == -1 || y == 2 { continue }
                 if let t = tiles[TileQueue.Job(source: sources[0], key: TileKey(Int(key.level) + 1, Int(key.x) * 2 + x, Int(key.y) * 2 + y))] { photos.append((t.blob, x, y)) }
             } }
-        } else { needed = needs(kind, key).map { tiles[$0]?.blob } }
+        } else { needed = (0..<count(kind, key)).map { tiles[need(kind, key, $0)]?.blob } }
         let cacheShelf = (pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
         making[key] = Task {
             let (seconds, rawCopy) = await Self.renderPage(kind, key, drawing: drawing, bridges: bridges, photos: photos, needed: needed, to: to, shouldCopy: cacheShelf != nil)

@@ -71,8 +71,8 @@ nonisolated struct GroundPages: Sendable {
     private var stack: [TileKey] = [], missing: [TileKey] = [], empty: [(key: TileKey, rank: Float)] = []
     /// Of the wishes those that cannot be had for now; what is to come in the place of such a one; and all of those there may be a layer for.
     private var lost: [TileKey: Float] = [:], steads: [TileKey: TileKey] = [:], coming: Set<TileKey> = []
-    /// Uncounted coarse cover pages wished this frame, and scratch maps/sets reused across frames (zero per-frame heap allocation).
-    private var covers: Set<TileKey> = [], coverRanks: [TileKey: Float] = [:], coarseCounts: [TileKey: Int] = [:], coarseRanks: [TileKey: Float] = [:], wantedKeys: Set<TileKey> = []
+    /// Uncounted coarse cover pages wished this frame, and scratch buffers reused across frames.
+    private var covers: Set<TileKey> = [], coverRanks: [TileKey: Float] = [:], coarseCounts: [TileKey: Int] = [:], coarseRanks: [TileKey: Float] = [:], coverList: [(key: TileKey, rank: Float)] = []
     /// There are pages of another look.
     private var isMixed = false
 
@@ -103,11 +103,7 @@ nonisolated struct GroundPages: Sendable {
         (wanted, bare, moving) = (0, 0, false)
         missing.removeAll(keepingCapacity: true)
         empty.removeAll(keepingCapacity: true)
-        wantedKeys.removeAll(keepingCapacity: true)
-        covers.removeAll(keepingCapacity: true)
-        coverRanks.removeAll(keepingCapacity: true)
-        coarseCounts.removeAll(keepingCapacity: true)
-        coarseRanks.removeAll(keepingCapacity: true)
+        if !covers.isEmpty { covers.removeAll(keepingCapacity: true) }
         near = Self.distance(frame, sharp: sharp * strain)
         let near = near, eye = frame.eye, anchor = frame.anchor
         let n = Double(1 << Self.first)
@@ -124,7 +120,6 @@ nonisolated struct GroundPages: Sendable {
             if splits { for q in 0..<4 { stack.append(Self.child(k, q)) } }
             guard isRoot || !splits, !nothing.contains(k) else { continue }
             wanted += 1
-            wantedKeys.insert(k)
             if !splits, !(home[k].map { layers[$0]!.born.map { frame.time - $0 >= Self.fade } ?? false } ?? false) { missing.append(k) }
             let rank = TileQueue.rank(away: away)
             if let i = home[k] {
@@ -154,13 +149,12 @@ nonisolated struct GroundPages: Sendable {
         }
         // (what cannot be had for now comes last: it is asked for again, but takes nobody's turn)
         (lacking, bare) = (wishes.count, empty.count)
-        sort()
         // No layer is free, and all that could go is still seen: only those are made that take the place of what is seen there itself (or reclaim their own last-child cover), making room for the others.
         var isBlocked = false
         if lacking > 0, !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true }) {
             wishes.removeAll { w in
                 let canTake = layers.contains { $0.map { p in
-                    p.used < count && p.held == count && (Self.isUnder(p.key, w.key) || (p.isCover && Self.isUnder(w.key, p.key) && !missing.contains(where: { $0 != w.key && Self.isUnder($0, p.key) })))
+                    p.used < count && p.held == count && (Self.isUnder(p.key, w.key) || Self.isSoloCover(p, for: w.key, missing: missing, lost: lost, home: home, layers: layers))
                 } ?? false }
                 if !canTake, lost[w.key] == nil { isBlocked = true }
                 return !canTake
@@ -177,22 +171,25 @@ nonisolated struct GroundPages: Sendable {
             let freeIdle = layers.count { $0.map { $0.used < count && $0.held < count } ?? true }
             let coverBudget = (wanted < layers.count || freeIdle * 2 >= layers.count) ? min(freeIdle - 1, max(1, layers.count / 4)) : 0
             if coverBudget > 0 {
+                coverRanks.removeAll(keepingCapacity: true)
+                coarseCounts.removeAll(keepingCapacity: true)
+                coarseRanks.removeAll(keepingCapacity: true)
                 for (k, r) in empty where lost[k] == nil {
                     if coverFloor > Self.first {
                         if Int(k.level) > coverFloor {
                             let a = Self.parent(k, up: min(3, Int(k.level) - coverFloor))
-                            guard home[a] == nil, !wantedKeys.contains(a), !coming.contains(a), !nothing.contains(a), !lacks(a) else { continue }
+                            guard home[a] == nil, !coming.contains(a), !nothing.contains(a) else { continue }
                             coverRanks[a] = min(coverRanks[a] ?? .infinity, r)
                         } else if Int(k.level) - 3 > Self.first {
                             let a = Self.parent(k, up: 3)
-                            guard home[a] == nil, !wantedKeys.contains(a), !coming.contains(a), !nothing.contains(a), !lacks(a) else { continue }
+                            guard home[a] == nil, !coming.contains(a), !nothing.contains(a) else { continue }
                             coarseCounts[a, default: 0] += 1
                             coarseRanks[a] = min(coarseRanks[a] ?? .infinity, r)
                         }
                     } else {
                         guard Int(k.level) - 3 > Self.first else { continue }
                         let a = Self.parent(k, up: 3)
-                        guard home[a] == nil, !wantedKeys.contains(a), !coming.contains(a), !nothing.contains(a), !lacks(a) else { continue }
+                        guard home[a] == nil, !coming.contains(a), !nothing.contains(a) else { continue }
                         coverRanks[a] = min(coverRanks[a] ?? .infinity, r)
                     }
                 }
@@ -200,16 +197,21 @@ nonisolated struct GroundPages: Sendable {
                     if let r = coarseRanks[a] { coverRanks[a] = min(coverRanks[a] ?? .infinity, r) }
                 }
                 if !coverRanks.isEmpty {
-                    for (a, r) in coverRanks.sorted(by: { $0.value < $1.value }).prefix(coverBudget) {
-                        covers.insert(a)
-                        wishes.append(Wish(key: a, rank: r * 0.01))
+                    coverList.removeAll(keepingCapacity: true)
+                    for (a, r) in coverRanks where !lacks(a) { coverList.append((a, r)) }
+                    if !coverList.isEmpty {
+                        coverList.sort { ($0.rank, $0.key.level, $0.key.x, $0.key.y) < ($1.rank, $1.key.level, $1.key.x, $1.key.y) }
+                        for (a, r) in coverList.prefix(coverBudget) {
+                            covers.insert(a)
+                            wishes.append(Wish(key: a, rank: r * 0.01))
+                        }
                     }
                 }
             }
         }
-        if !coming.isEmpty || !covers.isEmpty { sort() }
+        sort()
         // There is room for all that is wanted, but what is still seen keeps it, and what could come has none: that would stay so until the map moves.
-        let isLocked = isBlocked && wishes.allSatisfy { lost[$0.key] != nil || covers.contains($0.key) } && !moving
+        let isLocked = isBlocked && wishes.allSatisfy { lost[$0.key] != nil } && !moving
         let load = Double(wanted) / Double(layers.count)
         let view = SIMD8(eye.x, eye.y, eye.z, anchor.x, anchor.y, frame.bearing, frame.pitch, frame.zoom)
         let isStill = view == tight.view
@@ -262,6 +264,13 @@ nonisolated struct GroundPages: Sendable {
     /// Without that page there would still be one that is not much coarser.
     private func falls(_ k: TileKey) -> Bool { (1...3).contains { up in Int(k.level) - up >= Self.first && home[Self.parent(k, up: up)].map { layers[$0]!.born != nil } ?? false } }
     private static func isUnder(_ k: TileKey, _ up: TileKey) -> Bool { k.level > up.level && parent(k, up: Int(k.level) - Int(up.level)) == up }
+    /// Whether `cover` is a held coarse cover whose only remaining uncovered descendant is `k` (no other missing or lost-uncovered sibling lives off it).
+    private static func isSoloCover(_ cover: Page, for k: TileKey, missing: [TileKey], lost: [TileKey: Float], home: [TileKey: Int], layers: [Page?]) -> Bool {
+        cover.isCover
+            && isUnder(k, cover.key)
+            && !missing.contains(where: { $0 != k && isUnder($0, cover.key) })
+            && !lost.keys.contains(where: { $0 != k && isUnder($0, cover.key) && (home[$0].map { layers[$0]!.born == nil } ?? true) })
+    }
 
     private mutating func free(_ i: Int) {
         guard let p = layers[i] else { return }
@@ -281,13 +290,15 @@ nonisolated struct GroundPages: Sendable {
             guard p.used < count else { continue }
             if isCover { guard p.held < count else { continue } }
             else if isStead { guard mayTake(p, for: k, count) else { continue } }
-            // Only reclaim a held coarse cover when `k` is its sole remaining missing descendant so no sibling ever drops to z6.
-            let soloCover = !isCover && !isStead && p.isCover && Self.isUnder(k, p.key) && !missing.contains(where: { $0 != k && Self.isUnder($0, p.key) })
+            // Only reclaim a held coarse cover when `k` is its sole remaining uncovered descendant so no sibling ever drops to z6.
+            let soloCover = !isCover && !isStead && Self.isSoloCover(p, for: k, missing: missing, lost: lost, home: home, layers: layers)
             let rank = (p.held < count ? 0 : Self.isUnder(p.key, k) ? 1 : soloCover ? 2 : 3, p.used)
             if best == nil || rank < least, rank.0 <= 2 || falls(p.key) { (best, least) = (i, rank) }
         }
         guard let i = best else { return nil }
-        let isUnder = !isCover && layers.contains { $0.map { $0.born != nil && $0.held == count && Self.isUnder($0.key, k) } ?? false }
+        // A page taking its own coarse cover's layer appears immediately (as `isUnder` pages do) so it never fades in from z6 over 0.25 s.
+        let takesOwnCover = !isCover && (layers[i].map { $0.born != nil && Self.isUnder(k, $0.key) } ?? false)
+        let isUnder = !isCover && (takesOwnCover || layers.contains { $0.map { $0.born != nil && $0.held == count && Self.isUnder($0.key, k) } ?? false })
         if let old = layers[i] { home[old.key] = nil }
         layers[i] = Page(key: k, born: nil, used: count, look: look(of: k), isUnder: isUnder, isCover: isCover)
         home[k] = i
@@ -313,7 +324,6 @@ nonisolated struct GroundPages: Sendable {
     /// The pages are to show something else now. - Parameter coarse: what those of a level below this one show
     mutating func show(_ look: Int, coarse: (below: Int, look: Int)? = nil) {
         (self.look, self.coarse) = (look, coarse ?? (0, look))
-        for i in layers.indices where layers[i].map({ $0.isCover && $0.look != self.look(of: $0.key) }) ?? false { free(i) }
         isMixed = true
     }
 
