@@ -129,8 +129,8 @@ enum WorldShaders {
 
     /// On a dark map a bridge's walls are so many times as light as a house's: no light roof lies beside them, and they would be all but black.
     constant float kBridgeWall = 1.45;
-    /// The walls of a bridge, one that is built from the survey and one that has a model of its own.
-    inline float3 bridgeWall(constant World& w) { return w.wall.rgb * (w.dark > 0.5 ? kBridgeWall : 1.0); }
+    /// The walls of a bridge, one that is built from the survey and one that has a model of its own. (Over the aerial pictures they have their own colours, whether the phone is dark or not.)
+    inline float3 bridgeWall(constant World& w) { return w.wall.rgb * (w.dark > 0.5 && w.satellite == 0 ? kBridgeWall : 1.0); }
 
     /// What runs over a bridge, in the colour the ground's picture has it on the land; in the order of `LandmarkIndex.ways`.
     constant int kBed = 1, kRail = 2, kRoad = 3, kRoadEdge = 4, kMotorway = 5, kMotorwayEdge = 6, kRailInRoad = 7;

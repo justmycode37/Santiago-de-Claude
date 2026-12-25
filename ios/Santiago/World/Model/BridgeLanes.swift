@@ -25,7 +25,8 @@ nonisolated extension BridgeJoints {
     /// Metres of a deck that are left between its two ends, at the least.
     private static let left = 8.0
     /// Metres a slip road is long, at the least: what is shorter is the way round a corner of a crossing. And metres it may still be beside the carriageway's middle where its hook begins.
-    private static let shortest = 30.0, furthest = 24.0
+    private static let shortest = 30.0
+    static let furthest = 24.0
     /// Metres before its end within which it turns.
     private static let hook = 45.0
 
@@ -49,7 +50,8 @@ nonisolated extension BridgeJoints {
     func lane(_ i: Int, _ e: Int) -> Lane? {
         let key = i * 2 + e
         if let k = known.lanes[key] { return k }
-        var out = turns(i, e) ? slip(i, e) : nil
+        // (the index has found the few there are; or this is it, looking for them)
+        var out = (isFinding ? turns(i, e) : index.led[i].map { $0.lanes[e] > 0 } ?? false) ? slip(i, e) : nil
         if e == 1, let a = out, let b = lane(i, 0), deck(i).line.length - a.from - b.from < Self.left { out = nil }
         known.lanes[key] = .some(out)
         return out
@@ -156,9 +158,41 @@ nonisolated extension BridgeJoints {
                 rest.line = BridgeMesh.Line(Array(lane.points.reversed()) + was.points, lane.sides.reversed().map { SIMD2($0.y, $0.x) } + was.sides)
                 rest.start = rest.line.length - was.length - lane.from
             }
-            let n = rest.line.points.count, first = e == 1 ? n - lane.points.count + lane.nose : lane.points.count - 1 - lane.nose
+            // (by its place: a line leaves out what lies within 5 cm of the point before)
+            let nose = lane.points[lane.nose], first = rest.line.points.indices.min { simd_distance_squared(rest.line.points[$0], nose) < simd_distance_squared(rest.line.points[$1], nose) } ?? 0
             rest.lanes[e] = BridgeMesh.Rest.Lane(long: rest.line.length - was.length, over: e == 1 ? rest.line.length - rest.line.along[first] : rest.line.along[first], isRight: lane.isRight == (e == 1), onto: lane.onto)
         }
         return rest
+    }
+
+    /// All slip roads that run out so, as they are drawn, for those that drive there. (On no land: what a deck comes down to that is added where it is known, as for all others.)
+    static func led(_ index: BridgeIndex) -> [Int: BridgeIndex.Led] {
+        let file = index.file
+        var out: [Int: BridgeIndex.Led] = [:]
+        func joints(round p: BridgeFile.Point) -> BridgeJoints {
+            let frame = LocalFrame(BridgeFile.place(p))
+            return BridgeJoints(index: index, frame: frame, isFinding: true) { i in
+                let p = file.pieces[i], m = BridgeMesh.margins(p), half = Double(p.width) / 2
+                let points = file.points[p.points].map { q -> SIMD3<Double> in let at = frame.metres(BridgeFile.place(q)); return SIMD3(at.x, at.y, Double(q.z) / 100) }
+                let line = BridgeMesh.Line(points, [SIMD2(half + m.x, half + m.y)])
+                return Deck(line: line, half: half + (m.x + m.y) / 2, sink: 0, rest: BridgeMesh.Rest(line: line))
+            }
+        }
+        guard let any = file.points.first else { return out }
+        let all = joints(round: any)
+        for i in file.pieces.indices {
+            guard let e = (0..<2).first(where: { all.turns(i, $0) }) else { continue }
+            let r = file.pieces[i].points, near = joints(round: file.points[e == 0 ? r.lowerBound : r.upperBound - 1]), rest = near.led(i)
+            guard rest.lanes.contains(where: { $0 != nil }) else { continue }
+            var led = BridgeIndex.Led(points: [], sides: [], lanes: SIMD2(rest.lanes[0]?.long ?? 0, rest.lanes[1]?.long ?? 0), length: near.deck(i).line.length, onto: [])
+            for (p, s) in zip(rest.line.points, rest.line.sides) {
+                let at = near.place(on: SIMD2(p.x, p.y))
+                led.points.append(BridgeFile.Point(Int32((at.longitude * 4e6).rounded()), Int32((at.latitude * 4e6).rounded()), Int32((p.z * 100).rounded())))
+                led.sides.append(SIMD2(Int32((s.x * 100).rounded()), Int32((s.y * 100).rounded())))
+            }
+            for l in rest.lanes { if let l { led.onto.formUnion(l.onto) } }
+            out[i] = led
+        }
+        return out
     }
 }
