@@ -71,8 +71,8 @@ nonisolated struct GroundPages: Sendable {
     private var stack: [TileKey] = [], missing: [TileKey] = [], empty: [(key: TileKey, rank: Float)] = []
     /// Of the wishes those that cannot be had for now; what is to come in the place of such a one; and all of those there may be a layer for.
     private var lost: [TileKey: Float] = [:], steads: [TileKey: TileKey] = [:], coming: Set<TileKey> = []
-    /// Uncounted coarse cover pages (3 levels above bare pages) wished this frame, and scratch sets reused across frames.
-    private var covers: Set<TileKey> = [], coverRanks: [TileKey: Float] = [:], wantedKeys: Set<TileKey> = []
+    /// Uncounted coarse cover pages wished this frame, and scratch maps/sets reused across frames (zero per-frame heap allocation).
+    private var covers: Set<TileKey> = [], coverRanks: [TileKey: Float] = [:], coarseCounts: [TileKey: Int] = [:], coarseRanks: [TileKey: Float] = [:], wantedKeys: Set<TileKey> = []
     /// There are pages of another look.
     private var isMixed = false
 
@@ -95,9 +95,10 @@ nonisolated struct GroundPages: Sendable {
     ///   - most: the finest level there is
     ///   - nothing: pages there is no picture of
     ///   - lacks: whether a page cannot be had for now: something of it was asked for in vain, and will be again
-    ///   - covers: whether to wish uncounted coarse cover pages (3 levels above bare pages) while free/idle layers exist
+    ///   - covers: whether to wish uncounted coarse cover pages above bare pages while free/idle layers exist
+    ///   - coverFloor: coarsest zoom level allowed for coarse covers (14 for vector maps so covers reuse `z14` tiles without extra server downloads; `first` for photos)
     ///   - heights: the lowest and the highest land in a page, metres above the sea
-    mutating func choose(_ frame: WorldFrame, sharp: Double, count: Int, bounds: MercatorRect, most: Int = last, nothing: Set<TileKey> = [], lacks: (TileKey) -> Bool = { _ in false }, covers allowCovers: Bool = true, heights: (TileKey) -> (Double, Double)) {
+    mutating func choose(_ frame: WorldFrame, sharp: Double, count: Int, bounds: MercatorRect, most: Int = last, nothing: Set<TileKey> = [], lacks: (TileKey) -> Bool = { _ in false }, covers allowCovers: Bool = true, coverFloor: Int = GroundPages.first, heights: (TileKey) -> (Double, Double)) {
         wishes.removeAll(keepingCapacity: true)
         (wanted, bare, moving) = (0, 0, false)
         missing.removeAll(keepingCapacity: true)
@@ -105,6 +106,8 @@ nonisolated struct GroundPages: Sendable {
         wantedKeys.removeAll(keepingCapacity: true)
         covers.removeAll(keepingCapacity: true)
         coverRanks.removeAll(keepingCapacity: true)
+        coarseCounts.removeAll(keepingCapacity: true)
+        coarseRanks.removeAll(keepingCapacity: true)
         near = Self.distance(frame, sharp: sharp * strain)
         let near = near, eye = frame.eye, anchor = frame.anchor
         let n = Double(1 << Self.first)
@@ -131,8 +134,9 @@ nonisolated struct GroundPages: Sendable {
                 // (another look: there is something to be seen, so the nearest first)
                 if layers[i]!.look != look(of: k) { wishes.append(Wish(key: k, rank: rank)) }
             } else {
-                if !hold(k, count, frame.time) { empty.append((k, rank)) }
-                wishes.append(Wish(key: k, rank: rank * (isRoot ? 0.05 : 1)))
+                let bareHere = !hold(k, count, frame.time)
+                if bareHere { empty.append((k, rank)) }
+                wishes.append(Wish(key: k, rank: rank * (isRoot ? 0.05 : bareHere ? 0.5 : 1)))
             }
         }
         lost.removeAll(keepingCapacity: true)
@@ -167,15 +171,33 @@ nonisolated struct GroundPages: Sendable {
         for (k, _) in empty { if let a = steads[k], let rank = lost[k], !coming.contains(a) {
             if layers.contains(where: { mayTake($0, for: a, count) }) { coming.insert(a); wishes.append(Wish(key: a, rank: rank * 1.01 + 1)) } else { isBlocked = true }
         } }
-        // Uncounted coarse covers (3 levels above bare pages): wish when the pool has room (`wanted < layers.count`) or is at least half empty (cold start / leap), keeping >= 1 layer free for fine pages and capping cover slots so overloaded views never thrash.
+        // Uncounted coarse covers (up to 3 levels above bare pages): wish when the pool has room (`wanted < layers.count`) or is at least half empty (cold start / leap / zoom-out), keeping >= 1 layer free for fine pages and capping cover slots so overloaded views never thrash.
+        // With `coverFloor > first` (vector maps at z14), `> coverFloor` pages reuse their `z14` ancestor for free, while `<= coverFloor` pages only request a 3-levels-coarser cover when >= 4 bare pages share it (e.g. zooming out to z12).
         if allowCovers, !empty.isEmpty {
             let freeIdle = layers.count { $0.map { $0.used < count && $0.held < count } ?? true }
             let coverBudget = (wanted < layers.count || freeIdle * 2 >= layers.count) ? min(freeIdle - 1, max(1, layers.count / 4)) : 0
             if coverBudget > 0 {
-                for (k, r) in empty where lost[k] == nil && Int(k.level) - 3 > Self.first {
-                    let a = Self.parent(k, up: 3)
-                    guard home[a] == nil, !wantedKeys.contains(a), !coming.contains(a), !nothing.contains(a), !lacks(a) else { continue }
-                    coverRanks[a] = min(coverRanks[a] ?? .infinity, r)
+                for (k, r) in empty where lost[k] == nil {
+                    if coverFloor > Self.first {
+                        if Int(k.level) > coverFloor {
+                            let a = Self.parent(k, up: min(3, Int(k.level) - coverFloor))
+                            guard home[a] == nil, !wantedKeys.contains(a), !coming.contains(a), !nothing.contains(a), !lacks(a) else { continue }
+                            coverRanks[a] = min(coverRanks[a] ?? .infinity, r)
+                        } else if Int(k.level) - 3 > Self.first {
+                            let a = Self.parent(k, up: 3)
+                            guard home[a] == nil, !wantedKeys.contains(a), !coming.contains(a), !nothing.contains(a), !lacks(a) else { continue }
+                            coarseCounts[a, default: 0] += 1
+                            coarseRanks[a] = min(coarseRanks[a] ?? .infinity, r)
+                        }
+                    } else {
+                        guard Int(k.level) - 3 > Self.first else { continue }
+                        let a = Self.parent(k, up: 3)
+                        guard home[a] == nil, !wantedKeys.contains(a), !coming.contains(a), !nothing.contains(a), !lacks(a) else { continue }
+                        coverRanks[a] = min(coverRanks[a] ?? .infinity, r)
+                    }
+                }
+                for (a, n) in coarseCounts where n >= 4 {
+                    if let r = coarseRanks[a] { coverRanks[a] = min(coverRanks[a] ?? .infinity, r) }
                 }
                 if !coverRanks.isEmpty {
                     for (a, r) in coverRanks.sorted(by: { $0.value < $1.value }).prefix(coverBudget) {

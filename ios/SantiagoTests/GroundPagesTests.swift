@@ -513,4 +513,95 @@ import Testing
         p.show(5, coarse: (17, 3))
         #expect(coverKey.map { !p.has($0) } == true, "switching light/dark must immediately drop old-look coarse covers so they can never flash")
     }
+
+    /// Vector maps pass `coverFloor: 14`: bare `z15..z17` pages are covered by `z14` covers (reusing the `z14` vector tile) with zero `< z14` cover requests.
+    @Test func vectorCoverFloorReusesZ14WithoutCoarserDownloads() {
+        let f = Self.frame(15.5, pitch: 55, bearing: 15, latitude: 47.3779, longitude: 8.5402, time: 100)
+        var p = GroundPages(count: 45)
+        p.choose(f, sharp: 2, count: 1, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+        #expect(p.wishes.contains { !p.isCoverWish($0.key) && ($0.key.level == 15 || $0.key.level == 16) }, "view must contain bare z15/z16 pages")
+        let covers = p.wishes.filter { p.isCoverWish($0.key) }
+        #expect(!covers.isEmpty, "expected z14 coarse covers for bare z15..z17 pages")
+        #expect(covers.allSatisfy { $0.key.level >= 14 }, "vector coverFloor 14 must never request throwaway < z14 cover tiles: \(covers.map(\.key))")
+        // Make ONLY the z6 root + z14 coarse covers: every z15..z17 page must now be covered (`bare == 0`).
+        for n in 1...(covers.count + 2) {
+            p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+            guard let w = p.wishes.first, p.isCoverWish(w.key) || w.key.level == GroundPages.first else { break }
+            if p.take(w.key, count: n) != nil { p.made(w.key, at: 100, count: n) }
+        }
+        p.choose(f, sharp: 2, count: 20, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+        #expect(p.bare == 0, "z14 covers alone must cover all z15..z17 pages without downloading z12/z13 tiles (bare=\(p.bare))")
+    }
+
+    /// Zooming out from a settled town (`z15.5`) to `z12` and back to `z15.5` covers bare ground via coarse covers in both directions and rests with identical pages & strain.
+    @Test func zoomOutToZ12AndBackIsCoveredQuickly() {
+        let town = Self.frame(15.5, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 100)
+        let wide = Self.frame(12.0, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 200)
+        let back = Self.frame(15.5, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 300)
+        func run(covers: Bool) -> (bareOut: Int, bareBack: Int, strainOut: Double, wantedOut: Int, strainBack: Double, wantedBack: Int) {
+            var p = GroundPages(count: 45), n = 0
+            // 1. Settle at z15.5
+            for _ in 1...120 {
+                n += 1
+                p.choose(town, sharp: 2, count: n, bounds: Self.swiss, covers: covers, coverFloor: 14) { _ in (0, 0) }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 100, count: n) }
+                p.fill(town)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            // 2. Zoom out to z12
+            var bareOut = 0
+            for _ in 1...120 {
+                n += 1
+                p.choose(wide, sharp: 2, count: n, bounds: Self.swiss, covers: covers, coverFloor: 14) { _ in (0, 0) }
+                if p.bare > 0 { bareOut += 1 }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 200, count: n) }
+                p.fill(wide)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            let strainOut = p.strain, wantedOut = p.wanted
+            // 3. Zoom back in to z15.5
+            var bareBack = 0
+            for _ in 1...120 {
+                n += 1
+                p.choose(back, sharp: 2, count: n, bounds: Self.swiss, covers: covers, coverFloor: 14) { _ in (0, 0) }
+                if p.bare > 0 { bareBack += 1 }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 300, count: n) }
+                p.fill(back)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            return (bareOut, bareBack, strainOut, wantedOut, p.strain, p.wanted)
+        }
+        let withC = run(covers: true), withoutC = run(covers: false)
+        #expect(withC.bareOut * 2 < withoutC.bareOut, "zooming out to z12 must clear bare ground >2x faster with coarse covers (with=\(withC.bareOut) vs without=\(withoutC.bareOut))")
+        #expect(withC.bareBack <= withoutC.bareBack && withC.bareBack <= 6, "zooming back in to z15.5 must clear bare ground promptly (with=\(withC.bareBack) vs without=\(withoutC.bareBack))")
+        #expect(withC.strainOut == withoutC.strainOut && withC.wantedOut == withoutC.wantedOut, "z12 resting strain/wanted must match")
+        #expect(withC.strainBack == withoutC.strainBack && withC.wantedBack == withoutC.wantedBack, "z15.5 resting strain/wanted must match")
+    }
+
+    /// Resting `wanted`, `strain`, and every visible page are identical with and without coarse covers across Zürich, Bern, and Lauterbrunnen at 50° and 60° on both 33-layer (48 MB) and 45-layer (64 MB) pools.
+    @Test(arguments: [
+        (33, 50.0, 47.3779, 8.5402, 15.5, 15.0), (33, 60.0, 47.3779, 8.5402, 15.5, 15.0),
+        (33, 50.0, 46.9489, 7.4391, 15.5, 90.0), (33, 60.0, 46.9489, 7.4391, 15.5, 90.0),
+        (33, 50.0, 46.5935, 7.9091, 14.2, 180.0), (33, 60.0, 46.5935, 7.9091, 14.2, 180.0),
+        (45, 50.0, 46.9489, 7.4391, 15.5, 90.0), (45, 60.0, 46.5935, 7.9091, 14.2, 180.0),
+    ]) func coarseCoversKeepPoolUnchangedAt50And60Degrees(_ layers: Int, _ pitch: Double, _ lat: Double, _ lon: Double, _ zoom: Double, _ bearing: Double) {
+        let f = Self.frame(zoom, pitch: pitch, bearing: bearing, latitude: lat, longitude: lon, time: 100)
+        func run(covers: Bool) -> (pages: GroundPages, last: Int) {
+            var p = GroundPages(count: layers), last = 0
+            for n in 1...300 {
+                last = n
+                p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: covers, coverFloor: 14) { _ in (0, 0) }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 0, count: n) }
+                p.fill(f)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            return (p, last)
+        }
+        let withC = run(covers: true), withoutC = run(covers: false)
+        #expect(withC.pages.lacking == 0 && withoutC.pages.lacking == 0)
+        #expect(withC.pages.strain == withoutC.pages.strain && withC.pages.wanted == withoutC.pages.wanted, "wanted/strain changed: (\(withC.pages.wanted),\(withC.pages.strain)) vs (\(withoutC.pages.wanted),\(withoutC.pages.strain))")
+        for q in Self.places(f) {
+            #expect(withC.pages.look(q.x, q.y, level: GroundPages.last)?.key == withoutC.pages.look(q.x, q.y, level: GroundPages.last)?.key)
+        }
+    }
 }
