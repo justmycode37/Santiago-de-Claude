@@ -206,7 +206,7 @@ import Testing
     }
 
     /// Land is drawn in triangles of up to 26 km: on a map that lies nearly flat their corners may be beside the eye or behind it, and what is between them has its right depth all the same.
-    @Test(arguments: [2.01, 2.5, 3]) func aLargeTriangleKeepsItsDepthOnAFlatMap(pitch: Double) async throws {
+    @Test(arguments: [2.01, 2.5, 2.76, 3]) func aLargeTriangleKeepsItsDepthOnAFlatMap(pitch: Double) async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let l = try await device.makeLibrary(source: WorldShaders.common + "kernel void clips(device float4* out [[buffer(0)]], constant World& w [[buffer(1)]], constant float4* p [[buffer(2)]], uint i [[thread_position_in_grid]]) { out[i] = clipOf(w, p[i].xyz); }", options: nil)
         let state = try await device.makeComputePipelineState(function: try #require(l.makeFunction(name: "clips")))
@@ -214,7 +214,7 @@ import Testing
         let f = WorldFrame(camera, anchor: LocalFrame(place), shift: 600), eye = SIMD3<Float>(f.eye)
         func at(_ x: Float, _ y: Float, _ height: Float) -> SIMD4<Float> { SIMD4(SIMD3(x, y, height * Float(f.order)) - eye, 1) }
         // Corners: far in the south and high, where the eye's own plane cuts the land; the middle of the picture lies between them. Then a place of 10 m and one of the ground, seen in one pixel.
-        let corners = [at(-9000, -16_000, 1500), at(9000, -16_000, 1500), at(0, 16_000, 0)], p = corners + [(corners[0] + corners[1]) / 4 + corners[2] / 2, at(20, 30, 10), at(20, 30, 0)]
+        let corners = [at(-9000, -16_000, 1500), at(9000, -16_000, 1500), at(0, 16_000, 0)], p = corners + [(corners[0] + corners[1]) / 4 + corners[2] / 2, at(20, 30, 10), at(20, 30, 0), at(300, 500, 1500)]
         var u = WorldUniforms()
         (u.clip, u.eyeHeight, u.rise) = (f.clip, Float(f.eye.z), Float(f.rise))
         let c = try #require(device.makeCommandQueue()?.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder()), out = try #require(device.makeBuffer(length: p.count * 16, options: .storageModeShared))
@@ -226,7 +226,10 @@ import Testing
         e.endEncoding()
         await withCheckedContinuation { done in c.addCompletedHandler { _ in done.resume() }; c.commit() }
         let v = (0..<p.count).map { out.contents().bindMemory(to: SIMD4<Float>.self, capacity: p.count)[$0] }, between = (v[0] + v[1]) / 4 + v[2] / 2
-        #expect(f.rise < WorldFrame.least || pitch == 3)
+        #expect(f.rise < WorldFrame.least || pitch > 2.7)
+        // On the screen a height of 1500 m is where the camera sees it, and not where a hundredth of it would be.
+        let seen = CGPoint(x: Double(v[6].x / v[6].w + 1) / 2 * 402, y: Double(1 - v[6].y / v[6].w) / 2 * 874), high = f.anchor.place(SIMD2(300, 500)), there = try #require(f.point(f.metres(high, height: 2100)))
+        #expect(hypot(seen.x - there.x, seen.y - there.y) < 0.05, "\(seen) \(there)")
         // The graphics chip mixes the corners: that is what the middle has itself.
         #expect(abs(between.z - v[3].z) < 0.002 * abs(v[3].z) && abs(between.w - v[3].w) < 0.002 * v[3].w, "\(between) \(v[3])")
         // What is 10 m higher is nearer, by 10 m of those heights.

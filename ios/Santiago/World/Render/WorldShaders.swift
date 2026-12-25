@@ -82,6 +82,12 @@ enum WorldShaders {
         return flat;
     }
 
+    /// How 1 / distance changes over the screen (-1…1) on level ground, whichever ground: `dot(groundOf(w), float3(x, y, 1))`, but for a factor.
+    inline float3 groundOf(constant World& w) {
+        float2 x = float2(w.clip[0][0], w.clip[1][0]), y = float2(w.clip[0][1], w.clip[1][1]), away = float2(w.clip[0][3], w.clip[1][3]);
+        return float3(y.x * away.y - y.y * away.x, away.x * x.y - away.y * x.x, x.x * y.y - x.y * y.x);
+    }
+
     /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
     /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
     /// the vehicles on it, keep their order. On flatter land it is off by less: by as much less as the heights are. (`Place.c`: `StationPart.before`, more where the land is still coarse)

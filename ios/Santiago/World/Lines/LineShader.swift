@@ -100,7 +100,11 @@ enum LineShader {
         o.under = (a.look & kUnder) && (b.look & kUnder) ? 1 : 0;
         // It lies on the land, whose mesh is a little off, far away more: tested that much nearer to the eye than it is. In a tunnel it is under it.
         float nearer = o.under ? 0 : min(c.w * 0.5, (atB ? b : a).before + 0.5 + c.w * 0.01) * orderOf(w);
-        o.at = float4(c.xy + offset / half_ * c.w, c.z * c.w / (c.w - nearer), c.w);
+        // On a map that is nearly flat that is less than the ground is nearer to the eye at the line's lower edge than in its middle, and further away at its upper one: there each edge has the
+        // depth level ground has at its own place on the screen.
+        float2 aside = offset / half_;
+        float ground = w.rise < 1 ? max(0.5, 1 + dot(groundOf(w).xy, aside) / dot(groundOf(w), float3(c.xy / c.w, 1))) : 1;
+        o.at = float4(c.xy + aside * c.w, c.z * mix(ground, 1.0, w.rise) * c.w / (c.w - nearer), c.w);
         return o;
     }
 
