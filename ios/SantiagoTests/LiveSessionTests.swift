@@ -1029,7 +1029,8 @@ final class LiveSessionTests: XCTestCase {
     /// The survey of the tracks is read before the first train comes, but only for a map that shows vehicles, and not in the way of its first frame.
     func testTheTracksAreReadOnceTheMapIsDrawn() async {
         actor Reads { private(set) var count = 0; func add() { count += 1 } }
-        let reads = Reads(), vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil), ways: TrackWays { await reads.add(); return nil }), c = Town.at(0, 0)
+        // (the survey is let go at once: whoever asks again reads it again)
+        let reads = Reads(), ways = TrackWays(rest: 0) { await reads.add(); return nil }, vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil), ways: ways), c = Town.at(0, 0)
         func look(from zoom: Double) {
             app.map.settled(MapViewport(center: c, region: .init(center: c, latitudinalMeters: 900, longitudinalMeters: 900),
                                         bounds: GeoBox(west: c.longitude - 0.01, south: c.latitude - 0.01, east: c.longitude + 0.01, north: c.latitude + 0.01),
@@ -1054,10 +1055,23 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(n, 0, "too far away for vehicles")
         look(from: 15)
         await until("it is read") { await reads.count == 1 }
+        await until("it is let go") { await !ways.hasNet }
         look(from: 15.5)
         await turns()
         n = await reads.count
         XCTAssertEqual(n, 1, "once")
+    }
+
+    /// No time passes for the app in the background: the survey does not wait there to be let go.
+    func testInTheBackgroundTheTracksAreNotKept() async {
+        let ways = TrackWays { nil }, vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil), ways: ways)
+        await ways.getReady()
+        var has = await ways.hasNet
+        XCTAssertTrue(has)
+        vehicles.setActive(false)
+        await until("it is let go") { await !ways.hasNet }
+        has = await ways.hasNet
+        XCTAssertFalse(has)
     }
 
     /// Nobody has chosen them: a map near enough shows them, and asks the app's engine for them (in a test never the real one).

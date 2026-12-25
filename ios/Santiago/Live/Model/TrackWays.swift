@@ -132,9 +132,13 @@ actor TrackWays {
     /// Reads the survey for trains that are expected, so that the first ones do not wait for it. In the caller's own time: a train that comes meanwhile hurries it. Where none comes it is let go
     /// as after the last one.
     func getReady() async {
-        guard net == nil else { return }
         defer { letGo() }
         _ = await open()
+    }
+    /// The app goes to the background, where no time passes for `letGo`: the survey would stay for as long as it is there.
+    func leave() {
+        idle?.cancel()
+        net = nil
     }
 
     private func open() async -> TrackNet? {

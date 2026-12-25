@@ -418,15 +418,27 @@ nonisolated struct TrackNetTests {
         #expect(await reads.count == 1, "the trains find it there")
         #expect(zip(laid, hops).contains { $0.way != $1.way })
         // (they come while it is being read)
-        let both = ways(60)
+        let (opened, open) = AsyncStream.makeStream(of: Void.self), both = TrackWays { await reads.add(); for await _ in opened { break }; return tracks }
         async let ready: Void = both.getReady()
+        for _ in 0..<500 where await reads.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         async let trains = both.lay(hops)
-        _ = await (ready, trains)
+        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(10)) }
+        open.finish()
+        _ = await ready
+        #expect(await zip(trains, hops).contains { $0.way != $1.way })
         #expect(await reads.count == 2, "both wait for the same one")
         // (none comes)
         let vain = ways(0.05)
         await vain.getReady()
         for _ in 0..<200 where await vain.hasNet { try await Task.sleep(for: .milliseconds(50)) }
         #expect(await !vain.hasNet, "it is let go")
+        // (expected again shortly before that: it stays as long as after the first time)
+        let again = ways(1.5), before = await reads.count, start = Date()
+        while Date().timeIntervalSince(start) < 2.2 { await again.getReady(); try await Task.sleep(for: .milliseconds(20)) }
+        #expect(await again.hasNet)
+        #expect(await reads.count == before + 1)
+        // (in the background no time passes)
+        await again.leave()
+        #expect(await !again.hasNet)
     }
 }

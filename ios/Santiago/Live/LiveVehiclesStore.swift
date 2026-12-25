@@ -146,6 +146,7 @@ final class LiveVehiclesStore {
         } else {
             isReady = false
             stop()
+            Task { [ways] in await ways.leave() }
             // (a followed journey keeps the app running: nothing here is of use to it)
             tripTask?.cancel()
             camTask?.cancel()
