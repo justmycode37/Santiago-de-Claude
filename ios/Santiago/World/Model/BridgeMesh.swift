@@ -38,7 +38,8 @@ nonisolated struct BridgeMesh {
     private(set) var indices: [UInt32] = []
     /// Where each layer is in `indices`: first of all that is always there, then of each that something else may stand for (`Swap`).
     private(set) var runs: [[Range<Int>]] = []
-    /// A bridge a landmark may stand for: it is in the mesh, and so is what there is without it, the way its road goes over into the land. So one takes the other's place in the very frame in which the landmark comes or goes.
+    /// A bridge a landmark may stand for: it is in the mesh, and so is what there is without it. So one takes the other's place in the very frame in which the landmark comes or goes.
+    /// How its road goes over into the land is in neither: that is the same behind both, and always there.
     struct Swap: Sendable {
         var ids: Set<UInt32>
         /// Which of the `runs` it is, and which is there without it.
@@ -64,6 +65,8 @@ nonisolated struct BridgeMesh {
     var corners: [Corner] = []
     /// Where the triangles go that are made now.
     var layer = Layer.solid
+    /// What a landmark stands for, or may.
+    private var modelled: Set<UInt32> = []
     /// The decks that others have beside them (`runs`), by piece.
     var others: [Int: Beside] = [:]
     private var made = [[UInt32]](repeating: [], count: Layer.allCases.count)
@@ -85,6 +88,7 @@ nonisolated struct BridgeMesh {
         (self.index, self.land, self.isWhole) = (index, land, isWhole)
         guard let cell = index.cells[key] else { return }
         let file = index.file
+        modelled = swaps.union(without)
         let bare = self
         // (a body and what lies on it are in one square; rails in a road lie on that, also where both go over into the land)
         let pieces = cell.pieces.map(Int.init), order = pieces.filter { file.pieces[$0].way != .tram } + pieces.filter { file.pieces[$0].way == .tram }
@@ -94,7 +98,7 @@ nonisolated struct BridgeMesh {
         let joints = BridgeJoints(index: index) { i in
             let p = file.pieces[i], m = Self.margins(p)
             let given = Line(p.points.map { bare.point(file.points[$0]) }, [SIMD2(Double(p.width) / 2 + m.x, Double(p.width) / 2 + m.y)]), rest = bare.settled(given, p.goesOn, stays: file.stays(i))
-            return BridgeJoints.Deck(line: rest.line, half: Double(p.width) / 2 + (m.x + m.y) / 2, sink: Self.sink(i, p.way), rest: rest)
+            return BridgeJoints.Deck(line: rest.line, half: Double(p.width) / 2 + (m.x + m.y) / 2, sink: bare.sink(i, p), rest: rest)
         }
         let plan = Plan(joints: joints, on: on, isLong: isLong)
         func has(_ ids: Set<UInt32>, _ i: Int) -> Bool { !ids.isEmpty && ids.contains(file.pieces[i].id) }
@@ -107,6 +111,7 @@ nonisolated struct BridgeMesh {
             isIn.formUnion(all)
         }
         add(cell.bodies.map(Int.init).filter { !bodies.contains($0) }, order.filter { !isIn.contains($0) }, plan, without: without)
+        if isWhole, !modelled.isEmpty { for i in order where modelled.contains(file.pieces[i].id) { onTheLand(i, plan) } }
         close()
         for g in groups {
             let first = runs.count, body = g.body.map { [$0] } ?? []
@@ -133,37 +138,41 @@ nonisolated struct BridgeMesh {
             lengths[i] = given.length
             guard (given.length >= Self.long) == plan.isLong else { continue }
             let kind = Kind(all.map { file.pieces[$0].way }, wide: given.widest), rest = settled(given, b.goesOn, stays: b.isFunicular)
-            whole(rest, b.structure, b.goesOn, kind, build: b.build, tone: Self.body, width: given.widest, margins: .zero, painted: 0, thick: min(1.4, 0.45 + given.length * 0.03), sink: 0.25) { file.pieces[$0].body == i }
+            whole(rest, b.structure, b.goesOn, kind, build: b.build, tone: Self.body, width: given.widest, margins: .zero, painted: 0, thick: min(1.4, 0.45 + given.length * 0.03), sink: 0.25, fades: !all.contains { modelled.contains(file.pieces[$0].id) }) { file.pieces[$0].body == i }
         }
         for i in pieces {
             let p = file.pieces[i], on = p.body.flatMap { gone.contains($0) ? nil : $0 }
-            guard ((on.map { lengths[$0] ?? 0 } ?? joints.deck(i).line.length) >= Self.long) == plan.isLong else { continue }
+            guard !without.contains(p.id), ((on.map { lengths[$0] ?? 0 } ?? joints.deck(i).line.length) >= Self.long) == plan.isLong else { continue }
             let rest = joints.deck(i).rest, m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
-            if without.contains(p.id) {
-                // (a landmark's bridge has a deck of its own; its road goes over into the land as any other's)
-                for e in 0..<2 where rest.lands[e] { apron(Drawn(line: rest.line), e, tone: p.way.rawValue, width: width, margins: m, painted: painted) }
-                continue
-            }
-            let thick = min(Self.thick(p.way), 0.25 + rest.line.length * 0.04), sink = Self.sink(i, p.way)
+            let thick = min(Self.thick(p.way), 0.25 + rest.line.length * 0.04), sink = sink(i, p)
             // (where two of them meet they overlap: never at one height, or they would flicker; rails in a road stay on top)
             let ends = [joints.end(i, 0), joints.end(i, 1)]
             if on == nil {
-                whole(rest, p.structure, p.goesOn, Kind([p.way], wide: width), build: p.build, tone: p.way.rawValue, width: width, margins: m, painted: painted, thick: thick, sink: sink, ends: ends) { $0 == i }
+                whole(rest, p.structure, p.goesOn, Kind([p.way], wide: width), build: p.build, tone: p.way.rawValue, width: width, margins: m, painted: painted, thick: thick, sink: sink, ends: ends, fades: !modelled.contains(p.id)) { $0 == i }
             } else {
                 // (on a body its edge goes down into that: they are not all of one height)
                 let d = deck(rest, p.goesOn, tone: p.way.rawValue, width: width, margins: m, painted: painted, under: nil, thick: p.way == .tram ? thick : 1.2, sink: sink, ends: ends)
-                for e in 0..<2 where rest.lands[e] { apron(d, e, tone: p.way.rawValue, width: width, margins: m, painted: painted) }
+                for e in 0..<2 where rest.lands[e] && !modelled.contains(p.id) { apron(d, e, tone: p.way.rawValue, width: width, margins: m, painted: painted) }
             }
         }
     }
 
+    /// How the road of a bridge that a landmark stands for, or may, goes over into the land: from the end of the survey's line, on which the model's deck lies too. Where another piece goes on there is none.
+    private mutating func onTheLand(_ i: Int, _ plan: Plan) {
+        let p = index.file.pieces[i], rest = plan.joints.deck(i).rest, m = Self.margins(p), painted = Self.painted(p), width = Double(p.width)
+        guard rest.lands.contains(true), (rest.line.length >= Self.long) == plan.isLong else { return }
+        var d = Drawn(line: rest.line)
+        fit(&d.line, rest, painted: painted, width: width)
+        for e in 0..<2 where rest.lands[e] { apron(d, e, tone: p.way.rawValue, width: width, margins: m, painted: painted) }
+    }
+
     /// What one bridge is made of, from its deck to the land: a body, or a piece on its own.
     private mutating func whole(_ rest: Rest, _ structure: BridgeFile.Structure, _ goesOn: BridgeFile.Ends, _ kind: Kind, build: Int?, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double, thick: Double, sink: Double,
-                                ends: [BridgeJoints.End?] = [nil, nil], own: (Int) -> Bool) {
+                                ends: [BridgeJoints.End?] = [nil, nil], fades: Bool = true, own: (Int) -> Bool) {
         if structure == .ramp { return ramp(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, sink: sink, ends: ends) }
         let stand = plan(rest.line, structure, build, kind, thick: thick, own: own)
         let d = deck(rest, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: stand, thick: thick, sink: sink, ends: ends)
-        for e in 0..<2 where rest.lands[e] && (tone < Self.body || !kind.isRail) { apron(d, e, tone: tone, width: width, margins: margins, painted: painted) }
+        for e in 0..<2 where fades && rest.lands[e] && (tone < Self.body || !kind.isRail) { apron(d, e, tone: tone, width: width, margins: margins, painted: painted) }
         guard structure != .dam else { return walls(rest.line, thick: thick + sink) }
         for e in 0..<2 where rest.lands[e] && structure != .arch { abutment(rest.line, e, stand, sink: sink) }
         for e in 0..<2 where rest.hangs[e] { cone(rest.line, e, thick: thick) }
@@ -185,7 +194,8 @@ nonisolated struct BridgeMesh {
         }
     }
 
-    static func sink(_ i: Int, _ w: BridgeFile.Way) -> Double { w == .tram ? 0 : Double(i % 3) * 0.05 }
+    /// Metres it is drawn below the survey's height, so that no two lie at one height where they overlap. (A model's deck is at that height.)
+    private func sink(_ i: Int, _ p: BridgeFile.Piece) -> Double { p.way == .tram || modelled.contains(p.id) ? 0 : Double(i % 3) * 0.05 }
     /// Metres a deck is drawn wider on each side than it was measured.
     static func margin(_ w: BridgeFile.Way) -> Double {
         switch w { case .rail: 0.8; case .narrow: 0.6; case .motorway: 0.5; case .road: 0.45; case .lane: 0.35; case .path: 0.15; case .stairs: 0.1; case .tram: 0.3 }

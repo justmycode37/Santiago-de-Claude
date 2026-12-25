@@ -146,6 +146,16 @@ import Testing
         #expect(try await isDrawn("bridge", BridgePart.level - 1, decks: there))
     }
 
+    /// A road that ends at a bridge ends there, also with its round end: that is not half its width further, under the bridge. Its other end, and a line that is not marked, stay as they are.
+    @Test func aRoadEndsWhereItsBridgeBegins() {
+        let points = [SIMD2<Int32>(0, 0), SIMD2(10, 0), SIMD2(100, 0), SIMD2(0, 50), SIMD2(8, 50)]
+        func ends(_ marks: [UInt8]) -> [[SIMD2<Int32>]] { let s = GroundDrawing.shortened(points, [0..<3, 3..<5], marks, by: 15); return s.lines.map { Array(s.points[$0]) } }
+        #expect(ends([0, 0]) == [[SIMD2(0, 0), SIMD2(10, 0), SIMD2(100, 0)], [SIMD2(0, 50), SIMD2(8, 50)]])
+        // (over a point of it, too; and a short one keeps most of what it has)
+        #expect(ends([1, 2]) == [[SIMD2(15, 0), SIMD2(100, 0)], [SIMD2(0, 50), SIMD2(5, 50)]])
+        #expect(ends([3, 0])[0] == [SIMD2(15, 0), SIMD2(85, 0)])
+    }
+
     /// The app's own two styles, softened for the world: a track is a pale bed with rails near by and one line from afar, never both, and the edge of a road is a little wider than the road.
     @Test(arguments: [false, true]) func tracksAndRoadsAreSoft(_ dark: Bool) throws {
         let json = #"{"layers":[{"id":"road_casing","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}},{"id":"road_fill","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":4}},{"id":"public_transport","type":"line","source":"base","source-layer":"transportation","filter":["in","class","rail","transit"],"paint":{"line-width":2}}]}"#

@@ -273,6 +273,23 @@ struct BridgeTests {
         #expect(!floating.isEmpty)
     }
 
+    /// How a road goes over into the land is the same behind the plain bridge and behind the landmark's: it is in the part of the mesh that is always there, and the switch between the two does not touch it.
+    /// It is only where the model ends, not between two of the pieces it stands for.
+    @Test func theRoadOnTheLandStaysAsItIs() throws {
+        let i = try Self.index([Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, id: 1), Self.road([SIMD3(0, 0, 540), SIMD3(60, 0, 540)], 1, id: 2)])
+        let m = try Self.mesh(i, swaps: [1, 2], Self.valley), all = Self.corners(m), laid = 3 | BridgeMesh.laid
+        func on(_ r: [Range<Int>]) -> [SIMD3<Double>] { r[BridgeMesh.Layer.laid.rawValue].map { all[Int(m.indices[$0])] }.filter { $0.v.tone == laid }.map(\.p) }
+        let road = on(m.runs[0])
+        #expect(m.swaps.count == 2 && road.contains { $0.x < -67 } && road.contains { $0.x > 67 } && road.allSatisfy { abs($0.x) > 59.9 && $0.z > 539.9 && $0.z < 540.2 })
+        #expect(m.runs.dropFirst().allSatisfy { on($0).isEmpty } && m.swaps.allSatisfy { m.runs[$0.gone].allSatisfy(\.isEmpty) })
+        // The decks end just where it begins, at its height: so the model's does, which lies on the same line.
+        let ends = m.swaps.flatMap { m.runs[$0.plain][0] }.map { all[Int(m.indices[$0])] }.filter { $0.v.tone == 3 && abs(abs($0.p.x) - 60) < 0.05 }.map(\.p.z).max()!
+        #expect(abs(ends - road.filter { abs(abs($0.x) - 60) < 0.05 }.map(\.z).max()!) < 0.03)
+        // The same is left where the model is there from the beginning.
+        let gone = try Self.mesh(i, without: [1, 2], Self.valley), left = Self.corners(gone)
+        #expect(gone.swaps.isEmpty && gone.part(.laid).count == gone.indices.count && gone.indices.count == road.count && left.allSatisfy { abs($0.p.x) > 59.9 })
+    }
+
     /// Where a landmark may stand for a bridge, the mesh has both: it as it is without the landmark, and what is left with it. A body goes as a whole, and what else lies on it stands on its own.
     @Test func aBridgeCanBeSwapped() throws {
         let other = Piece(way: 5, width: 3, id: 7, line: [SIMD3(-30, 200, 520), SIMD3(30, 200, 520)])
@@ -282,7 +299,9 @@ struct BridgeTests {
         for without in [[], [2]] as [Set<UInt32>] {
             let plain = try Self.mesh(i, without: without, Self.valley), runs = BridgeMesh.shown(m.runs, m.swaps, without: without)
             for l in BridgeMesh.Layer.allCases {
-                func tones(_ m: BridgeMesh, _ all: [Range<Int>]) -> [UInt8: Int] { all.reduce(into: [:]) { n, r in for k in r { n[m.vertices[Int(m.indices[k])].tone, default: 0] += 1 } } }
+                func count(_ m: BridgeMesh, _ all: [Range<Int>]) -> [UInt8: Int] { all.reduce(into: [:]) { n, r in for k in r { n[m.vertices[Int(m.indices[k])].tone, default: 0] += 1 } } }
+                // (a slab that may go has no rim of its own on the land, which would come and go with it)
+                func tones(_ m: BridgeMesh, _ all: [Range<Int>]) -> [UInt8: Int] { count(m, all).filter { $0.key != BridgeMesh.body | BridgeMesh.laid } }
                 #expect(tones(m, runs.map { $0[l.rawValue] }) == tones(plain, [plain.part(l)]), "\(l) without \(without)")
             }
         }

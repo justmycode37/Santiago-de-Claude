@@ -64,6 +64,14 @@ nonisolated extension BridgeMesh {
 
     /// Metres along which a road gets as wide as the ground's picture has it where it goes on.
     private static let widens = 8.0
+    /// As wide as the road on the land, at the ends that lie there; its slab is never narrower than it was.
+    func fit(_ line: inout Line, _ rest: Rest, painted: Double, width: Double) {
+        guard painted > 0 else { return }
+        for e in 0..<2 where rest.lands[e] {
+            if painted > width + 0.1 { let more = (painted - width) / 2; line.widen(line.sides[e == 0 ? 0 : line.sides.count - 1] + SIMD2(more, more), over: min(Self.widens, line.length / 3), atEnd: e == 1) }
+            else if painted < width - 0.1 { let s = min(Self.widens, line.length / 3); line.add(e == 0 ? [s / 2, s] : [line.length - s, line.length - s / 2]) }
+        }
+    }
 
     /// - Parameters:
     ///   - width: metres of what runs on it, `margins`: beyond that to its edges
@@ -72,13 +80,8 @@ nonisolated extension BridgeMesh {
     mutating func deck(_ rest: Rest, _ goesOn: BridgeFile.Ends, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double, under: Stand?, thick: Double, sink: Double, ends: [BridgeJoints.End?] = [nil, nil], isClosed: Bool = true) -> Drawn {
         var line = rest.line, ends = ends, out = Drawn(line: line)
         guard line.points.count > 1 else { return out }
-        let half = width / 2 + (margins.x + margins.y) / 2
-        // As wide as the road on the land, there; its slab is never narrower than it was.
-        let isWider = painted > width + 0.1, isPainted = painted > 0
-        for e in 0..<2 where rest.lands[e] && isPainted {
-            if isWider { let more = (painted - width) / 2; line.widen(line.sides[e == 0 ? 0 : line.sides.count - 1] + SIMD2(more, more), over: min(Self.widens, line.length / 3), atEnd: e == 1) }
-            else if painted < width - 0.1 { let s = min(Self.widens, line.length / 3); line.add(e == 0 ? [s / 2, s] : [line.length - s, line.length - s / 2]) }
-        }
+        let half = width / 2 + (margins.x + margins.y) / 2, isWider = painted > width + 0.1, isPainted = painted > 0
+        fit(&line, rest, painted: painted, width: width)
         // (up to where it opens into another one; and as wide as the next one where that goes on; some centimetres into it, or the land would shine through in single points)
         let into = 0.04
         for (e, end) in ends.enumerated() { switch end {
