@@ -29,7 +29,7 @@ OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's w
 LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
 # Footbridges that climb more than a metre for each metre at one place, 2 m long, in the survey's own line of them: steps at an end.
 STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C".split())
-KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed"]
+KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
          ("Hardbrücke, Zürich", 8.51704, 47.38508, (2, 3, 4), None, 411, 5), ("Sitter, SOB", 9.32431, 47.39973, (0,), None, 686, 4), ("Ganterbrücke", 8.05227, 46.29527, (3,), None, 1450, 21),
