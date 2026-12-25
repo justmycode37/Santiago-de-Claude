@@ -389,6 +389,21 @@ struct BridgeTests {
         #expect(top(-30, 0).isEmpty && top(-30, 6).isEmpty)
     }
 
+    /// The slip roads of the A9 by Vevey come to it in one bend, along the survey's link, and that is no square deck of its own.
+    @Test func aLinkIsTheEndOfItsRamp() throws {
+        let f = try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))), i = BridgeIndex(f)
+        #expect(!f.pieces.contains { [0xB0BCCBEF, 0xD814CB48].contains($0.id) })
+        for id in [0xB9ECC9C9, 0xF1B8F06B] as [UInt32] {
+            let n = try #require(f.pieces.firstIndex { $0.id == id }), line = f.pieces[n].points.map { Self.frame.metres(BridgeFile.place(f.points[$0])) }.map { SIMD2($0.x, $0.y) }
+            let d = zip(line.dropFirst(), line).map { simd_normalize($0 - $1) }
+            for (a, b) in zip(d, d.dropFirst()) { #expect(simd_dot(a, b) > cos(25 * .pi / 180), "a corner in \(String(id, radix: 16))") }
+            // (it ends on the middle of the motorway)
+            var on = 0
+            for k in [f.pieces[n].points.lowerBound, f.pieces[n].points.upperBound - 1] { i.each(at: BridgeFile.place(f.points[k])) { if $0.piece != n, f.pieces[$0.piece].width > 8, $0.beside < 0.5 { on += 1 } } }
+            #expect(on > 0)
+        }
+    }
+
     /// What only crosses is no joint: neither one that goes over a road, though at almost its height, nor an end that lies higher.
     @Test func whatCrossesStaysAsItIs() throws {
         let road = Self.road([SIMD3(-60, 0, 540), SIMD3(60, 0, 540)], 0, id: 1)
