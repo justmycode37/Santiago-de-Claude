@@ -286,11 +286,11 @@ final class VehicleLayer: MapLayer {
                 isComing = isComing || s.change != nil
             }
         } else {
-            let perMetre = 1 / camera.metresPerPoint
+            let perMetre = 1 / camera.metresPerPoint, decks = scene.world.map { w in { (ride: RideWay, metres: Double) in w.heights(of: ride, near: metres) } }
             if start >= placedUntil || placed.isEmpty {
                 placed = MapCost.time("v place") {
                     let slack = surface.isMoving ? 0 : VehicleLook.step * camera.metresPerPoint / (scene.tilted ? 2 : 1)
-                    return source.layout.place(list, clock: start, slack: slack, exact: source.focusedVehicle) { c, reach in
+                    return source.layout.place(list, clock: start, slack: slack, exact: source.focusedVehicle, decks: decks) { c, reach in
                         // (tilted, the middle of a long one may lie far below the screen, or behind the camera, and its front be in view)
                         if scene.tilted, LiveGeo.distM(c, camera.center) < reach + screen.height * camera.metresPerPoint { return .yes }
                         // (its own height is known only once it is laid out: under a mountain it is anywhere from the map's plane up to the land)
@@ -304,8 +304,9 @@ final class VehicleLayer: MapLayer {
                 let most = placed.reduce(0) { max($0, $1.speed) } * perMetre * (scene.tilted ? 2 : 1)
                 placedUntil = surface.isMoving ? start + min(0.05, 0.5 / max(most, 1)) : 0
             } else if let led, let n = placed.firstIndex(where: { $0.vehicle.id == led }) {
-                placed[n] = source.layout.again(placed[n])
+                placed[n] = source.layout.again(placed[n], decks: decks)
             }
+            isComing = isComing || source.layout.isEasing
             if surface.isMoving, scene.paints {
                 scene.until = CACurrentMediaTime() + Self.newWork
                 // (the world is given all of them in each frame: then nobody waits for a turn)
