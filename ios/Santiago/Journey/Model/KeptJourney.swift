@@ -27,7 +27,7 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
         walks = t.journey.engineWalks.keys.reduce(into: [:]) { out, p in if !old.contains(p) { out[p] = try? t.journey.parts[p].walk?.serializedData() } }
         guard withLive else { return }
         heard = t.rides.enumerated().flatMap { i, r in
-            r.live.enumerated().compactMap { n, l in (try? l.trip?.serializedData()).map { Heard(ride: i, leg: n, at: l.at, trip: $0) } }
+            r.live.enumerated().compactMap { n, l in (try? l.trip?.kept(for: r.legs[n]).serializedData()).map { Heard(ride: i, leg: n, at: l.at, trip: $0) } }
         }
     }
     var isWithLive: Bool { heard != nil }
@@ -45,6 +45,23 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
             t.setWalk(walk, part: p)
         }
         t.applyLiveTimes()
+        return t
+    }
+}
+
+nonisolated extension Kante_V1_Trip {
+    /// What of it says something of the ride `leg`: the calls from where they board to the one after they get off, and not its line, which is most of it
+    /// and is the plan's too. Only where it makes a stop that the plan has not, that stop's place on the line is known from here alone.
+    func kept(for leg: Kante_V1_RideLeg) -> Kante_V1_Trip {
+        guard let a = calls.firstIndex(where: { $0.seq == leg.from.seq }), let b = calls.firstIndex(where: { $0.seq == leg.to.seq }), a <= b else { return self }
+        let planned = Set(leg.calls.map(\.seq)), part = a...min(b + 1, calls.count - 1)
+        var t = self
+        t.calls = Array(calls[part])
+        (t.geometry, t.straightHops) = ("", [])
+        t.clearPosition()
+        if pathAt.count == calls.count, leg.pathAt.count != leg.calls.count || calls[a...b].contains(where: { !$0.skipped && !planned.contains($0.seq) }) {
+            t.pathAt = Array(pathAt[part])
+        } else { (t.path, t.pathAt) = ("", []) }
         return t
     }
 }
