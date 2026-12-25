@@ -51,7 +51,7 @@ The whole world has one look: every shape, height and place is true, and every e
   Over a place nobody has been to, reached in 3D, the ground's picture with streets and plans comes first, and houses grow out of their plans (`Place.b`).
 - After the fade MapLibre's layers are taken out through `minimumZoomLevel`, not `visibility`: a visibility change makes it throw its tiles away
   and parse them again on the way back (`fill_layer_impl.cpp`, `TilePyramid::update`). Measured (scene `world-hide`, 27 tiles, hidden for 2 s): by zoom nothing is loaded
-  again and 6 are parsed, by visibility 9 are loaded and 10 parsed. For those 6 the flat map comes back under the world at 6° already, and goes above 8°.
+  again and 6 are parsed, by visibility 9 are loaded and 10 parsed. For those 6 the flat map comes back under the world at 6° already, and goes above 8°. The world only fades once the flat map has drawn a frame with all of itself, or after 8 s with the app in front: until then it lies flat and is the map.
 - MapLibre's own 3D terrain is not used: it is on an unreleased branch, adds some 600 MB of memory by its authors' own
   measurement, and does not stand buildings of ours on the land.
 - The world is drawn into its own targets (4× MSAA, reversed-Z float depth, both memoryless) in `preDrawInMapView`, where the command buffer is open and no
@@ -374,10 +374,10 @@ Not there: what fills an area (the circle of how exact a position is), and overl
 MapLibre's names lie on the flat map. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
 
 - **While 3D comes in** the flat map's own names stay: the world lies under them in the style, over the ground, lines and shapes. They go (`MapHost.showsFlatNames`) once the world is all there and its names stand, every tile
-  and letter known (`WorldPart.hasNames`) or nothing they need on its way for a second, as without a network, and at the latest 2 s after the first answer for this place and these colours (`NameStanding`): the flat ones
+  and letter known (`WorldPart.hasNames`) or, once there are some, nothing they need on its way for a second, as without a network, and at the latest 2 s after the first answer for this place and these colours (`NameStanding`): the flat ones
   lie in the wrong places on the land, and a map that follows a train through a tunnel always lacks some. If the names' part cannot be built the flat ones stay. The world's come in
   all at once then, in 0.2 s, and only after that the flat ones go (`NameShift`). They are the world's until the map
-  lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn, or after half a second: without a network that frame may never come. So there is no moment without names.
+  lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn, or, once the flat map itself is back, after half a second: without a network that frame may never come. So there is no moment without names.
   Behind another page they change at once, and the map does not fall asleep before (`WorldRenderer.isWhole`).
 
 - **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
