@@ -124,4 +124,6 @@ app. Run the test again. (`already have a main display digitizer` alone says not
 
 "The test runner hung before establishing connection", or a UI test in an app without its scene: a Live Activity left by an earlier run lets
 the system start the app itself just before the test does, without the test's variables. `SpringBoard` then logs `Received request to open
-"app.omniroute.santiago" from liveactivitiesd`. Run the test again.
+"app.omniroute.santiago" from liveactivitiesd` before the test's own request. So `dev.sh test` first takes the app off its simulator (Santiago
+A or B: what is saved there is lost each time) and puts it on again with the permissions for location and motion, in Bern. If the system is
+first all the same, or no test has begun after 90 s, it breaks off, says so and starts once more. A test finds nothing of an earlier run.
