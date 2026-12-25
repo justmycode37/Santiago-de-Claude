@@ -25,7 +25,7 @@ final class GroundPicture {
     private var readyKeys: [TileKey] = []
     /// Adaptive per-frame copy cap: starts conservatively at 2 for slower iPhone blits and grows up to 6 while GPU & prepare budgets have room.
     static let minBatch = 1, startBatch = 2, maxBatch = 6
-    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, and for extra cold page height lookups beyond the per-frame floor.
+    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, and for extra page height lookups beyond the per-frame floor.
     static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015
     /// Overridable by tests so batching and cold-height progress do not depend on wall-clock load.
     var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
@@ -126,8 +126,8 @@ final class GroundPicture {
         }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
         let minLooks = isBusy ? 1 : Self.looks, minCold = isBusy ? 1 : 4
-        var left = minLooks, coldDone = 0, late = false
-        let maxCold = isBusy ? 1 : 64, heightStart = CACurrentMediaTime()
+        var staleDone = 0, coldDone = 0, late = false
+        let maxLooks = isBusy ? 1 : 128, heightStart = CACurrentMediaTime()
         let version = store.version, metre = frame.anchor.metre
         // Uncounted coarse covers are disabled while the flat map's sight covers the ground or in Low Data Mode.
         // Vector maps clamp `z15..z19` covers at `z14` (zero extra server requests) and only request `< z14` covers when >= 4 bare pages share one (e.g. zoom-out to z12).
@@ -140,22 +140,25 @@ final class GroundPicture {
             guard half < 5000 else { return (150, 4700) }
             let standIn = Self.standInHeight(shift: frame.shift, half: half)
             if let old {
-                if left == 0 { late = true; return (old.low, old.high) }
-                left -= 1
+                // Guarantee at least `minLooks` (`Self.looks = 8` when idle) stale refreshes per frame before applying the time budget.
+                if staleDone + coldDone >= maxLooks || (staleDone >= minLooks && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                    late = true
+                    return (old.low, old.high)
+                }
             } else {
                 if store.slots.isEmpty { return standIn }
                 // Guarantee at least `minCold` real cold lookups per frame before applying the time cap so a loaded CPU can never livelock `known == nil`.
-                if coldDone >= maxCold || (coldDone >= minCold && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                if staleDone + coldDone >= maxLooks || (coldDone >= minCold && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
                     late = true
                     return heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? standIn
                 }
             }
             let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
             guard let h = store.height(at: middle) else {
-                // Never save a stand-in, count it in `coldDone`, or set `late` so warm starts, another z6 root, shift changes, and border tiles stay exact.
+                // Never save a stand-in, count it in `coldDone`/`staleDone`, or set `late` so warm starts, another z6 root, shift changes, and border tiles stay exact.
                 return old.map { ($0.low, $0.high) } ?? standIn
             }
-            if old == nil { coldDone += 1 }
+            if old == nil { coldDone += 1 } else { staleDone += 1 }
             let out = (max(150, h - half), min(4700, h + half))
             heights[k] = (out.0, out.1, version)
             return out
@@ -163,7 +166,9 @@ final class GroundPicture {
         var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
         if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
-        let cap = world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit
+        let cap = fixedBatchLimit ?? (!world.isSeen
+            ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch))
+            : (world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit))
         maker.collectReady(pages.wishes, into: &readyKeys)
         if !readyKeys.isEmpty {
             let copyStart = CACurrentMediaTime()
@@ -191,7 +196,7 @@ final class GroundPicture {
     /// Copies ready pages queued this frame in a single blit pass.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
         guard let texture, !coming.isEmpty, let e = commands.makeBlitCommandEncoder() else { return }
-        let n = GroundPages.full, count = world.gpu.ring.frame
+        let n = GroundPages.full, count = world.gpu.ring.frame, hidden = !world.isSeen
         var copied = 0
         for (key, layer) in coming {
             guard let buffer = maker.takeReady(key, frame: count) else {
@@ -201,13 +206,13 @@ final class GroundPicture {
             e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
                    to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
             e.generateMipmaps(for: views[layer])
-            pages.made(key, at: frame.time, count: count)
+            pages.made(key, at: frame.time, count: count, immediate: hidden)
             copied += 1
         }
         e.endEncoding()
         coming.removeAll(keepingCapacity: true)
         lastCopied = copied
-        if copied > 0 {
+        if copied > 0, !hidden {
             if pendingBatch == nil || copied > pendingBatch!.count { pendingBatch = (copied, count, lastCopyPrepMs) }
             copyFrames.append((count, copied, lastCopyPrepMs))
         }

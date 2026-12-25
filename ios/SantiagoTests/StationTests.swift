@@ -1,6 +1,8 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
+import os
 import simd
 import Testing
 @testable import Santiago
@@ -102,6 +104,139 @@ import Testing
         #expect(deck.count > 20 && track.count > 200, "\(deck.count), \(track.count)")
         let (above, below) = (grey(deck), grey(track))
         #expect(abs(above - (isDark ? 0.22 : 0.93)) < 0.06 && abs(above - below) > 0.05, "deck \(above), tracks \(below)")
+    }
+
+    /// Free `coming` slots fill in parallel (`3`), in-view stations launch strictly before behind-camera ones, completion continues immediately without waiting 0.1 s, and behind-camera stations are deferred rather than skipped.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func stationsFillAllSlotsInViewFirstAndContinueWithoutWaiting() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let file = try #require(try Self.file)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "station-c1-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = StationPart(file: { file })
+        try await part.build(gpu)
+
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let cam = MapCamera(middle: zurich, zoom: 14.8, pitch: 60, bearing: 180, size: CGSize(width: 874, height: 402))
+        func frame(_ time: Double) -> WorldFrame { WorldFrame(cam, anchor: LocalFrame(zurich), shift: 408, rise: 1, scale: 3, time: time) }
+        let f0 = frame(10.0)
+        let most = StationDetail.reach.none * min(1.5, f0.focal / StationDetail.focal)
+        let ex = f0.anchor.x + f0.eye.x * f0.anchor.metre, ey = f0.anchor.y - f0.eye.y * f0.anchor.metre
+        var inView: Set<Int> = [], behind: Set<Int> = [], nearBehind: Set<Int> = []
+        for (i, r) in file.rows.enumerated() {
+            let flat = simd_length(SIMD2(r.frame.x - ex, r.frame.y - ey) / f0.anchor.metre) - r.reach
+            guard flat < most else { continue }
+            let up = f0.up(r.level) - f0.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
+            guard away < most else { continue }
+            let c = SIMD2(r.frame.x - f0.anchor.x, f0.anchor.y - r.frame.y) / f0.anchor.metre
+            let seen = f0.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, f0.up(r.level + r.low)), high: SIMD3(c.x + r.reach, c.y + r.reach, f0.up(r.level + r.high)))
+            if seen { inView.insert(i) } else { behind.insert(i); if away < most * 0.85 { nearBehind.insert(i) } }
+        }
+        let expected = inView.count + behind.count
+        #expect(inView.count >= 4 && !nearBehind.isEmpty, "need >= 4 in-view and >= 1 behind station (inView=\(inView.count), behind=\(behind.count))")
+
+        // Frame 0: must fill all 3 coming slots immediately.
+        _ = part.prepare(f0, ctx)
+        #expect(part.numbers.coming == 3, "must fill all 3 free coming slots on the first frame (got \(part.numbers.coming))")
+
+        // Let the first 3 tasks finish, then call prepare only 0.001 s later (< 0.1 s throttle).
+        for _ in 0..<2000 where part.numbers.coming > 0 { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(part.numbers.coming == 0)
+        _ = part.prepare(frame(10.001), ctx)
+        let firstUp = Set(part.up.map(\.row))
+        #expect(firstUp.count == 3 && firstUp.isSubset(of: inView), "first 3 stations must all be in-view before behind-camera ones (first=\(firstUp), inView=\(inView))")
+        #expect(part.numbers.coming == min(3, expected - 3), "must immediately launch next batch without waiting 0.1 s (coming=\(part.numbers.coming))")
+
+        // Drain all remaining stations while keeping frame time strictly within < 0.09 s of frame 0 (never tripping 0.1 s).
+        var step = 2
+        for _ in 0..<4000 {
+            if part.numbers.standing == expected && part.numbers.coming == 0 { break }
+            if part.numbers.coming < 3 {
+                let t = 10.0 + min(0.08, Double(step) * 0.0005)
+                step += 1
+                _ = part.prepare(frame(t), ctx)
+            }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        _ = part.prepare(frame(10.085), ctx)
+        let finalUp = Set(part.up.map(\.row))
+        #expect(part.numbers.standing == expected && part.numbers.coming == 0, "all \(expected) stations in reach must finish within < 0.1 s of frame time (standing=\(part.numbers.standing), coming=\(part.numbers.coming))")
+        #expect(nearBehind.isSubset(of: finalUp), "behind-camera stations must be deferred, not skipped (missing=\(nearBehind.subtracting(finalUp)))")
+        feed.rest()
+    }
+
+    /// `StationPart` subtracts the known sizes of in-flight (`coming`) stations from `room` so concurrent launches cannot exceed `limit` and trigger a `full` stall.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func stationsSubtractInFlightSizesFromRoomBudget() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let file = try #require(try Self.file)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "station-room-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.lean = true
+        let part = StationPart(file: { file })
+        try await part.build(gpu)
+
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let anchor = LocalFrame(zurich)
+        let cam = MapCamera(middle: zurich, zoom: 16.0, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        func frame(_ time: Double) -> WorldFrame { WorldFrame(cam, anchor: anchor, shift: 408, rise: 1, scale: 3, time: time) }
+        let nearestRow = try #require(file.rows.indices.min {
+            simd_length(SIMD2(file.rows[$0].frame.x - anchor.x, file.rows[$0].frame.y - anchor.y)) <
+            simd_length(SIMD2(file.rows[$1].frame.x - anchor.x, file.rows[$1].frame.y - anchor.y))
+        })
+
+        // 1. Warm up every station in reach so `sizes` records every row's exact byte size, capturing the nearest (Zürich HB) station's exact byte size first.
+        let gate = OSAllocatedUnfairLock(initialState: (active: true, allowed: Set<Int>([nearestRow])))
+        part.beforeMake = { row in
+            while gate.withLock({ $0.active && !$0.allowed.contains(row) }) {
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        }
+        _ = part.prepare(frame(1.0), ctx)
+        for _ in 0..<2000 where part.numbers.standing < 1 { try await Task.sleep(for: .milliseconds(1)) }
+        let firstSize = part.bytes
+        #expect(firstSize > 100_000, "Zürich HB must be a large station (got \(firstSize))")
+
+        // Release the remaining stations in reach at full speed so every station in reach populates `sizes`.
+        gate.withLock { $0.active = false }
+        var t = 1.2
+        for _ in 0..<4000 {
+            if part.numbers.coming == 0 {
+                let before = part.numbers.standing
+                _ = part.prepare(frame(t), ctx)
+                t += 0.15
+                if part.numbers.coming == 0 && part.numbers.standing == before { break }
+            } else {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        #expect(part.numbers.standing >= 2 && part.numbers.coming == 0, "all stations in reach must finish warm-up (standing=\(part.numbers.standing), coming=\(part.numbers.coming))")
+
+        // Clear standing (`bytes == 0`) while keeping cached `sizes`.
+        ctx.isSeen = false
+        part.shrink()
+        #expect(part.numbers.standing == 0 && part.bytes == 0)
+
+        // Cap `limit` at `firstSize + 1`: Zürich HB (nearest, largest) fits alone (`room = 1` byte left), while every neighbor station is smaller than `firstSize` (so without subtracting in-flight `coming` sizes, Frame B sees `room = firstSize + 1` and launches 2 more stations!).
+        part.memoryLimit = firstSize + 1
+        gate.withLock { $0.active = true; $0.allowed = [] }
+
+        // Frame A: launches only `firstRow` (`coming == 1`, held in flight by `beforeMake`).
+        _ = part.prepare(frame(t + 1.0), ctx)
+        #expect(part.numbers.coming == 1, "first frame must launch only 1 station under tight limit (got \(part.numbers.coming), limit=\(part.memoryLimit ?? 0))")
+
+        // Frame B (0.2 s later after a 10 m pan so `choose()` runs while `firstRow` is STILL in `coming` and `bytes == 0`): must subtract in-flight `sizes` from `room` and NOT launch a second station.
+        let panned = MapCamera(middle: CLLocationCoordinate2D(latitude: zurich.latitude + 0.0001, longitude: zurich.longitude), zoom: 16.0, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        _ = part.prepare(WorldFrame(panned, anchor: anchor, shift: 408, rise: 1, scale: 3, time: t + 1.2), ctx)
+        #expect(part.numbers.coming == 1, "must subtract in-flight coming sizes from room so a second station cannot launch and overflow limit (got coming=\(part.numbers.coming))")
+
+        // Release `firstRow`: finishes cleanly within `memoryLimit` without hitting `full` or discarding work.
+        gate.withLock { $0.active = false }
+        for _ in 0..<2000 where part.numbers.coming > 0 { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(part.numbers.standing == 1 && part.bytes == firstSize)
+        feed.rest()
     }
 
     /// `STATION_COST`: station names; how long a mesh takes, what a flight past the station costs in each frame.
