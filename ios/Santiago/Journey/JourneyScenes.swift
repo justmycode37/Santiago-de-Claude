@@ -140,6 +140,7 @@ enum JourneyScenes {
         // the way through a station between two trains: "Oberdiessbach>Zug@Luzern", tilted: "…@Luzern/3d"
         "journey-change": { app, text in
             let parts = text.split(separator: "@").map(String.init), at = (parts.last ?? "").split(separator: "/").map(String.init)
+            app.settings.settings.map3d = at.last == "3d"
             await list(app, parts.first ?? "")
             func change(_ t: JourneyTimeline?) -> JourneyStep? { t?.steps.first { s in s.kind == .change && s.from.map { t!.rides[$0].to.stopName == at.first } ?? false } }
             guard let j = app.journeys.journeys.first(where: { change(app.journeys.timelines[$0.id]) != nil }) else { return }
