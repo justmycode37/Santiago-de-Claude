@@ -4,6 +4,7 @@ enum LandmarkShader {
     struct Material { float4 colour; float gloss, course, a, b; };
     /// `LandmarkPlace`: the model's own numbers to metres round its origin.
     struct Model { float4 middle; float4 scale; };
+    static_assert(sizeof(Model) == \(MemoryLayout<LandmarkPart.Placing>.size) && sizeof(Model) == \(MemoryLayout<LandmarkPart.Placing>.stride), "Placing layout");
 
     struct Out {
         float4 at [[position]];

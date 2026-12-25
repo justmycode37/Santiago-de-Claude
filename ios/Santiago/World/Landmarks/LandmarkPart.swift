@@ -18,7 +18,7 @@ final class LandmarkPart: WorldPart {
         init(_ e: LandmarkIndex.Entry) { (entry, frame, stretch) = (e, LocalFrame(e.origin), LandmarkFile.stretch(latitude: e.lat)) }
     }
     /// `Model` in the shader.
-    private struct Placing { var middle: SIMD4<Float>, scale: SIMD4<Float> }
+    struct Placing { var middle: SIMD4<Float>, scale: SIMD4<Float> }
     /// `Material` in the shader.
     private struct Tone { var colour: SIMD4<Float>, gloss: Float, course: Float, a: Float = 0, b: Float = 0 }
     private struct Draw { var it: Standing, mesh: Mesh, shown: Float }
