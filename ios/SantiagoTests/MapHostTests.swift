@@ -553,6 +553,7 @@ struct MapHostTests {
         func asleep(_ now: Bool) { sleeps.append(now) }
         var whole = true, asks = 0, whenAsked: (Int) -> Void = { _ in }, behinds: [Bool] = []
         var isWhole: Bool { asks += 1; whenAsked(asks); return whole }
+        var isBare = false
         func behind(_ now: Bool) { behinds.append(now) }
         /// Made anew for each style, as the real one, unless the test brings its own.
         var sight: MLNStyleLayer?, hasSight = false
@@ -605,6 +606,36 @@ struct MapHostTests {
         layer.surface.setShapes([])
         host.world = nil
         #expect(host.showsFlat && host.showsFlatNames && seen() == before.filter { $0.key != way })
+    }
+
+    /// Far away the map is there at once, behind a picture of what was seen: that goes when the flat map has drawn and the world has something everywhere.
+    @Test func whatWasSeenStaysUntilTheWorldHasGround() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        try await inWindow {
+            #expect(await until { host.isAtRest && host.view.curtain == nil })
+            let world = World("one"), map = host.view.map
+            world.isBare = true
+            host.world = world
+            model.fit([Self.c(7.43, 46.94), Self.c(7.45, 46.95)])
+            #expect(abs(host.frame.center.longitude - 7.44) < 0.05 || abs(map.centerCoordinate.longitude - 7.44) < 0.05)
+            #expect(host.view.curtain != nil)
+            world.isBare = false
+            host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
+            #expect(host.view.curtain != nil, "the flat map was not whole yet")
+            world.isBare = true
+            host.mapViewDidFinishRenderingFrame(map, fullyRendered: true)
+            #expect(host.view.curtain != nil, "the world's ground is bare")
+            // (the flat map is at work again under the world: the ground alone counts now)
+            world.isBare = false
+            host.mapViewDidFinishRenderingFrame(map, fullyRendered: false)
+            #expect(host.view.curtain == nil, "the ground is there")
+        }
+    }
+
+    /// With Reduce Motion nothing flies: what is far away fades. What follows something goes on as it did.
+    @Test func reducedMotionFadesToo() {
+        #expect(MapHost.fadesToo(.smooth, isReduced: true))
+        #expect(!MapHost.fadesToo(.linear, isReduced: true) && !MapHost.fadesToo(.smooth, isReduced: false))
     }
 
     /// Zoomed out in 3D the flat map comes back under the world before its names do: the tiles that come in between have the names all the same.
