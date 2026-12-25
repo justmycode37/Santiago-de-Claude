@@ -359,8 +359,8 @@ final class LiveSessionTests: XCTestCase {
             if let here { app.location.pretend(CLLocation(coordinate: here, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now)) }
             list("old", in: minutes, walk: 400)
             app.open(.tracking("old"))
-            tracking.start(journeyID: "old")
             var map = showMap(in3D: in3D)
+            tracking.start(journeyID: "old")
             await until("its walk is drawn, \(what)") { drawn(map.host)["0.0line"] != nil }
             let before = drawn(map.host), steps = tracking.trip?.steps.count
             XCTAssertEqual(ends(before["0.0line"]).map { $0 < 1 }, [true, true], what)
@@ -370,8 +370,8 @@ final class LiveSessionTests: XCTestCase {
             XCTAssertNotNil(tracking.leftOff, what)
             tracking.resume()
             await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
-            tracking.start(journeyID: "old") // (as its screen does)
             map = showMap(in3D: in3D)
+            tracking.start(journeyID: "old") // (as its screen does)
             await until("its line is drawn, \(what)") { !drawn(map.host).isEmpty }
             let after = drawn(map.host)
             XCTAssertEqual(after.keys.sorted(), before.keys.sorted(), what)
@@ -393,8 +393,8 @@ final class LiveSessionTests: XCTestCase {
             EngineClock.ahead = 0
             list("old", in: 100, walk: 400)
             app.open(.tracking("old"))
-            tracking.start(journeyID: "old")
             let map = showMap(in3D: in3D)
+            tracking.start(journeyID: "old")
             await until("its walk is drawn") { drawn(map.host)["0.0line"] != nil }
             let before = drawn(map.host)
             for away in [10.0, 3600] {
@@ -723,8 +723,8 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(live.tracking.leftOff, "it is looked for")
         live.appeared()
         XCTAssertNil(live.tracking.leftOff)
-        // (the app has no engine here)
-        await until("it is offered again") { live.tracking.leftOff != nil }
+        // (the app has no engine here: it goes on as it was kept)
+        await until("it is opened") { app.mapPath.last == .tracking("old") }
         XCTAssertFalse(live.tracking.isGone)
     }
 

@@ -13,7 +13,10 @@ final class JourneyStoreTests: XCTestCase {
         private var _plans: [Kante_V1_PlanRequest] = []
         private var _walks = 0
         private var _trips: [String] = []
+        private var _shares: [Kante_V1_SharedJourney] = []
         var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
+        /// What was given to the engine for a link.
+        var shares: [Kante_V1_SharedJourney] { lock.withLock { _shares } }
         var walks: Int { lock.withLock { _walks } }
         var trips: [String] { lock.withLock { _trips } }
         var meta: Kante_V1_Meta? = .with { $0.features = ["via", "via_place"]; $0.validFrom = "2026-12-01"; $0.validTo = "2026-12-12" }
@@ -38,7 +41,7 @@ final class JourneyStoreTests: XCTestCase {
                               return try answer.get()
                           },
                           walk: { r in self.lock.withLock { self._walks += 1 }; if self.isHeld(r) { await self.walkGate?.wait() }; return .with { $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry } },
-                          trip: { r in self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r) }, saveShare: { _ in .with { $0.id = "Ab3dE6fG9h" } }, share: { _ in
+                          trip: { r in self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r) }, saveShare: { s in self.lock.withLock { self._shares.append(s) }; return .with { $0.id = "Ab3dE6fG9h" } }, share: { _ in
                               await self.gate?.wait()
                               return try self.share()
                           })
@@ -560,6 +563,28 @@ final class JourneyStoreTests: XCTestCase {
         store.end()
         guard case .found = await store.reopen(kept) else { return XCTFail("not found") }
         XCTAssertEqual(try XCTUnwrap(engine.plans.last?.from.pos).coordinate.latitude, 46.9461, accuracy: 1e-6)
+    }
+
+    /// What is kept knows where they stood. A link made of it once it is open again does not: it is from the stop, as any other.
+    func testALinkToAKeptJourneyDoesNotTellWhereTheyStood() async throws {
+        app.from = nil
+        app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now))
+        answer(Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b")), kept = store.keepable(t, of: own)
+        let k = KeptTrip(journey: kept, end: t.end, trip: own, plan: KeptJourney(t, at: engine.now))
+        for isReminder in [false, true] {
+            store = newStore()
+            (app.from, app.to) = (nil, nil)
+            guard case .found(let j) = isReminder ? await store.reopen(kept) : await store.goOn(k) else { return XCTFail("not there") }
+            let count = engine.shares.count, link = await store.share(j)
+            XCTAssertNotNil(link)
+            XCTAssertEqual(engine.shares.count, count + 1)
+            let told = try XCTUnwrap(engine.shares.last).from
+            XCTAssertEqual(told.title, t.rides[0].from.stopName)
+            XCTAssertGreaterThan(abs(told.pos.coordinate.latitude - 46.9461), 1e-4)
+            XCTAssertFalse(try XCTUnwrap(link).text.contains("46.94"))
+        }
     }
 
     /// The followed journey goes on without asking anybody, and its list is planned only once they come to it.
