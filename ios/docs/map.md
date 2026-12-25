@@ -247,7 +247,7 @@ in each other:
   catches up; of three that wait in a ring one goes. Only pairs whose surrounding boxes touch are compared, and along a way boxes round
   each eight stretches leave out what is further off than the nearest: the result is the same as when all of it is measured.
 - **To the side**: two that come towards each other on one line, or lie closer than they are wide (ways are given to the metre), give way
-  by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right.
+  by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right. In 3D buses go over to their bridge's deck as well ([map-3d.md](map-3d.md), "Beside their way").
 - **Shorter**: what of a long train still lies in another is left out, whole carriages from an end. How many it has is not known anyway.
 - A train that turns round stands beyond the end of its way, on the track there, not folded onto it.
 - From further away bodies are drawn wider than they are, but never wider than their track or lane.
