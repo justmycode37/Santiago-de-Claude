@@ -89,7 +89,7 @@ struct VehicleLayoutTests {
             let t = Double(k) / 10
             layout.step(list(t), at: t, clock: t)
             for p in layout.place(list(t), clock: t, seen: { _, _ in .yes }) {
-                let cars = try #require(p.cars), m = east(try #require(layout.middle(of: p.vehicle.id, clock: t))), drawn = (east(cars[0].0) + east(cars[cars.count - 1].1)) / 2
+                let cars = try #require(p.cars), m = east(try #require(layout.middle(of: p.vehicle))), drawn = (east(cars[0].0) + east(cars[cars.count - 1].1)) / 2
                 #expect(abs(m - drawn) < 0.2, "\(p.vehicle.id) \(t): \(m) \(drawn)")
                 #expect(last[p.vehicle.id].map { m > $0 - 0.01 && m - $0 < 4 } ?? true, "\(p.vehicle.id) \(t): \(m) after \(last[p.vehicle.id] ?? 0)")
                 last[p.vehicle.id] = m
@@ -231,7 +231,7 @@ struct VehicleLayoutTests {
             }
             if abs(t - 40) < 0.05 {
                 side = try #require(before["a"])
-                #expect(abs(LiveGeo.xy(try #require(layout.middle(of: "a", clock: t)), from: zero).y - side) < 0.2, "the camera that goes along is there too")
+                #expect(abs(LiveGeo.xy(try #require(layout.middle(of: list[0])), from: zero).y - side) < 0.2, "the camera that goes along is there too")
             }
         }
         #expect(least > 2.8)

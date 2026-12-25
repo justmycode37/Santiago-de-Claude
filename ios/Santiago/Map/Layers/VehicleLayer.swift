@@ -272,6 +272,7 @@ final class VehicleLayer: MapLayer {
         self.look = look
         MapCost.time("v land") { hideBehindLand(scene) }
         let picture = screen.insetBy(dx: -VehicleLook.edge, dy: -VehicleLook.edge)
+        source.layout.drawsBodies = zoom >= VehicleLook.bodyZoom
         if zoom < VehicleLook.bodyZoom {
             (placed, isSettling) = ([], false)
             let perMetre = (scene.tilted ? 2 : 1) / camera.metresPerPoint

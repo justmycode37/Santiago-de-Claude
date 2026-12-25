@@ -377,7 +377,7 @@ nonisolated struct TrackNetTests {
             let list = how == "behind" ? [train("first", stands(1000, false)), train("it", comes)] : [train("it", t < (how == "late" ? 25 : 10) ? stands(1000, true) : goes)]
             layout.step(list, at: t, clock: t)
             let p = try #require(layout.place(list, clock: t) { _, _ in .yes }.first { $0.vehicle.id == "it" }), cars = try #require(p.cars)
-            let ends = [cars[0].0, cars[cars.count - 1].1].map { LiveGeo.xy($0, from: Self.at(0, 0)).x }, m = LiveGeo.xy(try #require(layout.middle(of: "it", clock: t)), from: Self.at(0, 0)).x
+            let ends = [cars[0].0, cars[cars.count - 1].1].map { LiveGeo.xy($0, from: Self.at(0, 0)).x }, m = LiveGeo.xy(try #require(layout.middle(of: p.vehicle)), from: Self.at(0, 0)).x
             let on = how == "behind" ? m - (last ?? m) : (last ?? m) - m
             #expect(ends.max()! < 0.1 && on > -0.01 && on < 5, "\(t): \(ends) \(on)")
             #expect(abs(m - (ends[0] + ends[1]) / 2) < 0.2 && LiveGeo.distM(p.middle, Self.at(m, 0)) < make.length / 10, "\(t)")
@@ -447,6 +447,30 @@ nonisolated struct TrackNetTests {
         #expect(steps.min()! > -0.1 && steps.max()! < 5.1, "\(steps.min()!) \(steps.max()!)")
     }
 
+    /// From far away there are marks, where the times have the trains: the camera that goes with one is there too, also just after the trains were drawn as they lie. And after a while in the background it
+    /// is at once where the train is drawn in the frame to come.
+    @Test func theCameraIsWhereTheTrainIsDrawnFromNearAndFar() throws {
+        let net = try Self.made([Self.line((-3000, 0), (0, 0))]).net, make = VehicleMake.of(mode: .rail, category: "IC", operator: "SBB", name: "IC 1"), layout = VehicleLayout()
+        var hop = VehicleHop(from: Self.at(0, 0), to: Self.at(0, 0), dep: 1000, arr: 0, nextSeq: 2, point: Self.at(0, 0), mode: .rail)
+        hop.onward = OnwardHop(nextSeq: 3, to: Self.at(-2500, 0), dep: 1000, arr: 1120, way: HopWayData(path: Polyline.encode([Self.at(0, 0), Self.at(-2500, 0)], precision: Polyline.hopPrecision)))
+        let v = MapVehicle(id: "a", hop: net.lay(hop), make: make, line: ShownLine(category: "IC", number: "1"), headsign: "")
+        func camera() throws -> Double { LiveGeo.xy(try #require(layout.middle(of: v)), from: Self.at(0, 0)).x }
+        func drawn(_ t: Double) throws -> Double { LiveGeo.xy(try #require(layout.place([v], clock: t) { _, _ in .yes }.first).middle, from: Self.at(0, 0)).x }
+        layout.step([v], at: 10, clock: 10)
+        let first = try camera(), there = try drawn(10)
+        #expect(there < -100 && abs(first - there) < make.length / 10, "\(first) \(there)")
+        layout.drawsBodies = false
+        #expect(try abs(camera()) < 0.1, "the mark is at the stop")
+        layout.drawsBodies = true
+        #expect(try abs(camera() - there) < make.length / 10)
+        _ = try drawn(10.1)
+        layout.step([v], at: 60, clock: 60)
+        #expect(try abs(camera() - there) < make.length / 10, "after a while without a frame")
+        layout.keep([])
+        layout.step([v], at: 61, clock: 61)
+        #expect(try abs(camera() - there) < make.length / 10, "after the background")
+    }
+
     /// It has come to its last stop, at a buffer, and the answers say no more of the way it came: the camera still looks at its middle, and it is drawn as far as it reaches.
     @Test func atItsLastStopTheCameraIsAtTheTrainsMiddle() throws {
         let net = try Self.made([Self.line((-3000, 0), (0, 0))]).net, make = VehicleMake.of(mode: .rail, category: "IC", operator: "SBB", name: "IC 1"), layout = VehicleLayout()
@@ -458,7 +482,7 @@ nonisolated struct TrackNetTests {
             let v = MapVehicle(id: "a", hop: t < 65 ? comes : there, make: make, line: ShownLine(category: "IC", number: "1"), headsign: "")
             layout.step([v], at: t, clock: t)
             let p = try #require(layout.place([v], clock: t) { _, r in reach = r; return .yes }.first), cars = try #require(p.cars)
-            let ends = [cars[0].0, cars[cars.count - 1].1].map { LiveGeo.xy($0, from: Self.at(0, 0)).x }, m = LiveGeo.xy(try #require(layout.middle(of: "a", clock: t)), from: Self.at(0, 0)).x
+            let ends = [cars[0].0, cars[cars.count - 1].1].map { LiveGeo.xy($0, from: Self.at(0, 0)).x }, m = LiveGeo.xy(try #require(layout.middle(of: v)), from: Self.at(0, 0)).x
             #expect(ends[1] < 0.1 && abs(m - (ends[0] + ends[1]) / 2) < 0.2, "\(t): \(ends) \(m)")
             #expect(last.map { m >= $0 - 0.01 && m - $0 < 5 } ?? true, "\(t)")
             let said = try #require(layout.shown["a"]).coordinate

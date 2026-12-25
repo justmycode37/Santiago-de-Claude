@@ -236,7 +236,8 @@ in each other:
   before them and leaves from there (`VehicleBodies.within`), so that none stands beyond its track. It goes at half the pace of its times at first and comes to all of it within three times the metres
   that are missing, or on a shorter way as far as there is room: seen to leave and to halt on time (1.7 s off at most in the first 5 m). Of a way shorter than that it stands beyond the other end, and the
   next way, which knows of the same buffer, goes on from there. What it is kept back by is taken off before that: afterwards it would
-  go back through the buffer. The camera that goes with a vehicle, and the flat map while it is dragged, go by its middle as it is drawn.
+  go back through the buffer. The camera that goes with a vehicle, and the flat map while it is dragged, go by its middle as it is drawn; before zoom 15,
+  where it is a mark, by the place its times give (`VehicleLayout.drawsBodies`).
   Where tracks lie under others it is the one of the level the way came along on (`TrackNet.under`): under Bern's platform 2 lies a tunnel.
   At the border in Chiasso and Iselle the survey ends, not the track (`TrackNet.abroad`): of the 354 ends of tracks near a railway stop these are the only ones that are no end for its trains.
 - **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. Trams and metros have each of their tracks in the engine's data.

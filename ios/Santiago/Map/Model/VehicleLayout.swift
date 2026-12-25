@@ -59,6 +59,8 @@ nonisolated final class VehicleLayout {
     /// nil until they are read.
     var tunnels: RailTunnels?
     private(set) var shown: [String: VehicleMotion.Shown] = [:]
+    /// Whether the vehicles are drawn as they lie, or from far away as marks where their times have them: then nothing is known of how they lay.
+    var drawsBodies = true { didSet { if !drawsBodies, oldValue { (held, laid, placedAt) = ([:], [:], nil) } } }
 
     private struct Held { var back: Double; var speed: Double; var inset: Double; var aside: Double; var len: Double }
     private struct Item {
@@ -118,11 +120,15 @@ nonisolated final class VehicleLayout {
         stepped[v.id] = clock
     }
 
-    /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it.
-    func middle(of id: String, clock: Double) -> CLLocationCoordinate2D? {
-        guard let s = shown[id] else { return nil }
+    /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it. Of a mark that is where they have it.
+    func middle(of v: MapVehicle) -> CLLocationCoordinate2D? {
+        guard let s = shown[v.id] else { return nil }
         var at = s.coordinate
-        if let h = held[id], let placedAt, clock - placedAt < 1, let m = bodies.middle(s.hop, share: s.f, length: h.len, before: s.before, back: h.back) { at = Self.aside(m.at, toward: m.toward, h.aside) }
+        if drawsBodies {
+            // (one that is not laid yet, as after a while in the background, will be there in the frame to come)
+            let h = held[v.id]
+            if let m = bodies.middle(s.hop, share: s.f, length: h?.len ?? v.make.length, before: s.before, back: h?.back ?? 0) { at = Self.aside(m.at, toward: m.toward, h?.aside ?? 0) }
+        }
         guard s.change != nil, case let v = LiveGeo.xy(s.eye, from: s.coordinate) else { return at }
         return LiveGeo.offset(at, east: v.x, north: v.y)
     }
