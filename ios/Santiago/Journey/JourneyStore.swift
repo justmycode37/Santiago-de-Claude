@@ -583,6 +583,7 @@ final class JourneyStore {
         onboardJourney = nil
         show(nil)
         planKey = nil
+        wasStartRough = false // (that was another trip's)
         aliases = [:]
         plannedFrom = nil
         plannedTo = nil
@@ -1228,8 +1229,8 @@ final class JourneyStore {
             phase = .loaded
         }
         app.showJourneys([.journeys, .journeyDetail(j.id)])
-        return j
         startsHere()
+        return j
     }
 
     private func trip(_ s: SharedJourney) {
