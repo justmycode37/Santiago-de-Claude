@@ -166,7 +166,7 @@ struct LeaveCard: View {
                             Label { Text(line: quay.text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
                         }
                     }
-                    PartsText([String(localized: "there \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
+                    PartsText([String(localized: "there \(SwissTime.clock(SwissTime.seconds(next.arrive)))"), next.changesText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
                 }
                 .opacity(isDim ? 0.5 : 1)
                 if let note { Text(verbatim: note.text) }
@@ -185,7 +185,7 @@ struct LeaveCard: View {
         case .option(let next, let note, let isDim):
             [next.spokenWhen(now: now),
              [next.lineText, next.quay?.text, next.late > 0 ? SheetTime.spoken(late: next.late) : nil].compactMap(\.self).joined(separator: ", "),
-             String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText, note?.text, isDim ? String(localized: "Searching…") : nil]
+             String(localized: "arrive \(SwissTime.clock(SwissTime.seconds(next.arrive)))"), next.changesText, note?.text, isDim ? String(localized: "Searching…") : nil]
         case .finding: [String(localized: "Finding where you are…")]
         case .notFound: [String(localized: "No location found")]
         case .rough: [String(localized: "Your location is only approximate")]
@@ -238,7 +238,7 @@ struct LeaveIn: View {
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
             (option.isWalk ? Text("On foot") : m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
             Group {
-                if let m { m == 0 ? Text("Now") : Text(verbatim: SwissTime.minutes(m)) } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
+                if let m { m == 0 ? Text("Now") : Text(verbatim: SwissTime.minutes(m)) } else { Text(verbatim: SwissTime.clock(SwissTime.seconds(option.leave))) }
             }
             .font(.title.bold().monospacedDigit())
             .contentTransition(.numericText(countsDown: true))
@@ -305,7 +305,7 @@ private extension HereNote {
 private extension NowShown.Note {
     /// "No internet · as of 14:05"
     var text: String {
-        let t = SwissTime.clock(UInt32(asked))
+        let t = SwissTime.clock(SwissTime.seconds(asked))
         return switch why {
         case .old: String(localized: "As of \(t)")
         case .noInternet: String(localized: "No internet · as of \(t)")
@@ -321,7 +321,7 @@ private extension NowOption {
     func spokenWhen(now: Double) -> String {
         if isWalk { return String(localized: "On foot · \(SwissTime.shortDuration(Int(arrive - leave)))") }
         return NowOption.minutes(leave, now: now).map { $0 == 0 ? String(localized: "Leave now") : String(localized: "Leave in \(SwissTime.shortDuration($0 * 60))") }
-            ?? String(localized: "Leave at \(SwissTime.clock(UInt32(leave)))")
+            ?? String(localized: "Leave at \(SwissTime.clock(SwissTime.seconds(leave)))")
     }
 
     /// "Bus 107", "IC 1".
