@@ -327,9 +327,9 @@ struct CablewayTests {
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [CablewayFile.Kind.chair, .drag]) func aMastFadesBeforeItIsLeftOut(_ kind: CablewayFile.Kind) async throws {
         let line = Made(kind: kind, spots: [Spot(x: -900, y: 0, ground: 500, rope: 512, kind: .station), Spot(x: 0, y: 0, ground: 500, rope: 512), Spot(x: 900, y: 0, ground: 500, rope: 512, kind: .station)])
         let file = try Self.file([line]), mesh = CablewayMesh(CablewayIndex(file), [0], round: Self.frame), reach = Double(mesh.masts[1].reach), part = CablewayPart(CablewayRopes(file: { file }))
-        let made = await WorldPicture(size: CGSize(width: 400, height: 400), scale: 3, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.frame.place(SIMD2(400, 0)), height: 500)); $0.add(part) }
+        let made = await WorldPicture(size: CGSize(width: 400, height: 400), scale: 3, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.frame.place(SIMD2(450, 50)), height: 500)); $0.add(part) }
         let p = try #require(made)
-        // (the land's post is 400 m beside the mast)
+        // (the mast is in the middle of a field of the land, 50 m from its dark lines, and far from its post)
         func camera(_ zoom: Double) -> MapCamera { p.camera(Self.middle.latitude, Self.middle.longitude, zoom, 60) }
         #expect(await p.rest(camera(15), within: 60, isStill: true) { part.numbers.beams > 0 })
         /// How far the mast's middle is from the eye, as a share of `reach`, and how much it differs from the land on both sides of it.
