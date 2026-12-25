@@ -89,7 +89,7 @@ enum ModelShader {
         o.fresh = freshOf(w, m);
         o.mix = mixOf(c, which[i]);
         o.at = clipOf(w, o.p);
-        o.at = forward(o.at, o.p, c.before);
+        o.at = forward(w, o.at, o.p, c.before);
         return o;
     }
 
@@ -122,7 +122,7 @@ enum ModelShader {
         o.isShip = c.flags >> 16 && cars[(c.flags >> 16) - 1].size.y > 4.5;
         o.there = c.flags & (kDisc | kJoint) ? 0 : float(c.colour >> 24) / 255;
         float3 p = (a + b) / 2 + u * (o.along.x + (c.link > 0 ? c.link / 2 : 0)) + l * o.along.y + float3(0, 0, 0.06);
-        o.at = forward(clipOf(w, p), p, c.before);
+        o.at = forward(w, clipOf(w, p), p, c.before);
         return o;
     }
     fragment float4 shadeFragment(Shade in [[stage_in]], constant World& w [[buffer(0)]]) {

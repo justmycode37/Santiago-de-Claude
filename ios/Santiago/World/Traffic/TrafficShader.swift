@@ -79,7 +79,7 @@ enum TrafficShader {
         o.mix = hidden > 0 ? 255 : mixOf(c, which[i]);
         o.at = clipOf(w, o.p);
         // It stands on the land, whose mesh is a little off, or on tracks that do the same.
-        o.at = forward(o.at, o.p, c.before);
+        o.at = forward(w, o.at, o.p, c.before);
         return o;
     }
 

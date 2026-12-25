@@ -118,7 +118,7 @@ enum BuildingShader {
         bool isOut = (info.flags & hidden) || !(info.flags & canopy) || n.z < 0.25 || high < 1;
         o.at = isOut ? float4(0, 0, 0, 1) : clipOf(w, eye);
         // (the land may lie a little higher than the survey says: the shadow is on it all the same)
-        o.at.z *= 1 + 1.5 / max(length(eye), 10.0);
+        o.at.z *= 1 + 1.5 * orderOf(w) / max(length(eye), 10.0);
         o.much = w.shade * 0.13 * (1 - smoothstep(600.0, 1500.0, length(eye))) * place.rise;
         return o;
     }

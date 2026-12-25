@@ -224,7 +224,7 @@ nonisolated struct LandTree: Sendable {
             var p = LandPlace()
             p.place = SIMD4(Float(west - eye.x), Float(north - eye.y), Float(wide), Float(tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, LandGrid.nominal(level) * 1.5)
-            p.heights = SIMD4(Float(frame.up(Double(slot.low)) - eye.z), slot.range * Float(rise), Float(rise), Float(hang * rise))
+            p.heights = SIMD4(Float((Double(slot.low) - frame.shift) * frame.order - eye.z), slot.range * Float(frame.order), Float(frame.order), Float(hang * frame.order))
             p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
             if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil) } else {

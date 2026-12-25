@@ -40,7 +40,7 @@ enum StationShader {
         o.tone = c.tone;
         o.well = 0;
         // (the safety line lies on a platform that is not quite even)
-        o.at = forward(clipOf(w, o.p), o.p, place.c + (c.tone == kKerb ? 0.15 : 0));
+        o.at = forward(w, clipOf(w, o.p), o.p, place.c + (c.tone == kKerb ? 0.15 : 0));
         return o;
     }
 
@@ -131,8 +131,8 @@ enum StationShader {
         float4 q = clipOf(w, o.p * t);
         float own = r.at.z / r.at.w;
         // a corner in the plane or behind the eye keeps its own depth
-        r.at = forward(r.at, o.p, place.c);
-        if (r.at.w > 0.5 && q.w > 0.5) { float4 f = forward(q, o.p * t, place.c + 0.04); r.at.z = mix(f.z / f.w, own, 0.0002) * r.at.w; }
+        r.at = forward(w, r.at, o.p, place.c);
+        if (r.at.w > 0.5 && q.w > 0.5) { float4 f = forward(w, q, o.p * t, place.c + 0.04); r.at.z = mix(f.z / f.w, own, 0.0002) * r.at.w; }
         return r;
     }
     fragment float4 wellFragment(Well in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Mouth* mouths [[buffer(4)]], constant float& shown [[buffer(3)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
@@ -153,7 +153,7 @@ enum StationShader {
     struct Letter { float4 at [[position]]; float3 p, n; float2 uv; };
     vertex Letter letterVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
         Out o = cornerOut(corners[i], w, place);
-        return { forward(clipOf(w, o.p), o.p, place.c + 0.01), o.p, o.n, o.uv / 32000 };
+        return { forward(w, clipOf(w, o.p), o.p, place.c + 0.01), o.p, o.n, o.uv / 32000 };
     }
     fragment float4 letterFragment(Letter in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d<float> letters [[texture(4)]]) {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
@@ -187,7 +187,7 @@ enum StationShader {
         p.xy += float2(copy & 1 ? 0.8 : -0.8, copy & 2 ? 0.8 : -0.8) - w.sun.xy / w.sun.z * high * 0.4;
         float3 eye = place.at(p);
         Shadow o;
-        o.at = c.nz < 32 || high < 1 ? float4(0, 0, 0, 1) : forward(clipOf(w, eye), eye, place.c + 0.2);
+        o.at = c.nz < 32 || high < 1 ? float4(0, 0, 0, 1) : forward(w, clipOf(w, eye), eye, place.c + 0.2);
         o.much = w.shade * 0.24 * (1 - smoothstep(600.0, 1500.0, length(eye))) * place.rise;
         return o;
     }
@@ -201,7 +201,7 @@ enum StationShader {
         // 1.4 cm, but at least 0.7 pixels: thinner ones are paler instead
         float one = length(o.p) / w.focal, wide = max(0.007, 0.35 * one);
         o.p += side * wide * (c.v < 0 ? -1 : 1);
-        return { forward(clipOf(w, o.p), o.p, place.c), o.p, // (from afar the many wires of a station would be a haze over its tracks)
+        return { forward(w, clipOf(w, o.p), o.p, place.c), o.p, // (from afar the many wires of a station would be a haze over its tracks)
                  clamp(0.007 / wide, 0.08, 1.0) * saturate((180 - length(o.p)) / 110) };
     }
     fragment float4 wireFragment(Wire in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
