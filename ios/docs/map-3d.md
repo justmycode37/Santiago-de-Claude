@@ -290,8 +290,9 @@ known bridges, at the height of each piece over its body (148,947 places) and as
 - A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body; `prove-bridges.py` fails when one lies in a landmark's model that does not stand for it. The footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. The Kirchenfeldbrücke's model stands for its three; what runs over it still takes its height from them. swisstopo's tiles hold
   each piece twice, once under its UUID and once under a "kml_…" name.
 - **Tunnels** need nothing: the land is closed over them, and the picture of the ground dashes them.
-- **Open**: 49 ends of roads and rails in the air where the survey's way just ends. Under the Polybahn's tracks the station file draws a bridge body of its own (`WorldStationMesh.ribbon`, where `onBridge`), a grey band where the landmark has its bridge already. By the Negrellisteg in Zürich the land's grid of 2 m
-  smears the retaining wall into the tracks' space: 1.7 m beside the rail the land is up to 0.9 m above it. The first belongs to the stations, the second to the land.
+- **Open**: 49 ends of roads and rails in the air where the survey's way just ends. By the Negrellisteg in Zürich the land's grid of 2 m
+  smears the retaining wall into the tracks' space: 1.7 m beside the rail the land is up to 0.9 m above it: that belongs to the land.
+- Where a landmark's bridge has its rails itself (`rails` in `landmarks.json`: the Polybahn's), the station's track and the bridge under it are a piece of their own that goes when the landmark comes (`WorldStationMesh.Carrier`).
 
 Retaining walls come later, from the same data.
 
