@@ -17,8 +17,10 @@ NOT_ON_LAND = {"Tunnel", "Galerie", "Treppe", "Unterfuehrung mit Treppe", "Staum
 # Kind and metres of width of each class of road, as the tiles have them; those without are no roads (ferries, links that only join two lines, climbing routes).
 ROADS = {"Autobahn": (MOTORWAY, 8.8), "Autostrasse": (MOTORWAY, 8.1), "Einfahrt": (MOTORWAY, 6.3), "Ausfahrt": (MOTORWAY, 6.3), "10m Strasse": (ROAD, 8.0), "8m Strasse": (ROAD, 6.6), "6m Strasse": (ROAD, 5.8), "4m Strasse": (ROAD, 5.0), "Raststaette": (ROAD, 6.3),
          "Zufahrt": (LANE, 8.1), "Dienstzufahrt": (LANE, 3.7), "3m Strasse": (LANE, 3.7), "2m Weg": (PATH, 2.5), "2m Wegfragment": (PATH, 2.5), "1m Weg": (PATH, 1.2), "1m Wegfragment": (PATH, 1.5)}
-# Where the directions of a road are apart the survey's line is the edge between them: the road lies so many metres to the right of it.
-APART = {"Autobahn": 3.8, "Autostrasse": 3.1, "Einfahrt": 4.0, "Ausfahrt": 4.0, "10m Strasse": 5.0, "8m Strasse": 3.9, "6m Strasse": 3.5, "4m Strasse": 3.1, "3m Strasse": 2.4, "Raststaette": 4.0, "Zufahrt": 5.0}
+# Where the directions of a road are apart the survey's line is the edge between them. So many metres to the right of it the ground's picture (swisstopo's vector tiles, measured on 300 of them) has the road, and a deck has to begin where that ends.
+APART = {"Autobahn": 4.0, "Autostrasse": 4.0, "Einfahrt": 2.0, "Ausfahrt": 2.0, "10m Strasse": 5.0, "8m Strasse": 4.0, "6m Strasse": 3.5, "4m Strasse": 2.0, "3m Strasse": 1.6, "Zufahrt": 1.5, "Dienstzufahrt": 1.3, "2m Weg": 0.9}
+# … and how wide it paints it, near (tiles of level 14, looked at from level 17 on).
+PAINTED = {"Autobahn": 7.0, "Autostrasse": 8.2, "Einfahrt": 6.0, "Ausfahrt": 6.0, "10m Strasse": 6.7, "8m Strasse": 6.7, "6m Strasse": 6.0, "4m Strasse": 5.5, "3m Strasse": 5.2, "Raststaette": 5.2, "Zufahrt": 6.0, "Dienstzufahrt": 5.2}
 STAIRS_WIDE = {"1m Weg": 0.8, "1m Wegfragment": 1.2, "2m Weg": 1.4, "3m Strasse": 2.8, "4m Strasse": 4.0, "6m Strasse": 4.8, "8m Strasse": 5.6}
 # Metres: from here on a way over the land wants a bridge (`WANTS`, in making a little less than in checking), it begins and ends where it is that near to the land (`MEETS`), and what is that near to a deck is on it.
 WANTS, MEETS, CHECKED = 1.5, 0.25, 2.5
@@ -70,6 +72,12 @@ def road_kind(road, i):
     art = c["OBJEKTART"][i]
     if c["KUNSTBAUTE"][i] == "Bruecke mit Treppe": return STAIRS, STAIRS_WIDE.get(art, 1.4)
     return ROADS.get(art)
+
+
+def painted(all_, road):
+    """How wide the ground's picture has the road each piece is a part of; 0: a track or a path."""
+    art = dict(zip(road.t["id"].tolist(), road.kinds["OBJEKTART"].tolist()))
+    return [PAINTED.get(art.get(int(p[1].strip("{")[:8], 16)), 0.0) if p[2] in (MOTORWAY, ROAD, LANE) else 0.0 for p in all_]
 
 
 def survey(cache):
@@ -140,18 +148,6 @@ def _turns(line, short=0.3, cos=0.0):
 def turns_back(line, short=0.3, cos=0.0): return len(_turns(line, short, cos)) > 0
 
 
-def without_hooks(line, near=12):
-    """A line without what comes before such a point in its first metres, and after one in its last."""
-    r, at_ = run(line), _turns(line)
-    a, b = [k for k in at_ if r[k] < min(near, r[-1] / 2)], [k for k in at_ if r[-1] - r[k] < min(near, r[-1] / 2)]
-    return line[max(a, default=0):min(b, default=len(line) - 1) + 1]
-
-
-def is_like(mesh, line):
-    """Whether the mesh's line goes where the survey's does: from end to end of it (5 m more or less), along it, and without a hook it does not have (as the last metres of a mesh with an uneven end give)."""
-    return abs(run(mesh)[-1] - run(line)[-1]) <= 5 and not across(mesh, line) and (turns_back(line, 0.1, 0.1) or not turns_back(mesh))
-
-
 def _heights(places, ask, name=None):
     """Asked for at most once: what is known is in the cache folder."""
     of = zlib.crc32(np.round(places[:, :2], 1).tobytes())
@@ -193,7 +189,50 @@ def rail_places(rail, cache, step=4.0):
     return Places(of, s, p, p[:, 2] - _heights(p, land, pathlib.Path(cache) / f"{EDITION}-rail-land.npz"))
 
 
-def road_places(road, rail, water, cache, reach=60.0, step=3.0):
+class Seen:
+    """OpenStreetMap's ways with `bridge=*`, as a witness: where a way of the survey's that is marked as nothing hangs over the land beside one of them, it is a bridge."""
+    def __init__(self, ways, rails, step=4.0):
+        from scipy.spatial import cKDTree
+        P, D = [], []
+        for _, tags, l in ways:
+            if ("railway" in tags) != rails or tags.get("indoor") == "yes" or len(l) < 2: continue
+            r = run(l)
+            s = np.linspace(0, r[-1], max(2, int(np.ceil(r[-1] / step)) + 1))
+            p = np.column_stack([np.interp(s, r, l[:, c]) for c in (0, 1)])
+            d = np.gradient(p, axis=0)
+            P.append(p); D.append(d / np.maximum(np.hypot(*d.T), 1e-9)[:, None])
+        self.p, self.d = np.concatenate(P), np.concatenate(D)
+        self.tree = cKDTree(self.p)
+
+    def __call__(self, p, d, off=6.0):
+        """Whether one goes along with places (east, north) that go in these directions."""
+        far, k = self.tree.query(p[:, :2], 4)
+        return ((far < off) & (np.abs((self.d[np.minimum(k, len(self.p) - 1)] * d[:, None, :2]).sum(2)) > 0.9)).any(1)
+
+    def on(self, lines, of, p, off=6.0):
+        """The same for places one after the other on lines (`of`: which)."""
+        d = np.gradient(p[:, :2], axis=0)
+        same = np.r_[False, of[1:] == of[:-1]]
+        d[1:][~same[1:]] = 0
+        return self(p, d / np.maximum(np.hypot(*d.T), 1e-9)[:, None], off)
+
+    def met(self, road):
+        """The roads and paths marked as nothing beside which they are: line, place."""
+        from scipy.spatial import cKDTree
+        art, built = road.kinds["OBJEKTART"], road.kinds["KUNSTBAUTE"]
+        a, b, of = road.pieces(np.flatnonzero(np.isin(art, list(ROADS))), 6.0)
+        near, d = cKDTree(((a + b) / 2)[:, :2]), (b - a)[:, :2] / np.maximum(np.hypot(*(b - a)[:, :2].T), 1e-9)[:, None]
+        far, k = near.query(self.p, 6)
+        k = np.minimum(k, len(a) - 1)
+        far = np.where(np.abs((d[k] * self.d[:, None]).sum(2)) > 0.9, far, np.inf)
+        j = far.argmin(1)
+        i, far = k[np.arange(len(k)), j], far[np.arange(len(k)), j]
+        # (the nearest one is meant: a pavement beside a marked bridge is no other bridge)
+        ok = (far < 6) & (built[of[i]] == "Keine")
+        return np.unique(np.column_stack([of[i[ok]], ((a + b) / 2)[i[ok], :2], np.ones(ok.sum())]), axis=0)
+
+
+def road_places(road, rail, water, cache, seen=None, reach=60.0, step=3.0):
     """Roads and paths that are not marked as a bridge, round where they cross a road, a railway or a water that lies deeper by more than 2 m, and on the land there: over a tunnel 500 m down, or a brook in a pipe, there is no bridge.
     (What is marked as underground may still lie on the land: the survey cuts a road or a brook where something crosses it.)
     Round the others, and where a marked bridge ends over the land, a deck may only go on from one there is (`Places.own`): six motorways' bridges ended in the air without that."""
@@ -218,6 +257,7 @@ def road_places(road, rail, water, cache, reach=60.0, step=3.0):
             met.append(np.column_stack([mine[i], road.points[e[i], :2], np.zeros(i.sum())]))
         met = np.concatenate(met)
         np.savez_compressed(kept, met=met)
+    if seen: met = np.concatenate([met, seen.met(road)])
     spans = collections.defaultdict(list)
     for i, x, y, own in met:
         l, i = road[int(i)], int(i)
@@ -233,6 +273,23 @@ def road_places(road, rail, water, cache, reach=60.0, step=3.0):
         own.append(np.any([np.abs(v - w) < reach + 0.1 for w, o in where if o] or [np.zeros(len(v), bool)], axis=0))
     of, s, p, own = map(np.concatenate, (of, s, p, own))
     return Places(of, s, p, p[:, 2] - _heights(p, land, pathlib.Path(cache) / f"{EDITION}-road-land.npz"), own)
+
+
+_known = {}
+
+
+def once(what, of, line):
+    """What a line is worked out to, kept: most lines stay the same from one step to the next."""
+    key = what, line.shape, line.tobytes()
+    if key not in _known: _known[key] = of(line)
+    return _known[key]
+
+
+def pairs(tree, places, reach):
+    """Which points of the tree lie within reach of which place, as two lists of numbers."""
+    near = tree.query_ball_point(places, reach, workers=4)
+    n = np.fromiter(map(len, near), int, len(near))
+    return np.repeat(np.arange(len(near)), n), np.fromiter((v for row in near for v in row), int, int(n.sum()))
 
 
 class Decks:
@@ -296,37 +353,44 @@ def on_another(widths, lines, ends):
     - Parameter ends: (line, 0 or 1)
     - Returns: for each end yes or no"""
     from scipy.spatial import cKDTree
-    P, of, last = [], [], []
-    for n, l in enumerate(lines):
-        s = np.append(np.arange(0, run(l)[-1], 0.5), run(l)[-1])
-        P.append(at(l, s)); of.append(np.full(len(s), n)); last.append(np.where(s < 0.6, 0, np.where(s > s[-1] - 0.6, 1, -1)))
-    P, of, last = np.concatenate(P), np.concatenate(of), np.concatenate(last)
+    def dense(l):
+        s = np.append(np.arange(0, (long := run(l)[-1]), 0.5), long)
+        return at(l, s), np.where(s < 0.6, 0, np.where(s > long - 0.6, 1, -1))
+    each = [once("dense", dense, l) for l in lines]
+    P, of, last = np.concatenate([p for p, _ in each]), np.repeat(np.arange(len(lines)), [len(p) for p, _ in each]), np.concatenate([v for _, v in each])
     widths = np.asarray(widths)
-    def inward(n, e):
-        q = lines[n][::-1] if e else lines[n]
-        d = at(q, [min(6, run(q)[-1])])[0, :2] - q[0, :2]
-        return d / max(1e-9, np.hypot(*d))
-    out, both, tree, half = [], [], cKDTree(P[:, :2]), widths / 2
-    for (n, e), near in zip(ends, tree.query_ball_point(np.array([lines[n][-e, :2] for n, e in ends]).reshape(-1, 2), float(1.5 * half.max()))):
-        q, near = lines[n][-e], np.array(near, int)
-        near = near[(of[near] != n) & (np.abs(P[near, 2] - q[2]) < 1)]
-        d = np.hypot(*(P[near, :2] - q[:2]).T)
-        found = end = False
-        for m in dict.fromkeys(of[near[d < half[of[near]]]].tolist()):
-            k = near[of[near] == m]
-            f = last[k[d[of[near] == m].argmin()]]
-            if f < 0: found = True; break
-            end |= bool(inward(n, e) @ inward(m, f) < 0.8)
-        # Where the directions of a road part on a bridge, or one road meets another, each lies beside the middle of the other: a quarter of its width is on that one.
-        if not found and not end and widths[n] > ROADWAY:
-            wide = d < half[n] / 2 + half[of[near]]
-            for m in dict.fromkeys(of[near[wide & (widths[of[near]] > ROADWAY)]].tolist()):
-                k = near[of[near] == m]
-                f = last[k[d[of[near] == m].argmin()]]
-                end |= bool(f < 0 or inward(n, e) @ inward(m, f) < 0.8)
-        out.append(found); both.append(end and not found)
+    def ways_in(l):
+        """From each end the direction of its first 6 m."""
+        out = []
+        for q in (l, l[::-1]):
+            d = at(q, [min(6, run(q)[-1])])[0, :2] - q[0, :2]
+            out.append(d / max(1e-9, np.hypot(*d)))
+        return out
+    inward = lambda n, e: np.array([once("inward", ways_in, lines[i])[k] for i, k in zip(n.tolist(), e.tolist())]).reshape(-1, 2)
+    half, out = widths / 2, np.zeros(len(ends), bool)
+    if not len(ends): return out
+    mine, side = np.array(ends, int).T
+    tips = np.array([lines[n][-e] for n, e in ends])
+    k, near = pairs(cKDTree(P[:, :2]), tips[:, :2], float(1.5 * half.max()))
+    d = np.hypot(*(P[near, :2] - tips[k, :2]).T)
+    # (only those that lie on the other's deck, or a quarter of their own on it; and of each other the nearest place)
+    some = (of[near] != mine[k]) & (np.abs(P[near, 2] - tips[k, 2]) < 1) & (d < half[of[near]] + half[mine[k]] / 2)
+    k, near, d = k[some], near[some], d[some]
+    order = np.lexsort((d, of[near], k))
+    order = order[np.flatnonzero(np.diff(k[order] * len(lines) + of[near[order]], prepend=-1))]
+    k, m, f, d = k[order], of[near[order]], last[near[order]], d[order]
+    within = d < half[m]
+    out[k[within & (f < 0)]] = True
+    # Where the directions of a road part on a bridge, or one road meets another, each lies beside the middle of the other: a quarter of its width is on that one.
+    parts = np.zeros(len(k), bool)
+    ask = np.flatnonzero((f >= 0) & ~out[k])
+    parts[ask] = (inward(mine[k[ask]], side[k[ask]]) * inward(m[ask], f[ask])).sum(1) < 0.8
+    both = np.zeros(len(ends), bool)
+    both[k[within & parts]] = True
+    both[k[(widths[mine[k]] > ROADWAY) & (widths[m] > ROADWAY) & ((f < 0) | parts)]] = True
+    both &= ~out
     # (two that only have their end in common may both come down to the land there: joined only where that is not at it)
-    out, both = np.array(out, bool), np.flatnonzero(both)
+    both = np.flatnonzero(both)
     if len(both):
         q = np.array([lines[n][-e] for n, e in (ends[i] for i in both)])
         out[both] = q[:, 2] - surface(q[:, :2]) > 1
@@ -433,7 +497,7 @@ def single(decks):
     return [d for n, d in enumerate(decks) if n not in gone]
 
 
-def cut(lines, places, decks, rails, kind, name):
+def cut(lines, places, decks, rails, kind, name, seen=None):
     """A deck for each part of a way over which the land falls away and comes back: from where it leaves the way to where it is up again.
     - Parameter name: a file for the heights that are asked for
     - Returns: [(id, kind, width, line)], the runs with something left without one: {(line, first, last): word}, and the ids of those that are a dam"""
@@ -465,6 +529,8 @@ def cut(lines, places, decks, rails, kind, name):
     over[carried] = 0
     # (rails in a road's bridge, which the survey marks for the road only)
     shared = decks.carry(p, not rails, beside=6) if rails else np.zeros(len(p), bool)
+    # (and what OpenStreetMap has as a bridge is one however long it is)
+    if seen: shared |= seen.on(lines, np.repeat(np.arange(len(P)), [len(q) for q in P]), p)
     for (i, before, long, s, mine), u, v in zip(rows, at_[:-1], at_[1:]):
         o, step, on, way = np.maximum(over[u:v], 0), s[1] - s[0], carried[u:v], ways[i][0]
         k = kind(lines, i)
@@ -757,24 +823,28 @@ def doubles(kinds, widths, lines, cut):
     - Parameter cut: for each deck whether it is one of those
     - Returns: [(deck, the other one, metres)]"""
     from scipy.spatial import cKDTree
-    rides, P, D, of = np.isin(kinds, (RAIL, NARROW, TRAM)), [], [], []
-    for n, l in enumerate(lines):
+    def metre_by_metre(l):
         long = run(l)[-1]
         s = np.arange(0.5, max(long, 1), 1.0)
         a, b = at(l, np.maximum(s - 0.5, 0)), at(l, np.minimum(s + 0.5, long))
-        P.append((a + b) / 2); D.append((b - a)[:, :2] / np.maximum(np.hypot(*(b - a)[:, :2].T), 1e-9)[:, None]); of.append(np.full(len(s), n))
-    P, D, of, half, cut = np.concatenate(P), np.concatenate(D), np.concatenate(of), np.asarray(widths) / 2, np.asarray(cut, bool)
-    tree, out, first = cKDTree(P[:, :2]), [], np.searchsorted(of, np.arange(len(lines) + 1))
-    for n in np.flatnonzero(cut):
-        mine, by = np.arange(first[n], first[n + 1]), collections.Counter()
-        for k, near in zip(mine, tree.query_ball_point(P[mine, :2], 6.0)):
-            near = np.array(near)
-            m = of[near]
-            # (three quarters of the way to where they would lie side by side)
-            on = (m != n) & (rides[m] == rides[n]) & (~cut[m] | (m < n) & ~rides[n]) & (np.abs(P[near, 2] - P[k, 2]) < 0.7) & (np.abs(D[near] @ D[k]) > 0.95) & (np.hypot(*(P[near] - P[k])[:, :2].T) < 0.75 * (half[m] + half[n]))
-            by.update(set(m[on].tolist()))
-        if by and (best := by.most_common(1)[0])[1] > max(len(mine) / 2, TWICE): out.append((int(n), best[0], best[1]))
-    return out
+        return (a + b) / 2, (b - a)[:, :2] / np.maximum(np.hypot(*(b - a)[:, :2].T), 1e-9)[:, None]
+    each = [once("doubles", metre_by_metre, l) for l in lines]
+    P, D, long = np.concatenate([p for p, _ in each]), np.concatenate([d for _, d in each]), np.array([len(p) for p, _ in each])
+    of, rides, half, cut = np.repeat(np.arange(len(lines)), long), np.isin(kinds, (RAIL, NARROW, TRAM)), np.asarray(widths) / 2, np.asarray(cut, bool)
+    mine = np.flatnonzero(cut[of])
+    if not len(mine): return []
+    k, near = pairs(cKDTree(P[:, :2]), P[mine, :2], 6.0)
+    k = mine[k]
+    n, m = of[k], of[near]
+    # (three quarters of the way to where they would lie side by side)
+    on = (m != n) & (rides[m] == rides[n]) & (~cut[m] | (m < n) & ~rides[n]) & (np.abs(P[near, 2] - P[k, 2]) < 0.7) & (np.abs((D[near] * D[k]).sum(1)) > 0.95) & (np.hypot(*(P[near] - P[k])[:, :2].T) < 0.75 * (half[m] + half[n]))
+    # (how many metres of each lie on each other one, and of these the most)
+    places = np.unique(np.column_stack([n[on], m[on], k[on]]), axis=0)
+    both, metres_ = np.unique(places[:, :2], axis=0, return_counts=True)
+    out = {}
+    for (n, m), much in zip(both.tolist(), metres_.tolist()):
+        if much > max(long[n] / 2, TWICE) and much > out.get(n, (0, 0))[1]: out[n] = m, much
+    return [(n, m, much) for n, (m, much) in sorted(out.items())]
 
 
 def open_gaps(kinds, lines, joined, least=0.5):
