@@ -362,13 +362,14 @@ nonisolated struct BridgeIndex: Sendable {
 
     /// From where to where the road reaches that something at this height drives on, metres to the right of it (to its left: below 0), as wide as it is drawn: its deck, with those that lie close beside it.
     func road(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, height: Double) -> ClosedRange<Double>? {
-        var all: [ClosedRange<Double>] = [], own: ClosedRange<Double>?, least = Double.infinity
+        var all: [ClosedRange<Double>] = [], own: ClosedRange<Double>?, least = (Double.infinity, Double.infinity)
         each(at: p, toward: toward, room: 8) { s in
             let piece = file.pieces[s.piece], half = Double(piece.width) / 2 + BridgeMesh.margin(piece.way), isRoad = BridgeFile.Ways.roads.has(piece.way)
             // (beyond its end is the land)
             guard isRoad || piece.way == .tram, abs(s.height - height) < 2, s.toLand > 0, s.along > 0.6 else { return }
             all.append(s.right - half...s.right + half)
-            if isRoad, s.along > 0.85, s.beside < least { (own, least) = (all.last, s.beside) }
+            // (the one it is on, however wide that is, and not a narrower one whose middle is nearer)
+            if isRoad, s.along > 0.85, case let far = (max(0, s.beside - half), s.beside), far < least { (own, least) = (all.last, far) }
         }
         guard var out = own else { return nil }
         for _ in all { for r in all where r.lowerBound < out.upperBound + 0.3 && r.upperBound > out.lowerBound - 0.3 { out = min(out.lowerBound, r.lowerBound)...max(out.upperBound, r.upperBound) } }

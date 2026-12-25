@@ -118,6 +118,19 @@ struct BridgeTests {
         #expect(i.carries(.rails, at: Self.frame.place(SIMD2(5, 7)), toward: north) == nil && i.carries(.rails, at: Self.frame.place(SIMD2(5, 7)), toward: .zero) == nil)
     }
 
+    /// Of two decks close by each other a bus is on the one it is inside of, however far from its middle, and not on a narrow one beside it whose middle is nearer.
+    @Test func aBusIsOnTheDeckThatHoldsIt() throws {
+        let wide = Piece(way: 3, width: 16, id: 1, line: [SIMD3(-100, 0, 540), SIMD3(100, 0, 540)]), narrow = Piece(way: 3, width: 4, id: 2, line: [SIMD3(-100, 13, 540), SIMD3(100, 13, 540)])
+        for all in [[wide, narrow], [narrow, wide]] {
+            let i = try Self.index(all)
+            // (7 m to the left of the wide one's middle, 1 m inside its edge; the narrow one's is 6 m away. To the east, so the right is the south)
+            let r = try #require(i.road(at: Self.frame.place(SIMD2(5, 7)), toward: SIMD2(1, 0), height: 540))
+            #expect(r.contains(0) && r.lowerBound > -2.5 && r.upperBound > 14, "\(r)")
+            let other = try #require(i.road(at: Self.frame.place(SIMD2(5, 13)), toward: SIMD2(1, 0), height: 540))
+            #expect(other.contains(0) && other.upperBound < 3.5, "\(other)")
+        }
+    }
+
     @Test func withoutADirectionOnlyOneWillDo() throws {
         let p = Self.frame.place(SIMD2(1, 1)), high = Piece(way: 3, id: 3, line: [SIMD3(0, -80, 555), SIMD3(0, 80, 555)]), tram = Piece(way: 7, width: 2.6, id: 4, line: Self.across.line)
         #expect(abs(try #require(try Self.index([Self.across]).on(.roads, at: p, toward: .zero)).height - 541) < 0.03)
