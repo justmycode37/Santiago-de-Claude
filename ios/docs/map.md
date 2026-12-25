@@ -271,7 +271,8 @@ Every stop of the timetable with its platforms, bays and piers comes with the ap
 made by `scripts/build-platforms.sh` from the web app's data) and is read once, off the main actor.
 
 - `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
-  14; names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
+  14; names from 15.5, each edge with its number from 17 (`StopIndex`), and both stay until the map is a tenth
+  further away, because its zoom changes a little as it comes to lie on the land (`StopIndex.Detail`). Where signs would lie on each other the
   more important one stays. Edges are drawn wherever the middle of their stop is, also out of view; the name then goes to
   an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names.
 - A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).

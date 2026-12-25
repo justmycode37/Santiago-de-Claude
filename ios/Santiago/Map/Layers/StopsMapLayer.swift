@@ -9,6 +9,7 @@ final class StopsMapLayer: MapLayer {
     /// What the other layers leave of them (`MapSurface.setStops`).
     private var left = MapStops.all
     private var openID: String?
+    private var detail: StopIndex.Detail?
 
     init(app: AppModel, store: StopStore) {
         self.app = app
@@ -32,13 +33,14 @@ final class StopsMapLayer: MapLayer {
 
     private func draw() {
         guard let surface, let view = surface.viewport, let index = store.index else { return }
-        let z = view.zoom, box = view.bounds.padded(0.15), near = z >= StopIndex.edgeZoom - 0.01 // (where `fit` stops)
+        let z = view.zoom, box = view.bounds.padded(0.15), detail = StopIndex.Detail(zoom: z, after: self.detail), near = detail.edges
+        self.detail = detail
         guard left == .all || (left == .edges && near) else { surface.setMarkers([]); return }
-        let shown = index.select(in: box, zoom: z), perMetre = 1 / MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
+        let shown = index.select(in: box, zoom: z, detail: detail), perMetre = 1 / MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
         var out: [MapMarker] = []
         for (n, e) in shown.enumerated() {
             let stop = index.pack.stop(at: Int(e.stop)), id = "stop:\(stop.uic)", rail = e.mode == .train
-            let named = rail || z >= StopIndex.signZoom, middle = e.coordinate
+            let named = rail || detail.signs, middle = e.coordinate
             var name = left == .all && named ? stop.name : nil
             var style = MapNameStyle(size: rail ? 13 : 11, weight: rail ? .semibold : .medium, ink: 0x176B87, darkInk: 0x65B5CE, maxWidth: 130, lines: 2,
                                      sides: [.right, .below, .left, .above])
