@@ -1,4 +1,5 @@
 import CoreLocation
+import MapKit
 import SwiftUI
 import UserNotifications
 import XCTest
@@ -1023,6 +1024,40 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(none, [])
         let other = await shown { Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram)] }; $0.watch(trips: trips, view: box(1)) }
         XCTAssertEqual(other, ["tram|2026-12-08"])
+    }
+
+    /// The survey of the tracks is read before the first train comes, but only for a map that shows vehicles, and not in the way of its first frame.
+    func testTheTracksAreReadOnceTheMapIsDrawn() async {
+        actor Reads { private(set) var count = 0; func add() { count += 1 } }
+        let reads = Reads(), vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil), ways: TrackWays { await reads.add(); return nil }), c = Town.at(0, 0)
+        func look(from zoom: Double) {
+            app.map.settled(MapViewport(center: c, region: .init(center: c, latitudinalMeters: 900, longitudinalMeters: 900),
+                                        bounds: GeoBox(west: c.longitude - 0.01, south: c.latitude - 0.01, east: c.longitude + 0.01, north: c.latitude + 0.01),
+                                        zoom: zoom, heading: 0, pitch: 0, distance: 1500, size: CGSize(width: 393, height: 852)))
+            vehicles.update()
+        }
+        defer { vehicles.stop() }
+        look(from: 15)
+        await turns()
+        var n = await reads.count
+        XCTAssertEqual(n, 0, "nothing of the map is drawn yet")
+        app.map.hasDrawn = true
+        app.settings.settings.liveVehicles = false
+        look(from: 15)
+        await turns()
+        n = await reads.count
+        XCTAssertEqual(n, 0, "Settings has them off")
+        app.settings.settings.liveVehicles = true
+        look(from: 12)
+        await turns()
+        n = await reads.count
+        XCTAssertEqual(n, 0, "too far away for vehicles")
+        look(from: 15)
+        await until("it is read") { await reads.count == 1 }
+        look(from: 15.5)
+        await turns()
+        n = await reads.count
+        XCTAssertEqual(n, 1, "once")
     }
 
     /// Nobody has chosen them: a map near enough shows them, and asks the app's engine for them (in a test never the real one).

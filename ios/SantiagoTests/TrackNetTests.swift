@@ -402,4 +402,31 @@ nonisolated struct TrackNetTests {
         let none = await TrackWays { nil }.lay(hops)
         #expect(zip(none, hops).allSatisfy { $0.way == $1.way }, "without a survey the engine's")
     }
+
+    private actor Reads {
+        private(set) var count = 0
+        func add() { count += 1 }
+    }
+    @Test func theSurveyIsReadyBeforeTheFirstTrain() async throws {
+        let w = try #require(Self.world), tracks = w.tracks, hops = w.hops.map(\.hop), reads = Reads()
+        func ways(_ rest: Double) -> TrackWays { TrackWays(rest: rest) { await reads.add(); return tracks } }
+        let early = ways(60)
+        await early.getReady()
+        await early.getReady()
+        #expect(await early.hasNet)
+        let laid = await early.lay(hops)
+        #expect(await reads.count == 1, "the trains find it there")
+        #expect(zip(laid, hops).contains { $0.way != $1.way })
+        // (they come while it is being read)
+        let both = ways(60)
+        async let ready: Void = both.getReady()
+        async let trains = both.lay(hops)
+        _ = await (ready, trains)
+        #expect(await reads.count == 2, "both wait for the same one")
+        // (none comes)
+        let vain = ways(0.05)
+        await vain.getReady()
+        for _ in 0..<200 where await vain.hasNet { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(await !vain.hasNet, "it is let go")
+    }
 }

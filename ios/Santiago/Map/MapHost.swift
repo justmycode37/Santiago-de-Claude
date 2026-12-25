@@ -1651,6 +1651,7 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
         world?.drawn(whole: fullyRendered)
+        if !model.hasDrawn { model.hasDrawn = true }
         guard fullyRendered else { return }
         isDrawn = true
         WorldStages.reach("map whole")

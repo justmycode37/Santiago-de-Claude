@@ -229,7 +229,7 @@ in each other:
   not clear which (a boarding point in the middle of a platform), or no points lead there, the engine's way stays. Where four lines meet the survey does not say whether it is a plain crossing (most are)
   or a double slip: leaving the straighter line there counts as 100 m, so points nearby are taken instead. A platform that changes when the train is near is reached at the stop: it stands on the track it came on,
   fades out and in again on the other one (0.6 s, `Shown.change`), and is never seen going sideways. Its times and its speed stay the engine's: the way along the points counts as long as the
-  engine's (2.4 % off at most). All of it is worked out away from the main thread before the train is shown; the survey goes after 90 s without a new way. The line of a journey takes the same way.
+  engine's (2.4 % off at most). All of it is worked out away from the main thread before the train is shown; the survey is read in the background as soon as the map shows vehicles and its first frame is drawn, and goes after 90 s without a new way. The line of a journey takes the same way.
   Beyond both ends of a way the net gives 210 m more of the same track (`HopWayData.beyond`): a train that turns round at a stop, begins or ends there has half its length on them, and takes its height
   from them too. Straight on at points, and straight on where the track ends.
   Open: where tracks lie under others the nearest is taken, whatever its level (it should be the one level with the track 30 m back); and a way cut by the view counts as its beginning in `VehicleBodies.place`.
