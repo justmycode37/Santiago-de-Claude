@@ -47,6 +47,24 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertEqual(SwissTime.clock(SwissTime.seconds(.nan)), "")
     }
 
+    func testALengthOfAnySizeIsAWholeNumber() {
+        for x in [0, 0.9, -0.9, 59.99, -60.5, 5400, 1e15, 0x1p62, -0x1p63] { XCTAssertEqual(SwissTime.whole(x), Int(x), "\(x)") }
+        for x in [0x1p63, 1e300, Double.infinity] { XCTAssertEqual(SwissTime.whole(x), Int.max, "\(x)") }
+        for x in [-0x1p64, -1e300, -Double.infinity] { XCTAssertEqual(SwissTime.whole(x), Int.min, "\(x)") }
+        XCTAssertEqual(SwissTime.whole(Double.nan), 0)
+    }
+
+    /// Also in a language whose words are the system's, where the minutes are counted in seconds first.
+    func testTheLongestLengthHasWords() throws {
+        XCTAssertEqual(SwissTime.minutes(Int.max).filter(\.isNumber), "\(Int.max)")
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        AppText.shared.table = .init(language: try XCTUnwrap(AppLanguage.of("ja")), bundle: before.bundle)
+        XCTAssertFalse(SwissTime.minutes(Int.max).isEmpty)
+        XCTAssertFalse(SwissTime.shortDuration(Int.max).isEmpty)
+        XCTAssertEqual(SwissTime.minutes(23).filter(\.isNumber), "23")
+    }
+
     /// Without a locale of its own a formatter writes the phone's digits, and "2:05 PM" on a phone set to 12 hours: the time picked
     /// was then read as none.
     func testTheClockIsTheSameOnEveryPhone() async {

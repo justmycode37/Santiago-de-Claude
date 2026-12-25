@@ -70,7 +70,7 @@ nonisolated extension SwissTime {
     // their words in the catalog ("Std."), the others the short ones the system knows ("23 د"): a unit alone is too little to translate.
 
     /// "23 min".
-    static func minutes(_ m: Int) -> String { AppText.language.isOwn ? String(localized: "\(m) min") : unit(m * 60, .minutes) }
+    static func minutes(_ m: Int) -> String { AppText.language.isOwn ? String(localized: "\(m) min") : unit(min(m, Int.max / 60) * 60, .minutes) }
 
     /// "+3 min", "−1 min": how late or early something is, to be shown. Every delay with its unit is written here.
     static func delay(_ m: Int, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
@@ -112,6 +112,9 @@ nonisolated extension SwissTime {
     private static func unit(_ seconds: Int, _ unit: Duration.UnitsFormatStyle.Unit, digits: Int = 1) -> String {
         Duration.seconds(seconds).formatted(.units(allowed: [unit], width: .abbreviated, zeroValueUnits: .show(length: digits), valueLength: digits).locale(AppText.locale))
     }
+
+    /// `Int(x)` for a length of any size: the most or the least there is where that is too small for it, 0 for no number.
+    static func whole(_ x: Double) -> Int { Int(exactly: x.rounded(.towardZero)) ?? (x > 0 ? .max : x < 0 ? .min : 0) }
 
     /// A time worked out in seconds, as the engine's requests and `clock` take it: one outside what they can say becomes its first or last (no time at all: 0).
     static func seconds(_ t: Double) -> UInt32 { t >= 0 ? UInt32(min(t, Double(UInt32.max))) : 0 }

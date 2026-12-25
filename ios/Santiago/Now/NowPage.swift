@@ -234,7 +234,7 @@ struct LeaveIn: View {
 
     var body: some View {
         // (on foot all the way it is always time to leave: large is how long it takes)
-        let m = option.isWalk ? max(1, Int(((option.arrive - option.leave) / 60).rounded(.up))) : NowOption.minutes(option.leave, now: now)
+        let m = option.isWalk ? max(1, SwissTime.whole(((option.arrive - option.leave) / 60).rounded(.up))) : NowOption.minutes(option.leave, now: now)
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
             (option.isWalk ? Text("On foot") : m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
             Group {
@@ -319,7 +319,7 @@ private extension NowOption {
     var changesText: String? { changes < 1 ? nil : changes == 1 ? String(localized: "1 change") : String(localized: "\(changes) changes") }
 
     func spokenWhen(now: Double) -> String {
-        if isWalk { return String(localized: "On foot · \(SwissTime.shortDuration(Int(arrive - leave)))") }
+        if isWalk { return String(localized: "On foot · \(SwissTime.shortDuration(SwissTime.whole(arrive - leave)))") }
         return NowOption.minutes(leave, now: now).map { $0 == 0 ? String(localized: "Leave now") : String(localized: "Leave in \(SwissTime.shortDuration($0 * 60))") }
             ?? String(localized: "Leave at \(SwissTime.clock(SwissTime.seconds(leave)))")
     }
