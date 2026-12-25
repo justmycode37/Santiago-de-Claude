@@ -140,9 +140,39 @@ nonisolated struct RailTracks: Sendable {
         return out.sorted { $0.away < $1.away }
     }
 
-    /// The app's own, read away from the main thread each time: some 12 MB, for whoever needs it to keep. nil without an app round this.
-    @concurrent static func load() async -> RailTracks? {
+    // MARK: Once in memory
+
+    /// The app's own, some 12 MB, for whoever needs it to keep: read once, away from the main thread, for all who have it at the same time, and gone with the last of them. nil without an app round this.
+    static func load() async -> RailTracks? { await app.get() }
+    private static let app = Shared {
         (Bundle.main.url(forResource: "rails", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "rails", withExtension: "bin"))
             .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(RailTracks.init)
+    }
+
+    /// Whoever has the tracks has this too: as long as it lives they are in memory.
+    private final class Kept: Sendable {
+        let tracks: RailTracks
+        init(_ tracks: RailTracks) { self.tracks = tracks }
+    }
+    private var kept: Kept?
+    /// Whether both are the same ones in memory, not only alike.
+    static func isOne(_ a: RailTracks, _ b: RailTracks) -> Bool { a.points.withUnsafeBufferPointer { p in b.points.withUnsafeBufferPointer { p.baseAddress == $0.baseAddress } } }
+    private init(kept: Kept) { self = kept.tracks; self.kept = kept }
+
+    actor Shared {
+        private weak var kept: Kept?
+        private var reading: Task<Kept?, Never>?
+        private let read: @Sendable () async -> RailTracks?
+        init(_ read: @escaping @Sendable @concurrent () async -> RailTracks?) { self.read = read }
+
+        func get() async -> RailTracks? {
+            if let kept { return RailTracks(kept: kept) }
+            let task = reading ?? Task { [read] in await read().map { Kept($0) } }
+            reading = task
+            let new = await task.value
+            // (it holds them itself for as long as it is kept)
+            if reading == task { (reading, kept) = (nil, new) }
+            return new.map { RailTracks(kept: $0) }
+        }
     }
 }
