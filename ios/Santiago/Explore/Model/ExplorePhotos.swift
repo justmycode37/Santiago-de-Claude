@@ -181,6 +181,13 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
         }
     }
 
+    /// The suggestions of these places that have a photo of their own to be had on that day. (What one does somewhere always has one: an example.)
+    func pictured(_ trips: [ExploreData.Trip], _ day: Date, shelf: PhotoShelf, isOnline: Bool) -> Set<String> {
+        Set(trips.filter { t in
+            ofPlace(["trips/\(t.id)", "sights/\(t.id)"], day, isSeasonal: t.kind == "viewpoint", missing: shelf.missing).map { shelf.canBeHad($0, isOnline: isOnline) } ?? false
+        }.map { "trip:\($0.id)" })
+    }
+
     /// A photo for a kind, by the first of these names that has any; `turn` takes another one of the season's. One that is on the screen
     /// already is not taken again while there are others.
     func ofKind(_ kinds: [String], _ day: Date, turn: Int = 0, without used: Set<String> = [], missing: Set<String> = []) -> ExplorePhoto? {

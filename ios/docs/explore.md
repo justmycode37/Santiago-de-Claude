@@ -8,6 +8,9 @@ needs one opens it.
 - **The cover** (`ExploreCover`): what is good for today, and once hardly anything is left of it for tomorrow ("In the evening", below), one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
   one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
   Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised.
+- **With a photo first**: a town, a castle or a museum without a photo of its own (or whose photo cannot be had: offline, or it failed the last time) is not on the cover but in "More ideas near you" below the tiles, on a plain card. The choice is made for each by itself, by the same rules, so the
+  cover is full wherever there are enough photos. With a single photo one plain card comes behind it, never first; with none the cover shows what the season is best for and says that the ideas are further down. Decided when a card is put on show (`ExploreStore.hadPhoto`): a photo that fails then, or
+  one that can be had later, moves no card until one has been away for five minutes.
 - **A card needs a journey**: as soon as one of them has a time to leave, those without go (`ExploreStore.cover`); an answer that comes late is put behind. Only while nobody has said any (offline) they say how far away they are.
 - **Its lower edge goes over into the page** (`PhotoFinish.End`): the photo grows out of focus, then lighter in a haze of its own colour, and that into white; into the dark page it sinks. The words end above it, and the first tile comes up out of it. With Reduce
   Transparency without the blur. The opened suggestion's photo ends the same way.
@@ -81,6 +84,8 @@ only where the other kinds have nothing. In the ski season skiing comes first, e
   - In the open but with hours (viewpoints, towers, gardens, a path among treetops: `isOpenAir`, marked by the script): until its hours end or the sun sets, whichever is earlier, and only with an hour of daylight. What is open day and night is
     a sight like any other. So is the Staubbach fall: its hours in OpenStreetMap are the same all year and say nothing of the fall itself (`NO_HOURS`).
 - **Without stairs or in a wheelchair**: ways signed as barrier-free and places marked accessible, no skiing or biking.
+
+The page asks twice for a day: those with a photo for the cover (four), then those without (two, or as many as make four), `ExploreQuestion.pictured`.
 
 Of hikes the day picks among the eight nearest that hold, of day trips among the nearest three of each sort: another one tomorrow, the same all day. What was shown stays as long as it is true, until one is more than 5 km further on.
 

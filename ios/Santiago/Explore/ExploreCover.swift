@@ -8,8 +8,8 @@ struct ExploreCover: View {
     /// Behind everything while there is nothing else.
     let opening: ExplorePhoto?
     let data: ExploreData
-    /// The choice is made, and there is nothing (`ExploreStore.isBare`).
-    let isBare: Bool
+    /// The choice is made, and that is why there is nothing here.
+    let lack: ExploreStore.Lack?
     let size: CGSize
     /// What the system keeps for the clock.
     let clock: CGFloat
@@ -46,8 +46,12 @@ struct ExploreCover: View {
     private var empty: some View {
         PhotoPoster(photo: opening, isFirst: true, clock: clock, meetsClock: true, softEnd: softEnd) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(!isBare && ExploreText.isEvening(AppClock.now) ? "Tomorrow" : "Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
-                if isBare { Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText() }
+                Text(lack == nil && ExploreText.isEvening(AppClock.now) ? "Tomorrow" : "Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
+                switch lack {
+                case .ideas?: Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText()
+                case .photos?: Text("The ideas near you are further down.").font(.title3).wholeText()
+                case nil: EmptyView()
+                }
             }
             .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)

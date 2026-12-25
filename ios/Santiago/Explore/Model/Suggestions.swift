@@ -142,6 +142,9 @@ nonisolated struct ExploreQuestion: Sendable {
     var without: Set<String> = []
     /// These kinds after the others: they were suggested for the day before.
     var last: Set<Suggestion.Kind> = []
+    /// The day trips that have a photo (everything else has at least an example); nil: that does not matter. Only those, or with `isPlain` only the others.
+    var pictured: Set<String>?
+    var isPlain = false
 
     /// At most so many, and so many of one kind (where there is no other kind, more).
     static let most = 4, mostOfAKind = 2, mostOfOneKind = 4
@@ -158,7 +161,7 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// The best of each kind; second ones only where the other kinds have nothing.
     func choose(_ count: Int = most) -> [Suggestion] {
-        let byKind = order.filter(kinds.contains).map(candidates).filter { !$0.isEmpty }
+        let byKind = order.filter { kinds.contains($0) && (!isPlain || $0 == .trip) }.map(candidates).filter { !$0.isEmpty }
         var chosen: [Suggestion] = []
         for turn in 0..<(byKind.count > 1 ? Self.mostOfAKind : Self.mostOfOneKind) {
             for list in byKind where chosen.count < count && list.indices.contains(turn) { chosen.append(list[turn]) }
@@ -371,7 +374,7 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// The nearest few of each sort, of which the day picks: one with a door, one in the open, and so on, those of the same sort again only after all others.
     private var visits: [Suggestion] {
-        let all = Dictionary(grouping: data.trips.filter { !isBarrierFree || $0.wheelchair == "yes" }, by: Sort.init)
+        let all = Dictionary(grouping: data.trips.filter { t in (!isBarrierFree || t.wheelchair == "yes") && pictured.map { $0.contains("trip:\(t.id)") != isPlain } ?? true }, by: Sort.init)
         let near = all.mapValues { these in
             ofTheDay(these, of: max(3, Self.pool / all.count), at: \.at) { t in
                 km(t.at) < (t.isOutside ? Self.sightKm : Self.tripKm) ? nil
