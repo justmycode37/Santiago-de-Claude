@@ -628,8 +628,8 @@ final class LandStore {
 /// swisstopo's terrain: swissALTI3D as tiles of irregular meshes.
 nonisolated struct LandSource: TileSource {
     var dated = DatedSet.land, web = TileFeed.web
-    /// 130 MB decoded + 120 MB GPU-layout cache in `LandStore` = 250 MB total land disk budget.
-    let name = "land", limit = 130_000_000, networkHost = "3d.geo.admin.ch"
+    /// 130 MB decoded + 120 MB GPU-layout cache in `LandStore` = 250 MB total land disk budget. Max real `.terrain` tile ~940 KB -> 6 MB cap.
+    let name = "land", limit = 130_000_000, maxBytes = 6_000_000, networkHost = "3d.geo.admin.ch"
     var version: Int { dated.start.day * 100 + LandMesh.version }
     /// (its heights are looked up in the tile itself for as long as it stands)
     var isMapped: Bool { true }

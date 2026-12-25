@@ -8,6 +8,8 @@ nonisolated protocol TileSource: Sendable {
     var version: Int { get }
     /// Bytes kept on the disk.
     var limit: Int { get }
+    /// Maximum unpacked response body size accepted from the network, bytes (enforced while streaming).
+    var maxBytes: Int { get }
     /// What is read from the disk stays there and is only read when it is looked at: for tiles that are kept as they are, and looked at away
     /// from the main thread first.
     var isMapped: Bool { get }
@@ -42,6 +44,7 @@ nonisolated protocol TileSource: Sendable {
 
 nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
+    var maxBytes: Int { 40_000_000 }
     var isMapped: Bool { false }
     var isSlow: Bool { false }
     var countsTowardUpload: Bool { true }
@@ -63,6 +66,10 @@ nonisolated extension TileSource {
 final class TileFeed {
     /// The service has too much to do and says when to come again.
     nonisolated struct Busy: Error { var seconds: Double }
+    /// The unpacked network response exceeded the source's byte ceiling while streaming.
+    nonisolated struct TooLarge: Error {}
+    /// Per-request unpacked byte ceiling read by `TileFeed.web` (overridden per source/list via `$fetchLimit.withValue`).
+    @TaskLocal nonisolated static var fetchLimit = TileFeed.largest
     typealias Fetch = @concurrent @Sendable (URL) async throws -> (Data, Int)
     /// A tile, or nil for "there is nothing".
     typealias Take = (TileKey, TileBlob?) -> Void
@@ -157,20 +164,131 @@ final class TileFeed {
         slow = PriorityGate(slots)
     }
 
-    private nonisolated static let session: URLSession = {
+    /// Streaming delegate that counts unpacked bytes chunk-by-chunk on a shared HTTP/2 `URLSession` and cancels immediately above the ceiling.
+    nonisolated final class BoundedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private struct Entry {
+            let limit: Int
+            var data = Data()
+            var response: URLResponse?
+            var continuation: CheckedContinuation<(Data, Int), any Error>?
+        }
+        private struct State {
+            var entries: [Int: Entry] = [:]
+            var cancelled: Set<Int> = []
+        }
+        private let state = OSAllocatedUnfairLock(initialState: State())
+
+        func fetch(_ url: URL, maxBytes: Int, on session: URLSession) async throws -> (Data, Int) {
+            let task = session.dataTask(with: url)
+            let id = task.taskIdentifier
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { cont in
+                    let alreadyCancelled: Bool = state.withLock { s in
+                        if s.cancelled.remove(id) != nil { return true }
+                        s.entries[id] = Entry(limit: maxBytes, continuation: cont)
+                        return false
+                    }
+                    if alreadyCancelled {
+                        task.cancel()
+                        cont.resume(throwing: CancellationError())
+                    } else {
+                        task.resume()
+                    }
+                }
+            } onCancel: {
+                let cont: CheckedContinuation<(Data, Int), any Error>? = self.state.withLock { s in
+                    if let entry = s.entries.removeValue(forKey: id) { return entry.continuation }
+                    s.cancelled.insert(id)
+                    return nil
+                }
+                task.cancel()
+                cont?.resume(throwing: CancellationError())
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+            let id = dataTask.taskIdentifier
+            let expected = response.expectedContentLength
+            let rejected: CheckedContinuation<(Data, Int), any Error>? = state.withLock { s in
+                guard var entry = s.entries[id] else { return nil }
+                if expected > Int64(entry.limit) {
+                    s.entries.removeValue(forKey: id)
+                    return entry.continuation
+                }
+                entry.response = response
+                if expected > 0 { entry.data.reserveCapacity(min(Int(expected), min(entry.limit, 1_048_576))) }
+                s.entries[id] = entry
+                return nil
+            }
+            if let rejected {
+                completionHandler(.cancel)
+                rejected.resume(throwing: TooLarge())
+            } else {
+                completionHandler(.allow)
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            let id = dataTask.taskIdentifier
+            let rejected: CheckedContinuation<(Data, Int), any Error>? = state.withLock { s in
+                guard var entry = s.entries[id] else { return nil }
+                if entry.data.count + data.count > entry.limit {
+                    s.entries.removeValue(forKey: id)
+                    return entry.continuation
+                }
+                entry.data.append(data)
+                s.entries[id] = entry
+                return nil
+            }
+            if let rejected {
+                dataTask.cancel()
+                rejected.resume(throwing: TooLarge())
+            }
+        }
+
+        nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            let id = task.taskIdentifier
+            let finished: Entry? = state.withLock { s in
+                s.cancelled.remove(id)
+                return s.entries.removeValue(forKey: id)
+            }
+            guard let entry = finished, let cont = entry.continuation else { return }
+            if let error {
+                cont.resume(throwing: error)
+                return
+            }
+            let http = entry.response as? HTTPURLResponse, status = http?.statusCode ?? 0
+            if let seconds = TileFeed.pause(status, http?.value(forHTTPHeaderField: "Retry-After")) {
+                cont.resume(throwing: Busy(seconds: seconds))
+            } else {
+                cont.resume(returning: (entry.data, status))
+            }
+        }
+    }
+
+    nonisolated static func makeSession(configuration: URLSessionConfiguration) -> (session: URLSession, delegate: BoundedSessionDelegate) {
+        let delegate = BoundedSessionDelegate()
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        return (session, delegate)
+    }
+
+    private nonisolated static let sharedSession: (session: URLSession, delegate: BoundedSessionDelegate) = {
         let c = URLSessionConfiguration.default
         c.urlCache = nil // (kept decoded, by `TileShelf`)
         c.timeoutIntervalForRequest = 20
+        c.timeoutIntervalForResource = 120
         c.httpMaximumConnectionsPerHost = 6
         c.httpAdditionalHeaders = ["User-Agent": "MapClient/1.0"]
-        return URLSession(configuration: c)
+        return makeSession(configuration: c)
     }()
 
+    nonisolated static func download(_ url: URL, maxBytes: Int, using pair: (session: URLSession, delegate: BoundedSessionDelegate)? = nil) async throws -> (Data, Int) {
+        let target = pair ?? sharedSession
+        return try await target.delegate.fetch(url, maxBytes: maxBytes, on: target.session)
+    }
+
     nonisolated static let web: Fetch = { url in
-        let (data, answer) = try await session.data(from: url)
-        let http = answer as? HTTPURLResponse, status = http?.statusCode ?? 0
-        if let seconds = TileFeed.pause(status, http?.value(forHTTPHeaderField: "Retry-After")) { throw Busy(seconds: seconds) }
-        return (data, status)
+        try await TileFeed.download(url, maxBytes: TileFeed.fetchLimit)
     }
     /// How long an answer asks for quiet: 429, or 503 with a time. (A date instead of seconds: half a minute.)
     nonisolated static func pause(_ status: Int, _ after: String?) -> Double? {
@@ -586,14 +704,17 @@ final class TileFeed {
             }
             guard let url = try await source.url(key) else { return .empty(fromNetwork: false) }
             let host = url.host ?? ""
-            let (data, status) = try await network.run(host: host, rank: rank, isSlow: source.isSlow) { try await fetch(url) }
+            let ceiling = min(largest, source.maxBytes)
+            let (data, status) = try await network.run(host: host, rank: rank, isSlow: source.isSlow) {
+                try await TileFeed.$fetchLimit.withValue(ceiling) { try await fetch(url) }
+            }
             if source.empty.contains(status) {
                 guard await proofs.holds(source.proof(key), fetch) else { source.refused(key); return .failed }
                 shelf.writeAsync(key, nil)
                 return .empty(fromNetwork: true)
             }
             if status == 503 { return .unavailable }
-            guard status == 200, data.count <= largest else { return .failed }
+            guard status == 200, data.count <= ceiling else { return .failed }
             // (once it is here it is decoded and kept, wanted or not)
             let blob: TileBlob?
             do { blob = try await decoders.run(rank: rank, always: true) { try source.decode(data, key) } } catch let e where !(e is CancellationError) {
@@ -624,11 +745,19 @@ actor TileProofs {
     private var known: [URL: (holds: Bool, until: Date)] = [:]
     private var inFlight: [URL: Task<Bool, Never>] = [:]
 
+    /// Proof endpoints (`layer.json`, `tiles.json`, `tileset.json`, small sample tiles) never exceed 2 MB.
+    static let maxBytes = 2_000_000
+
     func holds(_ url: URL?, _ fetch: @escaping TileFeed.Fetch) async -> Bool {
         guard let url else { return true }
         if let k = known[url], k.until > Date() { return k.holds }
         if let task = inFlight[url] { return await task.value }
-        let task = Task { (try? await fetch(url))?.1 == 200 }
+        let task = Task {
+            await TileFeed.$fetchLimit.withValue(Self.maxBytes) {
+                guard let (data, status) = try? await fetch(url) else { return false }
+                return status == 200 && data.count <= Self.maxBytes
+            }
+        }
         inFlight[url] = task
         let holds = await task.value
         inFlight[url] = nil
@@ -944,8 +1073,8 @@ nonisolated final class TileShelf: Sendable {
 
     private static func parseKey(_ name: String) -> TileKey? {
         var parts = name.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, let l = Int(parts.removeFirst()), let x = Int(parts.removeFirst()), let y = Int(parts.removeFirst()) else { return nil }
-        return TileKey(l, x, y)
+        guard parts.count == 3, let l = Int32(parts.removeFirst()), let x = Int32(parts.removeFirst()), let y = Int32(parts.removeFirst()) else { return nil }
+        return TileKey(level: l, x: x, y: y)
     }
 
     private func file(_ k: TileKey) -> URL { folder.appending(path: "\(k.level)-\(k.x)-\(k.y)", directoryHint: .notDirectory) }

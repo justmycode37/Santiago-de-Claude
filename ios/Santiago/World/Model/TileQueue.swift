@@ -4,6 +4,7 @@ import Foundation
 nonisolated struct TileKey: Hashable, Sendable {
     var level: Int32, x: Int32, y: Int32
     init(_ level: Int, _ x: Int, _ y: Int) { (self.level, self.x, self.y) = (Int32(level), Int32(x), Int32(y)) }
+    init(level: Int32, x: Int32, y: Int32) { (self.level, self.x, self.y) = (level, x, y) }
 }
 
 /// What to load next, of all sources together: the logic of `TileFeed`, without a clock, a network or a disk.

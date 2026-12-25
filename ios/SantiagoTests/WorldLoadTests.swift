@@ -3493,4 +3493,141 @@ import Testing
         #expect(fullRiseVisible == fineVisible, "completing rise (1.0) must refresh wishes back to full headroom (\(fullRiseVisible) vs \(fineVisible))")
         feed.rest()
     }
+
+    /// TILE-4: streaming byte-ceiling delegate cancels oversized/infinite responses immediately during transfer,
+    /// rejects large `Content-Length` up front, and enforces per-source & list ceilings across `TileFeed`, `DatedSet`, `BuildingSets`, and `TileProofs`.
+    @Test @MainActor func tile4StreamingByteCeilingCancelsOversizedAndEnforcesPerSourceLimits() async throws {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [Tile4StreamingStubProtocol.self]
+        let pair = TileFeed.makeSession(configuration: cfg)
+        defer { pair.session.invalidateAndCancel() }
+
+        // 1. Streaming infinite body above ceiling throws `TooLarge`, cancels task (`stopLoading`), and never reads the full stream.
+        Tile4StreamingStubProtocol.stats.withLock { $0 = .init() }
+        do {
+            _ = try await TileFeed.download(URL(string: "https://example.invalid/stream")!, maxBytes: 512 * 1024, using: pair)
+            Issue.record("expected TileFeed.TooLarge for streaming body above 512 KB ceiling")
+        } catch is TileFeed.TooLarge {
+        }
+        // Give URLSession a tiny window to deliver stopLoading to the protocol.
+        for _ in 0..<50 {
+            if Tile4StreamingStubProtocol.stats.withLock({ $0.stopped }) { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let stats = Tile4StreamingStubProtocol.stats.withLock { ($0.stopped, $0.sent) }
+        #expect(stats.0, "URLProtocol must see stopLoading() when streaming body crosses ceiling")
+        #expect(stats.1 < 4 * 1024 * 1024, "must abort immediately instead of buffering 25 MB (sent \(stats.1))")
+
+        // 2. Oversized Content-Length header is refused before any body bytes are read.
+        do {
+            _ = try await TileFeed.download(URL(string: "https://example.invalid/huge-header")!, maxBytes: 1_000_000, using: pair)
+            Issue.record("expected TileFeed.TooLarge on oversized Content-Length")
+        } catch is TileFeed.TooLarge {
+        }
+
+        // 3. Per-source ceilings exist and are enforced even through an injected `fetch` closure (nothing written to shelf).
+        #expect(LandSource().maxBytes == 6_000_000)
+        #expect(BuildingSource(sets: .built).maxBytes == 16_000_000)
+        #expect(VectorSource(name: "base").maxBytes == 4_000_000)
+        #expect(PhotoSource().maxBytes == 2_000_000)
+        #expect(TreeSource().maxBytes == 4_000_000)
+        #expect(GlyphSource().maxBytes == 1_000_000)
+
+        struct SmallCapSource: TileSource {
+            let name = "smallcap", version = 1, maxBytes = 1024, networkHost = "example.invalid"
+            func url(_ k: TileKey) -> URL? { URL(string: "https://example.invalid/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8](data)); return try w.blob()
+            }
+        }
+        let tmp = FileManager.default.temporaryDirectory.appending(path: "tile4-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let seenLimit = OSAllocatedUnfairLock(initialState: 0)
+        let feed = TileFeed(folder: tmp, fetch: { _ in
+            seenLimit.withLock { $0 = TileFeed.fetchLimit }
+            return (Data(repeating: 1, count: 2048), 200)
+        })
+        var got = false
+        let src = feed.add(SmallCapSource()) { _, _ in got = true }
+        feed.want(src, [TileQueue.Wish(key: TileKey(1, 0, 0), rank: 1)])
+        for _ in 0..<200 where feed.counts.failed == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(seenLimit.withLock { $0 } == 1024, "TileFeed.load must propagate source.maxBytes via TileFeed.fetchLimit")
+        #expect(feed.counts.failed == 1 && !got)
+        let shelfDir = tmp.appending(path: "smallcap-1", directoryHint: .isDirectory)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: shelfDir.path)) ?? []
+        #expect(files.isEmpty, "oversized response must never be written to the shelf")
+
+        // 4. TileProofs rejects an oversized 200 response.
+        let proofs = TileProofs()
+        let holds = await proofs.holds(URL(string: "https://example.invalid/proof")!) { _ in
+            (Data(count: TileProofs.maxBytes + 1), 200)
+        }
+        #expect(!holds, "TileProofs must reject responses above its byte ceiling")
+        feed.rest()
+    }
+
+    /// TILE-6a: cache filenames with integers beyond `Int32` (e.g. `99999999999-0-0`) must not trap during shelf scan or `tidy`.
+    @Test func tile6OverflowFilenameInCacheFolderDoesNotTrap() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appending(path: "tile6-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let dir = tmp.appending(path: "overflow-1", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let badNames = ["99999999999-0-0", "14-99999999999-0", "14-0--99999999999"]
+        for n in badNames {
+            try Data(repeating: 0x55, count: 512).write(to: dir.appending(path: n))
+        }
+        let shelf = TileShelf(folder: tmp, name: "overflow", version: 1, limit: 1000)
+        for _ in 0..<200 where shelf.isScanning {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(!shelf.isScanning)
+        // Trigger `tidy()` by writing a valid tile; malformed overflow-named files should be removed without trapping.
+        var w = TileBlob.Writer(); w.add([UInt8](repeating: 7, count: 200))
+        let blob = try w.blob()
+        shelf.write(TileKey(1, 0, 0), blob)
+        for _ in 0..<200 {
+            let remaining = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            if badNames.allSatisfy({ !remaining.contains($0) }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for n in badNames { #expect(!remaining.contains(n), "tidy must clean up unparseable overflow filename \(n)") }
+    }
+}
+
+private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {
+    struct State { var stopped = false, sent = 0 }
+    static let stats = OSAllocatedUnfairLock(initialState: State())
+    private let cancelled = OSAllocatedUnfairLock(initialState: false)
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        if url.path == "/huge-header" {
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": "50000000"])!
+            client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            return
+        }
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        let chunk = Data(repeating: 0x41, count: 128 * 1024)
+        DispatchQueue.global(qos: .userInitiated).async {
+            for _ in 0..<200 {
+                if self.cancelled.withLock({ $0 }) { return }
+                Self.stats.withLock { $0.sent += chunk.count }
+                self.client?.urlProtocol(self, didLoad: chunk)
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() {
+        cancelled.withLock { $0 = true }
+        Self.stats.withLock { $0.stopped = true }
+    }
 }

@@ -32,13 +32,19 @@ nonisolated struct BuildingSets: Codable, Equatable, Sendable {
         defaults.data(forKey: kept).flatMap { try? JSONDecoder().decode(BuildingSets.self, from: $0) }.flatMap { $0.isWhole ? $0 : nil } ?? built
     }
 
+    static let maxListBytes = 8_000_000
+
     /// Asks the service where its buildings are now, and keeps it for the next start of the app: what is on the screen does not change under
     /// one's eyes. Only an answer that names both sets counts. - Returns: nil: there was none
     @discardableResult @concurrent static func ask(_ fetch: TileFeed.Fetch, _ defaults: @Sendable () -> UserDefaults = { .standard }) async -> BuildingSets? {
-        guard let root = URL(string: BuildingSet.root), let (list, status) = try? await fetch(root), status == 200 else { return nil }
+        guard let root = URL(string: BuildingSet.root),
+              let (list, status) = try? await TileFeed.$fetchLimit.withValue(maxListBytes, operation: { try await fetch(root) }),
+              status == 200, list.count <= maxListBytes else { return nil }
         var sets: [BuildingSet] = []
         for (name, url) in BuildingSet.lists(list) {
-            guard let at = URL(string: url), let (own, status) = try? await fetch(at), status == 200 else { return nil }
+            guard let at = URL(string: url),
+                  let (own, status) = try? await TileFeed.$fetchLimit.withValue(maxListBytes, operation: { try await fetch(at) }),
+                  status == 200, own.count <= maxListBytes else { return nil }
             if let s = BuildingSet(name: name, url: url, list: own) { sets.append(s) }
         }
         let found = BuildingSets(sets: sets.sorted { $0.level > $1.level })
@@ -53,7 +59,7 @@ nonisolated struct BuildingSource: TileSource {
     let sets: BuildingSets
     /// The folder does not answer any more: the service has a newer one, or none for now.
     var lost: @Sendable () -> Void = {}
-    let name = "buildings", limit = 150_000_000, isSlow = true, networkHost = "3d.geo.admin.ch"
+    let name = "buildings", limit = 150_000_000, maxBytes = 16_000_000, isSlow = true, networkHost = "3d.geo.admin.ch"
     var version: Int { sets.day * 100 + BuildingMesh.version }
     func url(_ k: TileKey) -> URL? {
         guard let set = sets.set(of: k) else { return nil }

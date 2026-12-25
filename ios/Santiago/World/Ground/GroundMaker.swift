@@ -489,7 +489,7 @@ final class GroundMaker {
 /// swisstopo's aerial pictures, 256 pixels wide, kept as they come: packed they are a tenth of the size.
 nonisolated struct PhotoSource: TileSource {
     let name = "photo", version = 1, networkHost = "wmts.geo.admin.ch"
-    let limit = 200_000_000
+    let limit = 200_000_000, maxBytes = 2_000_000
     var countsTowardUpload: Bool { false }
     var isGround: Bool { true }
     /// (400: outside Switzerland)
@@ -507,8 +507,8 @@ nonisolated struct PhotoSource: TileSource {
 /// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What neither the ground nor its names need is left out (their own shading), the rest kept packed.
 nonisolated struct VectorSource: TileSource {
     let name: String, version = 3, networkHost = "vectortiles.geo.admin.ch"
-    /// 40 MB each for `base` and `relief` vector tiles + 15 MB × 4 rendered-page cache looks in `GroundMaker` = 140 MB base map disk budget.
-    let limit = 40_000_000
+    /// 40 MB each for `base` and `relief` vector tiles + 15 MB × 4 rendered-page cache looks in `GroundMaker` = 140 MB base map disk budget. Max real `.pbf` ~616 KB -> 4 MB cap.
+    let limit = 40_000_000, maxBytes = 4_000_000
     let isGround: Bool
     var countsTowardUpload: Bool { false }
     /// `vectortiles.geo.admin.ch` serves `.pbf` with `Content-Encoding: gzip` (~2:1).

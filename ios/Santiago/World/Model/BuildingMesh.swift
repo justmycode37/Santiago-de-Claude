@@ -181,9 +181,9 @@ nonisolated struct BuildingMesh: Sendable {
             used = xyzCount
         }
 
-        let roofs = xyz.withUnsafeBufferPointer { xp in
-            corners.withUnsafeBufferPointer { cp in
-                BuildingRoofs(xyz: xp, corners: cp)
+        let roofs = try xyz.withUnsafeBufferPointer { xp in
+            try corners.withUnsafeBufferPointer { cp in
+                try BuildingRoofs(xyz: xp, corners: cp)
             }
         }
         let grounds = Self.grounds(file.table, count, starts, sorted, corners, xyz)
@@ -195,11 +195,11 @@ nonisolated struct BuildingMesh: Sendable {
         middles.reserveCapacity(count)
 
         let topArr = file.table.top, kindArr = file.table.kind, nameArr = file.table.name
-        xyz.withUnsafeBufferPointer { xp in
-            xyzQ.withUnsafeBufferPointer { xqp in
-                corners.withUnsafeBufferPointer { cp in
-                    sorted.withUnsafeBufferPointer { sp in
-                        roofs.withPointer { roofsPtr in
+        try xyz.withUnsafeBufferPointer { xp in
+            try xyzQ.withUnsafeBufferPointer { xqp in
+                try corners.withUnsafeBufferPointer { cp in
+                    try sorted.withUnsafeBufferPointer { sp in
+                        try roofs.withPointer { roofsPtr in
                             for b in 0..<count {
                                 let s0 = starts[b], s1 = starts[b + 1]
                                 guard s0 < s1 else { continue }
@@ -210,7 +210,7 @@ nonisolated struct BuildingMesh: Sendable {
                                 let keyVal = Self.key(b < nameArr.count ? nameArr[b] : nil)
                                 let triCount = s1 - s0
                                 // (one that is too large to be looked at closely is a block)
-                                build.add(
+                                try build.add(
                                     xyz: xp.baseAddress!, xyzQ: xqp.baseAddress!, corners: cp.baseAddress!, sorted: sp.baseAddress! + s0, triCount: triCount,
                                     under: triCount * 3 < 60_000 ? roofs : nil, roofsPtr: roofsPtr,
                                     key: keyVal, stands: stands, isCanopy: isCanopy, top: top, ground: grounds(b), into: &self
@@ -418,6 +418,9 @@ private nonisolated struct Builder {
         var invD: Double
     }
     private var wfAcross: [AcrossTri] = []
+    /// Cumulative flat×across triangle pair checks across all buildings in a tile (MESH-5 work cap).
+    private var wallFeetWork = 0
+    static let maxWallFeetWork = 50_000_000
 
     init(level: Double) { self.level = level }
 
@@ -444,7 +447,7 @@ private nonisolated struct Builder {
         top: Double?,
         ground: Double?,
         into m: inout BuildingMesh
-    ) {
+    ) throws {
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         trisBuf.removeAll(keepingCapacity: true); trisBuf.reserveCapacity(triCount)
         let lvl = level
@@ -466,7 +469,7 @@ private nonisolated struct Builder {
         guard let roofs else { boxed(info, key, middle, into: &m); return }
 
         let footZ = Self.whole(foot + BuildingMesh.foot - lvl)
-        let hasFeet = stands && !floats && computeWallFeet(footZ: footZ)
+        let hasFeet = stands && !floats && (try computeWallFeet(footZ: footZ))
 
         // Walls that nobody can see go, and those of which one sees a part stand back a little.
         placesMap.reset(minCapacity: triCount)
@@ -804,7 +807,7 @@ private nonisolated struct Builder {
     /// The lowest corners of walls that end above the building's lowest point: on a slope the uphill side stands on the ground higher
     /// up. A corner is one when a wall of 2.5 m or more goes up from it and no roof or terrace is there.
     /// Returns false immediately when no column can contribute a foot above `footZ` (80-90% of buildings on flat ground).
-    private mutating func computeWallFeet(footZ: Int32) -> Bool {
+    private mutating func computeWallFeet(footZ: Int32) throws -> Bool {
         let over: Int32 = 25
         let nTris = trisBuf.count
         wfColumns.reset(minCapacity: nTris)
@@ -872,12 +875,15 @@ private nonisolated struct Builder {
         }
 
         wfRoofed.reset(minCapacity: max(16, wfFlat.count * 3))
-        trisBuf.withUnsafeBufferPointer { tP in
-            wfAcross.withUnsafeBufferPointer { acP in
+        try trisBuf.withUnsafeBufferPointer { tP in
+            try wfAcross.withUnsafeBufferPointer { acP in
                 let acCount = acP.count
                 for i in wfFlat {
                     let t = tP[i]
                     if isFoot(t.0, wfColumns) && isFoot(t.1, wfColumns) && isFoot(t.2, wfColumns) {
+                        let (nextWork, overflow) = wallFeetWork.addingReportingOverflow(acCount)
+                        guard !overflow, nextWork <= Self.maxWallFeetWork else { throw BuildingFile.Failure.damaged }
+                        wallFeetWork = nextWork
                         let px = Double(t.0.x) * 0.3141 + Double(t.1.x) * 0.3359 + Double(t.2.x) * 0.35
                         let py = Double(t.0.y) * 0.3141 + Double(t.1.y) * 0.3359 + Double(t.2.y) * 0.35
                         let pz = Double(t.0.z) * 0.3141 + Double(t.1.z) * 0.3359 + Double(t.2.z) * 0.35 + 0.5

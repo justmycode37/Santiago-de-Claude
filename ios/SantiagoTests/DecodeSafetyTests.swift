@@ -611,12 +611,12 @@ import Testing
     }
 
     /// Finding 2: every Double -> Int conversion in `BuildingRoofs` must guard NaN, ±Inf, and 1e20 (traps in `sampleGrid` without fix!).
-    @Test func buildingRoofsHandlesNonFiniteAndHugeCoordinates() {
-        func makeRoofs(_ tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)]) -> BuildingRoofs {
+    @Test func buildingRoofsHandlesNonFiniteAndHugeCoordinates() throws {
+        func makeRoofs(_ tris: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)]) throws -> BuildingRoofs {
             let xyz = tris.flatMap { [$0.0, $0.1, $0.2] }, corners = (0..<xyz.count).map(Int32.init)
-            return xyz.withUnsafeBufferPointer { xp in corners.withUnsafeBufferPointer { cp in BuildingRoofs(xyz: xp, corners: cp) } }
+            return try xyz.withUnsafeBufferPointer { xp in try corners.withUnsafeBufferPointer { cp in try BuildingRoofs(xyz: xp, corners: cp) } }
         }
-        let roof = makeRoofs([
+        let roof = try makeRoofs([
             (SIMD3(0.0, 0.0, 10.0), SIMD3(10.0, 0.0, 10.0), SIMD3(0.0, 10.0, 10.0)),
         ])
         let hostileWalls: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] = [
@@ -902,5 +902,129 @@ import Testing
         task.cancel()
         let result = try await task.value
         #expect(result.meshes == 2 && result.vertices == 616 && result.indices == 2883 && result.denseMeshes == 300)
+    }
+
+    /// MESH-5: decode time work caps bound hostile Draco skipped attributes, repeated full-grid roof rasterization, and quadratic wall-feet checks.
+    @Test func mesh5DecodeTimeWorkCaps() throws {
+        // 1. Draco: 200 decoders × 16 skipped attributes × 4 parts over 5,002 vertices = 64,025,600 > 50,000,000 cap -> throws `.damaged` fast.
+        let faces = 5_000, written = faces + 2
+        let steps = [7] + [Int](repeating: 5, count: faces - 1)
+        var draco: [UInt8] = [0x44, 0x52, 0x41, 0x43, 0x4f, 2, 2, 1, 1, 0, 0]
+        draco.append(0) // walk = 0
+        draco += varint(written)
+        draco += varint(faces)
+        draco.append(0) // seams = 0
+        draco += varint(steps.count)
+        draco += varint(0) // splits = 0
+        draco += varint(0) // split jumps = 0
+        let stepBytes = packPlainSteps(steps)
+        draco += varint(stepBytes.count)
+        draco += stepBytes
+        draco += encodeDracoFlags(Array(repeating: false, count: faces), zero: 128)
+        let decoders = 200
+        draco.append(UInt8(decoders))
+        for _ in 0..<decoders {
+            draco.append(UInt8(bitPattern: Int8(-1)))
+            draco.append(0)
+            draco.append(0)
+        }
+        for _ in 0..<decoders {
+            draco += varint(16)
+            for a in 0..<16 {
+                // Unneeded skipped attribute (id = 99 + a, parts = 4)
+                draco += [1, 5, 4, 0] + varint(99 + a)
+            }
+            for _ in 0..<16 { draco.append(1) } // coding = 1 (integer)
+        }
+        // Payload for each skipped attribute: method = -2, compressed = 1, mode-0 rANS zero-length tags
+        let mode0ZeroTag: [UInt8] = [UInt8(bitPattern: Int8(-2)), 1, 0] + Array(ransZeroSymbols(length: 5).dropFirst(2))
+        for _ in 0..<(decoders * 16) { draco += mode0ZeroTag }
+        do {
+            try draco.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            Issue.record("expected DracoMesh.Failure.damaged on MESH-5 symbol work cap")
+        } catch DracoMesh.Failure.damaged {
+        }
+
+        // 2. BuildingRoofs: 250 repeated full-grid roof triangles (1001×1001 cells each = 250M > 100M cap) throws `.damaged`.
+        var roofXYZ: [SIMD3<Double>] = []
+        var roofCorners: [Int32] = []
+        roofXYZ.reserveCapacity(250 * 3)
+        roofCorners.reserveCapacity(250 * 3)
+        for i in 0..<250 {
+            let base = Int32(i * 3)
+            let z = 10.0 + Double(i) * 0.01
+            roofXYZ.append(SIMD3(0, 0, z))
+            roofXYZ.append(SIMD3(500, 0, z))
+            roofXYZ.append(SIMD3(0, 500, z))
+            roofCorners.append(base); roofCorners.append(base + 1); roofCorners.append(base + 2)
+        }
+        #expect(throws: BuildingFile.Failure.damaged) {
+            try roofXYZ.withUnsafeBufferPointer { xp in
+                try roofCorners.withUnsafeBufferPointer { cp in
+                    _ = try BuildingRoofs(xyz: xp, corners: cp)
+                }
+            }
+        }
+
+        // 3. BuildingMesh wall-feet work cap: 1 building composed of 405 translated copies of an 18-flat + 18-wall mesh
+        //    (7,290 flat foot tris × 7,290 across tris = 53.1M > 50M cap, total 14,581 tris < 20,000 box cap) throws `.damaged`.
+        let origin = Self.cell.middle
+        let lat = origin.latitude * .pi / 180, lon = origin.longitude * .pi / 180
+        let a = 6_378_137.0, e2 = 0.00669437999014
+        let nRad = a / sqrt(1 - e2 * sin(lat) * sin(lat))
+        let rtc = SIMD3(nRad * cos(lat) * cos(lon), nRad * cos(lat) * sin(lon), nRad * (1 - e2) * sin(lat))
+        let eastECEF = SIMD3(-sin(lon), cos(lon), 0)
+        let northECEF = SIMD3(-sin(lat) * cos(lon), -sin(lat) * sin(lon), cos(lat))
+        let upECEF = SIMD3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
+        // `BuildingMesh` converts glTF (x, y, z) -> ECEF (x, -z, y); inverse is ECEF (X, Y, Z) -> glTF (X, Z, -Y).
+        func enuToGltf(_ e: Double, _ n: Double, _ u: Double) -> SIMD3<Float> {
+            let v = eastECEF * e + northECEF * n + upECEF * u
+            return SIMD3(Float(v.x), Float(v.z), Float(-v.y))
+        }
+        var unitPos: [UInt8] = []
+        // 2-row strip of 16 flat foot triangles sharing 18 columns + 9 vertical walls lifting all 18 columns by 3 m:
+        // 25 faces/unit × 480 nodes + 1 anchor = 12,001 faces (< 20,000 box cap), 7,680 flat × 7,681 across = 58.99M > 50M cap.
+        for k in 0..<8 {
+            let x0 = Double(k), x1 = Double(k + 1)
+            let b0 = enuToGltf(x0, 0, 3), b1 = enuToGltf(x1, 0, 3), t0 = enuToGltf(x0, 1, 3), t1 = enuToGltf(x1, 1, 3)
+            for p in [b0, b1, t0, b1, t1, t0] { unitPos += leF32(p.x) + leF32(p.y) + leF32(p.z) }
+        }
+        for k in 0..<9 {
+            let x0 = Double(k)
+            let bLo = enuToGltf(x0, 0, 3), bHi = enuToGltf(x0, 0, 6), tHi = enuToGltf(x0, 1, 6)
+            for p in [bLo, bHi, tHi] { unitPos += leF32(p.x) + leF32(p.y) + leF32(p.z) }
+        }
+        let stripFaces = 16 + 9
+        let stripDraco = makeWalk0Draco(
+            written: stripFaces * 3, faces: stripFaces, steps: [Int](repeating: 7, count: stripFaces),
+            posCoding: 0, posType: 9, posPayload: unitPos
+        )
+        // Single anchor triangle at u=0m so footZ = 0 < 3m.
+        let a0 = enuToGltf(-10, -10, 0), a1 = enuToGltf(-9, -10, 0), a2 = enuToGltf(-10, -9, 0)
+        let anchorPos: [UInt8] = [a0, a1, a2].flatMap { leF32($0.x) + leF32($0.y) + leF32($0.z) }
+        let anchorDraco = makeWalk0Draco(written: 3, faces: 1, steps: [7], posCoding: 0, posType: 9, posPayload: anchorPos)
+        var bin = stripDraco
+        while bin.count % 4 != 0 { bin.append(0) }
+        let anchorOffset = bin.count
+        bin += anchorDraco
+
+        let copies = 480
+        var nodes: [String] = []
+        nodes.reserveCapacity(copies + 2)
+        let childrenList = (1...(copies + 1)).map(String.init).joined(separator: ",")
+        nodes.append(#"{"children":[\#(childrenList)]}"#)
+        nodes.append(#"{"mesh":1}"#) // anchor triangle at u=0
+        for i in 0..<copies {
+            let shift = enuToGltf(Double(i % 24) * 12.0, Double(i / 24) * 3.0, 0)
+            nodes.append(#"{"mesh":0,"translation":[\#(shift.x),\#(shift.y),\#(shift.z)]}"#)
+        }
+        let gltf = """
+        {"scenes":[{"nodes":[0]}],"nodes":[\(nodes.joined(separator: ","))],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]},{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":1,"attributes":{"POSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(stripDraco.count)},{"byteOffset":\(anchorOffset),"byteLength":\(anchorDraco.count)}]}
+        """
+        let ft = #"{"RTC_CENTER":[\#(rtc.x),\#(rtc.y),\#(rtc.z)]}"#
+        let wfFile = try BuildingFile(wrapB3DM(ft: ft, gltf: gltf, bin: bin), isolateAllocations: true)
+        #expect(throws: BuildingFile.Failure.damaged) {
+            _ = try BuildingMesh(wfFile, origin: origin)
+        }
     }
 }
