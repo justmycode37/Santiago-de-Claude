@@ -73,12 +73,14 @@ final class SightLayer: MLNCustomStyleLayer {
 /// as it pleases). It listens only while the map is drawn.
 final class WorldBeat {
     private var link: CADisplayLink?, asked = 0.0, seconds: Double?
+    /// Seconds between the frames the map's camera asks for while it moves by itself; 0: as many as the screen can.
+    var pace: () -> Double = { 0 }
 
     /// Seconds from one picture to the next. Asked in every frame.
     var due: Double {
         asked = CACurrentMediaTime()
         link?.isPaused = false
-        return seconds ?? 1 / 60
+        return Budget.due(screen: seconds, asked: pace())
     }
 
     init(rate: Int) {
@@ -161,6 +163,7 @@ final class WorldMap: MapWorld {
         strain()
         // (as much as it could the last time, and at first what any phone can)
         r.start(room: WorldDiary.last()?.room ?? Budget.light.calls)
+        beat.pace = { [weak host] in host?.beat ?? 0 }
         let watch = WorldWatch()
         r.watch = watch
         watch.tooMuch = { [weak host] in
