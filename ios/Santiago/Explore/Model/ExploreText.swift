@@ -80,6 +80,67 @@ nonisolated enum ExploreText {
         return (parts + [day ?? ""]).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    // MARK: On a photo
+
+    /// Over the name, what it is and when: "Skiing · today", "Museum · Saturday".
+    static func kicker(_ s: Suggestion, now: Date) -> String { "\(what(s)) · \(when(s.day, now: now))" }
+
+    static func what(_ s: Suggestion) -> String {
+        switch s.why {
+        case .event: String(localized: "Event")
+        case .lifts: String(localized: "Skiing")
+        case .trails: String(localized: "Mountain biking")
+        case .hike: String(localized: "Hike")
+        // ("Attraction" says nothing)
+        case .visit(let kind, _, _), .check(let kind), .sight(let kind): englishKind(kind) == "Attraction" ? String(localized: "Day trip") : place(kind)
+        }
+    }
+
+    /// "today", "tomorrow", "Saturday"
+    static func when(_ day: Date?, now: Date) -> String {
+        guard let day, !SwissTime.calendar.isDate(day, inSameDayAs: now) else { return String(localized: "today") }
+        if let next = SwissTime.calendar.date(byAdding: .day, value: 1, to: now), SwissTime.calendar.isDate(day, inSameDayAs: next) { return String(localized: "tomorrow") }
+        var style = Date.FormatStyle(locale: AppText.locale, calendar: SwissTime.calendar, timeZone: SwissTime.calendar.timeZone)
+        style = style.weekday(.wide)
+        return day.formatted(style)
+    }
+
+    /// One line that makes one look forward: the photo's own, where it is of that place and in the app's language, else what the data says.
+    static func line(_ s: Suggestion, _ pick: ExplorePhotos.Pick?, data: ExploreData, now: Date) -> String {
+        if let pick, pick.isOfPlace, let own = pick.photo.line[AppText.language.code], !own.isEmpty { return own }
+        switch s.why {
+        case .event(let start, let end, let venue): return [start > now ? SwissTime.clock(start) : end.map { String(localized: "until \(SwissTime.clock($0))") } ?? "", venue].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .lifts(_, let all):
+            let km = data.ski.first { $0.id == s.key }?.km ?? 0
+            return [lifts(all, open: false), km > 0 ? String(localized: "\(String(km)) km of runs") : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .trails(let km, _): return String(localized: "\(String(km)) km of trails")
+        case .hike(let minutes, _):
+            let h = data.hikes.first { $0.id == s.key }
+            return [String(localized: "\(Self.minutes(minutes)) on foot"), h.map { String(localized: "up to \(String($0.top)) m") } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .visit, .check, .sight: return data.trips.first { $0.id == s.key }?.town ?? ""
+        }
+    }
+
+    /// What one has to know of today besides: "13 lifts open", "until 17:00", "check the opening hours"; nil: nothing.
+    static func note(_ s: Suggestion) -> String? {
+        switch s.why {
+        case .lifts(let open?, _): lifts(open, open: true)
+        case .visit(_, let from, let until): from.map { String(localized: "opens \($0)") } ?? until.map { String(localized: "until \($0)") }
+        case .check: String(localized: "check the opening hours")
+        default: nil
+        }
+    }
+
+    /// The promise: when to leave, and how long it takes. "Leave 13:01", "there in 1 h 26 min"; "8 min walk"; "38 km away" while nobody has said.
+    static func promise(_ s: Suggestion) -> (leave: String?, there: String)? {
+        switch s.travel {
+        case .takes(let minutes, _, _, let leave?)?: (String(localized: "Leave \(SwissTime.clock(leave))"), String(localized: "there in \(Self.minutes(minutes))"))
+        case .takes(let minutes, _, nil, nil)?: (s.day == nil ? String(localized: "Leave now") : nil, way(minutes, by: nil))
+        case .none?: nil
+        default: way(s).map { (nil, $0) }
+        }
+    }
+
     /// "Sat"
     private static func weekday(_ day: Date) -> String {
         var style = Date.FormatStyle(locale: AppText.locale, calendar: SwissTime.calendar, timeZone: SwissTime.calendar.timeZone)
