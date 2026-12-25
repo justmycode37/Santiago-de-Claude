@@ -96,8 +96,15 @@ class Bridges(unittest.TestCase):
             np.savez(Path(d) / 'ground.npz', z=np.full((40, 90), LAND), x0=-10.0, y0=-20.0, step=1.0)
             with mock.patch.object(kb.fr, 'landmark', return_value=dict(bridge=dict(pieces=['A']))), mock.patch.object(kb.fr, 'folder', return_value=Path(d)), mock.patch.object(kb, 'pieces', return_value=q): m = Bridge('x')
         self.assertAlmostEqual(m.z(0), LAND + 0.06)                # (as the app: a little over it)
-        self.assertAlmostEqual(m.z(9.5), LAND + 1 + 0.4 * 9.5 / 30, places=2); self.assertAlmostEqual(m.z(60), LAND + 1.0); self.assertAlmostEqual(m.s0, 0.0); self.assertAlmostEqual(m.s1, 60.02, places=3)
+        self.assertAlmostEqual(m.z(13.5), LAND + 1 + 0.4 * 13.5 / 30, places=2); self.assertLess(m.z(9.5), LAND + 1 + 0.4 * 9.5 / 30 - 0.03);   # (0.94 m over 13 m)
+        self.assertAlmostEqual(m.z(60), LAND + 1.0); self.assertAlmostEqual(m.s0, 0.0); self.assertAlmostEqual(m.s1, 60.02, places=3)
         b = build.Builder(0); m.deck(b, 1.5, 1.5, 0.5); self.assertLess(check.deck(m, b.triangles()[0].astype(float))['most'], 0.05)
+
+    def test_an_end_does_not_dip_where_the_land_falls_away_before_its_abutment(self):
+        import kit.bridge as kb
+        p = np.array([(0, 0, 100.0), (60, 0, 100.0)]); land = lambda x, y: 99.9 if x < -1 else 98.0                       # (the road behind it lies 10 cm lower, the ground under the end 2 m)
+        q = kb.eased(p, (False, True), land); self.assertAlmostEqual(q[0, 2], 99.96); self.assertAlmostEqual(q[-1, 2], 100.0); self.assertEqual(kb.ease(0.04), 9.0); self.assertEqual(kb.ease(-2.4), 24.0)
+        q = kb.eased(p, (False, True), lambda x, y: 98.0); self.assertAlmostEqual(q[0, 2], 98.06); self.assertAlmostEqual(np.interp(24, q[:, 0], q[:, 2]), 100.0, places=3)
 
     def test_a_line_beside_the_bridge_has_no_jumps(self):
         a = np.linspace(0, 1, 15); m = bridge([(70 * np.sin(t), 70 * (1 - np.cos(t)), 100 + t) for t in a]); q = m.aside(lambda s: 0.0); f = m.aside(lambda s: 3.0)
@@ -137,6 +144,25 @@ class Bridges(unittest.TestCase):
         slope = land * [1, 1, 0] + [0, 0, 1] * (land[..., :1] * 0.6 + 40); b = build.Builder(0); b.box(-4, -2, 48, 4, 2, 49, 'concrete', bottom=False); L = slm.level(b); found = make.inside_out(L, 20.0, land=slope)[1]
         self.assertTrue(any(r[4] not in ('up',) and r[0] > 0.05 for r in found), found)
         b = build.Builder(0); b.box(-4, -2, 48, 4, 2, 49, 'concrete', bottom=True); self.assertLess(make.inside_out(slm.level(b), 20.0, land=slope)[0], 0.01)
+
+    def test_who_stands_in_a_wall_is_asked_of_the_whole_model(self):
+        # The land goes on inside a dam, nobody stands there. Its top is hidden by the deck, and beyond it a thin body's back in a pier: both are taken away, and counted without them a look out of the dam would come from outside.
+        import make
+        turn = np.array([[np.cos(0.7), np.sin(0.7), 0], [-np.sin(0.7), np.cos(0.7), 0], [0, 0, 1]]); land = np.array([[(-7, -10, 2), (1, -10, 2), (1, 10, 2)], [(-7, -10, 2), (1, 10, 2), (-7, 10, 2)]]) @ turn; b = build.Builder(0)
+        b.box(-6, -9, 0, 0, 9, 6, 'concrete', bottom=False); b.box(-6, -9, 5.9, 0, 9, 6.5, 'concrete', bottom=True); b.box(2, -9, 0, 6, 9, 6, 'concrete', bottom=True); b.box(1.9, -9, 1, 2.3, 9, 6, 'concrete', bottom=True)
+        T, _, M, _, Q = b.triangles(); hidden = (T[..., 2] == 6).all(1) & (T[..., 0].max(1) < 1) | (np.abs(T[..., 0] - 2.3) < 0.01).all(1); self.assertEqual(hidden.sum(), 4); W = T.astype(float) @ turn; L = dict(tris=W[~hidden], mat=M[~hidden], part=Q[~hidden])
+        self.assertGreater(make.inside_out(L, 0.0, step=0.1, land=land)[0], 0.1); self.assertLess(make.inside_out({**L, 'whole': W}, 0.0, step=0.1, land=land)[0], 0.01)
+
+    def test_a_slit_is_not_taken_for_a_hole(self):
+        # On a long bridge the rays are 30 cm apart: one that falls into a slit of 3 cm must not count for 30, and a real hole stays one.
+        import make
+        from kit import slm
+        x = 40.0; land = np.array([[[-x, -x, 0], [x, -x, 0], [x, x, 0]], [[-x, -x, 0], [x, x, 0], [-x, x, 0]]])
+        def worst(gap):
+            b = build.Builder(0); y = 2.0; g = gap / 2
+            for q in ([(-2, -y, 9), (2, -y, 9), (2, -g, 9), (-2, -g, 9)], [(-2, g, 9), (2, g, 9), (2, y, 9), (-2, y, 9)], [(-2, -y, 5), (-2, y, 5), (2, y, 5), (2, -y, 5)], [(-2, -y, 5), (2, -y, 5), (2, -y, 9), (-2, -y, 9)], [(2, -y, 5), (2, y, 5), (2, y, 9), (2, -y, 9)], [(2, y, 5), (-2, y, 5), (-2, y, 9), (2, y, 9)], [(-2, y, 5), (-2, -y, 5), (-2, -y, 9), (-2, y, 9)]): b.face(q, 'concrete')
+            return max([r[5] for r in make.inside_out(slm.level(b), -20.0, step=0.3, land=land)[1]] or [0])
+        self.assertLess(worst(0.03), 0.16); self.assertGreater(worst(0.4), 0.8)
 
 
 if __name__ == '__main__': unittest.main()

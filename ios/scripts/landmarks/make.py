@@ -73,21 +73,27 @@ def inside_out(L, foot, own=lambda p: p, step=0.2, land=None):
     """Faces whose back can be seen from outside (a gap, a missing face, or one wound the wrong way round): square metres, seen from 90
     sides; `land`: triangles of the ground nobody looks through (of a bridge, whose feet stand at many heights): from below one looks from 1.7 m over it, wherever that is. Returns the sum and the worst places [(m², part:material, where the face looks, where it is, from where it was seen, m² from the side that sees most of it)]."""
     from kit.ray import sphere
-    T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n /= np.maximum(1e-12, np.linalg.norm(n, axis=1))[:, None]; s = Scene(T if land is None else np.concatenate([T, land])); body, soil, eyes = (Scene(T), Scene(land), Eyes(land)) if land is not None else (None, None, None); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(90); D = D[D[:, 2] > -0.45]; found = {}
-    for j, d in enumerate(D):
-        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); A, B = np.meshgrid(np.arange(u.min() + k / 2, u.max(), k), np.arange(v.min() + k / 2, v.max(), k))
-        o = c + A.ravel()[:, None] * x + B.ravel()[:, None] * y + d * (w.max() + 1)
-        if d[2] < -0.02 and eyes:
-            o = eyes.along(o, d, float(np.ptp(w)) + 2)
-            if not len(o): continue
+    T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n /= np.maximum(1e-12, np.linalg.norm(n, axis=1))[:, None]; s = Scene(T if land is None else np.concatenate([T, land])); W = L.get('whole', T).astype(np.float64); nw = np.cross(W[:, 1] - W[:, 0], W[:, 2] - W[:, 0]); nw /= np.maximum(1e-12, np.linalg.norm(nw, axis=1))[:, None]; body, soil, eyes = (Scene(W), Scene(land), Eyes(land)) if land is not None else (None, None, None); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(90); D = D[D[:, 2] > -0.45]; found = {}
+    def behind(o, d, far):
+        """Which of the rays that begin at o and look along -d meet a face from behind: their beginnings, those faces, how far."""
+        if d[2] < -0.02 and eyes: o = eyes.along(o, d, far)
         elif d[2] < -0.02:  # (from below: from somebody's eyes on the ground outside, not through the ground)
             o = o - d * ((o[:, 2] - foot - 1.7) / d[2])[:, None]; o = o[s.hit(o, np.tile([0, 0, 1.0], (len(o), 1)))[0] < 0]
-            if not len(o): continue
+        if not len(o): return []
         p, t, _, _ = s.hit(o, np.broadcast_to(-d, o.shape)); q = np.nonzero((p >= 0) & (p < len(T)) & (o[:, 2] - d[2] * t > foot + 0.3))[0]; q = q[n[p[q]] @ d < -1e-6]
         if land is not None:
             q = q[soil.hit(o[q] - d * t[q][:, None], np.tile([0, 0, 1.0], (len(q), 1)))[0] < 0]  # (what lies in the ground, seen from beyond the ground's edge)
-            q = q[~encased(T, n, body, soil, o[q])]                      # (nobody stands in a pier)
-        for i in q: at = o[i] - d * t[i]; m = n[p[i]]; e = found.setdefault((L['part'][p[i]], int(L['mat'][p[i]]), *np.round(m * 2).astype(int), *np.round(at / 6).astype(int)), [0, m, at, d, {}]); e[0] += k * k / len(D); e[4][j] = e[4].get(j, 0) + k * k
+            q = q[~encased(W, nw, body, soil, o[q])]                     # (nobody stands in a pier: asked of the whole, for the faces between two bodies are taken away as hidden)
+        return [(p[i], o[i] - d * t[i]) for i in q]
+    key = lambda i, at: (L['part'][i], int(L['mat'][i]), *np.round(n[i] * 2).astype(int), *np.round(at / 6).astype(int))
+    for j, d in enumerate(D):
+        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); grid = lambda u0, u1, v0, v1, k: (lambda A, B: c + A.ravel()[:, None] * x + B.ravel()[:, None] * y + d * (w.max() + 1))(*np.meshgrid(np.arange(u0 + k / 2, u1, k), np.arange(v0 + k / 2, v1, k))); mine = {}
+        for i, at in behind(grid(u.min(), u.max(), v.min(), v.max(), k), d, float(np.ptp(w)) + 2):
+            e = found.setdefault(key(i, at), [0, n[i], at, d, {}]); e[0] += k * k / len(D); m = mine.setdefault(key(i, at), [0, at]); m[0] += k * k
+        for g, (m2, at) in mine.items():
+            if k > 0.1 and m2 > 0.04 and land is not None:              # (on a long bridge one ray stands for more than may be open at all: such a place is looked at once more, a ray every 5 cm)
+                a, b_ = (at - c) @ x, (at - c) @ y; m2 = 0.0025 * sum(key(i, h)[:5] == g[:5] for i, h in behind(grid(a - 4, a + 4, b_ - 4, b_ + 4, 0.05), d, float(np.ptp(w)) + 2))
+            found[g][4][j] = m2
     rows = sorted(((e[0], f'{k[0]}:{MATERIALS[k[1]].name}', *e[1:]) for k, e in found.items()), key=lambda r: -r[0]); side = lambda v: ('up' if v[2] > 0.7 else 'down' if v[2] < -0.7 else 'N NE E SE S SW W NW'.split()[int(round(np.degrees(np.arctan2(v[0], v[1])) / 45)) % 8])
     return sum(r[0] for r in rows), [(a, b_, side(own(m) - own([0, 0, 0])), np.round(own(at), 1).tolist(), side(own(d) - own([0, 0, 0])), max(q.values())) for a, b_, m, at, d, q in rows]
 

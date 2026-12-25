@@ -14,7 +14,8 @@ MARGIN = dict(rail=0.8, narrow=0.6, motorway=0.5, road=0.45, lane=0.35, path=0.1
 GAUGE = dict(rail=0.7175, narrow=0.5, tram=0.5)
 PAINT = 51                                                       # the tone of 'road' and 'motorway': with it they have in the drawn map's light the colour of the ground's picture
 PAST = 0.02                                                      # metres a deck goes on beyond an end where another piece begins: no hair's breadth between them
-EASE, MOST = 9.0, 2.5                                            # as BridgeMesh: an end where no other piece goes on comes to the land over these metres, if it is not further off
+MOST = 2.5                                                       # as BridgeMesh: an end where no other piece goes on comes to the land if it is not further off than so many metres …
+ease = lambda gap: min(24.0, max(9.0, abs(gap) * 14))             # … over so many
 
 
 @functools.lru_cache(1)
@@ -91,15 +92,22 @@ class Line:
         return S, O
 
 
+def bank(end, under, behind):
+    """How high the land is that an end comes down to: under it, or up to 3 m behind it where that is higher (BridgeMesh.bank)."""
+    return under if under >= end - 0.25 else max(under, min(end - 0.06, max(behind(1.5), behind(3.0))))
+
+
 def eased(p, joined, land):
-    """A piece's points as the app draws and rides it: where no other piece goes on, its last metres come to the land."""
-    q = Line(p); s = q.s; n = q.length; e = min(EASE, max(1, n / 2)); gaps = [0.0, 0.0]
+    """A piece's points as the app draws and rides it (BridgeMesh.settled): where no other piece goes on, its last metres come to the land."""
+    q = Line(p); n = q.length; gaps, over = [0.0, 0.0], [9.0, 9.0]
     for k in (0, 1):
         if joined[k]: continue
-        a = q.p[-k]; g = float(land(a[0], a[1])) + 0.06 - a[2]; gaps[k] = min(g, 0.6) if abs(g) < MOST else 0.0
+        a, d = q.p[-k], q.d[-k] * (1 if k else -1); g = bank(a[2], float(land(a[0], a[1])), lambda t: float(land(*(a[:2] + d * t)))) + 0.06 - a[2]; gaps[k] = min(g, 0.6) if abs(g) < MOST else 0.0
+        if abs(gaps[k]) <= 0.005: gaps[k] = 0.0
+        over[k] = min(ease(gaps[k]), max(1, n / 2))
     if not any(gaps): return q.p
-    s = np.unique(np.r_[s, [e * i / 6 for i in range(1, 7)], [n - e * i / 6 for i in range(1, 7)]]); s = s[np.r_[True, np.diff(s) > 0.06]]; s[-1] = n; soft = lambda t: (lambda u: u * u * (3 - 2 * u))(np.clip(t / e, 0, 1))
-    x, y, z = (np.interp(s, q.s, q.p[:, k]) for k in range(3)); return np.stack([x, y, z + gaps[0] * (1 - soft(s)) + gaps[1] * (1 - soft(n - s))], 1)
+    s = np.unique(np.r_[q.s, [over[0] * i / 6 for i in range(1, 7)], [n - over[1] * i / 6 for i in range(1, 7)]]); s = s[np.r_[True, np.diff(s) > 0.06]]; s[-1] = n; soft = lambda t, e: (lambda u: u * u * (3 - 2 * u))(np.clip(t / e, 0, 1))
+    x, y, z = (np.interp(s, q.s, q.p[:, k]) for k in range(3)); return np.stack([x, y, z + gaps[0] * (1 - soft(s, over[0])) + gaps[1] * (1 - soft(n - s, over[1]))], 1)
 
 
 class Bridge:
