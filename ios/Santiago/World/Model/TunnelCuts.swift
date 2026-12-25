@@ -42,8 +42,8 @@ nonisolated struct TunnelMouth: Sendable {
 }
 
 nonisolated extension TunnelIndex {
-    /// Coarser tiles keep the galleries' roofs as land.
-    static let roofed = 15
+    /// Coarser tiles keep the galleries' roofs as land, and are closed over underpasses.
+    static let fineFrom = 15
 
     /// The land has a gallery's roof as its own: that goes, down to the way in it. On the open side the step's foot is up to a metre and a half outside of the edge.
     private func below(_ r: TunnelFile.Roof, _ rough: Double, _ out: inout [LandCut]) {
@@ -67,10 +67,10 @@ nonisolated extension TunnelIndex {
     func cuts(in r: MercatorRect, level: Int) -> [LandCut] {
         let rough = LandGrid.nominal(level)
         var over: [LandCut] = [], under: [LandCut] = []
-        if level >= Self.roofed { for i in roofs(in: r, room: Self.reach + 40) { below(file.roofs[i], rough, &under) } }
+        if level >= Self.fineFrom { for i in roofs(in: r, room: Self.reach + 40) { below(file.roofs[i], rough, &under) } }
         for i in fronts(in: r, room: Self.reach) {
             let f = file.fronts[i], mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }, frame = LocalFrame(f.place)
-            guard !mouths.isEmpty else { continue }
+            guard !mouths.isEmpty, level >= Self.fineFrom || !mouths.allSatisfy(\.hole.isUnderpass) else { continue }
             for m in mouths { under += Self.ways(m, frame, least: 1 + 1.5 * rough) }
             // (a tube that stands free has the slope as it is)
             guard !mouths.contains(where: \.isFree) else { continue }

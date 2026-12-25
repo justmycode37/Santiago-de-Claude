@@ -317,7 +317,7 @@ def edge(f):
 
 def fit(f):
     """The front in the land: where it stands and which way it looks, how far it reaches and how high, what is to go before it and to be filled up behind."""
-    f["high"] = max(HIGH[m["sort"]] for m in f["mouths"])
+    f["high"] = f.get("clear") or max(HIGH[m["sort"]] for m in f["mouths"])
     f["z0"] = 0.0
     e = edge(f)
     if e is None: return "no step"
@@ -471,6 +471,27 @@ def simple(q, room):
     return q[sorted(keep)]
 
 
+def underpasses(net, cache):
+    """The same for underpasses, where the land lies over the lower way as if it were a tunnel: both mouths, or none. They are as high as what is over them lets them be."""
+    m = [x for x in net.mouths() if x["sort"] != PATH and x["built"] == "Unterfuehrung"]
+    some = [frame(g) for g in fronts(m)]
+    measured(cache, some, "under-" + net.name)
+    words = []
+    for f in some:
+        s = np.arange(2, max(3.5, min(12, run_of(f["mouths"][0]["way"])[-1] - 2)), 1)
+        over = float(np.nanmedian(at(f, s[:, None], np.linspace(-1.5, 1.5, 4))))
+        f["clear"] = min(max(HIGH[x["sort"]] for x in f["mouths"]), over - 0.8)
+        words.append("open" if over < 1.5 else "too low" if f["clear"] < 2.4 else fit(f))
+    good = {tuple(np.round(x["p"][:2], 1)) for f, w in zip(some, words) if w == "fits" for x in f["mouths"]}
+    out = []
+    for f, w in zip(some, words):
+        if w != "fits": continue
+        f["mouths"] = [x for x in f["mouths"] if x["end"] == "far" or tuple(np.round(x["way"][-1][:2], 1)) in good]
+        if f["mouths"]: out.append(f)
+    print("  underpasses:", len(m), "mouths on", len(some), "fronts:", dict(collections.Counter(words)), "with both mouths", len(out), flush=True)
+    return out
+
+
 def closed(f, walls):
     """The front at the end of a gallery behind which a tunnel goes on: a wall from edge to edge up to the ceiling."""
     m = next((m for m in f["mouths"] if tuple(np.round(m["p"][:2], 1)) in walls), None)
@@ -616,9 +637,53 @@ def shaped(some):
             far = ahead(f, o)
             first = at_([-far])[0]
             g["holes"].append(dict(path=path, first=first, through=through, arch=is_arch(f, o), sort=o["main"]["sort"], wide=o["wide"], high=o["high"], deep=f["deep"],
-                                   tracks=[m["t"] - o["t"] for m in o["mouths"]] if o["main"]["sort"] in (RAIL, NARROW) else [], bridge=any(m["bridge"] for m in o["mouths"]), moved="moved" in o["main"]))
+                                   tracks=[m["t"] - o["t"] for m in o["mouths"]] if o["main"]["sort"] in (RAIL, NARROW) else [], bridge=any(m["bridge"] for m in o["mouths"]), moved="moved" in o["main"], under=o["main"]["built"] == "Unterfuehrung"))
         if g["holes"]: out.append(g)
     return out
+
+
+def single(roofs):
+    """No gallery twice: a small way in a road's, or two tracks that meet in one."""
+    places, of = [], []
+    for i, g in enumerate(roofs):
+        m = np.column_stack([(g["rows"][:, :2] + g["rows"][:, 2:4]) / 2, g["rows"][:, 5]])
+        r = run_of(m)
+        s = np.arange(1, max(2, r[-1] - 1), 2)
+        places.append(np.stack([np.interp(s, r, m[:, k]) for k in range(3)], -1))
+        of += [i] * len(s)
+    p, of = np.concatenate(places), np.array(of)
+    near = collections.defaultdict(set)
+    for a, b in cKDTree(p[:, :2]).query_pairs(3.5):
+        if of[a] != of[b] and abs(p[a, 2] - p[b, 2]) < 3: near[of[a], of[b]].add(a); near[of[b], of[a]].add(b)
+    gone = set()
+    for (i, j), some in sorted(near.items(), key=lambda x: len(places[x[0][0]])):
+        if i not in gone and j not in gone and len(some) > 0.5 * len(places[i]): gone.add(i)
+    return [g for i, g in enumerate(roofs) if i not in gone]
+
+
+def apart(some):
+    """No two fronts in one place: ways that meet in a mouth, or a road beside a railway, have found theirs each by itself. Of two for the same opening the wider stays; two side by side reach as far as the middle between them."""
+    p = np.array([g["o"] for g in some])
+    r = np.array([g["u"] / math.hypot(*g["u"]) for g in some])
+
+    def reach(i, j):
+        """What the openings of `j` take up on the front of `i`, metres to the right of its middle."""
+        t = [((h["path"][0][:2] - p[i]) @ r[i], h["wide"] / 2) for h in some[j]["holes"]]
+        return min(a - w for a, w in t), max(a + w for a, w in t)
+    gone = set()
+    for i, j in sorted(cKDTree(p).query_pairs(22)):
+        v = p[j] - p[i]
+        if i in gone or j in gone or r[i] @ r[j] < 0.85 or abs(v @ np.array([-r[i][1], r[i][0]])) > 4 or abs(some[i]["z"] - some[j]["z"]) > 3: continue
+        a, b = reach(i, i), reach(i, j)
+        if min(a[1], b[1]) - max(a[0], b[0]) > 1.5: gone.add(i if a[1] - a[0] < b[1] - b[0] - 0.1 else j); continue
+        for k, o, side in ((i, j, 1 if b[0] > a[0] else 0), (j, i, 0 if b[0] > a[0] else 1)):
+            own, other = reach(k, k), reach(k, o)
+            most = (own[1] + other[0]) / 2 if side else -(own[0] + other[1]) / 2
+            (x, up), g = some[k]["ends"][side], some[k]
+            g["ends"][side] = (max(1.0, min(x, most)), up)
+            # (nor does a wall stand before the other's way)
+            if x > most: g["wings"] = [w for w in g["wings"] if ((w[0][:2] - p[k]) @ r[k] > (own[0] + own[1]) / 2) != bool(side)]
+    return [g for i, g in enumerate(some) if i not in gone]
 
 
 UNIT = 4_000_000
@@ -629,7 +694,7 @@ def write(some, roofs, to):
     Numbers are folded (`step`: with a sign), those of a place are the difference to the one before. Metres are centimetres, but for `fill`, `deep` (decimetres).
     A front: its middle (quarters of a millionth of a degree east and north, centimetres above the sea), which way its right is (hundredths of a degree from the east to the north), its top, how far it reaches to the left and
     to the right and how high it is there, how far behind it the land is to be filled up, how many wings and holes. A wing: its two ends (east, north, top). A hole: what goes in (bits 0-2), round (8), one sees through (16),
-    a bridge ends there (32), the survey has its mouth further out (64); its width and height, how far behind the front the land begins, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor.
+    a bridge ends there (32), the survey has its mouth further out (64), an underpass (128); its width and height, how far behind the front the land begins, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor.
     A gallery: its middle, as a front's; what goes in (bits 0-2), open on the left (8) and on the right (16), what is beyond its first end (bits 5-6: the open, another, a tunnel) and its last (7-8); its ceiling; how many corners and ways
     more than one; those, metres to the right of the first. A corner: left and right edge, and the floor, each from the corner before; how far the way lies from the left edge; the roof's height over the floor on both sides."""
     lon, lat = degrees(*np.array([g["o"] for g in some]).T)
@@ -682,7 +747,7 @@ def write(some, roofs, to):
                 step("wingAt", cm(x)); step("wingAt", cm(y)); step("wingUp", cm(up))
         for h in g["holes"]:
             count["holes"] += 1
-            put("kind", h["sort"] | h["arch"] << 3 | h["through"] << 4 | h["bridge"] << 5 | h["moved"] << 6)
+            put("kind", h["sort"] | h["arch"] << 3 | h["through"] << 4 | h["bridge"] << 5 | h["moved"] << 6 | h["under"] << 7)
             put("wide", cm(h["wide"])); put("high", cm(h["high"])); put("deep", int(round(h["deep"] * 10)))
             put("many", len(h["tracks"]) | len(h["path"]) << 3)
             x, y = local(i, h["first"][:2])[0]
@@ -731,6 +796,7 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("--cache", type=pathlib.Path, required=True)
     a.add_argument("--kept", type=pathlib.Path, default=pathlib.Path.home() / "Library/Caches/santiago-tunnels")
+    a.add_argument("--under", action="store_true")
     a.add_argument("--out", type=pathlib.Path, default=OUT)
     a.add_argument("--only", default="rail,road", help="measure the land of these only, and write nothing")
     o = a.parse_args()
@@ -775,11 +841,11 @@ def main():
         more = [frame(g) for g in fronts([x for (p, _), v in left.items() for x in v if p not in known])]
         measured(o.kept, more, "ends-" + name)
         word = [closed(f, walls) if any(m["strip"] for m in f["mouths"]) else fit(f) for f in more]
-        fits = stay + [f for f, w in zip(more, word) if w == "fits"]
+        fits = stay + [f for f, w in zip(more, word) if w == "fits"] + (underpasses(net, o.kept) if o.under else [])
         pair(fits)
         print("  with", len(pieces), "pieces of galleries", len(stay), "of these fronts, and", dict(collections.Counter(word)), "at the ends of galleries", flush=True)
         out += shaped(fits)
-    if o.only == "rail,road": write(out, roofs, o.out)
+    if o.only == "rail,road": write(apart(out), single(roofs), o.out)
 
 
 if __name__ == "__main__": main()

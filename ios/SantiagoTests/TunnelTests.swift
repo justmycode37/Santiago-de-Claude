@@ -77,7 +77,8 @@ struct TunnelTests {
     @Test func brokenFilesDoNotCrash() throws {
         let good = try Self.file([Front(), Front(lat: 46.9)], roofs: [Roof(lat: 46.85, ways: [4])])
         for n in 0..<good.count { #expect(TunnelFile(good.prefix(n)) == nil) }
-        #expect(TunnelFile(try Self.file([Front()], version: 1)) == nil && TunnelFile(try Self.file([Front()], after: [0])) == nil)
+        let old = try Self.file([Front()], version: 1), longer = try Self.file([Front()], after: [0])
+        #expect(TunnelFile(old) == nil && TunnelFile(longer) == nil)
         func look(_ d: Data) { if let f = TunnelFile(d) { let i = TunnelIndex(f); for k in i.cells.keys { _ = TunnelMesh(i, k); _ = i.cuts(in: GroundPages.rect(k), level: 13) } } }
         for i in 0..<good.count { for x: UInt8 in [0x80, 0x7f, 0x01] { var d = good; d[i] ^= x; look(d) } }
         let raw = try (good.subdata(in: 12..<good.count) as NSData).decompressed(using: .zlib) as Data
@@ -91,7 +92,7 @@ struct TunnelTests {
     @Test func whatCannotBeIsRefused() throws {
         func isRead(_ change: (inout Front) -> Void) throws -> Bool { var f = Front(); change(&f); return TunnelFile(try Self.file([f])) != nil }
         #expect(try isRead { _ in })
-        for change: (inout Front) -> Void in [{ $0.lat = 40 }, { $0.lon = 20 }, { $0.sea = 9000 }, { $0.turn = 400 }, { $0.top = 0.1 }, { $0.side = 90 }, { $0.fill = 70 }, { $0.parts = 1 }, { $0.parts = 9 }, { $0.holes[0].kind = 7 }, { $0.holes[0].kind = 200 },
+        for change: (inout Front) -> Void in [{ $0.lat = 40 }, { $0.lon = 20 }, { $0.sea = 9000 }, { $0.turn = 400 }, { $0.top = 0.1 }, { $0.side = 90 }, { $0.fill = 70 }, { $0.parts = 1 }, { $0.parts = 9 }, { $0.holes[0].kind = 7 }, { $0.holes[0].kind = 6 | 128 },
             { $0.holes[0].wide = 0.2 }, { $0.holes[0].high = 40 }, { $0.holes[0].deep = 300 }, { $0.holes[0].line = [.zero] }, { $0.holes[0].line = [.zero, .zero] }, { $0.holes[0].line[1].y = 500 }, { $0.holes[0].tracks = [80] }, { $0.wings[0] = [0, 0, 0, 0, 1, 1] }] {
             #expect(try !isRead(change))
         }

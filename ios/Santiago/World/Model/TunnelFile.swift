@@ -38,6 +38,8 @@ nonisolated struct TunnelFile: Sendable {
         var meetsBridge: Bool
         /// The maps have its mouth further out, by up to 220 m, where the land is open.
         var isFurtherIn: Bool
+        /// It only goes below another way.
+        var isUnderpass: Bool
         /// Metres; `deep`: how far behind the front the land takes the tube in.
         var wide: Double, high: Double, deep: Double
         /// From here on the land lies over the way in, and goes.
@@ -159,7 +161,7 @@ nonisolated struct TunnelFile: Sendable {
         var (track, point) = (0, 0)
         for i in 0..<n[2] {
             let t = many[i] & 7, k = many[i] >> 3
-            guard let w = Way(rawValue: UInt8(kind[i] & 7)), kind[i] < 128, (100...3000).contains(wide[i]), (150...1500).contains(high[i]), (5...2400).contains(deep[i]), k > 1, track + t <= n[3], point + k <= n[4] else { return false }
+            guard let w = Way(rawValue: UInt8(kind[i] & 7)), kind[i] < 256, (100...3000).contains(wide[i]), (150...1500).contains(high[i]), (5...2400).contains(deep[i]), k > 1, track + t <= n[3], point + k <= n[4] else { return false }
             var at = SIMD3<Double>.zero
             for j in point..<point + k {
                 let step = SIMD3(metres(way[j * 2]), metres(way[j * 2 + 1]), metres(wayUp[j]))
@@ -168,7 +170,7 @@ nonisolated struct TunnelFile: Sendable {
                 guard isNear(at) else { return false }
                 points.append(at)
             }
-            let h = Hole(way: w, isArch: kind[i] & 8 != 0, isThrough: kind[i] & 16 != 0, meetsBridge: kind[i] & 32 != 0, isFurtherIn: kind[i] & 64 != 0, wide: metres(wide[i]), high: metres(high[i]), deep: Double(deep[i]) / 10,
+            let h = Hole(way: w, isArch: kind[i] & 8 != 0, isThrough: kind[i] & 16 != 0, meetsBridge: kind[i] & 32 != 0, isFurtherIn: kind[i] & 64 != 0, isUnderpass: kind[i] & 128 != 0, wide: metres(wide[i]), high: metres(high[i]), deep: Double(deep[i]) / 10,
                          before: SIMD3(metres(before[i * 2]), metres(before[i * 2 + 1]), metres(beforeUp[i])), tracks: track..<track + t, line: point..<point + k)
             guard isNear(h.before) else { return false }
             holes.append(h)

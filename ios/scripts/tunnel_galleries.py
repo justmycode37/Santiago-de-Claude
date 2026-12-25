@@ -79,7 +79,8 @@ def beside(all_):
                 if j == i or o["gone"][m] or abs(o["p"][m, 2] - g["p"][k, 2]) > 1.5 or abs(o["right"][m] @ g["right"][k]) < 0.94: continue
                 d = p[n, :2] - g["p"][k, :2]
                 t = float(d @ g["right"][k])
-                if abs(d @ np.array([-g["right"][k][1], g["right"][k][0]])) > 2.6 or abs(t) < 1: continue
+                if abs(d @ np.array([-g["right"][k][1], g["right"][k][0]])) > 2.6: continue
+                if abs(t) < 1: o["gone"][m], o["host"][m] = True, (i, k); continue
                 a, b = sorted((0, t))
                 over = g["land"][k][(ACROSS > a) & (ACROSS < b)]
                 if len(over) and np.nanmin(over) < 0.5 * g["high"]: continue
