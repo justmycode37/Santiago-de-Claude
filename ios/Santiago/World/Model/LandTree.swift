@@ -98,8 +98,10 @@ nonisolated struct LandTree: Sendable {
     private var panDir = SIMD2<Double>.zero
 
     private var stack: [TileKey] = []
-    /// Reusable stack for virtual multi-level descent so all required terrain levels load in parallel instead of level-by-level.
-    private var predictStack: [(key: TileKey, low: Float, high: Float, maxDepth: Int)] = []
+    /// Reusable buffer of direct `>= z11` wishes added during the main walk so over-budget frames can drop doomed wishes without heap allocation.
+    private var directWishes: [(wishIndex: Int, level: Int, away: Double)] = []
+    /// Reusable queue for breadth-first, triangle-budget-aware virtual descent so required terrain levels load in parallel without over-predicting past the triangle limit.
+    private var predictStack: [(key: TileKey, low: Float, high: Float, maxDepth: Int, estTris: Int, rank: Float)] = []
 
     /// How far from the eye tiles of a level are used, metres.
     /// - Parameter error: points the coarser level may be off
@@ -162,8 +164,10 @@ nonisolated struct LandTree: Sendable {
         visited.removeAll(keepingCapacity: true)
         wishes.removeAll(keepingCapacity: true)
         stack.removeAll(keepingCapacity: true)
+        directWishes.removeAll(keepingCapacity: true)
         predictStack.removeAll(keepingCapacity: true)
         (triangles, tiles, moving) = (0, 0, false)
+        var directProjectedAdd = 0
         measure(frame)
         let fine: Float = isLight ? 0 : 1
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
@@ -176,7 +180,7 @@ nonisolated struct LandTree: Sendable {
                 stack.append(k)
             } else if !empty.contains(k) {
                 wishes.append(TileQueue.Wish(key: k, rank: 0))
-                predictStack.append((k, 150, 4700, 10))
+                predictStack.append((k, 150, 4700, 10, 800, 0))
             }
         } }
 
@@ -186,18 +190,21 @@ nonisolated struct LandTree: Sendable {
             let west = (rect.west - anchor.x) / anchor.metre, north = (anchor.y - rect.north) / anchor.metre
             let wide = rect.width / anchor.metre, tall = rect.height / anchor.metre
             let square = Square(west: west, north: north, wide: wide, tall: tall)
+            var slotTris = 0
+            for i in 0..<16 { slotTris += Int(slot.parts[i].count) / 3 }
 
             // Each quarter is drawn by a child, or by the tile itself.
             var own = 0
             for q in 0..<4 {
                 let (x, y) = (q & 1, q >> 1), child = LandGrid.child(key, q), there = slots[child]
-                var low = Float.infinity, high = -Float.infinity
+                var low = Float.infinity, high = -Float.infinity, qTris = 0
                 if let there { (low, high) = (there.low, there.low + there.range) } else {
                     // (by where their triangles reach, not by their number: a lake is two triangles, and two of its quarters have none of their own)
                     let edge = Float(slot.waist) * LandMesh.full
                     for i in 0..<16 { let part = slot.parts[i]; if part.count > 0 && (x == 0 ? part.west < LandMesh.full / 2 : part.east > LandMesh.full / 2) && (y == 0 ? part.north < edge : part.south > edge) {
                         low = min(low, part.low)
                         high = max(high, part.high)
+                        qTris += Int(part.count) / 3
                     } }
                     if low > high { (low, high) = (slot.low, slot.low + slot.range) }
                     // (what the finer one will add)
@@ -208,10 +215,14 @@ nonisolated struct LandTree: Sendable {
                 guard b.isSeen(frame, d) else { continue }
                 if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child), (child.level < 10 || landTable?.contains(child) != false) {
                     if there != nil { stack.append(child); continue }
-                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame)))
+                    let rank = landRank(level + 1, away: d, box: b, frame: frame)
+                    if level + 1 >= 11 { directWishes.append((wishes.count, level + 1, d)) }
+                    wishes.append(TileQueue.Wish(key: child, rank: rank))
+                    let estChild = level >= 10 ? max(300, max(slotTris, qTris * 3)) : max(400, slotTris * 2)
+                    if level + 1 >= 10 { directProjectedAdd += max(250, estChild - qTris) }
                     if level + 1 < Self.last {
                         let limit = level >= 9 ? Self.last : 10
-                        predictStack.append((child, max(150, low), min(4700, high), limit))
+                        predictStack.append((child, max(150, low), min(4700, high), limit, estChild, rank))
                     }
                 }
                 own |= 1 << q
@@ -235,9 +246,30 @@ nonisolated struct LandTree: Sendable {
             }
         }
 
-        // Breadth-first virtual descent for missing subtrees so coarse z10..z14 levels across the whole view are queued before deep z15..z18 tiles fill `maxWishes`.
-        if allowPredict, !predictStack.isEmpty {
+        let triLimit = isLight ? Budget.light.land : Self.most
+        let load = Double(triangles) / Double(triLimit)
+        let predictBudget = Int(Double(triLimit) * 0.85)
+        // While drawn triangles already exceed 86% of the budget, suppress `>= z11` direct wishes that will fall outside reach once `strain` finishes rising.
+        // At equilibrium (`load <= 0.86` or `strain == 4`) `targetStrain == strain`, preserving exact resting tile-set and strain parity.
+        let targetStrain = (load > 0.86 && strain < 4) ? min(4, strain * sqrt(load / 0.82)) : strain
+        if targetStrain > strain, !directWishes.isEmpty {
+            let askOff = max(0.25, error * targetStrain)
+            var dropped = false
+            for dw in directWishes where dw.away >= Self.reach(dw.level - 1, error: askOff, focal: frame.focal) / 2 {
+                wishes[dw.wishIndex].rank = -1
+                dropped = true
+            }
+            if dropped { wishes.removeAll { $0.rank < 0 } }
+        }
+
+        // Breadth-first, triangle-budget-aware virtual descent for missing subtrees so coarse z10..z14 levels across the whole view load in parallel
+        // without speculatively downloading deep alpine tiles that exceed the triangle budget and get discarded once `strain` climbs.
+        if allowPredict, load <= 0.86, !predictStack.isEmpty {
+            if predictStack.count > 1 {
+                predictStack.sort { ($0.key.level, $0.rank) < ($1.key.level, $1.rank) }
+            }
             let maxWishes = 192
+            var projectedTris = triangles + directProjectedAdd
             var head = 0
             while head < predictStack.count, wishes.count < maxWishes {
                 let item = predictStack[head]
@@ -255,16 +287,22 @@ nonisolated struct LandTree: Sendable {
                     let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : waist, x == 0 ? 0.5 : 1, y == 0 ? waist : 1, item.low, item.high)
                     let d = b.away(eye)
                     guard d < next, b.isSeen(frame, d) else { continue }
-                    wishes.append(TileQueue.Wish(key: child, rank: landRank(level + 1, away: d, box: b, frame: frame, isPredicted: true)))
+                    if level + 1 >= 11 {
+                        let netAdd = max(250, item.estTris - item.estTris / 4)
+                        guard projectedTris + netAdd <= predictBudget else { continue }
+                        projectedTris += netAdd
+                    }
+                    let r = landRank(level + 1, away: d, box: b, frame: frame, isPredicted: true)
+                    wishes.append(TileQueue.Wish(key: child, rank: r))
                     if level + 1 < item.maxDepth, wishes.count < maxWishes {
-                        predictStack.append((child, item.low, item.high, item.maxDepth))
+                        predictStack.append((child, item.low, item.high, item.maxDepth, item.estTris, r))
                     }
                 }
             }
         }
 
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
-        let before = strain, load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
+        let before = strain, least = Self.strain(haste: haste)
         if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
         // (it goes on when the map has stopped: at rest there is nothing left to change)
         if strain != before { moving = true }

@@ -258,4 +258,118 @@ import Testing
         for v: UInt32 in [1, 9, 2, 3, 28, 500] { withUnsafeBytes(of: v) { d.append(contentsOf: $0) } }
         #expect(LandOverview(d) == nil)
     }
+
+    /// High-triangle Alpine tiles stop speculative virtual prediction once projected triangles fill the 85% land budget, and over-budget frames suppress doomed `>= z11` wishes while `strain` ramps up.
+    @Test func highTriangleTerrainCapsSpeculativePrediction() throws {
+        let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let camera = MapCamera(middle: laut, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(camera, anchor: LocalFrame(laut), shift: 800, rise: 1, time: 100)
+        // Dense mesh (~24,200 tris per tile, typical of swisstopo Lauterbrunnen z10..z13) vs light mesh (~128 tris, typical of Bern/Zürich).
+        let first = TileKey(LandTree.first, 0, 0)
+        let denseBlob = try LandMesh(QuantizedMesh(Self.tile(110, low: 800, high: 2800) { x, y in 800 + 1800 * x * y }), first).blob()
+        let lightBlob = try LandMesh(QuantizedMesh(Self.tile(8, low: 400, high: 500) { x, _ in 400 + 80 * x }), first).blob()
+
+        var alpineSlots: [TileKey: LandSlot] = [:], flatSlots: [TileKey: LandSlot] = [:]
+        func seed(_ slots: inout [TileKey: LandSlot], blob: TileBlob) throws {
+            let roots = LandGrid.bounds(LandTree.first)
+            for y in roots.y { for x in roots.x {
+                let k = TileKey(LandTree.first, x, y)
+                slots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: slots.count, born: 0)
+            } }
+            var probe = LandTree()
+            for _ in 0..<4 {
+                probe.choose(frame, error: 1, slots: slots, empty: [], allowPredict: false)
+                for w in probe.wishes where w.key.level <= 10 && slots[w.key] == nil {
+                    slots[w.key] = LandSlot(try #require(LandSheet(w.key, blob)), steps: .init(), place: slots.count, born: 0)
+                }
+            }
+        }
+        try seed(&alpineSlots, blob: denseBlob)
+        try seed(&flatSlots, blob: lightBlob)
+
+        var alpine = LandTree()
+        alpine.choose(frame, error: 1, slots: alpineSlots, empty: [], allowPredict: true)
+        var flat = LandTree()
+        flat.choose(frame, error: 1, slots: flatSlots, empty: [], allowPredict: true)
+
+        let alpineDeep = alpine.wishes.count { $0.key.level >= 14 }
+        let flatDeep = flat.wishes.count { $0.key.level >= 14 }
+        #expect(flatDeep > 0, "flat terrain must still predict deep z14+ tiles in parallel (got \(flatDeep))")
+        #expect(alpineDeep == 0, "high-triangle Alpine terrain must stop speculative prediction before queuing doomed z14+ tiles (got \(alpineDeep), total wishes \(alpine.wishes.count))")
+        #expect(alpine.wishes.contains { $0.key.level == 11 }, "coarse z11 Alpine tiles must still be requested")
+
+        // When drawn triangles already exceed 86% of the budget (`load > 0.86`) while `strain == 1`, speculative prediction is skipped and doomed `>= z11` wishes are trimmed.
+        for _ in 0..<2 {
+            alpine.choose(frame, error: 1, slots: alpineSlots, empty: [], allowPredict: false)
+            for w in alpine.wishes where w.key.level <= 12 && alpineSlots[w.key] == nil {
+                alpineSlots[w.key] = LandSlot(try #require(LandSheet(w.key, denseBlob)), steps: .init(), place: alpineSlots.count, born: 0)
+            }
+        }
+        var over = LandTree()
+        over.choose(frame, error: 1, slots: alpineSlots, empty: [], allowPredict: true)
+        if over.triangles > Int(Double(LandTree.most) * 0.86) {
+            #expect(over.wishes.allSatisfy { $0.rank < 6000 }, "over-budget frames must not append speculative predicted wishes")
+        }
+    }
+
+    /// Triangle-budget-aware prediction converges to the exact same resting tile set, triangle count, and `strain` as unpredicted level-by-level loading in Zürich, Bern, Lauterbrunnen, and after a flight.
+    @Test(arguments: [
+        ("Zürich", 47.3779, 8.5402, 15.5, 60.0, 15.0, 408.0, 8),
+        ("Bern", 46.9489, 7.4391, 15.5, 55.0, 90.0, 540.0, 16),
+        ("Lauterbrunnen", 46.5935, 7.9091, 14.2, 60.0, 180.0, 800.0, 64),
+    ]) func budgetAwarePredictionMatchesRestingTileSetAndStrain(_ name: String, _ lat: Double, _ lon: Double, _ zoom: Double, _ pitch: Double, _ bearing: Double, _ shift: Double, _ grid: Int) throws {
+        let place = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        let camera = MapCamera(middle: place, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874))
+        let first = TileKey(LandTree.first, 0, 0)
+        let blob = try LandMesh(QuantizedMesh(Self.tile(grid, low: Float(shift), high: Float(shift) + 500) { x, y in shift + 400 * x * y }), first).blob()
+
+        func settle(predict: Bool, afterFlight: Bool = false) throws -> (keys: Set<TileKey>, triangles: Int, strain: Double) {
+            var slots: [TileKey: LandSlot] = [:], placeToKey: [Int: TileKey] = [:], tree = LandTree(), time = 100.0
+            func add(_ k: TileKey) throws {
+                guard slots[k] == nil else { return }
+                let idx = slots.count
+                slots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: idx, born: 0)
+                placeToKey[idx] = k
+            }
+            let roots = LandGrid.bounds(LandTree.first)
+            for y in roots.y { for x in roots.x { try add(TileKey(LandTree.first, x, y)) } }
+            if afterFlight {
+                var curLon = lon - 0.06
+                for step in 0..<40 {
+                    curLon += 0.0015
+                    time += 1.0 / 60.0
+                    let p = CLLocationCoordinate2D(latitude: lat, longitude: curLon)
+                    let f = WorldFrame(MapCamera(middle: p, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(place), shift: shift, rise: 1, time: time)
+                    tree.choose(f, error: 1, slots: slots, empty: [], allowPredict: predict)
+                    if step % 6 == 0 { for w in tree.wishes.prefix(8) { try add(w.key) } }
+                }
+            }
+            for _ in 0..<300 {
+                time += 1.0 / 60.0
+                let f = WorldFrame(camera, anchor: LocalFrame(place), shift: shift, rise: 1, time: time)
+                tree.choose(f, error: 1, slots: slots, empty: [], allowPredict: predict)
+                if !tree.wishes.isEmpty {
+                    for w in tree.wishes { try add(w.key) }
+                } else if !tree.moving {
+                    break
+                }
+            }
+            let drawn = Set(tree.runs.compactMap { placeToKey[$0.place] })
+            return (drawn, tree.triangles, tree.strain)
+        }
+
+        let ref = try settle(predict: false)
+        let pred = try settle(predict: true)
+        #expect(pred.keys == ref.keys, "\(name): resting tile set must match reference (pred=\(pred.keys.count), ref=\(ref.keys.count))")
+        #expect(pred.triangles == ref.triangles, "\(name): resting triangles must match reference (pred=\(pred.triangles), ref=\(ref.triangles))")
+        #expect(abs(pred.strain - ref.strain) < 1e-6, "\(name): resting strain must match reference (pred=\(pred.strain), ref=\(ref.strain))")
+
+        if name == "Lauterbrunnen" {
+            let refFlight = try settle(predict: false, afterFlight: true)
+            let predFlight = try settle(predict: true, afterFlight: true)
+            #expect(predFlight.keys == refFlight.keys, "Lauterbrunnen after flight: resting tile set must match reference")
+            #expect(predFlight.triangles == refFlight.triangles, "Lauterbrunnen after flight: resting triangles must match reference")
+            #expect(abs(predFlight.strain - refFlight.strain) < 1e-6, "Lauterbrunnen after flight: resting strain must match reference")
+        }
+    }
 }
