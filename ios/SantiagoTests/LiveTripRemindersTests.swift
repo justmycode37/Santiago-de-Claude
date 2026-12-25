@@ -57,6 +57,20 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertTrue(TripReminders.Stop(at: t0 + 600, fire: t0 + 480).isSound)
     }
 
+    func testAReminderIsOverOnceThereIsNothingToSay() throws {
+        let m = trip()
+        var r = TripReminders()
+        _ = r.toggleLeave(m.f.trip, now: t0)
+        var l = try XCTUnwrap(r.leave)
+        XCTAssertFalse(l.isOver(now: l.comes))
+        XCTAssertFalse(l.isOver(now: l.at - 1), "it has come, and they are to leave")
+        XCTAssertTrue(l.isOver(now: l.at))
+        // a ride is off: it may run after all, until it leaves
+        l.trouble = .cancelled
+        XCTAssertFalse(l.isOver(now: t0 + 10 * min - 1))
+        XCTAssertTrue(l.isOver(now: t0 + 10 * min))
+    }
+
     func testTimeToLeave() throws {
         var m = trip(), r = TripReminders()
         XCTAssertTrue(r.offersLeave(m.f.trip, now: t0))

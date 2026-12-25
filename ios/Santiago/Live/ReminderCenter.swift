@@ -35,10 +35,18 @@ final class ReminderCenter: NSObject {
     init(center: NoticeCenter = SystemNotices(), defaults: UserDefaults = .standard, now: @escaping () -> Double) {
         (self.center, self.defaults, self.now) = (center, defaults, now)
         func kept<V: Decodable>(_ key: String, _: V.Type) -> V? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(V.self, from: $0) } }
-        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { $0.isSound && max($0.at, $0.ends) > now() ? $0 : nil } }
+        // (what is over goes from the device now, not only with the next change; what may still be booked, by a clock that is wrong, never does)
+        let time = now(), sure = time - KeptReminder.spareS
+        func ahead(_ key: String) -> TripReminders.Leave? {
+            guard let l = kept(key, TripReminders.Leave.self), l.isSound else { return nil }
+            if l.isOver(now: sure) { defaults.removeObject(forKey: key) }
+            return l.isOver(now: time) ? nil : l
+        }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
                               stops: (kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:]).filter { $0.value.isSound })
-        lastWay = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isSound && !$0.isOver(now: now()) ? $0 : nil }
+        let way = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isSound ? $0 : nil }
+        if way?.isOver(now: sure) == true { defaults.removeObject(forKey: Self.lastWayKey) }
+        lastWay = way?.isOver(now: time) == false ? way : nil
         super.init()
         center.attach(self, categories: Self.categories)
         Task { await readPermission() }

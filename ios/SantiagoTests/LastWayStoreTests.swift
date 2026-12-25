@@ -140,6 +140,21 @@ final class LastWayStoreTests: XCTestCase {
         XCTAssertNil(live.reminders.lastWay)
     }
 
+    /// It leaves the device at a start once its ride has left for sure.
+    func testTheReminderLongOverIsNotKept() async throws {
+        await open()
+        await until("it is known") { store.here != nil }
+        let way = try XCTUnwrap(store.here)
+        _ = await live.reminders.remind(of: way)
+        func start(_ at: Double) -> LastWayReminder? { ReminderCenter(center: notices, defaults: defaults, now: { at }).lastWay }
+        let key = "santiago.lastway", data = try XCTUnwrap(defaults.data(forKey: key))
+        XCTAssertEqual(start(way.ride - 1)?.way, way)
+        XCTAssertNil(start(way.ride + 3600))
+        XCTAssertEqual(defaults.data(forKey: key), data, "the clock may be wrong")
+        XCTAssertNil(start(way.ride + 86_400))
+        XCTAssertNil(defaults.data(forKey: key))
+    }
+
     func testTheReminderGoesWhereThereIsNoLastWayAnyMore() async throws {
         await open()
         await until("it is known") { store.here != nil }

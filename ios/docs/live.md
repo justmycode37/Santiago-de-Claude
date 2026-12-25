@@ -110,7 +110,7 @@ In the background the app gets time only through location updates, so whatever h
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
-What is booked is kept on the device (one with a time outside of 2001 to 2100 is not read), and so is the followed journey itself, with the lines of its walks and what was last heard live of its rides, without their lines (`KeptTrip.plan`): written away from the main thread and in order, as it begins, whenever a
+What is booked is kept on the device (one with a time outside of 2001 to 2100 is not read, and one that is over by a day is removed as the app starts), and so is the followed journey itself, with the lines of its walks and what was last heard live of its rides, without their lines (`KeptTrip.plan`): written away from the main thread and in order, as it begins, whenever a
 time, a platform, a cancellation or a walk of it is another, and as the app goes out of sight. Delays, platforms and alarms are so by the live times from the first moment, without a network too.
 If the app was ended on the way, it offers to go on with the journey when it is opened: "Go on" shows it as it was, at once and without a network (`JourneyStore.goOn`), **from where it
 starts and not from its first stop**, or the walk there would be missing from the map. Its live times are asked for as ever, also those of a ride that should be over by now but was not heard of since

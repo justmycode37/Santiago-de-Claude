@@ -1928,6 +1928,45 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(reminders.rules.stops.keys.sorted(), ["a"])
     }
 
+    /// What is over leaves the device at the next start; what is still to come, or may be by a clock that is wrong, never does.
+    func testAReminderLongOverIsNotKept() async throws {
+        func start(_ at: Double) -> ReminderCenter { ReminderCenter(center: notices, defaults: defaults, now: { at }) }
+        func kept(_ key: String) -> Data? { defaults.data(forKey: key) }
+        let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops"
+        list("a", in: 4)
+        let a = try XCTUnwrap(app.journeys.timelines["a"])
+        _ = await reminders.toggleLeave(a, journey: app.journeys.keepable(a))
+        let content = try XCTUnwrap(notices.pending[TripReminders.leaveID]).content
+        list("b", in: 3000)
+        let b = try XCTUnwrap(app.journeys.timelines["b"])
+        _ = await reminders.toggleLeave(b, journey: app.journeys.keepable(b))
+        await reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
+        let leave = try XCTUnwrap(kept(leaveKey)), snoozed = try XCTUnwrap(kept(snoozedKey)), again = try XCTUnwrap(reminders.rules.snoozed).at
+        // both are booked
+        var rules = start(again - 1).rules
+        XCTAssertTrue(rules.isLeaveSet(a) && rules.isLeaveSet(b))
+        XCTAssertEqual([kept(leaveKey), kept(snoozedKey)], [leave, snoozed], "nothing to write")
+        // the one put off is over by this clock
+        rules = start(again + 3600).rules
+        XCTAssertFalse(rules.isLeaveSet(a))
+        XCTAssertEqual([kept(leaveKey), kept(snoozedKey)], [leave, snoozed], "the clock may be wrong")
+        // and by any: it alone goes
+        rules = start(again + 86_401).rules
+        XCTAssertTrue(rules.isLeaveSet(b))
+        XCTAssertEqual([kept(leaveKey), kept(snoozedKey)], [leave, nil])
+        // a trip that is followed keeps its alarms
+        list("c", in: 5)
+        tracking.start(journeyID: "c")
+        await until("its alarm is booked") { notices.stops.count == 1 }
+        let stops = try XCTUnwrap(kept(stopsKey))
+        rules = start(now + 3000 * 60 + 2 * 86_400).rules
+        XCTAssertFalse(rules.isLeaveSet(b))
+        XCTAssertNil(kept(leaveKey))
+        XCTAssertEqual(rules.stops.count, 1)
+        XCTAssertEqual(kept(stopsKey), stops)
+        XCTAssertNotNil(KeptTrip(defaults))
+    }
+
     func testATimeToLeaveBringsItsJourneyAlong() async throws {
         list("a", in: 120)
         let t = try XCTUnwrap(app.journeys.timelines["a"]), journey = app.journeys.keepable(t)
