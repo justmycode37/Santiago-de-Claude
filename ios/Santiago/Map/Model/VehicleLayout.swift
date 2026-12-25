@@ -57,7 +57,9 @@ nonisolated final class VehicleLayout {
 
     let bodies: VehicleBodies
     /// nil until they are read.
-    var tunnels: RailTunnels?
+    var tunnels: RailTunnels? { didSet { shared = [:] } }
+    /// Where a way has a tunnel and a track in the open over it, as far as somebody has been there.
+    private var shared: [EncodedPath: [RailTunnels.Shared]] = [:]
     private(set) var shown: [String: VehicleMotion.Shown] = [:]
     /// Whether the vehicles are drawn as they lie, or from far away as marks where their times have them: then nothing is known of how they lay.
     var drawsBodies = true { didSet { if !drawsBodies, oldValue { (held, laid, placedAt) = ([:], [:], nil) } } }
@@ -218,7 +220,7 @@ nonisolated final class VehicleLayout {
         if let aside = held[v.id]?.aside, abs(aside) > 0.01 {
             cars = cars.map { a, b in (Self.aside(a, toward: b, aside), Self.aside(b, toward: a, -aside)) }
         }
-        let under = v.make.rail ? tunnels.map { t in cars.map { t.isUnder($0.0, $0.1, v.hop.mode) } } : nil
+        let under = v.make.rail ? tunnels.map { t in cars.indices.map { isUnder(t, cars[$0].0, cars[$0].1, lie.ride, (along[$0].0 + along[$0].1) / 2, v.hop.mode) } } : nil
         var from = 0, to = cars.count
         if let c = cuts[v.id] {
             // (two are left: a train there is one)
@@ -268,6 +270,18 @@ nonisolated final class VehicleLayout {
         } }
     }
 
+    /// Whether what lies from `a` to `b`, so many metres along its way, is in a tunnel, and not on a track in the open over it.
+    private func isUnder(_ tunnels: RailTunnels, _ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D, _ ride: RideWay?, _ metres: Double, _ mode: Kante_V1_Mode) -> Bool {
+        guard tunnels.isUnder(a, b, mode) else { return false }
+        guard let ride else { return true }
+        let (path, m) = metres < 0 && ride.behind != nil ? (ride.behind!, ride.back + metres) : metres > ride.length && ride.next != nil ? (ride.next!, metres - ride.length) : (ride.now, metres)
+        if let known = shared[path]?.first(where: { $0.metres.contains(m) }) { return !known.isOpen }
+        guard let new = tunnels.shared(bodies.paths.line(path), at: m, mode) else { return true }
+        if shared.count > 300 { shared = [:] }
+        shared[path, default: []].append(new)
+        return !new.isOpen
+    }
+
     /// Looks at the vehicles near each other, along the ways they really take: round curves, over switches and crossings. Of two
     /// in the same place the later one waits; two that come towards each other on one line each keep to their left (rails) or
     /// right (roads).
@@ -278,14 +292,14 @@ nonisolated final class VehicleLayout {
         pass(items.filter { $0.v.hop.mode == .funicular })
         guard let zero = items.first?.s.coordinate else { return }
         let kx = LiveGeo.kx(at: zero.latitude), ky = LiveGeo.mPerDeg
-        let tracks: [(n: Int, kind: Int, track: VehicleTrack)] = items.indices.compactMap { n in
+        let tracks: [(n: Int, kind: Int, track: VehicleTrack, ride: RideWay?, rear: Double)] = items.indices.compactMap { n in
             let P = items[n]
             // (a funicular's two cars have a track each in their loop, `FunicularTracks`, and may be closer there than any others: none waits, `pass`)
             guard P.v.make.rail || P.v.make.road, P.v.hop.mode != .funicular else { return nil }
             let h = held[P.v.id], u = h?.speed ?? P.s.speed, look = min(Self.lookM, u * u / (2 * Self.brake * 0.8) + 25)
-            guard let line = bodies.body(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: h?.back ?? 0, ahead: look) else { return nil }
-            return VehicleTrack(line.map { SIMD2(($0.longitude - zero.longitude) * kx, ($0.latitude - zero.latitude) * ky) }, body: P.len, width: P.v.make.width)
-                .map { (n, Self.kind(P.v), $0) }
+            guard let lie = bodies.lie(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: h?.back ?? 0, ahead: look) else { return nil }
+            return VehicleTrack(lie.points.map { SIMD2(($0.longitude - zero.longitude) * kx, ($0.latitude - zero.latitude) * ky) }, body: P.len, width: P.v.make.width)
+                .map { (n, Self.kind(P.v), $0, lie.ride, lie.rear) }
         }
         var pairs: [(rear: String, front: String, gap: Double)] = [], kept: [String: String] = [:]
         func wait(_ r: Item, for f: Item, _ gap: Double, _ turn: Double) {
@@ -308,12 +322,13 @@ nonisolated final class VehicleLayout {
             guard let m = tracks[i].track.meeting(tracks[j].track), let c = m.a ?? m.b else { continue }
             // (one under the ground and one above it do not meet)
             if tracks[i].kind > 1, let tunnels {
-                func isUnder(_ t: VehicleTrack, _ s: Double, _ mode: Kante_V1_Mode) -> Bool {
+                func isUnder(_ n: Int, _ s: Double) -> Bool {
+                    let (t, P) = (tracks[n].track, items[tracks[n].n])
                     func place(_ s: Double) -> CLLocationCoordinate2D { let p = t.at(s); return .init(latitude: zero.latitude + p.y / ky, longitude: zero.longitude + p.x / kx) }
-                    return tunnels.isUnder(place(s), place(min(s + 10, t.reach)), mode)
+                    return self.isUnder(tunnels, place(s), place(min(s + 10, t.reach)), tracks[n].ride, tracks[n].rear + s, P.v.hop.mode)
                 }
-                let mine = tracks[i].track, other = tracks[j].track, s = m.a?.from ?? m.b?.there ?? 0, t = m.a?.there ?? m.b?.from ?? 0
-                if isUnder(mine, s, items[tracks[i].n].v.hop.mode) != isUnder(other, t, items[tracks[j].n].v.hop.mode) { continue }
+                let s = m.a?.from ?? m.b?.there ?? 0, t = m.a?.there ?? m.b?.from ?? 0
+                if isUnder(i, s) != isUnder(j, t) { continue }
             }
             let A = items[tracks[i].n], B = items[tracks[j].n], a = A.v.id, b = B.v.id, apart = (A.v.make.width + B.v.make.width) / 2 + 0.2
             // to the side: how far the first has to be to the right or left of the other for all of it to be clear
