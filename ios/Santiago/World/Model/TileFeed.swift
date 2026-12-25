@@ -329,9 +329,14 @@ final class TileFeed {
             else { hostCap = min(netCap, isConstrained ? 3 : 8) }
             let hRunning = hostRunning[host] ?? 0
             let hSlow = hostSlowRunning[host] ?? 0
-            let hostFree = max(0, min(globalFree, hostCap - hRunning))
+            let hFast = max(0, hRunning - hSlow)
+            let hostSlowCap = max(1, hostCap / 2)
+            let fastCap = max(0, hostCap - hostSlowCap)
+            // Never let pre-existing slow transfers (e.g. from before a bare-ground trim activated) starve fast terrain seats.
+            let fastFree = max(0, min(globalFree, fastCap - hFast))
+            let hostFree = max(fastFree, max(0, min(globalFree, hostCap - hRunning)))
             guard hostFree > 0 else { continue }
-            let hostMaxSlow = max(0, min(max(1, hostCap / 2) - hSlow, max(1, netCap / 2) - netSlowRunning))
+            let hostMaxSlow = max(0, min(hostSlowCap - hSlow, max(1, netCap / 2) - netSlowRunning))
             let hasSlow = sources.contains { $0.source.networkHost == host && $0.source.isSlow }
             let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, max(1, hostCap / 4) - hSlow)) : 0
             for job in queue.start(now: now, upTo: hostFree, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { !self.isLocalJob($0) && self.sources[$0.source].source.networkHost == host }) {

@@ -113,10 +113,9 @@ final class TreePart: WorldPart {
         mapWishes.removeAll(keepingCapacity: true)
         triangles = 0
         let full = Self.reach, top = world.quality.isLight ? 0.6 : 1, land = world.ground as? LandPart
-        let ground = world.height(at: frame.middle) ?? 0
         updateMotion(frame)
-        // (from high above there is none near enough)
-        if frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, ground, full, gpu.ring.frame) }
+        // Wait for terrain height before queuing trees so trees never use a bogus 0 m elevation or grab `3d.geo.admin.ch` slow seats ahead of terrain and first buildings on Frame 1.
+        if let land, land.isThere, let ground = world.height(at: frame.middle), frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, ground, full, gpu.ring.frame) }
         var moving = false
         if let land { for s in seen { if let wait = settle(s, land.store, frame.time, gpu, feed) { world.soon(wait) } } }
 

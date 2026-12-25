@@ -1553,6 +1553,7 @@ import Testing
         try picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
+        picture.fixedBatchLimit = GroundPicture.startBatch
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
@@ -1621,7 +1622,7 @@ import Testing
         let cmd1 = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmd1)
         _ = picture.prepare(frame1, ctx, store, isBusy: false)
-        cmd1.commit(); cmd1.waitUntilCompleted()
+        cmd1.commit(); await cmd1.completed()
         #expect(picture.pages.strain == 1.0, "empty store must not spike strain (got \(picture.pages.strain))")
         #expect(picture.pages.wishes.allSatisfy { $0.key.level < 19 }, "empty store must not explode into bogus z19 wishes")
         #expect(picture.pages.wanted <= 50, "empty store wanted count exploded: \(picture.pages.wanted)")
@@ -1635,7 +1636,7 @@ import Testing
         while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
         for k in chain.reversed() {
             let d = try #require(ov.tile(k))
-            let blob = try #require(try LandMesh(QuantizedMesh(d), k).blob())
+            let blob = try LandMesh(QuantizedMesh(d), k).blob()
             let prev = store.version
             store.put(k, blob, gpu, now: { 1.0 }) {}
             for _ in 0..<200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
@@ -1646,7 +1647,7 @@ import Testing
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(f, ctx, store, isBusy: false)
-            cmd.commit(); cmd.waitUntilCompleted()
+            cmd.commit(); await cmd.completed()
             #expect(picture.pages.strain == 1.0, "step \(step) spiked strain to \(picture.pages.strain) (wanted=\(picture.pages.wanted))")
             #expect(picture.pages.wishes.allSatisfy { $0.key.level < 19 }, "step \(step) exploded into bogus z19 wishes")
         }
@@ -1675,7 +1676,7 @@ import Testing
         while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
         for k in chain.reversed() {
             let d = try #require(ov.tile(k))
-            let blob = try #require(try LandMesh(QuantizedMesh(d), k).blob())
+            let blob = try LandMesh(QuantizedMesh(d), k).blob()
             let prev = store.version
             store.put(k, blob, gpu, now: { 1.0 }) {}
             for _ in 0..<200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
@@ -1688,7 +1689,7 @@ import Testing
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(f, ctx, store, isBusy: false)
-            cmd.commit(); cmd.waitUntilCompleted()
+            cmd.commit(); await cmd.completed()
             if !picture.pages.moving && !picture.isAtWork { resolved = true; break }
         }
         // Verify heights settled (`late == false`) on a subsequent frame once `store.version` is unchanged.
@@ -1921,6 +1922,7 @@ import Testing
         try picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
+        picture.fixedBatchLimit = GroundPicture.startBatch
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
@@ -2258,6 +2260,35 @@ import Testing
         #expect(bigQ.hasRunnableUrgentGround(now: 0) { _ in true })
         bigQ.want(1, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 500)])
         #expect(!bigQ.hasRunnableUrgentGround(now: 0) { _ in true })
+
+        // 6. Fast-seat protection on overshoot: if 8 slow jobs are already running on 3d.geo.admin.ch when urgent ground drops hostCap to 6, fast terrain jobs STILL get their fast seats immediately.
+        nonisolated struct SlowStub: TileSource {
+            let name = "slowmesh", version = 1, networkHost = "3d.geo.admin.ch", isSlow = true
+            var countsTowardUpload: Bool { false }
+            func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
+            func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8(1)]); return try w.blob()
+            }
+        }
+        let fastCount = OSAllocatedUnfairLock(initialState: 0)
+        let overGate = Gate()
+        let overFeed = TileFeed(folder: folder.appending(path: "overshoot"), fetch: { url in
+            if url.path.contains("/mesh/") { fastCount.withLock { $0 += 1 } }
+            return try await overGate.fetch(url)
+        })
+        let oSlow = overFeed.add(SlowStub()) { _, _ in }
+        let oFast = overFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let oGround = overFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        // Start 8 slow jobs first while no ground is running (hostCap = 16 -> 8 slow seats fill).
+        overFeed.want(oSlow, (0..<12).map { TileQueue.Wish(key: TileKey(13, $0, 0), rank: Float(10 + $0)) })
+        for _ in 0..<200 where await overGate.active3D < 8 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await overGate.active3D == 8)
+        // Now activate urgent ground (hostCap trims to 6 < 8) AND queue fast terrain: fast terrain MUST STILL get 3 seats immediately.
+        overFeed.want(oGround, [TileQueue.Wish(key: TileKey(14, 95, 95), rank: 10)])
+        overFeed.want(oFast, (0..<5).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float(50 + $0)) })
+        for _ in 0..<200 where fastCount.withLock({ $0 }) < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(fastCount.withLock { $0 } >= 3, "fast terrain must keep its fast seats even when slow transfers overshoot a trimmed hostCap (got \(fastCount.withLock { $0 }))")
+        overFeed.rest(); await overGate.release3D(); await overGate.releaseGround()
     }
 
     /// Pending shelf scans (`flushPendingScan`) must not dispatch stale wishes if the look/kind switches or if the camera moves during an `isBusy` frame before the scan finishes.
