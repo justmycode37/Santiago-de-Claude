@@ -14,7 +14,7 @@ struct NearbyDeparturesView: View {
             case .loading: NearbyNote("Loading departures…")
             case .noStops: NearbyNote("No stops nearby. Move the map or search for a stop.")
             case .shown:
-                MinuteView(isOn: isOnShow, goes: model.stops.flatMap { model.board($0)?.goes(after: AppClock.now) ?? [] }) { now in
+                MinuteView(isOn: isOnShow, goes: model.stops.flatMap { model.board($0)?.leaves(after: AppClock.now) ?? [] }, isCounted: true) { now in
                     let shown = model.stops.map { ($0, NearbyBoard.shown(model.board($0), failed: $0.failed, every: NearbyDepartures.every, now: now)) }
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(shown, id: \.0.id) { NearbyStopSection(stop: $0.0.stop, shown: $0.1, now: now, isOnline: app.journeys.isOnline) }
