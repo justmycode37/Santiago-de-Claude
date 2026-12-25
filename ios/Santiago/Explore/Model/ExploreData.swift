@@ -36,10 +36,21 @@ nonisolated struct ExploreData: Sendable {
         /// A stop of public transport near its start and near its end.
         var hasStops: Bool
         var start: SportPoint
+        /// The route has no other stage.
+        var isWhole = false
 
         var isRound: Bool { from == to }
         /// Where it goes says more than the name of the long route it is a part of: "Magglingen – Biel/Bienne", and a round's name.
         var title: String { isRound ? name : Self.title(from, to) }
+        /// What one looks forward to, on a photo: the route's own name where this is all of it ("Eiger Trail"), else the two towns without the
+        /// names of their stops, "Bern – Münsingen".
+        var invitation: String { isRound || isWhole ? name : Self.towns(from, to) }
+
+        static func towns(_ from: String, _ to: String) -> String {
+            let towns = [from, to].map { String($0.prefix { $0 != "," && $0 != "(" }).trimmingCharacters(in: .whitespaces).replacing(#/ [A-Z]{2}$/#, with: "") }
+            return towns[0] == towns[1] || towns.contains("") ? title(from, to) : towns.joined(separator: " – ")
+        }
+
         /// The hike's page (`OutdoorRoute.hike`).
         var pageID: String { "s:" + id }
 
@@ -99,6 +110,8 @@ nonisolated struct ExploreData: Sendable {
         ski = rows("ski").compactMap(Area.init)
         mtb = rows("mtb").compactMap(Area.init)
         hikes = rows("hikes").compactMap(Hike.init)
+        let stages = Dictionary(hikes.map { ($0.name, 1) }, uniquingKeysWith: +)
+        for i in hikes.indices { hikes[i].isWhole = stages[hikes[i].name] == 1 }
         trips = rows("trips").compactMap { Trip($0) } + rows("sights").compactMap(Trip.init(outside:))
     }
 

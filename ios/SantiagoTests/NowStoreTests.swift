@@ -303,6 +303,20 @@ final class NowStoreTests: XCTestCase {
         XCTAssertNil(app.journeys.via)
     }
 
+    /// What Explore promised: the same start afresh, at the time that was said; and the same trip again is planned again.
+    func testASuggestionStartsAfreshAtItsTime() {
+        search.attach(app)
+        app.from = place("Thun", 46.7549, 7.6295).searchResult.appPlace
+        let there = place("Home street", 46.9527, 7.4525).searchResult.appPlace
+        for minutes in [60, 120] {
+            let at = JourneyTimeQuery(date: Date(kante: Fx.at(minutes)))
+            search.planFromHere(to: there, at: at)
+            XCTAssertNil(app.from)
+            XCTAssertEqual(app.journeys.query, at)
+            XCTAssertEqual(app.path.last, .journeys)
+        }
+    }
+
     func testWithoutAPositionNothingIsAsked() async {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
         let s = newStore()
