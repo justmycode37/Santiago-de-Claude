@@ -58,7 +58,7 @@ final class GroundMaker {
     /// Count of opened page cache shelves (exposed for tests).
     var openPageShelfCount: Int { pageShelves.count }
     /// Whether any opened page cache shelf is still completing its initial directory scan (exposed for tests).
-    var hasScanningShelf: Bool { pageShelves.values.contains(\.isScanning) }
+    var hasScanningShelf: Bool { pageShelves.values.contains(where: \.isScanning) }
     /// Whether `key` is currently marked as a cache miss (exposed for tests).
     func isCacheMissed(_ key: TileKey) -> Bool { cacheMissed.contains(key) }
     /// Seconds of a processor each page took, for the numbers.
