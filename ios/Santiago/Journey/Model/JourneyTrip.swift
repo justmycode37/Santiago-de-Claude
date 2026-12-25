@@ -44,11 +44,11 @@ nonisolated struct JourneyTrip: Sendable {
     var friend: Journey?
 
     enum ViaBy: Sendable { case place, station, none }
-    /// How the engine takes this via: an older one only stations, one before that none. As a place while it has not said.
+    /// How the engine takes these vias: an older one only stations, one before that none. As a place while it has not said.
     static func viaBy(_ via: JourneyVia, _ meta: Kante_V1_Meta?) -> ViaBy {
         guard let meta else { return .place }
         let f = meta.features
-        return !f.contains("via") ? .none : f.contains("via_place") ? .place : via.place.station != nil ? .station : .none
+        return !f.contains("via") ? .none : f.contains("via_place") ? .place : via.all.allSatisfy { $0.place.station != nil } ? .station : .none
     }
 
     struct Outcome: Sendable {

@@ -103,7 +103,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func meta() async throws -> Kante_V1_Meta { try await unary("GetMeta", Kante_V1_MetaRequest(), timeout: 4) }
     func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse { try await unary("Search", r, timeout: 3) }
     func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await unary("Reverse", r, timeout: 3) }
-    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: 15) }
+    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: Self.planPause(r)) }
+    /// How long a plan may take to begin to answer: twice as long through several vias.
+    static func planPause(_ r: Kante_V1_PlanRequest) -> TimeInterval { r.via.count > 1 ? 30 : 15 }
     func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk { try await unary("PlanWalk", r) }
     func reach(_ r: Kante_V1_ReachRequest) async throws -> Kante_V1_ReachResponse { try await unary("Reach", r) }
     func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse { try await unary("Departures", r) }

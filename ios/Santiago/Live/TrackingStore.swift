@@ -34,7 +34,7 @@ final class TrackingStore {
     private(set) var mapFromTraveller: Set<Int> = []
     /// "Looks like you're on the 12 to Bern".
     private(set) var offer: RideOfferText?
-    /// "Have you been to …?", before a new way leaves the via out.
+    /// "Have you been to …?", before a new way leaves a via out.
     private(set) var question: ViaQuestion?
     private(set) var isReplanning = false
     /// The journey that was followed when the app was ended: go on with it?
@@ -658,15 +658,15 @@ final class TrackingStore {
 
     /// "Update route": plans on from the vehicle they are on.
     func takeOffer() {
-        guard let o = ride.take(), let f = follower else { return }
+        guard let o = ride.take(), follower != nil else { return }
         showOffer()
-        ask(f.isViaDone(onBoard: true, now: now)) { [weak self] gone in self?.take(o, isViaDone: gone) }
+        askVias(onBoard: true) { [weak self] been in self?.take(o, been: been) }
     }
-    private func take(_ o: RideWatch.Offer, isViaDone: Bool) {
+    private func take(_ o: RideWatch.Offer, been: Int) {
         guard follower != nil, let own, !ride.isTaking else { return }
         let wasReplanning = isReplanning
         (ride.isTaking, isReplanning) = (true, false)
-        let engine = engine, next = isViaDone ? own.withoutVia : own
+        let engine = engine, next = own.after(been)
         findWay { [weak self] isMine in
             // (the journeys "Replan" has asked for must not come on top of this one)
             if wasReplanning { await self?.app.journeys.settled() }
@@ -691,23 +691,101 @@ final class TrackingStore {
 
     /// "Replan": from where they are, leaving now. The journey followed stays until another one is there.
     func replan() {
-        guard let f = follower, !isReplanning else { return }
-        ask(f.isViaDone(now: now)) { [weak self] gone in self?.replan(isViaDone: gone) }
+        guard follower != nil, !isReplanning else { return }
+        askVias(isHere: true) { [weak self] been in self?.replan(been: been) }
     }
-    private func replan(isViaDone: Bool) {
+    private func replan(been: Int) {
         guard follower != nil, let own, !isReplanning else { return }
         (isReplanning, ride.isTaking) = (true, false)
         findWay { [weak self] isMine in
             guard let self, let f = follower else { return }
-            let journeys = app.journeys, at = f.surePlace(now: now)
-            let next = own.ahead(on: f.trip, place: at.place, here: at.here, isViaDone: isViaDone, now: now)
-            journeys.replan(next, isFromHere: at.here != nil)
-            await journeys.settled()
-            guard isMine() else { return }
-            isReplanning = false
-            if journeys.wentBack { return } // (it has said so)
-            if journeys.phase == .loaded, let id = journeys.selected?.id { goOn(id, for: next) } else { journeys.say(JourneyTrip.Message.stays) }
+            let at = f.surePlace(now: now)
+            _ = await planAnew(own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: now), isFromHere: at.here != nil, isMine)
         }
+    }
+    /// Plans this trip and goes on with it; false, and said so, where there is no way: the journey followed stays.
+    private func planAnew(_ next: FollowedTrip, isFromHere: Bool, leaving: Double? = nil, _ isMine: () -> Bool) async -> Bool {
+        let journeys = app.journeys
+        journeys.replan(next, isFromHere: isFromHere, leaving: leaving)
+        await journeys.settled()
+        guard isMine() else { return false }
+        isReplanning = false
+        if journeys.wentBack { return false } // (it has said so)
+        guard journeys.phase == .loaded, let id = journeys.selected?.id else { journeys.say(JourneyTrip.Message.stays); return false }
+        goOn(id, for: next)
+        return true
+    }
+
+    // MARK: Other stops on the way
+
+    /// The vias still to come, to be changed, and how many look done with.
+    struct ViasAhead: Identifiable {
+        /// Whose they are: with another journey or other vias they are no longer the ones to change.
+        struct ID: Hashable {
+            let journey: String?
+            let vias: [JourneyVia]
+        }
+        let id: ID
+        var vias: [JourneyVia], behind: Int
+    }
+    var viasID: ViasAhead.ID { .init(journey: journeyID, vias: own?.via?.all ?? []) }
+    func viasAhead() -> ViasAhead {
+        let behind = follower.map { $0.viasBehind(onBoard: $0.aboard(now: now) != nil, now: now) } ?? 0
+        return ViasAhead(id: viasID, vias: own?.after(behind).via?.all ?? [], behind: behind)
+    }
+
+    /// The trip goes on by these vias (`replanVia` of src/app/pill.ts): from the vehicle they are on, else from where they are, without a position from the
+    /// stop they got off at; one that has not begun leaves when it did. With no way on the journey stays as it was, with the vias it had.
+    /// - Parameter behind: so many were not offered to be changed (`viasAhead`); one passed since is taken off too
+    func changeVias(_ vias: [JourneyVia], behind: Int) {
+        guard let f = follower, let own, !isReplanning else { return }
+        let old = own.via?.all ?? [], isAboard = f.aboard(now: now) != nil, been = max(behind, f.viasBehind(onBoard: isAboard, now: now))
+        let gone = old.prefix(been).map(\.place.title), here = old.indices.contains(been) ? old[been].place : nil
+        // (of one they are at, and leave in, they are asked: from so near the engine plans nothing through it)
+        askVias(isHere: !isAboard && vias.contains { $0.place == here }, amongOthers: vias.count > 1, been: been) { [weak self] n in
+            self?.goOn(by: vias.without(Array(old.prefix(n).dropFirst(behind))), without: gone)
+        }
+    }
+    private func goOn(by vias: [JourneyVia], without gone: [String]) {
+        guard follower != nil, let changed = own?.by(vias), !isReplanning else { return }
+        (isReplanning, ride.isTaking) = (true, false)
+        findWay { [weak self] isMine in
+            guard let self, let f = follower else { return }
+            let at = f.surePlace(now: now), hasFound: Bool
+            var next = changed.ahead(on: f.trip, place: at.place, here: at.here, now: now)
+            if let on = f.aboard(now: now) {
+                (next.from, next.startsHere) = (changed.from, changed.startsHere)
+                hasFound = await planOn(from: on, next, isMine)
+            } else if now < f.trip.start {
+                hasFound = await planAnew(changed, isFromHere: false, leaving: f.trip.start, isMine)
+            } else {
+                if at.here == nil, let stop = f.gotOff(now: now) { (next.from, next.startsHere) = (JourneyEnd(stop), false) }
+                hasFound = await planAnew(next, isFromHere: at.here != nil, isMine)
+            }
+            // (that one was left out as too close was said, and is more to know)
+            if hasFound, !gone.isEmpty, trip?.journey.viaLeftOut == false { app.journeys.say(Self.isBehind(gone), nil) }
+        }
+    }
+    /// From on board, past the stop passed last.
+    private func planOn(from on: Aboard, _ next: FollowedTrip, _ isMine: () -> Bool) async -> Bool {
+        let journeys = app.journeys, asked = Date(timeIntervalSince1970: now)
+        var offer: JourneyStore.OnboardOffer?, refusal: String?
+        do {
+            let t = try await engine.trip(.with { $0.id = on.leg.tripID; $0.date = on.leg.serviceDate })
+            guard isMine() else { return false }
+            offer = try await journeys.planOnboard(t, at: asked, lastSeq: on.lastSeq, nextSeq: on.nextSeq, of: next)
+        } catch { refusal = JourneyPlanner.viaRefusal(error) }
+        guard isMine() else { return false }
+        isReplanning = false
+        guard let offer else { journeys.say(refusal ?? JourneyTrip.Message.stays); return false }
+        journeys.showOnboard(offer, of: next)
+        goOn(offer.journey.id, for: next)
+        return true
+    }
+    /// "Bern, Rosengarten is behind you, so it was taken off the trip."
+    static func isBehind(_ names: [String]) -> String {
+        let all = names.formatted(.list(type: .and))
+        return names.count == 1 ? String(localized: "\(all) is behind you, so it was taken off the trip.") : String(localized: "\(all) are behind you, so they were taken off the trip.")
     }
 
     /// The same traveller on another journey.
@@ -715,23 +793,29 @@ final class TrackingStore {
     func goOn(_ id: String, for trip: FollowedTrip? = nil) {
         guard let f = follower, let t = app.journeys.timelines[id] else { return }
         if let trip { own = trip }
-        feel = TripFeel(.success)
+        feel.goOn(from: f.trip, to: t)
         reminders.run(reminders.rules.dropLeave(of: f.trip))
         begin(f.on(t), id: id)
         tick()
     }
 
     static let askS = 10.0
-    /// Asks whether they have been at the via where that may be so; no answer is no.
-    private func ask(_ isNeeded: Bool, then: @escaping (Bool) -> Void) {
+    /// Asks whether they have been at each via where that may be so, from the first up to one they have not been to; `then` gets how many they
+    /// have. No answer is no.
+    /// - Parameters:
+    ///   - isHere: also about one they are at (`TripFollower.isAtVia`), `amongOthers`: beside others from now on
+    private func askVias(onBoard: Bool = false, isHere: Bool = false, amongOthers: Bool = false, been: Int = 0, then: @escaping (Int) -> Void) {
         // (an earlier question is of a choice they have changed)
         asked += 1
         question = nil
-        guard isNeeded, let via = follower?.trip.via else { return then(false) }
+        guard let f = follower, let vias = f.trip.via?.all, been < vias.count, f.isViaDone(been, onBoard: onBoard, now: now) || (isHere && f.isAtVia(been, amongOthers: amongOthers, now: now)) else { return then(been) }
+        let via = vias[been], next: (Bool) -> Void = { [weak self] yes in
+            if yes { self?.askVias(onBoard: onBoard, isHere: isHere, amongOthers: amongOthers, been: been + 1, then: then) } else { then(been) }
+        }
         let id = asked, answer: (Bool) -> Void = { [weak self] yes in
             guard let self, question?.id == id else { return }
             question = nil
-            then(yes)
+            next(yes)
         }
         question = ViaQuestion(id: id, via: via.place.title, answer: answer)
         AccessibilityNotification.Announcement(String(localized: "Have you been to \(via.place.title)?")).post()

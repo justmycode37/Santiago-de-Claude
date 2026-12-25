@@ -53,13 +53,27 @@ final class LiveSessionTests: XCTestCase {
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
         nonisolated(unsafe) static var vehicles: Kante_V1_VehiclesResponse?
         nonisolated(unsafe) static var vehiclesFailed = 0 // (so many questions for them)
+        nonisolated(unsafe) static var plans: [Kante_V1_PlanRequest] = [] // (what it was asked for)
+        nonisolated(unsafe) static var hasNoPlan = false
+        nonisolated(unsafe) static var knowsNoWay = false // (it answers, with no journey)
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func stopLoading() {}
+        /// What was sent, without the five bytes before it.
+        private var sent: Data {
+            guard let s = request.httpBodyStream else { return request.httpBody.map { Data($0.dropFirst(5)) } ?? Data() }
+            var all = Data(), part = [UInt8](repeating: 0, count: 4096)
+            s.open()
+            defer { s.close() }
+            while case let n = s.read(&part, maxLength: part.count), n > 0 { all.append(contentsOf: part[..<n]) }
+            return Data(all.dropFirst(5))
+        }
         override func startLoading() {
+            if request.url?.lastPathComponent == "Plan", let r = try? Kante_V1_PlanRequest(serializedBytes: sent) { Self.plans.append(r) }
             let answer: Data? = switch request.url?.lastPathComponent {
-            case "Plan": try? Kante_V1_PlanResponse.with { $0.journeys = [Self.journey] }.serializedData()
+            case "Plan" where Self.hasNoPlan: nil
+            case "Plan": try? Kante_V1_PlanResponse.with { $0.journeys = Self.knowsNoWay ? [] : [Self.journey] }.serializedData()
             case "GetTrip": try? Self.trip?.serializedData()
             case "Vehicles": try? Self.vehicles?.serializedData()
             default: nil
@@ -94,8 +108,8 @@ final class LiveSessionTests: XCTestCase {
         (notices, rides) = (Notices(), Rides())
         restart()
     }
-    private func fromHereToZug() {
-        app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
+    private func fromHereToZug(_ east: Double = 20_000) {
+        app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(east, 0), kind: .address)
         // (the simulator's own position, where it may tell it, is none of the trip's)
         app.location.pretend(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -3600)))
     }
@@ -813,6 +827,122 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.to, zug)
         XCTAssertNil(app.to, "the page stays as they left it")
         XCTAssertEqual(KeptTrip(defaults)?.journey.to, zug)
+    }
+
+    // MARK: Another stop on the way
+
+    private let rosengarten = JourneyVia(place: JourneyEnd(title: "Rosengarten", at: Town.at(12_000, 0), kanteID: "st:r"), stayS: 600)
+    /// The journey `id`, begun or not, is followed, by an app whose engine answers with the journey "on".
+    /// - Parameter to: so far east is the destination; the ride ends at 20 km
+    private func underWay(in minutes: Double, from id: String = "old", to: Double = 20_000) async throws {
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired)
+        app.map.isAway = false
+        fromHereToZug(to)
+        restart()
+        (Wire.plans, Wire.hasNoPlan, Wire.knowsNoWay) = ([], false, false)
+        list(id, in: minutes)
+        tracking.start(journeyID: id)
+        await rides.tell(try said())
+        await rides.open()
+        var on = journey("on", in: minutes)
+        on.legs[0].ride.onboard = true
+        on.legs[0].ride.tripID = try XCTUnwrap(tracking.trip?.rides[0].legs[0].tripID)
+        Wire.journey = on
+    }
+
+    func testAStopAddedOnBoardPlansOnFromTheVehicle() async throws {
+        try await underWay(in: -10)
+        XCTAssertTrue(tracking.viasAhead().vias.isEmpty)
+        let before = tracking.viasID
+        tracking.changeVias([rosengarten], behind: 0)
+        XCTAssertTrue(tracking.isReplanning)
+        await until("the way on is there") { !tracking.isReplanning }
+        let asked = try XCTUnwrap(Wire.plans.last)
+        XCTAssertEqual(asked.onboard.tripID, "trip-old")
+        XCTAssertEqual(asked.via.map(\.stayS), [600])
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(tracking.own?.via, rosengarten)
+        XCTAssertEqual(tracking.viasAhead().vias, [rosengarten])
+        XCTAssertNotEqual(tracking.viasID, before, "a list opened before is of no use any more")
+        let kept = try XCTUnwrap(KeptTrip(defaults)), ride = try XCTUnwrap(tracking.trip?.rides.first)
+        XCTAssertEqual(kept.trip?.via, rosengarten, "and after the app was ended")
+        XCTAssertEqual(kept.journey.from, JourneyEnd(ride.from), "found again from the stop passed last, not from where the trip began")
+        XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
+    }
+
+    func testWithoutAWayOnTheJourneyStaysWithItsStops() async throws {
+        try await underWay(in: -10)
+        Wire.hasNoPlan = true
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("there is no answer") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "old")
+        XCTAssertNil(tracking.own?.via)
+        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+        // the other way round: one that cannot be taken off stays too
+        Wire.hasNoPlan = false
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("the way on is there") { !tracking.isReplanning }
+        Wire.hasNoPlan = true
+        tracking.changeVias([], behind: 0)
+        await until("there is no answer") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "on")
+        XCTAssertEqual(tracking.own?.via, rosengarten)
+    }
+
+    private func keepsItsTime(isClosed: Bool) async throws {
+        try await underWay(in: 60)
+        let start = try XCTUnwrap(tracking.trip?.start)
+        if isClosed { app.journeys.end() }
+        XCTAssertTrue(app.journeys.query.isNow)
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("it is planned") { !tracking.isReplanning }
+        let asked = try XCTUnwrap(Wire.plans.last)
+        XCTAssertEqual(asked.onboard.tripID, "")
+        XCTAssertEqual(Double(asked.time), start, accuracy: 1)
+        XCTAssertEqual(asked.via.count, 1)
+    }
+    func testATripNotBegunKeepsItsTime() async throws { try await keepsItsTime(isClosed: true) }
+    /// The page is on this trip and "Leave now": it was a later one of its list.
+    func testATripNotBegunKeepsItsTimeWithItsPageOnLeaveNow() async throws { try await keepsItsTime(isClosed: false) }
+
+    func testWithNoWayThroughTheNewStopThePageStaysToo() async throws {
+        try await underWay(in: 60)
+        Wire.knowsNoWay = true
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("there is no way") { !tracking.isReplanning }
+        XCTAssertFalse(Wire.plans.isEmpty)
+        XCTAssertEqual(tracking.journeyID, "old")
+        XCTAssertNil(tracking.own?.via)
+        XCTAssertNil(app.journeys.via)
+        XCTAssertNotNil(app.journeys.journey(id: "old"), "its page still has it")
+        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+    }
+
+    func testOffTheTrainWithoutAPositionItGoesOnFromItsStop() async throws {
+        try await underWay(in: -31, to: 21_000)
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("it is planned") { !tracking.isReplanning }
+        let asked = try XCTUnwrap(Wire.plans.last)
+        XCTAssertEqual(asked.onboard.tripID, "")
+        XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(20_000, 0).longitude, accuracy: 0.001)
+    }
+
+    /// Without a position, at the stop that is the destination: from there to there nothing can be planned.
+    func testAtTheDestinationThePageStaysToo() async throws {
+        try await underWay(in: -31)
+        tracking.changeVias([rosengarten], behind: 0)
+        await until("there is no way") { !tracking.isReplanning }
+        XCTAssertEqual(tracking.journeyID, "old")
+        XCTAssertNil(tracking.own?.via)
+        XCTAssertNil(app.journeys.via)
+        XCTAssertNotNil(app.journeys.journey(id: "old"), "its page still has it")
+        XCTAssertNotNil(app.journeys.timelines["old"])
+        XCTAssertEqual(app.journeys.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+    }
+
+    func testWhatIsBehindIsSaid() {
+        XCTAssertEqual(TrackingStore.isBehind(["Rosengarten"]), "Rosengarten is behind you, so it was taken off the trip.")
+        XCTAssertEqual(TrackingStore.isBehind(["Lunch", "Shop"]), "Lunch and Shop are behind you, so they were taken off the trip.")
     }
 
     func testASettingChangedOnTheWayCountsAtOnce() async throws {
