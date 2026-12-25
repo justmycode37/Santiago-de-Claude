@@ -30,12 +30,14 @@ enum NameShader {
         var fade: Float = Float(NameShader.fade)
         /// Seconds a name takes to another height.
         var takes: Float = Float(SignGround.takes)
+        /// How much is seen of those that stay and of those that go (`NameFade`).
+        var stay: Float = 1, leave: Float = 1
     }
     nonisolated static let fade = 0.2
 
     static let source = """
     struct Name { float2 corner, size, from, part; packed_float3 at; float came, left, off, moved, aside; };
-    struct Now { float2 pixels; float scale, blend, time, began, fade, takes; };
+    struct Now { float2 pixels; float scale, blend, time, began, fade, takes, stay, leave; };
     struct Out { float4 at [[position]]; float2 uv; float4 place [[flat]]; float alpha [[flat]]; };
 
     /// Upright and as large as on the flat map, wherever its place is seen.
@@ -46,7 +48,7 @@ enum NameShader {
         at3.z += n.off * (1 - smoothstep(0, now.takes, now.time - (n.moved < 0 ? now.began : n.moved)));
         float4 c = clipOf(w, t.at(at3));
         float came = n.came < 0 ? now.began : n.came, left = n.left < 0 ? now.began : n.left;
-        float a = saturate((now.time - came) / now.fade) * saturate(1 - (now.time - left) / now.fade) * now.blend;
+        float a = saturate((now.time - came) / now.fade) * saturate(1 - (now.time - left) / now.fade) * now.blend * (n.left < 1e8 ? now.leave : now.stay);
         if (a <= 0 || c.w < 1) return { float4(2, 2, 2, 1), float2(0), float4(0), 0 };
         float2 q = float2(v & 1, v >> 1), points = n.corner + q * n.size;
         // (as the land sinks it goes to where the flat map writes it, and is there before that one's names come: or it would be read twice)

@@ -51,6 +51,8 @@ final class NamePart: WorldPart {
     /// The names that are drawn.
     private var drawn: (batch: NameBatch, at: Double, hasSome: Bool)?
     private var coming: (batch: NameBatch, load: NameLoad?, since: Double)?
+    /// How much is seen of them after a zoom, and the zoom the last answer has found them right for, though none has changed.
+    private var fade = NameFade(), confirmed: Double?
     /// Pictures of names to be copied into the one they are all in.
     private var loads = NameLoads<NameLoad>()
 
@@ -73,6 +75,8 @@ final class NamePart: WorldPart {
 
     /// Every name there is room for is there and has come in. (For pictures and tests.)
     var isSettled: Bool { !isBusy && coming == nil && drawn != nil }
+    /// The zoom they were last found right for.
+    var rightFor: Double? { fade.zoom }
     /// How many there are, without those that go.
     var count: Int { places.count }
     /// Where they stand: metres east and north of the map's middle as they were asked for, and above the sea.
@@ -106,12 +110,14 @@ final class NamePart: WorldPart {
             // (never in a frame that has tiles to take in)
             if let c = coming, world.feed.delivered == 0 || frame.time - c.since > Self.waits {
                 (coming, drawn) = (nil, (c.batch, frame.time, c.batch.names.contains { $0.left == NameShader.Name.stays }))
+                (fade, confirmed) = (fade.with(c.batch.zoom, at: frame.zoom, frame.time), nil)
                 // (not sooner: they may go where the names until now have theirs)
                 if let l = c.load { loads.add(l) }
             }
+            if let z = confirmed { (fade, confirmed) = (fade.with(z, at: frame.zoom, frame.time), nil) }
             ask(frame, world)
             hasNames = stand(frame, world)
-            return coming != nil || isOnItsWay || frame.time - (drawn?.at ?? -1) < (drawn?.batch.isMoving == true ? max(NameShader.fade, SignGround.takes) : NameShader.fade)
+            return coming != nil || isOnItsWay || fade.isMoving(frame.time) || frame.time - (drawn?.at ?? -1) < (drawn?.batch.isMoving == true ? max(NameShader.fade, SignGround.takes) : NameShader.fade)
         }
     }
 
@@ -180,7 +186,7 @@ final class NamePart: WorldPart {
                 if let a, a.generation == self.generation {
                     // (behind another page nothing is loaded: it is asked anew when the map is seen again)
                     if let world, !self.isResting { self.want(a, world.feed) }
-                    if let b = a.batch { self.coming = (b, a.load, CACurrentMediaTime()) }
+                    if let b = a.batch { self.coming = (b, a.load, CACurrentMediaTime()) } else if !a.isShort { self.confirmed = now.zoom }
                     if a.isShort { self.turn.again() }
                     self.standing.answered(now, CACurrentMediaTime(), isAll: a.isAll)
                 }
@@ -219,9 +225,11 @@ final class NamePart: WorldPart {
         if Self.isOff { return }
         #endif
         guard map.names > 0, let program, let d = drawn, !d.batch.names.isEmpty else { return }
+        let share = fade.shown(at: frame.zoom, frame.time)
+        guard share.stay > 0 || share.leave > 0 else { return }
         NameCost.time {
             var place = frame.place(d.batch.middle)
-            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.names, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since))
+            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.names, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since), stay: Float(share.stay), leave: Float(share.leave))
             e.setRenderPipelineState(program)
             e.setDepthStencilState(world.gpu.always)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
@@ -249,10 +257,37 @@ final class NamePart: WorldPart {
         glyphs.clear()
         (wanted, used, wantedGlyphs) = ([], [], [])
         // (what a frame on its way still reads is kept by that one)
-        (drawn, coming, loads) = (nil, nil, NameLoads())
+        (drawn, coming, loads, fade, confirmed) = (nil, nil, NameLoads(), NameFade(), nil)
         standing.begin()
         hasNames = false
     }
+}
+
+/// How much is seen of names that were worked out at another zoom. Zoomed out faster than new ones come, those of a town would lie in a heap where the town now is: they go, and
+/// what is right for the new zoom comes softly.
+nonisolated struct NameFade {
+    /// So many zooms further out nothing of them is seen any more; half a zoom before that they begin to go.
+    static let outlive = 1.5
+    static func share(at zoom: Double, from asked: Double) -> Double { min(1, max(0, (outlive - (asked - zoom)) * 2)) }
+
+    /// The zoom those that are drawn are right for, how much was seen when that became so, and when.
+    private(set) var zoom: Double?
+    private var was = 1.0, since = -Double.infinity
+
+    /// From now on what is drawn is right for `asked`; the map is at `now`.
+    func with(_ asked: Double, at now: Double, _ time: Double) -> NameFade {
+        var f = NameFade()
+        (f.zoom, f.was, f.since) = (asked, shown(at: now, time).stay, time)
+        return f
+    }
+    /// - Returns: of those that stay, and of those that go: these never more than was seen of them before, or they would flash up
+    func shown(at now: Double, _ time: Double) -> (stay: Double, leave: Double) {
+        guard let zoom else { return (1, 1) }
+        let share = Self.share(at: now, from: zoom)
+        return (share * (was + (1 - was) * min(1, max(0, (time - since) / NameShader.fade))), share * was)
+    }
+    /// It still comes in: other frames have to follow.
+    func isMoving(_ time: Double) -> Bool { was < 1 && time - since < NameShader.fade }
 }
 
 /// When names are asked for: a few times a second while something changes, other colours at once.
@@ -377,6 +412,8 @@ nonisolated struct NameBatch: @unchecked Sendable {
     /// The least important first: it is drawn under the others.
     var names: [NameShader.Name]
     var middle: LocalFrame
+    /// The map's as they were asked for.
+    var zoom: Double
     /// What the names' times are counted from.
     var since: Double
     /// (Written by the graphics chip alone, between two frames: `NameLoad`.)
@@ -593,7 +630,7 @@ actor NameMaker {
         guard let buffer = device.makeBuffer(length: bytes, options: .storageModeShared) else { return nil }
         buffer.label = "Names"
         names.withUnsafeBytes { if let from = $0.baseAddress { buffer.contents().copyMemory(from: from, byteCount: $0.count) } }
-        return NameBatch(names: names, middle: middle, since: began, picture: all, isMoving: names.contains { $0.off != 0 }, buffer: buffer)
+        return NameBatch(names: names, middle: middle, zoom: f.zoom, since: began, picture: all, isMoving: names.contains { $0.off != 0 }, buffer: buffer)
     }
 
     /// The pictures that are not in the one of all yet, for the graphics chip. nil: there is no memory
