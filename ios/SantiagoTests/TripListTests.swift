@@ -140,6 +140,31 @@ struct TripListTests {
         #expect(list.wait(for: ask) == nil)
     }
 
+    @Test func leavesRoomForTheFadeOverItsStep() {
+        #expect(abs(TripList.top(seen: 200) * 200 - TripList.room) < 0.001)
+        #expect(TripList.top(seen: 0) == 0 && TripList.top(seen: 4) == 0, "nothing of the list is seen")
+    }
+
+    @Test func staysAtItsStepWhileNobodyHasTouchedIt() {
+        var now = 0.0
+        let list = TripListKeeper { now }
+        var ask = Ask(height: .half, current: 2)
+        #expect(!list.stands(at: ask), "it has not gone there yet")
+        list.went(to: ask)
+        #expect(list.stands(at: ask))
+        ask.height = .whole
+        #expect(!list.stands(at: ask), "it has still to go")
+        list.went(to: ask)
+        list.isHeld = true
+        #expect(!list.stands(at: ask), "a finger is on it")
+        list.isHeld = false
+        now = 100
+        #expect(!list.stands(at: ask), "they have moved it")
+        ask.recenters = 1
+        list.went(to: ask)
+        #expect(list.stands(at: ask))
+    }
+
     @Test func goesAtOnceWhereItIsCalled() {
         var now = 0.0
         let list = TripListKeeper { now }
