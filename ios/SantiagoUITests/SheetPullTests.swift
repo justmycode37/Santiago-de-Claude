@@ -22,9 +22,10 @@ final class SheetPullTests: XCTestCase {
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)", "-santiago.list-pause", "2"]
         app.launch()
     }
-    @MainActor private func drag(_ from: CGFloat, _ to: CGFloat, _ speed: XCUIGestureVelocity = .default) {
+    /// - Parameter hold: seconds the finger rests before it lets go: then nothing runs on from it
+    @MainActor private func drag(_ from: CGFloat, _ to: CGFloat, hold: TimeInterval = 0) {
         let origin = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
-        origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)), withVelocity: speed, thenHoldForDuration: 0)
+        origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)), withVelocity: .default, thenHoldForDuration: hold)
     }
     /// (by its grabber. A busy simulator can lose a finger: then once more)
     @MainActor private func pullUp() {
@@ -46,6 +47,9 @@ final class SheetPullTests: XCTestCase {
         rest(of: step)
         let screen = app.frame
         XCTAssertTrue((screen.height * 0.5..<end.frame.minY).contains(step.frame.minY), "it opens at the step under way, which is at \(step.frame)")
+        // (the first line is not under what to do now, also when the live times have made the rows over it higher)
+        let now = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Get off at Winterthur' AND label CONTAINS ' · '")).firstMatch
+        XCTAssertGreaterThan(step.frame.minY, now.frame.maxY + 15, "its first line is covered")
 
         pullUp()
         rest(of: step)
@@ -59,10 +63,11 @@ final class SheetPullTests: XCTestCase {
         open("tracking-pull:Thun>Winterthur")
         try XCTSkipUnless(step.waitForExistence(timeout: 90), "no journey came")
         rest(of: step)
-        // (the finger begins in the list, which the step under way is at the top of: on what to do now over it, it pulls the sheet)
-        let foot = end.frame.minY, top = step.frame.minY + 12
-        func isSeen() -> Bool { start.exists && start.frame.minY > top - 20 && start.frame.maxY < foot }
-        for _ in 0..<25 where !isSeen() { drag(top, top + 130, .fast) }
+        // (the finger begins well inside the list. What to do now covers the first points of the step under way: on that a finger pulls the sheet)
+        let foot = end.frame.minY, top = step.frame.minY, from = top + 45
+        func isSeen() -> Bool { start.exists && (top - 8..<foot).contains(start.frame.midY) }
+        // (step by step: thrown, the list runs past the place where its start is looked for, and at its end the next finger pulls the sheet down)
+        for _ in 0..<25 where !isSeen() { drag(from, from + 70, hold: 0.2) }
         XCTAssertTrue(isSeen(), "the list does not come to its start")
         rest(of: start)
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
