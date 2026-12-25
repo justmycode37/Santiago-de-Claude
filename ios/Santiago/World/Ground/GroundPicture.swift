@@ -62,11 +62,7 @@ final class GroundPicture {
     /// Whether off-main style hashes have been installed (exposed for tests).
     var hasPrecomputedStyleHashes: Bool { maker.styleHashes != nil }
 
-    /// - Parameters:
-    ///   - store: whose heights say where a page is
-    ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
-    /// - Returns: whether another frame has to follow
-    /// Updates the adaptive per-frame copy cap from the previous frame's measured GPU and `prepare` durations and quality strain.
+    /// Updates the adaptive per-frame copy cap from the previous copy frame's measured GPU and copy-loop durations and quality strain.
     static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double, prepMs: Double = 0, isLight: Bool) -> Int {
         guard lastCopied > 0 else { return current }
         if isLight || gpuMs > 4.5 || prepMs > 0.35 { return max(minBatch, current - 1) }
@@ -74,6 +70,16 @@ final class GroundPicture {
         return current
     }
 
+    /// Vertical stand-in interval around `shift` when no real terrain height is loaded under a page.
+    /// Uses `shift ± half` so mountain walls are not frustum-culled while avoiding `z19` explosions.
+    static func standInHeight(shift: Double, half: Double) -> (Double, Double) {
+        (max(min(150, shift), shift - half), min(max(4700, shift), shift + half))
+    }
+
+    /// - Parameters:
+    ///   - store: whose heights say where a page is
+    ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
+    /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
         let prepStart = CACurrentMediaTime()
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
@@ -96,7 +102,7 @@ final class GroundPicture {
             lastCopied = 0
         }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
-        let minLooks = isBusy ? 2 : Self.looks
+        let minLooks = isBusy ? 2 : Self.looks, minCold = isBusy ? 2 : 4
         var left = minLooks, coldDone = 0, late = false
         let maxCold = 64, heightStart = CACurrentMediaTime()
         let version = store.version, metre = frame.anchor.metre
@@ -109,20 +115,25 @@ final class GroundPicture {
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
             guard half < 5000 else { return (150, 4700) }
+            let standIn = Self.standInHeight(shift: frame.shift, half: half)
             if let old {
                 if left == 0 { late = true; return (old.low, old.high) }
                 left -= 1
             } else {
-                if store.slots.isEmpty { return (frame.shift, frame.shift) }
-                // Always guarantee at least `minLooks` cold lookups per frame before applying the time cap so a loaded CPU can never livelock `known == nil`.
-                if coldDone >= maxCold || (coldDone >= minLooks && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                if store.slots.isEmpty { return standIn }
+                // Guarantee at least `minCold` real cold lookups per frame before applying the time cap so a loaded CPU can never livelock `known == nil`.
+                if coldDone >= maxCold || (coldDone >= minCold && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
                     late = true
-                    return heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? (frame.shift, frame.shift)
+                    return heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? standIn
                 }
-                coldDone += 1
             }
             let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
-            let out = store.height(at: middle).map { (max(150, $0 - half), min(4700, $0 + half)) } ?? (frame.shift, frame.shift)
+            guard let h = store.height(at: middle) else {
+                // Never save a stand-in, count it in `coldDone`, or set `late` so warm starts, another z6 root, shift changes, and border tiles stay exact.
+                return old.map { ($0.low, $0.high) } ?? standIn
+            }
+            if old == nil { coldDone += 1 }
+            let out = (max(150, h - half), min(4700, h + half))
             heights[k] = (out.0, out.1, version)
             return out
         }
