@@ -85,6 +85,8 @@ def survey(cache, by_scan=True):
     """Rails, roads and waters, with their words; the heights of bridges that are off corrected by the laser scan (`bridge_scan.py`)."""
     out = [Lines(cache, n) for n in ("rail", "road", "water")]
     for l in out: l.kinds = {k[:-6]: l.word(k[:-6]) for k in l.t if k.endswith(" words")}
+    # (where the survey has their ends: roads of two classes that go on into each other are moved by different metres)
+    for l in out: l.tips = l.points[l.first[:-1], :2].copy(), l.points[l.first[1:] - 1, :2].copy()
     road = out[1]
     for art, by in APART.items():
         for i in np.flatnonzero((road.kinds["OBJEKTART"] == art) & (road.kinds["RICHTUNGSG"] == "Wahr")): road[i][:, :2] += beside(road[i], by)
@@ -425,11 +427,9 @@ def go_on(lines, some, reach):
     no_way = np.zeros(len(lines.first) - 1, bool) if "RICHTUNGSG" not in lines.kinds else ~np.isin(lines.kinds["OBJEKTART"], list(ROADS))
     from scipy.spatial import cKDTree
     ends = collections.defaultdict(list)
-    first, last = lines.points[lines.first[:-1], :2], lines.points[lines.first[1:] - 1, :2]
+    first, last = lines.tips
     for e, p in ((0, first), (1, last)):
         for i, k in enumerate(map(tuple, np.round(p * 10).astype(int).tolist())): ends[k].append((i, e))
-
-    # (carriageways moved apart, `APART`, no longer end at the same decimetre: the next one is then the nearest)
     tree, many = cKDTree(np.concatenate([first, last])), len(first)
 
     def there(p):
@@ -439,19 +439,19 @@ def go_on(lines, some, reach):
     def beyond(i, e):
         """The points after the end `e` of line `i`."""
         out, whose, long, seen = [], [], 0.0, {i}
-        l = lines[i] if e else lines[i][::-1]
+        l, tip = lines[i] if e else lines[i][::-1], lines.tips[e][i]
         while long < reach:
             d, best = l[-1, :2] - l[-2, :2], None
-            for j, f in there(l[-1, :2]):
+            for j, f in there(tip):
                 if j in seen or no_way[j] or len(lines[j]) < 2: continue
                 m = lines[j] if f == 0 else lines[j][::-1]
                 if abs(m[0, 2] - l[-1, 2]) > 0.5: continue
                 v = m[1, :2] - m[0, :2]
                 cos = d @ v / max(1e-9, np.hypot(*d) * np.hypot(*v))
-                if cos > 0.8 and (best is None or cos > best[0]): best = cos, j, m
+                if cos > 0.8 and (best is None or cos > best[0]): best = cos, j, m, lines.tips[1 - f][j]
             if best is None: break
             seen.add(best[1])
-            l = best[2]
+            l, tip = best[2:]
             r = run(l)
             keep = min(len(l), int(np.searchsorted(r, reach - long)) + 1)
             out.append(l[1:keep] if r[-1] > reach - long else l[1:])
