@@ -10,7 +10,7 @@ import Testing
 struct CablewayTests {
     static let middle = CLLocationCoordinate2D(latitude: 46.8210, longitude: 8.4015), frame = LocalFrame(middle)
 
-    struct Spot { var x: Double, y: Double, ground: Double, rope: Double, kind = CablewayFile.SpotKind.tube, sag = 0.0, lean = 0.0, foot: Double? }
+    struct Spot { var x: Double, y: Double, ground: Double, rope: Double, kind = CablewayFile.SpotKind.tube, sag = 0.0, lean = 0.0, foot: Double? = nil }
     struct Made {
         var kind: CablewayFile.Kind, gauge: Float, ropes: UInt8, spots: [Spot]
         init(kind: CablewayFile.Kind = .gondola, gauge: Float = 5, ropes: UInt8 = 1, spots: [Spot]) { (self.kind, self.gauge, self.ropes, self.spots) = (kind, gauge, ropes, spots) }
@@ -39,7 +39,8 @@ struct CablewayTests {
 
     @Test func theRopeGoesOverItsSupportsAndHangsBetweenThem() throws {
         let r = try Self.rope(Self.slope)
-        #expect(abs(r.length - (500 + (200.0 * 200 + 60 * 60).squareRoot())) < 0.5)
+        let long = 500 + hypot(200.0, 60)
+        #expect(abs(r.length - long) < 0.5)
         for s in r.spots { #expect(abs(r.at(s.along).z - s.rope) < 0.01) }
         // (in the middle of a span as far under the straight line as it is said to sag, and nowhere further from the curve than a piece may be)
         #expect(abs(r.at(350).z - (577.5 - 8)) < CablewayRope.fine + 0.05)
@@ -84,7 +85,10 @@ struct CablewayTests {
         // (its head is right under the rope)
         #expect(shaft.b.z + m.base < 620 && shaft.b.z + m.base > 618.5)
         // (the crossarm halves the angle of the line, and reaches both ropes)
-        let arms = m.beams[Int(mast.boxes.lowerBound)..<Int(mast.boxes.upperBound)].map(Self.ends).filter { abs($0.a.z - $0.b.z) < 0.1 && simd_distance($0.a.xy, $0.b.xy) > 2 && simd_distance($0.a.xy, shaft.a.xy) < 0.1 }
+        let arms = m.beams[Int(mast.boxes.lowerBound)..<Int(mast.boxes.upperBound)].map(Self.ends).filter { e in
+            let long = simd_distance(e.a.xy, e.b.xy), away = simd_distance(e.a.xy, shaft.a.xy)
+            return abs(e.a.z - e.b.z) < 0.1 && long > 2 && away < 0.1
+        }
         #expect(arms.count == 2)
         let turn = atan2(60.0, 200) / 2, across = SIMD2(sin(turn), -cos(turn))
         for a in arms { #expect(abs(abs(simd_dot(simd_normalize(a.b.xy - a.a.xy), across)) - 1) < 0.002) }
@@ -128,9 +132,10 @@ struct CablewayTests {
             }
         }
         // (a piece never leads from one rope to another)
-        let far = m.corners.indices.dropLast().filter { m.corners[$0].look & CablewayMesh.Corner.goesOn != 0 }.map { i in simd_distance(SIMD3(m.corners[i].x, m.corners[i].y, m.corners[i].z), SIMD3(m.corners[i + 1].x, m.corners[i + 1].y, m.corners[i + 1].z)) }.max() ?? 0
+        func at(_ i: Int) -> SIMD3<Double> { let c = m.corners[i]; return SIMD3(Double(c.x), Double(c.y), Double(c.z) + m.base) }
+        let pieces = m.corners.indices.dropLast().filter { m.corners[$0].look & CablewayMesh.Corner.goesOn != 0 }, far = pieces.map { simd_distance(at($0), at($0 + 1)) }.max() ?? 0
         #expect(far < 260, "\(far)")
-        let r = try #require(index.ropes[0]), on = m.corners.contains { c in simd_distance(SIMD3(Double(c.x), Double(c.y), Double(c.z) + m.base), r.at(200, across: r.half)) < 0.05 }
+        let r = try #require(index.ropes[0]), there = r.at(200, across: r.half), on = m.corners.indices.contains { simd_distance(at($0), there) < 0.05 }
         #expect(on)
     }
 

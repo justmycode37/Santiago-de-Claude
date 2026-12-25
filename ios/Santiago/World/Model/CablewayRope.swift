@@ -64,9 +64,14 @@ nonisolated struct CablewayRope: Sendable {
         for i in 0...n {
             let s = long * Double(i) / Double(n), p = d * s
             guard let ground = land(frame.place(p)) else { return nil }
-            let new = Spot(p: p, ground: ground, rope: ground + CablewayArm.plain + Self.clear * min(1, min(s, long - s) / 60), kind: i == 0 || i == n ? .station : .bend, foot: ground, right: SIMD2(d.y, -d.x), along: s)
+            let rope: Double = ground + CablewayArm.plain + Self.clear * min(1, min(s, long - s) / 60)
+            let new = Spot(p: p, ground: ground, rope: rope, kind: i == 0 || i == n ? .station : .bend, foot: ground, right: SIMD2(d.y, -d.x), along: s)
             // (it touches only what sticks out)
-            while spots.count > 1, case let a = spots[spots.count - 2], case let b = spots[spots.count - 1], (b.rope - a.rope) * (new.along - a.along) <= (new.rope - a.rope) * (b.along - a.along) { spots.removeLast() }
+            while spots.count > 1 {
+                let a = spots[spots.count - 2], b = spots[spots.count - 1], came = (b.rope - a.rope) / (b.along - a.along), goes = (new.rope - a.rope) / (new.along - a.along)
+                guard came <= goes else { break }
+                spots.removeLast()
+            }
             spots.append(new)
         }
         (self.frame, self.spots, half) = (frame, spots, 0)

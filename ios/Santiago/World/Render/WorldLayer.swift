@@ -143,6 +143,7 @@ final class WorldMap: MapWorld {
         r.naming = { [weak self, weak host] own in if let host, let self, host.world === self { host.showsFlatNames = !own } }
         r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
         rides.changed = { [weak host] in host?.heightsChanged() }
+        hangs.changed = { [weak self, weak host] in host?.heightsChanged(); if self?.hasRopes == true { self?.shapesChanged() } }
         r.middleMoved = { [weak host] in DispatchQueue.main.async { host?.middleMoved() } }
         let center = NotificationCenter.default
         watching = [
@@ -298,9 +299,12 @@ final class WorldMap: MapWorld {
 
     /// (made only while somebody sees the world)
     private let rides = WorldRides()
+    /// Those on ropes.
+    private let hangs = CablewayRides()
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? {
-        if ride.mode == .cableway || ride.mode == .lift { return renderer.blend > 0 ? CablewayRopes.shared.heights(of: ride, over: renderer.context.ground) : nil }
-        return renderer.blend > 0 ? rides.heights(of: ride, near: metres, renderer.context) : nil
+        guard renderer.blend > 0 else { return nil }
+        guard ride.mode == .cableway || ride.mode == .lift else { return rides.heights(of: ride, near: metres, renderer.context) }
+        return CablewayRopes.shared.index.flatMap { hangs.heights(of: ride, $0, over: renderer.context.ground.map { g in (g.version, { g.height(at: $0) }) }) }
     }
 
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
@@ -355,12 +359,14 @@ final class WorldMap: MapWorld {
 
     /// The map's lines and the edges of its areas. (Not in the world: what fills an area, and tiles.)
     private func draw(_ t: MapTheme) {
+        let ropes = CablewayRopes.shared.index
+        hasRopes = host?.shapes.contains { $0.shape.on == .rope } == true
         lines.lines = (host?.shapes ?? []).compactMap { p in
             let s = p.shape
             guard let c = s.stroke?.resolvedColor(with: t.traits) else { return nil }
             // (the way itself, not its drawn part: the dots stay where they are as one goes along it)
             // (what goes on a rope is drawn on it, wherever the timetable has its way)
-            let way = if case .line(let all) = s.geometry { WorldLine(ways: [s.on == .rope ? CablewayRopes.shared.index?.way(all) ?? all : all], trim: s.trim, tunnels: s.tunnels, on: s.on) } else {
+            let way = if case .line(let all) = s.geometry { WorldLine(ways: [s.on == .rope ? ropes.flatMap { hangs.way(EncodedPath(Polyline.encode(all, precision: Polyline.hopPrecision)), $0) } ?? all : all], trim: s.trim, tunnels: s.tunnels, on: s.on) } else {
                 WorldLine(ways: p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings)
             }
             var (r, g, b, a) = (CGFloat(), CGFloat(), CGFloat(), CGFloat())
@@ -371,12 +377,13 @@ final class WorldMap: MapWorld {
             }
         }
         asksForFrame(always: true)
-        guard CablewayRopes.shared.index == nil, !isWaitingForRopes, host?.shapes.contains(where: { $0.shape.on == .rope }) == true else { return }
+        guard ropes == nil, !isWaitingForRopes, hasRopes else { return }
         isWaitingForRopes = true
         Task { [weak self] in
             await CablewayRopes.shared.load()
             if CablewayRopes.shared.index != nil { self?.shapesChanged() }
         }
     }
-    private var isWaitingForRopes = false
+    /// Some line of the map goes on a cableway; and the file with these is being read for it.
+    private var hasRopes = false, isWaitingForRopes = false
 }

@@ -9,11 +9,13 @@ import Testing
 struct CablewayRideTests {
     private static let frame = CablewayTests.frame
     private static func at(_ x: Double, _ y: Double) -> CLLocationCoordinate2D { frame.place(SIMD2(x, y)) }
+    /// A ride on one rope.
+    private static func ride(_ points: [CLLocationCoordinate2D], _ i: CablewayIndex) -> CablewayRide? { let all = CablewayRide.all(points, on: i); return all.count == 1 ? all[0] : nil }
     private static func index() throws -> CablewayIndex { CablewayIndex(try CablewayTests.file([CablewayTests.slope, CablewayTests.tram])) }
 
     /// A straight line between the stops, 10 m beside the stations: half of the way is half of the rope.
     @Test func aRideGoesAlongTheRopeWhateverItsWay() throws {
-        let i = try Self.index(), up = try #require(CablewayRide([Self.at(-8, 10), Self.at(706, 70)], on: i)), down = try #require(CablewayRide([Self.at(706, 70), Self.at(-8, 10)], on: i)), r = up.rope
+        let i = try Self.index(), up = try #require(Self.ride([Self.at(-8, 10), Self.at(706, 70)], i)), down = try #require(Self.ride([Self.at(706, 70), Self.at(-8, 10)], i)), r = up.rope
         #expect(up.from == 0 && up.to == r.length && down.from == r.length && down.to == 0)
         let a = up.at(0), b = up.at(up.length), m = up.at(up.length / 2), n = down.at(down.length / 2)
         #expect(abs(a.sea - 505) < 0.01 && abs(b.sea - 645) < 0.01 && abs(m.sea - r.at(r.length / 2).z) < 0.05 && abs(m.sea - n.sea) < 0.05)
@@ -22,15 +24,15 @@ struct CablewayRideTests {
         let side = LiveGeo.xy(m.place, from: n.place)
         #expect(side.x * m.toward.y - side.y * m.toward.x > 4.9)
         // (nothing goes there)
-        #expect(CablewayRide([Self.at(0, 3000), Self.at(700, 3000)], on: i) == nil && CablewayRide([Self.at(0, 0)], on: i) == nil)
+        #expect(CablewayRide.all([Self.at(0, 3000), Self.at(700, 3000)], on: i).isEmpty && CablewayRide.all([Self.at(0, 0)], on: i).isEmpty)
     }
 
     /// Over a station from one rope to the other there is no jump, neither to the side nor up.
     @Test func inAStationItGoesOverFromOneRopeToTheOther() throws {
         let second = CablewayTests.Made(spots: [.init(x: 730, y: 70, ground: 640, rope: 648, kind: .station), .init(x: 1200, y: 70, ground: 800, rope: 806, kind: .station)])
         let i = CablewayIndex(try CablewayTests.file([CablewayTests.slope, second]))
-        let a = try #require(CablewayRide([Self.at(0, 0), Self.at(700, 60)], on: i)), b = try #require(CablewayRide([Self.at(730, 70), Self.at(1200, 70)], on: i))
-        let first = CablewayWay(a, next: b), next = CablewayWay(b, behind: a)
+        let a = try #require(Self.ride([Self.at(0, 0), Self.at(700, 60)], i)), b = try #require(Self.ride([Self.at(730, 70), Self.at(1200, 70)], i))
+        let first = CablewayWay([a], next: [b]), next = CablewayWay([b], behind: [a])
         var last = first.at(a.length - 30)
         for s in stride(from: a.length - 29.5, through: a.length + 30, by: 0.5) {
             let now = first.at(s)
@@ -43,10 +45,35 @@ struct CablewayRideTests {
         }
     }
 
-    @Test func aRideOnARopeSaysHowHighTheFloorIs() throws {
+    /// One ride of the timetable over two ropes: each has its share of the way, and the change between them is no jump.
+    @Test func aRideMayGoOverTwoRopes() throws {
+        let second = CablewayTests.Made(spots: [.init(x: 760, y: 90, ground: 640, rope: 648, kind: .station), .init(x: 1500, y: 90, ground: 800, rope: 806, kind: .station)])
+        let i = CablewayIndex(try CablewayTests.file([CablewayTests.slope, second])), ends = [Self.at(0, 0), Self.at(1500, 90)], up = CablewayRide.all(ends, on: i), down = CablewayRide.all(ends.reversed(), on: i)
+        #expect(up.count == 2 && down.count == 2 && up.map(\.from) == [0, 0] && down.map(\.to) == [0, 0])
+        let long = LiveGeo.distM(ends[0], ends[1])
+        let all = up[0].length + up[1].length, share = up[0].length / up[1].length - up[0].to / up[1].to
+        #expect(abs(all - long) < 0.1 && abs(share) < 0.01)
+        let way = CablewayWay(up)
+        #expect(abs(way.at(0).sea - 505) < 0.1 && abs(way.at(long).sea - 806) < 0.1)
+        var last = way.at(0)
+        for s in stride(from: 1.0, through: long, by: 1) {
+            let now = way.at(s)
+            #expect(LiveGeo.distM(now.place, last.place) < 2.5 && abs(now.sea - last.sea) < 1, "\(s)")
+            last = now
+        }
+        #expect(CablewayWay.line(up).count > 50)
+    }
+
+    @Test func aRideOnARopeSaysHowHighTheFloorIs() async throws {
         let i = try Self.index(), text = Polyline.encode([Self.at(0, 0), Self.at(700, 60)], precision: Polyline.hopPrecision), path = EncodedPath(text), length = path.line.lengthKm * 1000
-        let ride = RideWay(behind: nil, now: path, next: nil, mode: .cableway, length: length, back: 0)
+        var ride = RideWay(behind: nil, now: path, next: nil, mode: .cableway, length: length, back: 0)
         let rides = CablewayRides()
+        var changes = 0
+        rides.changed = { changes += 1 }
+        // (it is looked for away from the main thread)
+        #expect(rides.heights(of: ride, i) == nil && rides.way(path, i) == nil)
+        await rides.settle()
+        #expect(changes == 1 && rides.way(path, i)?.count ?? 0 > 20)
         var h = try #require(rides.heights(of: ride, i))
         #expect(h.rope != nil && !h.hasAside && abs(h.at(0, now: 0).sea - 505) < 0.01)
         h.arm = 4.7
@@ -55,16 +82,28 @@ struct CablewayRideTests {
         var other = ride
         other.now = EncodedPath(Polyline.encode([Self.at(0, 3000), Self.at(700, 3000)], precision: Polyline.hopPrecision))
         #expect(rides.heights(of: other, i) == nil)
+        await rides.settle()
+        #expect(rides.heights(of: other, i) == nil && rides.way(other.now, i) == nil)
+        // (what it goes on to is still being looked for: until then it is on its rope all the same)
+        ride.next = EncodedPath(Polyline.encode([Self.at(700, 60), Self.at(0, 0)], precision: Polyline.hopPrecision))
+        let soon = try #require(rides.heights(of: ride, i))
+        await rides.settle()
+        #expect(rides.heights(of: ride, i)?.version != soon.version)
     }
 
     /// Where the file has no rope a cabin goes straight from station to station, over what sticks out of the land, and never on it; anew when the land is another. A lift does not.
-    @Test func whereNoRopeIsKnownItGoesOverTheLand() throws {
+    @Test func whereNoRopeIsKnownItGoesOverTheLand() async throws {
         let i = try Self.index(), path = EncodedPath(Polyline.encode([Self.at(0, 3000), Self.at(800, 3000)], precision: Polyline.hopPrecision)), length = path.line.lengthKm * 1000
         var ride = RideWay(behind: nil, now: path, next: nil, mode: .cableway, length: length, back: 0)
         // (a valley, a hill of 60 m in the middle of it, and the other side)
-        func land(_ x: Double) -> Double { 500 + x / 4 - 40 * sin(x / 800 * .pi) + 60 * exp(-pow((x - 400) / 60, 2)) }
+        func land(_ x: Double) -> Double {
+            let valley: Double = 40 * sin(x / 800 * Double.pi), out: Double = (x - 400) / 60, hill: Double = 60 * exp(-out * out)
+            return 500 + x / 4 - valley + hill
+        }
         func height(_ c: CLLocationCoordinate2D) -> Double? { land(Self.frame.metres(c).x) }
         let rides = CablewayRides()
+        #expect(rides.heights(of: ride, i, over: (1, { _ in nil })) == nil)
+        await rides.settle()
         #expect(rides.heights(of: ride, i, over: (1, { _ in nil })) == nil)
         #expect(rides.heights(of: ride, i, over: (1, height)) == nil)
         var h = try #require(rides.heights(of: ride, i, over: (2, height)))
@@ -73,7 +112,8 @@ struct CablewayRideTests {
         var last = 0.0, slope = Double.infinity
         for x in stride(from: 0.0, through: length, by: 10) {
             let sea = h.at(x, now: 0).sea
-            #expect(sea > land(x) - 0.5 && (x < 80 || x > length - 80 || sea > land(x) + 7), "\(x)")
+            let over = sea - land(x), isInside = x >= 80 && x <= length - 80
+            #expect(over > (isInside ? 7 : -0.5), "\(x)")
             // (it bends down over a hill, never up: a taut rope)
             if x > 0 { #expect(sea - last < slope + 0.01); slope = sea - last }
             last = sea
@@ -85,7 +125,7 @@ struct CablewayRideTests {
     }
 
     /// The timetable has a straight line 10 m beside the stations: in 3D the cabin is under its rope and turned as that goes, on the flat map it stays on its way, and between the two it glides.
-    @Test func aCabinIsUnderItsRopeInTheWorldAndOnItsWayOnTheFlatMap() throws {
+    @Test func aCabinIsUnderItsRopeInTheWorldAndOnItsWayOnTheFlatMap() async throws {
         let i = try Self.index(), ends = [Self.at(-8, 10), Self.at(706, 70)], rides = CablewayRides(), layout = VehicleLayout()
         let hop = VehicleHop(from: ends[0], to: ends[1], dep: 0, arr: 200, nextSeq: 1, frac: 0.5, t: 100, way: HopWayData(path: Polyline.encode(ends, precision: Polyline.hopPrecision)), mode: .cableway)
         let make = VehicleMake.of(mode: .cableway, category: "GB", operator: "", name: ""), v = MapVehicle(id: "a", hop: hop, make: make, line: ShownLine(category: "GB", number: ""), headsign: "")
@@ -94,13 +134,16 @@ struct CablewayRideTests {
         func placed(_ clock: Double, in3D: Bool) throws -> VehicleLayout.Placed { try #require(layout.place([v], clock: clock, decks: in3D ? decks : nil) { _, _ in .yes }.first) }
         let flat = try placed(100, in3D: false), onWay = Self.frame.metres(try #require(flat.cars?.first).0)
         #expect(abs(onWay.y - (10 + (onWay.x + 8) / 714 * 60)) < 0.5)
+        // (its rope is looked for when it is asked for)
+        _ = try placed(100, in3D: true)
+        await rides.settle()
         var last = flat.middle, p = flat
         for k in 1...40 {
             p = try placed(100 + Double(k) * 0.05, in3D: true)
             #expect(LiveGeo.distM(p.middle, last) < 8, "\(k)")
             last = p.middle
         }
-        let car = try #require(p.cars?.first), rear = Self.frame.metres(car.0), front = Self.frame.metres(car.1), up = try #require(CablewayRide(ends, on: i)), along = try #require(p.along.first)
+        let car = try #require(p.cars?.first), rear = Self.frame.metres(car.0), front = Self.frame.metres(car.1), up = try #require(Self.ride(ends, i)), along = try #require(p.along.first)
         let there = up.at((along.0 + along.1) / 2)
         #expect(simd_distance((rear + front) / 2, Self.frame.metres(there.place)) < 0.05 && abs(simd_distance(rear, front) - make.length) < 0.05)
         #expect(simd_dot(simd_normalize(front - rear), there.toward) > 0.999)
@@ -110,7 +153,7 @@ struct CablewayRideTests {
     }
 
     @Test func aJourneysLineGoesOnTheRope() throws {
-        let i = try Self.index(), way = try #require(i.way([Self.at(-8, 10), Self.at(706, 70)])), r = try #require(i.ropes[0])
+        let i = try Self.index(), way = CablewayWay.line(CablewayRide.all([Self.at(-8, 10), Self.at(706, 70)], on: i)), r = try #require(i.ropes[0])
         #expect(way.count > 20)
         for (a, b) in zip(way, way.dropFirst()) {
             let d = LiveGeo.xy(b, from: a), sea = try #require(i.rope(at: a, toward: SIMD2(d.x, d.y)))
@@ -150,7 +193,7 @@ struct CablewayRideTests {
         for (i, l) in file.lines.enumerated() where l.stops.0 > 0 && l.stops.1 > 0 {
             let s = file.spots[l.spots], a = BridgeFile.place(s.first!.point), b = BridgeFile.place(s.last!.point)
             all += 1
-            if file.line(near: a, b) == i, CablewayRide([a, b], on: index) != nil { found += 1 }
+            if file.line(near: a, b) == i, !CablewayRide.all([a, b], on: index).isEmpty { found += 1 }
         }
         #expect(all > 500 && Double(found) > 0.97 * Double(all), "\(found) of \(all)")
     }
