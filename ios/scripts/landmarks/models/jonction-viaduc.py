@@ -50,7 +50,7 @@ def build(b):
         p = PIERS[0]; m.shaft(b, [(None, p - 3.0, p + 4.0, -LEFT, RIGHT), (z(p) - 18.5, p - 1.0, p + 1.0, -LEFT, RIGHT)], STONE)
     if b.lod == 2: return
     with b.part('railing'):
-        for o, h, rows in ((-7.25, 1.15, (1.0, 0.55)), (3.05, 1.9, (1.0, 0.55, 0.1)), (6.93, 1.85, (1.0, 0.1))): m.rail(b, 9.0, 227.0, o, h, 2.5, rows=rows)
+        for o, h, rows in ((-7.25, 1.15, (1.0, 0.55)), (3.05, 1.9, (1.0, 0.55, 0.1)), (6.93, 1.85, (1.0, 0.25))): m.rail(b, 9.0, 227.0, o, h, 2.5, rows=rows)
     with b.part('masts'):
         for s, h in MASTS:
             for o, to in ((3.1, 0.0), (-6.75, -3.8)): m.mast(b, s, o, h, to, wire=5.2)

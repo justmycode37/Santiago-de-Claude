@@ -18,7 +18,7 @@ CROWN, R = 577.9, 15.0
 
 
 def build(b):
-    m = Bridge('zaehringerbruecke'); z = m.z; top = lambda s: z(s) - TOP
+    m = Bridge('zaehringerbruecke'); z = m.z; top = lambda s: z(s) - (TOP if b.lod == 0 else 1.28)          # (further away the walls go up to the slab: else one looks in through the slit under it)
     with b.part('deck'):
         m.deck(b, 5.8, 6.72, TOP + 0.1, STONE, kerb=(1.2, 0.5), only=(0,), between='paving', soffit=(lambda s: [(-5.8, 0.35), (-5.3, 0.95), (-4.8, 1.3), (-4.8, 2.0), (5.75, 2.0), (5.75, 1.3), (6.25, 0.95), (6.72, 0.35)]) if b.lod == 0 else (lambda s: [(-5.8, 0.35), (-4.8, 1.3), (-4.8, 2.0), (5.75, 2.0), (5.75, 1.3), (6.72, 0.35)]) if b.lod == 1 else None)
     row = [(u + 2.0, v - 2.0, CROWN - R, CROWN) for u, v in zip((-2.0, *PIERS), (*PIERS, 236.0))]

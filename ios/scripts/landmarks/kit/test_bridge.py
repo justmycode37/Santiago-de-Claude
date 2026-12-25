@@ -56,6 +56,8 @@ class Bridges(unittest.TestCase):
 
     def test_a_thin_wall_is_found_where_one_is_said_to_stand(self):
         import check
+        def cutwater(m, b): m.deck(b, 3, 3, 1); m.tower(b, 20.0, [(None, 2.4, 5.9), (99.5, 2.4, 5.9)], 'concrete'); [m.tower(b, 20.0, [(None, 2.6, 2.0), (97.0, 2.6, 2.0)], 'concrete', o=e * 3.9) for e in (-1, 1)]
+        m, T = built(cutwater); q = check.supports(m, T, [20.0]); self.assertEqual(len(q), 1); self.assertTrue(q[0][0] < 20 < q[0][1], q)  # (its cutwaters begin inside the pier: from in there one first meets their backs)
         m, T = built(lambda m, b: (m.deck(b, 3, 3, 1), m.tower(b, 22.13, [(None, 0.16, 2.3), (99.5, 0.16, 2.3)], 'concrete'))); self.assertEqual(len(check.supports(m, T, [30.0])), 0)
         q = check.supports(m, T, [22.0]); self.assertEqual(len(q), 1); self.assertTrue(abs(sum(q[0]) / 2 - 22.13) < 0.06, q)
 
@@ -87,6 +89,18 @@ class Bridges(unittest.TestCase):
             np.savez(Path(d) / 'ground.npz', z=np.full((40, 80), LAND), x0=-5.0, y0=-10.0, step=1.0)
             with mock.patch.object(kb.fr, 'landmark', return_value={}), mock.patch.object(kb.fr, 'folder', return_value=Path(d)), mock.patch.object(kb, 'pieces', return_value=q): m = Bridge('x', '0+1'); one = Bridge('x')
         self.assertAlmostEqual(m.line.length, 30 + float(np.hypot(30, 5)), places=3); self.assertAlmostEqual(m.z(m.line.length), 101.0); self.assertAlmostEqual(one.line.length, 30.0); self.assertAlmostEqual(m.s1, m.line.length + PAST, places=3)
+
+    def test_places_stay_where_they_were_measured_when_the_line_is_drawn_anew(self):
+        import kit.bridge as kb
+        from unittest import mock
+        # Measured along the first line; in the next file it runs the other way round, begins 2 m further out and ends 1 m earlier, 0.4 m further to the side and 0.3 m higher.
+        old, new = np.array([(0, 0, 100.0), (30, 0, 100.6), (60, 0, 100.0)]), np.array([(59, 0.4, 100.32), (30, 0.4, 100.9), (-2, 0.4, 100.26)]); q = [('A', 'road', 6.0, (True, False), new)]; F = kb.fr.Frame(8.0, 47.0)
+        with tempfile.TemporaryDirectory() as d:
+            np.savez(Path(d) / 'ground.npz', z=np.full((40, 90), LAND), x0=-10.0, y0=-20.0, step=1.0)
+            with mock.patch.object(kb.fr, 'landmark', return_value={}), mock.patch.object(kb.fr, 'frame', return_value=F), mock.patch.object(kb.fr, 'folder', return_value=Path(d)), mock.patch.object(kb, 'pieces', return_value=q), mock.patch.dict(kb.AXES, {'x': np.stack(F.to_lonlat(old[:, 0], old[:, 1]), 1).tolist()}): m = Bridge('x')
+        for s in (0.0, 12.5, 30.0, 59.0): np.testing.assert_allclose(m.line.P(s, 1.0, 0)[:2], (s, -1.0), atol=1e-3); self.assertAlmostEqual(m.z(s), float(np.interp(s, new[::-1, 0], new[::-1, 2])), places=3)
+        self.assertAlmostEqual(m.s0, -2.0, places=3); self.assertAlmostEqual(m.s1, 59.02, places=3); self.assertAlmostEqual(m.ways[0][3].cross(*m.line.at(20.0))[0], -0.4, places=3)
+        np.testing.assert_allclose(m.ends(0), (m.s0, m.s1), atol=1e-6)
 
     def test_a_free_end_comes_to_the_land(self):
         import check

@@ -15,12 +15,12 @@ STONE, C, HALF, LEAN, TOP, CROWN = 'rubble', -0.35, 2.0, 0.014, 0.75, 2.3
 
 
 def build(b):
-    m = Bridge('kander-viadukt'); z = m.z; top = lambda s: z(s) - TOP
-    with b.part('deck'): m.deck(b, 3.72, 3.05, TOP + 0.02, 'concrete', kerb=(0.0, 0.3), only=(0,), between='ballast', s0=0.0, s1=m.ways[0][3].length, soffit=(lambda s: [(-3.72, 0.35), (-2.5, 0.77), (1.8, 0.77), (3.05, 0.35)]) if b.lod < 2 else None)
+    m = Bridge('kander-viadukt'); z = m.z; s0, s1 = m.ends(0); top = lambda s: z(s) - TOP
+    with b.part('deck'): m.deck(b, 3.72, 3.05, TOP + 0.02, 'concrete', kerb=(0.0, 0.3), only=(0,), between='ballast', s0=s0, s1=s1, soffit=(lambda s: [(-3.72, 0.35), (-2.5, 0.77), (1.8, 0.77), (3.05, 0.35)]) if b.lod < 2 else None)
     arches = [(p + a / 2, q - c / 2) for (p, a), (q, c) in zip(OLD, OLD[1:])]; first, last = arches[0][0], arches[-1][1]
     with b.part('arches'):
         m.arcade(b, [(u, v, z((u + v) / 2) - CROWN - 0.99 * (v - u) / 2, z((u + v) / 2) - CROWN) for u, v in arches], first - 0.2, last + 0.2, HALF - C, HALF + C, top, STONE, lean=LEAN, n=(16, 9, 3), ends=True)
-        m.dam(b, 0.0, first, HALF - C, HALF + C, top, STONE, (LEAN, LEAN)); m.dam(b, last, m.ways[0][3].length, HALF - C, HALF + C, top, STONE, (LEAN, LEAN))
+        m.dam(b, s0, first, HALF - C, HALF + C, top, STONE, (LEAN, LEAN)); m.dam(b, last, s1, HALF - C, HALF + C, top, STONE, (LEAN, LEAN))
     with b.part('piers'):
         for (s, a), (u0, v0), (u1, v1) in zip(OLD[1:-1], arches, arches[1:]):
             h = max(z((u + v) / 2) - CROWN - 0.99 * (v - u) / 2 for u, v in ((u0, v0), (u1, v1))) + 0.05; m.pier(b, s, h, a, 2 * (HALF + LEAN * (z(s) - TOP - h)), STONE, lean=(0.012, LEAN), o=C)

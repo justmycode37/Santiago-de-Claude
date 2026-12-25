@@ -165,11 +165,16 @@ def deck(m, tris, off=(), high=2.5):
 
 def supports(m, tris, given=(), high=3.0, step=0.25, low=0.2, reach=2.5):
     """Where the model stands on the land: from – to along its axis, `high` metres above the land; around the places `given` finer and lower, for a thin wall on a slope close under the deck.
-    From inside a pier a level ray across the bridge meets the back of a face, to the left and to the right. What does not go down to the land is no support: there, too, something solid has to be within `reach` metres along the bridge (an arch leans)."""
+    From inside a pier a level ray across the bridge meets the back of a face, to the left and to the right, or in all more backs than fronts. What does not go down to the land is no support: there, too, something solid has to be within `reach` metres along the bridge (an arch leans)."""
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]); S = Scene(tris); w = max(abs(o) for q in m.ways for o in m.line.to(*q[3].p[:, :2].T)[1]) + 6; oo = np.arange(-w, w + 0.1, step)
     def inside(ss, high):
         P = np.array([m.line.P(s, o, 0) for s in ss for o in oo]); P[:, 2] = m.land(P[:, 0], P[:, 1]) + high; r = np.repeat([[*m.line.at(s)[1], 0.0] for s in ss], len(oo), axis=0); ok = np.repeat([m.z(s) for s in ss], len(oo)) - P[:, 2] > 2 * high / 3
-        for d in (r, -r): i, _, _, _ = S.hit(P, d); ok &= (i >= 0) & ((n[i] * d).sum(1) > 0)
+        for d in (r, -r):
+            o, k, first, left = P.copy(), np.zeros(len(P), int), np.zeros(len(P), bool), np.flatnonzero(ok)
+            for j in range(12):  # (bodies may stand in each other: a cutwater's own back lies inside its pier)
+                i, t, _, _ = S.hit(o[left], d[left]); hit = i >= 0; left, i, t = left[hit], i[hit], t[hit]; back = (n[i] * d[left]).sum(1) > 0; k[left] += np.where(back, 1, -1); o[left] += d[left] * (t + 1e-3)[:, None]
+                if not j: first[left] = back
+            ok &= first | (k > 0)
         return ss[ok.reshape(len(ss), -1).any(1)]
     def rows(ss, most):
         out = []

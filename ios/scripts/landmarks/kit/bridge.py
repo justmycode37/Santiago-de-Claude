@@ -3,12 +3,14 @@
 A landmark with "bridge": {"pieces": ["72299C31", …], "room": 20} in landmarks.json stands for those pieces of the survey (first eight digits of their UUIDs; `replaces` has the
 same ones). What runs over it takes its height from that file, so the deck of the model has to lie exactly there: `Bridge(id)` gives the lines in the model's frame.
 
-Places are (s, o, z): metres along the axis, metres to its right, metres above sea."""
+Places are (s, o, z): metres along the axis, metres to its right, metres above sea. The axis is the line a bridge was measured along, and stays (axes.json): the survey's pieces are now and then drawn
+the other way round, begin some metres further on or lie half a metre further to the side in the next file, and the places in a script would all be wrong. Only its heights are those of the file of today."""
 import functools, importlib.util, json, math, sys
 import numpy as np
 from . import frame as fr
 
 FILE = fr.HERE.parent.parent / 'Santiago/Resources/Data/Map/bridges.bin'
+AXES = json.loads((fr.HERE / 'axes.json').read_text())            # {landmark: [[longitude, latitude], …]}
 KINDS = ('rail', 'narrow', 'motorway', 'road', 'lane', 'path', 'stairs', 'tram')
 MARGIN = dict(rail=0.8, narrow=0.6, motorway=0.5, road=0.45, lane=0.35, path=0.15, stairs=0.1, tram=0.3)   # as BridgeMesh: a deck is drawn this much wider than it was measured
 GAUGE = dict(rail=0.7175, narrow=0.5, tram=0.5)
@@ -115,11 +117,19 @@ def eased(p, joined, land):
     x, y, z = (np.interp(s, q.s, q.p[:, k]) for k in range(3)); return np.stack([x, y, z + gaps[0] * (1 - soft(s, over[0])) + gaps[1] * (1 - soft(n - s, over[1]))], 1)
 
 
+def measured(xy, ways, mean=False):
+    """The axis a bridge was measured along (places in the model's frame) at the height the ways have today (lines; mean: that between them, else that of the nearest), as far as they reach."""
+    a = Line(np.c_[xy, np.zeros(len(xy))]); ss = [s for w in ways for s in a.to(*w.p[:, :2].T)[0]]; ss = sorted({*ss, *(s for s in a.s if min(ss) < s < max(ss))}); ss = [s for i, s in enumerate(ss) if i == 0 or s - ss[i - 1] > 0.05]; rows = []
+    for s in ss:
+        q, r = a.at(s); c = [w.cross(q, r) for w in ways]; rows.append((*q, np.mean([z for _, z in c]) if mean else min(c, key=lambda k: abs(k[0]))[1]))
+    l = Line(rows); l.s = l.s + ss[0]; return l
+
+
 class Bridge:
     """A bridge's ways and its axis, the bare ground under it, and the parts it is built of. `b` is the Builder."""
 
     def __init__(m, id, axis=None):
-        """axis: which piece the measures run along: its number; several, [0, 1]: the line between them; '0+1': pieces that go on into each other. It runs as the survey's piece does."""
+        """axis: which piece the measures run along: its number; several, [0, 1]: the line between them; '0+1': pieces that go on into each other. Its places are those of axes.json where that has the bridge; else it runs as the survey's piece does."""
         m.flat = {}; m.l = fr.landmark(id); g = np.load(fr.folder(id) / 'ground.npz'); m.gz, m.gx, m.gy, m.gs = g['z'], float(g['x0']), float(g['y0']), float(g['step'])
         m.ways = [(k, w, j, Line(eased(p, j, m.land))) for _, k, w, j, p in pieces(m.l)]; join = isinstance(axis, str); a = [int(i) for i in axis.split('+')] if join else [axis or 0] if not isinstance(axis, (list, tuple)) else axis; m.line = m.ways[a[0]][3]
         if join: m.line = Line(np.concatenate([m.ways[i][3].p for i in a]))
@@ -128,6 +138,7 @@ class Bridge:
             for s in m.line.corners(0.02):
                 q, r = m.line.at(s); c = [m.ways[k][3].cross(q, r) for k in a]; rows.append((*(q + r * np.mean([o for o, _ in c])), np.mean([z for _, z in c])))
             m.line = Line(rows)
+        if id in AXES: m.line = measured(np.stack(fr.frame(m.l).from_lonlat(*np.array(AXES[id]).T), 1), [m.ways[i][3] for i in a], not join and len(a) > 1)
         ends = sorted((float(s), j) for w in m.ways for s, j in zip(m.line.to(*w[3].p[[0, -1], :2].T)[0], w[2])); m.s0, m.s1 = ends[0][0] - PAST * ends[0][1], ends[-1][0] + PAST * ends[-1][1]
 
     # -- the land
@@ -141,6 +152,10 @@ class Bridge:
         return min(m.land(*m.line.P(s + a * along / 2, o + c * across / 2, 0)[:2]) for a in (-1, 0, 1) for c in (-1, 0, 1))
 
     def z(m, s): return m.line.z(s)
+
+    def ends(m, i):
+        """From where to where along the axis the deck of one of its ways goes."""
+        (s0, j0), (s1, j1) = sorted((float(s), j) for s, j in zip(m.line.to(*m.ways[i][3].p[[0, -1], :2].T)[0], m.ways[i][2])); return s0 - PAST * j0, s1 + PAST * j1
 
     def along(m, *i, at=0.0):
         """The same bridge measured along another of its ways (or several that go on into each other), which begins at `at`: a walk below it, a second line that leaves it, a road in two pieces."""

@@ -16,7 +16,7 @@ SUPPORTS = tuple(sorted(PIERS + tuple(p for p, _ in PYLONS)))
 STONE = 'concrete'
 LEFT = ((0, 11.0), (165, 11.0), (195, 9.4), (222, 8.3), (300, 8.4), (370, 8.9), (460, 9.25), (520, 9.6), (610, 9.8), (875, 9.8))
 RIGHT = ((0, 11.0), (300, 10.9), (340, 10.6), (400, 10.25), (460, 10.0), (520, 9.65), (610, 9.45), (875, 9.6))
-TURN, JOINT = 45.0, 698.71                                          # up to here the footway lies beside the deck; here the survey's two pieces of the road meet
+JOINT = 698.71                                                      # here the survey's two pieces of the road meet
 SCREEN = 2.35                                                       # so far inside the edge the windscreen stands
 ROOF = ((697.2, 5.66), (810, 5.62), (830, 6.2), (858, 7.0))
 
@@ -39,10 +39,7 @@ def build(b):
         return [(-l, 1.15), (-l + 0.35, 1.35), (c - 5.0, 1.35), (c - 4.6, d), (c + 4.6, d), (c + 5.0, 1.35), (r - 0.35, 1.35), (r, 1.15)] if b.lod < 2 else [(-l, 1.3), (c - 4.6, d), (c + 4.6, d), (r, 1.3)]
     with b.part('deck'):
         body = lambda s0, s1, only, more=(): m.deck(b, lambda s: left(s) - 0.7, lambda s: right(s) - 0.7, 1.5, STONE, soffit=soffit, only=only, s0=s0, s1=s1, more=more)
-        body(TURN, JOINT, (0, 2) if b.lod < 2 else (0,), [s for s, _ in LEFT + RIGHT] + [225, 245, 600, 620] if b.lod < 2 else [165, 222, 340, 520]); body(JOINT, 767.0, (1, 3)); body(770.4, m.s1, (1,))
-        # at the eastern end the footway comes on from the side, in the west it goes off to the slope
-        m.deck(b, 7.9, lambda s: right(s) - 0.7, 1.5, STONE, soffit=lambda s: [(-8.2, 1.35), (-4.6, 2.45), (4.6, 2.45), (right(s), 1.15)], only=(0,), s1=TURN)
-        w = Bridge('poyabruecke', 2); w.deck(b, 1.75, 1.75, 0.8, STONE, only=(2,), s1=float(w.line.to(*np.array(m.line.P(TURN, -10.3, 0))[:2, None])[0][0]))
+        body(m.s0, JOINT, (0, 2) if b.lod < 2 else (0,), [s for s, _ in LEFT + RIGHT] + [225, 245, 600, 620] if b.lod < 2 else [165, 222, 340, 520]); body(JOINT, 767.0, (1, 3)); body(770.4, m.s1, (1,))      # (in the west the footway goes off to the slope)
         m.deck(b, 5.0, lambda s: right(s) - 0.7, 1.5, STONE, soffit=lambda s: [(-5.0, 2.45), (4.6, 2.45), (5.0, 1.35), (right(s), 1.15)], only=(1,), s0=767.0, s1=770.4)
         y = z(768.0) - 0.305; m.shaft(b, [(y - 1.0, 767.0, 770.4, -13.4, -4.9), (y, 767.0, 770.4, -13.4, -4.9)], STONE, bottom=True)
     with b.part('piers'):
@@ -63,10 +60,10 @@ def build(b):
                     for o, q in ((-left(s) + 1.15, c - 1.3), (right(s) - 1.15, c + 1.3)): e = 0.17 if b.lod < 2 else 0.3; m.beam(b, (p + k * 1.9, q, z(p) + h), (s, o, z(s) + 0.1), e, e, 'white-metal', caps=False)
     with b.part('windscreens'):
         for s0, s1 in ((46.0, 322.4), (326.7, 518.4), (522.8, 697.0)):
-            for e in (-1, 1): m.rail(b, 62.0 if e < 0 and s0 < 50 else s0, s1, (lambda s: -left(s) + SCREEN) if e < 0 else (lambda s: right(s) - SCREEN), 2.75, 6.0, rows=(1.0, 0.66, 0.33), w=0.09)
+            for e in (-1, 1): m.rail(b, 5.0 if e < 0 and s0 < 50 else s0, s1, (lambda s: -left(s) + SCREEN) if e < 0 else (lambda s: right(s) - SCREEN), 2.75, 6.0, rows=(1.0, 0.66, 0.33), w=0.09)
     with b.part('roof'):
         o0, o1 = -9.6, 9.05; t = lambda s: z(s) + roof(s)
-        m.run(b, m.stations(b, 697.2, 858.0, None, [s for s, _ in ROOF[1:-1]]), lambda s: [(o0, t(s) - 0.3), (o0 + 0.6, t(s) - 0.5), (o1 - 0.6, t(s) - 0.4), (o1, t(s) - 0.15), (o1 - 0.2, t(s) + 0.13), (0.0, t(s)), (o0 + 0.2, t(s) - 0.05)], 'steel')
+        m.run(b, m.stations(b, 697.2, 858.0, None, [s for s, _ in ROOF[1:-1]]), lambda s: [(o0, t(s) - 0.3), (o0 + 0.6, t(s) - 0.5), (o1 - 0.6, t(s) - 0.4), (o1, t(s) - 0.15), (o1 - 0.2, t(s) + 0.13), (0.0, t(s)), (o0 + 0.2, t(s) - 0.05)], 'aluminium')   # (not 'steel': from above so dark a tone looks like a road)
         n = b.pick(26, 13, 0); at = lambda i: 698.4 + 155.0 * i / max(n, 1)
         for i in range(n + 1 if n else 0):
             for e in (-1, 1):
