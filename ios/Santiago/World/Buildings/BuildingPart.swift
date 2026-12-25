@@ -40,12 +40,15 @@ final class BuildingPart: WorldPart {
     /// The camera the choice was last made for, and when. New tiles: it is made again.
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
     private var quality = Budget.Quality(), moved: Int?
+    private var landVersion = -1, lastPlane = SIMD2<Double>(.nan, .nan)
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
     /// Houses in the picture are still on their way.
     private var misses = true
     var isReady: Bool { !misses && !isWishing }
+    /// Wishes chosen in the latest `wish` frame (exposed for tests).
+    private(set) var lastWishes: [TileQueue.Wish] = []
     /// `low`: how much of their height the houses still lack.
     private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0 }
     private var draws: [Draw] = []
@@ -64,6 +67,13 @@ final class BuildingPart: WorldPart {
             }
         }
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
+        // Refresh frustum wishes as terrain refines or tilt/plane settles (throttled to 0.1 s, zero wakeups at rest).
+        let groundVersion = world.ground?.version ?? -1
+        if groundVersion != landVersion { (landVersion, isStale) = (groundVersion, true) }
+        let plane = SIMD2(frame.shift, frame.rise)
+        if !(abs(plane.x - lastPlane.x) <= 1 && abs(plane.y - lastPlane.y) <= 0.05 && (plane.y != 1 || lastPlane.y == 1)) {
+            (lastPlane, isStale) = (plane, true)
+        }
         // (no room a while ago: now there may be some)
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
         let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality || reserve != after(world)
@@ -160,9 +170,16 @@ final class BuildingPart: WorldPart {
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
         misses = false
-        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { world.feed.want(source, []); return }
+        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { lastWishes = []; world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
-        let list = BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown)
+        let list = BuildingChoice.wishes(
+            frame, store.sets.sets, limits,
+            reach: min(crowd, limits.reach * world.quality.radius),
+            land: world.height(at: frame.middle) ?? frame.shift,
+            heights: { world.ground?.heightRange(west: $0, south: $1, east: $2, north: $3) },
+            isKnown: store.isKnown
+        )
+        lastWishes = list
         // (from where one stands to a little beyond the middle of the picture)
         let near = TileQueue.rank(away: min(2500, simd_length(frame.eye - SIMD3(frame.anchor.metres(frame.middle), 0)) * 1.4))
         misses = list.contains { $0.rank < near }
