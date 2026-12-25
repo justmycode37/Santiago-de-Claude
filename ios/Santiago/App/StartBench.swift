@@ -146,7 +146,7 @@ nonisolated final class StartBench: @unchecked Sendable {
     private func elapsedMs(_ now: ContinuousClock.Instant = .now) -> Double {
         lock.withLock { s in
             guard s.started else { return 0 }
-            return durationMs(s.t0.duration(to: now))
+            return Self.durationMs(s.t0.duration(to: now))
         }
     }
 
@@ -596,7 +596,7 @@ private final class StartBenchMonitor {
         // Before Core Animation commits (order 0): lets us track commit start if needed.
         preCommitObserver = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in
             MainActor.assumeIsolated {
-                guard let self, attachedToWindow, !didCommitFirstFrame else { return }
+                guard let self, self.attachedToWindow, !self.didCommitFirstFrame else { return }
                 StartBench.mark("first_frame_pre_commit")
             }
         }
@@ -605,16 +605,16 @@ private final class StartBenchMonitor {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let now = ContinuousClock.now
-                if let wake = wakeTime {
+                if let wake = self.wakeTime {
                     StartBench.recordRunLoopBusy(start: wake, end: now)
-                    wakeTime = nil
+                    self.wakeTime = nil
                 }
-                if let hook = nextCommitHook {
-                    nextCommitHook = nil
+                if let hook = self.nextCommitHook {
+                    self.nextCommitHook = nil
                     hook()
                 }
-                if attachedToWindow, !didCommitFirstFrame {
-                    didCommitFirstFrame = true
+                if self.attachedToWindow, !self.didCommitFirstFrame {
+                    self.didCommitFirstFrame = true
                     StartBench.recordFirstFrameCommit()
                     // Schedule an immediate main-queue probe to mark when the first user tap can execute.
                     DispatchQueue.main.async {

@@ -9,7 +9,7 @@ import Testing
 @MainActor @Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct WorldPipelineTests {
     @Test func compilesOffMainCachesLibrariesAndReleasesOnAllIsBuilt() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
-        let source = GroundShader.source + LandShader.source
+        let source = GroundShader.source + LandShader.source + "\n// WorldPipelineTests"
 
         let gpu1 = try #require(WorldGPU(device))
         let lib1 = try await gpu1.library(source)
