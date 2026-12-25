@@ -66,7 +66,10 @@ final class StationPart: WorldPart, WorldRails {
     /// Stops of trams, buses and boats, kept without heights: laid on the land, again when finer land has come, and seen from less far.
     private let onLand: Bool
     private var reach: Double { onLand ? 800 : StationDetail.reach.none }
-    private var limit: Int { onLand ? 8 << 20 : 28 << 20 }
+    /// Optional memory cap override and background-build hook for deterministic tests.
+    var memoryLimit: Int?
+    var beforeMake: (@Sendable (Int) async -> Void)?
+    private var limit: Int { memoryLimit ?? (onLand ? 8 << 20 : 28 << 20) }
     /// How much higher than it is a station counts for what hides what (`forward` in the shader), at least: the land's mesh has the platforms
     /// in it, one slope with the tracks beside them, so it lies up to a platform's height over the ballast. What drives on the tracks takes the same.
     static let before = 1.25
@@ -202,7 +205,7 @@ final class StationPart: WorldPart, WorldRails {
             if s.away < most * 1.1 { s.wanted = now }
         }
         guard coming.count < Self.parallel, full == -.infinity else { return }
-        var room = limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
+        var room = limit - bytes - coming.reduce(0) { $0 + (sizes[$1] ?? 0) } + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
         let land = onLand ? (world.ground as? LandPart)?.store : nil
         func insertPick(_ row: Int, unseen: Int, away: Double, limit slots: Int) {
             if picks.count == slots, let last = picks.last, (last.unseen, last.away) <= (unseen, away) { return }
@@ -271,6 +274,7 @@ final class StationPart: WorldPart, WorldRails {
 
     private func bring(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ land: [LandSheet]?, _ version: Int) async {
         let file = read.file
+        if let hook = beforeMake { await hook(row) }
         guard let made = await Self.make(row, file, alphabet.letters, read.apart, land) else { broken.insert(row); return }
         guard let mesh = made.mesh else { early[row] = version; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
