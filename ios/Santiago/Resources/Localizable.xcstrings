@@ -469,6 +469,50 @@
         }
       }
     },
+    "%@ from the end": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ab Ziel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ depuis l’arrivée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ dall’arrivo"
+          }
+        }
+      }
+    },
+    "%@ from the start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ab Start"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ depuis le départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ dalla partenza"
+          }
+        }
+      }
+    },
     "%@ goes on to": {
       "localizations": {
         "de": {
@@ -6477,6 +6521,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "A %@"
+          }
+        }
+      }
+    },
+    "At the start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Am Start"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla partenza"
           }
         }
       }
@@ -30602,6 +30668,28 @@
         }
       }
     },
+    "Off the trail": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abseits des Wegs"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hors du sentier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuori dal sentiero"
+          }
+        }
+      }
+    },
     "Off. Turn on “Adjust to how I walk”, or log a walk below (that turns it on).": {
       "extractionState": "manual",
       "localizations": {
@@ -42993,6 +43081,28 @@
         }
       }
     },
+    "Still down": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch hinunter"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da scendere"
+          }
+        }
+      }
+    },
     "Still on the %@?": {
       "localizations": {
         "de": {
@@ -43011,6 +43121,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ancora a bordo: %@?"
+          }
+        }
+      }
+    },
+    "Still to go": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restweg"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reste"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restano"
+          }
+        }
+      }
+    },
+    "Still up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch hinauf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À monter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da salire"
           }
         }
       }
@@ -51107,6 +51261,28 @@
         }
       }
     },
+    "Waiting for GPS…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf GPS…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente du GPS…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa del GPS…"
+          }
+        }
+      }
+    },
     "Waiting for a precise location…": {
       "localizations": {
         "de": {
@@ -51730,6 +51906,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Percorrilo in prima persona"
+          }
+        }
+      }
+    },
+    "Walk on a little to see how far is left.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gehen Sie etwas weiter, um den Rest des Wegs zu sehen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avancez un peu pour voir ce qu’il reste."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prosegui un po’ per vedere quanto manca."
           }
         }
       }
@@ -54426,6 +54624,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sei arrivato alla stazione centrale. Continua con le domande."
+          }
+        }
+      }
+    },
+    "You have reached the end.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziel erreicht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous êtes à l’arrivée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai raggiunto la fine."
+          }
+        }
+      }
+    },
+    "You have reached the start.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start erreicht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous êtes au départ."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai raggiunto la partenza."
           }
         }
       }
