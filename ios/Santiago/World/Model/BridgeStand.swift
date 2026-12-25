@@ -45,7 +45,9 @@ nonisolated extension BridgeMesh {
 
     // MARK: Which
 
-    func plan(_ line: Line, _ structure: BridgeFile.Structure, _ build: Int?, _ kind: Kind, thick: Double, own: (Int) -> Bool) -> Stand {
+    func plan(_ line: Line, _ given: BridgeFile.Structure, _ build: Int?, _ kind: Kind, thick: Double, own: (Int) -> Bool) -> Stand {
+        // (nearly every truss under a road or a path that nothing is measured of is in the walls of a covered bridge of wood, and that is there with the houses)
+        let structure = given == .truss && !kind.isRail && build.map({ index.file.builds[$0].depth <= 0 }) ?? true ? .beam : given
         var out = Stand(structure: structure, thick: thick)
         let l = line.length
         guard line.points.count > 1, !structure.isBank else { return out }

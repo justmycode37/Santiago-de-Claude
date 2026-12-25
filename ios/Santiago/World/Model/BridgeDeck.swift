@@ -18,6 +18,12 @@ nonisolated extension BridgeMesh {
     /// Metres an end comes down or up, for so many it lies under the land. Up only a little: a bank may cover the end of a deck, but no road leaps up before it.
     static func comes(_ gap: Double) -> Double { abs(gap) < most ? min(gap, 0.6) : 0 }
 
+    /// How high the land is that an end comes down to: what is under it, or up to 3 m behind it where that is higher, for the land is drawn more roughly than an abutment's edge is, and has fallen away there already. Never higher than the end is itself.
+    static func bank(_ end: Double, under: Double, behind: (Double) -> Double?) -> Double {
+        guard under < end - 0.25 else { return under }
+        return max(under, min(end - 0.06, max(behind(1.5) ?? under, behind(3) ?? under)))
+    }
+
     /// A line as high as it is drawn, and how it lies at its ends.
     struct Rest {
         var line: Line
@@ -34,7 +40,7 @@ nonisolated extension BridgeMesh {
         for e in 0..<2 where !(e == 0 ? goesOn.first : goesOn.last) {
             let end = e == 0 ? given.points.first! : given.points.last!
             guard let l = ground(SIMD2(end.x, end.y)) else { continue }
-            let off = l + 0.06 - end.z, gap = stays ? 0 : Self.comes(off)
+            let back = given.at(e == 0 ? 0 : whole).d * (e == 0 ? -1 : 1), off = Self.bank(end.z, under: l) { ground(SIMD2(end.x, end.y) + back * $0) } + 0.06 - end.z, gap = stays ? 0 : Self.comes(off)
             (out.lands[e], out.hangs[e]) = (off - gap > -0.35 && off - gap < Self.most, off - gap < -0.35)
             guard abs(gap) > 0.005 else { continue }
             gaps[e] = gap
