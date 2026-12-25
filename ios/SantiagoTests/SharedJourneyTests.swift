@@ -137,6 +137,29 @@ final class SharedJourneyTests: XCTestCase {
         XCTAssertNil(SharedJourney(fragment: g.joined(separator: "~"))?.via?.place.kanteID)
     }
 
+    func testEveryViaInALink() async throws {
+        let pin = JourneyVia(place: JourneyEnd(title: "Dropped pin", latitude: 46.4801, longitude: 7.5602), stayS: 3600)
+        let lucerne = JourneyVia(place: JourneyEnd(title: "Luzern", latitude: 47.05, longitude: 8.31, kanteID: "st:lu"), stayS: 0)
+        let first = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 47.351935, longitude: 7.907716, kanteID: "st:Parentch:1:sloid:2000"), stayS: 1800)
+        let three = JourneyVia.chain([first, pin, lucerne])!, near = JourneyEnd(title: "Luzern See", latitude: 47.05001, longitude: 8.31, kanteID: "st:see")
+        for (s, n) in [(with(full) { $0.via = .chain([first, pin]) }, 21), (with(full) { $0.via = three }, 26), (with(full) { $0.from = near; $0.via = three }, 27)] {
+            let u = s.link(), o = try XCTUnwrap(read(u))
+            XCTAssertEqual(fields(u).count, n)
+            XCTAssertEqual(o.via, s.via, "every via, in order, with its stay")
+            XCTAssertEqual(o.from.kanteID, n == 27 ? "st:see" : nil)
+            XCTAssertEqual(s.validated()?.via, s.via)
+            XCTAssertNil(SharedJourney(fragment: fields(u).dropLast().joined(separator: "~")))
+        }
+        let four = with(full) { $0.via = .chain([first, first, pin, lucerne]) }
+        XCTAssertNil(four.validated())
+        XCTAssertNil(read(four.link()))
+        // the engine's record holds one: a journey with several is never sent by a short link
+        let sent = await with(full) { $0.via = three }.shareLink(save: { _ in XCTFail("not kept"); return .with { $0.id = "Ab3dE6fG9h" } }, engine: URL(string: "https://engine.test")!)
+        XCTAssertEqual(sent?.short, false)
+        XCTAssertEqual(sent.flatMap { read($0.url) }?.via, three)
+        XCTAssertEqual(try JSONDecoder().decode(SharedJourney.self, from: JSONEncoder().encode(with(full) { $0.via = three })).via, three)
+    }
+
     func testAStartBesideTheEndSaysWhichStationItIs() throws {
         let matte = JourneyEnd(title: "Bern Matte", latitude: 46.94643, longitude: 7.4512, kanteID: "st:matte")
         let muenster = JourneyEnd(title: "Bern Münsterplattform", latitude: 46.94648, longitude: 7.45137, kanteID: "st:muenster")
@@ -234,6 +257,7 @@ final class SharedJourneyTests: XCTestCase {
         XCTAssertNotNil(log.find(with(via(300)) { $0.via!.place.latitude += 0.001 }, now: t0), "the same station")
         XCTAssertNil(log.find(via(1800), now: t0))
         XCTAssertNil(log.find(with(via(300)) { $0.via!.place.kanteID = nil }, now: t0))
+        XCTAssertNil(log.find(with(via(300)) { $0.via = .chain([$0.via!, $0.via!]) }, now: t0), "by another one too")
     }
 
     func testSavedJourneysGoTwoHoursAfterTheyArriveAndAtMostTwentyAreKept() {

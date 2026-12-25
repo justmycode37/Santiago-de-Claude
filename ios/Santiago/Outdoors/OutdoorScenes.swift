@@ -67,6 +67,18 @@ enum OutdoorScenes {
             guard let s = outdoors?.ski, let a = await load(.ski, zermattID), let l = a.lifts.first else { return }
             app.openWay(s, to: .init(title: l.name ?? "Lift", point: l.bottom, area: a.id))
         },
+        // "ski-day:hoch-ybrig" from where you are, else from Bern
+        "ski-day": { app, id in on(.ski); await skiDay(app, id) },
+        // its lifts too (it asks LiftRadar)
+        "ski-day-lifts": { app, id in
+            on(.ski)
+            if let day = await skiDay(app, id) { day.checkLifts() }
+        },
+        // in a minute: nobody can be there by then
+        "ski-day-late": { app, id in
+            on(.ski)
+            if let day = await skiDay(app, id) { day.be(at: AppClock.now.addingTimeInterval(60)) }
+        },
         "piste-map": { _, id in
             on(.ski)
             let id = id.isEmpty ? "aletsch-arena" : id
@@ -148,6 +160,18 @@ enum OutdoorScenes {
         let id = id.isEmpty ? (sport == .ski ? zermattID : corvigliaID) : id
         _ = await load(sport, id)
         app.open(.outdoor(.area(sport, id)))
+    }
+
+    @discardableResult
+    private static func skiDay(_ app: AppModel, _ id: String) async -> SkiDayStore? {
+        let id = id.isEmpty ? "hoch-ybrig" : id
+        guard await load(.ski, id) != nil else { return nil }
+        if !app.location.isKnown { app.from = await DebugScene.place("Bern", app) }
+        app.page = .explore
+        app.open(.outdoor(.skiDay(id)))
+        await until { outdoors?.skiDay(id)?.phase != .comparing }
+        app.from = nil
+        return outdoors?.skiDay(id)
     }
 
     private static func lift(_ app: AppModel, _ sport: Sport, _ id: String, _ name: String) async {

@@ -1047,6 +1047,52 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(store.timeline?.via)
     }
 
+    /// The bodies of the rows on the trip's card, and the list in its options.
+    func testStopsOnTheWayAreAddedMovedAndTakenOff() {
+        func end(_ name: String, _ latitude: Double) -> JourneyEnd { JourneyEnd(title: name, latitude: latitude, longitude: 7.5) }
+        func now() -> [String] { store.vias.map { "\($0.place.title) \($0.stayS / 60)" } }
+        engine.meta?.features = ["via", "via_place"]
+        for (i, name) in ["A", "B", "C", "D"].enumerated() { store.vias.put(end(name, 47 + Double(i) / 100), at: store.vias.count) }
+        XCTAssertEqual(now(), ["A 0", "B 0", "C 0"], "three at most")
+        store.vias.setStay(600, at: 1)
+        store.vias.move(at: 1, to: 0)
+        XCTAssertEqual(now(), ["B 10", "A 0", "C 0"], "a stop takes its stay with it")
+        store.vias.move([0], before: 3)
+        XCTAssertEqual(now(), ["A 0", "C 0", "B 10"], "a list counts the places before it is taken out")
+        store.vias.move([2], before: 1)
+        XCTAssertEqual(now(), ["A 0", "B 10", "C 0"])
+        store.vias.put(end("E", 47.2), at: 1)
+        XCTAssertEqual(now(), ["A 0", "E 10", "C 0"], "another place has the stay of the one before")
+        store.vias.put(end("A", 47), at: 2)
+        XCTAssertEqual(Set(store.vias.rows.map(\.id)).count, 3, "a place that is on the way twice has two rows")
+        store.vias.drop(at: 0)
+        store.vias.move(at: 0, to: 5)
+        store.vias.drop(at: 7)
+        XCTAssertEqual(now(), ["E 10", "A 0"])
+        store.vias.drop(at: 0)
+        store.vias.drop(at: 0)
+        XCTAssertNil(store.via)
+    }
+
+    /// With several none is left out: which one would it be?
+    func testSeveralViasAreRefusedWithTheReason() async {
+        engine.meta?.features = ["via", "via_place"]
+        store.via = .chain([("A", 47.0), ("B", 47.1)].map { JourneyVia(place: JourneyEnd(title: $0.0, latitude: $0.1, longitude: 7.5), stayS: 0) })
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        XCTAssertEqual(engine.plans.last?.via.count, 2)
+        let asked = engine.plans.count
+        engine.plan = { _ in throw KanteError(reason: .refused, code: 3, message: "a via station or place is an end of the journey") }
+        await plan()
+        XCTAssertEqual(engine.plans.count, asked + 1, "not asked again without them")
+        XCTAssertEqual(store.phase, .failed("A via stop is too close to the start or destination. Remove it, or choose one further away."))
+        XCTAssertFalse(store.canRetry)
+        engine.plan = { _ in throw KanteError(reason: .refused, code: 3, message: "two via places in a row are within walking distance") }
+        await plan()
+        XCTAssertEqual(store.phase, .failed("Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both."))
+        XCTAssertEqual(store.vias.count, 2, "they stay, to be changed")
+    }
+
     // MARK: Joining a friend
 
     /// Without a position the app asks for a start.
@@ -1341,6 +1387,37 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(SavedJourneyStore(defaults: defaults).list(now: engine.now).isEmpty)
     }
 
+    /// Ski day opens the very journey it speaks of over its page, and back from it leads there, on whichever page and under whatever card that is.
+    func testAJourneyOfSkiDayIsOpenedOverIt() async {
+        let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), lift = JourneyEnd(title: "Weglosen", latitude: 47.02, longitude: 8.79)
+        let under: [SheetRoute] = [.outdoor(.area(.ski, "hoch-ybrig")), .outdoor(.skiDay("hoch-ybrig"))]
+        let b = Journey(Fx.direct("b", dep: 40))
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        app.page = .explore
+        app.path = under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: b.ridesKey))
+        XCTAssertEqual(app.path, under + [.journeys])
+        await store.settled()
+        XCTAssertEqual(app.path, under + [.journeys, .journeyDetail("b")])
+        XCTAssertEqual(app.to?.name, "Weglosen")
+        // on foot: the trip, without a word that a journey is gone
+        app.path = under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: ""))
+        await store.settled()
+        XCTAssertEqual(app.path, under + [.journeys])
+        XCTAssertNotEqual(store.notice?.text, SharedJourney.Message.gone)
+        // with journeys open under Ski day, back from this one leads to Ski day all the same; the guide of a trip stays where it was
+        app.path = [.tracking("a"), .journeys, .journeyDetail("a")] + under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: b.ridesKey))
+        await store.settled()
+        XCTAssertEqual(app.path, [.tracking("a")] + under + [.journeys, .journeyDetail("b")])
+        // a saved one has nothing under it
+        app.showJourneys([.journeys])
+        app.path = [.outdoor(.area(.ski, "hoch-ybrig")), .journeys]
+        app.showJourneys([.journeys, .journeyDetail("b")])
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+    }
+
     /// What is over leaves the device at the next start; what is under way, or may be by a clock that is wrong, never does.
     func testAJourneyLongOverIsNotKept() {
         let now = Int(Date().timeIntervalSince1970), hour = 3600
@@ -1538,6 +1615,16 @@ final class JourneyStoreTests: XCTestCase {
         store.close()
         XCTAssertEqual(app.to, zurich)
         XCTAssertEqual(store.selected?.id, "a")
+        // another trip, planned meanwhile, does not
+        answer(Fx.direct("x", dep: 20))
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        await plan()
+        store.close()
+        XCTAssertNil(app.to)
+        // and the followed one neither, once it is over
+        (app.from, app.to) = (bern, zurich)
+        answer(Fx.direct("a", dep: 10))
+        await plan()
         store.followedID = nil
         store.close()
         XCTAssertNil(app.to)
@@ -1653,9 +1740,9 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     /// "Replan" while journey `id` is followed.
-    private func replan(_ id: String, here: CLLocationCoordinate2D?, isViaDone: Bool = false) throws {
+    private func replan(_ id: String, here: CLLocationCoordinate2D?, been: Int = 0) throws {
         let trip = try XCTUnwrap(store.followed(id)), t = try XCTUnwrap(store.timelines[id])
-        store.replan(trip.ahead(on: t, place: here.map { _ in StepPlace(i: 1, kmIn: 1) }, here: here, isViaDone: isViaDone, now: engine.now.timeIntervalSince1970), isFromHere: here != nil)
+        store.replan(trip.ahead(on: t, place: here.map { _ in StepPlace(i: 1, kmIn: 1) }, here: here, been: been, now: engine.now.timeIntervalSince1970), isFromHere: here != nil)
     }
 
     func testReplanningLeavesNowFromHere() async throws {
@@ -1686,10 +1773,28 @@ final class JourneyStoreTests: XCTestCase {
         // without GPS it starts where it did
         app.from = bern
         await plan()
-        try replan("b", here: nil, isViaDone: true)
+        try replan("b", here: nil, been: 1)
         await store.settled()
         XCTAssertEqual(app.from, bern)
         XCTAssertNil(store.via)
+    }
+
+    /// The engine answers that there is no way through the new stop: what is followed stays on the page, as without an answer.
+    func testAFollowedTripStaysOnThePageWhereThereIsNoOtherWay() async throws {
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        let trip = try XCTUnwrap(store.followed("a"))
+        engine.plan = { _ in .init() }
+        store.replan(trip.by([JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600)]), isFromHere: false)
+        await store.settled()
+        XCTAssertTrue(store.wentBack)
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertEqual(store.all.map(\.id), ["a"])
+        XCTAssertNil(store.via)
+        XCTAssertEqual(store.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+        // (pulled to refresh there is nothing to stay with)
+        await store.refresh()
+        XCTAssertFalse(store.wentBack)
     }
 
     /// The traveller has closed the trip, or is planning another one, while it is followed: the new way still goes where they are going.
