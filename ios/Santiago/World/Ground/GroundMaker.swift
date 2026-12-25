@@ -51,12 +51,14 @@ final class GroundMaker {
     private var cacheFolder: URL?
     private var cacheMissed: Set<TileKey> = []
     /// Pending ground wishes captured while a page shelf's background directory scan finishes (~0.2 ms), flushed immediately on MainActor so ground queues before NamePart fills `vectortiles.geo.admin.ch`.
-    private var pendingScan: (kind: Kind, wishes: [GroundPages.Wish], hash: Int, frameTime: Double, count: Int, feed: TileFeed, turn: Int)?
+    private var pendingScan: (kind: Kind, wishes: [GroundPages.Wish], hash: Int, frameTime: Double, count: Int, feed: TileFeed, turn: Int, restCount: Int)?
     /// Style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads or hashes style JSON.
     var styleHashes: StyleHashes?
     private var warmingStyleHashes = false
     /// Count of opened page cache shelves (exposed for tests).
     var openPageShelfCount: Int { pageShelves.count }
+    /// Whether any opened page cache shelf is still completing its initial directory scan (exposed for tests).
+    var hasScanningShelf: Bool { pageShelves.values.contains(\.isScanning) }
     /// Whether `key` is currently marked as a cache miss (exposed for tests).
     func isCacheMissed(_ key: TileKey) -> Bool { cacheMissed.contains(key) }
     /// Seconds of a processor each page took, for the numbers.
@@ -179,9 +181,19 @@ final class GroundMaker {
     private func scanAndAsk(_ kind: Kind, _ wishes: [GroundPages.Wish], hash: Int, frameTime: Double, count: Int, feed: TileFeed, startCached: Bool) -> Bool {
         let maxWorkers = 4
         missing.removeAll(keepingCapacity: true)
+        // Hoist the at-most-two page shelves and scanning state outside the 48-wish loop so Frame 1 avoids repeated lock acquisitions.
+        let hasSplitShelves = kind.look != kind.coarse
+        let coarseShelf = pageShelf(for: kind, usesDecks: false)
+        let fineShelf = hasSplitShelves ? pageShelf(for: kind, usesDecks: true) : coarseShelf
+        let coarseScanning = coarseShelf?.isScanning ?? false
+        let fineScanning = fineShelf?.isScanning ?? false
         var scanning = false, hasOnDisk = false
         for w in wishes.prefix(48) {
-            if let pageShelf = shelf(kind, w.key), !cacheMissed.contains(w.key) {
+            let usesDecks = hasSplitShelves && w.key.level >= BridgePart.level
+            let pageShelf = usesDecks ? fineShelf : coarseShelf
+            let shelfScanning = usesDecks ? fineScanning : coarseScanning
+            if let pageShelf, !cacheMissed.contains(w.key) {
+                if shelfScanning { scanning = true; continue }
                 let onDisk = pageShelf.isOnDisk(w.key)
                 if onDisk == true {
                     hasOnDisk = true
@@ -201,13 +213,15 @@ final class GroundMaker {
             pendingScan = nil
             (asked, seen, looked) = (frameTime, version, hash)
         } else {
-            pendingScan = (kind, wishes, hash, frameTime, count, feed, turn)
+            pendingScan = (kind, wishes, hash, frameTime, count, feed, turn, feed.restCount)
         }
-        let keys = Set(missing.keys)
-        if (!scanning || !keys.isEmpty), (keys != wanted || frameTime - told > 1 && !keys.isEmpty) {
-            (wanted, told) = (keys, frameTime)
-            for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
-                feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
+        if !scanning || !missing.isEmpty {
+            let keys = Set(missing.keys)
+            if keys != wanted || frameTime - told > 1 && !keys.isEmpty {
+                (wanted, told) = (keys, frameTime)
+                for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
+                    feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
+                }
             }
         }
         if startCached, hasOnDisk { feed.arrived() }
@@ -216,7 +230,7 @@ final class GroundMaker {
 
     /// Immediately dispatches ground vector wishes (or starts warm-cache page unpacks) once a page shelf's initial directory scan finishes (~0.2 ms) instead of waiting for the next frame.
     private func flushPendingScan() {
-        guard let pending = pendingScan, pending.turn == turn, self.kind == pending.kind else {
+        guard let pending = pendingScan, pending.turn == turn, self.kind == pending.kind, pending.restCount == pending.feed.restCount else {
             pendingScan = nil
             return
         }

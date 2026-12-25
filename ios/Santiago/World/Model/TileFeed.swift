@@ -115,6 +115,8 @@ final class TileFeed {
     private let slow: PriorityGate
     private let proofs = TileProofs()
     private(set) var counts = Counts()
+    /// Monotonic counter incremented by `rest()` so delayed callbacks (e.g. `GroundMaker.flushPendingScan`) drop work from before a rest.
+    private(set) var restCount = 0
     /// Something is ready: the world wants a frame.
     var arrived: () -> Void = {}
     /// Low Data Mode: lowers network concurrency to respect constrained links.
@@ -191,6 +193,7 @@ final class TileFeed {
 
     /// Nobody sees the world: nothing more is loaded for it.
     func rest() {
+        restCount += 1
         queue.rest()
         cancel()
         retry?.cancel()
@@ -713,6 +716,7 @@ private nonisolated final class ShelfJournal: Sendable {
 
     func read(_ k: TileKey) -> TileShelf.Kept? { state.withLock { $0.pending[k]?.kept } }
     func has(_ k: TileKey) -> Bool { state.withLock { $0.pending[k] != nil || $0.written.contains(k) } }
+    var isEmpty: Bool { state.withLock { $0.pending.isEmpty && $0.written.isEmpty } }
     func isCurrent(_ k: TileKey, gen: UInt64) -> Bool { state.withLock { $0.latest[k] == gen } }
 
     func stage(_ k: TileKey, _ kept: TileShelf.Kept) -> UInt64 {
@@ -822,6 +826,7 @@ nonisolated final class TileShelf: Sendable {
     private func file(_ k: TileKey) -> URL { folder.appending(path: "\(k.level)-\(k.x)-\(k.y)", directoryHint: .notDirectory) }
 
     /// Fast O(1) presence hint: true = known on disk or staged, false = known absent, nil = initial scan still running.
+    var isScanning: Bool { state.withLock { !$0.indexReady } && journal.isEmpty }
     func isOnDisk(_ k: TileKey) -> Bool? {
         if journal.has(k) { return true }
         return state.withLock { s in s.indexReady ? s.index.contains(k) : nil }
