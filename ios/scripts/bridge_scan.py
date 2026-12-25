@@ -31,7 +31,11 @@ BY_HAND = {0x9FC3B7C5: 592.9, 0x1C110C85: 649.4}
 def get(url, first=None, last=None):
     for again in (8, 4, 2, 1, 0):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT | ({"Range": f"bytes={first}-{last}"} if last else {})), timeout=60) as r: return r.read()
+            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT | ({"Range": f"bytes={first}-{last}"} if last else {})), timeout=60) as r:
+                data = r.read()
+                # (a server that sends the whole file, or not all of the part, would give heights of another place; a file may end before the part does)
+                if last and (r.status != 206 or len(data) != min(last + 1, int(r.headers["Content-Range"].split("/")[1])) - first): raise OSError(f"{url}: not the part asked for")
+                return data
         except OSError:
             if not again: raise
             time.sleep(10 / again)
@@ -74,7 +78,8 @@ def raster(name, places):
         tags[tag] = head[v:v + size] if code == "s" else struct.unpack(order + code * count, head[v:v + size])
     wide, side, starts, sizes, pixel, (_, _, _, west, north, _) = tags[256][0], tags[322][0], tags[324], tags[325], tags[33550][0], tags[33922]
     if tags[258][0] != 32 or tags[339][0] != 3 or tags[259][0] != 5 or tags.get(317, (1,))[0] != 1: raise ValueError(f"{name}: another kind of picture")
-    x, y = ((places[:, 0] - west) / pixel).astype(int), ((north - places[:, 1]) / pixel).astype(int)
+    # (down, not towards nought: a place just beside the picture is none of its first ones)
+    x, y = np.floor((places[:, 0] - west) / pixel).astype(int), np.floor((north - places[:, 1]) / pixel).astype(int)
     out, across = np.full(len(places), np.nan, np.float32), -(-wide // side)
     ok = (x >= 0) & (y >= 0) & (x < wide) & (y < tags[257][0])
     part = np.where(ok, y // side * across + x // side, -1)
@@ -200,12 +205,13 @@ def compared(lines, some, kinds, cache, name):
     return {some[j]: (S[j], c) for j, c in out.items()}, {some[j] for j in moved}, words
 
 
-def led(raw, moved, some):
+def led(raw, moved, some, still={}):
     """What is added to each line so that those that meet still do: the moved ones by their own, what joins them (at an end or on the way: a stair, a ramp, the next bridge) as much as they are there, and ever less over `TAPER` metres. An end that lies on the land stays there.
     - Parameters:
         - raw: the lines as the survey has them; those that meet have the same point there
         - moved: {line: (metres along it, what is added)}
         - some: the lines there are
+        - still: {line: the same} of those that are measured, too, and stay: what they say where they meet a moved one counts as much
     - Returns: {line: (metres along it, what is added)}"""
     from bridge_gaps import run
     from swiss_land import land
@@ -233,7 +239,10 @@ def led(raw, moved, some):
     says, tips = collections.defaultdict(list), {key(raw(i)[e]) for i in moved for e in (0, -1)}
     for i, (s, c) in moved.items():
         for r, k in meets(i).items(): says[k].append(float(np.interp(r, s, c)))
-    at = {k: 0.0 if o and k in tips else float(np.mean(says[k])) for k, o in zip(says, lies(list(says)))}
+    for k in says:
+        for i in {*ends.get(k, ()), *through.get(k, ())}:
+            if i in still and i not in moved: says[k].append(float(np.interp(next(r for r, q in meets(i).items() if q == k), *still[i])))
+    at = {k: 0.0 if o and k in tips else float(np.median(says[k])) for k, o in zip(says, lies(list(says)))}
     # From there on along what joins them.
     out, queue, done = {}, collections.deque(k for k in at if at[k]), set(moved)
     while queue:
@@ -255,11 +264,15 @@ def led(raw, moved, some):
         queue.popleft()
     for i, (s, c) in moved.items():
         m, own = meets(i), c
-        t = min(TAPER, max(max(m) / 2, 0.1))
-        s = np.unique(np.concatenate([s, list(m)]))
-        c = own = np.interp(s, moved[i][0], own)
-        for r, k in m.items(): c = c + (at[k] - np.interp(r, s, own)) * np.clip(1 - np.abs(r - s) / t, 0, 1)
-        out[i] = s, c
+        # (from each place where it meets another to the next one: straight, or down to nothing in between where they are far enough apart)
+        there = sorted(m)
+        less, bend = [at[m[r]] - float(np.interp(r, s, own)) for r in there], []
+        for (r, a), (q, b) in zip(zip(there, less), zip(there[1:], less[1:])):
+            t = min(TAPER, (q - r) / 2)
+            bend += [(r, a)] + ([(r + t, 0.0), (q - t, 0.0)] if q - r > TAPER else [])
+        bend = np.array(bend + [(there[-1], less[-1])])
+        s = np.unique(np.concatenate([s, bend[:, 0]]))
+        out[i] = s, np.interp(s, moved[i][0], own) + np.interp(s, *bend.T)
     return {i: few(s, c) for i, (s, c) in out.items() if np.abs(c).max() > 0.03}
 
 
@@ -318,7 +331,7 @@ if __name__ == "__main__":
         cell = lambda p: np.floor(p[:, 0] / 40).astype(int) * 100000 + np.floor(p[:, 1] / 40).astype(int)
         round_ = np.unique(np.concatenate([cell(bridge_gaps.at(r[i], np.arange(0, bridge_gaps.run(r[i])[-1] + 10, 10.0))) for i in moved] or [np.zeros(0, int)]))
         close = np.unique(np.repeat(np.arange(len(r)), r.t["counts"])[np.isin(cell(r.points), (round_[:, None] + [a * 100000 + b for a in (-1, 0, 1) for b in (-1, 0, 1)]).ravel())])
-        own = led(lambda i: r[i], moved, [i for i in close.tolist() if len(r[i]) > 1])
+        own = led(lambda i: r[i], moved, [i for i in close.tolist() if len(r[i]) > 1], found)
         worst = sorted(moved, key=lambda i: -np.abs(moved[i][1]).max())
         print(f"{name}: {len(some)} bridges, {len(found)} measured by the scan, half of them within {np.median([np.median(np.abs(c)) for _, c in found.values()]):.2f} m, nine tenths within {np.quantile([np.median(np.abs(c)) for _, c in found.values()], 0.9):.2f} m; "
               f"{len(off)} more than {MOVES} m off and {len(more)} beside them are moved, {len(own) - len(moved)} lines that join them are led there; not measured: " + ", ".join(f"{n} {w}" for w, n in words.most_common()))
