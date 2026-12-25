@@ -68,15 +68,6 @@ nonisolated struct TileQueue: Sendable {
     /// Current priority rank of a wanted job, if still queued.
     func rank(of job: Job) -> Float? { wishes[job] }
 
-    /// Whether any queued urgent ground job (`rank < urgentGroundRank`, not running, not backed off, not paused) satisfies `keep`.
-    /// Only inspects `urgentGroundWishes` (<= ~20 entries, empty once ground is loaded) rather than all queued wishes.
-    func hasRunnableUrgentGround(now: Double, matching keep: (Job) -> Bool) -> Bool {
-        guard !urgentGroundWishes.isEmpty else { return false }
-        return urgentGroundWishes.keys.contains { job in
-            !running.contains(job) && (failed[job]?.until ?? 0) <= now && (pauses[job.source] ?? 0) <= now && keep(job)
-        }
-    }
-
     /// Number of queued urgent ground jobs matching `keep` (O(1) scan over `urgentGroundWishes`).
     func runnableUrgentGroundCount(now: Double, matching keep: (Job) -> Bool) -> Int {
         guard !urgentGroundWishes.isEmpty else { return 0 }

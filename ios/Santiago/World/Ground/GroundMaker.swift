@@ -511,6 +511,8 @@ nonisolated struct VectorSource: TileSource {
     let limit = 40_000_000
     let isGround: Bool
     var countsTowardUpload: Bool { false }
+    /// `vectortiles.geo.admin.ch` serves `.pbf` with `Content-Encoding: gzip` (~2:1).
+    var isCompressedOnWire: Bool { true }
     init(name: String, isGround: Bool = false) { (self.name, self.isGround) = (name, isGround) }
     private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
                                               "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
