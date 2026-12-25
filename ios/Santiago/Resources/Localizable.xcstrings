@@ -17143,6 +17143,28 @@
         }
       }
     },
+    "Following a vehicle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrzeug wird mitverfolgt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivi d’un véhicule"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veicolo seguito"
+          }
+        }
+      }
+    },
     "Follows it on the map": {
       "localizations": {
         "de": {
@@ -42928,6 +42950,28 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Stop following %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nicht mehr mitverfolgen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus suivre %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smetti di seguire %@"
+          }
+        }
+      }
     },
     "Stop indoors": {
       "localizations": {

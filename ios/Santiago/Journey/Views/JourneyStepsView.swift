@@ -45,7 +45,7 @@ struct JourneyStepsView: View {
                     case .place(let p): PlaceStep(place: p, goesOn: p.kind == .to && after != nil)
                     case .walk(let w): WalkStep(item: w, isActive: isActive, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, isActive: isActive, focus: $focus, open: $open)
-                    case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), focus: $focus, open: $open)
+                    case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), from: timeline.rides[r.ride].from.seq, coaches: CoachQuery(timeline.rides[r.ride]), focus: $focus, open: $open)
                     }
                 }
                 .background(alignment: .top) { if let step, !items[..<n].contains(where: { self.step($0) == step }) { Color.clear.frame(height: 1).id(StepAnchor(step: step)) } } // (behind it: an id of its own would make the row anew)
@@ -563,13 +563,17 @@ private struct LadderRow<Main: View>: View {
 private struct RideStep: View {
     let item: RideItem
     let vehicle: String?
+    /// The stop it is boarded at, in its trip.
+    let from: UInt32
     let coaches: CoachQuery?
     @Binding var focus: StepFocus?
     @Binding var open: Set<String>
 
     @Environment(AppModel.self) private var app
+    @Environment(LiveVehiclesStore.self) private var vehicles
 
     private func rail(_ line: ShownLine) -> Rail { .line(Rail.ink(line)) }
+    private func followed(_ key: String) -> LiveVehiclesStore.FollowedRide { .init(key: key, line: item.line, headsign: item.headsign, board: from) }
 
     var body: some View {
         let own = rail(item.line)
@@ -604,11 +608,16 @@ private struct RideStep: View {
     @ViewBuilder private var main: some View {
         if let trouble = item.trouble { SpareBox(level: .missed) { Text(verbatim: trouble).fontWeight(.bold) }.padding(.bottom, 4) }
         if let vehicle, item.trouble == nil {
-            Button { app.open(.vehicle(vehicle)) } label: { RideLine(line: item.line, headsign: item.headsign, isTracked: true) }
+            let isOn = vehicles.ride?.key == vehicle
+            Button {
+                if !isOn { focus = StepFocus(step: item.step) }
+                vehicles.toggle(followed(vehicle))
+            } label: { RideLine(line: item.line, headsign: item.headsign, isTracked: true, isOn: isOn) }
                 .buttonStyle(PressFade())
+                .onChange(of: vehicle) { was, now in if vehicles.ride?.key == was { vehicles.go(with: followed(now)) } }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text("Follow \(item.line.label) to \(item.headsign) on the map"))
-                .accessibilityAddTraits(.isButton)
+                .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         } else { RideLine(line: item.line, headsign: item.headsign) }
         if let split = item.split { StepNoteView(note: split) }
         if let stand = item.stand, stand.urgent { standCard(stand) }
@@ -762,6 +771,8 @@ private struct RideLine: View {
     let line: ShownLine
     let headsign: String
     var isTracked = false
+    /// The map goes along with it.
+    var isOn = false
 
     var body: some View {
         HStack(spacing: 5) {
@@ -775,12 +786,13 @@ private struct RideLine: View {
         .padding(.vertical, 6).padding(.leading, 6).padding(.trailing, 8)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { if isOn { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.ink, lineWidth: 2) } }
         .padding(.top, 2).padding(.bottom, 4)
         .accessibilityElement(children: .combine)
     }
 
     private var name: some View { Text(verbatim: headsign).sheetType(16).foregroundStyle(Palette.ink).multilineTextAlignment(.leading) }
-    @ViewBuilder private var cue: some View { if isTracked { Text("Track live").sheetType(12, 700).foregroundStyle(Palette.accentInk).fixedSize() } }
+    @ViewBuilder private var cue: some View { if isTracked { Text(isOn ? "Following" : "Track live").sheetType(12, 700).foregroundStyle(isOn ? Palette.ink : Palette.accentInk).fixedSize() } }
 }
 
 /// A card that is a button: darker while pressed.

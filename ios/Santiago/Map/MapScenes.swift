@@ -32,7 +32,8 @@ enum MapScenes {
         },
         "map-3d": { app, at in
             app.homeDetent = .low
-            go(app, at, or: CLLocationCoordinate2D(latitude: 46.9466, longitude: 7.4440), zoom: 16, pitch: 60, heading: 30)
+            let photo = at == "satellite"
+            go(app, photo ? "" : at, or: CLLocationCoordinate2D(latitude: 46.9466, longitude: 7.4440), zoom: 16, pitch: 60, heading: 30, style: photo ? .satellite : .standard)
         },
         // what runs now, from the engine
         "map-vehicles": { app, at in

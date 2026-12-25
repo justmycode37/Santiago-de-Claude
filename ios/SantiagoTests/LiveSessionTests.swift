@@ -162,7 +162,7 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: "under")
         let host = app.map.hostView(), layer = JourneyMapLayer(app: app, tracking: tracking), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         host.view.frame = screen.bounds
-        app.map.setCamera(center: way[0], zoom: 15, duration: 0)
+        app.map.setCamera(center: way[0], zoom: 17, duration: 0) // (from further away a ride is drawn as on a plan, without signs)
         app.map.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
@@ -170,10 +170,10 @@ final class LiveSessionTests: XCTestCase {
         func tunnels() -> Int { host.surfaces.lazy.flatMap(\.shapes.values).reduce(0) { $0 + $1.shape.tunnels.count } }
         await until("its platform is on the map") { sign() != nil }
         await turns()
-        XCTAssertEqual(sign(), .stops)
+        XCTAssertEqual(sign(), .pins)
         XCTAssertEqual(tunnels(), 0)
         host.world = MapHostTests.World("world")
-        app.map.setCamera(zoom: 15.2, duration: 0)
+        host.showsFlat = false // (as the real one says once it covers the flat map)
         await until("the tunnel is found") { tunnels() > 0 }
         XCTAssertEqual(sign(), .pins)
         app.map.remove(layer)
@@ -742,6 +742,30 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(vehicles.isBusy)
         vehicles.setActive(false)
         vehicles.close("trip|2026-12-08")
+    }
+
+    /// A tap on a ride of the journey: the map goes along, the sheet makes room; a second tap or a finger on the map ends all of it.
+    func testARideIsFollowedOverTheMap() {
+        let vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil))
+        func ride(_ key: String) -> LiveVehiclesStore.FollowedRide { .init(key: key, line: ShownLine(Kante_V1_Line(), to: "Zug"), headsign: "Zug", board: 1) }
+        app.detent = .full
+        vehicles.toggle(ride("trip|2026-12-08"))
+        XCTAssertEqual(app.detent, .low)
+        XCTAssertEqual([vehicles.followedKey, vehicles.selectedKey, vehicles.ride?.key], ["trip|2026-12-08", "trip|2026-12-08", "trip|2026-12-08"])
+        // (it goes on as another train)
+        vehicles.go(with: ride("next|2026-12-08"))
+        XCTAssertEqual([vehicles.followedKey, vehicles.ride?.key], ["next|2026-12-08", "next|2026-12-08"])
+        vehicles.toggle(ride("next|2026-12-08"))
+        XCTAssertNil(vehicles.followedKey)
+        XCTAssertNil(vehicles.selectedKey)
+        XCTAssertNil(vehicles.ride)
+        XCTAssertFalse(vehicles.isBusy)
+        // something else takes the camera
+        vehicles.toggle(ride("trip|2026-12-08"))
+        app.map.takeCamera(self, losesTo: []) {}
+        XCTAssertNil(vehicles.ride)
+        XCTAssertNil(vehicles.selectedKey)
+        app.map.releaseCamera(self)
     }
 
     /// The train is followed, the phone goes into the pocket for more than two minutes and comes out again: the map stays where the train was until
