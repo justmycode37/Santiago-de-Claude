@@ -230,7 +230,7 @@ struct TunnelTests {
         case 0: return simd_length(LocalFrame(CLLocationCoordinate2D(latitude: 46.6628, longitude: 8.5888)).metres(f.place))
         case 1: return holes.count == 1 && one.deep < 1.05 ? -abs(TunnelMouth(file, f, one)?.lean ?? 0) : 9
         case 2: return one.deep < 30 ? -one.deep : 9
-        // (of two that stand free and come closer to each other the land beside the one may reach a hand's breadth into the other, right where the slope takes them in: 27 m in, beside Aarau's station. In a front they do not)
+        // (of two that stand free and come closer to each other the land beside the one may reach a hand's breadth into the other, right where the slope takes them in: 27 m in, beside Aarau's station: `noLandIsSeenWhereTwoTubesMeet`. In a front they do not)
         case 3: return holes.count == 2 && holes.allSatisfy { $0.deep < 1.05 } ? f.fill - Double(f.wings.count) : 99
         case 4: return holes.count == 1 && !one.isArch && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
         // (another front stands close beside it, so its wall ends right beside the opening)
@@ -277,6 +277,34 @@ struct TunnelTests {
             if hit(eye, to, whole) == nil { open += 1 }
         }
         #expect(open == 0, "\(name): \(open) of \(asked) looks go through")
+    }
+
+    /// Beside Aarau's station two tubes that stand free are in one front and come closer to each other. Where the slope takes them in, 27 m in, the land beside the one reaches half a metre into the other: the lining of its own tube is before it, and nobody sees it.
+    /// (The camera tilts by 60° at most, and looks at nothing flatter than 11° over the ground. On the real tile 8 of 128 places of it are seen from 4° up and less, 2 cm wide, and none from 8° on.)
+    @Test func noLandIsSeenWhereTwoTubesMeet() throws {
+        let index = try #require(Self.whole), file = index.file, at = LocalFrame(CLLocationCoordinate2D(latitude: 47.39033, longitude: 8.04792))
+        let n = file.fronts.indices.min { simd_length(at.metres(file.fronts[$0].place)) < simd_length(at.metres(file.fronts[$1].place)) }!, f = file.fronts[n], b = try built(index, n)
+        #expect(file.holes[f.holes].count == 2 && file.holes[f.holes].allSatisfy { $0.deep > 20 })
+        var asked = 0, seen = 0
+        for h in file.holes[f.holes] {
+            let m = try #require(TunnelMouth(file, f, h)), way = m.way, start = SIMD2(m.line[0].x, m.line[0].y)
+            func place(_ inside: Double, _ aside: Double, _ up: Double) -> SIMD3<Double> { let q = start + way * inside + m.right * aside; return SIMD3(simd_dot(q, f.right), simd_dot(q, f.inward), m.line[0].z + up) }
+            func boxes(_ some: [[SIMD3<Double>]]) -> [(t: [SIMD3<Double>], low: SIMD3<Double>, high: SIMD3<Double>)] { some.map { ($0, simd_min(simd_min($0[0], $0[1]), $0[2]), simd_max(simd_max($0[0], $0[1]), $0[2])) } }
+            let land = boxes(b.land), front = boxes(b.front)
+            for up in [8.0, 14, 25] { for turn in [-40.0, -20, 0, 20, 40] {
+                let a = up * .pi / 180, c = turn * .pi / 180, eye = place(-60 * cos(a) * cos(c), 60 * cos(a) * sin(c), 2 + 60 * sin(a))
+                for i in 0..<10 { for high in [0.1, 0.4, 0.7, 0.85] {
+                    let end = place(m.step + 1, (Double(i) / 4.5 - 1) * 0.95 * h.wide / 2, high * h.high), low = simd_min(eye, end), top = simd_max(eye, end)
+                    func first(_ some: [(t: [SIMD3<Double>], low: SIMD3<Double>, high: SIMD3<Double>)]) -> Double? { hit(eye, end, some.filter { all($0.low .<= top) && all($0.high .>= low) }.map { $0.t }) }
+                    asked += 1
+                    // (whether the first thing one meets is land, and that is in the tube)
+                    guard let on = first(land), on < first(front) ?? 2 else { continue }
+                    let q = eye + (end - eye) * on, v = f.right * q.x + f.inward * q.y - start
+                    if simd_dot(v, way) > 0.8, abs(simd_dot(v, m.right)) < h.wide / 2 - 0.05 { seen += 1 }
+                } }
+            } }
+        }
+        #expect(asked == 1200 && seen == 0, "\(seen) of \(asked)")
     }
 
     /// The land has a gallery's roof as its own, sharp at its edge. It goes: there is a way below it one sees from the open side, and over it a roof as high as before; looked at from above nothing is open.
