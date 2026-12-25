@@ -608,6 +608,79 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.plans.count, asked)
     }
 
+    /// It is found by where they stood as it was kept. By now they are elsewhere: another plan goes from there, as soon as that is known, and is not
+    /// made for that alone.
+    func testAKeptJourneyIsPlannedAnewFromWhereTheyAre() async throws {
+        func here(_ lat: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now)) }
+        app.from = nil
+        here(46.9461)
+        answer(Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b")), kept = store.keepable(t, of: own)
+        let k = KeptTrip(journey: kept, end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
+        for (isReminder, isKnown) in [(true, true), (false, true), (true, false), (false, false)] {
+            let what = "reminder: \(isReminder), position: \(isKnown)"
+            let was = app!
+            app = AppModel(kante: KanteClient(baseURL: nil))
+            withExtendedLifetime(was) {}
+            store = newStore()
+            if isKnown { here(46.99) }
+            guard case .found = isReminder ? await store.reopen(kept) : await store.goOn(k) else { return XCTFail("not there, \(what)") }
+            if !isKnown {
+                XCTAssertNotNil(app.origin, "it has a start all the same, \(what)")
+                here(46.99)
+                store.positionCame()
+            }
+            XCTAssertNil(app.from, what)
+            XCTAssertEqual(try XCTUnwrap(app.origin).coordinate.latitude, 46.99, accuracy: 1e-6, what)
+            let count = engine.plans.count
+            store.planIfNeeded()
+            await store.settled()
+            XCTAssertEqual(engine.plans.count, count, "the same trip, \(what)")
+            await plan()
+            XCTAssertEqual(try XCTUnwrap(engine.plans.last?.from.pos).coordinate.latitude, 46.99, accuracy: 1e-6, what)
+        }
+    }
+
+    /// The trip before was planned from a rough position. Its page looks whether to plan again while the kept journey is being read: that one goes on.
+    func testAKeptJourneyIsNotLostToTheTripBefore() async throws {
+        func here(isRough: Bool) {
+            app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now), isRough: isRough)
+        }
+        answer(Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
+        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
+        app.from = nil
+        here(isRough: true)
+        XCTAssertTrue(app.isStartRough)
+        await plan()
+        here(isRough: false)
+        app.path = []
+        let count = engine.plans.count, resuming = Task { await store.goOn(k) }
+        while app.path.first != .journeys { await Task.yield() }
+        store.planIfNeeded()
+        guard case .found = await resuming.value else { return XCTFail("it is lost") }
+        XCTAssertEqual(engine.plans.count, count)
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+    }
+
+    /// Opened again within a minute: the list has this one journey, and the others are asked for as soon as they come to it.
+    func testTheOthersOfAKeptTripAreAskedForOnItsList() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
+        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
+        store = newStore()
+        engine.now += 60
+        guard case .found = await store.goOn(k) else { return XCTFail("not there") }
+        XCTAssertEqual(store.journeys.map(\.id), ["b"])
+        app.path = [.journeys]
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
+    }
+
     /// A refresh takes the place of the plan it is looked for with: its answer counts.
     func testAKeptJourneyIsFoundThroughAnotherPlan() async throws {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
