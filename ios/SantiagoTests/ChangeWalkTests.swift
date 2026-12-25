@@ -120,6 +120,21 @@ final class ChangeWalkTests: XCTestCase {
         }
     }
 
+    /// Where the walk comes to the platform is worked out once, also where there is no way there; for another way of walking it is another question.
+    func testWhereTheWalkEndsIsLookedForOnce() async {
+        actor Looks { var count = 0; func look() -> Station3D.XY? { count += 1; return nil } }
+        let looks = Looks(), ends = PlatformEnds()
+        for _ in 1...3 {
+            let end = await ends.end(.init(walkKmh: 4.7)) { await looks.look() }
+            XCTAssertNil(end)
+        }
+        var count = await looks.count
+        XCTAssertEqual(count, 1)
+        _ = await ends.end(.init(stepFree: true, walkKmh: 4.7)) { await looks.look() }
+        count = await looks.count
+        XCTAssertEqual(count, 2)
+    }
+
     /// Of a platform whose sectors are known the train's place in them counts, and the way still says which they are.
     func testASpotKeepsItsSectors() throws {
         let bern = try Self.model("bern"), five = try XCTUnwrap(try timeline(Self.changes[1])).t.steps.compactMap(\.arrAt).first { $0.edge?.ref == "5" }
