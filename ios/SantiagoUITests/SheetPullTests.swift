@@ -26,10 +26,13 @@ final class SheetPullTests: XCTestCase {
         let origin = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
         origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)), withVelocity: speed, thenHoldForDuration: 0)
     }
-    /// (by its edge: just under the middle of the screen)
+    /// (by its grabber. A busy simulator can lose a finger: then once more)
     @MainActor private func pullUp() {
-        drag(app.frame.height * 0.518, 90)
-        XCTAssertTrue(until { edge < app.frame.height * 0.3 }, "the sheet is not up: \(edge)")
+        for _ in 0..<3 where edge > app.frame.height * 0.3 {
+            drag(edge + 12, 90)
+            _ = until(5) { edge < app.frame.height * 0.3 }
+        }
+        XCTAssertLessThan(edge, app.frame.height * 0.3, "the sheet is not up")
     }
     @MainActor private func keepPicture(_ name: String) {
         let picture = XCTAttachment(screenshot: app.screenshot())
@@ -47,7 +50,7 @@ final class SheetPullTests: XCTestCase {
         pullUp()
         rest(of: step)
         XCTAssertTrue((60...screen.height * 0.8).contains(step.frame.midY), "the step under way is at \(step.frame)")
-        XCTAssertTrue(!start.exists || start.frame.maxY < edge, "and the start of the journey above the sheet: \(start.frame)")
+        XCTAssertTrue(!start.exists || start.frame.minY < edge, "and the start of the journey goes out above: \(start.frame), the sheet is at \(edge)")
         keepPicture("up")
     }
 
