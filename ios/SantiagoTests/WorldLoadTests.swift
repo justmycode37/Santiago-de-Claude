@@ -2137,7 +2137,6 @@ import Testing
         let gate = Gate()
         let feed = TileFeed(folder: folder, fetch: { url in try await gate.fetch(url) })
         let src3D = feed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
-        let srcGround = feed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
         let srcTreeMap = feed.add(StubSource(name: "tmap", networkHost: "vectortiles.geo.admin.ch", isGround: false)) { _, _ in }
         let wishes3D = (0..<20).map { TileQueue.Wish(key: TileKey(12, $0, 0), rank: Float(100 + $0)) }
 
@@ -2171,12 +2170,12 @@ import Testing
             subFeed.want(sG, gWishes)
             subFeed.want(s3D, mWishes)
             for _ in 0..<200 {
-                if await subGate.active3D >= 10 { break }
+                if await subGate.active3D >= 8 { break }
                 try await Task.sleep(for: .milliseconds(5))
             }
             try await Task.sleep(for: .milliseconds(30))
             let trimmed = await subGate.peak3D
-            #expect(trimmed == 10, "\(label): urgent ground must trim 3d.geo.admin.ch to 10 seats (8 fast + 2 slow) while fetching (got \(trimmed))")
+            #expect(trimmed == 8, "\(label): urgent ground must halve 3d.geo.admin.ch to 8 seats (4 fast + 4 slow) while fetching (got \(trimmed))")
 
             if cancelGround {
                 subFeed.want(sG, [])
@@ -2218,9 +2217,9 @@ import Testing
         let hG = hangFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
         hangFeed.want(hG, [TileQueue.Wish(key: TileKey(14, 90, 90), rank: 10)])
         hangFeed.want(h3D, wishes3D)
-        for _ in 0..<100 where await hangGate.active3D < 10 { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<100 where await hangGate.active3D < 8 { try await Task.sleep(for: .milliseconds(5)) }
         try await Task.sleep(for: .milliseconds(30))
-        #expect(await hangGate.peak3D == 10, "hanging urgent ground starts trimmed to 10 seats")
+        #expect(await hangGate.peak3D == 8, "hanging urgent ground starts trimmed to 8 seats")
         // Do NOT answer or cancel the ground request: after `groundPriorityTimeout` (0.15 s) all 16 seats must reopen automatically.
         var hangReopened = 0
         for _ in 0..<200 {
@@ -2238,8 +2237,8 @@ import Testing
         let bG = bareFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
         bareFeed.want(bG, [TileQueue.Wish(key: TileKey(14, 91, 91), rank: 10)])
         bareFeed.want(b3D, wishes3D)
-        for _ in 0..<100 where await bareGate.active3D < 10 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await bareGate.peak3D == 10)
+        for _ in 0..<100 where await bareGate.active3D < 8 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await bareGate.peak3D == 8)
         bareFeed.isGroundBare = false
         var bareReopened = 0
         for _ in 0..<200 {
@@ -2257,12 +2256,12 @@ import Testing
         #expect(!bigQ.hasRunnableUrgentGround(now: 0) { _ in true })
         bigQ.want(1, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 30)])
         #expect(bigQ.hasRunnableUrgentGround(now: 0) { _ in true })
-        bigQ.want(1, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 200)])
+        bigQ.want(1, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 80)])
         #expect(!bigQ.hasRunnableUrgentGround(now: 0) { _ in true })
 
         // 6. Slow trim & fast-seat protection on overshoot:
-        //    (a) While urgent ground is active, slow sources on 3d.geo.admin.ch are capped at 2 seats (while 8 fast terrain seats stay available).
-        //    (b) If 8 slow jobs are already running on 3d.geo.admin.ch when urgent ground drops hostCap to 10 (8 fast + 2 slow), fast terrain jobs STILL get all 8 fast seats immediately.
+        //    (a) While urgent ground is active, slow sources on 3d.geo.admin.ch are capped at 4 seats (half of 8).
+        //    (b) If 8 slow jobs are already running on 3d.geo.admin.ch when urgent ground halves hostCap to 8 (4 fast + 4 slow), fast terrain jobs STILL get all 4 fast seats immediately.
         nonisolated struct SlowStub: TileSource {
             let name = "slowmesh", version = 1, networkHost = "3d.geo.admin.ch", isSlow = true
             var countsTowardUpload: Bool { false }
@@ -2277,9 +2276,10 @@ import Testing
         let stGround = slowTrimFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
         slowTrimFeed.want(stGround, [TileQueue.Wish(key: TileKey(14, 94, 94), rank: 10)])
         slowTrimFeed.want(stSlow, (0..<10).map { TileQueue.Wish(key: TileKey(13, $0, 1), rank: Float(10 + $0)) })
-        for _ in 0..<100 where await slowTrimGate.active3D < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<100 where await slowTrimGate.active3D < 4 { try await Task.sleep(for: .milliseconds(5)) }
         try await Task.sleep(for: .milliseconds(30))
-        #expect(await slowTrimGate.peak3D == 2, "bare-ground priority must trim slow 3d.geo.admin.ch sources to 2 seats (got \(await slowTrimGate.peak3D))")
+        let slowTrimPeak = await slowTrimGate.peak3D
+        #expect(slowTrimPeak == 4, "bare-ground priority must halve slow 3d.geo.admin.ch sources to 4 seats (got \(slowTrimPeak))")
         slowTrimFeed.rest(); await slowTrimGate.release3D(); await slowTrimGate.releaseGround()
 
         let fastCount = OSAllocatedUnfairLock(initialState: 0)
@@ -2295,11 +2295,11 @@ import Testing
         overFeed.want(oSlow, (0..<12).map { TileQueue.Wish(key: TileKey(13, $0, 0), rank: Float(10 + $0)) })
         for _ in 0..<200 where await overGate.active3D < 8 { try await Task.sleep(for: .milliseconds(5)) }
         #expect(await overGate.active3D == 8)
-        // Now activate urgent ground (hostCap trims to 10: 8 fast + 2 slow) AND queue fast terrain: fast terrain MUST STILL get all 8 fast seats immediately despite 8 slow jobs already running.
+        // Now activate urgent ground (hostCap trims to 8: 4 fast + 4 slow) AND queue fast terrain: fast terrain MUST STILL get all 4 fast seats immediately despite 8 slow jobs already running.
         overFeed.want(oGround, [TileQueue.Wish(key: TileKey(14, 95, 95), rank: 10)])
-        overFeed.want(oFast, (0..<10).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float(50 + $0)) })
-        for _ in 0..<200 where fastCount.withLock({ $0 }) < 8 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(fastCount.withLock { $0 } >= 8, "fast terrain must keep all 8 fast seats even when slow transfers overshoot a trimmed hostCap (got \(fastCount.withLock { $0 }))")
+        overFeed.want(oFast, (0..<6).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float(50 + $0)) })
+        for _ in 0..<200 where fastCount.withLock({ $0 }) < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(fastCount.withLock { $0 } >= 4, "fast terrain must keep all 4 fast seats even when slow transfers overshoot a trimmed hostCap (got \(fastCount.withLock { $0 }))")
         overFeed.rest(); await overGate.release3D(); await overGate.releaseGround()
     }
 

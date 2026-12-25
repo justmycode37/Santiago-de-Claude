@@ -70,13 +70,11 @@ final class TileFeed {
     private static let maxLocal = 24, maxLocalSlow = 12
     private static let maxNetwork = 24, maxNetworkConstrained = 6
     /// Per-host HTTP/2 stream caps on `3d.geo.admin.ch`:
-    /// Normally 16 = 8 fast (`LandSource`) + 8 slow (`BuildingSource` / `TreeSource`).
-    /// While visible ground is bare and urgent ground tiles (`base`/`relief`, `rank < urgentGroundRank`) are fetching on the network,
-    /// keep all 8 fast terrain seats intact — a 3D quadtree needs 2–3 levels (`z10..z13`, 1–4 tiles each) in parallel so `3D shown`
-    /// and `BuildingPart.off(at:)` do not serialize into extra network waves — and trim only the slow (buildings/trees) cap from 8 to 2
-    /// (total 10): the 2 nearest building cells still start immediately for first houses while the other 6 distant slow streams yield
-    /// bandwidth to bare-ground vector tiles. Reopens automatically on cover, failure, pause, cancel, or `groundPriorityTimeout`.
-    private static let host3DFastCap = 8, host3DSlowCap = 8, host3DBareGroundSlowCap = 2
+    /// Normally 16 = 8 fast (`LandSource`) + 8 slow (`BuildingSource` / `TreeSource`) against 8 streams on `vectortiles.geo.admin.ch` (2:1 in favour of 3D).
+    /// While visible ground is bare and urgent ground roots/covers (`base`/`relief`, `rank < urgentGroundRank`) are fetching on the network,
+    /// briefly halve `3d.geo.admin.ch` from 16 to 8 (4 fast + 4 slow) so `vectortiles` and `3d` share the link 1:1 (8 vs 8) while keeping
+    /// `3d`'s own 50/50 balance between terrain and near buildings. Reopens to 16 automatically on cover, failure, pause, cancel, or `groundPriorityTimeout`.
+    private static let host3DCap = 16, host3DBareGroundCap = 8
 
     nonisolated let fetch: Fetch
     private let folder: URL, clock: () -> Double
@@ -289,10 +287,9 @@ final class TileFeed {
         }
         // 2. Network lane: seats counted per host so one host (e.g. 3d.geo.admin.ch) never occupies global seats while
         // another host (vectortiles.geo.admin.ch) sits idle, and a quarter of shared hosts is reserved for slow (house) tiles.
-        // While visible ground is bare and urgent `isGround` tiles (`rank < 150`) are fetching or runnable on the network, keep all 8 fast terrain
-        // seats intact (so quadtree descent for `3D shown` and `BuildingPart.off(at:)` never serializes) and trim only the slow (buildings/trees)
-        // cap on `3d.geo.admin.ch` from 8 to 2 (total 10, for at most `groundPriorityTimeout` s after the last ground tile arrived).
-        // Failed, empty, paused, cancelled, covered, or stalled ground reopens all 16 seats automatically.
+        // While visible ground is bare and urgent `isGround` covers/roots (`rank < 50`) are fetching or runnable on the network, briefly halve
+        // `3d.geo.admin.ch` concurrency from 16 to 8 (4 fast terrain + 4 slow near buildings, giving `vectortiles` an equal 8:8 share of the link,
+        // for at most `groundPriorityTimeout` s after the last ground tile arrived). Failed, empty, paused, cancelled, covered, or stalled ground reopens all 16 seats automatically.
         let rawUrgentGround = !isConstrained && isGroundBare && (
             groundLoads.contains { what in
                 loads[what].map { load in
@@ -334,14 +331,14 @@ final class TileFeed {
             guard globalFree > 0 else { break }
             let hostCap: Int
             if host == "3d.geo.admin.ch" {
-                hostCap = min(netCap, isConstrained ? 4 : hasUrgentGround ? (Self.host3DFastCap + Self.host3DBareGroundSlowCap) : (Self.host3DFastCap + Self.host3DSlowCap))
+                hostCap = min(netCap, isConstrained ? 4 : hasUrgentGround ? Self.host3DBareGroundCap : Self.host3DCap)
             }
             else if host.isEmpty { hostCap = netCap }
             else { hostCap = min(netCap, isConstrained ? 3 : 8) }
             let hRunning = hostRunning[host] ?? 0
             let hSlow = hostSlowRunning[host] ?? 0
             let hFast = max(0, hRunning - hSlow)
-            let hostSlowCap = (hasUrgentGround && host == "3d.geo.admin.ch") ? Self.host3DBareGroundSlowCap : max(1, hostCap / 2)
+            let hostSlowCap = max(1, hostCap / 2)
             let fastCap = max(0, hostCap - hostSlowCap)
             // Never let pre-existing slow transfers (e.g. from before a bare-ground trim activated) starve fast terrain seats.
             let fastFree = max(0, min(globalFree, fastCap - hFast))
@@ -349,7 +346,7 @@ final class TileFeed {
             guard hostFree > 0 else { continue }
             let hostMaxSlow = max(0, min(hostSlowCap - hSlow, max(1, netCap / 2) - netSlowRunning))
             let hasSlow = sources.contains { $0.source.networkHost == host && $0.source.isSlow }
-            let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, (hasUrgentGround && host == "3d.geo.admin.ch" ? Self.host3DBareGroundSlowCap : max(1, hostCap / 4)) - hSlow)) : 0
+            let hostMinSlow = hasSlow ? max(0, min(hostMaxSlow, max(1, hostCap / 4) - hSlow)) : 0
             for job in queue.start(now: now, upTo: hostFree, maxSlow: hostMaxSlow, minSlow: hostMinSlow, matching: { !self.isLocalJob($0) && self.sources[$0.source].source.networkHost == host }) {
                 start(job, isLocal: false)
             }

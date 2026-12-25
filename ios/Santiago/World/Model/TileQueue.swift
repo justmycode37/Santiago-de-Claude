@@ -24,8 +24,8 @@ nonisolated struct TileQueue: Sendable {
     var slow: Set<Int> = [], mostSlow = 5
     /// Optional network host per source; a 429/503 pause on one source pauses every source sharing the same host.
     var host: [Int: String] = [:]
-    /// Sources that paint the ground itself (`TileSource.isGround`), plus the rank cutoff for urgent bare-ground pipe priority (roots, coarse covers, and near bare pages).
-    static let urgentGroundRank: Float = 150
+    /// Sources that paint the ground itself (`TileSource.isGround`), plus the rank cutoff for urgent bare-ground cover/root pipe priority (`z6` roots and coarse `z14` covers rank `< 50`).
+    static let urgentGroundRank: Float = 50
     var urgentGroundSources: Set<Int> = []
     private var wishes: [Job: Float] = [:]
     /// Subset of `wishes` belonging to `urgentGroundSources` with `rank < urgentGroundRank` so `TileFeed.pump()` checks ground urgency in O(1) without scanning all wishes.
