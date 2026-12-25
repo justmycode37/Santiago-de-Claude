@@ -2037,10 +2037,10 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let seen = OSAllocatedUnfairLock(initialState: [String]())
-        let feed = TileFeed(folder: folder) { url in
+        let feed = TileFeed(folder: folder, fetch: { url in
             seen.withLock { $0.append(url.absoluteString) }
             return (Data(), 404)
-        }
+        })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let part = LandPart(pictures: 48 << 20)
         try await part.build(gpu)
@@ -2076,7 +2076,7 @@ import Testing
             func url(_ k: TileKey) -> URL? { URL(string: "https://\(networkHost)/\(name)/\(k.level)/\(k.x)/\(k.y)") }
             func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
                 var w = TileBlob.Writer()
-                w.add([UInt8](data.isEmpty ? [1] : data))
+                w.add(data.isEmpty ? [UInt8(1)] : [UInt8](data))
                 return try w.blob()
             }
         }
@@ -2134,7 +2134,7 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-pipe-prio-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let gate = Gate()
-        let feed = TileFeed(folder: folder) { url in try await gate.fetch(url) }
+        let feed = TileFeed(folder: folder, fetch: { url in try await gate.fetch(url) })
         let src3D = feed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
         let srcGround = feed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
         let srcTreeMap = feed.add(StubSource(name: "tmap", networkHost: "vectortiles.geo.admin.ch", isGround: false)) { _, _ in }
@@ -2162,7 +2162,7 @@ import Testing
             let subFolder = folder.appending(path: label)
             let subGate = Gate()
             await subGate.setGround(outcome: outcome, hold: true, pause: pause)
-            let subFeed = TileFeed(folder: subFolder) { url in try await subGate.fetch(url) }
+            let subFeed = TileFeed(folder: subFolder, fetch: { url in try await subGate.fetch(url) })
             let s3D = subFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
             let sG = subFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
             let gWishes = (0..<groundCount).map { TileQueue.Wish(key: TileKey(14, keyStart + $0, 2), rank: Float(10 + $0)) }
@@ -2200,7 +2200,7 @@ import Testing
 
         // 2. Low Data Mode (`isConstrained = true`) stays untouched (3d capped at 4).
         let ldmGate = Gate()
-        let ldmFeed = TileFeed(folder: folder.appending(path: "ldm")) { url in try await ldmGate.fetch(url) }
+        let ldmFeed = TileFeed(folder: folder.appending(path: "ldm"), fetch: { url in try await ldmGate.fetch(url) })
         ldmFeed.isConstrained = true
         let ldm3D = ldmFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
         ldmFeed.want(ldm3D, wishes3D)
@@ -2208,5 +2208,102 @@ import Testing
         let ldmPeak = await ldmGate.peak3D
         #expect(ldmPeak <= 4, "Low Data Mode must stay capped at <= 4 on 3d.geo.admin.ch (got \(ldmPeak))")
         ldmFeed.rest(); await ldmGate.release3D()
+
+        // 3. Hanging ground request that NEVER answers: `groundPriorityTimeout` bounds the trim and automatically reopens all 16 `3d.geo.admin.ch` seats while the ground request is still in flight.
+        let hangGate = Gate()
+        let hangFeed = TileFeed(folder: folder.appending(path: "hang"), fetch: { url in try await hangGate.fetch(url) })
+        hangFeed.groundPriorityTimeout = 0.15
+        let h3D = hangFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let hG = hangFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        hangFeed.want(hG, [TileQueue.Wish(key: TileKey(14, 90, 90), rank: 10)])
+        hangFeed.want(h3D, wishes3D)
+        for _ in 0..<100 where await hangGate.active3D < 6 { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(await hangGate.peak3D == 6, "hanging urgent ground starts trimmed to 6 seats")
+        // Do NOT answer or cancel the ground request: after `groundPriorityTimeout` (0.15 s) all 16 seats must reopen automatically.
+        var hangReopened = 0
+        for _ in 0..<200 {
+            hangReopened = await hangGate.active3D
+            if hangReopened >= 16 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(hangReopened == 16, "a ground request that never answers must automatically reopen all 16 3d.geo.admin.ch seats after groundPriorityTimeout (got \(hangReopened))")
+        hangFeed.rest(); await hangGate.release3D(); await hangGate.releaseGround()
+
+        // 4. Setting `isGroundBare = false` (ground covered) immediately reopens all 16 `3d.geo.admin.ch` seats even while an urgent ground request is still in flight.
+        let bareGate = Gate()
+        let bareFeed = TileFeed(folder: folder.appending(path: "bare"), fetch: { url in try await bareGate.fetch(url) })
+        let b3D = bareFeed.add(StubSource(name: "mesh", networkHost: "3d.geo.admin.ch", isGround: false)) { _, _ in }
+        let bG = bareFeed.add(StubSource(name: "gbase", networkHost: "vectortiles.geo.admin.ch", isGround: true)) { _, _ in }
+        bareFeed.want(bG, [TileQueue.Wish(key: TileKey(14, 91, 91), rank: 10)])
+        bareFeed.want(b3D, wishes3D)
+        for _ in 0..<100 where await bareGate.active3D < 6 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await bareGate.peak3D == 6)
+        bareFeed.isGroundBare = false
+        var bareReopened = 0
+        for _ in 0..<200 {
+            bareReopened = await bareGate.active3D
+            if bareReopened >= 16 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(bareReopened == 16, "clearing isGroundBare must immediately reopen all 16 3d.geo.admin.ch seats (got \(bareReopened))")
+        bareFeed.rest(); await bareGate.release3D(); await bareGate.releaseGround()
+
+        // 5. O(1) cost with 1,000 non-ground wishes: `TileQueue.hasRunnableUrgentGround` skips non-ground wishes completely.
+        var bigQ = TileQueue()
+        bigQ.urgentGroundSources.insert(1)
+        bigQ.want(2, (0..<1000).map { TileQueue.Wish(key: TileKey(14, $0, 0), rank: Float($0)) })
+        #expect(!bigQ.hasRunnableUrgentGround(now: 0) { _ in true })
+        bigQ.want(1, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 50)])
+        #expect(bigQ.hasRunnableUrgentGround(now: 0) { _ in true })
+        bigQ.want(1, [TileQueue.Wish(key: TileKey(14, 1, 1), rank: 500)])
+        #expect(!bigQ.hasRunnableUrgentGround(now: 0) { _ in true })
+    }
+
+    /// Pending shelf scans (`flushPendingScan`) must not dispatch stale wishes if the look/kind switches or if the camera moves during an `isBusy` frame before the scan finishes.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundMakerPendingScanInvalidatesOnLookSwitchAndCameraMove() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-scan-inval-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let seen = OSAllocatedUnfairLock(initialState: [String]())
+        let feed = TileFeed(folder: folder, fetch: { url in
+            seen.withLock { $0.append(url.absoluteString) }
+            return (Data(), 404)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let maker = GroundMaker()
+        #expect(maker.build(gpu))
+        maker.styleHashes = await GroundMaker.resolvedStyleHashes()
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let bernFrame = WorldFrame(MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+        let bernKey = TileKey(14, 8531, 5755)
+        let zurichKey = TileKey(14, 8580, 5736)
+
+        // 1. Start a fresh scan for Bern on light map, then immediately move to Zürich during an `isBusy: true` frame before the scan flushes: Bern's tile must NEVER be requested.
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = maker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: bernKey, rank: 10)], bernFrame, ctx, isBusy: false)
+        _ = maker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: zurichKey, rank: 10)], bernFrame, ctx, isBusy: true)
+        cmd1.commit(); await cmd1.completed()
+        try await Task.sleep(for: .milliseconds(80))
+        let urlsAfterMove = seen.withLock { $0 }
+        #expect(!urlsAfterMove.contains(where: { $0.contains("/14/8531/5755") }), "stale Bern pendingScan must be invalidated when camera moves during isBusy frame (urls=\(urlsAfterMove))")
+
+        // 2. Start a fresh scan on dark map (new shelf), then immediately clear/switch kind before scan flushes: stale tile must NEVER be requested.
+        seen.withLock { $0.removeAll() }
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = maker.prepare(.map(dark: true, decks: false), [GroundPages.Wish(key: bernKey, rank: 10)], bernFrame, ctx, isBusy: false)
+        maker.clear(keeping: true)
+        _ = maker.prepare(.photo, [], bernFrame, ctx, isBusy: false)
+        cmd2.commit(); await cmd2.completed()
+        try await Task.sleep(for: .milliseconds(80))
+        let urlsAfterSwitch = seen.withLock { $0 }
+        #expect(!urlsAfterSwitch.contains(where: { $0.contains("/14/8531/5755") }), "stale dark-map pendingScan must be invalidated on look/kind switch (urls=\(urlsAfterSwitch))")
+        feed.rest()
     }
 }

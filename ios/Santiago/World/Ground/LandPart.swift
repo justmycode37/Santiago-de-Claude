@@ -80,6 +80,7 @@ final class LandPart: WorldPart, WorldGround {
         let groundBusy = landAsked && !groundDeferred && !isFirstAsk
         groundDeferred = groundBusy
         let paints = picture.prepare(frame, world, store, isBusy: groundBusy)
+        feed.isGroundBare = picture.isBare
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset

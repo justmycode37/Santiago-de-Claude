@@ -24,7 +24,12 @@ nonisolated struct TileQueue: Sendable {
     var slow: Set<Int> = [], mostSlow = 5
     /// Optional network host per source; a 429/503 pause on one source pauses every source sharing the same host.
     var host: [Int: String] = [:]
+    /// Sources that paint the ground itself (`TileSource.isGround`), plus the rank cutoff for urgent bare-ground pipe priority.
+    static let urgentGroundRank: Float = 200
+    var urgentGroundSources: Set<Int> = []
     private var wishes: [Job: Float] = [:]
+    /// Subset of `wishes` belonging to `urgentGroundSources` with `rank < urgentGroundRank` so `TileFeed.pump()` checks ground urgency in O(1) without scanning all wishes.
+    private var urgentGroundWishes: [Job: Float] = [:]
     private(set) var running: Set<Job> = []
     private var failed: [Job: (tries: Int, until: Double)] = [:]
     /// Until when a source is asked nothing.
@@ -51,18 +56,24 @@ nonisolated struct TileQueue: Sendable {
     mutating func want(_ source: Int, _ list: [Wish]) {
         wishes = wishes.filter { $0.key.source != source }
         for w in list { wishes[Job(source: source, key: w.key)] = w.rank }
+        if urgentGroundSources.contains(source) {
+            urgentGroundWishes = urgentGroundWishes.filter { $0.key.source != source }
+            for w in list where w.rank < Self.urgentGroundRank { urgentGroundWishes[Job(source: source, key: w.key)] = w.rank }
+        }
     }
 
     /// Nothing is wanted any more, by nobody.
-    mutating func rest() { wishes = [:] }
+    mutating func rest() { wishes = [:]; urgentGroundWishes = [:] }
 
     /// Current priority rank of a wanted job, if still queued.
     func rank(of job: Job) -> Float? { wishes[job] }
 
-    /// Whether any queued job (not currently running, not backed off, not paused) satisfies `keep`.
-    func hasRunnable(now: Double, matching keep: (Job, Float) -> Bool) -> Bool {
-        wishes.contains { job, rank in
-            !running.contains(job) && (failed[job]?.until ?? 0) <= now && (pauses[job.source] ?? 0) <= now && keep(job, rank)
+    /// Whether any queued urgent ground job (`rank < urgentGroundRank`, not running, not backed off, not paused) satisfies `keep`.
+    /// Only inspects `urgentGroundWishes` (<= ~20 entries, empty once ground is loaded) rather than all queued wishes.
+    func hasRunnableUrgentGround(now: Double, matching keep: (Job) -> Bool) -> Bool {
+        guard !urgentGroundWishes.isEmpty else { return false }
+        return urgentGroundWishes.keys.contains { job in
+            !running.contains(job) && (failed[job]?.until ?? 0) <= now && (pauses[job.source] ?? 0) <= now && keep(job)
         }
     }
 
@@ -114,6 +125,7 @@ nonisolated struct TileQueue: Sendable {
         switch outcome {
         case .tile, .empty:
             failed[job] = nil
+            urgentGroundWishes[job] = nil
             if fromNetwork {
                 let key = hostKey(for: job.source)
                 hostUnavailable[key] = 0

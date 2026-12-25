@@ -174,45 +174,53 @@ final class GroundMaker {
         return shelf
     }
 
+    /// Shared page-shelf scan and vector-wish dispatch used by both `prepare` and `flushPendingScan` so rules never drift apart.
+    /// - Returns: whether any page shelf is still completing its initial background directory scan
+    private func scanAndAsk(_ kind: Kind, _ wishes: [GroundPages.Wish], hash: Int, frameTime: Double, count: Int, feed: TileFeed, startCached: Bool) -> Bool {
+        let maxWorkers = 4
+        missing.removeAll(keepingCapacity: true)
+        var scanning = false, hasOnDisk = false
+        for w in wishes.prefix(48) {
+            if let pageShelf = shelf(kind, w.key), !cacheMissed.contains(w.key) {
+                let onDisk = pageShelf.isOnDisk(w.key)
+                if onDisk == true {
+                    hasOnDisk = true
+                    if startCached, !free.isEmpty, making.count < maxWorkers, making[w.key] == nil, !ready.contains(where: { $0.key == w.key }) {
+                        makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
+                    }
+                    continue
+                }
+                if onDisk == nil { scanning = true; continue }
+            }
+            for i in 0..<self.count(kind, w.key) {
+                let j = need(kind, w.key, i)
+                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
+            }
+        }
+        if !scanning {
+            pendingScan = nil
+            (asked, seen, looked) = (frameTime, version, hash)
+        } else {
+            pendingScan = (kind, wishes, hash, frameTime, count, feed, turn)
+        }
+        let keys = Set(missing.keys)
+        if (!scanning || !keys.isEmpty), (keys != wanted || frameTime - told > 1 && !keys.isEmpty) {
+            (wanted, told) = (keys, frameTime)
+            for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
+                feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
+            }
+        }
+        if startCached, hasOnDisk { feed.arrived() }
+        return scanning
+    }
+
     /// Immediately dispatches ground vector wishes (or starts warm-cache page unpacks) once a page shelf's initial directory scan finishes (~0.2 ms) instead of waiting for the next frame.
     private func flushPendingScan() {
         guard let pending = pendingScan, pending.turn == turn, self.kind == pending.kind else {
             pendingScan = nil
             return
         }
-        let kind = pending.kind, feed = pending.feed
-        let maxWorkers = 4
-        missing.removeAll(keepingCapacity: true)
-        var stillScanning = false, hasOnDisk = false
-        for w in pending.wishes.prefix(48) {
-            if let pageShelf = shelf(kind, w.key), !cacheMissed.contains(w.key) {
-                let onDisk = pageShelf.isOnDisk(w.key)
-                if onDisk == true {
-                    hasOnDisk = true
-                    if !free.isEmpty, making.count < maxWorkers, making[w.key] == nil, !ready.contains(where: { $0.key == w.key }) {
-                        makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
-                    }
-                    continue
-                }
-                if onDisk == nil { stillScanning = true; continue }
-            }
-            for i in 0..<self.count(kind, w.key) {
-                let j = need(kind, w.key, i)
-                if let t = tiles[j] { t.used = pending.count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
-            }
-        }
-        if !stillScanning {
-            pendingScan = nil
-            (asked, seen, looked) = (pending.frameTime, version, pending.hash)
-        }
-        let keys = Set(missing.keys)
-        if !keys.isEmpty, keys != wanted || pending.frameTime - told > 1 {
-            (wanted, told) = (keys, pending.frameTime)
-            for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
-                feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
-            }
-        }
-        if hasOnDisk { feed.arrived() }
+        _ = scanAndAsk(pending.kind, pending.wishes, hash: pending.hash, frameTime: pending.frameTime, count: pending.count, feed: pending.feed, startCached: true)
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
@@ -265,6 +273,7 @@ final class GroundMaker {
         }
         if self.kind != kind {
             self.kind = kind
+            pendingScan = nil
             for s in sources { feed.want(s, []) }
         }
         // (the graphics chip is done with these)
@@ -275,6 +284,8 @@ final class GroundMaker {
         var hash = Hasher()
         for w in wishes.prefix(48) { hash.combine(w.key) }
         let now = hash.finalize(), isNew = seen != version || looked != now
+        // If the camera moved since a deferred shelf scan started, drop the stale pending scan so it never dispatches an old view's tiles.
+        if let pending = pendingScan, pending.hash != now { pendingScan = nil }
 
         let maxWorkers = 4
         if !free.isEmpty, making.count < maxWorkers {
@@ -296,31 +307,7 @@ final class GroundMaker {
         let due = seen != version || (isNew && (frame.time - asked > 0.08 || wanted.isEmpty))
         var scanning = false
         if due, !isBusy {
-            missing.removeAll(keepingCapacity: true)
-            for w in wishes.prefix(48) {
-                if let pageShelf = shelf(kind, w.key), !cacheMissed.contains(w.key) {
-                    let onDisk = pageShelf.isOnDisk(w.key)
-                    if onDisk == true { continue }
-                    if onDisk == nil { scanning = true; continue }
-                }
-                for i in 0..<self.count(kind, w.key) {
-                    let j = need(kind, w.key, i)
-                    if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
-                }
-            }
-            if !scanning {
-                pendingScan = nil
-                (asked, seen, looked) = (frame.time, version, now)
-            } else {
-                pendingScan = (kind, wishes, now, frame.time, count, feed, turn)
-            }
-            let keys = Set(missing.keys)
-            if keys != wanted || frame.time - told > 1 && !keys.isEmpty {
-                (wanted, told) = (keys, frame.time)
-                for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
-                    feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
-                }
-            }
+            scanning = scanAndAsk(kind, wishes, hash: now, frameTime: frame.time, count: count, feed: feed, startCached: false)
             if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
         }
         if (due && isBusy) || scanning { return true }
