@@ -15,7 +15,7 @@ struct ExplorePage: View {
     @Environment(\.displayScale) private var scale
     @Environment(\.photoZoom) private var zoom
     /// The photos that lie under the clock now, by where they are on the page.
-    @State private var underClock: Set<String> = ["cover"]
+    @State private var underClock = UnderClock()
     @State private var notesHeight: CGFloat = 0
     private let gallery = ExploreGallery.shared
     #if DEBUG
@@ -32,7 +32,7 @@ struct ExplorePage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ExploreCover(list: store.today, picks: picks, opening: opening(now), data: store.data, isReady: store.isReady, size: CGSize(width: whole.width, height: coverHeight(whole)),
                                  clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, isShown: isShown) { app.open(.suggestion($0)) }
-                        .modifier(UnderClock(name: "cover", list: $underClock))
+                        .modifier(MeetsClock(name: "cover", list: underClock))
                     notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
                     tiles(now).padding(.top, Self.gap)
                     later(picks, whole).padding(.top, 44)
@@ -43,19 +43,16 @@ struct ExplorePage: View {
             }
             .sceneScroll()
             .softEdges()
-            .scrollEdgeEffectHidden(isOnPhoto, for: .top)
+            .modifier(TopEdge(list: underClock))
             .scrollEdgeEffectHidden(true, for: .bottom)
             .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: foot - app.footInset) }
             .overlay(alignment: .bottom) { FootShade(strip: app.stripHeight) }
             .task(id: whole) { await gallery.warm(CGSize(width: whole.width, height: coverHeight(whole)), scale: scale) }
         }
-        .onChange(of: isOnPhoto, initial: true) { app.photoTop.page = isOnPhoto }
         .onChange(of: isShown) { if isShown { gallery.retry() } else { store.leave() } }
         .task(id: watch) { await keepUpToDate() }
         .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") } }
     }
-
-    private var isOnPhoto: Bool { !underClock.isEmpty }
 
     // MARK: Heights
 
@@ -93,7 +90,7 @@ struct ExplorePage: View {
                 .contentMargins(.horizontal, 20, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.hidden)
-                .modifier(UnderClock(name: "later", list: $underClock))
+                .modifier(MeetsClock(name: "later", list: underClock))
             }
             .animation(still ? nil : .smooth, value: store.later)
         }
@@ -156,7 +153,7 @@ struct ExplorePage: View {
             TileLabel(tile: t, isOff: isOff, photo: gallery.photos.ofKind([t.photoKind], now, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.missing)).frame(height: height)
         }
         .buttonStyle(PressFade())
-        .modifier(UnderClock(name: t.rawValue, list: $underClock))
+        .modifier(MeetsClock(name: t.rawValue, list: underClock))
     }
 
     // MARK: Up to date
@@ -232,15 +229,32 @@ struct ExplorePage: View {
     }
 }
 
+/// The photos that lie under the clock now. (Read only by what changes with it: the page itself would be made anew in the middle of a scroll.)
+@Observable
+private final class UnderClock {
+    @ObservationIgnored var names: Set<String> = ["cover"] { didSet { if names.isEmpty == isOn { isOn = !names.isEmpty } } }
+    private(set) var isOn = true
+}
+
 /// Says while a photo lies under the clock.
-private struct UnderClock: ViewModifier {
+private struct MeetsClock: ViewModifier {
     let name: String
-    @Binding var list: Set<String>
+    let list: UnderClock
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: Bool.self) { let f = $0.frame(in: .global); return f.minY < 36 && f.maxY > 36 } action: { if $0 { list.insert(name) } else { list.remove(name) } }
-            .onDisappear { list.remove(name) }
+            .onGeometryChange(for: Bool.self) { let f = $0.frame(in: .global); return f.minY < 36 && f.maxY > 36 } action: { if $0 { list.names.insert(name) } else { list.names.remove(name) } }
+            .onDisappear { list.names.remove(name) }
+    }
+}
+
+/// The system's soft edge at the top, but not over a photo: it goes on under the clock.
+private struct TopEdge: ViewModifier {
+    let list: UnderClock
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content.scrollEdgeEffectHidden(list.isOn, for: .top).onChange(of: list.isOn, initial: true) { app.photoTop.page = list.isOn }
     }
 }
 

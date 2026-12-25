@@ -8,14 +8,6 @@ struct RootView: View {
     @Environment(Addons.self) private var addons
 
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var isOpaque
-
-    /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
-    private var hasWhiteClock: Bool {
-        scheme == .light && contrast != .increased && !isOpaque && app.isTopOnPhoto && !app.hasCover(search)
-    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -32,7 +24,7 @@ struct RootView: View {
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
         .modifier(ShellNotices(isOn: !sheetIsUp))
-        .background { WhiteClock(isOn: hasWhiteClock) }
+        .background { PageClock() }
         .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
@@ -79,6 +71,18 @@ struct RootView: View {
             .animation(.easeOut(duration: 0.16), value: isShown)
             .zIndex(isShown ? 1 : 0) // (what is tapped or read at a point is the front page's, whatever lies behind)
     }
+}
+
+/// Whether the clock is white. (Of its own: as one scrolls through the photos of Explore it changes, and the frame need not be made anew.)
+private struct PageClock: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
+    var body: some View { WhiteClock(isOn: scheme == .light && contrast != .increased && !isOpaque && app.isTopOnPhoto && !app.hasCover(search)) }
 }
 
 extension AppModel {

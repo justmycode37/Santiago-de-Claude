@@ -13,6 +13,15 @@ enum ExploreScenes {
         "explore-waiting": { app, at in isWaiting = true; show(app, at, Addon.allCases) },
         // explore-open:0, the first of today's opened, once it is known how long the way is
         "explore-open": { app, i in opens = Int(i) ?? 0; show(app, "", Addon.allCases) },
+        // how fast it moves and what it costs, written over it
+        "explore-meter": { app, _ in
+            app.page = .now
+            try? await Task.sleep(for: .seconds(3))
+            let before = WorldWatch.memory()
+            show(app, "2026-12-28T08:00", Addon.allCases)
+            try? await Task.sleep(for: .seconds(12))
+            await ExploreMeter().run(before: before)
+        },
         // explore-list:hikes (ski, mtb, trips, events), opened from the page as one does
         "explore-list": { app, list in
             show(app, "", Addon.allCases)
