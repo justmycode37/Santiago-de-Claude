@@ -57,6 +57,19 @@ struct LandmarkFileTests {
         }
     }
 
+    /// The houses under a viaduct stay: whatever stands for pieces of the bridges' file alone covers nothing.
+    @Test func aBridgeHidesNoHouses() throws {
+        let i = try #require(Self.index), place = Footprint(LocalFrame(CLLocationCoordinate2D(latitude: 47, longitude: 8)), [(SIMD2(0, 0), SIMD2(20, 0), SIMD2(0, 20))]), bridges = Set(try #require(BridgeFile.whole).pieces.map(\.id))
+        #expect(place != nil)
+        var over = 0
+        for e in i.landmarks {
+            let isBridge = !e.replaces.isEmpty && e.replaces.allSatisfy { bridges.contains(UInt32(truncatingIfNeeded: BuildingMesh.key($0) >> 16)) }
+            if isBridge { #expect(e.covers(place) == nil, "\(e.id) hides what stands under it"); over += 1 }
+            if e.bridge != true { #expect(e.covers(place) != nil, "\(e.id)") }
+        }
+        #expect(over > 10)
+    }
+
     @Test func aDamagedFileIsRefused() throws {
         let id = try #require(Self.ids.first), data = try file(id)
         #expect(throws: LandmarkFile.Failure.self) { try LandmarkFile(Data()) }
