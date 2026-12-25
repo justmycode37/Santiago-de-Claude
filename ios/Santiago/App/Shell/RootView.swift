@@ -123,7 +123,7 @@ struct ShellFoot: View {
         .padding(.bottom, app.searching ? 10 : ShellSize.foot)
         .frame(maxWidth: .infinity)
         .animation(.smooth(duration: 0.28), value: showsStrip)
-        .opacity(isAway || app.askingLocation ? 0 : 1)
+        .opacity(isAway || app.askingLocation || app.showOnboarding ? 0 : 1)
         .offset(y: isAway && !still ? 40 : 0)
         .allowsHitTesting(!isAway && !app.askingLocation)
         .accessibilityHidden(isAway || app.askingLocation)
@@ -137,7 +137,7 @@ struct ShellTop: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if !app.askingLocation {
+            if !app.askingLocation, !app.showOnboarding {
                 HStack(alignment: .top, spacing: 10) {
                     if !sheetIsUp, app.page == .map || app.path.isEmpty {
                         MenuButton()

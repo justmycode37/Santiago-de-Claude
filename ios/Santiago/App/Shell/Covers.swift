@@ -90,7 +90,7 @@ private struct Covers: ViewModifier {
                 Station3DScreen(request: r, settings: app.settings, onDone: { app.station3DDone(r) }, close: { app.station3D = nil })
             }
             .fullScreenCover(item: $outdoors.openMap.only(isOn), onDismiss: gone) { PisteMapScreen(area: $0.area, map: $0.map, position: outdoors.ski.position) }
-            .fullScreenCover(isPresented: $app.showOnboarding.only(isOn), onDismiss: gone) { OnboardingScreen() }
+            .fullScreenCover(isPresented: $app.showOnboarding.only(isOn), onDismiss: gone) { TourScreen() }
             .onChange(of: isOn && app.wantsOnboarding, initial: true) { _, wants in
                 guard wants else { return }
                 if app.showSettings { app.showSettings = false } else { startTour() }
@@ -99,6 +99,7 @@ private struct Covers: ViewModifier {
 
     private func startTour() {
         app.wantsOnboarding = false
+        app.page = .map // (its stage)
         app.showOnboarding = true
     }
 }
