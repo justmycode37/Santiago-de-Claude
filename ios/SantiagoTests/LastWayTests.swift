@@ -79,15 +79,29 @@ final class LastWayTests: XCTestCase {
     func testThatThereIsNoneIsKnownForHereOnly() {
         var asks = LastWayAsks()
         let now = at("22:00"), far = LatLon(lat: 46.96, lon: 7.44)
-        XCTAssertFalse(asks.hasNone, "nothing is known yet")
+        XCTAssertNil(asks.none, "nothing is known yet")
         asks.answered(asks.ask(from: here, key: key, now: now)!, .found(nil))
-        XCTAssertTrue(asks.hasNone)
+        XCTAssertEqual(asks.none, .nothingGoes)
         let turn = asks.ask(from: far, key: key, now: now + 60)!
-        XCTAssertFalse(asks.hasNone, "of another place nothing is known")
+        XCTAssertNil(asks.none, "of another place nothing is known")
         asks.answered(turn, .failed(isDown: true))
-        XCTAssertFalse(asks.hasNone, "no answer is not that there is none")
+        XCTAssertNil(asks.none, "no answer is not that there is none")
         asks.answered(asks.ask(from: far, key: key, now: now + 120)!, .found(way("00:11", from: far)))
-        XCTAssertFalse(asks.hasNone)
+        XCTAssertNil(asks.none)
+        asks.answered(asks.ask(from: far, key: key, now: now + 720)!, .walk)
+        XCTAssertEqual(asks.none, .walk, "near enough to walk is something else")
+        XCTAssertNil(asks.last)
+    }
+
+    func testWhatIsKnownOfAnotherPlaceIsNotForThisOne() {
+        var asks = LastWayAsks()
+        let now = at("22:00"), near = LatLon(lat: 46.953, lon: 7.44), far = LatLon(lat: 46.96, lon: 7.44)
+        asks.answered(asks.ask(from: here, key: key, now: now)!, .found(way("00:11")))
+        XCTAssertEqual(asks.last(from: near), way("00:11"))
+        let turn = asks.ask(from: far, key: key, now: now + 60)!
+        XCTAssertNil(asks.last(from: far), "it is only being asked for")
+        asks.answered(turn, .found(way("23:41", from: far)))
+        XCTAssertEqual(asks.last(from: far), way("23:41", from: far))
     }
 
     func testAnAnswerThatComesTooLateAndOneGivenUp() {
@@ -175,6 +189,25 @@ final class LastWayTests: XCTestCase {
         XCTAssertEqual(told.news(way("23:56"), now: at("23:32")), .leaveBy(at("23:46")), "much sooner now")
         told.hasCome(r)
         XCTAssertNil(told.news(way("23:56"), now: at("23:33")), "once")
+    }
+
+    /// Its train is cancelled before the reminder has come, and it is too late for another reminder: the app says how it is, once.
+    func testWhoCountsOnTheReminderHearsThatItIsTooLate() {
+        let r = way("00:15"), now = at("23:30")
+        var gone = LastWayTold()
+        XCTAssertNil(gone.news(r, now: now - 60, booked: r), "the notification says it")
+        XCTAssertEqual(gone.news(way("23:26"), now: now, booked: r), .hasLeft(at("23:26")))
+        XCTAssertNil(gone.news(way("23:26"), now: now + 10))
+        var fresh = LastWayTold()
+        XCTAssertEqual(fresh.news(way("23:26"), now: now, booked: r), .hasLeft(at("23:26")), "just opened: only the reminder knows of the other one")
+        var late = LastWayTold()
+        XCTAssertEqual(late.news(way("23:38"), now: now, booked: r), .leaveBy(at("23:28")), "to be caught in a hurry")
+        XCTAssertNil(late.news(way("23:38"), now: now + 10))
+        XCTAssertNil(late.news(way("23:38"), now: at("23:39")), "said once")
+        var sooner = LastWayTold()
+        XCTAssertEqual(sooner.news(way("00:09"), now: now, booked: r), .leaveBy(at("23:59")), "within the half hour by now")
+        var none = LastWayTold()
+        XCTAssertNil(none.news(way("23:26"), now: now), "nobody counted on it")
     }
 
     func testTheReminderIsOfferedWhileThereIsTime() {

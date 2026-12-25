@@ -79,8 +79,9 @@ nonisolated struct LastWayAsks: Sendable {
     static let againS = 600.0, soonS = 60.0
 
     private(set) var last: LastWay?
-    /// The answer for here is that there is none: near enough to walk, or nothing goes.
-    private(set) var hasNone = false
+    /// Why there is none, as answered for here: near enough to walk, or nothing goes.
+    enum None: Equatable, Sendable { case walk, nothingGoes }
+    private(set) var none: None?
     private var from: LatLon?
     private var key: Key?
     private var at = -Double.infinity
@@ -93,25 +94,28 @@ nonisolated struct LastWayAsks: Sendable {
         if isSame, abs(now - at) < (isDown || isNear(now) ? Self.soonS : Self.againS) { return nil }
         // (of another evening, or to another Home)
         if key != self.key { last = nil }
-        if !isSame { hasNone = false }
+        if !isSame { none = nil }
         (self.from, self.key, at, isDown) = (from, key, now, false)
         turn += 1
         return turn
     }
+    /// What is known for there: not what was heard of another place, which `last` is until the answer comes.
+    func last(from place: LatLon) -> LastWay? { last.flatMap { $0.from.metres(to: place) < LastWay.nearM ? $0 : nil } }
     private func isNear(_ now: Double) -> Bool { last.map { $0.leave - now < LastWay.warnS && now - $0.ride < LastWay.warnS } ?? false }
 
-    enum Answer: Sendable { case found(LastWay?), failed(isDown: Bool) }
+    enum Answer: Sendable { case found(LastWay?), walk, failed(isDown: Bool) }
     /// False for one that comes too late: another has been asked for since.
     @discardableResult
     mutating func answered(_ turn: Int, _ answer: Answer) -> Bool {
         guard turn == self.turn else { return false }
-        hasNone = if case .found(nil) = answer { true } else { false }
+        none = nil
         switch answer {
-        case .found(let l): last = l
+        case .found(let l): (last, none) = (l, l == nil ? .nothingGoes : nil)
+        case .walk: (last, none) = (nil, .walk)
         case .failed(let down):
             isDown = down
             // (what was known holds where they were, not here)
-            if let l = last, let from, l.from.metres(to: from) >= LastWay.nearM { last = nil }
+            if let from { last = last(from: from) }
         }
         return true
     }
@@ -119,7 +123,7 @@ nonisolated struct LastWayAsks: Sendable {
     mutating func gaveUp(_ turn: Int) { if turn == self.turn { at = -.infinity } }
     /// Nothing to ask any more: what comes is not wanted.
     mutating func forget() {
-        (last, hasNone, from, key, at, isDown) = (nil, false, nil, nil, -.infinity, false)
+        (last, none, from, key, at, isDown) = (nil, nil, nil, nil, -.infinity, false)
         turn += 1
     }
 }
@@ -138,9 +142,12 @@ nonisolated struct LastWayTold: Equatable, Sendable {
         guard counted != r.way else { return }
         (counted, leave, ride) = (r.way, r.way.leave, max(ride, r.way.ride))
     }
-    mutating func news(_ last: LastWay?, now: Double) -> News? {
+    /// - Parameter booked: what a reminder that has not come yet is set for. Where it is too late for one now, the reminder goes, and they
+    ///   hear at once that it is sooner or gone, as if it had been said.
+    mutating func news(_ last: LastWay?, now: Double, booked: LastWay? = nil) -> News? {
         guard let last else { return nil }
-        let isGone = last.ride <= now, left = last.leave - now
+        let isGone = last.ride <= now, left = last.leave - now, lost = left <= 0 ? booked : nil
+        if let lost { (leave, ride) = (max(leave, lost.leave), max(ride, lost.ride)) }
         if !isGone { ride = max(ride, last.ride) } // (delayed: it can still be cancelled after its old time)
         if isGone, ride > now, last.leave < leave - LastWay.soonerS {
             // (the one told is cancelled, and the one before has left)
@@ -148,7 +155,7 @@ nonisolated struct LastWayTold: Equatable, Sendable {
             return .hasLeft(last.ride)
         }
         // (told already, unless it is sooner now: cancelled, or from another place)
-        guard !isGone, left > 0, left <= LastWay.warnS, last.leave > leave + LastWay.warnS || last.leave < leave - LastWay.soonerS else { return nil }
+        guard !isGone, left > 0 || lost != nil, left <= LastWay.warnS, last.leave > leave + LastWay.warnS || last.leave < leave - LastWay.soonerS else { return nil }
         (leave, ride) = (last.leave, last.ride)
         return .leaveBy(last.leave)
     }
