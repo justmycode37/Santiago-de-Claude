@@ -54,7 +54,6 @@ struct SuggestionScreen: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Text(verbatim: isUnderClock ? "" : ExploreText.name(suggestion)).font(.headline).lineLimit(1).accessibilityHidden(true) } }
         .toolbarBackgroundVisibility(isUnderClock ? .hidden : .automatic, for: .navigationBar)
-        .toolbarColorScheme(isUnderClock ? .dark : nil, for: .navigationBar)
         .modifier(ZoomIn(id: suggestion.id, zoom: still ? nil : zoom))
         .onChange(of: isUnderClock, initial: true) { app.photoTop.card = isUnderClock }
         .task { data = await ExploreData.bundled.value }
@@ -111,7 +110,7 @@ struct SuggestionScreen: View {
     @ViewBuilder private var credit: some View {
         if let pick, let page = pick.photo.page {
             Link(destination: page) {
-                Text(pick.isOfPlace ? "Photo: \(pick.photo.credit)" : "Example photo: \(pick.photo.credit)").font(.caption).foregroundStyle(.secondary)
+                Text(pick.isOfPlace ? "Photo: \(pick.photo.credit)" : "Example photo: \(pick.photo.credit)").font(.caption).foregroundStyle(Color.secondary)
                     .multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityHint("Opens in the browser")

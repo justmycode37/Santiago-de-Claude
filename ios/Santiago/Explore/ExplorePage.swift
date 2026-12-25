@@ -28,7 +28,7 @@ struct ExplorePage: View {
     var body: some View {
         GeometryReader { g in
             let safe = g.safeAreaInsets, whole = CGSize(width: g.size.width, height: g.size.height + safe.top + safe.bottom), now = AppClock.now
-            let picks = gallery.picks(for: store.cover + store.later, now: now)
+            let picks = gallery.picks(for: store.cover + store.later, now: now, without: Set(tileKinds.compactMap { tilePhoto($0, now)?.file }))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, isReady: store.isReady, size: CGSize(width: whole.width, height: coverHeight(whole)),
@@ -149,14 +149,18 @@ struct ExplorePage: View {
         .padding(.horizontal, 20)
     }
 
+    /// Another one than the page opens with, where there are more; the suggestions have others again.
+    private func tilePhoto(_ t: ExploreTile, _ now: Date) -> ExplorePhoto? {
+        gallery.photos.ofTile(t.photoKind, now, isTitleLeft: direction == .leftToRight, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.missing)
+    }
+
     private func tile(_ t: ExploreTile, _ now: Date, height: CGFloat) -> some View {
         Button {
             // (it is free and in the app already: who wants to go skiing need not get anything first)
             if let addon = t.addon, !addons.isEnabled(addon) { addons.install(addon) }
             app.open(t.route)
         } label: {
-            // (another photo than the one the page opens with, where there are more)
-            TileLabel(tile: t, photo: gallery.photos.ofTile(t.photoKind, now, isTitleLeft: direction == .leftToRight, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.missing), isFirst: t == tileKinds[0])
+            TileLabel(tile: t, photo: tilePhoto(t, now), isFirst: t == tileKinds[0])
                 .frame(height: height)
         }
         .buttonStyle(PressFade())
@@ -239,11 +243,26 @@ struct ExplorePage: View {
 /// The photos that lie under the clock now. (Read only by what changes with it: the page itself would be made anew in the middle of a scroll.)
 @Observable
 private final class UnderClock {
-    @ObservationIgnored var names: Set<String> = ["cover"] { didSet { if names.isEmpty == isOn { isOn = !names.isEmpty } } }
+    @ObservationIgnored var names: Set<String> = ["cover"] { didSet { if names.isEmpty != oldValue.isEmpty { change() } } }
     private(set) var isOn = true
+    @ObservationIgnored private var leaving: Task<Void, Never>?
+
+    /// White at once; dark again only where the page stays without a photo there. (Between two of them the clock and the menu's button would
+    /// change and change back within a few points: a flicker, and frames lost for it.)
+    private func change() {
+        leaving?.cancel()
+        guard names.isEmpty else {
+            if !isOn { isOn = true }
+            return
+        }
+        leaving = Task {
+            try? await Task.sleep(for: .milliseconds(180))
+            if !Task.isCancelled, names.isEmpty, isOn { isOn = false }
+        }
+    }
 }
 
-/// Says while a photo lies under the clock.
+/// Says while a photo lies under the clock. (Those of two tiles meet in the middle of the gap between them.)
 private struct MeetsClock: ViewModifier {
     let name: String
     let list: UnderClock
@@ -252,7 +271,7 @@ private struct MeetsClock: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: Bool.self) { [softEnd] in let f = $0.frame(in: .global); return f.minY < 36 && f.maxY - softEnd * 0.6 > 36 } action: { if $0 { list.names.insert(name) } else { list.names.remove(name) } }
+            .onGeometryChange(for: Bool.self) { [softEnd] in let f = $0.frame(in: .global); return f.minY < 43 && f.maxY - softEnd * 0.6 > 29 } action: { if $0 { list.names.insert(name) } else { list.names.remove(name) } }
             .onDisappear { list.names.remove(name) }
     }
 }

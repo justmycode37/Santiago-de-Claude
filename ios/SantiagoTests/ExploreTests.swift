@@ -315,9 +315,10 @@ final class ExploreTests: XCTestCase {
         // a minute later too, without being asked again
         await store.update(circumstances(), now: winter + 60) { s, _, _ in if s.id == slow { XCTFail(s.id) }; return takes }
         XCTAssertTrue(store.later.contains { $0.id == slow })
-        // when one comes back to the page it is gone
+        // when one comes back to the page it is gone (and the other day, which may try it now, hears it in time)
         store.leave()
-        await store.update(circumstances(), now: winter + 120, ask: ask)
+        store.wait = { _ in while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) } }
+        await store.update(circumstances(), now: winter + 120) { s, _, _ in s.id == slow ? .none : takes }
         XCTAssertFalse(store.later.contains { $0.id == slow })
     }
 

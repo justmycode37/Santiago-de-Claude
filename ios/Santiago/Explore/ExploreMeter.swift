@@ -5,6 +5,9 @@ import UIKit
 /// scene "explore-meter". Written over the page.
 final class ExploreMeter: NSObject {
     private var times: [Double] = [], cpu: [Double] = []
+    /// Where the page was at each late frame, and how long the main thread worked on it (ms).
+    private var spots: [String] = []
+    private var place: () -> CGFloat = { 0 }
     private var last: CFTimeInterval?, worked = 0.0, every = 1 / 60.0, began: CFTimeInterval = 0
     private var move: ((Double) -> Void)?
 
@@ -14,6 +17,7 @@ final class ExploreMeter: NSObject {
         var lines = ["before \(mb(before)), open \(mb(WorldWatch.memory()))"]
         guard let (cover, page) = Self.parts else { return show("no cover") }
         let link = CADisplayLink(target: self, selector: #selector(tick))
+        place = { page.contentOffset.y }
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         lines.append(await leg("rest", 2) { _ in })
@@ -29,7 +33,7 @@ final class ExploreMeter: NSObject {
 
     private func leg(_ name: String, _ seconds: Double, _ move: @escaping (Double) -> Void) async -> String {
         try? await Task.sleep(for: .milliseconds(600))
-        (times, cpu, last, began, self.move) = ([], [], nil, CACurrentMediaTime(), move)
+        (times, cpu, spots, last, began, self.move) = ([], [], [], nil, CACurrentMediaTime(), move)
         try? await Task.sleep(for: .seconds(seconds))
         self.move = nil
         func text(_ list: [Double]) -> String {
@@ -37,12 +41,16 @@ final class ExploreMeter: NSObject {
             guard !s.isEmpty else { return "–" }
             return String(format: "%.1f · p95 %.1f · worst %.1f", s.reduce(0, +) / Double(s.count), s[Int(Double(s.count - 1) * 0.95)], s.last ?? 0)
         }
-        return "\(name): \(times.count) frames of \(String(format: "%.1f", every * 1000)) ms, late \(times.count { $0 > every * 1.5 })\n  \(text(times)) · cpu \(text(cpu))"
+        return "\(name): \(times.count) frames of \(String(format: "%.1f", every * 1000)) ms, late \(times.count { $0 > every * 1.5 })\n  \(text(times)) · cpu \(text(cpu))" + (spots.isEmpty ? "" : "\n  late at \(spots.prefix(24).joined(separator: " "))")
     }
 
     @objc private func tick(_ l: CADisplayLink) {
         let work = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9
-        if let last { times.append(l.timestamp - last); cpu.append(work - worked) }
+        if let last {
+            times.append(l.timestamp - last)
+            cpu.append(work - worked)
+            if l.timestamp - last > l.duration * 1.5 { spots.append("\(Int(place())):\(Int((work - worked) * 1000))") }
+        }
         (last, worked, every) = (l.timestamp, work, l.duration)
         move?(CACurrentMediaTime() - began)
     }

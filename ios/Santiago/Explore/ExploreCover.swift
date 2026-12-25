@@ -206,7 +206,9 @@ struct SuggestionWords: View {
 
     /// On one line where it can be, a little smaller for that; else on up to three.
     private func name(_ size: CGFloat) -> some View {
-        func text(_ size: CGFloat) -> Text { Text(verbatim: ExploreText.name(suggestion)).font(.system(size: size, weight: .bold)).tracking(-0.6) }
+        // (a line does not begin with the dash)
+        let name = ExploreText.name(suggestion).replacing(" – ", with: "\u{A0}– ")
+        func text(_ size: CGFloat) -> Text { Text(verbatim: name).font(.system(size: size, weight: .bold)).tracking(-0.6) }
         return ViewThatFits(in: .horizontal) {
             text(size).lineLimit(1)
             text(size * 0.86).lineLimit(1)
