@@ -597,10 +597,11 @@ struct VehicleLayerTests {
         #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 13.85 { seen = (near().count, near().count { $0.isThere }) }; return seen != nil })
         let s = try #require(seen)
         #expect(s.all > 0 && s.there == 0, "\(s.there) of \(s.all) are still there on the way")
-        // The many platforms of a large station go sooner, all but the one with its name.
-        model.setCamera(center: Self.hb, zoom: 17.5, heading: 0, pitch: 0, duration: 0)
+        // The many platforms of a large station go sooner, all but the one with its name. (Here 20 are in the picture.)
+        let platforms = CLLocationCoordinate2D(latitude: 47.3785, longitude: 8.5365)
+        model.setCamera(center: platforms, zoom: 17.5, heading: 0, pitch: 0, duration: 0)
         #expect(await until { near(17).count { $0.isThere } > 10 })
-        model.setCamera(center: Self.hb, zoom: 15, heading: 0, pitch: 0, duration: 2)
+        model.setCamera(center: platforms, zoom: 15, heading: 0, pitch: 0, duration: 2)
         seen = nil
         #expect(await until { if seen == nil, host.isMoving, host.frame.zoom < 16.8 { seen = (near(17).count, near(17).count { $0.isThere }) }; return seen != nil })
         let edges = try #require(seen)
