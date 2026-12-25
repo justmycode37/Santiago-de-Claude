@@ -423,6 +423,119 @@ final class LandStore {
         return nil
     }
 
+    /// Conservative terrain elevation bounds `(low, high)` in metres above sea level over a degree rectangle,
+    /// using the finest loaded `LandSlot` without heap allocations. Flat tiles resolve in O(1) from `parts`;
+    /// coarse or steep tiles sample midpoint + 4 corners and add mesh approximation and intra-cell relief margins.
+    func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? {
+        Self.heightRange(west: west, south: south, east: east, north: north, slots)
+    }
+
+    nonisolated static func heightRange(west: Double, south: Double, east: Double, north: Double, _ slots: [TileKey: LandSlot]) -> (low: Double, high: Double)? {
+        guard !slots.isEmpty else { return nil }
+        let midLon = (west + east) * 0.5, midLat = (south + north) * 0.5
+        let mWest = LocalFrame.x(west), mEast = LocalFrame.x(east)
+        let mNorth = LocalFrame.y(north), mSouth = LocalFrame.y(south)
+
+        func slotPartRange(_ s: LandSlot, _ xWest: Double, _ xEast: Double, _ yNorth: Double, _ ySouth: Double) -> (low: Double, high: Double, span: Double) {
+            let invW = Double(LandMesh.full) / s.rect.width, invH = Double(LandMesh.full) / s.rect.height
+            let x0 = Float(max(0, min(Double(LandMesh.full), (xWest - s.rect.west) * invW)))
+            let x1 = Float(max(0, min(Double(LandMesh.full), (xEast - s.rect.west) * invW)))
+            let y0 = Float(max(0, min(Double(LandMesh.full), (yNorth - s.rect.north) * invH)))
+            let y1 = Float(max(0, min(Double(LandMesh.full), (ySouth - s.rect.north) * invH)))
+            var lo = Float.infinity, hi = -Float.infinity
+            for i in 0..<min(16, s.parts.count) {
+                let p = s.parts[i]
+                if p.count > 0, p.east >= x0, p.west <= x1, p.south >= y0, p.north <= y1 {
+                    if p.low < lo { lo = p.low }
+                    if p.high > hi { hi = p.high }
+                }
+            }
+            if lo > hi { (lo, hi) = (s.low, s.low + s.range) }
+            let err = LandGrid.nominal(Int(s.key.level))
+            return (Double(lo) - err, Double(hi) + err, Double(hi - lo))
+        }
+
+        // Locate the finest loaded slot covering the midpoint (preferring one with a ready LandSheet,
+        // while keeping the finest baked slot whose `parts` may already tighten warm starts).
+        var k = LandGrid.key(LandTree.last, CLLocationCoordinate2D(latitude: midLat, longitude: midLon))
+        var bestSlot: LandSlot?, sheetSlot: LandSlot?
+        while k.level >= LandTree.first {
+            if let s = slots[k] {
+                if bestSlot == nil { bestSlot = s }
+                if s.sheet != nil { sheetSlot = s; break }
+            }
+            k = LandGrid.parent(k)
+        }
+        guard let finest = bestSlot else { return nil }
+
+        // Fast path: if the finest loaded slot fully contains the rectangle and its overlapping 1/16th parts
+        // have small vertical relief (<= 40 m), `parts` already give exact triangle min/max with zero `spot` lookups.
+        let finestContains = mWest >= finest.rect.west && mEast <= finest.rect.east && mNorth >= finest.rect.north && mSouth <= finest.rect.south
+        let finestParts = finestContains ? slotPartRange(finest, mWest, mEast, mNorth, mSouth) : nil
+        if let fp = finestParts, fp.span <= 40 || sheetSlot == nil {
+            return (fp.low, fp.high)
+        }
+
+        // Sample midpoint + 4 corners on the finest available LandSheet at each point (falling back to part bounds
+        // per corner when a warm baked slot's sheet has not attached yet).
+        var lo = Double.infinity, hi = -Double.infinity
+        var coarsestLevel = LandTree.last
+        var usedSheet = false
+        @inline(__always) func sample(_ lon: Double, _ lat: Double, _ mx: Double, _ my: Double) {
+            if let s = sheetSlot, s.rect.holds(mx, my), let sh = s.sheet, let spot = sh.spot(mercator: mx, my) {
+                let h = Double(spot.height)
+                if h < lo { lo = h }
+                if h > hi { hi = h }
+                if Int(s.key.level) < coarsestLevel { coarsestLevel = Int(s.key.level) }
+                usedSheet = true
+                return
+            }
+            var ck = LandGrid.key(LandTree.last, CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            var fallback: LandSlot?
+            while ck.level >= LandTree.first {
+                if let s = slots[ck] {
+                    if fallback == nil { fallback = s }
+                    if let sh = s.sheet, let spot = sh.spot(mercator: mx, my) {
+                        let h = Double(spot.height)
+                        if h < lo { lo = h }
+                        if h > hi { hi = h }
+                        if Int(ck.level) < coarsestLevel { coarsestLevel = Int(ck.level) }
+                        usedSheet = true
+                        return
+                    }
+                }
+                ck = LandGrid.parent(ck)
+            }
+            if let fb = fallback {
+                let r = slotPartRange(fb, mx, mx, my, my)
+                if r.low < lo { lo = r.low }
+                if r.high > hi { hi = r.high }
+                if Int(fb.key.level) < coarsestLevel { coarsestLevel = Int(fb.key.level) }
+            }
+        }
+        let mMidX = (mWest + mEast) * 0.5, mMidY = (mNorth + mSouth) * 0.5
+        sample(midLon, midLat, mMidX, mMidY)
+        sample(west, south, mWest, mSouth)
+        sample(east, south, mEast, mSouth)
+        sample(west, north, mWest, mNorth)
+        sample(east, north, mEast, mNorth)
+        guard lo <= hi else { return finestParts.map { ($0.low, $0.high) } }
+
+        let err = usedSheet ? LandGrid.nominal(coarsestLevel) : 0
+        // Cover ridge/gorge relief between the 5 sample points inside the cell.
+        let intraCell = usedSheet ? (hi - lo) * 0.25 + 15.0 : 0
+        var low = lo - err - intraCell
+        var high = hi + err + intraCell
+        if let fp = finestParts {
+            // Intersect with the exact triangle bounds of the containing finest tile so warm baked slots
+            // and bounded tiles tighten the sampled error margin without clipping any triangle vertex.
+            low = max(low, fp.low)
+            high = min(high, fp.high)
+            if low > high { (low, high) = (fp.low, fp.high) }
+        }
+        return (low, high)
+    }
+
     /// The land slots within a square, the finest first, skipping parents fully covered by four children that already have height sheets.
     func slots(in rect: MercatorRect) -> [LandSlot] {
         var queue: [LandSlot] = [], out: [LandSlot] = [], i = 0

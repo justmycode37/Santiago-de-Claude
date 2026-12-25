@@ -36,6 +36,9 @@ final class LandPart: WorldPart, WorldGround {
     var version: Int { store.version }
     var heights: WorldHeights { WorldHeights { [slots = store.slots] in LandStore.height(at: $0, slots) } }
     func off(at p: CLLocationCoordinate2D) -> Double? { store.off(at: p) }
+    func heightRange(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double)? {
+        store.heightRange(west: west, south: south, east: east, north: north)
+    }
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
