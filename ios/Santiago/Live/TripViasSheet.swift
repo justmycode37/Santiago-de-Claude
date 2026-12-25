@@ -30,7 +30,7 @@ struct TripViasSheet: View {
     private var list: some View {
         NavigationStack {
             GroupedList {
-                ViaStays(vias: vias, takesOffOne: true) { vias = $0 }
+                ViaStays(vias: vias, isAlone: true) { vias = $0 }
                 if vias.count < JourneyVia.most {
                     Section { Button("Add a via stop", systemImage: "plus") { isAdding = true } }
                 }

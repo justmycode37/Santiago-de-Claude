@@ -3,12 +3,12 @@ import SwiftUI
 /// The stops on the way in a list, each with the stay there; several are moved (held and dragged) and taken off (swiped).
 struct ViaStays: View {
     let vias: [JourneyVia]
-    /// A single one can be taken off here as well (on the trip's card it has its ✕).
-    var takesOffOne = false
+    /// On a page of its own, whose title says what they are: a single one can be taken off here as well (on the trip's card it has its ✕).
+    var isAlone = false
     let change: ([JourneyVia]) -> Void
 
     var body: some View {
-        if let only = vias.first, vias.count == 1, !takesOffOne {
+        if let only = vias.first, vias.count == 1, !isAlone {
             Section { stay(at: 0, Text("Minimum stay at the via stop")) } header: { Text(verbatim: only.place.title).textCase(nil) }
         } else if !vias.isEmpty {
             Section {
@@ -24,7 +24,7 @@ struct ViaStays: View {
                 .onMove { from, to in edit { $0.move(from, before: to) } }
                 .onDelete { at in edit { vias in at.sorted(by: >).forEach { vias.drop(at: $0) } } }
                 .moveDisabled(vias.count < 2)
-            } header: { Text("Via stops").textCase(nil) } footer: { if vias.count > 1 { Text("Hold a stop and drag it to change the order.") } }
+            } header: { if !isAlone { Text("Via stops").textCase(nil) } } footer: { if vias.count > 1 { Text("Hold a stop and drag it to change the order.") } }
         }
     }
 
