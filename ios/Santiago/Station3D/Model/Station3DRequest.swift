@@ -13,6 +13,8 @@ nonisolated struct Station3DPoint: Hashable, Sendable {
     var latitude: Double?
     var longitude: Double?
     var level: Double?
+    /// The position is where the train or bus stands at the platform: the way starts or ends right there, not anywhere along the platform.
+    var isSpot = false
     /// What the end is called where it is a position: "the start", "the way in".
     var label: String?
 
@@ -30,14 +32,17 @@ nonisolated struct Station3DPoint: Hashable, Sendable {
         return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 
+    /// The platform as a whole, wherever along it one stands.
+    var anywhere: Station3DPoint { var p = self; p.isSpot = false; return p }
+
     /// The same point: the same text.
     var id: String {
-        [uic, ref, sector, entrance, latitude.map { "\($0)" }, longitude.map { "\($0)" }, level.map { "\($0)" }].map { $0 ?? "" }.joined(separator: ",")
+        [uic, ref, sector, entrance, latitude.map { "\($0)" }, longitude.map { "\($0)" }, level.map { "\($0)" }, isSpot ? "spot" : nil].map { $0 ?? "" }.joined(separator: ",")
     }
 
     func endpoint(in model: Station3D.Model) -> StationRouter.Endpoint {
         let xy = coordinate.map(model.toLocal)
-        if let ref { return .stop(.init(uic: uic.flatMap(Station3DCatalog.uic(of:)) ?? uic, ref: ref, sector: sector), fallback: xy, level: level) }
+        if let ref { return .stop(.init(uic: uic.flatMap(Station3DCatalog.uic(of:)) ?? uic, ref: ref, sector: sector, at: isSpot ? xy : nil), fallback: xy, level: level) }
         if let entrance { return .entrance(entrance) }
         return .position(xy ?? .zero, level: level)
     }
@@ -69,5 +74,20 @@ nonisolated struct Station3DRequest: Hashable, Sendable, Identifiable {
          alight: StationTrain? = nil, walk: StationJourneyWalk? = nil, walkFrom: Station3DPoint? = nil, explore: Bool = false, day: String? = nil, step: Int? = nil) {
         self.stationID = stationID; self.title = title; self.from = from; self.to = to; self.board = board; self.alight = alight
         self.walk = walk; self.walkFrom = walkFrom; self.explore = explore; self.day = day; self.step = step
+    }
+
+    /// Where the walk comes to the platform it leads to, however far along that the train stands: the door nearest to it is looked for from there.
+    func platformEnd(in model: Station3D.Model, prefs: StationRouter.Prefs) -> Station3D.XY? {
+        guard let from, let to else { return nil }
+        return StationRouter.route(model, from: from.endpoint(in: model), to: to.anywhere.endpoint(in: model), prefs: prefs)?.points.last?.xy
+    }
+}
+
+/// The same, worked out once for each way of walking: also where there is no way, and for all who ask meanwhile.
+nonisolated struct PlatformEnds: Sendable {
+    private let found = AnswerCache<Station3D.XY?>(limit: 4)
+
+    func end(_ prefs: StationRouter.Prefs, look: @escaping @Sendable () async -> Station3D.XY?) async -> Station3D.XY? {
+        await found.value("\(prefs.hashValue)", keep: { _ in .infinity }, make: look)
     }
 }
