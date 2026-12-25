@@ -190,8 +190,8 @@ struct BridgeTests {
         }
     }
 
-    /// The tracks at Rotkreuz go on level between their two bridges, where the land's model lacks the dam they lie on.
-    @Test func theTracksAtRotkreuzStayUp() throws {
+    /// The tracks at Zug, by the station, go on level between their two bridges, where the land's model lacks the dam they lie on.
+    @Test func theTracksAtZugStayUp() throws {
         let i = try #require(Self.whole), d = SIMD2(0.956, 0.292)
         for (lon, lat) in [(8.51282, 47.17277), (8.51282, 47.17281), (8.51282, 47.17287)] {
             let s = try #require(i.on(.rails, at: CLLocationCoordinate2D(latitude: lat, longitude: lon), toward: d), "\(lat)")
