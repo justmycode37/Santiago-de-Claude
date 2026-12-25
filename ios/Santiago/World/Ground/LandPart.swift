@@ -60,11 +60,10 @@ final class LandPart: WorldPart, WorldGround {
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
-        // Update the first-look `isClear` terrain column under `frame.middle` (`off * points < 12`) only when its leaf key changes.
-        let midAway = max(1.0, simd_length(frame.eye - frame.metres(frame.middle, height: frame.shift)))
-        let midPoints = frame.focal / midAway
+        // Update the first-look `isClear` terrain column under `frame.middle` using the renderer's own `points` and `WorldRenderer.clear`.
+        let midPoints = MapCamera.pointsPerMetre(frame.middle.latitude, frame.zoom)
         var clearLevel = LandTree.first
-        while clearLevel < LandTree.last, LandGrid.nominal(clearLevel) * LandTree.share * midPoints >= 12.0 { clearLevel += 1 }
+        while clearLevel < LandTree.last, LandGrid.nominal(clearLevel) * LandTree.share * midPoints >= WorldRenderer.clear { clearLevel += 1 }
         let leaf = LandGrid.key(clearLevel, frame.middle)
         if leaf != clearColumnLeaf {
             clearColumnLeaf = leaf
