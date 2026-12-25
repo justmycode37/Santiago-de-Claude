@@ -58,8 +58,8 @@ and the piste map: a small sheet behind the **layers button** under the location
 
 No map, and large photos that make one want to go ([explore.md](explore.md)). **What is good for today** is the cover, one photo from edge to edge for each: up to four suggestions that are true now, with when to leave and how long
 the way is: events near you, ski areas, hikes for the season and the light that is left, day trips. Below: large tiles **Skiing, Hiking, Events, Day trips** (Mountain biking in summer in place of skiing), each opening its list, and the weekend.
-Only what the app knows; nothing made up, nobody pays to be in it, and a photo that is not of the place is said to be an example. An add-on that is off is offered by its
-tile with one word more ("Get"). What needs a map opens it on the Map page.
+Only what the app knows; nothing made up, nobody pays to be in it, and a photo that is not of the place is said to be an example. A tile whose add-on is off
+turns it on and opens its list. What needs a map opens it on the Map page.
 
 ## The side menu
 

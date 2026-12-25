@@ -27,16 +27,16 @@ struct ExplorePage: View {
     var body: some View {
         GeometryReader { g in
             let safe = g.safeAreaInsets, whole = CGSize(width: g.size.width, height: g.size.height + safe.top + safe.bottom), now = AppClock.now
-            let picks = gallery.photos.picks(for: store.today + store.later, now: now, missing: gallery.missing)
+            let picks = gallery.picks(for: store.cover + store.later, now: now)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ExploreCover(list: store.today, picks: picks, opening: opening(now), data: store.data, isReady: store.isReady, size: CGSize(width: whole.width, height: coverHeight(whole)),
-                                 clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, isShown: isShown) { app.open(.suggestion($0)) }
-                        .modifier(MeetsClock(name: "cover", list: underClock))
+                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, isReady: store.isReady, size: CGSize(width: whole.width, height: coverHeight(whole)),
+                                 clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, softEnd: softEnd(whole), isShown: isShown, looksAt: { store.inFront = $0 }) { app.open(.suggestion($0)) }
+                        .modifier(MeetsClock(name: "cover", list: underClock, softEnd: softEnd(whole)))
                     notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
-                    tiles(now).padding(.top, Self.gap)
+                    tiles(now).padding(.top, notesHeight > 0 ? 16 : -Self.overlap)
                     later(picks, whole).padding(.top, 44)
-                    if store.today.contains(where: { $0.kind != .event }) || !store.later.isEmpty { OutdoorAttribution(text: ExploreText.attribution).padding(.horizontal, 20).padding(.top, 28) }
+                    if store.cover.contains(where: { $0.kind != .event }) || !store.later.isEmpty { OutdoorAttribution(text: ExploreText.attribution).padding(.horizontal, 20).padding(.top, 28) }
                 }
                 .padding(.top, -safe.top)
                 .padding(.bottom, 24)
@@ -56,15 +56,19 @@ struct ExplorePage: View {
 
     // MARK: Heights
 
-    private static let gap: CGFloat = 24, peek: CGFloat = 84
+    /// So much of the first tile looks in at rest, and so far it comes up into the cover's soft end, which is the page there already.
+    private static let peek: CGFloat = 84, overlap: CGFloat = 16
     /// Up to the top of the strip.
     private var foot: CGFloat { ShellSize.tabs + ShellSize.gap + app.stripHeight }
 
     /// So high that at rest the strip lies over the first tile alone, whose name one reads above it. With very large text the words need all of the
     /// screen: the cover fills it, and the strip lies over the photo below them.
     private func coverHeight(_ screen: CGSize) -> CGFloat {
-        typeSize.isAccessibilitySize ? screen.height : max(280, screen.height - foot - Self.gap - Self.peek - notesHeight)
+        typeSize.isAccessibilitySize ? screen.height : max(300, screen.height - foot - Self.peek + (notesHeight > 0 ? -notesHeight - 16 : Self.overlap))
     }
+
+    /// The cover's last points, in which it goes over into the page.
+    private func softEnd(_ screen: CGSize) -> CGFloat { min(124, max(84, coverHeight(screen) * 0.17)) }
 
     private func opening(_ now: Date) -> ExplorePhoto? { gallery.photos.ofKind(ExploreGallery.opening(now), now, missing: gallery.missing) }
 
@@ -145,12 +149,13 @@ struct ExplorePage: View {
     }
 
     private func tile(_ t: ExploreTile, _ now: Date, height: CGFloat) -> some View {
-        let isOff = t.addon.map { !addons.isEnabled($0) } ?? false
-        return Button {
-            if isOff, let addon = t.addon { app.openSettings(at: .addon(addon)) } else { app.open(t.route) }
+        Button {
+            // (it is free and in the app already: who wants to go skiing need not get anything first)
+            if let addon = t.addon, !addons.isEnabled(addon) { addons.install(addon) }
+            app.open(t.route)
         } label: {
             // (another photo than the one the page opens with, where there are more)
-            TileLabel(tile: t, isOff: isOff, photo: gallery.photos.ofKind([t.photoKind], now, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.missing)).frame(height: height)
+            TileLabel(tile: t, photo: gallery.photos.ofKind([t.photoKind], now, without: Set([opening(now)?.file].compactMap(\.self)), missing: gallery.missing)).frame(height: height)
         }
         .buttonStyle(PressFade())
         .modifier(MeetsClock(name: t.rawValue, list: underClock))
@@ -222,7 +227,7 @@ struct ExplorePage: View {
                                                events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options)
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
             #if DEBUG
-            if let i = ExploreScenes.opens, store.today.indices.contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.today[i])); return }
+            if let i = ExploreScenes.opens, store.cover.indices.contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.cover[i])); return }
             #endif
             try? await Task.sleep(for: .seconds(60))
         }
@@ -240,10 +245,12 @@ private final class UnderClock {
 private struct MeetsClock: ViewModifier {
     let name: String
     let list: UnderClock
+    /// Its last points are the page's colour already, and the clock is dark again.
+    var softEnd: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: Bool.self) { let f = $0.frame(in: .global); return f.minY < 36 && f.maxY > 36 } action: { if $0 { list.names.insert(name) } else { list.names.remove(name) } }
+            .onGeometryChange(for: Bool.self) { [softEnd] in let f = $0.frame(in: .global); return f.minY < 36 && f.maxY - softEnd * 0.6 > 36 } action: { if $0 { list.names.insert(name) } else { list.names.remove(name) } }
             .onDisappear { list.names.remove(name) }
     }
 }
@@ -262,10 +269,12 @@ private struct TopEdge: ViewModifier {
 /// tabs with it.
 struct FootShade: View {
     let strip: CGFloat
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         // (behind all of the strip: half on a photo and half not, it would have two colours)
-        let span = EdgeReach.Span(end: ShellSize.tabs + ShellSize.gap + strip + 14, full: ShellSize.tabs * 0.8)
+        // In the dark it begins lower: the photos keep their light, and the strip's own glass is calm enough on them.
+        let isDark = scheme == .dark, span = EdgeReach.Span(end: ShellSize.tabs + ShellSize.gap + (isDark ? strip * 0.3 : strip + 14), full: ShellSize.tabs * (isDark ? 0.6 : 0.8))
         LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(span.share(at: span.end * (1 - Double($0) / 12)) * 0.95), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
             .frame(height: span.end).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
             .allowsHitTesting(false).accessibilityHidden(true)
@@ -321,15 +330,11 @@ enum ExploreTile: String, Identifiable {
 
 private struct TileLabel: View {
     let tile: ExploreTile
-    let isOff: Bool
     let photo: ExplorePhoto?
 
     var body: some View {
         PhotoPoster(photo: photo, edge: .top, meetsClock: true) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(tile.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).goesUnderClock()
-                if isOff { Text("Get").font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6).background(.white.opacity(0.22), in: .capsule) }
-            }
+            Text(tile.title).font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).goesUnderClock()
             .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .padding(16)

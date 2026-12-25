@@ -8,8 +8,12 @@ needs one opens it.
 - **The cover** (`ExploreCover`): what is good for today, one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
   one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
   Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised.
+- **A card needs a journey**: as soon as one of them has a time to leave, those without go (`ExploreStore.cover`); an answer that comes late is put behind. Only while nobody has said any (offline) they say how far away they are.
+- **Its lower edge goes over into the page** (`PhotoFinish.End`): the photo grows out of focus, then lighter in a haze of its own colour, and that into white; into the dark page it sinks. The words end above it, and the first tile comes up out of it. With Reduce
+  Transparency without the blur. The opened suggestion's photo ends the same way.
 - It is as high as leaves the first tile, over the whole width, its name above the strip: at rest the strip lies over one photo only, on every iPhone. With very large text the cover fills the screen; its line and its note go before the rest where there is no room.
 - **Before the choice is made**, and where there is nothing more for today, it shows what the season is best for. A card that still waits for its answer has a photo of the kind and grey words, and cannot be tapped.
+- **A tile opens its list at once.** Where its add-on is off, the tap turns it on: it is free and in the app.
 - "Explore" is not written on it; VoiceOver has it as the page's heading.
 - **The clock and the menu's button** are white as long as a photo lies under the clock (`UnderClock`, `AppModel.isTopOnPhoto`).
 
@@ -22,8 +26,9 @@ sight, its tone, its season and, where checked, one line in each of the app's la
   always have one of the kind, never the organiser's.
 - **Where from**: the activities and the places most likely suggested are in the app, the others come from Wikimedia Commons when they are shown, at most 40 MB of them stay in the caches (erased with the search history). Not in Low Data Mode; there and offline, what is not kept gives way to a photo of the kind.
 - **Memory**: only the part that is shown is decoded, at its size (`PhotoCrop.cut`), beside the main thread; what is on no card any more is held up to 32 MB. The first one is made before the page is opened.
-- **White on it** (`PhotoShade`): behind the words, and only there, the photo is multiplied by a deep colour of its own hue, as deep as white needs on the pixels that lie there: 4.5 : 1, with Increase Contrast 7 : 1. No grey, no blur. `ExplorePhotosTests` works
-  it out for every photo in the app at every crop.
+- **White on it** (`PhotoShade`): behind the words, and only there, the photo is multiplied by a deep colour of its own hue, as deep as white needs on the pixels that lie there: 4.5 : 1, with Increase Contrast 7 : 1. No grey. The one under the clock has the
+  colour of what lies there. `ExplorePhotosTests` looks at every photo in the app at every crop.
+- **All of that is in the picture** (`PhotoFinish`): shades and soft end are worked into it once, beside the main thread, for its place, its words and the page's colour. Nothing is blurred or blended while the page moves. A little noise in the rounding keeps slow changes of colour without steps.
 - **Whose**: "Photo: author, licence" on the opened suggestion, a link to its page; all of them in Settings › Acknowledgements › Wikimedia Commons.
 
 ## Where the suggestions come from
@@ -58,7 +63,7 @@ only where the other kinds have nothing. In the ski season skiing comes first, e
 - **Skiing**: December to April, two hours of lifts left on arrival (they usually run from 08:30 to 16:30), at least two lifts. The more lifts, the longer the way may be (45 to 150 minutes).
   With *Lift busyness* on, LiftRadar says from 09:00 how many are open, for four areas an hour at most, and an area with none is left out; else the line says "Ski area · 24 lifts", not that they are open.
 - **Mountain biking**: May to October, two hours of light left.
-- **Hikes**: 1 to 5 hours, nothing difficult, a stop near both ends, back half an hour before sunset, not longer to reach than to walk. Below the height that is usually free of snow in that month: a
+- **Hikes** (on a photo called by the route's own name where the route has only this stage, else by the two towns, "Bern – Münsingen"; opened, with the exact start and end): 1 to 5 hours, nothing difficult, a stop near both ends, back half an hour before sunset, not longer to reach than to walk. Below the height that is usually free of snow in that month: a
   rule of thumb (`snowFree`), not a snow report.
 - **Day trips**: at most 90 minutes away. One of each sort (museums, castles, zoos, towns, viewpoints, and as one sort parks, bridges and fountains) before a second one of any, in turn one with a door and one in the open; of two within 300 m only one.
   - With a door: from 8 km away, open for an hour once one is there, by its own opening hours (below). Where these cannot be read, or say nothing of holidays on a day that is one, if only in some cantons (26 December), or on 24 December, the row says "check the opening hours",
@@ -81,8 +86,10 @@ before those of Saturday. Whether lifts are open is not known days ahead. On a S
 
 The engine is asked only for what is shown (`ExploreStore`): at most fourteen questions at a time, kept for an hour, cancelled when one leaves the page or something lies over it (`AppModel.isOnShow`), not again on every step or in a train (300 m and
 five minutes). A way that leaves within half an hour is asked for again after four minutes, or once one is 100 m further on. The position is rounded to about 100 m. Where
-none is good enough (`LocationService.goodFix`: under two minutes old, under 500 m off) a new one is waited for, three seconds at most (`keepFixGood` renews it while the page is on show; what the page is drawn by is `hasGoodFix`, not every fix), and then the map's middle is taken. What turns out to take too long, or cannot be reached, gives way to the next one, in the same row (`inPlace`). So that nothing goes away under a finger, a suggestion that may still go is a grey row (`isAsked`) until its answer is there, for four seconds at most (`patience`); one within a kilometre is there at once.
-A row that can be read stays while the page is in front: a late answer adds the time, and one that says there is no way, or too long a one, leaves the row with its distance until the page is left.
+none is good enough (`LocationService.goodFix`: under two minutes old, under 500 m off) a new one is waited for, three seconds at most (`keepFixGood` renews it while the page is on show; what the page is drawn by is `hasGoodFix`, not every fix), and then the map's middle is taken. What turns out to take too long, or cannot be reached, gives way to the next one, in the same row (`inPlace`). So that nothing goes away under a finger, a suggestion that may still go is a grey card (`isAsked`) until its answer is there, for four seconds at most (`patience`); one within a kilometre is there at once. Each answer counts as it comes; none waits for the slowest.
+**On the cover** one that says there is no way, or too long a one, or that no lift runs, takes its card away, late or not: "29 km away" on a photo over the whole screen promises nothing. (So it was with Les Prés-d'Orvin: its answer was slower than the four seconds.) Cards that can be read, up to the one in front, stay until their own answer is there,
+and none changes its place.
+**Of the days to come** a card that can be read stays while the page is in front: a late answer adds the time, and one that says there is no way leaves the card with its distance until the page is left.
 Offline, and where the questions are used up, the line says how far away it is.
 To an event and to a place that opens later it asks for the journey that arrives in time, else, or when that one has left already, for the next one. One that is cancelled or misses a change is no way there. Once the time to leave has gone by it asks again.
 On foot one leaves in time for it, or now. An event whose way nobody has said yet has the time it starts at the end of its row.

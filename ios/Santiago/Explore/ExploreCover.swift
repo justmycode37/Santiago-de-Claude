@@ -15,8 +15,12 @@ struct ExploreCover: View {
     let clock: CGFloat
     /// So much of its foot lies under the strip and the tabs.
     let foot: CGFloat
+    /// Its last points go over into the page; no words there.
+    let softEnd: CGFloat
     /// The page is looked at.
     let isShown: Bool
+    /// Told which card is in front.
+    let looksAt: (String?) -> Void
     let open: (Suggestion) -> Void
 
     @Environment(\.photoZoom) private var zoom
@@ -38,7 +42,7 @@ struct ExploreCover: View {
     }
 
     private var empty: some View {
-        PhotoPoster(photo: opening, clock: clock, meetsClock: true) {
+        PhotoPoster(photo: opening, clock: clock, meetsClock: true, softEnd: softEnd) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Today").font(.system(size: 46, weight: .bold)).tracking(-0.6)
                 if isReady { Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText() }
@@ -46,16 +50,19 @@ struct ExploreCover: View {
             .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20).padding(.bottom, foot + 32)
+            .padding(.horizontal, 20).padding(.bottom, below + 14)
         }
     }
+
+    /// What the words keep clear of.
+    private var below: CGFloat { max(foot, softEnd) }
 
     private var pages: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 ForEach(list) { s in
-                    ExploreCard(suggestion: s, pick: picks[s.id], fallback: opening, data: data, isLarge: true, room: size.height - clock - foot - 48, clock: clock,
-                                margins: EdgeInsets(top: 0, leading: 20, bottom: foot + (list.count > 1 ? 40 : 28), trailing: 20), open: open)
+                    ExploreCard(suggestion: s, pick: picks[s.id], fallback: opening, data: data, isLarge: true, room: size.height - clock - below - 30, clock: clock, softEnd: softEnd,
+                                margins: EdgeInsets(top: 0, leading: 20, bottom: below + (list.count > 1 ? 24 : 10), trailing: 20), open: open)
                     .frame(width: size.width, height: size.height)
                     .modifier(ZoomSource(id: s.id, zoom: zoom, corner: 0))
                 }
@@ -67,8 +74,9 @@ struct ExploreCover: View {
         .scrollPosition(id: $page)
         .onScrollPhaseChange { _, phase in if phase == .tracking || phase == .interacting { isTouched = true } }
         .haptic(.select, trigger: page) { old, _ in old != nil }
-        .overlay(alignment: .bottom) { if list.count > 1 { dots.padding(.bottom, foot + 18) } }
+        .overlay(alignment: .bottom) { if list.count > 1 { dots.padding(.bottom, below + 4) } }
         .onChange(of: list.map(\.id)) { _, ids in if let page, !ids.contains(page) { self.page = ids.first } }
+        .onChange(of: page, initial: true) { looksAt(page) }
         .task(id: Turn(isShown: isShown, isTouched: isTouched, next: next)) { await turn() }
     }
 
@@ -127,6 +135,8 @@ struct ExploreCard: View {
     let room: CGFloat
     /// So much of it lies under the clock.
     var clock: CGFloat = 0
+    /// So much of it goes over into the page.
+    var softEnd: CGFloat = 0
     let margins: EdgeInsets
     let open: (Suggestion) -> Void
 
@@ -145,7 +155,7 @@ struct ExploreCard: View {
     }
 
     private var poster: some View {
-        PhotoPoster(photo: pick?.photo ?? fallback, isParallax: isLarge, clock: clock, meetsClock: true) {
+        PhotoPoster(photo: pick?.photo ?? fallback, isParallax: isLarge, clock: clock, meetsClock: true, softEnd: softEnd) {
             SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now), size: isLarge ? 46 : 28, room: room)
                 .redacted(reason: suggestion.isAsked ? .placeholder : [])
                 .padding(margins)

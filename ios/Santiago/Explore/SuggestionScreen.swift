@@ -13,7 +13,10 @@ struct SuggestionScreen: View {
     @State private var isUnderClock = true
     private let gallery = ExploreGallery.shared
 
-    private var pick: ExplorePhotos.Pick? { gallery.photos.picks(for: [suggestion], now: now, missing: gallery.missing)[suggestion.id] }
+    /// The photo's last points, in which it goes over into the page.
+    nonisolated private static let softEnd: CGFloat = 92
+
+    private var pick: ExplorePhotos.Pick? { gallery.picks(for: [suggestion], now: now)[suggestion.id] }
     /// As it is now: the time to leave may have gone by while one reads.
     private var current: Suggestion {
         var s = suggestion
@@ -23,18 +26,22 @@ struct SuggestionScreen: View {
 
     var body: some View {
         GeometryReader { g in
-            let safe = g.safeAreaInsets, height = min((g.size.height + safe.top + safe.bottom) * 0.56, 520)
+            let safe = g.safeAreaInsets, height = min((g.size.height + safe.top + safe.bottom) * 0.6, 560)
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    PhotoPoster(photo: pick?.photo, clock: safe.top, meetsClock: true) {
-                        SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: now), size: 40, room: height - safe.top - 16, hasPromise: false)
-                            .padding(.horizontal, 20).padding(.bottom, 24)
+                    PhotoPoster(photo: pick?.photo, clock: safe.top, meetsClock: true, softEnd: Self.softEnd) {
+                        SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: now), size: 40, room: height - safe.top - Self.softEnd - 8, hasPromise: false)
+                            .padding(.horizontal, 20).padding(.bottom, Self.softEnd + 4)
                     }
                     .frame(height: height)
-                    .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY > 40 } action: { isUnderClock = $0 }
-                    facts.padding(.horizontal, 20)
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY > 40 + Self.softEnd * 0.6 } action: { isUnderClock = $0 }
+                    VStack(alignment: .leading, spacing: 10) {
+                        credit
+                        facts
+                    }
+                    .padding(.horizontal, 20).padding(.top, -20)
                     more.padding(.horizontal, 20)
-                    credits.padding(.horizontal, 20)
+                    if suggestion.kind != .event { OutdoorAttribution(text: ExploreText.attribution).padding(.horizontal, 20) }
                 }
                 .padding(.top, -safe.top)
                 .padding(.bottom, 32)
@@ -57,6 +64,8 @@ struct SuggestionScreen: View {
 
     // MARK: What one has to know
 
+    private var hike: ExploreData.Hike? { suggestion.kind == .hike ? data.hikes.first { $0.id == suggestion.key } : nil }
+
     private var facts: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let promise = ExploreText.promise(current) {
@@ -66,6 +75,8 @@ struct SuggestionScreen: View {
                 }
             }
             PartsText(NumberUnit.tied(ExploreText.facts(suggestion, now: now))).foregroundStyle(.secondary)
+            // (exactly from where to where, as its name may leave that out)
+            if let hike, hike.title != suggestion.name { Text(verbatim: hike.title).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -96,24 +107,22 @@ struct SuggestionScreen: View {
         }
     }
 
-    private var credits: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let pick, let page = pick.photo.page {
-                Link(destination: page) {
-                    Text(pick.isOfPlace ? "Photo: \(pick.photo.credit)" : "Example photo: \(pick.photo.credit)").multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .accessibilityHint("Opens in the browser")
+    /// Whose photo it is, right under it: at rest one reads it without scrolling.
+    @ViewBuilder private var credit: some View {
+        if let pick, let page = pick.photo.page {
+            Link(destination: page) {
+                Text(pick.isOfPlace ? "Photo: \(pick.photo.credit)" : "Example photo: \(pick.photo.credit)").font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
             }
-            if suggestion.kind != .event { Text(verbatim: ExploreText.attribution) }
+            .accessibilityHint("Opens in the browser")
         }
-        .font(.caption).foregroundStyle(.secondary).tint(.secondary)
     }
 
     // MARK: On from here
 
     private func plan() {
         let place = suggestion.kind == .trip ? data.trips.first { $0.id == suggestion.key }?.place : nil
-        search.planFromHere(to: place ?? AppPlace(id: suggestion.id, name: suggestion.name, coordinate: suggestion.at.coordinate, kind: suggestion.kind == .event ? .event : .poi, symbol: suggestion.kind.symbol),
+        search.planFromHere(to: place ?? AppPlace(id: suggestion.id, name: hike?.from ?? suggestion.name, coordinate: suggestion.at.coordinate, kind: suggestion.kind == .event ? .event : .poi, symbol: suggestion.kind.symbol),
                             at: query)
     }
 
