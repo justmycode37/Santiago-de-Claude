@@ -309,11 +309,11 @@ nonisolated struct GroundPages: Sendable {
     /// A page that was taken for a frame that did not come to copy it: its layer is free again.
     mutating func leave(_ k: TileKey) { if let i = home[k], layers[i]!.born == nil { free(i) } }
 
-    /// Its picture is in the layer from the frame of this time on; one that was there in another look does not fade in again.
-    mutating func made(_ k: TileKey, at time: Double, count: Int = 0) {
+    /// Its picture is in the layer from the frame of this time on; one that was there in another look, or arrived while nothing of the world is seen, does not fade in.
+    mutating func made(_ k: TileKey, at time: Double, count: Int = 0, immediate: Bool = false) {
         guard let i = home[k] else { return }
         // (nor does one that comes where finer ones are seen: they go, and nothing is above it)
-        layers[i]!.born = layers[i]!.born ?? (layers[i]!.isUnder ? time - Self.fade : time)
+        layers[i]!.born = layers[i]!.born ?? (immediate || layers[i]!.isUnder ? time - Self.fade : time)
         (layers[i]!.look, layers[i]!.made) = (look(of: k), count)
         version += 1
     }

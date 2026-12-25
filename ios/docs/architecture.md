@@ -118,5 +118,12 @@ scripts/dev.sh shot home /tmp/home.png --dark
 `dev.sh` queues builds and simulators between checkouts, so several can work on one Mac. A new file in a source folder is in
 the target by itself; `scripts/dev.sh gen` after a change to `project.yml`.
 
-A UI test whose tap did nothing: `already have a main display digitizer` and then `skipping event` from `backboardd` in the simulator's log
-at that second (`xcrun simctl spawn <id> log show --start … --end …`) mean the simulator lost the tap, not the app. Run the test again.
+A UI test whose tap did nothing: `unknown digitizer` and then `didn't see a previous touch down … skipping event` from `backboardd` in the
+simulator's log at that second (`xcrun simctl spawn <id> log show --info --debug --start … --end …`) mean the simulator lost the tap, not the
+app. Run the test again. (`already have a main display digitizer` alone says nothing: it is there with good taps too.)
+
+"The test runner hung before establishing connection", or a UI test in an app without its scene: a Live Activity left by an earlier run lets
+the system start the app itself just before the test does, without the test's variables. `SpringBoard` then logs `Received request to open
+"app.omniroute.santiago" from liveactivitiesd` before the test's own request. So `dev.sh test` first takes the app off its simulator (Santiago
+A or B: what is saved there is lost each time) and puts it on again with the permissions for location and motion, in Bern. If the system is
+first all the same, or no test has begun after 90 s, it breaks off, says so and starts once more. A test finds nothing of an earlier run.

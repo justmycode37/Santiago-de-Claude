@@ -79,7 +79,8 @@ nonisolated struct BridgeMesh {
     }
 
     private static func sink(_ i: Int, _ w: BridgeFile.Way) -> Double { w == .tram ? 0 : Double(i % 3) * 0.05 }
-    private static func margin(_ w: BridgeFile.Way) -> Double {
+    /// Metres a deck is drawn wider on each side than it was measured.
+    static func margin(_ w: BridgeFile.Way) -> Double {
         switch w { case .rail: 0.8; case .narrow: 0.6; case .motorway: 0.5; case .road: 0.45; case .lane: 0.35; case .path: 0.15; case .stairs: 0.1; case .tram: 0.3 }
     }
     private static func thick(_ w: BridgeFile.Way) -> Double {

@@ -112,6 +112,15 @@ stairs, escalators and lifts, from coach to coach, with its line on the map. `Mo
 knows to its doors; `JourneyStore.walkThroughStations` does so in the background, the chosen journey first, and the list never waits for it. Until then, and wherever
 the model has no way, the engine's walk stands. A followed trip has it as well, also where it comes after the start ([live.md](live.md)).
 
+Such a walk begins and ends where the trains stand (`Station3DPoint.isSpot`: the platform's own point of the timetable, which is the middle of its sectors where those are known), so it
+leads along the platform to the stairs or the head of the station and along the next one. Asked for the platforms as a whole, the model gives the way between their nearest ends: in Lucerne
+30 m at the head building, with both trains' lines ending 200 m away, and a minute where it takes two. Where the timetable has only the station's own position for a platform (`QuayPrecision.edgeAtStation`), that is no place on it: there it stays the platform as a whole. The metres and minutes of the row are those of the way that is drawn. The 3D view, AR
+and the directions have the same two ends; once the coaches are known, the 3D view leads from door to door instead. Which coach is best is still asked for the platform as a whole, and the
+nearest door is looked for where the walk comes to the platform (`Station3DRequest.platformEnd`), not where the train's middle is.
+On the map `JourneyMapParts` adds the last steps between the platform's edge and the train on its track, up to 9 m; what is further apart stays apart, as a line there would cross other tracks.
+A walk that got its way only after the start, or leads to another platform by now, has both of them too; one from where the traveller was has only the one onto the train.
+As soon as the traveller's position is known, the walk that is followed starts there ([live.md](live.md)).
+
 The live times never wait for a walk: where a platform has moved, its way is worked out beside them (`rerouteBeside`), one round after the other. `reroute` waits four seconds for the model,
 which may have to be fetched first. Then the engine's walk stands in, on the map too, until the model's way comes. A way that is being worked out is
 shared: the list, the live times and the start of the trip wait for the same answer (`ways`).
