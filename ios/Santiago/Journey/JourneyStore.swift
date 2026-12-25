@@ -267,6 +267,7 @@ final class JourneyStore {
         self.now = now
         self.fetch = fetch
         saved = SavedJourneyStore(defaults: defaults)
+        JourneyCopy.dropGone(defaults, now: now())
         let watch = online == nil ? ConnectionWatch() : nil
         connection = watch
         self.online = online ?? { watch?.isOnline != false }

@@ -143,11 +143,18 @@ nonisolated struct JourneyCopy: Codable, Hashable, Sendable {
 
     /// What was kept, where it still helps: for the same destination, at most 12 hours old and until half an hour after its end.
     init?(data: Data?, to: String, now: Date = AppClock.now) {
-        guard let data, var c = try? JSONDecoder().decode(JourneyCopy.self, from: data), c.to == to, now.timeIntervalSince(c.at) <= 12 * 3600,
-              now.timeIntervalSince(c.end) <= 1800 else { return nil }
+        guard let data, var c = try? JSONDecoder().decode(JourneyCopy.self, from: data), c.to == to, c.helps(now) else { return nil }
         c.rides = c.rides.prefix(12).filter { [$0.dep, $0.line, $0.from, $0.fromAt, $0.arr, $0.to, $0.toAt].allSatisfy { $0.count <= 200 } }
         if c.rides.isEmpty { return nil }
         self = c
+    }
+    private func helps(_ now: Date) -> Bool { now.timeIntervalSince(at) <= 12 * 3600 && now.timeIntervalSince(end) <= 1800 }
+
+    /// As the app starts: one that helps nobody any more goes from the device. (A day later than it is last shown: the phone's clock may be
+    /// wrong, and no answer has corrected it yet.)
+    static func dropGone(_ defaults: UserDefaults, now: Date) {
+        guard let data = defaults.data(forKey: key) else { return }
+        if (try? JSONDecoder().decode(JourneyCopy.self, from: data))?.helps(now.addingTimeInterval(-24 * 3600)) != true { defaults.removeObject(forKey: key) }
     }
     var data: Data? { try? JSONEncoder().encode(self) }
     var title: String { String(localized: "Your journey as it was at \(SwissTime.clock(at.kanteSeconds))") }

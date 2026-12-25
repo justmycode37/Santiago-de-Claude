@@ -208,6 +208,30 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertNil(JourneyCopy(timeline(Fx.journey("w", [Fx.walk(.direct, dep: Fx.at(0), arr: Fx.at(9))]))))
     }
 
+    func testTheCopyLeavesTheDeviceOnceItIsOver() throws {
+        let name = "santiago.tests.\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name)), day = 24 * 60
+        defer { d.removePersistentDomain(forName: name) }
+        func copy(rides min: Int) throws -> Data {
+            let ride = Fx.ride("t", line: Fx.tram9, headsign: "W", from: Fx.call(1, "Bern", label: "A", dep: Fx.at(5)), to: Fx.call(2, "Thun", arr: Fx.at(min)))
+            return try XCTUnwrap(JourneyCopy(timeline(Fx.journey("j", [ride])), now: Date(kante: Fx.noon))?.data)
+        }
+        /// What is there after a start so many minutes after it was kept.
+        func left(_ data: Data, _ min: Int) -> Data? {
+            d.set(data, forKey: JourneyCopy.key)
+            JourneyCopy.dropGone(d, now: Date(kante: Fx.at(min)))
+            return d.data(forKey: JourneyCopy.key)
+        }
+        let short = try copy(rides: 25), long = try copy(rides: 20 * 60)
+        for min in [0, 54, 56, day + 54] { XCTAssertEqual(left(short, min), short, "\(min)") }
+        XCTAssertNil(left(short, day + 56), "half an hour after its end, by any clock")
+        for min in [12 * 60, day + 12 * 60] { XCTAssertEqual(left(long, min), long, "\(min)") }
+        XCTAssertNil(left(long, day + 12 * 60 + 1), "12 hours after it was kept")
+        XCTAssertNil(left(Data("{}".utf8), 0), "nobody can read it")
+        d.removeObject(forKey: JourneyCopy.key)
+        JourneyCopy.dropGone(d, now: Date(kante: Fx.noon))
+        XCTAssertNil(d.object(forKey: JourneyCopy.key))
+    }
+
     // MARK: The fare
 
     private func fareJourney() -> Journey {

@@ -1951,6 +1951,22 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: JourneyCopy.key))
     }
 
+    /// It leaves the device at the next start once it is over; until then it is there as it was kept.
+    func testTheCopyIsNotKeptForEver() async throws {
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        store.keepCopy()
+        let kept = try XCTUnwrap(defaults.data(forKey: JourneyCopy.key)), noon = engine.now
+        for hours in [0, 20] {
+            engine.now = noon.addingTimeInterval(Double(hours) * 3600)
+            _ = newStore()
+            XCTAssertEqual(defaults.data(forKey: JourneyCopy.key), kept, "\(hours) h")
+        }
+        engine.now = noon.addingTimeInterval(48 * 3600)
+        _ = newStore()
+        XCTAssertNil(defaults.data(forKey: JourneyCopy.key))
+    }
+
     func testAShareIsForAll() async {
         answer(Fx.direct("a", dep: 10))
         await plan()
