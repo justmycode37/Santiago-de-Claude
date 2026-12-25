@@ -66,6 +66,30 @@ nonisolated extension Station3D {
     }
 }
 
+nonisolated extension Station3D.Solid {
+    /// Its numbers are those of a station. Asked once, when the file is read.
+    var isPlausible: Bool {
+        typealias B = Station3D.Bounds
+        guard B.areLevels(levels), trackBedDepths.values.allSatisfy({ B.isHeight($0) }) else { return false }
+        for s in slabs { guard B.isLevel(s.level), B.isHeight(s.z), s.rings.allSatisfy({ B.areNear($0) }) else { return false } }
+        for w in walls { guard B.isLevel(w.level), B.isHeight(w.z), B.areNear(w.line) else { return false } }
+        for r in rooms { guard B.isLevel(r.level), B.isHeight(r.z), B.isHeight(r.height), B.areNear(r.ring) else { return false } }
+        for p in pins { guard B.isLevel(p.level), B.isHeight(p.z), B.isNear(Station3D.XY(p.x, p.y)) else { return false } }
+        for c in connectors {
+            guard B.isWidth(c.width), B.isNear(c.xy ?? .zero), (0...B.steps).contains(c.steps ?? 0) else { return false }
+            guard c.pts.allSatisfy({ B.isNear(Station3D.XY($0.x, $0.y)) && B.isHeight($0.z) }) else { return false }
+            guard c.levels.allSatisfy({ B.isLevel($0) }), c.zs.allSatisfy({ B.isHeight($0) }) else { return false }
+        }
+        for t in tracks { guard B.isHeight(t.z), B.areNear(t.line) else { return false } }
+        for l in labels { guard B.isHeight(l.z), B.isNear(Station3D.XY(l.x, l.y)) else { return false } }
+        for s in shell { guard B.isHeight(s.base), B.isHeight(s.top), B.areNear(s.ring), s.holes.allSatisfy({ B.areNear($0) }) else { return false } }
+        guard let inside else { return true }
+        for w in inside.walls { guard B.isLevel(w.level), B.areNear(w.line) else { return false } }
+        for b in inside.fills + inside.pillars + inside.canopies { guard B.isLevel(b.level), B.isHeight(b.top ?? 0), B.areNear(b.ring) else { return false } }
+        return true
+    }
+}
+
 // MARK: - Decoding
 
 private nonisolated extension KeyedDecodingContainer {

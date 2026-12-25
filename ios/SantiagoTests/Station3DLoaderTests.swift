@@ -163,6 +163,41 @@ final class Station3DLoaderTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.js").path))
     }
 
+    /// The made-up station with one of its numbers changed.
+    private func changed(_ number: String, to other: String) -> Data {
+        let script = String(decoding: bern, as: UTF8.self)
+        XCTAssertTrue(script.contains(number), number)
+        return Data(script.replacingOccurrences(of: number, with: other).utf8)
+    }
+
+    func testAModelWithNumbersNoStationHasIsNotKept() async {
+        for (number, other) in [(#"{"level":0,"kind":"plaza""#, #"{"level":1e19,"kind":"plaza""#), (#""id":1,"z":6"#, #""id":1,"z":1e18"#), (#""id":1,"z":6"#, #""id":0,"z":6"#),
+                                ("[0,-34,0]", "[1e10,-34,0]"), (#""len":20.88"#, #""len":1e300"#), ("[-60,-50,60,24]", "[-60,-50,60,1e12]"), ("[7.4391,46.9488]", "[7.4391,90]")] {
+            Stub.body = changed(number, to: other)
+            do { _ = try await loader.model("bern"); XCTFail(other) } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline, other) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.js").path), other)
+        }
+    }
+
+    func testACompanionWithNumbersNoStationHasIsNotKept() async {
+        for (number, other) in [(#""id":1,"z":6"#, #""id":1,"z":1e18"#), (#""width":4}"#, #""width":4,"steps":9223372036854775807}"#), (#""width":4}"#, #""width":1e300}"#),
+                                (#""top":12"#, #""top":1e12"#), (#""xy":[-3,-14]"#, #""xy":[-3,1e11]"#)] {
+            Stub.body = changed(number, to: other)
+            do { _ = try await loader.solid("bern"); XCTFail(other) } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline, other) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.solid.js").path), other)
+        }
+    }
+
+    func testACachedFileWithNumbersNoStationHasIsReplaced() async throws {
+        let file = dir.appendingPathComponent("bern.js")
+        try changed(#""len":20.88"#, to: #""len":1e300"#).write(to: file)
+        Stub.body = bern
+        let m = try await loader.model("bern")
+        XCTAssertEqual(m.graph.edges.first?.len, 20.88)
+        XCTAssertEqual(Stub.requests, 1)
+        XCTAssertEqual(try Data(contentsOf: file), bern)
+    }
+
     func testAnotherStationsFileIsNotKept() async {
         Stub.body = Data(Station3DFixture.script.utf8)   // key "_fixture", asked for "bern"
         do { _ = try await loader.model("bern"); XCTFail("the wrong station") } catch {}

@@ -38,7 +38,8 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
 
 - **Stations.** 235 models and the layouts of some 1,560 more stations come from the deployed site on demand, through a disk cache
   that is refreshed after a week. The index is in the app and refreshed weekly too. A layout has no walking graph: it shows the
-  journey's own walk.
+  journey's own walk. A file with numbers no station has (`isPlausible`: floors, metres, heights, steps) counts as one that does not
+  decode: it is not kept, and one on disk is fetched again.
 - **Drawing.** The station is merged into a few meshes by material; the cutaway is one small height map read in the shaders. Zürich
   HB takes 20 to 40 draw calls and at most 80,000 triangles. A frame is drawn only when something moves.
 - **Building it again.** A new way, eye height, the whole station and light or dark each build the station off the main actor;
