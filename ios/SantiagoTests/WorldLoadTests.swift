@@ -1550,11 +1550,12 @@ import Testing
         let picture = GroundPicture(memory: 48 << 20)
         try picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.copyPrepBudget = 1.0
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
-        // First trigger vector tile requests and wait for all 4 background workers to render multiple pages into `ready` before copying.
+        // First trigger vector tile requests and wait for background workers to render >= 4 pages into `ready` before copying.
         var maxCopiedInOneFrame = 0
         for step in 0..<200 {
             feed.deliver()
@@ -1566,23 +1567,33 @@ import Testing
                 maxCopiedInOneFrame = max(maxCopiedInOneFrame, picture.lastCopied)
             }
             cmd.commit()
-            cmd.waitUntilCompleted()
+            await cmd.completed()
             if maxCopiedInOneFrame >= 2 { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(maxCopiedInOneFrame >= 2, "GroundPicture must copy >= 2 ready pages in one blit pass (got \(maxCopiedInOneFrame))")
 
-        // Verify skipped frame (`prepare` without `before`) releases every taken `born == nil` layer on the next `prepare`.
-        let cmd1 = try #require(queue.makeCommandBuffer())
-        gpu.ring.begin(cmd1)
-        _ = picture.prepare(frame, ctx, store, isBusy: false)
-        // Intentionally skip `picture.before(...)` and commit empty buffer!
-        cmd1.commit(); cmd1.waitUntilCompleted()
+        // Verify skipped frame (`prepare` without `before`): first prove >= 2 layers were actually taken (`born == nil`), then jump away and confirm `prepare` releases every one of them without calling `before`.
+        var skippedKeys: [TileKey] = []
+        for _ in 0..<200 where skippedKeys.count < 2 {
+            feed.deliver()
+            let cmd1 = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd1)
+            _ = picture.prepare(frame, ctx, store, isBusy: false)
+            skippedKeys = picture.pages.layers.compactMap { $0 }.filter { $0.born == nil }.map(\.key)
+            // Intentionally skip `picture.before(...)` and commit empty buffer.
+            cmd1.commit(); await cmd1.completed()
+            if skippedKeys.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(skippedKeys.count >= 2, "must have taken >= 2 born==nil layers before skipping before() (got \(skippedKeys.count))")
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let awayCam = MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        let awayFrame = WorldFrame(awayCam, anchor: LocalFrame(zurich), shift: 408, rise: 1, time: 2.0)
         let cmd2 = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmd2)
-        _ = picture.prepare(frame, ctx, store, isBusy: false)
-        picture.before(cmd2, frame, ctx)
-        cmd2.commit(); cmd2.waitUntilCompleted()
+        _ = picture.prepare(awayFrame, ctx, store, isBusy: false)
+        cmd2.commit(); await cmd2.completed()
+        #expect(skippedKeys.allSatisfy { !picture.pages.has($0) }, "every skipped born==nil layer must be released on the next prepare")
         #expect(picture.pages.layers.compactMap { $0 }.allSatisfy { $0.born != nil }, "no uncopied born==nil layer may leak after a skipped frame")
         feed.rest()
     }
@@ -1889,6 +1900,99 @@ import Testing
             cmd.commit(); await cmd.completed()
         }
         #expect(!stillNeedsFrames, "another z6 root arriving first must not save stand-in heights and force an 8/frame trickle once Zürich's overview arrives")
+        feed.rest()
+    }
+
+    /// `GroundPicture.batchLimit` waits until `ring.finished` reaches the frame that actually copied a batch (ignoring earlier stale `ring.gpuTime` and later non-copy frames) and steers by copy-loop time alone.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureWaitsForGPUCompletionBeforeAdaptingBatchLimit() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-batch-ring-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let store = LandStore()
+        let picture = GroundPicture(memory: 48 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.copyPrepBudget = 1.0
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+
+        // Render >= 6 pages into `ready` without calling `before` yet.
+        for _ in 0..<200 where picture.took.count < 6 {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(frame, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        // Seed a completed cheap real blit so `ring.gpuTime` is non-zero and < 3 ms before Frame A copies.
+        let src = try #require(device.makeBuffer(length: 64, options: .storageModeShared))
+        let dst = try #require(device.makeBuffer(length: 64, options: .storageModeShared))
+        let seedCmd = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(seedCmd)
+        if let blit = seedCmd.makeBlitCommandEncoder() {
+            blit.copy(from: src, sourceOffset: 0, to: dst, destinationOffset: 0, size: 64)
+            blit.endEncoding()
+        }
+        seedCmd.commit(); await seedCmd.completed()
+        #expect(picture.batchLimit == GroundPicture.startBatch)
+
+        // 1. Frame A copies a full batch (`startBatch = 2`), but is NOT committed yet (`ring.finished < frameA`).
+        let cmdA = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdA)
+        let frameA = gpu.ring.frame
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        picture.before(cmdA, frame, ctx)
+        #expect(picture.lastCopied == GroundPicture.startBatch)
+        #expect(gpu.ring.finished < frameA)
+
+        // Frame B runs `prepare` under `isLight = true` while Frame A is STILL in flight on GPU: `batchLimit` MUST NOT adapt yet!
+        ctx.quality.isLight = true
+        let cmdB = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdB)
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        #expect(picture.batchLimit == GroundPicture.startBatch, "batchLimit must not adapt before copy frame \(frameA) finishes on GPU (finished=\(gpu.ring.finished), limit=\(picture.batchLimit))")
+
+        // Complete Frame A (`ring.finished == frameA`): Frame C's `prepare` sees Frame A finished and adapts `batchLimit`.
+        cmdA.commit(); await cmdA.completed()
+        #expect(gpu.ring.finished == frameA)
+        let cmdC = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdC)
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        #expect(picture.batchLimit == GroundPicture.startBatch - 1, "batchLimit must adapt once copy frame \(frameA) finishes on GPU")
+        cmdB.commit(); await cmdB.completed()
+        cmdC.commit(); await cmdC.completed()
+
+        // 2. Non-copy frame overwrite guard: a subsequent non-copy frame finishing past the copy frame must NOT falsely grow `batchLimit` from non-copy `gpuTime`.
+        ctx.quality.isLight = false
+        let limitBefore = picture.batchLimit
+        let cmdD = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdD)
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        picture.before(cmdD, frame, ctx)
+        #expect(picture.lastCopied == limitBefore)
+        let cmdE = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdE)
+        if let blit = cmdE.makeBlitCommandEncoder() {
+            blit.copy(from: src, sourceOffset: 0, to: dst, destinationOffset: 0, size: 64)
+            blit.endEncoding()
+        }
+        // Complete BOTH Frame D (copy) and Frame E (non-copy cheap blit) before Frame F's `prepare`.
+        cmdD.commit(); await cmdD.completed()
+        cmdE.commit(); await cmdE.completed()
+        let cmdF = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdF)
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        cmdF.commit(); await cmdF.completed()
+        #expect(picture.batchLimit == limitBefore, "non-copy frame E's cheap gpuTime must never grow batchLimit")
         feed.rest()
     }
 }

@@ -24,12 +24,16 @@ final class GroundPicture {
     /// Adaptive per-frame copy cap: starts conservatively at 2 for slower iPhone blits and grows up to 6 while GPU & prepare budgets have room.
     static let minBatch = 1, startBatch = 2, maxBatch = 6
     /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, and for extra cold page height lookups beyond the per-frame floor.
-    static let copyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015
-    /// Overridable by tests to verify forward progress even when wall-clock frame time already exceeds the burst budget.
+    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015
+    /// Overridable by tests so batching and cold-height progress do not depend on wall-clock load.
+    var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
     var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
     private(set) var batchLimit = GroundPicture.startBatch
     private(set) var lastCopied = 0
-    private var lastPrepMs = 0.0
+    /// In-flight copy batch waiting for its GPU frame (`ring.finished >= frame`) before steering `batchLimit`, plus recent copy frame numbers.
+    private var pendingBatch: (count: Int, frame: Int, prepMs: Double)?
+    private var copyFrames: [Int] = []
+    private(set) var lastCopyPrepMs = 0.0
     /// How many lost frames it knows of (`WorldRing.lost`).
     private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
@@ -81,7 +85,6 @@ final class GroundPicture {
     ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
-        let prepStart = CACurrentMediaTime()
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
         let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
         if self.kind != kind {
@@ -91,15 +94,20 @@ final class GroundPicture {
             maker.clear(keeping: true)
         }
         let ring = world.gpu.ring
-        for n in ring.lost(&told) { pages.lost(n) }
+        for n in ring.lost(&told) {
+            pages.lost(n)
+            copyFrames.removeAll { $0 == n }
+        }
         // (the last frame was not drawn after all: release every layer taken for it)
         if !coming.isEmpty {
             for c in coming { pages.leave(c.key) }
             coming.removeAll(keepingCapacity: true)
         }
-        if lastCopied > 0 {
-            batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: lastCopied, gpuMs: ring.gpuTime * 1000, prepMs: lastPrepMs, isLight: world.quality.isLight)
-            lastCopied = 0
+        if let batch = pendingBatch, ring.finished >= batch.frame {
+            let gpuMs = copyFrames.contains(ring.finished) ? ring.gpuTime * 1000 : 0
+            batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: batch.count, gpuMs: gpuMs, prepMs: batch.prepMs, isLight: world.quality.isLight)
+            pendingBatch = nil
+            copyFrames.removeAll { $0 <= ring.finished }
         }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
         let minLooks = isBusy ? 2 : Self.looks, minCold = isBusy ? 2 : 4
@@ -144,16 +152,16 @@ final class GroundPicture {
         var taken: Set<TileKey> = []
         let copyStart = CACurrentMediaTime()
         while coming.count < cap {
-            if !coming.isEmpty, CACurrentMediaTime() - copyStart >= Self.copyPrepBudget { break }
+            if !coming.isEmpty, CACurrentMediaTime() - copyStart >= copyPrepBudget { break }
             guard let next = maker.next(pages.wishes, excluding: taken),
                   let layer = pages.take(next.key, count: ring.frame) else { break }
             taken.insert(next.key)
             coming.append((next.key, layer))
             again = true
         }
+        lastCopyPrepMs = coming.isEmpty ? 0 : (CACurrentMediaTime() - copyStart) * 1000
         pages.fill(frame)
         write(frame, world)
-        lastPrepMs = (CACurrentMediaTime() - prepStart) * 1000
         return again
     }
 
@@ -181,6 +189,10 @@ final class GroundPicture {
         e.endEncoding()
         coming.removeAll(keepingCapacity: true)
         lastCopied = copied
+        if copied > 0 {
+            if pendingBatch == nil || copied > pendingBatch!.count { pendingBatch = (copied, count, lastCopyPrepMs) }
+            copyFrames.append(count)
+        }
     }
 
     /// The colour of the ground, and of roofs, where there is no picture: the flat map's (`MapStyle.ground`).
@@ -225,6 +237,10 @@ final class GroundPicture {
     func shrink() {
         for c in coming { pages.leave(c.key) }
         coming.removeAll(keepingCapacity: true)
+        pendingBatch = nil
+        copyFrames.removeAll(keepingCapacity: true)
+        lastCopied = 0
+        lastCopyPrepMs = 0
         maker.clear()
     }
 
