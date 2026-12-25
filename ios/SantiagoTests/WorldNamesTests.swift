@@ -680,19 +680,26 @@ struct WorldNamesTests {
         return false
     }
 
-    /// A map that follows a train through a tunnel: there is always something missing and never a moment of rest, and the names change over all the same. Also when the letters never come.
+    /// A map that follows a train through a tunnel: there is always something missing and never a moment of rest, and the names change over all the same. Not before there are any: letters that are slow leave the flat map's.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: [false, true]) func namesChangeOverWhileTheMapMoves(hasLetters: Bool) async throws {
         let door = Door(), part = NamePart()
         door.isOpen.withLock { $0 = hasLetters }
         let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)], letters: door, isOffline: true)) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
         let p = try #require(made), r = p.renderer
         r.fades = true
-        // (with letters it is the quiet that ends the wait, without it is the limit)
-        if hasLetters { part.standing.most = .infinity }
+        // (with letters it is the quiet that ends the wait; without them the limit is over at once)
+        part.standing.most = hasLetters ? .infinity : 0
         var told: [Bool] = []
         r.naming = { told.append($0) }
+        if !hasLetters {
+            #expect(try await Self.move(p, 50) { r.blend == 1 })
+            var frames = 0
+            #expect(try await Self.move(p, 50) { frames += 1; return frames > 40 })
+            #expect(told.isEmpty && !part.hasNames, "there would be none at all")
+            door.isOpen.withLock { $0 = true }
+        }
         #expect(try await Self.move(p, 50) { !told.isEmpty })
-        #expect(told == [true] && (!hasLetters || Self.letters(p, at: 0) > 0.4))
+        #expect(told == [true] && Self.letters(p, at: 0) > 0.4)
         r.context.feed.rest()
         door.isOpen.withLock { $0 = true }
     }
@@ -724,9 +731,54 @@ struct WorldNamesTests {
         r.naming = { told.append($0) }
         #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)) { told == [true] && Self.letters(p, at: 0) > 0.4 })
         r.drawn(whole: false)
+        (r.returns, r.flatReturns) = (0, 1e6)
         let low = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 4)
         #expect(await p.rest(low) { told == [true, false] } && Self.letters(p, at: 0) > 0.4, "not before the flat map is asked")
+        // (a frame it had begun before that)
+        r.drawn(whole: true)
+        for _ in 0..<20 { await p.draw(low) }
+        #expect(Self.letters(p, at: 0) > 0.4, "nor before it is back itself")
+        r.flatReturns = 0
         #expect(await p.rest(low) { Self.letters(p, at: 0) < 0.1 } && r.blend == 1)
+    }
+
+    /// The world hides the flat map before it has names of its own: a frame the flat map had begun before it was asked for is none with all of it.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aFrameBegunBeforeIsNotWaitedFor() async throws {
+        final class Mute: WorldPart {
+            func build(_ gpu: WorldGPU) async throws {}
+            func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+            var hasNames: Bool { false }
+        }
+        let made = await WorldPicture(feed: Self.feed([])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(Mute()) }
+        let p = try #require(made), r = p.renderer, flat = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 0)
+        (r.fades, r.flatReturns) = (true, 1e6)
+        var told: [Bool] = [], named = 0
+        (r.covering, r.naming) = ({ told.append($0) }, { _ in named += 1 })
+        #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)) { told == [true] })
+        #expect(await p.rest(flat) { told == [true, false] })
+        r.drawn(whole: true)
+        for _ in 0..<20 { await p.draw(flat) }
+        #expect(r.blend == 1 && named == 0)
+        r.drawn(whole: true)
+        #expect(await p.rest(flat) { r.blend == 0 })
+    }
+
+    /// Left behind another page it goes at once. The next time the flat map was under it all along: nothing is waited for.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aWorldThatHidNothingGoesAtOnce() async throws {
+        let made = await WorldPicture(feed: Self.feed([])) { $0.add(GridPart(Self.valley, height: 800)) }
+        let p = try #require(made), r = p.renderer
+        (r.fades, r.flatReturns) = (true, 1e6)
+        var told: [Bool] = []
+        r.covering = { told.append($0) }
+        func camera(_ pitch: Double) -> MapCamera { p.camera(Self.valley.latitude, Self.valley.longitude, 15, pitch) }
+        #expect(await p.rest(camera(50)) { told == [true] })
+        r.isBehind = true
+        #expect(await p.rest(camera(0)) { r.blend == 0 && told == [true, false] })
+        r.isBehind = false
+        #expect(await p.rest(camera(5)) { r.blend == 1 })
+        #expect(await p.rest(camera(0)) { r.blend == 0 })
+        #expect(told == [true, false])
     }
 
     /// Names that are there are those of one place in one map's colours: in another one the flat map's stay until the new ones stand.
@@ -772,22 +824,28 @@ struct WorldNamesTests {
 
     /// What a world says that is gone by the time it is heard counts for nothing.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aWorldThatIsGoneSaysNothing() async throws {
-        var made = await WorldPicture(feed: Self.feed([])) { $0.add(GridPart(Self.valley, height: 800)) }
         var said = 0
-        weak var world: WorldRenderer?
-        do {
-            let p = try #require(made)
-            world = p.renderer
-            (p.renderer.covering, p.renderer.naming) = ({ _ in said += 1 }, { _ in said += 1 })
-            let camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
-            // (the frame in which both are said, and nothing between that and its end)
-            for _ in 0..<5 { p.prepare(camera) }
-            p.renderer.end()
+        // (all is built a moment before the task that built it ends, and as long as that holds the world this says nothing: then with another one)
+        for _ in 0..<50 {
+            weak var world: WorldRenderer?
+            var made = await WorldPicture(feed: Self.feed([])) { $0.add(GridPart(Self.valley, height: 800)) }
+            said = 0
+            do {
+                let p = try #require(made)
+                world = p.renderer
+                (p.renderer.covering, p.renderer.naming) = ({ _ in said += 1 }, { _ in said += 1 })
+                let camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+                // (the frame in which both are said, and nothing between that and its end)
+                for _ in 0..<5 { p.prepare(camera) }
+                p.renderer.end()
+            }
+            made = nil
+            guard world == nil else { continue }
+            for _ in 0..<20 { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(said == 0)
+            return
         }
-        made = nil
-        try #require(world == nil, "it is held by something")
-        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(said == 0)
+        Issue.record("it is held by something")
     }
 
     /// When ours stand, by the clock of the frames.
@@ -795,8 +853,8 @@ struct WorldNamesTests {
         func view(_ north: Double = 0, _ style: String = "light", zoom: Double = 15) -> NameTurn.Seen {
             NameTurn.Seen(latitude: 46.9 + north, longitude: 7.4, zoom: zoom, pitch: 50, bearing: 0, shift: 500, style: style, version: 0, land: 0)
         }
-        func ask(_ s: inout NameStanding, _ v: NameTurn.Seen, _ time: Double, isComing: Bool = false, changed: Double? = nil, isOnItsWay: Bool = false) -> Double? {
-            s.wait(v, time, isComing: isComing, changed: changed, isOnItsWay: isOnItsWay)
+        func ask(_ s: inout NameStanding, _ v: NameTurn.Seen, _ time: Double, isComing: Bool = false, changed: Double? = nil, hasSome: Bool = true, isOnItsWay: Bool = false) -> Double? {
+            s.wait(v, time, isComing: isComing, changed: changed, hasSome: hasSome, isOnItsWay: isOnItsWay)
         }
         // All is there: in the frame after the first that has it.
         var s = NameStanding()
@@ -819,12 +877,12 @@ struct WorldNamesTests {
         // Something is missing, the map moves and each answer brings other names: a second after the last of it was on its way.
         s = NameStanding()
         var time = 0.0, stood: Double?, latest: Double?
-        func run(_ isOnItsWay: (Double) -> Bool) {
+        func run(someFrom: Double = 0, isAll: Bool = false, _ isOnItsWay: (Double) -> Bool) {
             (time, stood, latest) = (0, nil, nil)
             while time < 10, stood == nil {
                 time += 1 / 60.0
-                if latest.map({ time - $0 >= 0.25 }) ?? true { latest = time; s.answered(view(time * 1e-5), time, isAll: false) }
-                if ask(&s, view(time * 1e-5), time + 0.001, changed: latest, isOnItsWay: isOnItsWay(time)) == 0 { stood = time }
+                if latest.map({ time - $0 >= 0.25 }) ?? true { latest = time; s.answered(view(time * 1e-5), time, isAll: isAll) }
+                if ask(&s, view(time * 1e-5), time + 0.001, changed: latest, hasSome: time >= someFrom, isOnItsWay: isOnItsWay(time)) == 0 { stood = time }
             }
         }
         run { $0 < 0.5 }
@@ -833,6 +891,27 @@ struct WorldNamesTests {
         s = NameStanding()
         run { _ in true }
         #expect(stood.map { abs($0 - 2) < 0.1 } == true, "\(stood ?? -1)")
+        // As long as there is none of ours the flat map's stay, and go with the first of them.
+        s = NameStanding()
+        run(someFrom: 6) { _ in true }
+        #expect(stood.map { abs($0 - 6) < 0.1 } == true, "\(stood ?? -1)")
+        // (not in the very frame in which it comes: it is not seen yet)
+        s = NameStanding()
+        s.answered(view(), 1, isAll: false)
+        #expect(ask(&s, view(), 1.1, hasSome: false, isOnItsWay: true).map { $0 > 0 } == true)
+        #expect(ask(&s, view(), 6, changed: 6, isOnItsWay: true).map { $0 > 0 } == true)
+        #expect(ask(&s, view(), 6.02, changed: 6, isOnItsWay: true) == 0)
+        // The letters have failed: they go with the first that comes later.
+        s = NameStanding()
+        run(someFrom: 99) { $0 < 0.5 }
+        #expect(stood == nil, "to none at all")
+        s = NameStanding()
+        run(someFrom: 6) { $0 < 0.5 }
+        #expect(stood.map { abs($0 - 6) < 0.1 } == true, "\(stood ?? -1)")
+        // A place that has no names.
+        s = NameStanding()
+        run(someFrom: 99, isAll: true) { _ in false }
+        #expect(stood.map { $0 < 0.1 } == true, "\(stood ?? -1)")
     }
 
     /// Behind another page the map falls asleep once it is whole: not before its names are the world's, and those come at once there. Else they would change in front of who opens it.
