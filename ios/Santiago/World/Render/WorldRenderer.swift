@@ -15,6 +15,11 @@ final class WorldRenderer {
     private var ranks: [Int] = [], added = 0
     private var waiting: [(rank: Int, part: any WorldPart)] = []
     private var anchor = WorldAnchor()
+    /// For films (`WorldAnchor.fixed`).
+    var plane: Double? { get { anchor.fixed } set { anchor.fixed = newValue } }
+    /// For these too: `WorldUniforms.forward`, and what was drawn last, with how far away all of it is.
+    var forward: Float = 1, sink: Float = 0
+    var drawing: (picture: any MTLTexture, away: any MTLTexture)? { targets.map { ($0.picture, $0.away) } }
     private(set) var budget = Budget()
     private(set) var frame: WorldFrame?
     /// The map's of the last frame.
@@ -596,6 +601,7 @@ final class WorldRenderer {
         u.time = Float(f.time.truncatingRemainder(dividingBy: 3600))
         (u.eyeHeight, u.rise) = (Float(f.eye.z), Float(f.rise))
         u.focal = Float(f.focal * f.scale) * Float(context.quality.resolution)
+        (u.forward, u.sink) = (forward, sink)
         (u.dark, u.satellite, u.shade) = (l.isDark ? 1 : 0, l.satellite ? 1 : 0, l.shade)
         return u
     }

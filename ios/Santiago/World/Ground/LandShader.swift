@@ -30,7 +30,7 @@ nonisolated enum LandShader {
         o.p = p;
         o.skirt = v.x & 0x8000 ? 1 : 0;
         o.fine = t.morph.w;
-        o.at = clipOf(w, p);
+        o.at = clipOf(w, p - float3(0, 0, w.sink));
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
         float2 cut = t.cut.x < 0 ? float2(1) : (f - t.cut.xy) * t.cut.zw;
         all.cut[0] = cut.x;
