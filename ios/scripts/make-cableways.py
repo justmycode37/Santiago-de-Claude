@@ -84,6 +84,7 @@ def match(ropes, federal, mapped):
         if covered.mean() > 0.8:
             for k, *_ in best: ropes[k]["federal"].append(f)
         else: left.append(f)
+    if not mapped: return left
     osm = Index([m["line"] for m in mapped])
     for r in ropes + [dict(points=f["line"], new=f) for f in left]:
         found = [(share(r["points"], mapped[k]["line"]), mapped[k]) for k in osm.near(r["points"])]
