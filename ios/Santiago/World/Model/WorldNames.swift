@@ -97,6 +97,10 @@ nonisolated enum WorldNames {
     /// Points from a name within which the same one is not written again.
     private static func apart(_ isLine: Bool) -> Double { isLine ? 320 : 120 }
 
+    /// How much is seen of names that were worked out at another zoom, 0…1: none any more so many zooms further out.
+    static func share(at zoom: Double, from asked: Double) -> Double { min(1, max(0, (outlive - (asked - zoom)) * 2)) }
+    static let outlive = 1.5
+
     /// Which of the names that are seen stand on although what they were read from is not among the wished tiles any more: those where a wished tile is not there yet. Not beside the same
     /// name, and not where the map has gone so far away that they would be much too large.
     static func staying(_ seen: [WorldName], gaps: [TileKey], beside found: [WorldName], _ f: WorldFrame, land: (CLLocationCoordinate2D) -> Double?) -> [WorldName] {
@@ -109,7 +113,7 @@ nonisolated enum WorldNames {
             let m = LocalFrame(n.at)
             guard !ids.contains(n.id), gaps.contains(where: { $0.holds(m.x, m.y) }) else { return false }
             let p = at(n), same = Same(text: n.text, kind: n.kind), apart = apart(n.isLine) / f.points(at: p)
-            guard zoom(f, at: p) > n.zoom - 2, there[same]?.contains(where: { simd_length($0 - p) < apart }) != true else { return false }
+            guard zoom(f, at: p) > n.zoom - outlive, there[same]?.contains(where: { simd_length($0 - p) < apart }) != true else { return false }
             there[same, default: []].append(p)
             return true
         }

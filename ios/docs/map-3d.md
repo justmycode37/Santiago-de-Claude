@@ -378,6 +378,7 @@ MapLibre's names lie on the flat map. So towns, quarters, summits with their hei
   all at once then, in 0.2 s, and only after that the flat ones go (`NameShift`). They are the world's until the map
   lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn, or after half a second: without a network that frame may never come. So there is no moment without names.
   Behind another page they change at once, and the map does not fall asleep before (`WorldRenderer.isWhole`).
+  Zoomed out faster than new ones are worked out the old ones go, half at 1.25 zooms, all at 1.5 (`WorldNames.share`).
 
 - **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
   is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing

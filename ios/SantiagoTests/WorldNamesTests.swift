@@ -758,6 +758,21 @@ struct WorldNamesTests {
         #expect(change != "dark" || Self.letters(p, at: 0, grey: 0x9A) > 0.4)
     }
 
+    /// Zoomed out faster than new names come: those that are there go, and do not lie in a heap in the middle.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesOfATownDoNotPileUp() async throws {
+        let part = NamePart(), made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made)
+        func camera(_ zoom: Double) -> MapCamera { p.camera(Self.valley.latitude, Self.valley.longitude, zoom, 50) }
+        #expect(await p.rest(camera(15)) { Self.letters(p, at: 0) > 0.4 && part.isSettled })
+        // (the frames right after a leap: the answer for there is not made yet)
+        await p.draw(camera(14.2))
+        #expect(Self.letters(p, at: 0) > 0.4)
+        #expect(await p.rest(camera(15)) { Self.letters(p, at: 0) > 0.4 && part.isSettled })
+        await p.draw(camera(13.4))
+        #expect(Self.letters(p, at: 0) < 0.1)
+        #expect(WorldNames.share(at: 15, from: 14) == 1 && WorldNames.share(at: 14, from: 15) == 1 && WorldNames.share(at: 13.75, from: 15) == 0.5 && WorldNames.share(at: 13.5, from: 15) == 0)
+    }
+
     /// Without the world's names the flat map's stay, and the map is whole with those.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theFlatMapsNamesStayWhereOursCannotBeBuilt() async throws {
         final class Broken: WorldPart {
