@@ -111,7 +111,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         tracking = mode
         adjust()
     }
-    @ObservationIgnored private var tracking = GpsMode.off
+    @ObservationIgnored private(set) var tracking = GpsMode.off
 
     /// In the background fixes keep coming only while there is a reason to (`LocationPlan.goesOnUnseen`), where the blue indicator says so.
     /// They never pause then: iOS would not start them again.
@@ -172,9 +172,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     #if DEBUG
     /// For the scenes: fixes as if from the phone; its own are left aside from then on.
-    func pretend(_ l: CLLocation, heading h: Double? = nil) {
+    func pretend(_ l: CLLocation, heading h: Double? = nil, isRough rough: Bool? = nil) {
         isPretending = true
         take([l])
+        if let rough { isRough = rough }
         if let h { (heading, headingAccuracy) = (h, 10) }
     }
     @ObservationIgnored private var isPretending = false

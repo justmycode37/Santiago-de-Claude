@@ -13,23 +13,55 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
     private var walks: [Int: Data]
     private var via: JourneyVia?
     private var extraMin: Int
+    /// What was heard last of its rides: delays, other platforms, cancellations. nil: it is kept by the plan alone.
+    private var heard: [Heard]?
+    private struct Heard: Codable, Sendable, Equatable { var ride: Int, leg: Int, at: Date, trip: Data }
 
-    init?(_ t: JourneyTimeline, at: Date = AppClock.now) {
+    /// - Parameter withLive: with what was heard live, for the journey that is followed. (A reminder to leave knows that itself.)
+    init?(_ t: JourneyTimeline, at: Date = AppClock.now, withLive: Bool = false) {
         guard let record = try? t.journey.api.serializedData() else { return nil }
         (rides, self.at, self.record, via, extraMin) = (t.journey.ridesKey, at, record, t.via, t.extraMin)
-        walks = t.journey.engineWalks.keys.reduce(into: [:]) { out, p in out[p] = try? t.journey.parts[p].walk?.serializedData() }
+        // (a walk that was for another platform than now, or from where they stood, is none to go on with: it is asked for again)
+        let old = Set(!withLive ? [] : t.steps.indices.filter { i in t.steps[i].isFoot && (t.steps[i].parts == nil || (t.hasMovedPlatform(i) && t.steps[i].reroute != nil)) }
+            .compactMap { JourneyStations.part(ofStep: $0, in: t) })
+        walks = t.journey.engineWalks.keys.reduce(into: [:]) { out, p in if !old.contains(p) { out[p] = try? t.journey.parts[p].walk?.serializedData() } }
+        guard withLive else { return }
+        heard = t.rides.enumerated().flatMap { i, r in
+            r.live.enumerated().compactMap { n, l in (try? l.trip?.kept(for: r.legs[n]).serializedData()).map { Heard(ride: i, leg: n, at: l.at, trip: $0) } }
+        }
     }
+    var isWithLive: Bool { heard != nil }
 
-    /// It as steps, by the plan: what was heard live since is not kept.
+    /// It as steps, by the plan and what was heard live, where that is kept.
     func timeline(to destination: String) -> JourneyTimeline? {
         guard let api = try? Kante_V1_Journey(serializedBytes: record) else { return nil }
         var t = JourneyTimeline(Journey(api), destination: destination, via: via, extraMin: extraMin)
+        for h in heard ?? [] { if let trip = try? Kante_V1_Trip(serializedBytes: h.trip) { t.apply(trip, ride: h.ride, leg: h.leg, at: h.at) } }
+        // (first the platforms, then the walks to them)
+        if heard?.isEmpty == false { _ = t.requay() }
         for i in t.steps.indices where t.steps[i].isFoot && t.steps[i].walks.count == 1 {
             guard let p = JourneyStations.part(ofStep: i, in: t), let kept = walks[p], let walk = try? Kante_V1_Walk(serializedBytes: kept) else { continue }
             t.rewalked(i, walk, speed: 1)
             t.setWalk(walk, part: p)
         }
         t.applyLiveTimes()
+        return t
+    }
+}
+
+nonisolated extension Kante_V1_Trip {
+    /// What of it says something of the ride `leg`: the calls from where they board to the one after they get off, and not its line, which is most of it
+    /// and is the plan's too. Only where it makes a stop that the plan has not, that stop's place on the line is known from here alone.
+    func kept(for leg: Kante_V1_RideLeg) -> Kante_V1_Trip {
+        guard let a = calls.firstIndex(where: { $0.seq == leg.from.seq }), let b = calls.firstIndex(where: { $0.seq == leg.to.seq }), a <= b else { return self }
+        let planned = Set(leg.calls.map(\.seq)), part = a...min(b + 1, calls.count - 1)
+        var t = self
+        t.calls = Array(calls[part])
+        (t.geometry, t.straightHops) = ("", [])
+        t.clearPosition()
+        if pathAt.count == calls.count, leg.pathAt.count != leg.calls.count || calls[a...b].contains(where: { !$0.skipped && !planned.contains($0.seq) }) {
+            t.pathAt = Array(pathAt[part])
+        } else { (t.path, t.pathAt) = ("", []) }
         return t
     }
 }

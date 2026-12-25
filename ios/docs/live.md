@@ -40,7 +40,8 @@ stays at the top and the whole journey runs under it, with its live times, from 
 scrolls at the lowest height: a finger there pulls the sheet, and the journey comes up with it. The notes about what is off come after the journey (that about the
 position in short with what to do now at the lowest height, if there is room).
 The list opens at the step under way, or at the one tapped (which the map then looks at too; Recenter brings both back), and goes on with the trip. What somebody has
-scrolled to stays, whatever height the sheet takes, until the trip goes on (and half a minute has passed since the last touch) or they ask for the way back (`TripList`, `TripListKeeper`).
+scrolled to stays, whatever height the sheet takes, until the trip goes on (and half a minute has passed since the last touch) or they ask for the way back (`TripList`, `TripListKeeper`). Until somebody touches it, it
+also stays at its step when the rows over that become higher (a delay comes in, larger text): the step is seen from its first line on, clear of the fading edge.
 Where what to do now would take more than half of the half sheet (very large text, a small iPhone) it is not pinned but the top of the list, and what is behind them is folded. That is
 decided as the sheet comes to that height: a line more ("Offline") does not shift the list under who reads it. The lowest height scrolls only where it has no room for
 all there is to do now; and on a small iPhone the half stays a height of its own while they are at it. The sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
@@ -108,9 +109,17 @@ In the background the app gets time only through location updates, so whatever h
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
-What is booked is kept on the device. If the app was ended on the way, it offers to go on with the journey when it is opened (`KeptTrip`): "Go on" finds
-it again by its rides (or one with others before or after them), from the stop of its first ride, and the card says from where; "End" takes the alarms back, as does starting another one,
-and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they will still come.
+What is booked is kept on the device, and so is the followed journey itself, with the lines of its walks and what was last heard live of its rides, without their lines (`KeptTrip.plan`): written away from the main thread and in order, as it begins, whenever a
+time, a platform, a cancellation or a walk of it is another, and as the app goes out of sight. Delays, platforms and alarms are so by the live times from the first moment, without a network too.
+If the app was ended on the way, it offers to go on with the journey when it is opened: "Go on" shows it as it was, at once and without a network (`JourneyStore.goOn`), **from where it
+starts and not from its first stop**, or the walk there would be missing from the map. Its live times are asked for as ever, also those of a ride that should be over by now but was not heard of since
+(it may have become later meanwhile; for 6 hours, and not where the engine knows nothing of it), the others of its trip once their list is opened. "Your location" is where they are by then. A journey that should be over is asked for once more before it is given up,
+and so is one the app slept through; where the engine is not reached, what was heard last counts.
+**A trip ends by itself** 10 minutes after they have arrived, or half an hour after its end once its live times have been asked for up to then (`isLongOver`, which also ends the position updates: out of sight
+the app runs on until that last question, and no longer). Where they are holds the end back only while a ride is ahead or something is heard: who stayed behind does not keep the trip going. A walk that was asked for
+again from where they stood is asked for again with the next position. One kept by an earlier version is looked for by its rides (or one with others before or after them); where it is not
+found the alarms stay, and the card says that they will still come. "End" takes the alarms back, as does starting another one, and the end of the trip: looked at whenever the app comes to the front.
+A reminder's journey is looked for from its start too (`keepable`); only a saved one, which may be opened anywhere, is from the stop it boards at.
 A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
 Without a network (a tunnel), or when no live times have come for 75 s, the page says so under what to do now, and the Live Activity too: "Offline · check times at the stop",
 "Live times unavailable" (`JourneyTimeline.stale`, as on a journey's page). Once the network is back they are asked for at once.

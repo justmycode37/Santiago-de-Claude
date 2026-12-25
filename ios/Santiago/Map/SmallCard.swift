@@ -178,6 +178,7 @@ private struct SmallOutdoorCard: View {
             let store = outdoors.store(sport), end = store.place(i, in: area)
             card(end?.title ?? "", main: end.map { store.wayThere($0, sport == .ski ? "Ski here" : "Ride here", app, search) })
         case .way(let sport): card(outdoors.store(sport).way?.to.title ?? sport.routeTitle)
+        case .skiDay: SmallCard(Text("Ski day"), onClose: { app.close(route) })
         case .hikes: SmallCard(Text("Hikes"), onClose: { app.close(route) })
         case .hike(let id):
             let hike = hikes.shown?.id == id ? hikes.shown : nil

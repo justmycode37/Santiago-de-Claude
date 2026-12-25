@@ -118,7 +118,7 @@ World/
   `prepare(frame)` chooses what is drawn (on the main thread, at most 0.3 ms, no allocation), `encode(pass, encoder)` draws it.
   Parts do not know each other. What they need of each other goes through `WorldFrame`: `ground.height(at:)`, `ground.texture`, `look`.
 - **`TileFeed`** (Model + Ground): one scheduler for all sources. Wanted tiles by priority (nearness, middle of the screen, the
-  camera's way), split into a local lane (disk and bundled tiles, up to 24 at once with at most 12 slow, never waiting behind the network or host pauses) and a per-host HTTP/2 network lane
+  camera's way), split into a local lane (disk and bundled tiles, up to 24 at once with at most 12 slow, never waiting behind the network or host pauses; a tile found on the disk only after that lane was filled, as when the look into its folder ends just then, sends the feed round once more, or neither lane would load it) and a per-host HTTP/2 network lane
   (up to 16 on `3d.geo.admin.ch` = 8 fast + 8 slow with 4 reserved for slow sources; while visible ground is bare and urgent `isGround` tiles (`rank < 150`) are fetching on the network, slow buildings/trees trim from 8 to 2 (10 seats = 8 fast + 2 slow, keeping fast/slow reservations intact during overshoot within the 16-stream gate) and non-essential network terrain bytes beyond `remainingGroundTiles × meanGroundWireBytes` wait behind bare ground — comparing wire bytes on both sides (`.pbf` halved for gzip, uncompressed `.terrain` and JPEG unhalved), refilling seats freed by over-budget land in the same pump, crediting a share of arriving urgent ground bytes so pans/flights never stall terrain, exempting coarse roots (`<= z9`), the camera-middle `isClear` column (`WorldRenderer.clear`), and all local/disk reads, and staying open after `groundPriorityTimeout` (2 s) until urgency ends — 8 each on `vectortiles` and `wmts`, 24 at most in all; capped at 6 in Low Data Mode). Equal-rank ties order by `(level, x, y, source)` so `base` and `relief` for the same ground page start paired.
   Two to four decoders each (by core count) run for fast sources and for houses and trees (`TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
   remembered with coalesced 403 proof checks. A bundled availability index (`world-index.bin`, 0.5 MB, `ios/scripts/make-world-index.py`) skips absent building, tree and terrain tiles
@@ -373,7 +373,7 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
 - **Seen through**: two draws of the same corners. The first comes with the solid things, after houses and trees and before the vehicles, and only where something is in front: about a third as strong. The
   second is the line itself, where one sees it. Nothing is read back from the depth.
 - **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
-  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out. Only the world asks for them; the flat map does nothing for it. The heights are always those of the rails
+  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out. Nor where the ride is on a track in the open over one ([Vehicles](map.md#vehicles)). Only the world asks for them; the flat map does nothing for it. The heights are always those of the rails
   just outside of the real portals (at a portal the land is often the top of the rock, and a bridge may lead right up to it), also when the line begins or ends at a train in the middle; where neither is known there is a gap.
   Under a valley it stays below the land, but goes down to it gently: OpenStreetMap's tunnel may begin a few metres before the mouth, where the line is still on its bridge.
 - **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
@@ -449,7 +449,7 @@ chip less than half of the frame. Late frames with more than 450 take 150 back, 
 nearer; beyond, its plans are on the ground.
 
 When frames get late, in this order and with slow returns: world resolution 100 → 85 %, **lighter land** (below), resolution 70 %, radius of buildings, screen error of the
-land in two steps. Late is measured against the rate the screen really runs at (`WorldBeat`), which is 60 Hz on a warm Pro. A frame that is late as it took in new tiles counts neither as late nor as calm, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
+land in two steps. Late is measured against the rate the screen really runs at (`WorldBeat`), which is 60 Hz on a warm Pro, and while the camera goes along with something against the 60 frames a second that asks for (`Budget.due`). A frame that is late as it took in new tiles counts neither as late nor as calm, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
 second or two, as time without frames counts as calm (`Budget.rest`), more slowly on a phone that did not keep up with it before. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
 
 **The land's share, measured** on a Mac in a flight from Bern to the Jungfrau, stored tiles, 23 December 2026. A phone will be slower. The graphics times are from a quiet Mac, as a
@@ -510,6 +510,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
   build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
   why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
 - **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.
+  Never while it goes along with a vehicle, a trip or the traveller. The first start of another version tries 3D again.
 - **Broken: `world-stations/look.sh`** does not compile: `World/Traffic` asks for `VehicleRoster` and `VehicleMake`, which need the engine's types. The same pictures: set `STATION_SHOTS` (a folder that exists) and `STATION_LOOK` ([world-stations.md](world-stations.md)), then `scripts/test-logic.sh --filter StationTests/pictures`.
 
 ## Rules

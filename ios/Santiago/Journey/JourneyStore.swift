@@ -93,6 +93,8 @@ final class JourneyStore {
     private(set) var answers = 0
     /// When the journeys on show were answered.
     private var answeredAt: Date?
+    /// The list is what was kept of a trip: old, however short they were away.
+    private var isListKept = false
     /// Earlier or later journeys were added to them.
     @ObservationIgnored private var isPaged = false
     /// While loading: only the times are asked for again, by the app itself; the list stays as it is.
@@ -356,12 +358,22 @@ final class JourneyStore {
     /// A new position is there: a trip that was planned from one of before, or from a first guess, is planned again from the first good one.
     /// Where that gets no answer the list from close by stays, and it is said; from further off nobody could follow it.
     func positionCame() {
+        startsHere()
         guard let old = vagueStart, app.location.isCurrent, let new = app.location.location else { return }
         vagueStart = nil
         guard followedID == nil, app.from == nil, app.to != nil, planKey == wantedKey, StartPosition.plansAgain(from: old, at: new) else { return }
         plan(keepSelection: app.path.contains { if case .journeyDetail = $0 { true } else { false } }, // (one that is being read stays)
              back: StartPosition.staysUseful(from: old, at: new) ? kept : nil, isAutomatic: phase == .loading ? isAutomatic : true)
         asked = nil
+    }
+
+    /// A journey that was kept is found by where they stood then. Now that it is there, "Your location" is where they are: a new plan goes from there.
+    private func startsHere() {
+        guard phase == .loaded, app.from?.kind == .currentLocation, app.location.location != nil else { return }
+        let isPlanned = planKey == wantedKey, isLinked = linkKey == tripKey
+        app.from = nil
+        if isPlanned { planKey = wantedKey }
+        if isLinked { linkKey = tripKey }
     }
 
     private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
@@ -573,6 +585,7 @@ final class JourneyStore {
         onboardJourney = nil
         show(nil)
         planKey = nil
+        (wasStartRough, vagueStart) = (false, nil) // (that was another trip's)
         aliases = [:]
         plannedFrom = nil
         plannedTo = nil
@@ -583,8 +596,8 @@ final class JourneyStore {
         phase = .idle
     }
 
-    /// The traveller closes the journeys: the trip is over, unless it is being followed.
-    func close() { if followedID == nil { end() } }
+    /// The traveller closes the journeys: the trip is over, unless it is being followed. (Another one that was planned meanwhile is over too.)
+    func close() { if followedID.flatMap(journey(id:)) == nil { end() } }
     /// The trip is over, with its via and its time.
     func end() {
         (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())
@@ -607,7 +620,7 @@ final class JourneyStore {
             detour = planned.detour
             if out.result == nil, isBackFromDetour(noRoute: true) { return }
             (plannedFrom, plannedTo, plannedOwn) = (planned.from, planned.to, planned.own)
-            (answers, answeredAt, isPaged) = (answers + 1, now(), false)
+            (answers, answeredAt, isListKept, isPaged) = (answers + 1, now(), false, false)
             guard var r = out.result else {
                 show(nil)
                 let meta = await engine.ready()
@@ -682,14 +695,17 @@ final class JourneyStore {
         Dictionary(js.map { ($0.id, JourneyTimeline($0, destination: to, via: $0.viaLeftOut ? nil : via, extraMin: extraMin)) }, uniquingKeysWith: { a, _ in a })
     }
 
-    private func failure(_ error: Error) async -> String {
-        guard let e = error as? KanteError else { return JourneyTrip.Message.wrong }
-        switch e.reason {
-        case .down: return isOnline ? JourneyTrip.Message.unavailable : JourneyTrip.Message.offline
-        case .off: return JourneyTrip.Message.unavailable
-        case .refused where !e.isOutsideTimetable: return JourneyTrip.Message.wrong
-        case .refused: break
+    /// Why the planner gave no answer.
+    func reason(_ error: any Error) -> String {
+        switch (error as? KanteError)?.reason {
+        case .down: isOnline ? JourneyTrip.Message.unavailable : JourneyTrip.Message.offline
+        case .off: JourneyTrip.Message.unavailable
+        case .refused, nil: JourneyTrip.Message.wrong
         }
+    }
+
+    private func failure(_ error: Error) async -> String {
+        guard (error as? KanteError)?.isOutsideTimetable == true else { return reason(error) }
         let meta = await engine.ready()
         return JourneyListModel.notCovered(asked: query.date ?? now(), validFrom: meta?.validFrom ?? "", validTo: meta?.validTo ?? "", now: now())
     }
@@ -720,7 +736,7 @@ final class JourneyStore {
     /// Only the chosen journey is kept up to date: the times of the others are those of the plan. Older than this they are asked for again
     /// when the traveller comes back to the list, quietly; until then, or without an answer, the list says from when they are.
     static let oldS = 180.0
-    private var isOld: Bool { answeredAt.map { now().timeIntervalSince($0) > Self.oldS } ?? false }
+    private var isOld: Bool { isListKept || answeredAt.map { now().timeIntervalSince($0) > Self.oldS } ?? false }
     /// "14:05", where the list is that old.
     var asOf: String? { isOld ? answeredAt.map { SwissTime.clock($0.kanteSeconds) } : nil }
     /// (pages that were added by hand are not taken away again)
@@ -1142,12 +1158,29 @@ final class JourneyStore {
         plan()
     }
 
-    /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed.
+    /// Opens the very journey that Ski day speaks of, over its page: back from it leads there. One on foot is planned as any trip.
+    func open(planned s: SharedJourney) {
+        forgetLink()
+        trip(s)
+        if !s.rides.isEmpty { restoring = s }
+        linkKey = tripKey
+        // (journeys that were open under the page are gone from the planner now)
+        app.path = (app.path.lastIndex(where: \.isSkiDay).map { app.path[...$0].filter { !$0.isTrip } } ?? []) + [.journeys]
+        plan()
+        // (from where they are: it goes on from there, not from where they were)
+        let started = generation
+        Task { await settled(); if started == generation { startsHere() } }
+    }
+
+    /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed. From where it starts, the walk
+    /// to its first stop with it (a saved one, which may be opened anywhere, is from that stop).
     /// - Parameter followed: the trip it is for: its ends, whatever is on the page
     func keepable(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> SharedJourney {
         var s = shown(t)
         if let followed { (s.from, s.to) = (followed.from ?? s.from, followed.to) }
-        return t.toKeep(s, bySender: sharedBySender != nil).journey
+        s.options = sharedBySender == nil ? nil : s.options
+        s.description = t.description
+        return s
     }
     enum Reopened { case found(Journey), gone, unanswered }
     /// Finds it again and opens it: the one with its rides, or with others before or after them. `.unanswered`: the engine was not reached, or
@@ -1160,17 +1193,43 @@ final class JourneyStore {
         // (another plan may have taken its place: a refresh, a changed setting)
         var waited = -1
         while phase == .loading, waited != generation { waited = generation; await settled() }
-        guard app.to?.id == s.to.place.id, app.from?.id == s.from.place.id else { return .unanswered }
-        if phase == .loaded, let j = JourneyPlanning.find(.init(rides: s.rides), in: all, arriveBy: s.arriveBy) { return .found(j) }
+        guard app.to?.id == s.to.place.id, app.originID == s.from.place.id else { return .unanswered } // (a kept start may be where they are by now, `startsHere`)
+        if phase == .loaded, let j = JourneyPlanning.find(.init(rides: s.rides), in: all, arriveBy: s.arriveBy) {
+            startsHere()
+            return .found(j)
+        }
         if let kept, phase != .idle, app.paths.everywhere.contains(.journeys), let j = await show(kept, of: s) { return .found(j) }
         return phase == .loaded || phase == .noRoute ? .gone : .unanswered
+    }
+    /// The followed journey goes on after the app was ended, as it was kept: with the ways of its walks, and without asking anybody. (Its live times
+    /// come as ever, and the others of its trip once their list is opened.) One kept by an earlier version is looked for.
+    func goOn(_ k: KeptTrip) async -> Reopened {
+        guard let plan = k.plan else { return await reopen(k.journey) }
+        clear()
+        trip(k.journey)
+        if let own = k.trip { put(own) }
+        // (nothing is planned as its page opens)
+        (planKey, phase) = (wantedKey, .loading)
+        app.path = [.journeys]
+        let started = generation
+        if let j = await show(plan, of: k.journey) { return .found(j) }
+        // (they are on another trip meanwhile)
+        guard started == generation else { return .unanswered }
+        return await reopen(k.journey)
     }
     /// Puts a kept journey in its place in the list, or alone where there is no list, and opens it.
     private func show(_ kept: KeptJourney, of s: SharedJourney) async -> Journey? {
         let started = generation, to = app.to?.shownName ?? JourneyEnd.shown(s.to.title)
-        let known = awaited.flatMap { $0.timeline.destination == to && $0.timeline.journey.ridesKey == kept.rides ? $0.timeline : nil }
-        var t = known
-        if t == nil { t = await Self.timeline(of: kept, to: to) }
+        func known() -> AwaitedJourney? { awaited.flatMap { $0.timeline.destination == to && $0.timeline.journey.ridesKey == kept.rides ? $0 : nil } }
+        var t = kept.isWithLive ? nil : known()?.timeline
+        if t == nil {
+            t = await Self.timeline(of: kept, to: to)
+            // (a reminder of the same journey may have heard something since)
+            if kept.isWithLive, let own = t, var a = known() {
+                a.take(from: own)
+                t = a.timeline
+            }
+        }
         guard started == generation, let t, let own = app.to, let from = app.origin else { return nil }
         let j = t.journey
         if var r = result, phase == .loaded {
@@ -1178,8 +1237,8 @@ final class JourneyStore {
             show(r, timelines: timelines.merging([j.id: t]) { $1 }, selected: j.id)
         } else {
             (plannedFrom, plannedTo, plannedOwn, plannedVia, plannedArriveBy) = (from, own, (from, own, via), via, s.arriveBy)
-            // (the list says from when it is, and is asked for as soon as they come to it)
-            (answers, answeredAt, isPaged) = (answers + 1, kept.at, false)
+            // (the list says from when it is, and is asked for as soon as they come to it, however short they were away)
+            (answers, answeredAt, isListKept, isPaged) = (answers + 1, kept.at, true, false)
             copy = nil
             let request = Kante_V1_PlanRequest.with {
                 ($0.options, $0.arriveBy) = (walkOptions, s.arriveBy)
@@ -1189,6 +1248,7 @@ final class JourneyStore {
             phase = .loaded
         }
         app.showJourneys([.journeys, .journeyDetail(j.id)])
+        startsHere()
         return j
     }
 
@@ -1294,7 +1354,7 @@ final class JourneyStore {
         let lines = await Self.timelines(r.list, to: to.shownName, via: nil, extraMin: 0)
         (plannedFrom, plannedTo, plannedOwn) = (from, to, (from, to, nil))
         // (as if pages had been added: a list this old is not asked for again as it opens)
-        (answeredAt, isPaged, planKey) = (now().addingTimeInterval(-ago), true, wantedKey)
+        (answeredAt, isListKept, isPaged, planKey) = (now().addingTimeInterval(-ago), false, true, wantedKey)
         show(r, timelines: lines, selected: r.best.id)
         phase = .loaded
     }

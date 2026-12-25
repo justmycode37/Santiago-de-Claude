@@ -46,18 +46,21 @@ final class OutdoorsPisteMapTests: XCTestCase {
         var moved = flat
         moved.url = URL(string: "https://x.ch/moved.jpg")!
         for i in moved.marks.indices { moved.marks[i].at.lon += 0.01 }
-        let link = PisteMap(url: URL(string: "https://x.ch/link")!), maps = ["x": [flat], "z": [link, moved], "l": [link]]
+        let link = PisteMap(url: URL(string: "https://x.ch/link")!), maps = ["x": [flat], "z": [link, moved], "w": [flat, moved], "l": [link]]
         func pick(_ ids: [String], _ lon: Double, _ lat: Double) -> String? { PisteMap.pick(maps, areas: ids, at: Out.p(lon, lat)).map { $0.area + ($0.map == moved ? ":moved" : "") } }
-        XCTAssertEqual(pick(["x", "z"], 8.012, 46.005), "z:moved")
+        XCTAssertEqual(pick(["x", "z"], 8.012, 46.005), "x", "the nearest area that shows you, not a neighbour's picture")
         XCTAssertEqual(pick(["x", "z"], 7.99, 46.005), "x")
+        XCTAssertEqual(pick(["w"], 8.012, 46.005), "w:moved", "of two pictures the one with a mark nearest to you")
+        XCTAssertEqual(pick(["w"], 8.02, 46.019), "w")
         XCTAssertEqual(pick(["x", "l"], 7.95, 46.005), "x")
         XCTAssertEqual(pick(["x"], 9, 47), "x")
         XCTAssertEqual(pick(["z", "x"], 9, 47), "z")
         XCTAssertEqual(pick(["l", "x"], 9, 47), "l")
         XCTAssertEqual(pick(["l", "x"], 8, 46.005), "x")
+        XCTAssertNil(pick([], 8, 46.005))
         XCTAssertNil(pick(["y"], 8, 46.005))
         XCTAssertNil(pick(["y", "l"], 9, 47))
-        XCTAssertEqual(pick(["y", "x"], 8, 46.005), "x")
+        XCTAssertNil(pick(["y", "x"], 8, 46.005), "a practice lift is not on its big neighbour's painting")
     }
 
     func testReadsTheFile() throws {
@@ -133,7 +136,7 @@ final class OutdoorsLiftBusynessTests: XCTestCase {
         }
         let report = try XCTUnwrap(LiftRadar.report(Data(#"{"updated_at":"2026-12-12T09:40:00+01:00","lifts":[{"name":"U1 • Furgg - Sandiger Boden","type":"chairlift","status":"closed"},{"type":"x"}]}"#.utf8)))
         let ours = [lift("Furgg - Sandiger Boden", "chair_lift"), lift("Other", "gondola")], noon = date("2026-12-12T11:00:00Z")
-        XCTAssertEqual(LiftRadar.status(ours, [report], now: noon), .init(open: [false, nil], updated: date("2026-12-12T09:40:00+01:00")))
+        XCTAssertEqual(LiftRadar.status(ours, [report], now: noon), .init(open: [false, nil], at: [date("2026-12-12T09:40:00+01:00"), nil], updated: date("2026-12-12T09:40:00+01:00")))
         XCTAssertNil(LiftRadar.status(ours, [report], now: noon + 86400), "too old")
     }
 
