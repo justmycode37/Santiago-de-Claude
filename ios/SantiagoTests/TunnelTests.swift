@@ -78,6 +78,15 @@ struct TunnelTests {
             { $0.corners[2][1] = 900 }, { $0.corners[0][2] = -4 }, { $0.corners[0][5] = 12 }, { $0.corners[0][6] = 0.5 }, { $0.corners[0][7] = 60 }, { $0.corners[1][4] = 200 }] { #expect(try !isRead(change)) }
     }
 
+    /// Kept land and painted ground go by this number: the same for the same bytes, whether the file was read or not, another as soon as one of them is.
+    @Test func theFileHasANumber() throws {
+        let data = try RepoFiles.data("ios/Santiago/Resources/Data/Map/tunnels.bin"), own = TunnelFile.fingerprint(of: data)
+        #expect(try #require(Self.whole).file.fingerprint == own && TunnelFile.fingerprint(of: data.dropLast()) != own && TunnelFile.fingerprint(of: data.dropFirst()) != own)
+        #expect(ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"] == nil || TunnelFile.appFingerprint == own)
+        func version(_ tunnels: UInt64) -> Int { LandStore.cacheVersion(day: 1, version: "v", meshVersion: 1, build: "1", cuts: [], tunnels: tunnels) }
+        #expect(version(own) == version(own) && version(own) != version(0))
+    }
+
     @Test func aPassageReadsBack() throws {
         let f = try #require(TunnelFile(try Self.file([Front()], passages: [Passage(), Passage(kind: 2, places: [SIMD3(47, 9, 400), SIMD3(47.01, 9, 401)])])))
         #expect(f.passages.count == 2 && f.passages[0].way == .road && f.passages[0].places == 0..<3 && f.passages[1].way == .motorway && f.passages[1].places == 3..<5)

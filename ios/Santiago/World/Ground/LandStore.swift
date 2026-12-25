@@ -83,7 +83,7 @@ final class LandStore {
     /// Computes and caches the `land-gpu` version (including `landmarks.json` cuts) off the main thread once per app start.
     @concurrent nonisolated static func resolvedGPUVersion() async -> Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelIndex.app?.file.fingerprint ?? 0)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -93,7 +93,7 @@ final class LandStore {
 
     private nonisolated static var gpuVersion: Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelIndex.app?.file.fingerprint ?? 0)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v

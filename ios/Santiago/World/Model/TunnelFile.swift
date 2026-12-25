@@ -95,9 +95,7 @@ nonisolated struct TunnelFile: Sendable {
         guard file.count > 12, file.starts(with: Array("SNTN".utf8)) else { return nil }
         let head = file.withUnsafeBytes { (Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))), Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))) }
         guard head.0 == Self.version, head.1 > 40, head.1 < 32 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
-        var h: UInt64 = 0xcbf2_9ce4_8422_2325
-        for b in file { h = (h ^ UInt64(b)) &* 0x0000_0100_0000_01b3 }
-        fingerprint = h
+        fingerprint = Self.fingerprint(of: file)
         guard raw.withUnsafeBytes({ read(Columns($0)) }) else { return nil }
     }
 
@@ -245,11 +243,20 @@ nonisolated struct TunnelFile: Sendable {
     }
     private static func isInTheCountry(_ p: SIMD3<Int>) -> Bool { (23_000_000...43_000_000).contains(p.x) && (182_000_000...192_000_000).contains(p.y) && (10_000...470_000).contains(p.z) }
 
+    /// The number of a file.
+    static func fingerprint(of file: Data) -> UInt64 {
+        file.withUnsafeBytes { $0.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01b3 } }
+    }
+    /// That of the app's, for what is kept on the disk: worked out from its bytes, in a fraction of what it takes to read it. (Still not for the main thread.)
+    static let appFingerprint: UInt64 = bytes().map { fingerprint(of: $0) } ?? 0
+
+    static func app() -> TunnelFile? { bytes().flatMap(TunnelFile.init) }
+
     /// The app's; without an app round this the repo's, if a test says where that is.
-    static func app() -> TunnelFile? {
+    private static func bytes() -> Data? {
         (Bundle.main.url(forResource: "tunnels", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "tunnels", withExtension: "bin")
             ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/tunnels.bin") })
-            .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(TunnelFile.init)
+            .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }
     }
 }
 
