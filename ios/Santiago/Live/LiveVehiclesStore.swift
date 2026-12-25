@@ -103,9 +103,11 @@ final class LiveVehiclesStore {
         // (the card is on the map's page: nobody reads it while the map sleeps)
         if app.map.isAsleep { tripTask?.cancel(); tripTask = nil } else if !app.map.isAway, tripTask == nil, let trip { ask(trip.key) }
         guard wanted else {
+            isReady = false
             if box != nil || !vehicles.isEmpty { stop() }
             return
         }
+        getReady()
         let trips = line == nil ? watched : nil, view: LiveBox
         if let b = line?.box { view = LiveBox(south: b.south, west: b.west, north: b.north, east: b.east) } else if let trips, !trips.isEmpty, let v = watchedView { view = v } else if let r = app.map.region {
             view = LiveBox(LiveRegion(latitude: r.center.latitude, longitude: r.center.longitude, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta))
@@ -123,6 +125,14 @@ final class LiveVehiclesStore {
         startTicking()
     }
 
+    /// The survey of the tracks takes longer to read than the ways of the first trains to lay: read once each time the map begins to show them, but not in the way of its first frame.
+    private func getReady() {
+        guard !isReady, app.map.hasDrawn, app.settings.settings.liveVehicles else { return }
+        isReady = true
+        Task(priority: .utility) { [ways] in await ways.getReady() }
+    }
+    @ObservationIgnored private var isReady = false
+
     /// The app goes to the background (no point in moving vehicles nobody sees) or comes back.
     func setActive(_ on: Bool) {
         guard on != active else { return on ? update() : () }
@@ -134,7 +144,9 @@ final class LiveVehiclesStore {
                 moveCamera()
             }
         } else {
+            isReady = false
             stop()
+            Task { [ways] in await ways.leave() }
             // (a followed journey keeps the app running: nothing here is of use to it)
             tripTask?.cancel()
             camTask?.cancel()
@@ -356,9 +368,8 @@ final class LiveVehiclesStore {
     /// Where the one followed is drawn in the frame to come: the camera is there.
     private func followed() -> CLLocationCoordinate2D? {
         guard let key = followedKey, let v = vehicles.first(where: { $0.id == key }) else { return nil }
-        let clock = CACurrentMediaTime()
-        layout.step(one: v, at: engineNow(), clock: clock)
-        return layout.middle(of: key, clock: clock)
+        layout.step(one: v, at: engineNow(), clock: CACurrentMediaTime())
+        return layout.middle(of: v)
     }
 
     /// Where it is shown now.
