@@ -453,8 +453,8 @@ nonisolated struct TripFollower: Sendable {
 
     /// Writes the engine's answers in (nil: none came); true when the trip's lines moved. The walks to route again follow from
     /// `WalkWatch`.
-    mutating func took(_ answers: [(ask: JourneyTimeline.LiveAsk, trip: Kante_V1_Trip?)], now: Double) -> Bool {
-        let at = Date(timeIntervalSince1970: now)
+    mutating func took(_ answers: [(ask: JourneyTimeline.LiveAsk, trip: Kante_V1_Trip?)], at asked: Double? = nil, now: Double) -> Bool {
+        let at = Date(timeIntervalSince1970: asked ?? now)
         for a in answers {
             // (an answer for another journey's ride is not for the one in its place)
             guard trip.rides.indices.contains(a.ask.ride), case let legs = trip.rides[a.ask.ride].legs, legs.indices.contains(a.ask.leg),

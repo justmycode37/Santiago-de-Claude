@@ -266,9 +266,9 @@ final class TrackingStore {
     private func heardOut(_ k: KeptTrip) async -> KeptTrip? {
         if k.isUnderWay(now: now) { return k }
         guard var t = k.plan?.timeline(to: JourneyEnd.shown(k.journey.to.title)) else { return nil }
-        let engine = engine
-        let answers = await Self.all(t.toAsk(now: now, isFollowed: true)) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
-        t.take(answers.map { (ask: $0.0, trip: $0.1) }, at: Date(timeIntervalSince1970: now))
+        let engine = engine, at = now
+        let answers = await Self.all(t.toAsk(now: at, isFollowed: true)) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
+        t.take(answers.map { (ask: $0.0, trip: $0.1) }, at: Date(timeIntervalSince1970: at))
         guard t.end > now else { return nil }
         var k = k
         (k.end, k.plan) = (t.end, KeptJourney(t, withLive: true) ?? k.plan)
@@ -490,7 +490,9 @@ final class TrackingStore {
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
             if answers.contains(where: { $0.1 != nil }) { network.answered() }
-            _ = follower!.took(answers.map { (ask: $0.0, trip: $0.1) }, now: now)
+            // (by when it was asked for: the phone may have slept until the answer came, and then it asks again at once)
+            if now - at > JourneyTimeline.pollS { nextPoll = nil }
+            _ = follower!.took(answers.map { (ask: $0.0, trip: $0.1) }, at: at, now: now)
             update(isNews: true)
             // (beside the live times: the next ones never wait for a walk)
             hasMoved = true
