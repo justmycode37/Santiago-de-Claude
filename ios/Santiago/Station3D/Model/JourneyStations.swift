@@ -156,8 +156,9 @@ nonisolated struct JourneyStations: Sendable {
         let ref = QuayText.label(c) ?? p?.edge?.ref ?? "", pos = p?.coordinate ?? (c.quay.hasPos ? c.quay.pos.coordinate : nil), level = p?.edge?.level
         if ref.isEmpty { return Point(latitude: pos?.latitude, longitude: pos?.longitude, level: level) }
         var out = Point.platform(uic: c.uic, ref: ref, at: pos, level: level)
-        // (the ride's line on the map ends there, so the walk begins there: `pos` is the middle of its sectors, where they are known)
-        out.isSpot = pos != nil
+        // (the ride's line on the map ends there, so the walk begins there: `pos` is the middle of its sectors, where they are known. Where only the station's
+        // own position is known, it says nothing of where on the platform)
+        out.isSpot = pos != nil && c.quay.precision == .edge
         return out
     }
     private func rideStep(_ n: Int?) -> JourneyStep? { n.flatMap { n in timeline?.steps.first { $0.kind == .ride && $0.ride == n } } }
