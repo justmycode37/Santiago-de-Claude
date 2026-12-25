@@ -322,18 +322,30 @@ struct VehicleLayoutTests {
         #expect(abs(flat) < 0.5 && onDeck > flat + 0.5, "\(flat) \(onDeck)")
     }
 
-    /// A stop on a bridge, on whose deck buses drive 3 m beside the timetable's way: 400 m of it on both sides.
+    /// A stop on a bridge, on whose deck buses drive 3 m beside the timetable's way: 100 m of the 400 m to it and from it.
     private struct OnABridge {
         let layout = VehicleLayout(), comes: MapVehicle, stands: MapVehicle, leaves: MapVehicle, ways: [EncodedPath]
         /// Metres to the north as the camera has it, as it is drawn then, and as it is laid with the camera.
         func north(_ v: MapVehicle, _ p: VehicleLayout.Placed, _ zero: CLLocationCoordinate2D) throws -> [Double] {
             [try #require(layout.middle(of: v)), p.middle, layout.again(p).middle].map { LiveGeo.xy($0, from: zero).y }
         }
+        /// It drives into the stop, up to the last frame in which it is on its way there: when that is.
+        func comesToTheStop(_ decks: @escaping VehicleLayout.Decks) -> Double {
+            layout.step(one: comes, at: 59, clock: 10)
+            _ = layout.place([comes], clock: 10, decks: decks) { _, _ in .yes }
+            var t = 10.0
+            while layout.shown["bus"]!.f < 1, t < 20 {
+                t += 0.1
+                layout.step(one: stands, at: 65, clock: t)
+                _ = layout.place([stands], clock: t, decks: decks) { _, _ in .yes }
+            }
+            return t
+        }
         /// The heights of those of its ways that are known.
         func decks(_ known: [Int]) -> VehicleLayout.Decks {
             func heights(_ p: EncodedPath?) -> WayHeights? {
                 guard let p, let i = ways.firstIndex(of: p), known.contains(i) else { return nil }
-                return WayHeights([Float](repeating: 0, count: 81), under: [], aside: [Int8](repeating: WayHeights.small(-3), count: 81), version: i + 1)
+                return WayHeights([Float](repeating: 0, count: 81), under: [], aside: (0..<81).map { WayHeights.small((i == 0 ? $0 >= 60 : $0 <= 20) ? -3 : 0) }, version: i + 1)
             }
             return { ride, _ in heights(ride.now).map { RideHeights(ride, now: $0, behind: heights(ride.behind), next: heights(ride.next)) } }
         }
@@ -346,40 +358,28 @@ struct VehicleLayoutTests {
         return OnABridge(comes: bus(VehicleHop(from: a, to: b, dep: 0, arr: 60, nextSeq: 2, way: to, onward: on, mode: .bus)), stands: bus(stands), leaves: bus(leaves), ways: [to.path!, from.path!])
     }
 
-    /// The metres of its ways are counted from the stop as soon as it is there: the deck it had is read as many metres further on, until the new one's is asked for.
-    @Test func aBusStaysOnItsDeckFromOneHopToTheNext() throws {
-        for (first, then) in [(\OnABridge.comes, \OnABridge.stands), (\.stands, \.leaves), (\.stands, \.comes)] {
-            let b = bridge(), one = b[keyPath: first], other = b[keyPath: then], decks = b.decks([0, 1])
-            func t(_ v: MapVehicle) -> Double { v.hop.standing ? 65 : v.hop.nextSeq == 2 ? 59 : 76 }
-            b.layout.step(one: one, at: t(one), clock: 10)
-            let p = try #require(b.layout.place([one], clock: 10, decks: decks) { _, _ in .yes }.first)
-            let was = try b.north(one, p, zero)
-            #expect(was.allSatisfy { abs($0 - 3) < 0.05 }, "\(was)")
-            // (the camera asks first, then the frame lays it: with the heights it had, and with those of its new ways)
-            b.layout.step(one: other, at: t(other), clock: 10.02)
-            let goesOn = try b.north(other, p, zero)
-            #expect(abs(goesOn[0] - 3) < 0.05 && abs(goesOn[2] - 3) < 0.05, "\(goesOn)")
-            #expect(abs(LiveGeo.xy(b.layout.again(p, decks: decks).middle, from: zero).y - 3) < 0.05)
-            let q = try #require(b.layout.place([other], clock: 10.02, decks: decks) { _, _ in .yes }.first)
-            let there = try b.north(other, q, zero)
-            #expect(there.allSatisfy { abs($0 - 3) < 0.05 }, "\(there)")
-        }
+    /// The metres of its ways are counted from the stop as soon as it is there: the deck it had is read as many metres further on, until the new one's is asked for. And back, for one that is put onto the way before it (as on its second round).
+    @Test(arguments: [true, false]) func aBusStaysOnItsDeckFromOneHopToTheNext(goesOn: Bool) throws {
+        let b = bridge(), decks = b.decks([0, 1])
+        var then = goesOn ? b.stands : b.comes, t = 10.0
+        if goesOn { t = b.comesToTheStop(decks) } else { then.hop.nextSeq = 5; b.layout.step(one: b.leaves, at: 76, clock: t) }
+        let was = try #require(b.layout.shown["bus"]), p = try #require(b.layout.place([then], clock: t, decks: decks) { _, _ in .yes }.first), before = try b.north(then, p, zero)
+        #expect(!was.hop.standing && was.hop.nextSeq == (goesOn ? 2 : 3) && before.allSatisfy { abs($0 - 3) < 0.05 }, "\(before)")
+        // (the camera asks first, then the frame lays it: with the heights it had, and with those of its new ways)
+        b.layout.step(one: then, at: goesOn ? 65 : 59, clock: t + 0.02)
+        #expect(b.layout.shown["bus"]?.hop.standing == goesOn && b.layout.shown["bus"]?.hop.nextSeq == then.hop.nextSeq)
+        let on = try b.north(then, p, zero), known = b.layout.again(p, decks: decks).middle
+        #expect(abs(on[0] - 3) < 0.05 && abs(on[2] - 3) < 0.05 && abs(LiveGeo.xy(known, from: zero).y - 3) < 0.05, "\(on)")
+        let q = try #require(b.layout.place([then], clock: t + 0.02, decks: decks) { _, _ in .yes }.first), there = try b.north(then, q, zero)
+        #expect(there.allSatisfy { abs($0 - 3) < 0.05 }, "\(there)")
     }
 
     /// Where the heights of the ways it goes on to are not known yet, or the map is being laid flat, it goes back to its way within half a second, and not at once.
     @Test func aBusLeavesADeckThatIsNotKnownSoftly() throws {
         for isFlat in [false, true] {
             let b = bridge(), first = b.decks([0]), then = isFlat ? nil : first
-            b.layout.step(one: b.comes, at: 59, clock: 10)
-            _ = b.layout.place([b.comes], clock: 10, decks: first) { _, _ in .yes }
-            // (into the stop, and from the next frame on it stands there: its ways are the next one, and behind it the one it came)
-            var found: [Double] = [], t = 10.0
-            while let s = b.layout.shown["bus"], s.f < 1, t < 20 {
-                t += 0.1
-                b.layout.step(one: b.stands, at: 65, clock: t)
-                _ = b.layout.place([b.stands], clock: t, decks: first) { _, _ in .yes }
-            }
-            #expect(t < 20 && b.layout.shown["bus"]?.hop.standing == false)
+            // (from the next frame on it stands there: its ways are the next one, and behind it the one it came)
+            var found: [Double] = [], t = b.comesToTheStop(first)
             for _ in 0..<8 {
                 t += 0.1
                 b.layout.step(one: b.stands, at: 65, clock: t)
