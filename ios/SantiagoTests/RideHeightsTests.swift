@@ -376,6 +376,20 @@ nonisolated struct RideHeightsTests {
         let none = WayHeights([Float](repeating: 5, count: n), under: [], version: 2, from: [Float](repeating: 5, count: n), now: 10), h = RideHeights(ride, now: old, next: none)
         #expect(abs(h.aside(99.99, now: 10) - 3) < 0.03 && abs(h.aside(99.99, now: 10.5) - 1.5) < 0.03)
         for t in all { #expect(abs(h.aside(99.99, now: t) - h.aside(100.01, now: t)) < 0.03) }
+        // made anew before it has come in (0.4 s may lie between the two, and the glide is 0.5): it goes on from where it is, whatever it says now, and both sides stay as one
+        for (was, then, beside) in [(0.0, 3.0, 0.0), (3, 0, 0), (3, -3, 3), (0, 3, 3)] {
+            func made(_ x: Double, _ version: Int, after o: WayHeights?, _ t: Double) -> WayHeights {
+                let h = [Float](repeating: 5, count: n), a = [Int8](repeating: WayHeights.small(x), count: n)
+                return o.map { WayHeights(h, under: [], aside: a, version: version, after: $0, now: t) } ?? WayHeights(h, under: [], aside: a, version: version, from: h, now: t)
+            }
+            let first = made(was, 2, after: nil, 10), again = made(then, 3, after: first, 10.43), other = way(beside)
+            func all(_ w: WayHeights) -> [(RideHeights, [Double])] { [(RideHeights(ride, now: w, behind: other), [-20, -0.01, 0.01, 5, 30, 49, 70]), (RideHeights(ride, now: other, next: w), [60, 95, 99.99, 100.01, 120, 170])] }
+            for (a, b) in zip(all(first), all(again)) { for m in a.1 { #expect(abs(a.0.aside(m, now: 10.43) - b.0.aside(m, now: 10.43)) < 0.07, "\(was) \(then) \(beside) at \(m): \(a.0.aside(m, now: 10.43)) \(b.0.aside(m, now: 10.43))") } }
+            for t in stride(from: 10.43, through: 11, by: 0.03) {
+                #expect(abs(all(again)[0].0.aside(-0.01, now: t) - all(again)[0].0.aside(0.01, now: t)) < 0.04 && abs(all(again)[1].0.aside(99.99, now: t) - all(again)[1].0.aside(100.01, now: t)) < 0.04)
+            }
+            #expect(abs(all(again)[0].0.aside(0.01, now: 11) - (then + beside) / 2) < 0.04 && abs(all(again)[0].0.aside(70, now: 11) - then) < 0.04)
+        }
         // beyond an end of which nothing is known it holds as far as a bus is long, and no further
         let alone = RideHeights(RideWay(behind: nil, now: p, next: nil, mode: .bus, length: 100, back: 0), now: old)
         #expect(abs(alone.aside(115, now: 0) - 3) < 0.03 && alone.aside(165, now: 0) == 0 && alone.aside(-65, now: 0) == 0)

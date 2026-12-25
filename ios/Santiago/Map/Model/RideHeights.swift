@@ -87,8 +87,6 @@ nonisolated final class WayHeights: Sendable {
         guard !old.isEmpty, now < born + Self.glide else { return h }
         return Self.read(oldAside, metres) * (1 - gone(now)) + h * gone(now)
     }
-    /// The same once it has glided there.
-    func lastAside(_ metres: Double) -> Double { Self.read(aside, metres - start) }
     /// How much of what it says to the side counts where another way meets it: the first of a way comes in as it glides.
     func counts(_ now: Double) -> Double { counted >= 1 || old.isEmpty ? 1 : counted + (1 - counted) * gone(now) }
     private func gone(_ now: Double) -> Double { let t = min(1, max(0, now - born) / Self.glide); return t * t * (3 - 2 * t) }
@@ -144,10 +142,10 @@ nonisolated struct RideHeights: Sendable {
             let mine = way.counts(time), theirs = other.counts(time), meets = max(0, 1 - away / max(1, min(Self.joint, length / 2)))
             if mine < theirs {
                 let beside = other.aside(there, time)
-                return beside * Self.beyond(away) * (1 - mine) + (way.lastAside(metres) + (beside - way.lastAside(end)) / 2 * meets) * mine
+                return beside * Self.beyond(away) * (1 - mine) + way.aside(metres, time) + (beside * mine - way.aside(end, time)) / 2 * meets
             }
             let x = way.aside(metres, time)
-            return meets > 0 ? x + ((mine > theirs ? (other.lastAside(there) - way.aside(end, time)) * theirs : other.aside(there, time) - way.aside(end, time)) / 2) * meets : x
+            return meets > 0 ? x + (other.aside(there, time) - way.aside(end, time) * (mine > theirs ? theirs : 1)) / 2 * meets : x
         }
         if metres < 0, let behind { return near(behind, back + metres, end: back, -metres, of: back, now, 0) }
         if metres > length, let next { return near(next, metres - length, end: 0, metres - length, of: next.length, now, length) }
