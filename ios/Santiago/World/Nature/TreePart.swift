@@ -256,6 +256,8 @@ final class TreePart: WorldPart {
         placing += 1
         Task {
             await slowly?()
+            // (placed without the ropes they would stand in the cabins' way until finer land comes)
+            await CablewayRopes.shared.load()
             let stands = await Self.place(g.trees, g.low, g.range, g.rect, g.span, sheets, all, CablewayRopes.shared.index)
             placing -= 1
             g.isPlacing = false
