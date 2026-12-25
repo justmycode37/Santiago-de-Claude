@@ -652,68 +652,63 @@ import Testing
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
         let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
-        // With empty slots, virtual descent immediately requests z6..z10 in one pass.
+        // With empty slots, direct-to-target requests bundled z6 roots + visible z9 overview tiles in one pass (skipping z7/z8).
         var tree = LandTree()
         tree.choose(f, error: 0.5, slots: [:], empty: [])
         let emptyLevels = Set(tree.wishes.map { Int($0.key.level) })
-        #expect(emptyLevels.contains(6) && emptyLevels.contains(9) && emptyLevels.contains(10))
+        #expect(emptyLevels.contains(6) && emptyLevels.contains(9) && !emptyLevels.contains(7) && !emptyLevels.contains(8))
 
-        // Once z6..z9 overview tiles are loaded, one single choose() immediately requests z10..z15+ in parallel, coarse-first.
+        // Once z6 + z9 overview tiles are loaded, one single choose() jumps directly to settled target leaves (z14/z15 near, z10..z13 mid/horizon)
+        // and SKIPS covered intermediate z10..z13 ancestors directly under Bern!
         var slots: [TileKey: LandSlot] = [:]
-        var k = LandGrid.key(9, bern)
-        var chain: [TileKey] = []
-        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
-        for tileKey in chain.reversed() {
-            let s = try LandTests.sheet(tileKey, 2, low: 500, high: 600) { _, _ in 540 }
-            slots[tileKey] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
-        }
+        let z9Bern = LandGrid.key(9, bern)
         for y in LandGrid.bounds(LandTree.first).y { for x in LandGrid.bounds(LandTree.first).x {
             let rk = TileKey(LandTree.first, x, y)
-            if slots[rk] == nil {
-                let s = try LandTests.sheet(rk, 2, low: 500, high: 600) { _, _ in 540 }
-                slots[rk] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
-            }
+            let s = try LandTests.sheet(rk, 2, low: 500, high: 600) { _, _ in 540 }
+            slots[rk] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
         } }
+        let s9 = try LandTests.sheet(z9Bern, 2, low: 500, high: 600) { _, _ in 540 }
+        slots[z9Bern] = LandSlot(s9, steps: .init(), place: slots.count, born: 0, aboveLevel: 6)
         tree.choose(f, error: 0.5, slots: slots, empty: [])
+        let wishedKeys = Set(tree.wishes.map(\.key))
         let deepLevels = Set(tree.wishes.map { Int($0.key.level) })
-        #expect(deepLevels.contains(10) && deepLevels.contains(12) && deepLevels.contains(14) && deepLevels.contains(15))
-        let z10Min = tree.wishes.filter { $0.key.level == 10 }.map(\.rank).min() ?? .infinity
-        let z15Min = tree.wishes.filter { $0.key.level == 15 }.map(\.rank).min() ?? 0
-        #expect(z10Min < z15Min, "coarse levels must rank ahead of finer levels")
-
-        // BFS invariant: predicted tiles (level >= 11) must be emitted level-by-level (non-decreasing) so coarse z11..z14 tiles across the whole view precede deep z15..z18 tiles.
-        let predictedLevels = tree.wishes.filter { $0.key.level >= 11 }.map { Int($0.key.level) }
-        #expect(!predictedLevels.isEmpty && predictedLevels == predictedLevels.sorted(), "BFS must emit predicted levels in non-decreasing order")
+        #expect(deepLevels.contains(14) && deepLevels.contains(15))
+        #expect(!wishedKeys.contains(LandGrid.key(10, bern)), "covered z10 ancestor directly under Bern must be skipped")
+        #expect(!wishedKeys.contains(LandGrid.key(11, bern)), "covered z11 ancestor directly under Bern must be skipped")
+        #expect(!wishedKeys.contains(LandGrid.key(12, bern)), "covered z12 ancestor directly under Bern must be skipped")
+        #expect(!wishedKeys.contains(LandGrid.key(13, bern)), "covered z13 ancestor directly under Bern must be skipped")
     }
 
-    /// Predicted deeper terrain (z11+) ranks strictly behind near buildings in Lauterbrunnen so Alpine terrain prediction never starves first houses.
+    /// Direct-to-target skips covered Alpine ancestors under Lauterbrunnen, ranks the `essential` leaf ahead of near buildings,
+    /// and keeps non-essential off-center `z14+` leaves behind first near buildings so terrain never starves first houses.
     @Test @MainActor func predictedTerrainRanksBehindNearBuildings() async throws {
         await WorldIndex.app?.warm()
         let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
         let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
         let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1, time: 10)
         var slots: [TileKey: LandSlot] = [:]
-        var k = LandGrid.key(9, lauter)
-        var chain: [TileKey] = []
-        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
-        for tileKey in chain.reversed() {
-            let s = try LandTests.sheet(tileKey, 2, low: 700, high: 900) { _, _ in 800 }
-            slots[tileKey] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
-        }
         for y in LandGrid.bounds(LandTree.first).y { for x in LandGrid.bounds(LandTree.first).x {
             let rk = TileKey(LandTree.first, x, y)
-            if slots[rk] == nil {
-                let s = try LandTests.sheet(rk, 2, low: 700, high: 900) { _, _ in 800 }
-                slots[rk] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
-            }
+            let s = try LandTests.sheet(rk, 2, low: 700, high: 900) { _, _ in 800 }
+            slots[rk] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
         } }
+        let z9Laut = LandGrid.key(9, lauter)
+        let s9 = try LandTests.sheet(z9Laut, 2, low: 700, high: 900) { _, _ in 800 }
+        slots[z9Laut] = LandSlot(s9, steps: .init(), place: slots.count, born: 0, aboveLevel: 6)
+        var essential: Set<TileKey> = []
+        var col = LandGrid.key(LandTree.last, lauter)
+        while col.level >= LandTree.first { essential.insert(col); col = LandGrid.parent(col) }
+
         var tree = LandTree()
-        tree.choose(f, error: 0.5, slots: slots, empty: [])
+        tree.choose(f, error: 0.5, slots: slots, empty: [], essential: essential)
         let nearBuildingRank = try #require(BuildingChoice.wishes(f, BuildingSets.built.sets, .init(most: 300), reach: BuildingChoice.reach, land: 800) { _ in false }.map(\.rank).min())
-        let directZ10Max = try #require(tree.wishes.filter { $0.key.level == 10 }.map(\.rank).max())
-        let predictedMin = try #require(tree.wishes.filter { $0.key.level >= 11 }.map(\.rank).min())
-        #expect(directZ10Max < nearBuildingRank, "direct next terrain level (\(directZ10Max)) should precede near buildings (\(nearBuildingRank))")
-        #expect(predictedMin > nearBuildingRank, "predicted deeper terrain (\(predictedMin)) must rank behind first near buildings (\(nearBuildingRank))")
+        let essentialWish = try #require(tree.wishes.first { essential.contains($0.key) && $0.key.level >= 10 })
+        let nonEssFineMin = try #require(tree.wishes.filter { $0.key.level >= 14 && !essential.contains($0.key) }.map(\.rank).min())
+        #expect(essentialWish.rank < nearBuildingRank, "essential isClear leaf (\(essentialWish.rank)) should precede near buildings (\(nearBuildingRank))")
+        #expect(nonEssFineMin > nearBuildingRank, "non-essential fine z14+ terrain (\(nonEssFineMin)) must rank behind first near buildings (\(nearBuildingRank))")
+        let wishedKeys = Set(tree.wishes.map(\.key))
+        #expect(!wishedKeys.contains(LandGrid.key(10, lauter)) && !wishedKeys.contains(LandGrid.key(11, lauter)) && !wishedKeys.contains(LandGrid.key(12, lauter)),
+                "covered z10..z12 ancestors under Lauterbrunnen must be skipped")
     }
 
     /// `LandStore` persists pre-baked GPU-layout meshes on disk, holds baked children until their parent is in `slots`, opens `LandSheet` off-main, enforces `limit` after warm sheet attach, and renders through `LandTree.choose`.
@@ -856,10 +851,21 @@ import Testing
             withUnsafeBytes(of: huge) { data.replaceSubrange(off..<off + 4, with: $0) }
         }
 
-        // 4. Valid baked file + damaged sourceBlob must never trap on `sheet!` and must cleanly evict & mark empty.
+        // 4. Corrupt mapped `starts` / `touching` grid in `land-gpu` (blocks 4 and 5) must be rejected before publish and fall back cleanly.
+        try await verifyCorruptBakedFallsBack { data in
+            let badStart: UInt32 = 999_999
+            let off = validBlob.offset(4)
+            withUnsafeBytes(of: badStart) { data.replaceSubrange(off..<off + 4, with: $0) }
+        }
+        try await verifyCorruptBakedFallsBack { data in
+            let badTri: UInt32 = 999_999
+            let off = validBlob.offset(5)
+            withUnsafeBytes(of: badTri) { data.replaceSubrange(off..<off + 4, with: $0) }
+        }
+
+        // 5. Damaged sourceBlob without a valid baked file never traps and cleanly marks empty (falling back to parent).
         let badSourceFolder = FileManager.default.temporaryDirectory.appending(path: "land-badsrc-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: badSourceFolder) }
-        try FileManager.default.copyItem(at: folder, to: badSourceFolder)
         var brokenSrc = childBlob.data
         let idxOff = childBlob.offset(3)
         brokenSrc[idxOff + 2] = 0xff; brokenSrc[idxOff + 3] = 0xff
@@ -873,7 +879,6 @@ import Testing
         badSrcStore.put(child, damagedSourceBlob, gpu, now: { 3 }) {}
         for _ in 0..<200 where !badSrcStore.empty.contains(child) { try await Task.sleep(for: .milliseconds(5)) }
         #expect(badSrcStore.empty.contains(child) && badSrcStore.slots[child] == nil && badSrcStore.bytes == parentBytes)
-        // Height and sheets queries must stay safe without trapping (falling back to parent cleanly).
         #expect(badSrcStore.height(at: CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)) != nil)
         #expect(badSrcStore.sheets(in: LandGrid.rect(child)).count == 1)
     }
@@ -1173,39 +1178,38 @@ import Testing
         store.pruneEarly(keeping: Set(z13Keys.prefix(LandStore.resumeEarly)))
         #expect(!store.isEarlyFull, "prediction must resume once early drains to 16")
 
-        // End-to-end wiring through `LandPart.prepare`: full `early` at Bern stops deeper prediction without churning,
-        // jumping to Zürich prunes Bern's tiles inside `LandPart.prepare` and resumes prediction, and `!due` frames skip prediction.
+        // End-to-end wiring through `LandPart.prepare`: when roots are absent, full `early` at Bern stops deeper prediction;
+        // once a different root is present and camera jumps, `LandPart.prepare` prunes Bern's orphan tiles and resumes prediction.
         let folder = FileManager.default.temporaryDirectory.appending(path: "landpart-early-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let part = LandPart(pictures: 8 << 20)
         try await part.build(gpu)
-        for place in [bern, zurich] {
-            var k = LandGrid.key(9, place)
-            var chain: [TileKey] = []
-            while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
-            for tileKey in chain.reversed() where part.store.slots[tileKey] == nil {
-                let b = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), tileKey).blob()
-                part.store.put(tileKey, b, gpu, now: { 0 }) {}
-                for _ in 0..<200 where part.store.slots[tileKey]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
-            }
-        }
+        // Leave Bern's root z6 unloaded so z13Keys buffer in `early` and trigger `isEarlyFull`.
         for k in z13Keys { part.store.put(k, dummyBlob, gpu, now: { 3 }) {} }
         #expect(part.store.isEarlyFull)
 
         let bernFrame = WorldFrame(MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
         _ = part.prepare(bernFrame, ctx)
-        #expect(part.lastWishes.contains { $0.key == bernZ10 })
-        #expect(part.lastWishes.allSatisfy { $0.key.level <= 10 }, "LandPart.prepare must disable prediction while early is full")
-        #expect(part.store.isEarlyFull, "LandPart.prepare pruneEarly must keep Bern's tiles while bernZ10 is still wished")
+        #expect(part.lastWishes.allSatisfy { $0.key.level <= 6 }, "LandPart.prepare must disable prediction while early is full")
+        #expect(part.store.isEarlyFull, "LandPart.prepare pruneEarly must keep Bern's tiles while Bern's z6 root is still wished")
 
-        // Jump to Zürich (`due` frame at t=10.2): `LandPart.prepare` prunes Bern's 32 tiles -> `isEarlyFull` clears!
+        // Now load z6 + z9 overview for Zürich (and mark Bern's z6 empty so Bern's orphans are no longer relevant) and jump to Zürich:
+        // `LandPart.prepare` prunes Bern's 32 tiles -> `isEarlyFull` clears and next `due` frame resumes direct-to-target prediction!
+        let z6Zurich = LandGrid.key(6, zurich), z9Zurich = LandGrid.key(9, zurich)
+        for tk in [z6Zurich, z9Zurich] {
+            let b = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 400, high: 450) { _, _ in 410 }), tk).blob()
+            part.store.put(tk, b, gpu, now: { 0 }) {}
+            for _ in 0..<200 where part.store.slots[tk]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let bernRoot = LandGrid.key(6, bern)
+        if bernRoot != z6Zurich { part.store.nothing(at: bernRoot) }
         let zurichFrame1 = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.2)
         _ = part.prepare(zurichFrame1, ctx)
         #expect(!part.store.isEarlyFull && part.store.earlyCount == 0, "LandPart.prepare must drop Bern's buffered tiles after jumping to Zürich")
 
-        // Next `due` frame at Zürich (t=10.4): prediction resumes automatically!
+        // Next `due` frame at Zürich (t=10.4): direct-to-target prediction resumes automatically!
         let zurichFrame2 = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.4)
         _ = part.prepare(zurichFrame2, ctx)
         #expect(part.lastWishes.contains { $0.key.level >= 14 }, "LandPart.prepare must resume predicting deeper tiles at Zürich")
@@ -1213,8 +1217,80 @@ import Testing
         // Immediate non-`due` frame (t=10.41, < 0.1 s later, same store.version): prediction must NOT run on non-due frames!
         let zurichNonDue = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 10.41)
         _ = part.prepare(zurichNonDue, ctx)
-        #expect(part.lastWishes.allSatisfy { $0.key.level <= 10 }, "non-due frames must skip virtual prediction to stay within 0.3 ms prepare budget")
+        #expect(part.lastWishes.isEmpty, "non-due frames must skip virtual prediction to stay within 0.3 ms prepare budget")
         feed.rest()
+    }
+
+    /// Direct-to-target terrain mounts z14 directly onto z9 (skipping z10..z13), disables distance morphing when `aboveLevel != level - 1`,
+    /// persists & reloads a zero-copy mapped `LandSheet` (`isBaked == true, bytes == 0`) from `land-gpu`, and returns skipped descendants from `slots(in:)`.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func directToTargetTerrainMountsOnAncestorWithZeroCopyBakedSheet() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-direct-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let z6 = LandGrid.key(6, bern), z9 = LandGrid.key(9, bern), z14 = LandGrid.key(14, bern)
+        let b6 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 600) { _, _ in 540 }), z6).blob()
+        let b9 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 600) { _, _ in 542 }), z9).blob()
+        let b14 = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 600) { x, y in 545 + 10 * x + 5 * y }), z14).blob()
+
+        // 1. Cold mount: z6 -> z9 (skips z7, z8) -> z14 (skips z10..z13) directly!
+        let cold = LandStore()
+        cold.configureCache(folder: folder)
+        cold.put(z6, b6, gpu, now: { 1 }) {}
+        for _ in 0..<200 where cold.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.put(z9, b9, gpu, now: { 2 }) {}
+        for _ in 0..<200 where cold.slots[z9]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.put(z14, b14, gpu, now: { 3 }) {}
+        for _ in 0..<200 where cold.slots[z14]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+
+        let coldSlot14 = try #require(cold.slots[z14])
+        #expect(coldSlot14.aboveLevel == 9, "z14 mounted onto z9 must record aboveLevel == 9")
+        #expect(cold.hasDescendant(z9) && cold.hasDescendant(LandGrid.key(12, bern)) && !cold.hasDescendant(z14))
+        // `slots(in:)` must return z14 finest-first even with z10..z13 absent!
+        let foundSlots = cold.slots(in: LandGrid.rect(z14))
+        #expect(foundSlots.first?.key == z14, "slots(in:) must find z14 across skipped intermediate levels")
+
+        // Wait for z14 `land-gpu` v2 file on disk.
+        var bakedReady = false
+        for _ in 0..<200 where !bakedReady {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }),
+               FileManager.default.fileExists(atPath: dir.appending(path: "\(z14.level)-\(z14.x)-\(z14.y)").path) {
+                bakedReady = true
+            }
+            if !bakedReady { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(bakedReady)
+
+        // 2. Warm reload: z14 attaches zero-copy mapped `LandSheet` (`isBaked == true, bytes == 0`) immediately with no heap grid rebuild.
+        let warm = LandStore()
+        warm.configureCache(folder: folder)
+        warm.put(z6, b6, gpu, now: { 1 }) {}
+        for _ in 0..<200 where warm.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        warm.put(z9, b9, gpu, now: { 2 }) {}
+        for _ in 0..<200 where warm.slots[z9]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        warm.put(z14, b14, gpu, now: { 3 }) {}
+        for _ in 0..<200 where warm.slots[z14]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+
+        let warmSlot14 = try #require(warm.slots[z14])
+        let warmSheet14 = try #require(warmSlot14.sheet)
+        #expect(warmSheet14.isBaked && warmSheet14.bytes == 0, "warm land-gpu v2 sheet must be zero-copy mapped (bytes == 0)")
+        #expect(warmSlot14.aboveLevel == 9)
+        let hCold = try #require(cold.height(at: bern))
+        let hWarm = try #require(warm.height(at: bern))
+        #expect(abs(hCold - hWarm) < 0.01, "zero-copy baked LandSheet must return exact same height (\(hWarm) vs \(hCold))")
+
+        // 3. `LandTree.choose` draws z14 with distance morph disabled (`morph.x == 1e9`) and clips z9 cleanly around it.
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 545, rise: 1, time: 10)
+        var tree = LandTree()
+        tree.choose(frame, error: 0.5, slots: warm.slots, empty: [], hasDescendant: warm.hasDescendant)
+        let z14Runs = tree.runs.filter { $0.place == warmSlot14.place }
+        #expect(!z14Runs.isEmpty)
+        for r in z14Runs {
+            #expect(tree.places[r.uniform].morph.x >= 1e8, "tile with skipped parent (aboveLevel=9 != 13) must disable distance morphing")
+        }
     }
 
     /// `GroundMaker` honours `isBusy` (deferring look/ask to the next frame), shares the bridge-free coarse page shelf below `BridgePart.level` even while `decks == nil` (`awaitsDecks`), deletes corrupt LZ4 pages, and clears `cacheMissed` once repacked.

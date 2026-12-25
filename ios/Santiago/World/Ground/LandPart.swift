@@ -12,7 +12,7 @@ final class LandPart: WorldPart, WorldGround {
     private var uniforms = 0
     private var landGPUVersion: Int?
     private var wanted: Set<TileKey> = [], told = 0.0
-    private var asked = 0.0, seen = -1
+    private var asked = 0.0, seen = -1, seenEmpty = -1
     private var groundDeferred = false
     /// Cached `(key, rect)` pairs for `tree.wishes` in the current frame, populated lazily on first `isSettled` call.
     private var wishRects: [(key: TileKey, rect: MercatorRect)]?
@@ -80,11 +80,8 @@ final class LandPart: WorldPart, WorldGround {
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
-        // Update the first-look `isClear` terrain column under `frame.middle` using the renderer's own `points` and `WorldRenderer.clear`.
-        let midPoints = MapCamera.pointsPerMetre(frame.middle.latitude, frame.zoom)
-        var clearLevel = LandTree.first
-        while clearLevel < LandTree.last, LandGrid.nominal(clearLevel) * LandTree.share * midPoints >= WorldRenderer.clear { clearLevel += 1 }
-        let leaf = LandGrid.key(clearLevel, frame.middle)
+        // Update the first-look `isClear` terrain column under `frame.middle` down to `LandTree.last` so whichever leaf level direct-to-target requests gets top priority.
+        let leaf = LandGrid.key(LandTree.last, frame.middle)
         if leaf != clearColumnLeaf {
             clearColumnLeaf = leaf
             essentialLand.removeAll(keepingCapacity: true)
@@ -95,17 +92,17 @@ final class LandPart: WorldPart, WorldGround {
             }
             feed.essentialLand = essentialLand
         }
-        // (what is wanted changes slowly: asked ten times a second, or when something came; predict only on frames that actually ask)
-        let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
+        // (what is wanted changes slowly: asked ten times a second, or when something came or was marked absent; predict only on frames that actually ask)
+        let due = frame.time - asked > 0.1 || seen != store.version || seenEmpty != store.empty.count, isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
-        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand)
+        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand, hasDescendant: store.hasDescendant)
         wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         let isFirstAsk = seen == -1
         var landAsked = false
         if let source, due {
-            (asked, seen) = (frame.time, store.version)
+            (asked, seen, seenEmpty) = (frame.time, store.version, store.empty.count)
             let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
             if keys != wanted || frame.time - told > 1 {
                 store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
@@ -114,8 +111,8 @@ final class LandPart: WorldPart, WorldGround {
                 landAsked = true
             }
         }
-        // Never defer ground work on Frame 1 (opens shelf before NamePart) or Frame 2 (first real post-z6 page ask) or two consecutive frames.
-        let groundBusy = landAsked && !groundDeferred && !isFirstAsk
+        // Never defer ground work on Frame 1, while page heights are still resolving (`knownLandVersion == nil`), or two consecutive frames.
+        let groundBusy = landAsked && !groundDeferred && !isFirstAsk && picture.knownLandVersion != nil
         groundDeferred = groundBusy || isFirstAsk
         let paints = picture.prepare(frame, world, store, isBusy: groundBusy)
         feed.isGroundBare = picture.isBare && world.sight.counts <= 0
