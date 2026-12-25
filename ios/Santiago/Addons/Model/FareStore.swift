@@ -117,7 +117,7 @@ final class FareStore {
         saveTrips()
         // (and what was put aside; of a profile only what could be read stays, or the next start would put it aside again)
         if defaults.object(forKey: Stored.damaged(Self.profileKey)) != nil { saveProfile() }
-        for key in [Self.tripsKey, Self.profileKey] { defaults.removeObject(forKey: Stored.damaged(key)) }
+        for key in [Self.tripsKey, Self.profileKey] { Stored.dropCopy(defaults, key) }
     }
 
     /// What the suggestions say for the trips kept.
@@ -160,9 +160,10 @@ final class FareStore {
 
     /// What of it can be read; where that is not all, it is put aside as it was.
     private static func readProfile(_ defaults: UserDefaults) -> FareProfile {
+        Stored.dropOldCopy(defaults, profileKey)
         guard let data = defaults.data(forKey: profileKey) else { return FareProfile() }
         if let whole = try? JSONDecoder().decode(FareProfile.self, from: data) { return whole }
-        defaults.set(data, forKey: Stored.damaged(profileKey))
+        Stored.putAside(data, defaults, profileKey)
         return (try? JSONDecoder().decode(FareProfile.Lossy.self, from: data))?.profile ?? FareProfile()
     }
 

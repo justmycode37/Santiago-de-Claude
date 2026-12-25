@@ -259,6 +259,35 @@ final class FaresTests: XCTestCase {
         XCTAssertNil(d.data(forKey: aside), "gone, also after the next start")
     }
 
+    func testAProfilePutAsideStaysForAMonth() {
+        let name = "santiago.tests.\(UUID().uuidString)", d = UserDefaults(suiteName: name)!, aside = Stored.damaged(FareStore.profileKey)
+        let old = Data(#"{"age":"old","months":3}"#.utf8)
+        d.set(old, forKey: FareStore.profileKey)
+        let s = FareStore(defaults: d)
+        s.keeping = { true }
+        s.setHalfFare(true)
+        s.confirm(from: "A", to: "B", departure: EventDates.iso("2026-12-07T07:32:00+01:00")!, fare: 10, halfFare: nil)
+        func start(after days: Double) -> FareStore {
+            d.set(Date().timeIntervalSince1970 - days * 86_400, forKey: aside + ".since")
+            return FareStore(defaults: d)
+        }
+        for (days, copy) in [(29, old), (31, nil)] as [(Double, Data?)] {
+            let again = start(after: days)
+            XCTAssertEqual(d.data(forKey: aside), copy, "\(days)")
+            XCTAssertEqual(again.profile, s.profile)
+            XCTAssertEqual(again.trips, s.trips)
+        }
+        XCTAssertEqual(s.profile.months, 3)
+        XCTAssertNil(d.object(forKey: aside + ".since"))
+        // clearing takes the copies with all that belongs to them
+        d.set(old, forKey: FareStore.profileKey)
+        d.set(Data("nonsense".utf8), forKey: FareStore.tripsKey)
+        let broken = FareStore(defaults: d), copies = [FareStore.tripsKey, FareStore.profileKey].flatMap { [Stored.damaged($0), Stored.damaged($0) + ".since"] }
+        for key in copies { XCTAssertNotNil(d.object(forKey: key), key) }
+        broken.clear()
+        for key in copies { XCTAssertNil(d.object(forKey: key), key) }
+    }
+
     func testRouteFareIsTheLatestTripOnTheRoute() {
         let s = store()
         s.confirm(from: "Bern", to: "Zürich HB", departure: EventDates.iso("2026-12-01T07:32:00+01:00")!, fare: 50, halfFare: 25)
