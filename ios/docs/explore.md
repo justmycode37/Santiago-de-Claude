@@ -5,17 +5,17 @@ needs one opens it.
 
 ## The page
 
-- **The cover** (`ExploreCover`): what is good for today, one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
+- **The cover** (`ExploreCover`): what is good for today, and once hardly anything is left of it for tomorrow ("In the evening", below), one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
   one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
   Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised.
 - **A card needs a journey**: as soon as one of them has a time to leave, those without go (`ExploreStore.cover`); an answer that comes late is put behind. Only while nobody has said any (offline) they say how far away they are.
 - **Its lower edge goes over into the page** (`PhotoFinish.End`): the photo grows out of focus, then lighter in a haze of its own colour, and that into white; into the dark page it sinks. The words end above it, and the first tile comes up out of it. With Reduce
   Transparency without the blur. The opened suggestion's photo ends the same way.
 - It is as high as leaves the first tile, over the whole width, its name above the strip: at rest the strip lies over one photo only, on every iPhone. With very large text the cover fills the screen; its line and its note go before the rest where there is no room.
-- **Before the choice is made**, and where there is nothing more for today, it shows what the season is best for. A card that still waits for its answer has an example or a plain ground and grey words, and cannot be tapped.
+- **Before the choice is made**, and where there is nothing for today or tomorrow, it shows what the season is best for, under "Today" (from 18:00 "Tomorrow", until it is known). "Nothing more near you today" stands there only when tomorrow has nothing either, or nobody can say how to get there (offline). A card that still waits for its answer has an example or a plain ground and grey words, and cannot be tapped.
 - **A tile opens its list at once.** Where its add-on is off, the tap turns it on: it is free and in the app.
 - "Explore" is not written on it; VoiceOver has it as the page's heading, first of all, then the cards, each with "1 of 4".
-- **Over night**: an opened suggestion belongs to the day it was opened on and closes on another one (what was opened from it stays until one comes back), and the page chooses anew before it shows anything as "today" (`ExploreStore.turnDay`).
+- **Over night**: an opened suggestion belongs to the day it is for and closes when that is over (what was opened from it stays until one comes back). One for tomorrow stays over midnight and says "today" then; its time and "Directions" are that day's, and once the day has begun and the time has gone by, "Directions" asks from now on. So does the cover (`ExploreStore.turnDay`): tomorrow's cards are today's at midnight, the same ones; first seen after 08:00 they go, as some may be over.
 - **The clock and the menu's button** are white as long as a photo lies under the clock (`UnderClock`, `AppModel.isTopOnPhoto`). With Increase Contrast and Reduce Transparency too: the photo is shaded for them (on the map the edge is solid then, `isTopDark`). From photo to photo they stay white: the gap between two is not counted, and they go dark only when none has lain there for a moment.
 
 ## The photos
@@ -88,8 +88,11 @@ Of hikes the day picks among the eight nearest that hold, of day trips among the
 ranges, over the turn of the year and with a year; the first or last Sunday of a month; and remarks. What is shut on a day stays shut unless a later rule names that very day, and what is shut for a season unless one names a season or a day; a place that only opens "by appointment" is not suggested. Not known are school holidays, week
 numbers, sunset, any other remark, and the hours of a year that has gone by. The place's own page shows such hours as they are written.
 
-**For the weekend** (below, from Monday to Saturday): the same choice as of 08:00 on Saturday and on Sunday, two for each day (three on a Saturday, for Sunday), other ones than today's, and on Sunday other kinds
-before those of Saturday. Whether lifts are open is not known days ahead. On a Sunday after 14:00, with fewer than three left for today, tomorrow's are shown instead.
+**In the evening**: with one or none left for today, the cover goes on with tomorrow ("Skiing · tomorrow", "Leave 08:12"): the same choice as of 08:00 tomorrow, by tomorrow's light, hours, season and events, today's first and four in all. Whether lifts are open then is not known, and
+nothing is said about it. A card for tomorrow needs its journey: grey or with its distance while it is asked for, gone when nobody answers.
+
+**For the weekend** (below, from Monday to Saturday): the same choice as of 08:00 on Saturday and on Sunday, two for each day (three where only Sunday is left), other ones than the cover's, and on Sunday other kinds
+before those of Saturday. A day that is on the cover is not here: on Friday evening it is Sunday alone, and on Saturday evening the row is gone. Whether lifts are open is not known days ahead. On a Sunday after 14:00 with two left for today, or when nobody can say the way to tomorrow's, tomorrow's are here instead.
 
 ## When to leave, and how long it takes
 
@@ -113,5 +116,5 @@ Settings › Privacy says all of this.
 
 For pictures with other photos: `-santiago.explore-photos <folder>` with a `photos.json` of its own; `-santiago.explore-turns YES` lets the cover turn by itself.
 
-Scenes: `explore`, `explore:2027-07-15T09:00`, `explore-first` (no add-ons), `explore-waiting` (the grey rows, held), `explore-list:hikes` (`ski`, `mtb`, `trips`), `explore-open:0` (a suggestion opened),
+Scenes: `explore`, `explore:2027-07-15T09:00`, `explore:2026-12-28T22:00` (tomorrow on the cover), `explore-first` (no add-ons), `explore-waiting` (the grey rows, held), `explore-list:hikes` (`ski`, `mtb`, `trips`), `explore-open:0` (a suggestion opened),
 `explore-in:ar` (in another language, here from right to left), `explore-scrolled:180` (the page so far down; `0,150`: between two photos of the cover), `explore-meter` (late frames, and memory: at the start, on the page, behind the map and after a memory warning there).

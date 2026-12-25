@@ -31,7 +31,7 @@ struct ExplorePage: View {
             let picks = gallery.picks(for: store.cover + store.later, now: now, without: Set(tileKinds.compactMap { tilePhoto($0, now)?.file }))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, isReady: store.isReady, size: CGSize(width: whole.width, height: coverHeight(whole)),
+                    ExploreCover(list: store.cover, picks: picks, opening: opening(now), data: store.data, isBare: store.isBare, size: CGSize(width: whole.width, height: coverHeight(whole)),
                                  clock: safe.top, foot: typeSize.isAccessibilitySize ? foot : 0, softEnd: softEnd(whole), isShown: isShown, looksAt: { store.inFront = $0 }) { app.open(.suggestion($0)) }
                         .modifier(MeetsClock(name: "cover", list: underClock, softEnd: softEnd(whole)))
                     notes.padding(.horizontal, 20).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { notesHeight = $0 }
@@ -116,7 +116,7 @@ struct ExplorePage: View {
     }
 
     @ViewBuilder private var noteLines: some View {
-        if store.isUnanswered, !(store.today + store.later).isEmpty {
+        if store.isUnanswered, !(store.cover + store.later).isEmpty {
             Group {
                 if app.journeys.isOnline {
                     Label("How long it takes could not be updated.", systemImage: "exclamationmark.triangle")

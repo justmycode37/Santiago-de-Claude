@@ -83,8 +83,16 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
     var isAsked = false
     /// Not where its hours have to be looked up first.
     var isSure: Bool { if case .check = why { false } else { true } }
-    /// The day it is for, where that is not today.
+    /// The morning it is for, where that was another day as it was chosen. (Over midnight tomorrow's becomes today's: ask `otherDay`.)
     var day: Date?
+    /// The day it is for, as long as that is not today.
+    func otherDay(_ now: Date) -> Date? { day.flatMap { SwissTime.calendar.isDate($0, inSameDayAs: now) ? nil : $0 } }
+
+    /// What "Directions" asks: the very journey that was promised, else what the promise was asked with; once its day has begun, from now on.
+    func directions(now: Date) -> JourneyTimeQuery {
+        if case .takes(_, _, _?, let leave?)? = travel, travel?.isGone(now) == false { return JourneyTimeQuery(date: leave) }
+        return query(leaving: day.flatMap { $0 > now ? $0 : nil }, now: now)
+    }
 
     /// What to ask the engine: to be there as it begins or opens, else to leave at `start` (nil: now).
     func query(leaving start: Date?, now: Date) -> JourneyTimeQuery {

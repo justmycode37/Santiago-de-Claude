@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// "Good for today" and "For the weekend" at work: chooses (`ExploreQuestion`), asks how long it takes to what is shown, and chooses again where that
-/// turns out too long. What has been shown stays for the day.
+/// turns out too long. What has been shown stays for the day. Once hardly anything is left for today, tomorrow comes with it.
 @Observable
 final class ExploreStore {
     /// When to leave for a suggestion from a point, and how long it takes. Throws while nobody can say.
@@ -24,12 +24,21 @@ final class ExploreStore {
 
     private(set) var data = ExploreData()
     private(set) var today: [Suggestion] = []
-    /// Of today's, what the cover shows.
-    private(set) var cover: [Suggestion] = []
+    /// What the cover shows: of today's, and where that is one or none, tomorrow's after it.
+    var cover: [Suggestion] {
+        guard ofToday.count <= Self.fewToday else { return ofToday }
+        return ofToday + ofTomorrow.filter { s in !ofToday.contains { $0.id == s.id } }.prefix(ExploreQuestion.most - ofToday.count)
+    }
+    private var ofToday: [Suggestion] = [], ofTomorrow: [Suggestion] = []
+    /// Neither today nor tomorrow has anything, or nobody can say how to get there tomorrow.
+    private(set) var isBare = false
     /// The card of the cover that one looks at; nil: the first.
     @ObservationIgnored var inFront: String?
-    /// The weekend to come, what is left of it; on a Sunday evening, tomorrow.
-    var later: [Suggestion] { laterDays.flatMap { byDay[Self.key($0)] ?? [] } }
+    /// The weekend to come, what is left of it, without the day and the places on the cover; on a Sunday afternoon, tomorrow.
+    var later: [Suggestion] {
+        let above = Set(cover.map(\.id))
+        return laterDays.flatMap { byDay[Self.key($0)] ?? [] }.filter { !above.contains($0.id) }
+    }
     var isLaterWeekend: Bool { laterDays.contains { [1, 7].contains(SwissTime.calendar.component(.weekday, from: $0)) } }
     private var laterDays: [Date] = []
     private var byDay: [String: [Suggestion]] = [:]
@@ -55,6 +64,8 @@ final class ExploreStore {
     static let mostAreas = 4, liftHour = 9
     /// On a Sunday with fewer than this and later than that, tomorrow's are shown.
     static let few = 3, lateHour = 14
+    /// With so many left for today or fewer, the cover goes on with tomorrow.
+    static let fewToday = 1
 
     /// `from`: where one was.
     private struct Answer {
@@ -100,12 +111,25 @@ final class ExploreStore {
         (data, hasData) = (all, true)
     }
 
-    /// On another day than the last choice nothing of it is shown any more: "today" would be yesterday.
+    /// On another day than the last choice its "today" is yesterday, and goes. What was tomorrow's is today's then, until the day begins: later, some
+    /// of it may be over.
     func turnDay(_ now: Date) {
         let day = Self.key(now)
         defer { chosenOn = day }
         guard let chosenOn, chosenOn != day else { return }
-        (today, cover, laterDays, byDay, inFront, front, kept, isReady) = ([], [], [], [:], nil, [:], [:], false)
+        ofToday = ofTomorrow.filter { s in s.travel?.minutes != nil && s.day.map { Self.key($0) == day && now < $0 } == true }.map { s in
+            var s = s
+            s.day = nil
+            return s
+        }
+        (today, ofTomorrow, isReady, isBare) = (ofToday, [], !ofToday.isEmpty, false)
+        laterDays.removeAll { $0 < now || Self.key($0) == day }
+        let days = Set(laterDays.map(Self.key))
+        byDay = byDay.filter { days.contains($0.key) }
+        // (and it stays the day's choice)
+        front = front.filter { days.contains($0.key) || $0.key == day }
+        kept = kept.filter { days.contains($0.key) || $0.key == day }
+        if !ofToday.contains(where: { $0.id == inFront }) { inFront = nil }
     }
 
     /// Chooses for this moment. Cancelled with the task it runs in: what was known by then stays.
@@ -113,30 +137,55 @@ final class ExploreStore {
     func update(_ c: Circumstances, now: Date, openLifts: ((String) async -> Int?)? = nil, ask: @escaping Ask) async {
         await load()
         guard !Task.isCancelled else { return }
+        turnDay(now)
         settle(c, now)
         var left = Self.mostAsks
         // (before seven, as of seven)
         let start = max(now, Self.clock(7, now))
-        let list = await fill(c, start, asked: now, leaving: start > now ? start : nil, count: ExploreQuestion.most, without: [], left: &left, openLifts, ask) { list in
-            (self.today, self.cover) = (list, Self.cover(list, before: self.cover.map(\.id), inFront: self.inFront, readable: self.front[Self.key(start)] ?? []))
+        let list = await fill(c, start, asked: now, leaving: start > now ? start : nil, count: ExploreQuestion.most, without: [], isCover: true, left: &left, openLifts, ask) { list in
+            (self.today, self.ofToday) = (list, Self.cover(list, before: self.ofToday.map(\.id), inFront: self.inFront, readable: self.front[Self.key(start)] ?? []))
         }
         guard let list else { return }
-        var days = Self.weekend(after: now)
-        if days.isEmpty, list.count < Self.few, now >= Self.clock(Self.lateHour, now) { days = [Self.morning(1, now)] }
-        laterDays = days
         var seen = Set(list.map(\.id)), kinds: Set<Suggestion.Kind> = []
+        let tomorrow = Self.morning(1, now)
+        if ofToday.count <= Self.fewToday {
+            let more = await fill(c, tomorrow, asked: now, leaving: tomorrow, count: ExploreQuestion.most - ofToday.count, without: seen, isCover: true, left: &left, nil, ask) { found in
+                // (while nobody answers, no card comes for each new try only to go again)
+                let some = self.isUnanswered ? found.filter { $0.travel?.minutes != nil } : found
+                self.ofTomorrow = Self.cover(Self.on(tomorrow, some), before: self.ofTomorrow.map(\.id), inFront: self.inFront, readable: self.front[Self.key(tomorrow)] ?? [])
+            }
+            guard more != nil else { return }
+            // "29 km away" is nothing to look forward to in the evening
+            ofTomorrow = ofTomorrow.filter { $0.travel?.minutes != nil }
+        } else if !ofTomorrow.isEmpty {
+            ofTomorrow = []
+        }
+        isBare = cover.isEmpty
+        var days = Self.weekend(after: now)
+        if !ofTomorrow.isEmpty {
+            seen.formUnion(ofTomorrow.map(\.id))
+            // (Sunday after a Saturday on the cover: other kinds first)
+            if let i = days.firstIndex(of: tomorrow) { days.remove(at: i); kinds = Set(ofTomorrow.map(\.kind)) }
+        } else if days.isEmpty, list.count < Self.few, now >= Self.clock(Self.lateHour, now) {
+            days = [tomorrow]
+        }
+        laterDays = days
         for day in days {
             // (whether lifts are open is said for today only)
             let more = await fill(c, day, asked: now, leaving: day, count: days.count > 1 ? Self.ofADay : Self.ofTheOnlyDay, without: seen, last: kinds, left: &left, nil, ask) { found in
-                self.byDay[Self.key(day)] = found.map { s in
-                    var s = s
-                    s.day = day
-                    return s
-                }
+                self.byDay[Self.key(day)] = Self.on(day, found)
             }
             guard let more else { return }
             seen.formUnion(more.map(\.id))
             kinds = Set(more.map(\.kind))
+        }
+    }
+
+    private static func on(_ day: Date, _ list: [Suggestion]) -> [Suggestion] {
+        list.map { s in
+            var s = s
+            s.day = day
+            return s
         }
     }
 
@@ -184,11 +233,14 @@ final class ExploreStore {
     }
 
     /// The suggestions of a day; each choice is on show while the next one is worked out, those that may still go as grey rows for a while. nil: cancelled.
-    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, last: Set<Suggestion.Kind> = [], left: inout Int, _ openLifts: ((String) async -> Int?)?,
+    /// - Parameter isCover: there one without a way goes, late or not
+    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, last: Set<Suggestion.Kind> = [], isCover: Bool = false, left: inout Int, _ openLifts: ((String) async -> Int?)?,
                       _ ask: @escaping Ask, show: @escaping ([Suggestion]) -> Void) async -> [Suggestion]? {
         let day = Self.key(start), here = place?.at ?? c.here
         let patient = ContinuousClock.now + patience
         var answered: [String] = []
+        // (one of the weekend that has come up to the cover)
+        if isCover { for key in answers.keys where key.hasPrefix(day + "|") { answers[key]?.isLate = false } }
         while true {
             let known = answers.filter { $0.key.hasPrefix(day + "|") && !$0.value.isLate }.map { (String($0.key.dropFirst(day.count + 1)), $0.value.travel.map { $0.isGone(asked) ? $0.withoutTime : $0 }) }
             let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, tags: c.tags, openLifts: openLifts == nil ? [:] : lifts.compactMapValues(\.open),
@@ -196,8 +248,8 @@ final class ExploreStore {
                                     kept: kept[day] ?? [], without: without, last: last)
             let list = Self.inPlace(await Self.choose(q, count), kept[day] ?? [])
             guard !Task.isCancelled else { return nil }
-            // (of today's only the cover shows any, and there one without a way goes: a photo that promises nothing is worse than another one)
-            let lost = day == Self.key(asked) ? [] : answered.filter { id in front[day]?.contains(id) == true && !list.contains { $0.id == id } }
+            // (a photo over the whole screen that promises nothing is worse than another one)
+            let lost = isCover ? [] : answered.filter { id in front[day]?.contains(id) == true && !list.contains { $0.id == id } }
             answered = []
             if !lost.isEmpty {
                 for id in lost { answers["\(day)|\(id)"]?.isLate = true }

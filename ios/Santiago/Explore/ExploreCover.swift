@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// The head of Explore: what is good for today, each on a photo from edge to edge, one beside the other. While nothing is chosen, or where
-/// there is nothing more, one photo of what the season is best for.
+/// The head of Explore: what is good for today, and in the evening for tomorrow, each on a photo from edge to edge, one beside the other. While
+/// nothing is chosen, or where there is nothing at all, one photo of what the season is best for.
 struct ExploreCover: View {
     let list: [Suggestion]
     let picks: [String: ExplorePhotos.Pick]
     /// Behind everything while there is nothing else.
     let opening: ExplorePhoto?
     let data: ExploreData
-    /// The choice is made: what is not there is not to come.
-    let isReady: Bool
+    /// The choice is made, and there is nothing (`ExploreStore.isBare`).
+    let isBare: Bool
     let size: CGSize
     /// What the system keeps for the clock.
     let clock: CGFloat
@@ -46,8 +46,8 @@ struct ExploreCover: View {
     private var empty: some View {
         PhotoPoster(photo: opening, isFirst: true, clock: clock, meetsClock: true, softEnd: softEnd) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
-                if isReady { Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText() }
+                Text(!isBare && ExploreText.isEvening(AppClock.now) ? "Tomorrow" : "Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
+                if isBare { Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText() }
             }
             .foregroundStyle(.white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -244,7 +244,7 @@ private struct SuggestionPromise: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if let promise = ExploreText.promise(suggestion) {
+        if let promise = ExploreText.promise(suggestion, now: AppClock.now) {
             let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
             layout {
                 if let leave = promise.leave { Text(verbatim: leave).fontWeight(.semibold) }

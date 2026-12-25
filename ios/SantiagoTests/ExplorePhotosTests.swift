@@ -502,11 +502,6 @@ final class ExplorePhotosTests: XCTestCase {
 
     // MARK: The words on it
 
-    func testWhatWasOpenedYesterdayIsOver() {
-        XCTAssertFalse(ExploreText.isOver(at("2027-01-14T00:01"), now: at("2027-01-14T23:59")))
-        XCTAssertTrue(ExploreText.isOver(at("2027-01-14T23:59"), now: at("2027-01-15T00:00")), "\u{201C}today\u{201D} would be yesterday")
-    }
-
     func testKicker() {
         let now = at("2027-01-14T09:00") // (a Thursday)
         XCTAssertEqual(ExploreText.kicker(suggestion("ski:a", .lifts(open: nil, all: 4)), now: now), "Skiing · today")
@@ -530,7 +525,7 @@ final class ExplorePhotosTests: XCTestCase {
 
     func testThePromise() {
         func promise(_ t: ExploreTravel?, day: Date? = nil) -> [String?] {
-            let p = ExploreText.promise(suggestion("ski:a", .lifts(open: nil, all: 4), day: day, travel: t))
+            let p = ExploreText.promise(suggestion("ski:a", .lifts(open: nil, all: 4), day: day, travel: t), now: winter)
             return [p?.leave, p?.there]
         }
         XCTAssertEqual(promise(.takes(minutes: 86, arrival: winter, by: .train, leave: at("2027-01-14T13:01"))), ["Leave 13:01", "there in 1 h 26 min"])
