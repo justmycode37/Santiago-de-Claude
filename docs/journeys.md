@@ -526,7 +526,7 @@ finger rests on the map and the map draws nothing, which used to freeze them.
 
 From zoom 14, a train or tram in a tunnel keeps its line colour and casing, with the colour paler and dashed.
 The selected ride reads the rails in the base map's loaded transportation tiles (from zoom 11), even with live
-vehicles switched off. Tilted, its tunnels are drawn under the land ([map-terrain.md](map-terrain.md#a-journeys-rides-through-tunnels-srcappride-depthts)). A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
+vehicles switched off. Tilted, its tunnels are drawn under the land ([map-terrain.md](map-terrain.md#a-journeys-rides-through-tunnels-srcappxrayts)). A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
 Where the map has no matching track the line stays solid.
 
 The blue dot's beam (`src/app/location.ts`) shows which way the phone faces, from its compass (`src/compass.ts`) turned
