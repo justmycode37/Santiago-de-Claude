@@ -850,6 +850,100 @@ import Testing
         cmd3b.commit(); await cmd3b.completed()
         let seenBorn = seenPic.pages.layers.compactMap { $0 }.filter { $0.born != nil }
         #expect(seenPic.pages.moving && seenBorn.count == GroundPicture.startBatch && seenBorn.allSatisfy { f20b.time - $0.born! < GroundPages.fade }, "pages laid while world is visible (blend > 0, e.g. #470 far jump) must fade in and not pop opaque")
+
+        // 4. Already-lowered `batchLimit` (below `startBatch`, e.g., after slow GPU/light-quality frames) must be respected even when `!world.isSeen`.
+        let (lowPic, lowCtx) = try await makeReadyPicture(isSeen: true)
+        lowCtx.quality = Budget.Quality(isLight: true)
+        let f21 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 21.0)
+        let cmd4a = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd4a)
+        let frame4a = gpu.ring.frame
+        _ = lowPic.prepare(f21, lowCtx, store, isBusy: false)
+        lowPic.before(cmd4a, f21, lowCtx)
+        cmd4a.commit(); await cmd4a.completed()
+        for _ in 0..<200 where gpu.ring.finished < frame4a { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(lowPic.lastCopied == GroundPicture.startBatch)
+        let cmd4b = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd4b)
+        _ = lowPic.prepare(WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 21.1), lowCtx, store, isBusy: false)
+        cmd4b.commit(); await cmd4b.completed()
+        #expect(lowPic.batchLimit == GroundPicture.minBatch, "light quality copy frame must lower batchLimit to minBatch (got \(lowPic.batchLimit))")
+
+        // Switch back to hidden (`!isSeen`) with normal quality and a fresh look so pages are re-rendered: must keep lowered `batchLimit` (`1`), not burst to `maxBatch` (`6`).
+        lowCtx.isSeen = false
+        lowCtx.quality = Budget.Quality()
+        lowCtx.look = .dark
+        let tookBefore = lowPic.took.count
+        for _ in 0..<250 where lowPic.took.count < tookBefore + GroundPicture.maxBatch {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = lowPic.prepare(WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 22.0), lowCtx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let cmd4c = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd4c)
+        let f23 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 23.0)
+        _ = lowPic.prepare(f23, lowCtx, store, isBusy: false)
+        lowPic.before(cmd4c, f23, lowCtx)
+        cmd4c.commit(); await cmd4c.completed()
+        #expect(lowPic.lastCopied == GroundPicture.minBatch, "hidden pre-show batch must respect already-lowered batchLimit (got \(lowPic.lastCopied))")
+        feed.rest()
+    }
+
+    /// When `world.isSeen` flips from `false` to `true` between `GroundPicture.prepare` and `before` (as in `WorldRenderer.draw` on the first visible frame), `before` must check the live `world.isSeen`: pages must fade in rather than popping opaque, and the copy must steer `batchLimit`.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func groundPictureChecksIsSeenInBeforeWhenVisibilityFlipsAfterPrepare() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-flip-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let store = LandStore()
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(bern)
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.isSeen = false
+        let picture = GroundPicture(memory: 64 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.copyPrepBudget = 1.0
+
+        let f1 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0)
+        for _ in 0..<250 where picture.took.count < GroundPicture.startBatch {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(f1, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(picture.took.count >= GroundPicture.startBatch)
+
+        // `prepare` sees `isSeen == false`, then `WorldRenderer` transitions `blend` > 0 (`isSeen = true`) BEFORE `before` runs.
+        ctx.quality = Budget.Quality(isLight: true)
+        let f10 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 10.0)
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = picture.prepare(f10, ctx, store, isBusy: false)
+        ctx.isSeen = true
+        picture.before(cmd1, f10, ctx)
+        cmd1.commit(); await cmd1.completed()
+        #expect(picture.lastCopied > 0)
+
+        // Pages copied on the first visible frame must fade in (`born == f10.time`, `moving == true`), AND `pendingBatch` must adapt `batchLimit` once GPU finishes.
+        let f10b = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 10.05)
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = picture.prepare(f10b, ctx, store, isBusy: false)
+        cmd2.commit(); await cmd2.completed()
+        let born = picture.pages.layers.compactMap { $0 }.filter { $0.born != nil }
+        #expect(picture.pages.moving && !born.isEmpty && born.allSatisfy { f10b.time - $0.born! < GroundPages.fade }, "pages copied when isSeen turned true before `before` must fade in, not pop opaque")
+        #expect(picture.batchLimit == GroundPicture.minBatch, "visible copy pass must be tracked by pendingBatch/batchLimit (got \(picture.batchLimit))")
         feed.rest()
     }
 }
