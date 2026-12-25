@@ -23,6 +23,7 @@ nonisolated struct CablewayRope: Sendable {
 
     /// How far a piece may lie off the curve, metres.
     static let fine = 0.2
+    private static func pieces(_ sag: Double) -> Int { min(40, max(1, Int((sag / fine).squareRoot().rounded(.up)))) }
 
     /// - Returns: nil for one that has no length
     init?(_ line: CablewayFile.Line, of file: CablewayFile) {
@@ -36,13 +37,13 @@ nonisolated struct CablewayRope: Sendable {
                 let l = simd_distance(last.p, p)
                 // (twice the same place has no direction)
                 guard l > 0.5 else {
-                    spots[spots.count - 1].sag = new.sag
+                    (spots[spots.count - 1].sag, spots[spots.count - 1].pieces) = (new.sag, Self.pieces(new.sag))
                     if new.kind == .station { spots[spots.count - 1].kind = .station }
                     continue
                 }
                 new.along = last.along + l
             }
-            new.pieces = min(40, max(1, Int((new.sag / Self.fine).squareRoot().rounded(.up))))
+            new.pieces = Self.pieces(new.sag)
             spots.append(new)
         }
         guard spots.count > 1 else { return nil }
@@ -183,15 +184,28 @@ nonisolated struct CablewayIndex: Sendable {
 nonisolated extension CablewayIndex {
     /// How high the rope is that goes over a place in some direction, metres above the sea; nil: none does. A look into a table.
     /// - Parameter room: metres it may be beside the place
-    func rope(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double = 12) -> Double? {
-        var best: (away: Double, sea: Double)?
+    func rope(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double = 12) -> Double? { nearest(c, toward, room).flatMap { ropes[$0.line]?.at($0.along).z } }
+    private func nearest(_ c: CLLocationCoordinate2D, _ toward: SIMD2<Double>, _ room: Double) -> (line: Int, along: Double)? {
+        var best: (away: Double, line: Int, along: Double)?
         let long = simd_length(toward)
         for i in cells[Self.key(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude))] ?? [] {
             guard let r = ropes[Int(i)], case let p = r.project(c), p.away < r.half + room, p.away < best?.away ?? .infinity else { continue }
             guard long == 0 || abs(simd_dot(r.toward(p.along), toward)) > 0.8 * long else { continue }
-            best = (p.away, r.at(p.along).z)
+            best = (p.away, Int(i), p.along)
         }
-        return best?.sea
+        return best.map { ($0.line, $0.along) }
+    }
+    /// Which cableway a line is that some map has for one: its rope goes along that at three of five places. (The ends are often drawn to another corner of the station.)
+    func line(along way: [CLLocationCoordinate2D], room: Double = 25) -> Int? {
+        guard way.count > 1 else { return nil }
+        let f = LocalFrame(way[0]), points = way.map(f.metres), steps = zip(points, points.dropFirst()).map { simd_distance($0, $1) }, long = steps.reduce(0, +)
+        let hits = [0.1, 0.3, 0.5, 0.7, 0.9].compactMap { share -> Int? in
+            var left = share * long, i = 0
+            while i < steps.count - 1, left > steps[i] { left -= steps[i]; i += 1 }
+            let p = points[i] + (points[i + 1] - points[i]) * (steps[i] > 0 ? min(1, left / steps[i]) : 0)
+            return nearest(f.place(p), .zero, room)?.line
+        }
+        return hits.count > 2 ? hits[hits.count / 2] : nil
     }
     /// How high the floor of a cabin hangs there that is only a mark, seen from far away: its place is the timetable's, which may be beside the rope.
     func floor(at c: CLLocationCoordinate2D, toward: SIMD2<Double>) -> Double? { rope(at: c, toward: toward, room: 40).map { $0 - CablewayArm.plain } }

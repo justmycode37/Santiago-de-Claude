@@ -150,20 +150,9 @@ actor GroundDrawing {
     }
 
     /// What of a cableway of the flat map no rope of the world goes along: the lifts beyond the border.
-    private static func roped(_ f: VectorTile.Feature, _ layer: VectorTile.Layer, _ ropes: CablewayIndex, _ tile: TileKey) -> [Range<Int>] {
-        layer.lines[f.lines].filter { r in
-            let points = layer.points[r].map { SIMD2<Double>($0) }
-            guard points.count > 1 else { return true }
-            let steps = zip(points, points.dropFirst()).map { simd_distance($0, $1) }, long = steps.reduce(0, +)
-            // (its ends are often drawn to another corner of the station than the rope's: what counts is the way between)
-            let hits = [0.1, 0.3, 0.5, 0.7, 0.9].count { share in
-                var left = share * long, i = 0
-                while i < steps.count - 1, left > steps[i] { left -= steps[i]; i += 1 }
-                let p = points[i] + (points[i + 1] - points[i]) * (steps[i] > 0 ? min(1, left / steps[i]) : 0)
-                return ropes.rope(at: place(SIMD2<Int32>(p.rounded(.toNearestOrEven)), tile, layer.extent), toward: .zero, room: 25) != nil
-            }
-            return hits < 3
-        }
+    /// - Parameter lines: its lines, or what a deck has left of them, as ranges of `all`
+    private static func roped(_ lines: ArraySlice<Range<Int>>, of all: [SIMD2<Int32>], _ extent: Int, _ ropes: CablewayIndex, _ tile: TileKey) -> [Range<Int>] {
+        lines.filter { r in ropes.line(along: all[r].map { place($0, tile, extent) }) == nil }
     }
 
     private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, decks: BridgeIndex?, ropes: CablewayIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
@@ -247,7 +236,7 @@ actor GroundDrawing {
                             (from, lines) = (left.points, left.lines[...]); if lines.isEmpty { continue }
                         }
                         // (and what hangs in the air is not painted on the land)
-                        if let ropes, Self.hanging.contains(layer.value(f, "class")) { lines = roped(f, layer, ropes, GroundPages.parent(page, up: up))[...]; if lines.isEmpty { continue } }
+                        if let ropes, Self.hanging.contains(layer.value(f, "class")) { lines = roped(lines, of: from, layer.extent, ropes, GroundPages.parent(page, up: up))[...]; if lines.isEmpty { continue } }
 
                         let memo = (isOpen ? pair!.open : nil) ?? pair!.main
                         let rp = memo.get(f, tagsP: tagsP, tLo: safeLo, tHi: safeHi, valCount: valsCount) {
