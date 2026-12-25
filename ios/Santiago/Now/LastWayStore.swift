@@ -190,10 +190,11 @@ final class LastWayStore {
     #endif
 }
 
-/// Puts the last way home into the environment, and looks for it while the app is on screen.
+/// Puts the last way home into the environment, and looks for it while the app is on screen. (It stands around what has the app in its
+/// environment, so it is given it.)
 private struct LastWayRoot: ViewModifier {
     let store: LastWayStore
-    @Environment(AppModel.self) private var app
+    let app: AppModel
     @Environment(\.scenePhase) private var scene
 
     func body(content: Content) -> some View {
@@ -215,5 +216,5 @@ extension LastWay {
 }
 
 extension View {
-    func lastWay(_ store: LastWayStore) -> some View { modifier(LastWayRoot(store: store)) }
+    func lastWay(_ store: LastWayStore, _ app: AppModel) -> some View { modifier(LastWayRoot(store: store, app: app)) }
 }
