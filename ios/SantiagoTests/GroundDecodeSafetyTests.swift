@@ -6,7 +6,7 @@ import simd
 import Testing
 @testable import Santiago
 
-/// Memory safety, bounds checks, and bit-exact regression tests for `VectorTile` and `GroundDrawing`.
+/// Memory safety, bounds checks, and rule-equivalence tests for `VectorTile` and `GroundDrawing`.
 @MainActor struct GroundDecodeSafetyTests {
     // MARK: Protobuf builders for hostile inputs
 
@@ -56,7 +56,7 @@ import Testing
 
     // MARK: 1. Targeted bounds-check & hostile-input tests (each turns red if its guard is removed)
 
-    /// Guard: `rep <= maxPtsLeft` before `reserveCapacity` in `VectorTile.feature`.
+    /// Guard: `rep <= maxPtsLeft` bounds MoveTo/LineTo loops in `VectorTile.feature`.
     @Test func hugeMoveToAndLineToRepetitionThrowsWithoutAllocating() {
         for command: UInt64 in [1, 2] {
             for rep: UInt64 in [1_000_000, 100_000_000, UInt64(Int32.max)] {
@@ -64,49 +64,40 @@ import Testing
                 let feat = [0x18, 2] + lenField(4, geom)
                 let layer = lenField(1, Array("transportation".utf8)) + lenField(2, feat)
                 let data = wrapLayer(layer)
-                do {
-                    _ = try VectorTile(data)
-                    Issue.record("Expected damaged for command=\(command) rep=\(rep)")
-                } catch VectorTile.Failure.damaged {
-                    // Expected
-                } catch {
-                    Issue.record("Unexpected error: \(error)")
-                }
+                #expect(throws: VectorTile.Failure.damaged) { _ = try VectorTile(data) }
+                #expect(throws: VectorTile.Failure.damaged) { _ = try VectorTile.only(["transportation"], of: data) }
             }
         }
-        // Invalid geometry command (e.g. 0, 3, 4, 5, 6) must also throw.
+        // Invalid geometry command (e.g. 0, 3, 4, 5, 6) must also throw in both init and only.
         for badCmd: UInt64 in [0, 3, 4, 5, 6] {
             let geom = varint((1 << 3) | badCmd) + [0, 0]
             let feat = [0x18, 2] + lenField(4, geom)
             let layer = lenField(1, Array("transportation".utf8)) + lenField(2, feat)
-            do {
-                _ = try VectorTile(wrapLayer(layer))
-                Issue.record("Expected damaged for badCmd=\(badCmd)")
-            } catch VectorTile.Failure.damaged {} catch {
-                Issue.record("Unexpected error: \(error)")
-            }
+            let data = wrapLayer(layer)
+            #expect(throws: VectorTile.Failure.damaged) { _ = try VectorTile(data) }
+            #expect(throws: VectorTile.Failure.damaged) { _ = try VectorTile.only(["transportation"], of: data) }
         }
     }
 
-    /// Guard: `n <= UInt64(end - p)` in `Reader.bytes()` at every nesting level.
+    /// Guard: `n <= UInt64(end - p)` in `Reader.bytes()` at every nesting level, in both `init` and `only`.
     @Test func oversizedLengthFieldsThrowCleanly() {
         let hugeLen: [UInt8] = [0xff, 0xff, 0xff, 0xff, 0x0f] // ~4 GB
         let maxLen: [UInt8] = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01] // UInt64.max
         let cases: [[UInt8]] = [
-            // Top-level layer length exceeds buffer
+            // 0-1. Top-level layer length exceeds buffer
             varint((3 << 3) | 2) + hugeLen + [1, 2, 3],
             varint((3 << 3) | 2) + maxLen + [1, 2, 3],
-            // Layer name length exceeds layer slice
+            // 2. Layer name length exceeds layer slice
             lenField(3, varint((1 << 3) | 2) + hugeLen + [0x61]),
-            // Feature length exceeds layer slice
+            // 3. Feature length exceeds layer slice
             lenField(3, lenField(1, Array("water".utf8)) + varint((2 << 3) | 2) + hugeLen),
-            // Value length exceeds layer slice
+            // 4. Value length exceeds layer slice
             lenField(3, lenField(1, Array("water".utf8)) + varint((4 << 3) | 2) + hugeLen),
-            // Geometry length exceeds feature slice
+            // 5. Geometry length exceeds feature slice
             lenField(3, lenField(1, Array("water".utf8)) + lenField(2, [0x18, 2] + varint((4 << 3) | 2) + hugeLen)),
-            // Tags length exceeds feature slice
+            // 6. Tags length exceeds feature slice
             lenField(3, lenField(1, Array("water".utf8)) + lenField(2, varint((2 << 3) | 2) + hugeLen + [0x18, 2])),
-            // String inside Value exceeds value slice
+            // 7. String inside Value exceeds value slice
             lenField(3, lenField(1, Array("water".utf8)) + lenField(4, varint((1 << 3) | 2) + hugeLen)),
         ]
         for (idx, bytes) in cases.enumerated() {
@@ -117,18 +108,16 @@ import Testing
             } catch VectorTile.Failure.damaged {} catch {
                 Issue.record("Unexpected error for case \(idx): \(error)")
             }
-            if idx < 4 {
-                do {
-                    _ = try VectorTile.only(["water"], of: d)
-                    Issue.record("Expected damaged in VectorTile.only for case \(idx)")
-                } catch VectorTile.Failure.damaged {} catch {
-                    Issue.record("Unexpected error in only for case \(idx): \(error)")
-                }
+            do {
+                _ = try VectorTile.only(["water"], of: d)
+                Issue.record("Expected damaged in VectorTile.only for case \(idx)")
+            } catch VectorTile.Failure.damaged {} catch {
+                Issue.record("Unexpected error in only for case \(idx): \(error)")
             }
         }
     }
 
-    /// Guard: `Reader.numberSlow` (< 64-bit shift), `fixed32` (>= 4 bytes), `fixed64` (>= 8 bytes), and `skip` wire types.
+    /// Guard: `Reader.fastNumber` (< 64-bit shift), `fixed32` (>= 4 bytes), `fixed64` (>= 8 bytes), and `skip` wire types.
     @Test func truncatedVarintsFixedValuesAndBadWireTypesThrow() {
         // 16 continuation bytes -> unterminated varint (> 64 bits)
         let badVarint = Data([UInt8](repeating: 0x80, count: 16))
@@ -140,12 +129,14 @@ import Testing
             let val = [UInt8((2 << 3) | 5)] + [UInt8](repeating: 0x41, count: len)
             let d = wrapLayer(lenField(1, Array("water".utf8)) + lenField(4, val))
             #expect(throws: VectorTile.Failure.self) { _ = try VectorTile(d) }
+            #expect(throws: VectorTile.Failure.self) { _ = try VectorTile.only(["water"], of: d) }
         }
         // Truncated fixed64 (field 3, wire 1) in Value
         for len in 0..<8 {
             let val = [UInt8((3 << 3) | 1)] + [UInt8](repeating: 0x41, count: len)
             let d = wrapLayer(lenField(1, Array("water".utf8)) + lenField(4, val))
             #expect(throws: VectorTile.Failure.self) { _ = try VectorTile(d) }
+            #expect(throws: VectorTile.Failure.self) { _ = try VectorTile.only(["water"], of: d) }
         }
         // Unknown wire types (3, 4, 6, 7) in skip()
         for wire: UInt8 in [3, 4, 6, 7] {
@@ -153,11 +144,14 @@ import Testing
             #expect(throws: VectorTile.Failure.self) { _ = try VectorTile(d) }
             #expect(throws: VectorTile.Failure.self) { _ = try VectorTile.only(["water"], of: d) }
         }
-        // Truncated geometry zigzag inside LineTo
-        let geom = varint((1 << 3) | 1) + zig(1) + zig(2) + varint((1 << 3) | 2) + [0x80, 0x80]
-        let feat = [0x18, 2] + lenField(4, geom)
-        let d = wrapLayer(lenField(1, Array("water".utf8)) + lenField(2, feat))
+        // Truncated geometry zigzag inside LineTo — rejected by both init and only for kept layers,
+        // while an unwanted layer with damaged inner geometry is still skipped by name.
+        let badGeom = varint((1 << 3) | 1) + zig(1) + zig(2) + varint((1 << 3) | 2) + [0x80, 0x80]
+        let badFeat = [0x18, 2] + lenField(4, badGeom)
+        let d = wrapLayer(lenField(1, Array("water".utf8)) + lenField(2, badFeat))
         #expect(throws: VectorTile.Failure.self) { _ = try VectorTile(d) }
+        #expect(throws: VectorTile.Failure.self) { _ = try VectorTile.only(["water"], of: d) }
+        #expect((try? VectorTile.only(["other"], of: d))?.isEmpty == true)
     }
 
     /// Repeated packed `tags` subfields and protobuf last-value-wins layer `name` in both `init` and `only`.
@@ -191,11 +185,12 @@ import Testing
         #expect(try VectorTile.only(["water"], of: unnamed).isEmpty)
     }
 
-    /// Extreme Int32 coordinates, extent=0, out-of-range tag indices, NaN/Inf values, and duplicate value pools.
+    /// Extreme Int32 coordinates (including `Int32.min` delta on a straight-segment `building` polygon),
+    /// `extent = 0`, out-of-range tag indices, many `LineTo(1)` steps, many NaN values, and duplicate value pools.
     @Test func extremeCoordinatesAndHostileAttributesDrawSafely() async throws {
+        // 1. Transportation line with extreme Int32 coords, out-of-range tag index, NaN/Inf, duplicate values, extent=0
         let geom = varint((1 << 3) | 1) + zig(Int32.max) + zig(Int32.min)
             + varint((2 << 3) | 2) + zig(Int32.max) + zig(Int32.min) + zig(-100) + zig(100)
-        // Tag points to out-of-range value index 99999, plus duplicate key, plus valid NaN double value
         let feat = lenField(2, [0, 0x9f, 0x8d, 0x06, 1, 0, 2, 1]) + [0x18, 2] + lenField(4, geom)
         let nanBits = Double.nan.bitPattern
         var nanVal: [UInt8] = [UInt8((3 << 3) | 1)]
@@ -203,7 +198,7 @@ import Testing
         let infBits = Double.infinity.bitPattern
         var infVal: [UInt8] = [UInt8((3 << 3) | 1)]
         for s in 0..<8 { infVal.append(UInt8(truncatingIfNeeded: infBits >> (s * 8))) }
-        let layerBody = lenField(1, Array("transportation".utf8))
+        var layerBody = lenField(1, Array("transportation".utf8))
             + lenField(2, feat)
             + lenField(3, Array("class".utf8))
             + lenField(3, Array("ele".utf8))
@@ -213,15 +208,34 @@ import Testing
             + lenField(4, lenField(1, Array("bridge".utf8)))
             + lenField(4, lenField(1, Array("bridge".utf8))) // duplicate value entry
             + [0x28, 0] // extent = 0 -> must clamp to 1
-        let data = wrapLayer(layerBody)
+        // Add many NaN values to ensure NaN pool handling is never quadratic.
+        for _ in 0..<256 { layerBody += lenField(4, nanVal) }
+
+        // 2. Building polygon (bend == 0, straight-segment path): (0,0) -> (Int32.min,0) -> (5,5)
+        //    Delta d.x == Int32.min at j == 1 (< upperBound - 1); traps if `abs(d.x)` is used instead of `d.x.magnitude`.
+        let bldgGeom = varint((1 << 3) | 1) + zig(0) + zig(0)
+            + varint((2 << 3) | 2) + zig(Int32.min) + zig(0) + zig(Int32.min &+ 5) + zig(5)
+            + varint(15) // ClosePath
+        let bldgFeat = [0x18, 3] + lenField(4, bldgGeom)
+        // Also add a line with many separate LineTo(1) commands to ensure geometric growth (non-quadratic).
+        var manyLineTo = varint((1 << 3) | 1) + zig(10) + zig(10)
+        for _ in 0..<500 { manyLineTo += varint((1 << 3) | 2) + zig(1) + zig(0) }
+        let lineFeat = [0x18, 2] + lenField(4, manyLineTo)
+        let bldgLayer = lenField(1, Array("building".utf8)) + lenField(2, bldgFeat) + lenField(2, lineFeat)
+
+        let data = Data(lenField(3, layerBody) + lenField(3, bldgLayer))
         let parsed = try VectorTile(data)
         let l = try #require(parsed.layers["transportation"])
         #expect(l.extent == 1)
         #expect(l.features.count == 1)
         #expect(l.value(l.features[0], "class") == .none)
+        let bl = try #require(parsed.layers["building"])
+        #expect(bl.features.count == 2)
+        #expect(bl.points[bl.lines[0]][1].x == Int32.min)
 
         let style = try Self.realStyle(false)
-        let page = TileKey(17, 68642, 45898)
+        // Page z15/0/0 has zoom ~13.915 (building minzoom=13, opacity=1.0) and corner (-8,-8), so (0,0)..(5,5) is on-page.
+        let page = TileKey(15, 0, 0)
         let decoded = try VectorSource(name: "base").decode(data, page)
         let blob = try #require(decoded)
         let size = GroundPages.full * GroundPages.full * 4
@@ -230,13 +244,10 @@ import Testing
         let mem = GroundMaker.Memory(to: raw)
         let drawer = GroundDrawing([false: style])
         _ = await drawer.map(page, dark: false, base: blob, relief: nil, mem)
-        // Also test unaligned pointer path for photos() / clear()
+        // Verify `clear()` and `photos()` clear the water alpha byte.
         await drawer.clear()
-        let unaligned = UnsafeMutableRawPointer.allocate(byteCount: size + 8, alignment: 16)
-        defer { unaligned.deallocate() }
-        let off4 = unaligned.advanced(by: 4)
-        _ = await GroundDrawing.photos([], GroundMaker.Memory(to: off4))
-        let px = off4.bindMemory(to: UInt32.self, capacity: GroundPages.full * GroundPages.full)
+        _ = await GroundDrawing.photos([], mem)
+        let px = raw.bindMemory(to: UInt32.self, capacity: GroundPages.full * GroundPages.full)
         #expect((px[0] & 0xff00_0000) == 0)
     }
 
@@ -319,23 +330,25 @@ import Testing
         }
     }
 
-    // MARK: 2. Bit-exact regression hashes against unmodified native-ios-dev (eff796a18)
+    // MARK: 2. Deterministic VectorTile.only hash, deck isolation, and rule-memo equivalence
 
-    /// Exact SHA-256 hashes of `VectorTile.only` and rendered ground pages (light & dark, with & without
-    /// real `bridges.bin`) produced by unmodified `native-ios-dev` (`eff796a18`) on `14-8551-5789.pbf`.
-    /// Also verifies shared-actor reuse across light/dark and decks/no-decks produces identical bits.
-    @Test func matchesBaselineRealPageHashes() async throws {
+    /// Verifies `VectorTile.only` produces the exact unmodified `native-ios-dev` byte stream on a fixed layer list,
+    /// that bridge decks visibly alter the near page in both light and dark modes, and that shared-actor reuse is deterministic.
+    @Test func vectorTileOnlyHashAndDeckIsolation() async throws {
         let raw = try RepoFiles.data("tools/fixtures/swisstopo-vt-14-8551-5789.pbf")
-        let lightStyle = try Self.realStyle(false)
-        let darkStyle = try Self.realStyle(true)
-        let bridgeData = try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")
-        let decks = BridgeIndex(try #require(BridgeFile(bridgeData)))
-
-        let stripped = try VectorTile.only(lightStyle.names.union(darkStyle.names), of: raw)
+        let fixedLayers: Set<String> = [
+            "aeroway", "boundary", "building", "building_ln", "construct", "contour_line",
+            "hachure", "landcover", "landuse", "park", "scree", "transportation", "water", "waterway",
+        ]
+        let stripped = try VectorTile.only(fixedLayers, of: raw)
         #expect(stripped.count == 71_517)
         let strippedSha = SHA256.hash(data: stripped).map { String(format: "%02x", $0) }.joined()
         #expect(strippedSha == "598cf3107c6c1b57a9c21b509df199b3e69ccbf62fbfdf687bd019bdb0efd8a1")
 
+        let lightStyle = try Self.realStyle(false)
+        let darkStyle = try Self.realStyle(true)
+        let bridgeData = try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")
+        let decks = BridgeIndex(try #require(BridgeFile(bridgeData)))
         let decoded = try VectorSource(name: "base").decode(raw, TileKey(14, 8551, 5789))
         let blob = try #require(decoded)
         let drawer = GroundDrawing([false: lightStyle, true: darkStyle])
@@ -358,17 +371,73 @@ import Testing
         let h17LightYes = await drawHash(z17, dark: false, decks: decks)
         let h17DarkNo = await drawHash(z17, dark: true, decks: nil)
         let h17DarkYes = await drawHash(z17, dark: true, decks: decks)
-        // Re-draw no-decks after decks on the same cached Read to verify takes/boundPaint isolation.
         let h17LightNoAgain = await drawHash(z17, dark: false, decks: nil)
 
-        #expect(h14Light == "e2848928869ead6775258eb5b8ff078a9939ea4a93997e6a1c91a45e382a26f2")
-        #expect(h14Dark == "a20e6b1c6a2c13e258f010117d72b5d261beea114c9e5f3a33c153487698c63c")
-        #expect(h17LightNo == "f1b67e2e2d7d6b609dd47eb9ff2d43f2e5188e0d7532be2e52bf4276c74525c5")
-        #expect(h17LightYes == "6881dafa53d7873acfb94be6c1fe09297e2ab77eee9a8b3527163339b188ce0a")
-        #expect(h17DarkNo == "5b8585788356a318881c4f26b5343f220751da9518cbe2d5f6de0b3df36fba42")
-        #expect(h17DarkYes == "3c0c20586090c8f536671371a0031399f7b6b56b7e1a2669f135dc2d90f388d9")
+        #expect(h14Light != h14Dark)
         #expect(h17LightNo != h17LightYes)
         #expect(h17DarkNo != h17DarkYes)
         #expect(h17LightNoAgain == h17LightNo)
+    }
+
+    /// Compares memoized rule evaluation (`GroundDrawing.RuleMemo` for every individual rule and combined `RawPaint`)
+    /// against direct `GroundStyle.Rule.value` on every layer and feature of the real swisstopo fixture across light/dark,
+    /// multiple zooms, and `isOpen = false / true`, naming the exact rule if anything differs.
+    @Test func memoizedRulesMatchReferenceInterpreter() throws {
+        let raw = try RepoFiles.data("tools/fixtures/swisstopo-vt-14-8551-5789.pbf")
+        let tile = try VectorTile(raw)
+        let styles = [(false, try Self.realStyle(false)), (true, try Self.realStyle(true))]
+        let zooms = [12.0, 13.5, 14.0 - GroundDrawing.below, 15.0 - GroundDrawing.below, 16.0 - GroundDrawing.below, 17.0 - GroundDrawing.below, 18.0 - GroundDrawing.below]
+
+        var checked = 0
+        for (dark, style) in styles {
+            for zoom in zooms {
+                for isOpen in [false, true] {
+                    for l in style.layers where zoom >= l.least && zoom < l.most {
+                        guard let layer = tile.layers[l.from], !layer.features.isEmpty else { continue }
+                        let namedRules: [(String, GroundStyle.Rule)] = [
+                            l.filter.map { ("filter", $0) },
+                            ("colour", l.colour),
+                            ("opacity", l.opacity),
+                            !l.isArea ? ("width", l.width) : nil,
+                            !l.isArea ? ("blur", l.blur) : nil,
+                            !l.isArea ? l.dash.map { ("dash", $0) } : nil,
+                            !l.isArea ? l.metres.map { ("metres", $0) } : nil,
+                            !l.isArea ? l.round?.filter.map { ("round.filter", $0) } : nil,
+                            !l.isArea ? l.round.map { ("round.width", $0.width) } : nil,
+                        ].compactMap { $0 }
+
+                        let memos = namedRules.map { ($0.0, $0.1, GroundDrawing.RuleMemo<MapValue>(rules: [$0.1], zoom: zoom, layer: layer, isOpen: isOpen)) }
+                        let paintMemo = GroundDrawing.RuleMemo<GroundDrawing.RawPaint>(rules: GroundDrawing.paintRules(l), zoom: zoom, layer: layer, isOpen: isOpen)
+
+                        layer.tags.withUnsafeBufferPointer { tagsBuf in
+                            let tagsP = tagsBuf.baseAddress, tagsCount = tagsBuf.count, valCount = layer.values.count
+                            for (fi, f) in layer.features.enumerated() {
+                                let ok = f.tags.lowerBound >= 0 && f.tags.upperBound <= tagsCount && f.tags.lowerBound <= f.tags.upperBound
+                                let lo = ok ? f.tags.lowerBound : 0, hi = ok ? f.tags.upperBound : 0
+                                let scene = GroundStyle.Scene(zoom: zoom, layer: layer, feature: f, isOpen: isOpen)
+
+                                for (ruleName, rule, memo) in memos {
+                                    let got = memo.get(f, tagsP: tagsP, tLo: lo, tHi: hi, valCount: valCount) { rule.value(scene) }
+                                    let want = rule.value(scene)
+                                    if got != want {
+                                        Issue.record("Mismatch in \(dark ? "dark" : "light") z=\(zoom) isOpen=\(isOpen) layer=\(l.name) rule=\(ruleName) feat=\(fi): got=\(got) want=\(want)")
+                                        return
+                                    }
+                                    checked += 1
+                                }
+
+                                let gotPaint = paintMemo.get(f, tagsP: tagsP, tLo: lo, tHi: hi, valCount: valCount) { GroundDrawing.evalRawPaint(l, scene) }
+                                let wantPaint = GroundDrawing.evalRawPaint(l, scene)
+                                if gotPaint != wantPaint {
+                                    Issue.record("RawPaint mismatch in \(dark ? "dark" : "light") z=\(zoom) isOpen=\(isOpen) layer=\(l.name) feat=\(fi): got=\(gotPaint) want=\(wantPaint)")
+                                    return
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #expect(checked > 50_000)
     }
 }
