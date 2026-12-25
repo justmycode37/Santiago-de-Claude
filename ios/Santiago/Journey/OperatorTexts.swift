@@ -19,7 +19,9 @@ final class OperatorTexts {
     @ObservationIgnored private var coming: [Key: Task<Void, Never>] = [:]
     @ObservationIgnored private let translator: Translator
 
-    init(translator: @escaping Translator = OperatorTexts.onDevice) { self.translator = translator }
+    /// (written out, not a default value of `translator`: the compiler does not get through that one together with `shared`)
+    convenience init() { self.init(translator: OperatorTexts.onDevice) }
+    init(translator: @escaping Translator) { self.translator = translator }
 
     /// The operators write in the languages of the country, or in English. (Off the main actor: the first time the system loads what it knows of them.)
     @concurrent nonisolated static func language(of text: String) async -> NLLanguage? {
