@@ -174,7 +174,7 @@ final class Station3DLoaderTests: XCTestCase {
 
     func testAModelWithNumbersNoStationHasIsNotKept() async {
         for (number, other) in [(#"{"level":0,"kind":"plaza""#, #"{"level":1e19,"kind":"plaza""#), (#""id":1,"z":6"#, #""id":1,"z":1e18"#), (#""id":1,"z":6"#, #""id":0,"z":6"#),
-                                ("[0,-34,0]", "[1e10,-34,0]"), (#""len":20.88"#, #""len":1e300"#), ("[-60,-50,60,24]", "[-60,-50,60,1e12]"), ("[7.4391,46.9488]", "[7.4391,90]")] {
+                                ("[0,-34,0]", "[1e10,-34,0]"), ("[0,-34,0]", "[4900,4900,0]"), (#""len":20.88"#, #""len":1e300"#), ("[-60,-50,60,24]", "[-60,-50,60,1e12]"), ("[7.4391,46.9488]", "[7.4391,90]")] {
             Stub.body = changed(number, to: other)
             do { _ = try await loader.model("bern"); XCTFail(other) } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline, other) }
             XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.js").path), other)

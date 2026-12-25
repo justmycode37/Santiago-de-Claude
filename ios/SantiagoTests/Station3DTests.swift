@@ -69,6 +69,14 @@ final class Station3DTests: XCTestCase {
         var twice = F
         twice.levels[1].id = -1
         XCTAssertFalse(twice.isPlausible)
+        // lines short in their file and long in the grids they are looked up in: a few from end to end touch more cells than ten of the largest stations
+        XCTAssertEqual(Station3D.Bounds.cells(of: [.init(0, 0), .init(12, 6)]), 6)
+        XCTAssertEqual(Station3D.Bounds.cells(of: [.init(0, 0), .init(6, 0), .init(6, 6)], closed: true), 8)
+        var across = F
+        across.graph.nodes[0] = .init(4000, -4000, 0)
+        XCTAssertTrue(across.isPlausible)
+        across.graph.edges += [across.graph.edges[0], across.graph.edges[0]]
+        XCTAssertFalse(across.isPlausible)
     }
 
     func testASectorAtNoNodeIsNone() throws {
