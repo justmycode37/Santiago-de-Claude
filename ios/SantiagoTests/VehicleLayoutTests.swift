@@ -307,7 +307,8 @@ struct VehicleLayoutTests {
             // laid flat, it goes back in half a second, and up again
             func after(_ t: Double, _ d: ((RideWay, Double) -> RideHeights?)?) throws -> Double { north(try #require(layout.place([v], clock: t, decks: d) { _, _ in .yes }.first).middle) }
             let found = [try after(100.1, nil), try after(101, nil), try after(101.1, decks), try after(102, decks)]
-            #expect(zip(found, [up * 0.8, 0, up * 0.2, up]).allSatisfy { abs($0 - $1) < 0.05 }, "\(mode) \(found)")
+            // (from rest the first step is that of 0.05 s)
+            #expect(zip(found, [up * 0.9, 0, up * 0.1, up]).allSatisfy { abs($0 - $1) < 0.05 }, "\(mode) \(found)")
         }
         // one that comes towards it 3.5 m to its left is out of its way, but not once that one is on its deck: both give way
         func gives(_ d: ((RideWay, Double) -> RideHeights?)?) throws -> Double {
@@ -391,7 +392,7 @@ struct VehicleLayoutTests {
             // and it comes back as softly when they are there
             b.layout.step(one: b.stands, at: 65, clock: t + 0.1)
             let p = try #require(b.layout.place([b.stands], clock: t + 0.1, decks: b.decks([0, 1])) { _, _ in .yes }.first)
-            #expect(abs(LiveGeo.xy(p.middle, from: zero).y - 0.6) < 0.05)
+            #expect(abs(LiveGeo.xy(p.middle, from: zero).y - 0.3) < 0.05)
         }
     }
 
@@ -406,12 +407,18 @@ struct VehicleLayoutTests {
         let rests = [try lay(10, true), try lay(10.1, true), try lay(10.2, true)]
         #expect(rests.allSatisfy { abs($0.north - 3) < 0.05 && $0.stamp == rests[0].stamp && !$0.isEasing }, "\(rests)")
         let goes = try [(10.3, false), (10.4, false), (10.5, false), (10.6, true), (10.7, true)].map { try lay($0.0, $0.1) }
-        #expect(zip(goes, [2.4, 1.8, 1.2, 1.8, 2.4]).allSatisfy { abs($0.north - $1) < 0.05 && $0.isEasing } && Set(goes.map(\.stamp)).count == 5, "\(goes)")
+        #expect(zip(goes, [2.7, 2.1, 1.5, 2.1, 2.7]).allSatisfy { abs($0.north - $1) < 0.05 && $0.isEasing } && Set(goes.map(\.stamp)).count == 5, "\(goes)")
         let there = [try lay(10.8, true), try lay(10.9, true), try lay(11, true)]
         #expect(there.allSatisfy { abs($0.north - 3) < 0.05 && $0.stamp == there[0].stamp && !$0.isEasing }, "\(there)")
         for t in [11.1, 11.3, 11.5, 11.7, 11.9] { _ = try lay(t, false) }
         let flat = [try lay(12, false), try lay(12.1, false), try lay(12.2, false)]
         #expect(flat.allSatisfy { abs($0.north) < 0.05 && !$0.isEasing } && flat[1].stamp == flat[2].stamp, "\(flat)")
+        // (a map at rest is drawn four times a second: half of the way would be one step)
+        let up = [try lay(12.45, true), try lay(12.47, true)]
+        #expect(abs(up[0].north - 0.3) < 0.05 && up[0].isEasing && abs(up[1].north - 0.42) < 0.05, "\(up)")
+        for t in [12.6, 12.8, 13, 13.2] { _ = try lay(t, true) }
+        let down = [try lay(13.45, true), try lay(13.7, false), try lay(13.72, false)]
+        #expect(abs(down[0].north - 3) < 0.05 && !down[0].isEasing && abs(down[1].north - 2.7) < 0.05 && abs(down[2].north - 2.58) < 0.05, "\(down)")
     }
 
     /// Those that are only near the picture ask for no heights: a hundred ways would be made for nobody.

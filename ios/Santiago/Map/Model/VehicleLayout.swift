@@ -191,6 +191,8 @@ nonisolated final class VehicleLayout {
         }
         let was = held
         held = [:]
+        // (a map at rest is drawn four times a second: the first step is no longer than those that follow)
+        let ease = (isEasing ? dt : min(dt, 0.05)) / Self.pullS
         isEasing = false
         return items.compactMap { P in
             let id = P.v.id
@@ -216,7 +218,7 @@ nonisolated final class VehicleLayout {
                     let found = Self.deck(l.ride, l.along, decks)
                     (goal, deck) = (found == nil ? 0 : 1, found ?? deck)
                 }
-                now.share = had + min(max(goal - had, -dt / Self.pullS), dt / Self.pullS)
+                now.share = had + min(max(goal - had, -ease), ease)
                 now.deck = now.share > 0 ? deck : nil
                 if !P.near, now.share < 1, let l = laid[id]?.placed, let rear = l.along.first?.0, let front = l.along.last?.1, now.isPulled(from: rear, to: front, on: l.ride) { isEasing = true }
             }
