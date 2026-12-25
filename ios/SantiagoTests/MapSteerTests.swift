@@ -62,6 +62,37 @@ struct MapSteerTests {
         }
     }
 
+    /// The app is busy as a finger flings the map: its touches wait and come all at once, one frame or two before it has gone. The map runs on as from the same
+    /// fling in time, not as far as it ever could.
+    @Test(arguments: [0.05, 0.1, 0.12, 0.2, 0.35]) func aFlingThatComesLateIsNoFaster(_ busy: Double) {
+        let start = Self.eye([7.4474, 46.948, 17, 0, 0], [0, 0, 0, 0], SIMD2(402, 874))
+        // 120 points up in 0.12 s
+        let touches: [(at: Double, phase: MapHand.Phase, fingers: [MapHand.Finger])] = (0...15).map { (k: Int) in
+            let phase: MapHand.Phase = k == 0 ? .start : k == 15 ? .end : .move, y = 300 - Double(k) * 8
+            return (Double(k) * 0.008, phase, phase == .end ? [] : [MapHand.Finger(id: 1, at: SIMD2(200, y))])
+        }
+        func way(_ busy: ClosedRange<Double>?) -> Double {
+            var s = MapSteer(start), k = 0
+            for n in 1...240 {
+                let now = Double(n) / 60
+                if busy?.contains(now) == true { continue }
+                while k < touches.count, touches[k].at <= now {
+                    s.touch(touches[k].phase, touches[k].fingers, at: touches[k].at)
+                    k += 1
+                    // (they come one after the other, with frames between them)
+                    if busy != nil, k % 7 == 0 { break }
+                }
+                s.step(to: now)
+            }
+            return abs(s.eye.place.y - start.place.y) * MapZoom.tile * exp2(17)
+        }
+        let inTime = way(nil)
+        let late = way(0.02...busy)
+        #expect(inTime > 120 && inTime < 180, "120 under the finger and a little of its own")
+        // (measured over other frames it is not quite the same; as fast as it can be it would go 1300)
+        #expect(abs(late - inTime) < 50, "a fling that comes late goes as far")
+    }
+
     /// What is under a point lies under it, however the map lies.
     @Test func thePointOfAPlaceIsWhereThePlaceIs() {
         let eye = Self.eye([7.4474, 46.948, 15.3, 30, 45], [60, 0, 280, 0], SIMD2(402, 874))

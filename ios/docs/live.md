@@ -8,6 +8,7 @@ thresholds, named alike in the Swift tuning enums.
 | --- | --- |
 | `Live/Model/` | Pure and tested. `TripFollower` (where they are on the trip), `Guidance` (what to do now, in words), `GpsMode`, `TripReminders`, `WalkReroute`, `RideWatch` (on another vehicle?), `FollowCam`, `NearVehicles`, `VehicleStatus`, `OnboardModel`, `TripNowMaker` (the Live Activity's words) |
 | `TrackingStore` | One followed journey: fixes and a tick a second go into the `TripFollower`, its `Guidance` goes to the screens, the reminders and the Live Activity |
+| `FollowCard` | A tap on a ride in a journey's steps: the map goes along with its vehicle, the sheet goes low, and this card at the top says where it is, as on the web (`LiveVehiclesStore.toggle`). A vehicle tapped on the map, at a stop or in a list has `VehicleCardScreen` |
 | `FollowCamera`, `ReminderCenter`, `LiveActivityTeller` | The map's camera, iOS's notifications, ActivityKit |
 | `LastWayStore`, `Model/LastWay` | The last way home of the evening (see below) |
 | `LiveVehiclesStore`, `OnboardStore` | The vehicles for the map ([map.md](map.md)), a vehicle's or a line's card; "Already on board?" |

@@ -9,15 +9,15 @@ nonisolated struct MapSteer: Sendable {
     private(set) var hand = MapHand()
     private(set) var glide: MapGlide?
 
-    /// What the fingers did since the last frame, and what of the map they have been moving.
-    private var waiting: (change: MapHand.Change, moved: Set<MapHand.Kind>, isNews: Bool) = (.init(), [], false)
+    /// What the fingers did since the last frame, touch by touch, what of the map they have been moving, and when they last did something.
+    private var waiting: (did: [(at: Double, change: MapHand.Change)], moved: Set<MapHand.Kind>, last: Double?) = ([], [], nil)
     private(set) var moving: Set<MapHand.Kind> = []
     /// What they did in the last frames, for how it runs on.
     private var trail: [(at: Double, change: MapHand.Change)] = []
 
     init(_ eye: MapEye) { self.eye = eye }
 
-    var isMoving: Bool { glide != nil || !moving.isEmpty || waiting.isNews }
+    var isMoving: Bool { glide != nil || !moving.isEmpty || waiting.last != nil }
     /// Two fingers tilt it, and turn it.
     mutating func allow(tilting: Bool, turning: Bool) { (hand.tilts, hand.turns) = (tilting, turning) }
 
@@ -33,12 +33,12 @@ nonisolated struct MapSteer: Sendable {
             return true
         }
         if change.isAny || held.contains(where: { !hand.holds($0) }) {
-            waiting.change.add(change)
+            if change.isAny || change.around != nil || change.pinch != nil { waiting.did.append((t, change)) }
             if change.zoom != nil { waiting.moved.insert(.zoom) }
             if change.drag != nil { waiting.moved.insert(.drag) }
             if change.turn != nil { waiting.moved.insert(.turn) }
             if change.tilt != nil { waiting.moved.insert(.tilt) }
-            waiting.isNews = true
+            waiting.last = t
         }
         if hand.holds || change.isAny { glide = nil }
         return false
@@ -47,7 +47,7 @@ nonisolated struct MapSteer: Sendable {
     /// They have nothing of it any more, whatever they do until they are lifted.
     mutating func drop() {
         hand.letGo()
-        (waiting, moving, trail) = ((.init(), [], false), [], [])
+        (waiting, moving, trail) = (([], [], nil), [], [])
     }
 
     // MARK: Frame by frame
@@ -55,13 +55,16 @@ nonisolated struct MapSteer: Sendable {
     /// → whether the camera is somewhere else now
     @discardableResult mutating func step(to t: Double) -> Bool {
         let was = eye
-        if waiting.isNews {
-            let (change, moved, _) = waiting
-            waiting = (.init(), [], false)
-            if change.isAny { follow(change); trail.removeAll { t - $0.at > Self.kept }; trail.append((t, change)) }
+        if let last = waiting.last {
+            let (did, moved, _) = waiting, change = did.reduce(into: MapHand.Change()) { $0.add($1.change) }
+            waiting = ([], [], nil)
+            if change.isAny {
+                follow(change)
+                for d in did { note(d.change, at: Self.seen(d.at, in: t)) }
+            }
             let before = moving
             moving = before.union(moved).filter(hand.holds)
-            if moving.isEmpty, !before.isEmpty || !moved.isEmpty { runOn(at: t) }
+            if moving.isEmpty, !before.isEmpty || !moved.isEmpty { runOn(at: t, since: Self.seen(last, in: t)) }
         } else if let g = glide {
             eye = g.eye(eye, at: t)
             if t >= g.end { glide = nil }
@@ -86,23 +89,33 @@ nonisolated struct MapSteer: Sendable {
     /// Seconds a frame counts for how fast they were, and is kept.
     private static let window = 0.06, kept = 0.16
 
+    /// The frame a touch belongs to: the one that shows it, as on the web. Where the app was busy and that came late, the one that would have been in time:
+    /// touches that waited and come all at once were no faster for it.
+    private static func seen(_ touch: Double, in frame: Double) -> Double { min(frame, touch + 1 / 60) }
+
+    private mutating func note(_ c: MapHand.Change, at t: Double) {
+        trail.removeAll { t - $0.at > Self.kept }
+        if trail.last?.at == t { trail[trail.count - 1].change.add(c) } else { trail.append((t, c)) }
+    }
+
     /// How far and how long something runs on that went `amount` in `time`: braked evenly.
     private static func run(_ amount: Double, in time: Double, brake: Double, most: Double) -> (amount: Double, takes: Double) {
         let linear = 0.3, speed = min(max(amount * linear / time, -most), most), takes = abs(speed) / (brake * linear)
         return (speed * takes / 2, takes)
     }
 
-    private mutating func runOn(at t: Double) {
-        trail.removeAll { t - $0.at > Self.kept }
+    /// - Parameter gone: when they let go
+    private mutating func runOn(at t: Double, since gone: Double) {
+        trail.removeAll { gone - $0.at > Self.kept }
         defer { trail = [] }
         var first = max(0, trail.count - 2)
-        while first > 0, trail[first - 1].at >= t - Self.window { first -= 1 }
+        while first > 0, trail[first - 1].at >= gone - Self.window { first -= 1 }
         guard trail.count >= 2, !isCalm else { return }
         // (what the first did happened before it: it says only when it began)
         var sum = MapHand.Change(), around: SIMD2<Double>?, pinch: SIMD2<Double>?
         for s in trail[first...] { (around, pinch) = (s.change.around ?? around, s.change.pinch ?? pinch) }
         for s in trail[(first + 1)...] { sum.add(s.change) }
-        let time = t - trail[first].at
+        let time = gone - trail[first].at
         guard sum.isAny, time > 0 else { return }
 
         var goal = MapGlide.Goal(), takes = 0.0, pace = MapGlide.Pace.curve(.thrown)

@@ -14042,6 +14042,28 @@
         }
       }
     },
+    "Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, or hold it and slide up to choose one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für eine Vorschau von Satellit, Karten oder Einstellungen über die Leiste streichen. Für die Kartenebenen auf die Stecknadel tippen oder sie gedrückt halten und nach oben zur gewünschten Ebene ziehen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glissez sur la barre pour prévisualiser Satellite, Cartes ou Réglages. Touchez le repère pour voir les couches ou maintenez le doigt dessus et glissez vers le haut pour en choisir une."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scorri lungo la barra per vedere l’anteprima di Satellite, Mappe o Impostazioni. Tocca il segnaposto per vedere i livelli o tienilo premuto e scorri verso l’alto per sceglierne uno."
+          }
+        }
+      }
+    },
     "Drag lift": {
       "localizations": {
         "de": {
@@ -15923,6 +15945,28 @@
         }
       }
     },
+    "Experimental alternative settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentelle alternative Einstellungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages alternatifs expérimentaux"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni alternative sperimentali"
+          }
+        }
+      }
+    },
     "Explore Swiss station layouts in 3D and follow your journey through the station floor by floor.": {
       "localizations": {
         "de": {
@@ -17099,6 +17143,28 @@
         }
       }
     },
+    "Following a vehicle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrzeug wird mitverfolgt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivi d’un véhicule"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veicolo seguito"
+          }
+        }
+      }
+    },
     "Follows it on the map": {
       "localizations": {
         "de": {
@@ -17414,8 +17480,7 @@
             "value": "Gratis"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Free Wi-Fi": {
       "extractionState": "manual",
@@ -17527,7 +17592,8 @@
             "value": "Gratis"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "French": {
       "extractionState": "manual",
@@ -19682,29 +19748,6 @@
           }
         }
       }
-    },
-    "Height": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Höhe"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Altitude"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Altitudine"
-          }
-        }
-      },
-      "extractionState": "manual"
     },
     "Height profile from %@ m to %@ m": {
       "localizations": {
@@ -42907,6 +42950,28 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Stop following %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nicht mehr mitverfolgen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus suivre %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smetti di seguire %@"
+          }
+        }
+      }
     },
     "Stop indoors": {
       "localizations": {
