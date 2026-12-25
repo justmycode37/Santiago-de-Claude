@@ -27,6 +27,16 @@ final class LandPart: WorldPart, WorldGround {
     var hasPrecomputedCacheVersions: Bool { landGPUVersion != nil && picture.hasPrecomputedStyleHashes }
     /// Wishes chosen in the latest `prepare` frame (exposed for tests).
     var lastWishes: [TileQueue.Wish] { tree.wishes }
+    /// Whether all land tiles currently wanted over `rect` have finished arriving and attaching their height sheets.
+    func isSettled(in rect: MercatorRect, feed: TileFeed) -> Bool {
+        if store.hasPendingSheet(in: rect) { return false }
+        guard let source else { return !store.isBusy }
+        for w in tree.wishes {
+            guard LandGrid.rect(w.key).meets(rect) else { continue }
+            if !feed.hasFailed(TileQueue.Job(source: source, key: w.key)) { return false }
+        }
+        return true
+    }
     /// How far the land that is drawn may be from the finest that is there: metres for each metre from the eye.
     private(set) var slack = 0.0
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }

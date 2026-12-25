@@ -1,6 +1,8 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
+import os
 import simd
 import Testing
 @testable import Santiago
@@ -253,6 +255,114 @@ struct BridgeTests {
         #expect(u.wait(6, [], now: 30) == 16)
         u.made(6, b, [7])
         #expect(u.wait(6, [7], now: 40) == nil && u.wait(6, [], now: 40) == 0)
+    }
+
+    /// Once the land under a square has settled, `BridgeUpkeep` returns 0 immediately instead of waiting out the 1 s streaming debounce, while still debouncing unsettled land and respecting failure backoff.
+    @Test func settledLandRemeshesImmediatelyWithoutDroppingDebounce() {
+        let a = [TileKey(14, 1, 1)], b = [TileKey(15, 2, 2)]
+        var u = BridgeUpkeep()
+        let firstLook = u.look(4, a, [], now: 10)
+        #expect(firstLook)
+        u.made(4, a, [])
+        // Still streaming: must keep the 1 s debounce.
+        #expect(u.wait(5, [], now: 10.25, isSettled: false) == 0.75)
+        // Land settled: must re-mesh immediately without waiting to 11.0.
+        #expect(u.wait(6, [], now: 10.25, isSettled: true) == 0)
+        // Arena failure backoff must NEVER be bypassed even when land is settled.
+        let secondLook = u.look(6, b, [], now: 10.2)
+        #expect(secondLook)
+        u.failed(now: 10.2)
+        #expect(u.wait(6, [], now: 10.2, isSettled: true) == 2)
+    }
+
+    /// `BridgePart` builds up to 2 squares concurrently, avoids re-meshing while finer land is still streaming, and re-meshes immediately once the land under those squares settles.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func bridgePartBuildsTwoInParallelAndRemeshesOnceWhenLandSettled() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-c3-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        // Two long bridges in distinct z14 squares straight ahead along bearing 0 (well inside the portrait frustum, both beyond `short` and within `far`) -> exactly 2 squares.
+        let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
+        let b2 = Piece(way: 3, id: 2, line: Self.across.line.map { $0 + SIMD3(0, 3500, 0) })
+        #expect(BridgeIndex.key(Self.frame.place(SIMD2(0, 1500)), BridgeIndex.level) != BridgeIndex.key(Self.frame.place(SIMD2(0, 3500)), BridgeIndex.level))
+        let bridgeData = try Self.file([b1, b2])
+
+        let coarseTile = LandTests.tile(4, low: 500, high: 540) { _, _ in 510 }
+        let fineTile = LandTests.tile(4, low: 500, high: 540) { _, _ in 530 }
+        let gate = OSAllocatedUnfairLock(initialState: 9)
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+            while level > gate.withLock({ $0 }) {
+                if Task.isCancelled { return (Data(), 404) }
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+            if level <= 9 { return (coarseTile, 200) }
+            if level <= 12 { return (fineTile, 200) }
+            return (Data(), 403)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+        ctx.ground = land
+        let bridges = BridgePart { BridgeFile(bridgeData) }
+        try await bridges.build(gpu)
+
+        let camAt = Self.frame.place(SIMD2(0, 500))
+        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(camAt)
+        func step(_ time: Double, runBridges: Bool = true) async throws -> Int {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time)
+            _ = land.prepare(f, ctx)
+            if runBridges { _ = bridges.prepare(f, ctx) }
+            let makingNow = bridges.numbers.making
+            cmd.commit(); await cmd.completed()
+            return makingNow
+        }
+
+        // 1. Seed coarse z6..z9 land (holding z10+ in flight) so both squares have land.
+        for i in 0..<200 {
+            _ = try await step(1.0 + Double(i) * 0.01, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(land.store.slots.keys.contains(where: { $0.level == 9 }))
+
+        // First bridge prepare at t = 10.0: must start BOTH squares concurrently (`making == 2`).
+        let makingInitial = try await step(10.0, runBridges: true)
+        #expect(makingInitial == 2, "BridgePart must build 2 squares concurrently (got making=\(makingInitial))")
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.numbers.making == 0 && bridges.builds == 2 && bridges.maxSquareBuilds == 1)
+
+        // 2. Stream z10..z11 while z12 stays held in flight: bridges must NOT re-mesh early while land keeps streaming.
+        gate.withLock { $0 = 11 }
+        var t = 10.1
+        for _ in 0..<200 {
+            _ = try await step(t, runBridges: true)
+            t = min(10.35, t + 0.005)
+            if land.store.slots.keys.contains(where: { $0.level == 11 }), !land.store.isBusy { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(land.store.slots.keys.contains(where: { $0.level == 11 }))
+        #expect(bridges.numbers.making == 0 && bridges.builds == 2 && bridges.maxSquareBuilds == 1, "must keep 1 s debounce while land under the squares is still streaming (builds=\(bridges.builds))")
+
+        // 3. Release z12 and let z13+ return 403 -> store.empty so land settles at t = 10.4 (< 11.0, 0.6 s before old 1 s wait).
+        gate.withLock { $0 = 99 }
+        for _ in 0..<400 {
+            _ = try await step(10.4, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 12 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(land.lastWishes.isEmpty && land.store.slots.keys.contains(where: { $0.level == 12 }))
+        let makingSettled = try await step(10.4, runBridges: true)
+        #expect(makingSettled == 2, "once land settles, both squares must start re-meshing immediately without waiting 1 s (making=\(makingSettled))")
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.numbers.making == 0 && bridges.builds == 4 && bridges.maxSquareBuilds == 2, "each square should build exactly twice: initial + settled (builds=\(bridges.builds), max=\(bridges.maxSquareBuilds))")
+        feed.rest()
     }
 
     /// A landmark or a station that stands for something else than a bridge does not concern the bridges.

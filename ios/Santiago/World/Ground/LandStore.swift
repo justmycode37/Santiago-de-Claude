@@ -37,6 +37,8 @@ final class LandStore {
     private var generation = 0
     /// Monotonic identity for each published `LandSlot` so retained overview tiles (z6–z9) still receive their off-main `LandSheet` across `clear(_:)`.
     private var nextSerial: UInt64 = 0
+    /// Warm-start slots whose off-main height `LandSheet` is still being opened, keyed by slot serial.
+    private var pendingSheets: [TileKey: UInt64] = [:]
     /// For tests: pauses warm off-main `LandSheet` attachment right before applying it to the slot.
     var beforeWarmSheetAttach: (() async -> Void)?
 
@@ -193,10 +195,13 @@ final class LandStore {
                         cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                         done()
                         if let sheetTask {
+                            pendingSheets[key] = serial
                             Task { [weak self] in
                                 let opened = await sheetTask.value
                                 if let hook = self?.beforeWarmSheetAttach { await hook() }
-                                guard let self, var slot = self.slots[key], slot.serial == serial else { return }
+                                guard let self else { return }
+                                if self.pendingSheets[key] == serial { self.pendingSheets[key] = nil }
+                                guard var slot = self.slots[key], slot.serial == serial else { return }
                                 if let (sheet, own) = opened {
                                     slot.sheet = sheet
                                     self.slots[key] = slot
@@ -254,6 +259,7 @@ final class LandStore {
             if slots[child] != nil { evictSubtree(child, gpu) }
         }
         guard let current = slots.removeValue(forKey: key) else { return }
+        pendingSheets[key] = nil
         if let p = places[current.place] {
             gpu.arena.give(p.slice, after: gpu.ring.frame)
             bytes -= p.bytes
@@ -387,6 +393,7 @@ final class LandStore {
         let old = slots.filter { $0.key.level > first && uses[$0.value.place] < last }.sorted { (uses[$0.value.place], -$0.key.level) < (uses[$1.value.place], -$1.key.level) }
         for (key, slot) in old where bytes > size && !(0..<4).contains(where: { slots[LandGrid.child(key, $0)] != nil }) {
             slots[key] = nil
+            pendingSheets[key] = nil
             guard let place = places[slot.place] else { continue }
             gpu.arena.give(place.slice, after: gpu.ring.frame)
             bytes -= place.bytes
@@ -447,6 +454,12 @@ final class LandStore {
 
     /// The land that is there within a square, the finest first (never decodes on the main thread).
     func sheets(in rect: MercatorRect) -> [LandSheet] { slots(in: rect).compactMap(\.sheet) }
+
+    /// Whether any warm-start land slot overlapping `rect` is still waiting for its off-main height `LandSheet`.
+    func hasPendingSheet(in rect: MercatorRect) -> Bool {
+        guard !pendingSheets.isEmpty else { return false }
+        return pendingSheets.keys.contains { LandGrid.rect($0).meets(rect) }
+    }
 
     /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.
     /// Counts only slots whose `sheet` is ready so `off(at:)` never claims fine accuracy while `height(at:)` still falls back to a coarser parent.
