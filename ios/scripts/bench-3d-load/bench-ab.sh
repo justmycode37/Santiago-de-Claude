@@ -88,9 +88,9 @@ extract_commit "$NEW_SHA" "$NEW_SRC"
 setup_pkg "$NEW_PKG" "$NEW_SRC"
 
 echo "=== Building base ($BASE_SHORT) in release ==="
-(cd "$BASE_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" swift build -c release --build-tests) > "$OUT/build-base.log" 2>&1 || { tail -n 60 "$OUT/build-base.log"; exit 1; }
+(cd "$BASE_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" swift build -c release --build-tests -Xswiftc -enable-testing) > "$OUT/build-base.log" 2>&1 || { tail -n 60 "$OUT/build-base.log"; exit 1; }
 echo "=== Building $NEW_LABEL ($NEW_SHORT) in release ==="
-(cd "$NEW_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" swift build -c release --build-tests) > "$OUT/build-$NEW_LABEL.log" 2>&1 || { tail -n 60 "$OUT/build-$NEW_LABEL.log"; exit 1; }
+(cd "$NEW_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" swift build -c release --build-tests -Xswiftc -enable-testing) > "$OUT/build-$NEW_LABEL.log" 2>&1 || { tail -n 60 "$OUT/build-$NEW_LABEL.log"; exit 1; }
 
 echo "=== Recording any missing swisstopo tile responses (no artificial delay) ==="
 (cd "$BASE_PKG" && SANTIAGO_RESOURCES="$S/Resources/Data" WORLD_LOAD_BENCH=1 WORLD_BENCH_RECORD_ONLY=1 WORLD_BENCH_CITY="$CITIES" WORLD_BENCH_TURN=1 WORLD_BENCH_LABEL="rec-base" WORLD_BENCH_ROUNDS=1 \
