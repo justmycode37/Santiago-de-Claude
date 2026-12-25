@@ -44,15 +44,24 @@ final class ChangeWalkTests: XCTestCase {
         }
     }
 
-    /// As the map draws it, with the trains on the tracks of their platforms.
+    /// As the map draws it, with the trains on the tracks of their platforms: planned with the station's way, and followed before its model was there.
     func testTheJourneyIsOneLineOnTheMap() async throws {
         let net = TrackNet(try XCTUnwrap(RailTracks(try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin"))))
-        for c in Self.changes {
-            var (t, i) = try timeline(c)
-            t.takeStationWay(try await inside(t, i, c), for: i, speed: 1.3)
+        for c in Self.changes { for isLater in [false, true] {
+            var (t, i) = try timeline(c), rerouted: [Int: [CLLocationCoordinate2D]] = [:], fromTraveller = Set<Int>()
+            let way = try await inside(t, i, c)
+            if isLater {
+                let prefs = { (day: String?) in StationRouter.Prefs(walkKmh: 4.7, day: day) }
+                var f = TripFollower(t, options: .init(plan: .with { $0.walkSpeed = 1.3 })), watch = WalkWatch(t)
+                let ask = try XCTUnwrap(f.stationAsk(i, prefs: prefs))
+                XCTAssertEqual(f.took([(i, ask, way)], prefs: prefs, watch: &watch, now: t.start), [i], c.name)
+                (rerouted, fromTraveller) = (f.mapWays(planned: t), f.mapFromTraveller)
+                XCTAssertEqual(rerouted.count, 1, c.name)
+                t = f.trip
+            } else { t.takeStationWay(way, for: i, speed: 1.3) }
             let p = try XCTUnwrap(JourneyStations.part(ofStep: i, in: t)), before = try XCTUnwrap(t.journey.parts[p - 1].ride), after = try XCTUnwrap(t.journey.parts[p + 1].ride)
             var drawing = JourneyMapDrawing()
-            drawing.show(t.journey)
+            drawing.show(t.journey, rerouted: rerouted, fromTraveller: fromTraveller)
             let rides = drawing.takeNew(), ways = [p - 1: before, p + 1: after].compactMapValues { r in JourneyGeometry.rideStops(r).flatMap { net.lay(JourneyGeometry.ridePath(r), stops: $0) } }
             _ = drawing.lay(ways, of: rides)
             let lines = try XCTUnwrap(drawing.parts).lines, walk = lines.filter { $0.step == p && $0.kind != .covered }
@@ -61,8 +70,23 @@ final class ChangeWalkTests: XCTestCase {
             var at = try XCTUnwrap(lines.first { $0.step == p - 1 }?.coordinates.last)
             let goal = try XCTUnwrap(lines.first { $0.step == p + 1 }?.coordinates.first)
             while let k = ends.firstIndex(where: { OutsideModel.distanceM($0.0, at) < 0.5 }) { at = ends.remove(at: k).1 }
-            XCTAssertTrue(ends.isEmpty, "\(c.name): \(ends.count) pieces lie somewhere else")
-            XCTAssertLessThan(OutsideModel.distanceM(at, goal), 0.5, "\(c.name): there is a gap before the next train")
+            XCTAssertTrue(ends.isEmpty, "\(c.name), later: \(isLater): \(ends.count) pieces lie somewhere else")
+            XCTAssertLessThan(OutsideModel.distanceM(at, goal), 0.5, "\(c.name), later: \(isLater): there is a gap before the next train")
+        } }
+    }
+
+    /// Of a platform it may be known only where its station is: that is no place on it.
+    func testTheStationsOwnPositionIsNoSpotOnAPlatform() throws {
+        for precision in [Kante_V1_QuayPrecision.edgeAtStation, .station, .unspecified] {
+            let (t, i) = try timeline(Self.changes[0]), next = try XCTUnwrap(t.steps[i].next.flatMap { t.rides[$0].legs.first })
+            var j = t.journey.api
+            let leg = try XCTUnwrap(j.legs.firstIndex { $0.ride.tripID == next.tripID && $0.ride.from.quay == next.from.quay })
+            j.legs[leg].ride.from.quay.precision = precision
+            let moved = JourneyTimeline(Journey(j), destination: "There"), ask = try ask(moved, i)
+            XCTAssertTrue(ask.from.isSpot)
+            XCTAssertFalse(ask.to.isSpot, "\(precision)")
+            // (with that alone the platform's name is not taken for one either)
+            XCTAssertEqual(ask.to.ref, precision == .edgeAtStation ? "6" : nil)
         }
     }
 
@@ -74,6 +98,25 @@ final class ChangeWalkTests: XCTestCase {
             XCTAssertTrue(ask.from.isSpot && ask.to.isSpot, c.name)
             XCTAssertEqual(r.board?.board.walk?.isSpot, false, c.name)
             XCTAssertEqual(r.alight?.alight.walk?.isSpot, false, c.name)
+        }
+    }
+
+    /// Without the order of the coaches the nearest door is looked for where the walk comes to the platform, not round the spot where the train's middle is: that is
+    /// further along, and who boards there has walked past doors. In Bern it was 122 s to that door instead of 49 s.
+    func testTheNearestDoorIsWhereTheyComeToThePlatform() async throws {
+        let prefs = StationRouter.Prefs(walkKmh: 4.7, day: "2026-12-28")
+        for (c, metres) in zip(Self.changes, [25.0, 120, 10, 90]) {
+            let (t, i) = try timeline(c), r = try XCTUnwrap(JourneyStations(t).request(forStep: i)), model = try Self.model(c.model)
+            let end = try XCTUnwrap(r.platformEnd(in: model, prefs: prefs), c.name), spot = model.toLocal(try XCTUnwrap(r.to?.coordinate))
+            XCTAssertGreaterThan(hypot(end.x - spot.x, end.y - spot.y), metres, c.name)
+            // (Basel's model has no sectors there: no door is guessed)
+            if c.model == "basel" { continue }
+            var train = try XCTUnwrap(r.board)
+            (train.board.walk, train.board.via, train.chain) = (r.from, nil, [])
+            let planner = CoachPlanner(formation: { _ in .init(formation: nil) }, loadModel: { _ in model })
+            func seconds(_ at: Station3D.XY) async -> Int? { await planner.nearestDoor(train, .init(travelClass: 2, prefs: prefs), sectors: [], around: at)?.board?.seconds }
+            let near = await seconds(end), far = await seconds(spot)
+            XCTAssertLessThan(try XCTUnwrap(near, c.name), try XCTUnwrap(far, c.name), c.name)
         }
     }
 
