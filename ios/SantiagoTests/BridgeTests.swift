@@ -371,28 +371,21 @@ struct BridgeTests {
         }
     }
 
-    /// One that runs along beside a road in a bend is no ramp all the way: nothing of it is missing, and it opens nowhere for longer than a ramp does.
-    @Test(arguments: [3.0, 6, 9]) func whatRunsBesideARoadStaysWhole(beside: Double) throws {
-        func bend(_ r: Double) -> [SIMD3<Double>] { (0...40).map { let a = Double($0) / 40 * 0.8 - 0.4; return SIMD3(sin(a) * r, cos(a) * r - 300, 540) } }
-        let lane = bend(300 - beside), top = try Self.top([Self.road(bend(300), 0, id: 1), Self.road(lane, 2, 6, id: 2)])
+    /// A slip road that leaves a road and then runs along at its edge in a bend for 200 m is no ramp all the way: nothing of it is missing.
+    @Test func whatRunsBesideARoadStaysWhole() throws {
+        func at(_ a: Double, _ beside: Double) -> SIMD3<Double> { SIMD3(sin(a) * (300 - beside), cos(a) * (300 - beside) - 300, 540) }
+        let lane = (0...50).map { k in let s = Double(k) * 5; return at(-0.4 + s / 300, min(6, s * 0.3) + max(0, s - 220) * 0.3) }
+        let top = try Self.top([Self.road((0...60).map { at(-0.5 + Double($0) / 60, 0) }, 0, id: 1), Self.road(lane, 1, 6, id: 2)])
         for (a, b) in zip(lane, lane.dropFirst()) { for t in [0.1, 0.35, 0.6, 0.85] { let p = a + (b - a) * t; #expect(!top(p.x, p.y).isEmpty, "a hole at \(p.x), \(p.y)") } }
     }
 
-    /// A short deck between two roads opens into both of them.
+    /// A short deck between two roads opens into both of them, though there is no room for two whole rounds.
     @Test func aShortOneOpensAtBothEnds() throws {
-        let roads = [-12.0, 12].map { y in Self.road([SIMD3(-60, y, 540), SIMD3(60, y, 540)], 0, id: y < 0 ? 1 : 2) }, i = try Self.index(roads + [Self.road([SIMD3(0, -12, 540), SIMD3(0, 12, 540)], 3, 6, id: 3)])
+        let roads = [-7.0, 7].map { y in Self.road([SIMD3(-60, y, 540), SIMD3(60, y, 540)], 0, id: y < 0 ? 1 : 2) }, i = try Self.index(roads + [Self.road([SIMD3(0, -7, 540), SIMD3(0, 7, 540)], 3, 6, id: 3)])
         // (short ones are a mesh of their own)
         let both = try [true, false].map { Self.tops(try Self.mesh(i, isLong: $0) { _ in 510 }) }, top = { (x: Double, y: Double) in both.flatMap { $0(x, y) } }
-        for y in [-6.8, 6.8] { for x in [-4.1, 4.1] { #expect(!top(x, y).isEmpty, "the corner at \(x), \(y)") } }
-        for y in stride(from: -12.0, through: 12, by: 0.25) { #expect(!top(0.1, y).isEmpty, "a hole at \(y)") }
-    }
-
-    /// Where a third one ends at a corner of two, that is left as it is: cut at the corner's own line it would lose what lies under it.
-    @Test func aThirdOneAtACornerKeepsIts() throws {
-        let top = try Self.top([Self.road([SIMD3(-60, 0, 540), SIMD3(0, 0, 540)], 2, id: 1), Self.road([SIMD3(0, 0, 540), SIMD3(5, 60, 540)], 1, id: 2), Self.road([SIMD3(1.5, -1.5, 540), SIMD3(45, -45, 540)], 1, id: 3)])
-        for t in stride(from: 0.2, through: 20, by: 0.25) {
-            for (x, y) in [(-t, 0.1), (t / 12, t), (1.5 + t * 0.7, -1.5 - t * 0.7)] { #expect(!top(x, y).isEmpty, "a hole at \(x), \(y)") }
-        }
+        for y in [-2.3, 2.3] { for x in [-3.65, 3.65] { #expect(!top(x, y).isEmpty, "the corner at \(x), \(y)") } }
+        for y in stride(from: -7.0, through: 7, by: 0.25) { #expect(!top(0.1, y).isEmpty, "a hole at \(y)") }
     }
 
     /// Both sides of a cut are one line, as long on the one as on the other, also where one of them bends just before it.

@@ -168,19 +168,9 @@ nonisolated struct BridgeJoints {
         return through
     }
 
-    /// The one it meets at a corner, and nothing else does: a third one that ends there would lose what it ends on.
+    /// The one it meets at a corner, if neither opens into another one there.
     private func corner(_ i: Int, _ e: Int) -> (piece: Int, end: Int)? {
         guard let n = partner(i, e, 0.35), opening(i, e) == nil, opening(n.piece, n.end) == nil else { return nil }
-        let c = cut(i, e, n), at = SIMD2(c.at.x, c.at.y), two = [(inward(i, e), deck(i).half, c.out), (inward(n.piece, n.end), deck(n.piece).half, -c.out)]
-        /// Whether one of the two lies there, as they are or cut.
-        func isCovered(_ p: SIMD2<Double>, cut: Bool) -> Bool { two.contains { me, half, out in
-            let v = p - me.at
-            return simd_dot(v, me.d) > (cut ? -Self.onto : 0) && abs(simd_dot(v, SIMD2(-me.d.y, me.d.x))) < half && (!cut || simd_dot(p - at, out) < 0)
-        } }
-        for k in Set(beside(i, e, Self.reach) + beside(n.piece, n.end, Self.reach)) where k != i && k != n.piece { for f in 0..<2 where isOn(k, f) {
-            let it = inward(k, f), side = SIMD2(-it.d.y, it.d.x) * deck(k).half * 0.7
-            if [-1.0, 0, 1].contains(where: { let p = it.at + side * $0 - it.d * 0.3; return isCovered(p, cut: false) && !isCovered(p, cut: true) }) { return nil }
-        } }
         return n
     }
 
