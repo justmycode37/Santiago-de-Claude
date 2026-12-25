@@ -508,7 +508,9 @@ struct VehicleLayerTests {
     /// A cabin half-way from Stechelberg up to Mürren: the camera goes with it where it is drawn, on its rope, from near and from afar, and not with the land under it.
     @Test(arguments: [17, 14.5]) func whoHangsOnARopeSaysHowHigh(zoom: Double) async throws {
         let index = CablewayIndex(try #require(CablewayFile.whole)), line = try #require(index.file.lines.first { $0.stops.0 == 8530988 && $0.stops.1 == 8530989 }), spots = index.file.spots[line.spots]
-        let a = BridgeFile.place(spots.first!.point), b = BridgeFile.place(spots.last!.point), middle = CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+        // (as the timetable has its ways, to a metre: this rope climbs one and a half on each)
+        func rounded(_ s: CablewayFile.Spot) -> CLLocationCoordinate2D { let c = BridgeFile.place(s.point); return CLLocationCoordinate2D(latitude: (c.latitude * 1e5).rounded() / 1e5, longitude: (c.longitude * 1e5).rounded() / 1e5) }
+        let a = rounded(spots.first!), b = rounded(spots.last!), middle = CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
         let hop = VehicleHop(from: a, to: b, dep: -5e8, arr: 5e8, nextSeq: 2, way: HopWayData(path: Polyline.encode([a, b], precision: Polyline.hopPrecision)), mode: .cableway)
         let make = VehicleMake.of(mode: .cableway, category: "PB", operator: "", name: ""), rides = CablewayRides()
         source.vehicles = [MapVehicle(id: "a", hop: hop, make: make, line: ShownLine(category: "PB", number: ""), headsign: "")]
@@ -531,7 +533,8 @@ struct VehicleLayerTests {
         let follower = NSObject()
         model.takeCamera(follower) {}
         model.goAlong(zoom: zoom, by: follower) { middle }
-        let ride = try #require(CablewayRide.all([a, b], on: index).first), rope = ride.at(ride.length / 2).sea, arm = zoom > 15 ? make.arm : CablewayArm.plain
+        // (from near by how much of its way is done, from afar where the timetable has it)
+        let ride = try #require(CablewayRide.all([a, b], on: index).first), rope = zoom > 15 ? ride.at(ride.length / 2).sea : try #require(index.rope(at: middle, toward: .zero)), arm = zoom > 15 ? make.arm : CablewayArm.plain
         func isOnIt(_ l: WorldLead) -> Bool { if case .at(let h) = l { abs(h - (rope - arm)) < 0.5 } else { false } }
         #expect(await until { world.leads.last.map(isOnIt) ?? false }, "\(world.leads.suffix(3)), rope \(rope)")
         #expect(rope > 1100)
