@@ -68,6 +68,25 @@ nonisolated struct VehicleRosterTests {
         #expect(!VehicleMake.climbs(rear: 410, front: 410.1, length: 8.8, before: false) && VehicleMake.climbs(rear: 410.1, front: 410, length: 8.8, before: true))
     }
 
+    /// The small funiculars and cable cars wear their own colours; a chairlift beside them, and a line whose car nobody knows, stays neutral.
+    @Test(arguments: [
+        (Kante_V1_Mode.funicular, "FUN", "Verkehrsbetriebe Luzern AG", "", "others-guetsch/car"), (.funicular, "FUN", "Montreux-Vevey-Riviera (mtgn)", "", "others-mvr/territet"),
+        (.funicular, "FUN", "Montreux-Vevey-Riviera (las)", "", "others-mvr/sonloup"), (.funicular, "FUN", "Montreux-Vevey-Riviera (vcp)", "", "others-mvr/pelerin"),
+        (.funicular, "FUN", "VerticAlp SA", "", "others-verticalp/car"), (.funicular, "FUN", "VerticAlp SA", "21432", "neutral-"),
+        (.funicular, "FUN", "Zugerbergbahn", "", "others-zugerberg/car"), (.funicular, "FUN", "Funiculaire Saint-Imier-Mont-Soleil SA", "", "others-stimier/car"),
+        (.funicular, "FUN", "Niederhornbahn AG", "", "others-beatenberg/car"), (.funicular, "FUN", "Treib-Seelisberg-Bahn", "", "others-treib/car"),
+        (.funicular, "FUN", "Bürgenstock Bahn AG", "", "others-buergenstock/car"), (.funicular, "FUN", "Braunwald-Standseilbahn", "", "others-braunwald/car"),
+        (.funicular, "FUN", "Lugano-Monte San Salvatore", "", "others-salvatore/car"), (.rack, "CC", "Dolderbahn Betriebs AG", "", "others-dolder/"),
+        (.cableway, "PB", "Lauterbrunnen-Mürren", "", "others-gruetschalp/cabin"), (.cableway, "GB", "Marbach-Marbachegg", "", "others-entlebuch/marbachegg"),
+        (.cableway, "PB", "Bergbahnen Sörenberg AG", "", "others-entlebuch/rothorn"), (.cableway, "GB", "Bergbahnen Sörenberg AG", "", "others-entlebuch/rossweid"),
+        (.cableway, "SL", "Bergbahnen Sörenberg AG", "", "neutral-"),
+    ] as [(Kante_V1_Mode, String, String, String, String)])
+    func theSmallOnesHaveTheirOwn(mode: Kante_V1_Mode, category: String, owner: String, line: String, car: String) throws {
+        let fleet = try #require(Self.fleet), m = VehicleMakes(roster: { fleet }).of(mode: mode, category: category, operator: owner, name: line)
+        #expect(!m.looks.isEmpty && m.looks.allSatisfy { fleet.cars[$0.car].id.hasPrefix(car) }, "\(owner) \(line): \(m.looks.map { fleet.cars[$0.car].id })")
+        #expect(m.hangs == (mode == .cableway) && m.facesUp == (mode == .funicular))
+    }
+
     /// A cabin hangs level however steep its rope is, also one with a model of its own; a lift is a small one, and no bus. What runs on rails or a road leans with it.
     @Test func whatHangsStaysLevel() throws {
         let fleet = try #require(Self.fleet), makes = VehicleMakes(roster: { fleet })

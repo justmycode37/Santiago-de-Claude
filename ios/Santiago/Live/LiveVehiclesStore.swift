@@ -222,19 +222,24 @@ final class LiveVehiclesStore {
             guard id == generation, !Task.isCancelled else { return }
             fails += 1
             startPolling(box, id) // (stopped again by the stream's first answer)
-            try? await Task.sleep(for: .seconds(min(60, 2 * pow(2, Double(min(fails - 1, 5))))))
+            try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: 60)))
         }
     }
 
     private func startPolling(_ box: LiveBox, _ id: Int) {
-        guard pollTask == nil else { return }
+        // (`runStream` of a box that was given up before it had begun still comes here: it would take the place of the one that is wanted, and nobody would ask)
+        guard !Task.isCancelled, id == generation, pollTask == nil else { return }
         pollTask = Task { [weak self] in
+            var fails = 0
             while !Task.isCancelled {
                 guard let self, id == generation else { return }
                 var request = Kante_V1_VehiclesRequest()
                 request.bbox = box.proto
-                if let answer = try? await kante.vehicles(request), id == generation, !Task.isCancelled { await apply(answer, id) }
-                try? await Task.sleep(for: .seconds(Self.pollSeconds))
+                let answer = try? await kante.vehicles(request)
+                guard id == generation, !Task.isCancelled else { return }
+                fails = answer == nil ? fails + 1 : 0
+                if let answer { await apply(answer, id) }
+                try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: Self.pollSeconds)))
             }
         }
     }
