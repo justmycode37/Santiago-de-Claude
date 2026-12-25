@@ -387,10 +387,13 @@ struct CablewayTests {
                 let r = rope.at(900 + x, across: rope.half)
                 return try #require(f.point(f.metres(rope.frame.place(r.xy), height: r.z)))
             }
-            // (the darkest or lightest of the few points across it)
-            let land = p.colours(on.map { CGPoint(x: $0.x, y: $0.y - 6) })
-            let most = stride(from: -1.0, through: 1, by: 0.34).map { up in zip(p.colours(on.map { CGPoint(x: $0.x, y: $0.y + up) }), land).reduce(0) { $0 + simd_distance($1.0, $1.1) } / Double(on.count) }
-            return most.max() ?? 0
+            // (pixel by pixel: a rope is hardly wider than one. Of those across it the one that differs most from the land above them)
+            let all = p.bytes, row = 400 * 3 * 4
+            func colour(_ x: Int, _ y: Int) -> SIMD3<Double> { let i = y * row + x * 4; return SIMD3(Double(all[i + 2]), Double(all[i + 1]), Double(all[i])) / 255 }
+            return on.reduce(0.0) { (sum: Double, q: CGPoint) -> Double in
+                let x = Int(q.x * 3), y = Int(q.y * 3), land = colour(x, y - 18)
+                return sum + ((-6...6).map { simd_distance(colour(x, y + $0), land) }.max() ?? 0)
+            } / Double(on.count)
         }
         let none = try await seen([:]), open = try await seen([0: false]), closed = try await seen([0: true]), other = try await seen([7: true])
         #expect(none > 0.03 && abs(none - open) < 0.005 && abs(none - other) < 0.005, "\(none) \(open) \(other)")
