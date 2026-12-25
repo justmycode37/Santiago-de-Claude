@@ -1,7 +1,44 @@
 # Explore
 
-The third page ([layout.md](layout.md)): what one can do today and at the weekend, each with why, when to leave and how long the way is, and below it large tiles, each opening a list. No map; what
+The third page ([layout.md](layout.md)): what one can do today and at the weekend, each on a large photo, with when to leave and how long the way is, and between them large tiles, each opening a list. No map; what
 needs one opens it.
+
+## The page
+
+- **The cover** (`ExploreCover`): what is good for today, one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
+  one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
+  Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised.
+- **A card needs a journey**: as soon as one of them has a time to leave, those without go (`ExploreStore.cover`); an answer that comes late is put behind. Only while nobody has said any (offline) they say how far away they are.
+- **Its lower edge goes over into the page** (`PhotoFinish.End`): the photo grows out of focus, then lighter in a haze of its own colour, and that into white; into the dark page it sinks. The words end above it, and the first tile comes up out of it. With Reduce
+  Transparency without the blur. The opened suggestion's photo ends the same way.
+- It is as high as leaves the first tile, over the whole width, its name above the strip: at rest the strip lies over one photo only, on every iPhone. With very large text the cover fills the screen; its line and its note go before the rest where there is no room.
+- **Before the choice is made**, and where there is nothing more for today, it shows what the season is best for. A card that still waits for its answer has an example or a plain ground and grey words, and cannot be tapped.
+- **A tile opens its list at once.** Where its add-on is off, the tap turns it on: it is free and in the app.
+- "Explore" is not written on it; VoiceOver has it as the page's heading, first of all, then the cards, each with "1 of 4".
+- **Over night**: an opened suggestion belongs to the day it was opened on and closes on another one (what was opened from it stays until one comes back), and the page chooses anew before it shows anything as "today" (`ExploreStore.turnDay`).
+- **The clock and the menu's button** are white as long as a photo lies under the clock (`UnderClock`, `AppModel.isTopOnPhoto`). With Increase Contrast and Reduce Transparency too: the photo is shaded for them (on the map the edge is solid then, `isTopDark`). From photo to photo they stay white: the gap between two is not counted, and they go dark only when none has lain there for a moment.
+
+## The photos
+
+`Resources/Data/Explore/photos.json` says which there are (`ExplorePhotos`): of activities, and of places by the file and id of the data ("ski/murren-schilthorn"), each with author, licence, page, the point every crop keeps in
+sight, its tone, its season and, where checked, one line in each of the app's languages.
+
+- **Which one**: the place's own or none. A town, a castle, a museum or a viewpoint never stands over the photo of another one: without its own, or until that is there, its card is plain, in the tone of the photo to come, and a row without one is a plain row.
+  Only what one *does* has an example (somebody on skis, a hiker, a concert: ski and bike areas, hikes, events), no photo twice as long as there are others. The card and the list's picture then say "Example photo", VoiceOver "The photo is an example."
+- **Of the season** (`isSeasonal`): a hike's and a viewpoint's green photo is tagged `summer` and is not shown from December to April; the hike has an example then, the viewpoint none. Towns, castles and museums keep theirs all year.
+- **Only with a name**: a photo without author, licence or https page is left out as the file is read, and one that cannot be read takes no other with it.
+- **Where from**: the activities and the places most likely suggested are in the app, the others come from Wikimedia Commons when they are shown, at most 40 MB of them stay in the caches (`PhotoFiles`; erased with the search history, also one that is on its way just then). Not in Low Data Mode.
+- **Until it is there** (`Pick.next`, `PhotoPoster`) the example or the plain card stands in its place, and the photo comes softly over it. A place's own line stands only on its own photo.
+- **Another try** (`PhotoShelf`) when one comes back to the page, when the network is back, and once after Wikimedia's pause.
+- **Politely**: only what is on the screen or comes next is asked for, two at a time, none twice at once, nothing that is scrolled by; after a "too many requests" nobody asks for as long as Wikimedia says, else for a minute (`PhotoDoor`). It gets the app's name and version, no address of anybody. Redirects are followed only by https within wikimedia.org, only an `image/…` of at most 6 MB and 40 million pixels is taken.
+- **Memory**: only the part that is shown is decoded, at its size (`PhotoCrop.cut`), one photo after the other on a thread of their own (`PhotoLine`: the system's decoder lets its caller wait, and ten at once held up all of the app's background work); what is on no card any more is held up to 32 MB. The shades are worked in in the same line.
+- **When they are made** (`PhotoStage`): the app keeps its three pages alive, so at the start only the photo the page opens with is made, the others when Explore is first in front. After a memory warning behind another page all of them go, and are made again when one comes back.
+- **White on it** (`PhotoShade`): behind the words, and only there, the photo is multiplied by a shade as deep as white needs on the pixels that lie there: 4.5 : 1, with Increase Contrast 7 : 1. Only the blue of sky and snow keeps its colour in it; every other hue leaves a breath and is nearly neutral, else the shade looks like a filter. The one under the clock has the
+  colour of what lies there. `ExplorePhotosTests` looks at every photo in the app at every crop.
+- **All of that is in the picture** (`PhotoFinish`): shades and soft end are worked into it once, beside the main thread, for its place, its words and the page's colour. Nothing is blurred or blended while the page moves. A little noise in the rounding keeps slow changes of colour without steps.
+- **New ones**: somebody looks at a photo, chooses it, and writes it into `scripts/explore-photos/choice.json` (its line into `lines.json`). `build.py` there loads it from Commons, checks its licence and its width, cuts and shrinks it, and makes sheets
+  to look at; `take.py` brings what was made into the app. Nothing is chosen by a machine.
+- **Whose**: "Photo: author, licence" on the opened suggestion, a link to its page; "Photo credits" at the end of the page and of its lists opens Settings › Acknowledgements › Wikimedia Commons, where each has its page and its licence.
 
 ## Where the suggestions come from
 
@@ -35,7 +72,7 @@ only where the other kinds have nothing. In the ski season skiing comes first, e
 - **Skiing**: December to April, two hours of lifts left on arrival (they usually run from 08:30 to 16:30), at least two lifts. The more lifts, the longer the way may be (45 to 150 minutes).
   With *Lift busyness* on, LiftRadar says from 09:00 how many are open, for four areas an hour at most, and an area with none is left out; else the line says "Ski area · 24 lifts", not that they are open.
 - **Mountain biking**: May to October, two hours of light left.
-- **Hikes**: 1 to 5 hours, nothing difficult, a stop near both ends, back half an hour before sunset, not longer to reach than to walk. Below the height that is usually free of snow in that month: a
+- **Hikes** (on a photo called by the route's own name where the route has only this stage, else by the two towns, "Bern – Münsingen"; opened, with the exact start and end): 1 to 5 hours, nothing difficult, a stop near both ends, back half an hour before sunset, not longer to reach than to walk. Below the height that is usually free of snow in that month: a
   rule of thumb (`snowFree`), not a snow report.
 - **Day trips**: at most 90 minutes away. One of each sort (museums, castles, zoos, towns, viewpoints, and as one sort parks, bridges and fountains) before a second one of any, in turn one with a door and one in the open; of two within 300 m only one.
   - With a door: from 8 km away, open for an hour once one is there, by its own opening hours (below). Where these cannot be read, or say nothing of holidays on a day that is one, if only in some cantons (26 December), or on 24 December, the row says "check the opening hours",
@@ -58,8 +95,10 @@ before those of Saturday. Whether lifts are open is not known days ahead. On a S
 
 The engine is asked only for what is shown (`ExploreStore`): at most fourteen questions at a time, kept for an hour, cancelled when one leaves the page or something lies over it (`AppModel.isOnShow`), not again on every step or in a train (300 m and
 five minutes). A way that leaves within half an hour is asked for again after four minutes, or once one is 100 m further on. The position is rounded to about 100 m. Where
-none is good enough (`LocationService.goodFix`: under two minutes old, under 500 m off) a new one is waited for, three seconds at most (`keepFixGood` renews it while the page is on show; what the page is drawn by is `hasGoodFix`, not every fix), and then the map's middle is taken. What turns out to take too long, or cannot be reached, gives way to the next one, in the same row (`inPlace`). So that nothing goes away under a finger, a suggestion that may still go is a grey row (`isAsked`) until its answer is there, for four seconds at most (`patience`); one within a kilometre is there at once.
-A row that can be read stays while the page is in front: a late answer adds the time, and one that says there is no way, or too long a one, leaves the row with its distance until the page is left.
+none is good enough (`LocationService.goodFix`: under two minutes old, under 500 m off) a new one is waited for, three seconds at most (`keepFixGood` renews it while the page is on show; what the page is drawn by is `hasGoodFix`, not every fix), and then the map's middle is taken. What turns out to take too long, or cannot be reached, gives way to the next one, in the same row (`inPlace`). So that nothing goes away under a finger, a suggestion that may still go is a grey card (`isAsked`) until its answer is there, for four seconds at most (`patience`); one within a kilometre is there at once. Each answer counts as it comes; none waits for the slowest.
+**On the cover** one that says there is no way, or too long a one, or that no lift runs, takes its card away, late or not: "29 km away" on a photo over the whole screen promises nothing. (So it was with Les Prés-d'Orvin: its answer, 74 minutes, came after 4.9 s.) Cards that can be read, up to the one in front, stay until their own answer is there,
+and none changes its place.
+**Of the days to come** a card that can be read stays while the page is in front: a late answer adds the time, and one that says there is no way leaves the card with its distance until the page is left.
 Offline, and where the questions are used up, the line says how far away it is.
 To an event and to a place that opens later it asks for the journey that arrives in time, else, or when that one has left already, for the next one. One that is cancelled or misses a change is no way there. Once the time to leave has gone by it asks again.
 On foot one leaves in time for it, or now. An event whose way nobody has said yet has the time it starts at the end of its row.
@@ -72,4 +111,7 @@ Settings › Privacy says all of this.
 - **Events on certain weekdays** ("Thursdays"): their dates are in words, holidays not said. They are in the list.
 - **Weather and snow**: the app has no source for them, so skiing is suggested by season, hours and lifts, and never as "with snow".
 
-Scenes: `explore`, `explore:2027-07-15T09:00`, `explore-first` (no add-ons), `explore-waiting` (the grey rows, held), `explore-list:hikes` (`ski`, `mtb`, `trips`).
+For pictures with other photos: `-santiago.explore-photos <folder>` with a `photos.json` of its own; `-santiago.explore-turns YES` lets the cover turn by itself.
+
+Scenes: `explore`, `explore:2027-07-15T09:00`, `explore-first` (no add-ons), `explore-waiting` (the grey rows, held), `explore-list:hikes` (`ski`, `mtb`, `trips`), `explore-open:0` (a suggestion opened),
+`explore-in:ar` (in another language, here from right to left), `explore-scrolled:180` (the page so far down; `0,150`: between two photos of the cover), `explore-meter` (late frames, and memory: at the start, on the page, behind the map and after a memory warning there).

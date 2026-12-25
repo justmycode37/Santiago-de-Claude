@@ -1,7 +1,18 @@
 import Foundation
 
 /// The lists behind Explore's tiles; the events have one of their own (`SheetRoute.events`).
-nonisolated enum ExploreList: String, Hashable, Sendable { case ski, mtb, hikes, trips }
+nonisolated enum ExploreList: String, Hashable, Sendable {
+    case ski, mtb, hikes, trips
+
+    var photoKind: String {
+        switch self {
+        case .ski: "ski"
+        case .mtb: "mtb"
+        case .hikes: "hike"
+        case .trips: "trip"
+        }
+    }
+}
 
 /// A row of a list on Explore.
 nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
