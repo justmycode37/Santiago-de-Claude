@@ -1466,4 +1466,552 @@ import Testing
         #expect(delivered.contains(localKey), "bundled/disk tile on a paused host must load immediately via the local lane")
         feed.rest()
     }
+
+    /// Streaming land tiles on consecutive frames must not starve `GroundPicture`/`GroundMaker` from asking for `base` and `relief` vector tiles.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func streamingLandNeverStarvesGroundVectorAsks() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-ground-busy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let seenURLs = OSAllocatedUnfairLock(initialState: [String]())
+        let feed = TileFeed(folder: folder, fetch: { url in
+            seenURLs.withLock { $0.append(url.absoluteString) }
+            try await Task.sleep(for: .seconds(5))
+            return (Data(), 200)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = LandPart(pictures: 16 << 20)
+        try await part.build(gpu)
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        // Seed z6..z9 overview so `LandPart` has active wishes on z10..z14, then mutate `store.version` on every frame.
+        var k = LandGrid.key(9, bern)
+        var chain: [TileKey] = []
+        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
+        for tk in chain.reversed() {
+            let b = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), tk).blob()
+            part.store.put(tk, b, gpu, now: { 0 }) {}
+            for _ in 0..<200 where part.store.slots[tk]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+
+        // Build a stream of valid z10..z12 child tiles under Bern's z9 so `store.put(...)` increments `store.version` (making `due == true`) on every frame.
+        let z10 = LandGrid.key(10, bern)
+        var streamKeys: [TileKey] = [z10]
+        for q in 0..<4 { streamKeys.append(LandGrid.child(z10, q)) }
+        for q in 0..<4 { streamKeys.append(LandGrid.child(LandGrid.child(z10, 0), q)) }
+        for q in 0..<4 { streamKeys.append(LandGrid.child(LandGrid.child(z10, 1), q)) }
+        var streamBlobs: [TileBlob] = []
+        for tk in streamKeys {
+            streamBlobs.append(try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), tk).blob())
+        }
+
+        // Stream one real land tile on every single frame (waiting for async `put` to bump `store.version` before each `prepare` -> `due == true` every frame).
+        var askedBase = false, askedRelief = false
+        for (i, tk) in streamKeys.enumerated() {
+            let prevVer = part.store.version
+            part.store.put(tk, streamBlobs[i], gpu, now: { Double(i) + 1 }) {}
+            for _ in 0..<100 where part.store.version == prevVer { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(part.store.version > prevVer)
+            let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0 + Double(i) * 0.016)
+            _ = part.prepare(frame, ctx)
+            try await Task.sleep(for: .milliseconds(15))
+            let urls = seenURLs.withLock { $0 }
+            askedBase = urls.contains { $0.contains("base.vt") }
+            askedRelief = urls.contains { $0.contains("relief.vt") }
+            if askedBase && askedRelief { break }
+        }
+        #expect(askedBase && askedRelief, "GroundMaker must ask for base and relief promptly even while land tiles arrive on consecutive frames")
+        feed.rest()
+    }
+
+    /// `GroundPicture` copies multiple ready pages in a single blit pass, releases all queued layers when a frame is skipped, and adapts its per-frame copy cap from GPU timing and strain.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureBatchesMultiPageUploadsAndAdaptsToBudget() async throws {
+        // 1. Adaptive cap controller: starts at 2, grows when saturated with GPU < 3 ms & prep < 0.25 ms, shrinks on > 4.5 ms GPU, > 0.35 ms prep, or light mode.
+        #expect(GroundPicture.startBatch == 2)
+        #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: 1.5, prepMs: 0.12, isLight: false) == 3)
+        #expect(GroundPicture.nextBatchLimit(current: 3, lastCopied: 1, gpuMs: 1.5, prepMs: 0.12, isLight: false) == 3, "only grow when batch was saturated")
+        #expect(GroundPicture.nextBatchLimit(current: 3, lastCopied: 3, gpuMs: 1.5, prepMs: 0.40, isLight: false) == 2, "shrink above 0.35 ms prepare")
+        #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 5.2, prepMs: 0.12, isLight: false) == 3, "shrink above 4.5 ms GPU")
+        #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 1.0, prepMs: 0.12, isLight: true) == 3, "shrink under light quality strain")
+        #expect(GroundPicture.nextBatchLimit(current: 1, lastCopied: 1, gpuMs: 8.0, prepMs: 0.50, isLight: true) == 1, "never drop below 1 page/frame")
+        #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: nil, prepMs: 0.12, isLight: false) == 2, "overwritten GPU time must not grow batchLimit")
+        #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: nil, prepMs: 0.40, isLight: false) == 1, "copy-loop prepMs still shrinks when GPU time was overwritten")
+
+        // 2. End-to-end Metal blit: multiple ready pages upload in ONE frame, and skipping `before()` releases all taken layers cleanly.
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-multi-blit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let store = LandStore()
+        let picture = GroundPicture(memory: 48 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.copyPrepBudget = 1.0
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+        // First trigger vector tile requests and wait for background workers to render >= 4 pages into `ready` before copying.
+        var maxCopiedInOneFrame = 0
+        for step in 0..<200 {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(frame, ctx, store, isBusy: false)
+            if picture.took.count >= 4 || step >= 40 {
+                picture.before(cmd, frame, ctx)
+                maxCopiedInOneFrame = max(maxCopiedInOneFrame, picture.lastCopied)
+            }
+            cmd.commit()
+            await cmd.completed()
+            if maxCopiedInOneFrame >= 2 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(maxCopiedInOneFrame >= 2, "GroundPicture must copy >= 2 ready pages in one blit pass (got \(maxCopiedInOneFrame))")
+
+        // Verify skipped frame (`prepare` without `before`): first prove >= 2 layers were actually taken (`born == nil`), then jump away and confirm `prepare` releases every one of them without calling `before`.
+        var skippedKeys: [TileKey] = []
+        for _ in 0..<200 where skippedKeys.count < 2 {
+            feed.deliver()
+            let cmd1 = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd1)
+            _ = picture.prepare(frame, ctx, store, isBusy: false)
+            skippedKeys = picture.pages.layers.compactMap { $0 }.filter { $0.born == nil }.map(\.key)
+            // Intentionally skip `picture.before(...)` and commit empty buffer.
+            cmd1.commit(); await cmd1.completed()
+            if skippedKeys.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(skippedKeys.count >= 2, "must have taken >= 2 born==nil layers before skipping before() (got \(skippedKeys.count))")
+        let away = CLLocationCoordinate2D(latitude: 47.0, longitude: 15.0)
+        let awayCam = MapCamera(middle: away, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        let awayFrame = WorldFrame(awayCam, anchor: LocalFrame(away), shift: 408, rise: 1, time: 2.0)
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = picture.prepare(awayFrame, ctx, store, isBusy: false)
+        cmd2.commit(); await cmd2.completed()
+        #expect(skippedKeys.allSatisfy { !picture.pages.has($0) }, "every skipped born==nil layer must be released on the next prepare")
+        #expect(picture.pages.layers.compactMap { $0 }.allSatisfy { $0.born != nil }, "no uncopied born==nil layer may leak after a skipped frame")
+        feed.rest()
+    }
+
+    /// Cold-start height lookup resolves visible pages without exploding to bogus `z19` pages or spiking `pages.strain` while land overview arrives.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureColdHeightsResolveWithoutZ19StrainExplosion() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-cold-heights-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let store = LandStore()
+        let picture = GroundPicture(memory: 64 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+
+        let lauterbrunnen = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let cam = MapCamera(middle: lauterbrunnen, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        // Frame 1: before overview land has uploaded (`store.slots` empty) — must stay on the flat plane without exploding to z19 or spiking strain.
+        let frame1 = WorldFrame(cam, anchor: LocalFrame(lauterbrunnen), shift: 0, rise: 1, time: 1.0)
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = picture.prepare(frame1, ctx, store, isBusy: false)
+        cmd1.commit(); cmd1.waitUntilCompleted()
+        #expect(picture.pages.strain == 1.0, "empty store must not spike strain (got \(picture.pages.strain))")
+        #expect(picture.pages.wishes.allSatisfy { $0.key.level < 19 }, "empty store must not explode into bogus z19 wishes")
+        #expect(picture.pages.wanted <= 50, "empty store wanted count exploded: \(picture.pages.wanted)")
+
+        // Load bundled z6..z9 overview around Lauterbrunnen and check frames 2..4: cold height burst must resolve within a couple of frames without z19 explosion or strain spike.
+        let ovPath = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/land-overview.bin")
+        let ov = try #require(LandOverview(try Data(contentsOf: ovPath)))
+        let key9 = LandGrid.key(9, lauterbrunnen)
+        var chain: [TileKey] = []
+        var cur = key9
+        while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
+        for k in chain.reversed() {
+            let d = try #require(ov.tile(k))
+            let blob = try #require(try LandMesh(QuantizedMesh(d), k).blob())
+            let prev = store.version
+            store.put(k, blob, gpu, now: { 1.0 }) {}
+            for _ in 0..<200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let hMid = store.height(at: lauterbrunnen) ?? 800
+        for step in 2...4 {
+            let f = WorldFrame(cam, anchor: LocalFrame(lauterbrunnen), shift: hMid, rise: 1, time: 1.0 + Double(step) * 0.016)
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(f, ctx, store, isBusy: false)
+            cmd.commit(); cmd.waitUntilCompleted()
+            #expect(picture.pages.strain == 1.0, "step \(step) spiked strain to \(picture.pages.strain) (wanted=\(picture.pages.wanted))")
+            #expect(picture.pages.wishes.allSatisfy { $0.key.level < 19 }, "step \(step) exploded into bogus z19 wishes")
+        }
+        feed.rest()
+    }
+
+    /// Even when frame wall-clock time already exceeds `heightPrepBudget` (e.g. heavy CPU contention or debug builds), `GroundPicture` guarantees forward progress so `known` resolves and the map can rest.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureColdHeightsAlwaysMakeProgressEvenWhenBudgetIsZero() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-height-progress-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let store = LandStore()
+        let picture = GroundPicture(memory: 48 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.heightPrepBudget = 0 // Simulate every frame already past the burst time budget.
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let ovPath = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/land-overview.bin")
+        let ov = try #require(LandOverview(try Data(contentsOf: ovPath)))
+        var chain: [TileKey] = [], cur = LandGrid.key(9, bern)
+        while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
+        for k in chain.reversed() {
+            let d = try #require(ov.tile(k))
+            let blob = try #require(try LandMesh(QuantizedMesh(d), k).blob())
+            let prev = store.version
+            store.put(k, blob, gpu, now: { 1.0 }) {}
+            for _ in 0..<200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let hMid = store.height(at: bern) ?? 540
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        var resolved = false
+        for step in 1...40 {
+            let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: hMid, rise: 1, time: 1.0 + Double(step) * 0.016)
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(f, ctx, store, isBusy: false)
+            cmd.commit(); cmd.waitUntilCompleted()
+            if !picture.pages.moving && !picture.isAtWork { resolved = true; break }
+        }
+        // Verify heights settled (`late == false`) on a subsequent frame once `store.version` is unchanged.
+        let fFinal = WorldFrame(cam, anchor: LocalFrame(bern), shift: hMid, rise: 1, time: 3.0)
+        let cmdFinal = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdFinal)
+        let stillWorkingOnHeights = picture.prepare(fFinal, ctx, store, isBusy: false)
+        cmdFinal.commit(); await cmdFinal.completed()
+        #expect(resolved || !stillWorkingOnHeights, "GroundPicture must finish resolving cold heights within 40 frames even when heightPrepBudget == 0 (otherwise known stays nil and the map never rests)")
+        feed.rest()
+    }
+
+    /// Warm-start slots published with `sheet == nil` must NOT save stand-ins into `GroundPicture.heights`: once off-main sheets attach, visible pages burst cleanly instead of trickling at 8/frame.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureWarmSheetAttachBurstsNonRealStandInHeights() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-warm-burst-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let ovPath = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/land-overview.bin")
+        let ov = try #require(LandOverview(try Data(contentsOf: ovPath)))
+        var chain: [TileKey] = [], cur = LandGrid.key(9, bern)
+        while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
+        chain.reverse()
+        var blobs: [(TileKey, TileBlob)] = []
+        for k in chain {
+            let d = try #require(ov.tile(k))
+            blobs.append((k, try LandMesh(QuantizedMesh(d), k).blob()))
+        }
+
+        // 1. Seed baked `land-gpu` cache for Bern's z6..z9 overview chain.
+        let cold = LandStore()
+        cold.configureCache(folder: folder)
+        for (k, b) in blobs {
+            cold.put(k, b, gpu, now: { 1 }) {}
+            for _ in 0..<200 where cold.slots[k]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        var allBakedReady = false
+        for _ in 0..<200 where !allBakedReady {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
+                allBakedReady = chain.allSatisfy { FileManager.default.fileExists(atPath: dir.appending(path: "\($0.level)-\($0.x)-\($0.y)").path) }
+            }
+            if !allBakedReady { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        #expect(allBakedReady)
+
+        // 2. Warm store pauses right before attaching off-main sheets; load parent-to-child so every slot publishes with `sheet == nil`.
+        let warm = LandStore()
+        warm.configureCache(folder: folder)
+        var releaseSheets = false
+        warm.beforeWarmSheetAttach = {
+            while !releaseSheets { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+        for (k, b) in blobs {
+            warm.put(k, b, gpu, now: { 1 }) {}
+            for _ in 0..<200 where warm.slots[k] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(warm.slots.count == chain.count && warm.slots.values.allSatisfy { $0.sheet == nil })
+
+        // Offline feed returning 500 so GroundMaker settles without leaving `maker.isAtWork` or `pages.moving` true.
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 500) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let picture = GroundPicture(memory: 64 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.heightPrepBudget = 1.0
+
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        // Prime pageShelf scan + verify stand-ins do not poison `heights` while `sheet == nil`.
+        for step in 1...4 {
+            let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: Double(step))
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(f, ctx, warm, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(picture.pages.wanted > GroundPicture.looks * 2, "view must have > 16 pages so 8/frame trickle would take multiple frames (wanted=\(picture.pages.wanted))")
+
+        // 3. Release off-main sheets (`warm.version` advances) and run 2 `prepare` frames (up to 128 cold lookups vs only 16 at 8/frame): all pages must burst real heights without trickling.
+        let verBefore = warm.version
+        releaseSheets = true
+        for _ in 0..<200 where warm.slots.values.contains(where: { $0.sheet == nil }) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(warm.version > verBefore)
+
+        for step in 0..<2 {
+            let fAfter = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10.0 + Double(step) * 0.2)
+            let cmdAfter = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmdAfter)
+            _ = picture.prepare(fAfter, ctx, warm, isBusy: false)
+            cmdAfter.commit(); await cmdAfter.completed()
+        }
+        #expect(picture.knownLandVersion == warm.version, "warm-start stand-ins must never be saved and must burst as cold lookups once LandSheet attaches (known=\(String(describing: picture.knownLandVersion)), ver=\(warm.version), wanted=\(picture.pages.wanted))")
+        feed.rest()
+    }
+
+    /// When a page's middle has no land, `GroundPicture` uses a `(shift - half)…(shift + half)` stand-in so mountain walls are not frustum-culled, and never caches stale stand-ins when `frame.shift` changes.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureMountainStandInAvoidsCullingAndRefreshesOnShiftChange() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-mtn-standin-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        // Put one far-away slot (Zürich z10) into `store` so `store.slots.isEmpty == false` while Lauterbrunnen has NO loaded land (`store.height(at:) == nil`).
+        let store = LandStore()
+        let zurichZ10 = LandGrid.key(10, CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402))
+        let zSheet = try LandTests.sheet(zurichZ10, 2, low: 400, high: 450) { _, _ in 410 }
+        store.slots[zurichZ10] = LandSlot(zSheet, steps: .init(), place: 0, born: 0)
+
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let picture = GroundPicture(memory: 64 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.heightPrepBudget = 1.0
+
+        // 1. Mountain stand-in: Lauterbrunnen z14.2, 60°, shift 800 m. Compare visible pages against an uncached reference using `shift ± half`.
+        let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let cam = MapCamera(middle: laut, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let frameLow = WorldFrame(cam, anchor: LocalFrame(laut), shift: 800, rise: 1, time: 1.0)
+        for _ in 0..<2 {
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(frameLow, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+        }
+
+        var expectedLow = GroundPages(count: 45)
+        expectedLow.choose(frameLow, sharp: picture.sharp, count: 1, bounds: GroundMaker.Kind.map(dark: false, decks: false).bounds, covers: true, coverFloor: 14) { k in
+            let half = GroundPages.rect(k).width / frameLow.anchor.metre / 2
+            return half < 5000 ? GroundPicture.standInHeight(shift: 800, half: half) : (150, 4700)
+        }
+        #expect(picture.pages.wanted == expectedLow.wanted, "stand-in must use ±half vertical range so mountain walls above shift are not culled (got \(picture.pages.wanted), expected \(expectedLow.wanted))")
+
+        // 2. Raise `frame.shift` from 800 m to 2400 m WITHOUT changing `store.version`: stand-ins must never stay stuck at old shift 800 m.
+        let frameHigh = WorldFrame(cam, anchor: LocalFrame(laut), shift: 2400, rise: 1, time: 2.0)
+        for _ in 0..<2 {
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(frameHigh, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+        }
+
+        var expectedHigh = GroundPages(count: 45)
+        expectedHigh.choose(frameHigh, sharp: picture.sharp, count: 2, bounds: GroundMaker.Kind.map(dark: false, decks: false).bounds, covers: true, coverFloor: 14) { k in
+            let half = GroundPages.rect(k).width / frameHigh.anchor.metre / 2
+            return half < 5000 ? GroundPicture.standInHeight(shift: 2400, half: half) : (150, 4700)
+        }
+        #expect(picture.pages.wanted == expectedHigh.wanted, "stand-ins must refresh when frame.shift changes (got \(picture.pages.wanted), expected \(expectedHigh.wanted))")
+        feed.rest()
+    }
+
+    /// When another z6 root arrives before the land under the camera (`shift == 0`, `store.slots` non-empty, `store.height(at:) == nil`),
+    /// stand-ins must NOT be saved in `heights`, must NOT spend `coldDone`, and must burst real heights as soon as the camera's land arrives.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureAnotherRootFirstDoesNotPoisonHeights() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-other-root-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let z6Zurich = LandGrid.key(6, zurich)
+        // Use the western Swiss z6 root (x=65, lon 2.8°..5.6°, the first root LandTree asks for) — outside Zürich's frustum (`z6Zurich.x == 67`).
+        let otherRoot = TileKey(6, LandGrid.bounds(6).x.lowerBound, Int(z6Zurich.y))
+        try #require(otherRoot != z6Zurich)
+        let otherSheet = try LandTests.sheet(otherRoot, 2, low: 400, high: 500) { _, _ in 450 }
+
+        let store = LandStore()
+        store.slots[otherRoot] = LandSlot(otherSheet, steps: .init(), place: 0, born: 0)
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 500) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let picture = GroundPicture(memory: 64 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.heightPrepBudget = 1.0
+
+        let cam = MapCamera(middle: zurich, zoom: 15.5, pitch: 60, bearing: 15, size: CGSize(width: 402, height: 874))
+        // 1. Prime frames while only the other z6 root is present (`shift == 0`, `store.height(at: zurich) == nil`).
+        for step in 1...4 {
+            let f = WorldFrame(cam, anchor: LocalFrame(zurich), shift: 0, rise: 1, time: Double(step))
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(f, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        // 2. Now Zürich's real z6..z9 overview arrives and `shift` updates to Zürich's real elevation.
+        let ovPath = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/land-overview.bin")
+        let ov = try #require(LandOverview(try Data(contentsOf: ovPath)))
+        var chain: [TileKey] = [], cur = LandGrid.key(9, zurich)
+        while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
+        for k in chain.reversed() {
+            let d = try #require(ov.tile(k))
+            let blob = try LandMesh(QuantizedMesh(d), k).blob()
+            let prev = store.version
+            store.put(k, blob, gpu, now: { 5 }) {}
+            for _ in 0..<200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let hMid = try #require(store.height(at: zurich))
+        for step in 0..<3 {
+            let f = WorldFrame(cam, anchor: LocalFrame(zurich), shift: hMid, rise: 1, time: 10.0 + Double(step) * 0.2)
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(f, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+        }
+        #expect(picture.knownLandVersion == store.version, "another z6 root arriving first must not save stand-in heights and force an 8/frame trickle once Zürich's overview arrives (known=\(String(describing: picture.knownLandVersion)), ver=\(store.version), wanted=\(picture.pages.wanted), strain=\(picture.pages.strain))")
+        feed.rest()
+    }
+
+    /// `GroundPicture.batchLimit` waits until `ring.finished` reaches the frame that actually copied a batch (ignoring earlier stale `ring.gpuTime` and later non-copy frames) and steers by copy-loop time alone.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureWaitsForGPUCompletionBeforeAdaptingBatchLimit() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-batch-ring-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let store = LandStore()
+        let picture = GroundPicture(memory: 48 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.copyPrepBudget = 1.0
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+
+        // Render >= 6 pages into `ready` without calling `before` yet.
+        for _ in 0..<200 where picture.took.count < 6 {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(frame, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        // Seed a completed cheap real blit so `ring.gpuTime` is non-zero and < 3 ms before Frame A copies.
+        let src = try #require(device.makeBuffer(length: 64, options: .storageModeShared))
+        let dst = try #require(device.makeBuffer(length: 64, options: .storageModeShared))
+        let seedCmd = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(seedCmd)
+        if let blit = seedCmd.makeBlitCommandEncoder() {
+            blit.copy(from: src, sourceOffset: 0, to: dst, destinationOffset: 0, size: 64)
+            blit.endEncoding()
+        }
+        seedCmd.commit(); await seedCmd.completed()
+        #expect(picture.batchLimit == GroundPicture.startBatch)
+
+        // 1. Frame A copies a full batch (`startBatch = 2`), but is NOT committed yet (`ring.finished < frameA`).
+        let cmdA = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdA)
+        let frameA = gpu.ring.frame
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        picture.before(cmdA, frame, ctx)
+        #expect(picture.lastCopied == GroundPicture.startBatch)
+        #expect(gpu.ring.finished < frameA)
+
+        // Frame B runs `prepare` under `isLight = true` while Frame A is STILL in flight on GPU: `batchLimit` MUST NOT adapt yet!
+        ctx.quality.isLight = true
+        let cmdB = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdB)
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        #expect(picture.batchLimit == GroundPicture.startBatch, "batchLimit must not adapt before copy frame \(frameA) finishes on GPU (finished=\(gpu.ring.finished), limit=\(picture.batchLimit))")
+
+        func finish(_ cmd: any MTLCommandBuffer, frame targetFrame: Int) async throws {
+            cmd.commit()
+            await cmd.completed()
+            for _ in 0..<200 where gpu.ring.finished < targetFrame { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        // Complete Frame A (`ring.finished == frameA`): Frame C's `prepare` sees Frame A finished and adapts `batchLimit`.
+        try await finish(cmdA, frame: frameA)
+        #expect(gpu.ring.finished == frameA)
+        let cmdC = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdC)
+        let frameC = gpu.ring.frame
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        #expect(picture.batchLimit == GroundPicture.startBatch - 1, "batchLimit must adapt once copy frame \(frameA) finishes on GPU")
+        cmdB.commit(); await cmdB.completed()
+        try await finish(cmdC, frame: frameC)
+
+        // 2. Non-copy frame overwrite guard: a subsequent non-copy frame finishing past the copy frame must NOT falsely grow `batchLimit` from non-copy `gpuTime`.
+        ctx.quality.isLight = false
+        let limitBefore = picture.batchLimit
+        let cmdD = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdD)
+        let frameD = gpu.ring.frame
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        picture.before(cmdD, frame, ctx)
+        #expect(picture.lastCopied == limitBefore)
+        let cmdE = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdE)
+        let frameE = gpu.ring.frame
+        if let blit = cmdE.makeBlitCommandEncoder() {
+            blit.copy(from: src, sourceOffset: 0, to: dst, destinationOffset: 0, size: 64)
+            blit.endEncoding()
+        }
+        // Complete BOTH Frame D (copy) and Frame E (non-copy cheap blit) before Frame F's `prepare`.
+        try await finish(cmdD, frame: frameD)
+        try await finish(cmdE, frame: frameE)
+        #expect(gpu.ring.finished == frameE)
+        let cmdF = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdF)
+        _ = picture.prepare(frame, ctx, store, isBusy: false)
+        cmdF.commit(); await cmdF.completed()
+        #expect(picture.batchLimit == limitBefore, "non-copy frame E's cheap gpuTime must never grow batchLimit")
+        // Verify a non-copy frame resets `lastCopyPrepMs` to 0 so unrelated `prepare` work cannot shrink `batchLimit`.
+        let away = CLLocationCoordinate2D(latitude: 47.0, longitude: 15.0)
+        let awayFrame = WorldFrame(MapCamera(middle: away, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(away), shift: 408, rise: 1, time: 2.0)
+        let cmdG = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmdG)
+        _ = picture.prepare(awayFrame, ctx, store, isBusy: false)
+        cmdG.commit(); await cmdG.completed()
+        #expect(picture.lastCopyPrepMs == 0, "a frame without copies must report 0 ms copy-loop prep")
+        feed.rest()
+    }
 }

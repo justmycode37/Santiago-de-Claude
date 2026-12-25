@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import Metal
+import QuartzCore
 import simd
 
 /// The ground's picture: a fixed number of pages in one texture array, and the table that says where each is (`GroundPages`). The land and the roofs read
@@ -18,13 +19,28 @@ final class GroundPicture {
     private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
-    /// The page this frame copies, and its layer.
-    private var coming: (key: TileKey, layer: Int)?
+    /// The pages this frame copies, and their layers.
+    private var coming: [(key: TileKey, layer: Int)] = []
+    /// Scratch buffer of ready page keys sorted by priority for this frame's copy loop.
+    private var readyKeys: [TileKey] = []
+    /// Adaptive per-frame copy cap: starts conservatively at 2 for slower iPhone blits and grows up to 6 while GPU & prepare budgets have room.
+    static let minBatch = 1, startBatch = 2, maxBatch = 6
+    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame, and for extra cold page height lookups beyond the per-frame floor.
+    static let defaultCopyPrepBudget = 0.00015, defaultHeightPrepBudget = 0.00015
+    /// Overridable by tests so batching and cold-height progress do not depend on wall-clock load.
+    var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
+    var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
+    private(set) var batchLimit = GroundPicture.startBatch
+    private(set) var lastCopied = 0
+    /// In-flight copy batch waiting for its GPU frame (`ring.finished >= frame`) before steering `batchLimit`, plus recent copy frames with their counts and copy-loop durations.
+    private var pendingBatch: (count: Int, frame: Int, prepMs: Double)?
+    private var copyFrames: [(frame: Int, count: Int, prepMs: Double)] = []
+    private(set) var lastCopyPrepMs = 0.0
     /// How many lost frames it knows of (`WorldRing.lost`).
     private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
     private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
-    static let looks = 6
+    static let looks = 8
     /// The state of the land all of them were looked up in; nil: not yet.
     private var known: Int?
 
@@ -51,6 +67,23 @@ final class GroundPicture {
     func configure(styleHashes: GroundMaker.StyleHashes) { maker.styleHashes = styleHashes }
     /// Whether off-main style hashes have been installed (exposed for tests).
     var hasPrecomputedStyleHashes: Bool { maker.styleHashes != nil }
+    /// Latest `LandStore.version` whose visible page heights have all resolved (`nil` while lookups are still trailing; exposed for tests).
+    var knownLandVersion: Int? { known }
+
+    /// Updates the adaptive per-frame copy cap from the previous copy frame's measured GPU and copy-loop durations and quality strain.
+    /// When `gpuMs` is nil (a later non-copy frame overwrote `ring.gpuTime`), the cap never grows without a measured copy GPU time.
+    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double?, prepMs: Double = 0, isLight: Bool) -> Int {
+        guard lastCopied > 0 else { return current }
+        if isLight || (gpuMs.map { $0 > 4.5 } ?? false) || prepMs > 0.35 { return max(minBatch, current - 1) }
+        if let gpuMs, gpuMs > 0, gpuMs < 3.0, prepMs < 0.25, lastCopied >= current { return min(maxBatch, current + 1) }
+        return current
+    }
+
+    /// Vertical stand-in interval around `shift` when no real terrain height is loaded under a page.
+    /// Uses `shift ± half` so mountain walls are not frustum-culled while avoiding `z19` explosions.
+    static func standInHeight(shift: Double, half: Double) -> (Double, Double) {
+        (max(min(150, shift), shift - half), min(max(4700, shift), shift + half))
+    }
 
     /// - Parameters:
     ///   - store: whose heights say where a page is
@@ -66,32 +99,79 @@ final class GroundPicture {
             maker.clear(keeping: true)
         }
         let ring = world.gpu.ring
-        for n in ring.lost(&told) { pages.lost(n) }
-        // (the last frame was not drawn after all)
-        if let c = coming { pages.leave(c.key); coming = nil }
+        for n in ring.lost(&told) {
+            pages.lost(n)
+            copyFrames.removeAll { $0.frame == n }
+            if pendingBatch?.frame == n { pendingBatch = nil }
+        }
+        // (the last frame was not drawn after all: release every layer taken for it)
+        if !coming.isEmpty {
+            for c in coming { pages.leave(c.key) }
+            coming.removeAll(keepingCapacity: true)
+        }
+        if let batch = pendingBatch, ring.finished >= batch.frame {
+            if let measured = copyFrames.last(where: { $0.frame == ring.finished }) {
+                batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: measured.count, gpuMs: ring.gpuTime * 1000, prepMs: measured.prepMs, isLight: world.quality.isLight)
+            } else {
+                batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: batch.count, gpuMs: nil, prepMs: batch.prepMs, isLight: world.quality.isLight)
+            }
+            pendingBatch = nil
+            copyFrames.removeAll { $0.frame <= ring.finished }
+        }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
-        var left = isBusy ? 1 : Self.looks, late = false
+        let minLooks = isBusy ? 1 : Self.looks, minCold = isBusy ? 1 : 4
+        var left = minLooks, coldDone = 0, late = false
+        let maxCold = isBusy ? 1 : 64, heightStart = CACurrentMediaTime()
         let version = store.version, metre = frame.anchor.metre
-        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }) { [self] k in
+        // Uncounted coarse covers are disabled while the flat map's sight covers the ground or in Low Data Mode.
+        // Vector maps clamp `z15..z19` covers at `z14` (zero extra server requests) and only request `< z14` covers when >= 4 bare pages share one (e.g. zoom-out to z12).
+        let allowCovers = !world.lean && world.sight.counts <= 0
+        let coverFloor = kind == .photo ? GroundPages.first : 14
+        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }, covers: allowCovers, coverFloor: coverFloor) { [self] k in
             let old = heights[k]
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
             guard half < 5000 else { return (150, 4700) }
-            if left == 0 {
-                late = true
-                // (one that was never looked up lies within what is above it)
-                return old.map { ($0.low, $0.high) } ?? heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? (150, 4700)
+            let standIn = Self.standInHeight(shift: frame.shift, half: half)
+            if let old {
+                if left == 0 { late = true; return (old.low, old.high) }
+                left -= 1
+            } else {
+                if store.slots.isEmpty { return standIn }
+                // Guarantee at least `minCold` real cold lookups per frame before applying the time cap so a loaded CPU can never livelock `known == nil`.
+                if coldDone >= maxCold || (coldDone >= minCold && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                    late = true
+                    return heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? standIn
+                }
             }
-            left -= 1
             let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
-            let out = store.height(at: middle).map { (max(150, $0 - half), min(4700, $0 + half)) } ?? (150, 4700)
+            guard let h = store.height(at: middle) else {
+                // Never save a stand-in, count it in `coldDone`, or set `late` so warm starts, another z6 root, shift changes, and border tiles stay exact.
+                return old.map { ($0.low, $0.high) } ?? standIn
+            }
+            if old == nil { coldDone += 1 }
+            let out = (max(150, h - half), min(4700, h + half))
             heights[k] = (out.0, out.1, version)
             return out
         }
         var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
         if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
-        // (its layer is taken before the table is written, so that this frame does not look for another page in it)
-        if let next = maker.next(pages.wishes), let layer = pages.take(next.key, count: ring.frame) { (coming, again) = ((next.key, layer), true) }
+        // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
+        let cap = world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit
+        maker.collectReady(pages.wishes, into: &readyKeys)
+        if !readyKeys.isEmpty {
+            let copyStart = CACurrentMediaTime()
+            for key in readyKeys {
+                if coming.count >= cap { break }
+                if !coming.isEmpty, CACurrentMediaTime() - copyStart >= copyPrepBudget { break }
+                guard let layer = pages.take(key, count: ring.frame) else { continue }
+                coming.append((key, layer))
+                again = true
+            }
+            lastCopyPrepMs = coming.isEmpty ? 0 : (CACurrentMediaTime() - copyStart) * 1000
+        } else {
+            lastCopyPrepMs = 0
+        }
         pages.fill(frame)
         write(frame, world)
         return again
@@ -102,18 +182,29 @@ final class GroundPicture {
         awaitsDecks && kind != .photo ? wishes.filter { $0.key.level < BridgePart.level } : wishes
     }
 
-    /// Copies what is ready into its layers.
+    /// Copies ready pages queued this frame in a single blit pass.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        // (one page of 1.1 MB is all a frame uploads)
-        guard let texture, let (key, layer) = coming, let next = maker.next(pages.wishes), next.key == key, let e = commands.makeBlitCommandEncoder() else { return }
-        let n = GroundPages.full
-        e.copy(from: next.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
-               to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-        e.generateMipmaps(for: views[layer])
+        guard let texture, !coming.isEmpty, let e = commands.makeBlitCommandEncoder() else { return }
+        let n = GroundPages.full, count = world.gpu.ring.frame
+        var copied = 0
+        for (key, layer) in coming {
+            guard let buffer = maker.takeReady(key, frame: count) else {
+                pages.leave(key)
+                continue
+            }
+            e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+                   to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            e.generateMipmaps(for: views[layer])
+            pages.made(key, at: frame.time, count: count)
+            copied += 1
+        }
         e.endEncoding()
-        coming = nil
-        maker.sent(world.gpu.ring.frame)
-        pages.made(key, at: frame.time, count: world.gpu.ring.frame)
+        coming.removeAll(keepingCapacity: true)
+        lastCopied = copied
+        if copied > 0 {
+            if pendingBatch == nil || copied > pendingBatch!.count { pendingBatch = (copied, count, lastCopyPrepMs) }
+            copyFrames.append((count, copied, lastCopyPrepMs))
+        }
     }
 
     /// The colour of the ground, and of roofs, where there is no picture: the flat map's (`MapStyle.ground`).
@@ -128,7 +219,7 @@ final class GroundPicture {
         h.plain = SIMD4(Self.plain(world.look), 1)
         h.near = Float(pages.near / Double(1 << GroundPages.first))
         h.finest = Int32(pages.finest)
-        h.high = Float(frame.eye.z + frame.shift * frame.rise)
+        h.high = Float(frame.eye.z + frame.shift * frame.order)
         h.most = Int32((kind?.last ?? GroundPages.last) - GroundPages.first)
         if let v = world.sight.view?.seen(from: frame) { h.sight = (SIMD4(v.columns.0, 1), SIMD4(v.columns.1, world.sight.counts), SIMD4(v.columns.2, 0)) }
         // (the land and its pictures end some way beyond the border: there it goes over into the air)
@@ -155,7 +246,15 @@ final class GroundPicture {
     }
 
     /// The pages stay as they are (their memory is fixed); what is only on its way goes.
-    func shrink() { maker.clear() }
+    func shrink() {
+        for c in coming { pages.leave(c.key) }
+        coming.removeAll(keepingCapacity: true)
+        pendingBatch = nil
+        copyFrames.removeAll(keepingCapacity: true)
+        lastCopied = 0
+        lastCopyPrepMs = 0
+        maker.clear()
+    }
 
     /// Seconds the pages took to make, in the background.
     var took: [Double] { maker.took }

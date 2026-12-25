@@ -243,6 +243,27 @@ struct WorldLineTests {
         }
     }
 
+    /// It is as wide as it is to be up to both edges, though the ground is nearer to the eye at the lower one; and one that lies 18 m under the ground is not seen, not at its upper edge either.
+    @Test(arguments: [WorldFrame.flat + 0.01, 2.4, 2.74, 3, 5, 8, 12]) func aLineHasBothItsEdgesAsTheMapGetsFlat(pitch: Double) async throws {
+        final class Deep: WorldDecks {
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { (522, 1) }
+        }
+        let line = Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]]), width: 10.5)
+        /// Points of the screen below the line's middle, all of them where it has its full colour (the outermost pixel is soft), and how many of the columns are blue there.
+        func seen(_ p: WorldPicture, _ middle: CGPoint) -> [Int] {
+            stride(from: -4.0, through: 4, by: 0.5).map { y in p.colours(stride(from: 30.0, through: 150, by: 10).map { CGPoint(x: middle.x - $0, y: middle.y + y) }).count { $0.z > 0.9 && $0.x < 0.1 } }
+        }
+        try await draw([line], pitch: pitch) { p, at in
+            let s = seen(p, try at(0, 40, 0))
+            #expect(s.allSatisfy { $0 == 13 }, "\(s)")
+        }
+        guard pitch <= 3 else { return }
+        try await draw([line], pitch: pitch, decks: Deep()) { p, at in
+            let s = seen(p, try at(0, 40, -18))
+            #expect(s.allSatisfy { $0 == 0 }, "\(s)")
+        }
+    }
+
     /// 60 m over the ground on a bridge, and on the ground where it is a path.
     @Test func aBridgeCarriesTheLine() async throws {
         final class Bridge: WorldDecks {
