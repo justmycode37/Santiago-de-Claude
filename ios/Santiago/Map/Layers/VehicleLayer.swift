@@ -277,7 +277,11 @@ final class VehicleLayer: MapLayer {
             (placed, isSettling) = ([], false)
             let perMetre = (scene.tilted ? 2 : 1) / camera.metresPerPoint
             for v in list {
-                guard let s = source.layout.shown[v.id], let p = project.point(s.coordinate, height: scene.height(s)), picture.contains(p) else { continue }
+                guard let s = source.layout.shown[v.id] else { continue }
+                // (the one that is followed or open: in a tunnel, not on the mountain over it)
+                let isUnder = scene.world != nil && scene.isMarked(v.id) && v.make.rail && source.layout.isUnder(v)
+                if v.id == led { surface.host.stood(scene.lead(s, at: s.coordinate, under: isUnder)) }
+                guard let p = project.point(s.coordinate, height: scene.height(s, under: isUnder)), picture.contains(p) else { continue }
                 fastest = max(fastest, s.speed * perMetre)
                 seen.insert(v.id)
                 if behind.contains(v.id), !scene.isMarked(v.id) { glyph(v.id).hide(); continue }
@@ -306,6 +310,7 @@ final class VehicleLayer: MapLayer {
             } else if let led, let n = placed.firstIndex(where: { $0.vehicle.id == led }) {
                 placed[n] = source.layout.again(placed[n], decks: decks)
             }
+            if let led, let p = placed.first(where: { $0.vehicle.id == led }) { surface.host.stood(scene.lead(p)) }
             isComing = isComing || source.layout.isEasing
             if surface.isMoving, scene.paints {
                 scene.until = CACurrentMediaTime() + Self.newWork
@@ -524,10 +529,23 @@ final class VehicleLayer: MapLayer {
         /// - Parameter height: metres above the map's plane
         func point(_ c: CLLocationCoordinate2D, height: Double = 0) -> CGPoint? { project.point(c, height: height).map(place) }
         /// How high one is that is a single point; between its places it goes about straight.
-        func height(_ v: VehicleMotion.Shown) -> Double {
+        func height(_ v: VehicleMotion.Shown, under: Bool = false) -> Double {
             guard let world else { return 0 }
             let d = LiveGeo.xy(v.hop.to, from: v.hop.from)
-            return world.height(at: v.coordinate, toward: SIMD2(d.x, d.y), v.hop.mode, under: false)
+            return world.height(at: v.coordinate, toward: SIMD2(d.x, d.y), v.hop.mode, under: under)
+        }
+        /// How high the one stands that the camera goes along with: as it is drawn.
+        func lead(_ v: VehicleMotion.Shown, at c: CLLocationCoordinate2D, under: Bool) -> WorldLead {
+            guard let world else { return .land }
+            let d = LiveGeo.xy(v.hop.to, from: v.hop.from)
+            guard let sea = world.stand(at: c, toward: SIMD2(d.x, d.y), v.hop.mode, under: under)?.sea else { return .unknown }
+            // (in a tunnel whose rails are not known yet that is the land over it: not up there for the moment until they are)
+            if under, let top = world.land(at: c), abs(sea - top) < 0.5 { return .unknown }
+            return .at(sea)
+        }
+        func lead(_ p: VehicleLayout.Placed) -> WorldLead {
+            guard world != nil, let h = heights(p), let rear = p.along.first?.0, let front = p.along.last?.1 else { return lead(p.shown, at: p.middle, under: p.tunnel.contains(true)) }
+            return .at(h.at((rear + front) / 2, now: CACurrentMediaTime()).sea)
         }
         /// The heights of the way it lies on, when they are known.
         func heights(_ p: VehicleLayout.Placed) -> RideHeights? {
@@ -536,7 +554,7 @@ final class VehicleLayer: MapLayer {
         }
         /// How high the middle of one is.
         func height(_ p: VehicleLayout.Placed, _ h: RideHeights?) -> Double {
-            guard let world, let h, let rear = p.along.first?.0, let front = p.along.last?.1 else { return height(p.shown) }
+            guard let world, let h, let rear = p.along.first?.0, let front = p.along.last?.1 else { return height(p.shown, under: p.tunnel.contains(true)) }
             return world.up(h.at((rear + front) / 2, now: CACurrentMediaTime()).sea)
         }
         /// Whether any of it is under the ground: as its heights say, which are what it is drawn by; until they are known, as OpenStreetMap says.
