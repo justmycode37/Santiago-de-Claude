@@ -20,7 +20,7 @@ The whole world has one look: every shape, height and place is true, and every e
   stays where it is, and as sharp.
 - **A shader says how much of it a thing gets**: `softly(colour, share)` in place of `float4(colour, 1)`. Houses 1, landmarks 0.4 (their ornaments are finer than a wall), a station's walls and
   roofs 1, sheets of glass 0.6, bridges 1 without what is painted on their decks. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
-- **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls.
+- **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls; a bridge has none, so its walls are 1.45 times as light there (`bridgeWall`), built from the survey or a landmark. What runs over it has the ground's own tones (`wayTone`).
 - Tried and left out: shade drawn from the depth picture (a rim round every outline), corners cut off the houses themselves (many triangles, hardly to be seen), and the same softness for retaining walls and cut edges of the land (hardly to be seen either).
 
 ## One map, two pictures

@@ -88,24 +88,24 @@ enum BridgeShader {
             } else if (in.tone < 2) {
                 // A pale bed with two rails.
                 float gauge = in.tone == 0 ? 0.7175 : 0.5;
-                way = dark ? float3(0.145) : float3(0.78);
+                way = wayTone(kBed, dark);
                 float rail = lineOf(x - gauge, 0.09, pixel, 1.1) * (1 - 0.75 * smoothstep(0.12, 0.7, pixel));
-                way = mix(way, dark ? float3(0.55) : float3(0.64), rail);
+                way = mix(way, wayTone(kRail, dark), rail);
                 on = saturate((in.edge + 0.25 - x) / pixel + 0.5);
             } else if (in.tone == 7) {
                 // Rails in a road.
-                way = dark ? float3(0.22) : float3(1);
-                way = mix(way, dark ? float3(0.45) : float3(0.68), lineOf(x - 0.5, 0.07, pixel, 1.0) * (1 - 0.6 * smoothstep(0.12, 0.7, pixel)));
+                way = wayTone(kRoad, dark);
+                way = mix(way, wayTone(kRailInRoad, dark), lineOf(x - 0.5, 0.07, pixel, 1.0) * (1 - 0.6 * smoothstep(0.12, 0.7, pixel)));
                 on = 1;
             } else if (in.tone < 5) {
                 // White between two fine grey lines.
-                way = dark ? (in.tone == 2 ? float3(0.267) : float3(0.22)) : float3(1);
+                way = wayTone(in.tone == 2 ? kMotorway : kRoad, dark);
                 float line = lineOf(x - in.edge, 0.12, pixel, 1.0) * (in.tone == 4 ? 0.7 : 1);
-                way = mix(way, dark ? float3(0.065) : float3(in.tone == 2 ? 0.737 : 0.808), line);
+                way = mix(way, wayTone(in.tone == 2 ? kMotorwayEdge : kRoadEdge, dark), line);
                 on = saturate((in.edge + 0.06 - x) / pixel + 0.5);
             }
             // Flat it has the colour it is given, as the land has.
-            way *= (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (1 - full)) * (dark || w.satellite > 0 ? 1 : 1 - 0.022 * w.rise);
+            way *= wayLight(w, light);
             c = mix(c, way, on);
             soft = 1 - on;
         }

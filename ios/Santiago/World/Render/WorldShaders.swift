@@ -132,6 +132,17 @@ enum WorldShaders {
     /// The walls of a bridge, one that is built from the survey and one that has a model of its own.
     inline float3 bridgeWall(constant World& w) { return w.wall.rgb * (w.dark > 0.5 ? kBridgeWall : 1.0); }
 
+    /// What runs over a bridge, in the colour the ground's picture has it on the land; in the order of `LandmarkIndex.ways`.
+    constant int kBed = 1, kRail = 2, kRoad = 3, kRoadEdge = 4, kMotorway = 5, kMotorwayEdge = 6, kRailInRoad = 7;
+    inline float3 wayTone(int way, bool dark) {
+        const float tones[7][2] = {{0.78, 0.145}, {0.64, 0.55}, {1, 0.22}, {0.808, 0.065}, {1, 0.267}, {0.737, 0.065}, {0.68, 0.45}};
+        return float3(tones[way - 1][dark]);
+    }
+    /// Flat it has the colour it is given, as the land has. `light`: how much a face looks to the sun, 0…1.
+    inline float wayLight(constant World& w, float light) {
+        return (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (0.5 - 0.5 * w.sun.z)) * (w.dark > 0.5 || w.satellite > 0 ? 1 : 1 - 0.022 * w.rise);
+    }
+
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
