@@ -5,7 +5,9 @@ extension PresentationDetent {
     static let peek = PresentationDetent.height(76)
     static let halfShare = 0.52, half = PresentationDetent.fraction(halfShare)
     /// Under way: what to do now (so high) with the buttons under it.
-    static func now(_ content: CGFloat) -> CGFloat { min(360, max(216, (content / 12).rounded(.up) * 12 + 100)) }
+    static func now(_ content: CGFloat) -> CGFloat { min(nowMost, max(216, (content / 12).rounded(.up) * 12 + nowFoot)) }
+    /// As high as that gets, and what of it the buttons and the edges take.
+    static let nowMost: CGFloat = 360, nowFoot: CGFloat = 100
     /// Up to the trip's card: a strip of the map with the route stays in sight below it, a narrower one where the card is tall.
     /// - Parameters:
     ///   - card: its lower edge (`AppModel.topCard`), 0 while it is not known yet

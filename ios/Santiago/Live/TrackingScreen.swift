@@ -33,7 +33,7 @@ struct TrackingScreen: View {
                                     TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
                                     steps(trip)
                                 }
-                                if !hasHintAtHead { placeHint }
+                                if !hasHintAtHead { placeHint(isShort: false) }
                                 noticeHint
                             }
                             .modifier(UnderNow(low: size.isAccessibilitySize ? nil : PresentationDetent.now(app.nowHeight), isUnseen: isLow))
@@ -88,14 +88,16 @@ struct TrackingScreen: View {
     /// (with its own padding)
     private var isPinned: Bool { !size.isAccessibilitySize && TripList.pins(head: headHeight + 36, sheet: halfSheet) }
     private var hasPlaceHint: Bool { tracking.gpsOff || tracking.gpsRough }
-    /// What keeps the app from knowing where they are is told with what to do now, but where only a little of the journey would be left to see.
-    private var hasHintAtHead: Bool { !isWhole && (isLow || !isPinned) }
-    private var nowHeight: CGFloat { headHeight > 0 ? headHeight + (hasPlaceHint && hintHeight > 0 ? hintHeight + 20 : 0) : 0 }
+    /// What keeps the app from knowing where they are is told with what to do now, in short; but not where only a little of the journey would be left to
+    /// see, nor where the lowest height has no room for both.
+    private var hasHintAtHead: Bool { !isWhole && (!isPinned || isLow && fitsHint) }
+    private var fitsHint: Bool { TripList.fits(head: headHeight, hint: hintHeight, lowest: PresentationDetent.nowMost - PresentationDetent.nowFoot) }
+    private var nowHeight: CGFloat { headHeight > 0 ? headHeight + (hasPlaceHint && hintHeight > 0 && (fitsHint || !isPinned) ? hintHeight + TripList.gap : 0) : 0 }
 
     private var now: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: TripList.gap) {
             TripNowHead().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
-            if hasHintAtHead, hasPlaceHint { placeHint.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hintHeight = $0 } }
+            if hasHintAtHead, hasPlaceHint { placeHint(isShort: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hintHeight = $0 } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -128,9 +130,9 @@ struct TrackingScreen: View {
     }
 
     /// What keeps the app from saying where to go, and the way to change it; the first one that is so.
-    @ViewBuilder private var placeHint: some View {
+    @ViewBuilder private func placeHint(isShort: Bool) -> some View {
         if tracking.gpsOff {
-            hint("Location is off: the journey is followed by its timetable.", detail: blind, "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
+            hint("Location is off: the journey is followed by its timetable.", detail: isShort ? nil : blind, "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
         } else if tracking.gpsRough {
             hint("Precise location is off: the journey is followed by its timetable.", "Use exact location") { app.location.askForPrecise() }
         }

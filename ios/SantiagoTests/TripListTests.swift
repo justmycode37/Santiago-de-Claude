@@ -27,6 +27,8 @@ struct TripListTests {
         #expect(Ask(height: .whole, current: 3, isPinned: false).place == .step(3))
         #expect(TripList.pins(head: 120, sheet: 440))
         #expect(!TripList.pins(head: 190, sheet: 440))
+        #expect(TripList.fits(head: 110, hint: 110, lowest: 260))
+        #expect(!TripList.fits(head: 110, hint: 150, lowest: 260), "nothing scrolls there: what does not fit comes after the journey")
     }
 
     @Test func followsTheTripButNotOutOfAHand() {

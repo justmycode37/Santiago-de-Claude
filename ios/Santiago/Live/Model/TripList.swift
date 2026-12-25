@@ -29,6 +29,11 @@ nonisolated enum TripList {
 
     /// What to do now stays over the list, but where it would take more than two fifths of the sheet (very large text, a small iPhone).
     static func pins(head: CGFloat, sheet: CGFloat) -> Bool { head <= sheet * 0.4 }
+
+    /// Between what to do now and a hint under it.
+    static let gap: CGFloat = 20
+    /// Whether the lowest height, where nothing scrolls, has room for both.
+    static func fits(head: CGFloat, hint: CGFloat, lowest: CGFloat) -> Bool { head + gap + hint <= lowest }
 }
 
 /// Keeps the list at the step under way, but never takes it out of somebody's hand: what they have scrolled to stays until they have let it alone for
