@@ -19,6 +19,10 @@ OF_TLM = {"Luftseilbahn": TRAM, "Gondelbahn": GONDOLA, "Sesselbahn": CHAIR, "Ski
 USUAL = {TRAM: (8.0, 1, 2, 0, 2.8e-4, 6.0), GONDOLA: (6.1, 1, 0, 8, 6.7e-4, 5.5), CHAIR: (5.6, 1, 0, 4, 6.5e-4, 4.6), MIXED: (6.1, 1, 0, 6, 6.7e-4, 5.0), FUNITEL: (9.0, 2, 0, 24, 4.0e-4, 8.0), DRAG: (2.6, 1, 0, 2, 5.0e-4, 4.4), GOODS: (0.0, 1, 1, 0, 2.5e-4, 1.5)}
 # Metres between the vehicles of one direction.
 APART = {GONDOLA: 90, CHAIR: 30, MIXED: 50, FUNITEL: 160, DRAG: 12}
+# Lines that run and that the survey does not have yet, from OpenStreetMap's way: which kind, how many supports (0: not known), and by whose word. Where these stand is not known: they are put where the land asks for them.
+NEWER = {1595381836: ("Luftseilbahn", 3, "Wiler - Weissenried, since 13 December 2026: srf.ch, imticker.ch"), 1335953873: ("Sesselbahn", 0, "replaces Greppon Blanc 3, Les Chottes and La Meina in 2026: remontees-mecaniques.net")}
+# Ropes of the survey that a newer line has replaced, though neither the survey nor OpenStreetMap says so.
+REPLACED = {"2476D8C4": "Greppon Blanc 3", "7A136DD7": "Les Chottes"}
 NEAR = 30  # metres two sources may have one line apart
 PULL_3S = 2.8e-4  # of a cabin's that runs on ropes of its own, as a tram's does
 # Metres the rope has to be above the land for what hangs on it to pass (a person on a drag lift stands on the snow).
@@ -61,14 +65,70 @@ class Index:
 
 
 def gone(ropes, mapped):
-    """Why a rope is not to be drawn, for each that is out of use or taken down: the survey says so; OpenStreetMap has a line there and none that runs; or it is a drag lift that no map but the survey's has (of 100 others 97 are there)."""
+    """Why a rope is not to be drawn, for each that is out of use or taken down: the survey says so; OpenStreetMap has a line there and none that runs; a newer line replaced it; or it is a lift that OpenStreetMap does not have (it has 99 of 100) and that the laser scan does not show either."""
     at, out = Index([m["line"] for m in mapped]), {}
     for r in ropes:
-        there = [mapped[k]["runs"] for k in at.near(r["points"]) if share(r["points"], mapped[k]["line"])[0] > 0.5]
+        beside_ = [mapped[k] for k in at.near(r["points"]) if share(r["points"], mapped[k]["line"])[0] > 0.5]
+        there = [m["runs"] for m in beside_]
         if r["closed"]: out[r["id"]] = "the survey has them as out of service"
         elif there and not any(there): out[r["id"]] = "OpenStreetMap has them as disused, abandoned or razed"
-        elif not there and OF_TLM[r["kind"]] == DRAG: out[r["id"]] = "drag lifts that OpenStreetMap does not have"
+        elif "Zauberteppich" in r["name"] or beside_ and all(m["tags"].get("aerialway") == "magic_carpet" for m in beside_): out[r["id"]] = "moving carpets, without a rope"
+        elif r["id"][:8] in REPLACED: out[r["id"]] = "replaced by a newer line"
+        elif not there and OF_TLM[r["kind"]] == DRAG and not stands(r): out[r["id"]] = "drag lifts that neither OpenStreetMap nor the laser scan has"
     return out
+
+
+def stands(r):
+    """Whether the laser scan (`cableway_scan.py --drags`) shows the masts of a drag lift."""
+    p, s = r["points"], chain(r["points"])
+    at, q = cableway_fit.around(str(cableway_scan.FOLDER.with_name("scan-drags")), p, 4.0)
+    seen = [np.ptp(q[k, 2]) > 0.5 * (z - g) if (k := (np.abs(q[:, 0] - s[i]) < 2) & (np.abs(q[:, 1]) < 2) & (q[:, 2] > g + 1.5) & (q[:, 2] < z + 2)).sum() > 4 else False for i, (_, _, z, g) in enumerate(p) if 0 < i < len(p) - 1 and z - g > 3]
+    return len(seen) > 0 and np.mean(seen) > 0.4
+
+
+def newer(mapped):
+    """The lines of `NEWER` as if the survey had them: rope and land at the stations."""
+    out = []
+    for m in mapped:
+        if m["id"] not in NEWER: continue
+        kind, supports, _ = NEWER[m["id"]]
+        g = src.lands(m["line"])
+        out.append(dict(id=f"{zlib.crc32(b'osm%d' % m['id']):08X}", kind=kind, name=m["tags"]["name"], closed=False, year=2026, supports=supports, points=np.column_stack([m["line"], g + USUAL[OF_TLM[kind]][5], g])))
+    return out
+
+
+def propped(lines, step=10.0):
+    """Puts in supports where a straight rope would touch the land, which some ropeways for goods do whose supports nobody surveyed; and all those of lines the survey does not have. They are made up: the place is where the land comes nearest, the height a usual one."""
+    high, much = {TRAM: 18.0, CHAIR: 10.0, DRAG: 6.0, GOODS: 4.0}, 0
+
+    def put(l, i, x, y, g): l["spots"].insert(i + 1, (x, y, g, g + high[l["kind"]], TUBE)); l["measured"] = False
+    todo = [l for l in lines if l["kind"] >= DRAG or l["new"] is not None]
+    while todo:
+        at = []
+        for l in todo:
+            for i, (a, b) in enumerate(zip(l["spots"], l["spots"][1:])):
+                far = math.hypot(b[0] - a[0], b[1] - a[1])
+                for u in np.arange(step, far - step / 2, step):
+                    # (from a station or a low support it takes some metres to rise)
+                    need = min({DRAG: 1.5, GOODS: 0.8}.get(l["kind"], NEEDS[l["kind"]] + 1), a[3] - a[2] + 0.1 * u, b[3] - b[2] + 0.1 * (far - u))
+                    at.append((l, i, *(a[c] + (b[c] - a[c]) * u / far for c in (0, 1, 3)), need))
+        worst = {}
+        for (l, i, x, y, z, need), g in zip(at, src.lands([v[2:4] for v in at])):
+            if g + need - z > worst.get((id(l), i), (0.0,))[0]: worst[id(l), i] = g + need - z, x, y, g
+        todo = [l for l in todo if any(k == id(l) for k, _ in worst)]
+        for l in todo:
+            for i in sorted((i for k, i in worst if k == id(l)), reverse=True): put(l, i, *worst[id(l), i][1:])
+        much += len(worst)
+    for l in lines:
+        while l["new"] is not None:
+            sp = l["spots"]
+            far = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(sp, sp[1:])]
+            if sum(s[4] == TUBE for s in sp) >= l["new"] and not (l["kind"] == CHAIR and max(far) > 150): break
+            i = int(np.argmax(far))
+            x, y = ((sp[i][c] + sp[i + 1][c]) / 2 for c in (0, 1))
+            put(l, i, x, y, float(src.lands([(x, y)])[0]))
+            much += 1
+    return much
 
 
 def match(ropes, federal, mapped):
@@ -137,9 +197,9 @@ def vehicles(kind, long, tags, facts):
     return max(2, round(2 * long / APART[kind])), seats
 
 
-def spots(kind, points, supports, ends_at):
+def spots(kind, points, supports, ends_at, before):
     """The spots of a rope from its surveyed points (east, north, rope, land) and the places where the others have supports: (east, north, land, rope, kind).
-    A point near an end is the station's own saddle, one further out a support; one that hangs below its neighbours, where none has a support, is only a point of the rope."""
+    A point near an end (`before` so many metres) is the station's own saddle, one further out a support; one that hangs below its neighbours, where none has a support, is only a point of the rope."""
     p, s = points, chain(points)
     near = cKDTree(supports[:, :2]).query(p[:, :2])[0] if len(supports) else np.full(len(p), np.inf)
     out = []
@@ -149,17 +209,58 @@ def spots(kind, points, supports, ends_at):
         if i in (0, len(p) - 1): k = STATION
         elif any(np.hypot(*(e - (x, y))) < 25 for e in ends_at) and end > 40: k = STATION
         elif near[i] < 12: k = None
-        elif end < (30 if kind in (TRAM, FUNITEL) else 14): k = BEND
+        elif end < before: k = BEND
         else: k = None
         if k is None:
             over = z - g
             if kind == TRAM: k = ROCK if over < 3 else LATTICE if over > 14 else TUBE
-            elif kind == GOODS: k = ROCK if over < 1.5 else TUBE
+            elif kind == GOODS: k = ROCK if over < 1.5 else TUBE if over < 30 else BEND  # (in the middle of the air: only a point of the rope)
             elif kind == FUNITEL: k = PORTAL
             else: k = TUBE if over > 1.8 else BEND
         out.append((x, y, g, z, k))
     # (of two stations beside each other in the middle of a line the first counts)
     return [o for i, o in enumerate(out) if not (o[4] == STATION and 0 < i < len(out) - 1 and out[i - 1][4] == STATION)]
+
+
+def halls(l, step=4.0):
+    """Where the laser scan has a roof over the rope on more than 10 m of its way, away from its ends: (from, to) in metres along it. Those are stations in the middle of a line, which the survey does not mark."""
+    p = np.array([s[:4] for s in l["spots"]])
+    s = chain(p)
+    q = np.arange(45, s[-1] - 45, step)
+    if len(q) < 2: return []
+    way, roofs = np.column_stack([np.interp(q, s, p[:, c]) for c in (0, 1, 3)]), []
+    for t in {tuple(v) for v in (way[:, :2] // 1000).astype(int).tolist()}:
+        if (got := cableway_fit._tile(str(cableway_scan.FOLDER), *t)) is None or not (got[1] == 6).any(): continue
+        roof = got[0][got[1] == 6]
+        d, k = cKDTree(way[:, :2]).query(roof[:, :2], distance_upper_bound=max(l["gauge"], 4) / 2 + 1.5)
+        on = np.flatnonzero(np.isfinite(d))
+        roofs.append(np.column_stack([q[k[on]], roof[on, 2] - way[k[on], 2]]))
+    if not roofs or not len(r := np.concatenate(roofs)): return []
+    r = r[r[:, 1] > -5]
+    r = r[np.argsort(r[:, 0])]
+    return [(float(c[0, 0]), float(c[-1, 0])) for c in np.split(r, np.flatnonzero(np.diff(r[:, 0]) > 2.5 * step) + 1) if len(c) > 50 and np.ptp(c[:, 0]) >= 10 and np.percentile(c[:, 1], 95) >= 0]
+
+
+def stops_between(lines):
+    """Makes stations of the `halls`: what the survey has as supports in there carries nothing on its own."""
+    much = []
+    for l in lines:
+        for a, b in halls(l):
+            sp = l["spots"]
+            s = chain(np.array([q[:2] for q in sp]))
+            inside = [i for i in range(1, len(sp) - 1) if a - 4 < s[i] < b + 4]
+            if any(sp[i][4] == STATION for i in inside): continue
+            much.append(l["name"])
+            for i in inside: sp[i] = (*sp[i][:4], BEND)
+            if inside:
+                i = min(inside, key=lambda i: abs(s[i] - (a + b) / 2))
+                sp[i] = (*sp[i][:4], STATION)
+            else:
+                i = int(np.searchsorted(s, (a + b) / 2))
+                t = ((a + b) / 2 - s[i - 1]) / (s[i] - s[i - 1])
+                x, y, z = (sp[i - 1][c] + (sp[i][c] - sp[i - 1][c]) * t for c in (0, 1, 3))
+                sp.insert(i, (x, y, float(src.lands([(x, y)])[0]), z, STATION))
+    return much
 
 
 def measure(lines):
@@ -190,7 +291,8 @@ def measure(lines):
             w = np.array([min(1, spans[i][1]) * lever[i] for i in ok])
             l["pull"] = float(np.clip(sum(spans[i][0] * w[n] for n, i in enumerate(ok)) / sum(lever[i] * w[n] for n, i in enumerate(ok)), 0.4 * l["pull"], 1.6 * l["pull"]))
             if l["seen"] > 0.4: pulls[l["kind"], l["ropes"]].append(l["pull"])
-        if gauge and 1.8 < gauge < 16: l["gauge"], l["wide"] = gauge, True
+        # (not that of a neighbour's rope)
+        if gauge and not l["known"] and 0.6 < gauge / l["gauge"] < 1.7: l["gauge"] = gauge
         l["fit"], l["leans"] = {}, {}
         for n, i in enumerate(at):
             x, y, land_, rope, kind = l["spots"][i]
@@ -249,7 +351,7 @@ def sagging(l):
     return out + [0.0]
 
 
-def clear(lines, step=20.0):
+def clear(lines, step=9.0):
     """No rope hangs lower than what runs on it needs: where the usual sag would bring it down to the land, it is pulled tighter. Returns the spans where even a straight rope would touch it, and by how much."""
     spans = [(l, i, a, b, s[i], s[-1] - s[i]) for l in lines for s in [chain(np.array([p[:2] for p in l["spots"]]))] for i, (a, b) in enumerate(zip(l["spots"], l["spots"][1:]))]
     count = np.array([max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / step)) for _, _, a, b, *_ in spans])
@@ -274,8 +376,8 @@ def clear(lines, step=20.0):
 
 def build():
     facts = json.loads(FACTS.read_text())
-    ropes = [r for r in src.surveyed() if r["kind"] in OF_TLM and len(r["points"]) > 1]
     federal, (mapped, pylons), stops = src.federal(), src.mapped(), src.stops()
+    ropes = [r for r in src.surveyed() if r["kind"] in OF_TLM and len(r["points"]) > 1] + newer(mapped)
     out_of_use = gone(ropes, mapped)
     print(f"{len(out_of_use)} ropes out of use are left out: " + "; ".join(f"{n} {why}" for why, n in collections.Counter(out_of_use.values()).items()))
     print("  of these for people: " + ", ".join(f"{r['name']} ({r['kind']})" for r in ropes if r["id"] in out_of_use and OF_TLM[r["kind"]] < DRAG))
@@ -293,7 +395,12 @@ def build():
         known = [st for f in r["federal"] for st in f["stations"]]
         supports = np.concatenate([f["supports"] for f in r["federal"]] + [pylons[beside(pylons, p)[0] < 12] if kind < DRAG else np.zeros((0, 2))]) if kind < DRAG else np.zeros((0, 2))
         middle = [st[3] for st in known if min(np.hypot(*(st[3] - e[:2])) for e in (p[0], p[-1])) > 60]
-        sp = spots(kind, p, supports, middle)
+        gauge, carry, *_ = USUAL[kind]
+        if kind == GONDOLA and "3S" in r["name"]: gauge, carry = 12.0, 2
+        gauge, carry = fact.get("gauge", gauge), fact.get("ropes", carry)
+        sp = spots(kind, p, supports, middle, fact.get("near", {TRAM: 60, FUNITEL: 75}.get(kind, 75 if carry > 1 else 14)))
+        # (what the survey does not have comes with its stations only)
+        if "supports" in r: sp = [(*s[:4], STATION) for s in sp]
 
         def stop(e):
             """The timetable's number of a station: the BAV's, or the nearest stop of a cableway."""
@@ -302,14 +409,13 @@ def build():
             if kind >= DRAG: return 0
             d, k = at.query(e[:2])
             return stops[k][0] if d < 120 else 0
-        gauge, carry, *_ = USUAL[kind]
-        if kind == GONDOLA and "3S" in r["name"]: gauge, carry = 12.0, 2
-        gauge, carry = fact.get("gauge", gauge), fact.get("ropes", carry)
         cabins, seats = vehicles(kind, long, (r["map"] or {"tags": {}})["tags"], fact)
         name = fact.get("name") or r["name"] or (nrs and r["federal"][0]["name"]) or (r["map"] or {"tags": {}})["tags"].get("name", "")
         out.append(dict(kind=kind, id=int(r["id"][:8], 16), name=name if kind != GOODS else "", stops=(stop(p[0]), stop(p[-1])), gauge=gauge, ropes=carry, cabins=min(2000, cabins), seats=seats,
-                        spots=sp, pull=PULL_3S if kind == GONDOLA and carry > 1 else USUAL[kind][4], measured=True, year=r["year"], nrs=nrs, federal=r["federal"]))
-    measure(out)
+                        spots=sp, new=r.get("supports"), known="gauge" in fact, pull=PULL_3S if kind == GONDOLA and carry > 1 else USUAL[kind][4], measured="supports" not in r, year=r["year"], nrs=nrs, federal=r["federal"]))
+    print("stations in the middle of a line, by their roofs: " + ", ".join(stops_between([l for l in out if l["kind"] <= FUNITEL and l["new"] is None])))
+    measure([l for l in out if l["new"] is None])
+    print(f"{propped(out)} supports made up on {sum(not l['measured'] for l in out)} lines: " + ", ".join(f"{sum(not l['measured'] and l['kind'] == k for l in out)} {w}" for k, w in enumerate(KIND_NAMES)))
     leaning(out)
     for l in out: l["sags"] = sagging(l)
     low = clear(out)

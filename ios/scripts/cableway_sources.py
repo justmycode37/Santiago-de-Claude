@@ -103,7 +103,7 @@ def _ask():
 
 def _runs(tags):
     """Whether OpenStreetMap says of a line that it is there and in use."""
-    return tags.get("aerialway", "razed") not in ("razed", "construction", "proposed", "disused", "abandoned") and "yes" not in (tags.get("disused"), tags.get("abandoned")) and tags.get("operational_status") not in ("closed", "abandoned", "out_of_order")
+    return tags.get("aerialway", "razed") not in ("razed", "construction", "proposed", "disused", "abandoned") and "yes" not in [tags.get(k) for k in ("disused", "abandoned", "construction", "planned")] and tags.get("operational_status") not in ("closed", "abandoned", "out_of_order")
 
 
 def mapped():

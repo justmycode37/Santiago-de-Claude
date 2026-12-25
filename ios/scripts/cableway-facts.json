@@ -12,7 +12,7 @@
  "C341C129": { "name": "Gant – Hohtälli", "seats": 125, "cabins": 2, "long": 2708, "high": 1063, "supports": 3, "masts": [null, 94, null], "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph125-hohtalli-garaventa-7689.html"},
  "3B54FB47": { "name": "Blauherd – Rothorn", "seats": 150, "cabins": 2, "long": 1150, "high": 532, "supports": 2, "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph150-rothorn-garaventa-1051.html"},
  "5CC55AF7": { "name": "Lauterbrunnen – Grütschalp", "seats": 100, "cabins": 1, "gauge": 0, "long": 1433, "high": 686, "supports": 4, "masts": [null, null, 48, null], "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph100-lauterbrunnen-grutschalp-garaventa-9551.html"},
- "246C5325": { "name": "Gemmi (Leukerbad – Gemmipass)", "seats": 35, "cabins": 2, "long": 1738, "high": 920, "supports": 1, "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph35-gemmibahn-bartholet-5225.html"},
+ "246C5325": { "name": "Gemmi (Leukerbad – Gemmipass)", "seats": 35, "cabins": 2, "long": 1967, "high": 920, "supports": 1, "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph35-gemmibahn-bartholet-5225.html"},
  "2E62D81C": { "name": "Diavolezza", "seats": 125, "cabins": 2, "long": 3576, "high": 882, "supports": 4, "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph125-diavolezzabahn-garaventa-1915.html"},
  "A851A225": { "name": "Corvatsch I (Surlej – Murtèl)", "seats": 125, "cabins": 2, "long": 2719, "high": 832, "supports": 5, "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph125-corvatschbahn-i-garaventa-2118.html"},
  "AC12E464": { "name": "Corvatsch II (Murtèl – Corvatsch)", "seats": 100, "cabins": 2, "long": 1660, "supports": 2, "masts": [21, 24], "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph100-corvatschbahn-ii-leitner-2267.html"},
@@ -32,10 +32,11 @@
  "FCE89989": { "name": "Funitel Violettes – Plaine Morte", "kind": "funitel", "seats": 30, "cabins": 30, "long": 3211, "high": 656, "supports": 5, "source": "https://www.remontees-mecaniques.net/bdd/reportage-fun-d-plaine-morte-garaventa-249.html"},
  "19191EC9": { "name": "Funispace (Les Ruinettes – Les Attelas)", "kind": "funitel", "seats": 30, "long": 1561, "high": 532, "supports": 4, "source": "https://www.remontees-mecaniques.net/bdd/reportage-fun-d-funispace-garaventa-98.html"},
  "38D90724": { "name": "Trübsee – Stand", "seats": 80, "cabins": 2, "long": 1965, "supports": 4, "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph80-trubsee-stand-von-roll-226.html"},
- "8158212A": { "name": "Weglosen – Seebli (TRI-Line)", "ropes": 2, "cabins": 18, "long": 1738, "high": 424, "supports": 7, "source": "https://www.remontees-mecaniques.net/bdd/reportage-3s-weglosen-seebli-garaventa-9342.html"},
- "5671349F": { "name": "Reusch – Oldenegg", "seats": 40, "cabins": 2, "high": 561, "supports": 0, "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph40-reusch-oldenegg-garaventa-544.html"},
+ "8158212A": { "name": "Weglosen – Seebli (TRI-Line)", "near": 14, "ropes": 2, "cabins": 18, "long": 1738, "high": 424, "supports": 7, "source": "https://www.remontees-mecaniques.net/bdd/reportage-3s-weglosen-seebli-garaventa-9342.html"},
+ "5671349F": { "name": "Reusch – Oldenegg", "seats": 40, "cabins": 2, "long": 1619, "high": 571, "supports": 0, "source": "https://www.remontees-mecaniques.net/bdd/reportage-tph40-reusch-oldenegg-garaventa-544.html"},
  "FD0512A5": { "name": "Gimmelwald – Mürren", "seats": 50, "long": 870, "supports": 2},
  "E7A7329E": { "name": "Schilthornbahn, Mürren – Birg (one of two)", "seats": 100, "cabins": 1, "ropes": 2, "gauge": 0},
  "BB410D43": { "name": "Schilthornbahn, Mürren – Birg (the other)", "seats": 100, "cabins": 1, "ropes": 2, "gauge": 0},
- "B6F5E865": { "name": "Schilthornbahn, Birg – Schilthorn", "seats": 100, "cabins": 1, "ropes": 2, "gauge": 0}
+ "B6F5E865": { "name": "Schilthornbahn, Birg – Schilthorn", "seats": 100, "cabins": 1, "ropes": 2, "gauge": 0},
+ "27AC32EB": { "name": "Wiler – Weissenried", "kind": "tram", "seats": 8, "cabins": 2, "long": 1500, "supports": 3, "source": "https://www.srf.ch/news/schweiz/zehn-millionen-bahn-eine-seilbahn-bringt-blatten-sicher-durch-den-winter"}
 }
