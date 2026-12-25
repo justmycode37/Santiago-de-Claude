@@ -203,4 +203,32 @@ final class SeveralViasTests: XCTestCase {
         XCTAssertEqual(ahead(1), [1800, 0])
         XCTAssertNil(ahead(3))
     }
+
+    // MARK: Changed on the way
+
+    func testAChangedListKeepsTheStayBegun() {
+        var m = atLunch(lunch)
+        let trip = FollowedTrip(from: nil, startsHere: true, to: JourneyEnd(title: "Home", at: end), via: lunch)
+        m.fix(200, 0, t0 + 400)
+        func stays(_ vias: [JourneyVia]) -> [Int]? {
+            let at = m.f.surePlace(now: m.now)
+            return trip.by(vias).ahead(on: m.f.trip, place: at.place, here: at.here, now: m.now).via?.all.map(\.stayS)
+        }
+        XCTAssertEqual(stays([lunch, shop]), [630, 1800], "one more after it: it has another number now")
+        XCTAssertEqual(stays([shop, lunch]), [1800, 900])
+        XCTAssertNil(stays([]))
+        XCTAssertFalse(m.f.isAtVia(0, now: m.now))
+        XCTAssertTrue(m.f.isAtVia(0, amongOthers: true, now: m.now), "beside another one it cannot be planned through from here")
+        XCTAssertEqual(m.f.viasBehind(now: m.now), 0)
+        m.fix(200, 0, t0 + 1100)
+        m.fix(320, 0, t0 + 1140)
+        XCTAssertEqual(m.f.viasBehind(now: m.now), 1)
+    }
+
+    func testThoseBehindAreTakenOffOnceEach() {
+        XCTAssertEqual([lunch, shop, lunch].without([lunch]), [shop, lunch])
+        XCTAssertEqual([shop].without([lunch, wankdorf]), [shop])
+        XCTAssertEqual([lunch, shop].without([]), [lunch, shop])
+        XCTAssertEqual([lunch, shop].room(at: 0), JourneyVia.longestStay - 1800)
+    }
 }

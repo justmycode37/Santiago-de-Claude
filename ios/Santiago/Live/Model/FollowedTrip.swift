@@ -20,6 +20,13 @@ nonisolated struct FollowedTrip: Codable, Equatable, Sendable {
         return t
     }
 
+    /// It by these stops on the way.
+    func by(_ vias: [JourneyVia]) -> FollowedTrip {
+        var t = self
+        t.via = .chain(vias)
+        return t
+    }
+
     /// It from here on: from where they are, by the vias still to come and what is left of the first one's stay.
     /// - Parameters:
     ///   - t: the followed journey as it is now
@@ -28,8 +35,10 @@ nonisolated struct FollowedTrip: Codable, Equatable, Sendable {
     ///   - been: at how many of the vias they have been (`TripFollower.isViaDone` says when to ask them): the new way leaves these out
     func ahead(on t: JourneyTimeline, place: StepPlace?, here: CLLocationCoordinate2D?, been: Int = 0, now: Double) -> FollowedTrip {
         var out = after(been)
+        // (the journey's own: its number is another where there is one more or less by now; of two at one place the one in the same place)
+        let same = out.via.flatMap { next in t.via.flatMap { v in ([v.numbered(next.number)].compactMap { $0 } + v.all).first { $0.place == next.place } } }
         // (one that looks done with, and they say it is not: with all of its stay)
-        if let next = out.via, t.via?.numbered(next.number)?.place == next.place, let s = t.viaNow(next.number, place: place, here: here, now: now), !s.behind, let at = s.since {
+        if let next = out.via, let same, let s = t.viaNow(same.number, place: place, here: here, now: now), !s.behind, let at = s.since {
             out.via!.stayS = Int(max(0, Double(next.stayS) - (now - at)))
         }
         if let here { (out.from, out.startsHere) = (JourneyEnd(title: JourneyEnd.yourLocation, at: here), true) }
