@@ -19,6 +19,15 @@ nonisolated struct NowKept: Codable, Sendable {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
 
+    /// As the store is made: an answer whose last connection has gone says nothing any more, and goes from the device now, not only with the
+    /// next `write`. One a card would still show without a connection (a walk, however old) stays until then.
+    static func dropGone(_ defaults: UserDefaults, now: Double) {
+        var kept = read(defaults)
+        let all = kept.answers.count
+        kept.answers = kept.answers.filter { NowOption.next($0.value.options, now: now) != nil }
+        if kept.answers.count < all, let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: key) }
+    }
+
     /// How many times they were deleted since the app started: who has them in memory lets go of them too.
     @MainActor private(set) static var deletions = 0
 

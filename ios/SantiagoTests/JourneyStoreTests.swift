@@ -1341,6 +1341,28 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(SavedJourneyStore(defaults: defaults).list(now: engine.now).isEmpty)
     }
 
+    /// What is over leaves the device at the next start; what is under way, or may be by a clock that is wrong, never does.
+    func testAJourneyLongOverIsNotKept() {
+        let now = Int(Date().timeIntervalSince1970), hour = 3600
+        func entry(_ rides: String, arrives: Int) -> SavedJourney {
+            let j = SharedJourney(from: JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.4391), to: JourneyEnd(title: "Basel SBB", latitude: 47.5476, longitude: 7.5895),
+                                  arriveBy: false, at: now + arrives - hour, rides: rides, description: rides)
+            return SavedJourney(id: rides, j: j, dep: now + arrives - hour, arr: now + arrives, t: now * 1000)
+        }
+        func kept() -> [String] { SavedJourneyLog.read(defaults).items.map(\.id) }
+        defaults.set(SavedJourneyLog(items: [entry("ic|1", arrives: -30 * hour), entry("ic|2", arrives: -3 * hour), entry("ic|3", arrives: hour / 2)]).data, forKey: SavedJourneyLog.key)
+        let saved = SavedJourneyStore(defaults: defaults)
+        XCTAssertEqual(kept(), ["ic|2", "ic|3"])
+        XCTAssertEqual(saved.list(now: Date()).map(\.id), ["ic|3"])
+        XCTAssertEqual(saved.list(now: Date(timeIntervalSinceNow: Double(-40 * hour))).map(\.id), ["ic|1", "ic|2", "ic|3"], "the store has them all, as it read them")
+        let data = defaults.data(forKey: SavedJourneyLog.key)
+        _ = SavedJourneyStore(defaults: defaults)
+        XCTAssertEqual(defaults.data(forKey: SavedJourneyLog.key), data, "nothing to write")
+        defaults.set(SavedJourneyLog(items: [entry("ic|1", arrives: -30 * hour)]).data, forKey: SavedJourneyLog.key)
+        _ = SavedJourneyStore(defaults: defaults)
+        XCTAssertNil(defaults.data(forKey: SavedJourneyLog.key))
+    }
+
     // MARK: Joining
 
     func testJoiningWaitsForAStartAndLeadsBack() async {

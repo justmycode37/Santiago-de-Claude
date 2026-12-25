@@ -127,6 +127,31 @@ final class NowModelTests: XCTestCase {
         XCTAssertFalse(NowOption.isDue([walk], asked: 0, now: 60), "it has not gone")
     }
 
+    // MARK: What is kept of the answers
+
+    private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
+        let name = "santiago.tests.\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        try body(d)
+    }
+    private func keep(_ answers: [String: NowKept.Answer], _ d: UserDefaults) throws { d.set(try JSONEncoder().encode(NowKept(answers: answers)), forKey: NowKept.key) }
+
+    func testAnAnswerWhoseConnectionsHaveGoneIsNotKept() throws {
+        try withDefaults { d in
+            let here = LatLon(lat: 46.95, lon: 7.44), walk = NowOption(leave: 0, arrive: 600)
+            try keep(["gone": .init(options: [option(100, 900), option(200, 800)], asked: 0, from: here), "ahead": .init(options: [option(100, 900), option(5000, 6000)], asked: 0, from: here),
+                      "walk": .init(options: [walk], asked: 0, from: here)], d)
+            NowKept.dropGone(d, now: 220)
+            XCTAssertEqual(NowKept.read(d).answers.keys.sorted(), ["ahead", "gone", "walk"], "it can still be reached")
+            NowKept.dropGone(d, now: 1000)
+            XCTAssertEqual(NowKept.read(d).answers.keys.sorted(), ["ahead", "walk"])
+            XCTAssertEqual(NowKept.read(d).answers["ahead"]?.options, [option(100, 900), option(5000, 6000)], "as it was")
+            let data = d.data(forKey: NowKept.key)
+            NowKept.dropGone(d, now: 1000)
+            XCTAssertEqual(d.data(forKey: NowKept.key), data, "nothing to write")
+        }
+    }
+
     func testMovedGoesBeforeTheRestButNotAtEveryStep() {
         let all = [option(1000, 1900)]
         XCTAssertTrue(NowOption.isDue(all, asked: 0, tried: 0, moved: 250, now: 16), "somewhere else: not after the 20 seconds only")
