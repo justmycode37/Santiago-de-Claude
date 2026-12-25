@@ -316,6 +316,9 @@ nonisolated struct RideHeightsTests {
         // (room for one and a half, and one that is on it already)
         let one = try Self.aside { (300...600).contains($0) ? -1...4 : nil }, on = try Self.aside { (300...600).contains($0) ? -2...6 : nil }
         #expect(abs(one[90] - 0.475) < 0.1 && on.isEmpty, "\(one[90])")
+        // (less than 5 cm is nothing, also where another place needs something: 4.5 cm there, and 6 on the 20 m before 500 m)
+        let hardly = try Self.aside { !(300...600).contains($0) ? nil : (480..<500).contains($0) ? -1.415...3.6 : -1.43...4.6 }
+        #expect(!hardly.isEmpty && hardly.allSatisfy { abs($0) < 0.13 }, "\(hardly)")
     }
 
     /// Where the deck changes, what one place needs pulls no bus further off the other, not even where that one is too far to its other side to count itself.

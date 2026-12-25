@@ -227,7 +227,7 @@ nonisolated enum RideProfile {
                     (need.low[j], need.high[j]) = wide < single ? (middle, middle) : (r.lowerBound + side, r.upperBound - side)
                     let off = max(0, r.lowerBound + half, half - r.upperBound) + worse
                     (bear.low[j], bear.high[j]) = (r.lowerBound + half - off, r.upperBound - half + off)
-                    if abs(min(max(0, need.low[j]), need.high[j]) + lane) > most { far += 1; need.widen(j) } else if need.low[j] > 0, wide >= double { own[j] = min(middle + side, most - lane) }
+                    if abs(min(max(0, need.low[j]), need.high[j]) + lane) > most { far += 1; need.widen(j) } else if need.low[j] > 0.05, wide >= double { own[j] = min(middle + side, most - lane) }
                 }
                 j += 1
             }
