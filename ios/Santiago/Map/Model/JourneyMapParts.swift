@@ -116,14 +116,16 @@ nonisolated struct JourneyMapParts: Sendable {
     }
     private var rides: [Ride] = []
 
-    /// - Parameter rerouted: walks asked again from where the traveller was, by step
+    /// - Parameter rerouted: walks that go another way than planned, by step
     init(_ journey: Journey, progress: Progress? = nil, rerouted: [Int: [CLLocationCoordinate2D]] = [:]) {
         var ways = Ways()
         self.init(journey, progress: progress, rerouted: rerouted, ways: &ways)
     }
 
-    /// - Parameter ways: those read already
-    init(_ journey: Journey, progress: Progress?, rerouted: [Int: [CLLocationCoordinate2D]], ways: inout Ways) {
+    /// - Parameters:
+    ///   - fromTraveller: the walks that start where the traveller was
+    ///   - ways: those read already
+    init(_ journey: Journey, progress: Progress?, rerouted: [Int: [CLLocationCoordinate2D]], fromTraveller: Set<Int> = [], ways: inout Ways) {
         var previous: (step: Int, to: Kante_V1_StopCall)?
         for (i, part) in journey.parts.enumerated() {
             switch part {
@@ -138,7 +140,7 @@ nonisolated struct JourneyMapParts: Sendable {
         }
         if case .walk? = journey.parts.first { start = lines.first?.coordinates.first }
         end = lines.last?.coordinates.last
-        link(journey, fromTraveller: Set(rerouted.keys))
+        link(journey, fromTraveller: fromTraveller)
         go(to: progress)
     }
 

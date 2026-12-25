@@ -30,6 +30,8 @@ final class TrackingStore {
     /// For the map: how far they are, and the walks that go another way than planned, by the journey's parts.
     private(set) var mapProgress: JourneyMapParts.Progress?
     private(set) var mapWays: [Int: [CLLocationCoordinate2D]] = [:]
+    /// Those of them that start where the traveller was.
+    private(set) var mapFromTraveller: Set<Int> = []
     /// "Looks like you're on the 12 to Bern".
     private(set) var offer: RideOfferText?
     /// "Have you been to …?", before a new way leaves the via out.
@@ -262,7 +264,7 @@ final class TrackingStore {
         (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
         (share, isByPosition, isArrived, isReplanning, wantsReplan) = (0, false, false, false, false)
-        (currentStep, mapProgress, mapWays) = (nil, nil, [:])
+        (currentStep, mapProgress, mapWays, mapFromTraveller) = (nil, nil, [:], [])
         (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         forgetFocus()
         app.journeys.followedID = nil
@@ -326,7 +328,7 @@ final class TrackingStore {
         set(\.riding, f.riding)
         set(\.firstUnboarded, f.firstUnboarded(now: now))
         set(\.share, (f.share(now: now) * 500).rounded() / 500)
-        if drawnVersion != f.version, let planned { (drawnVersion, mapWays) = (f.version, f.mapWays(planned: planned)) }
+        if drawnVersion != f.version, let planned { (drawnVersion, mapWays, mapFromTraveller) = (f.version, f.mapWays(planned: planned), f.mapFromTraveller) }
         set(\.mapProgress, f.mapProgress(now: now))
         // (its times move with every fix on a rerouted walk: for the list every few seconds are enough)
         if isNews || step != at?.i || now - tripAt > 10 {

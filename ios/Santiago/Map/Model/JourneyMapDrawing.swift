@@ -9,7 +9,7 @@ nonisolated struct JourneyMapDrawing: Sendable {
 
     private(set) var parts: JourneyMapParts?
     private var ways = JourneyMapParts.Ways()
-    private var journey: Journey?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
+    private var journey: Journey?, rerouted: [Int: [CLLocationCoordinate2D]] = [:], fromTraveller: Set<Int> = []
     /// What is written on its boards and floors is in the app's language, which may change; its words may come later than the language itself.
     private var language: AppLanguage?, nouns: [String] = []
     /// Where the traveller is as it is drawn.
@@ -23,15 +23,17 @@ nonisolated struct JourneyMapDrawing: Sendable {
     /// How often the ways of its trains were laid anew, and what its tunnels were last looked for with.
     private var lays = 0, bored: (reads: Int, lays: Int) = (0, 0)
 
-    /// - Parameter rerouted: walks asked again from where the traveller was, by step
-    mutating func show(_ new: Journey?, rerouted: [Int: [CLLocationCoordinate2D]] = [:], progress: Progress? = nil, language: AppLanguage = AppText.language) {
+    /// - Parameters:
+    ///   - rerouted: walks that go another way than planned, by step
+    ///   - fromTraveller: those of them that start where the traveller was
+    mutating func show(_ new: Journey?, rerouted: [Int: [CLLocationCoordinate2D]] = [:], fromTraveller: Set<Int> = [], progress: Progress? = nil, language: AppLanguage = AppText.language) {
         guard let new else { (parts, journey, at, ways, asked, bored) = (nil, nil, nil, .init(), (0, [:]), (0, 0)); return }
         let nouns = new.rides.map { QuayText.noun(for: $0.line) }
-        if let journey, parts != nil, language == self.language, nouns == self.nouns, Self.isSame(journey, new), Self.isSame(self.rerouted, rerouted) { return }
+        if let journey, parts != nil, language == self.language, nouns == self.nouns, Self.isSame(journey, new), Self.isSame(self.rerouted, rerouted), self.fromTraveller == fromTraveller { return }
         if journey?.id != new.id { (ways, asked, bored) = (.init(), (0, [:]), (0, 0)) }
-        (journey, self.rerouted, self.language, self.nouns, at) = (new, rerouted, language, nouns, progress)
+        (journey, self.rerouted, self.fromTraveller, self.language, self.nouns, at) = (new, rerouted, fromTraveller, language, nouns, progress)
         builds += 1
-        parts = JourneyMapParts(new, progress: progress, rerouted: rerouted, ways: &ways)
+        parts = JourneyMapParts(new, progress: progress, rerouted: rerouted, fromTraveller: fromTraveller, ways: &ways)
     }
 
     /// Its rides, when a way or a platform is another one since this was last asked: a train's is led to its platforms, and comes back with `lay`.
@@ -55,7 +57,7 @@ nonisolated struct JourneyMapDrawing: Sendable {
         }
         if isNew {
             (builds, lays) = (builds + 1, lays + 1)
-            parts = JourneyMapParts(journey, progress: at, rerouted: rerouted, ways: &ways)
+            parts = JourneyMapParts(journey, progress: at, rerouted: rerouted, fromTraveller: fromTraveller, ways: &ways)
         }
         return isNew
     }
