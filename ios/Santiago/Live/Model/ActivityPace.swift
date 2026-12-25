@@ -21,6 +21,41 @@ nonisolated struct ActivityPace: Sendable {
     mutating func reset() { shown = nil }
 }
 
+/// When iOS is asked for a new Live Activity. It may refuse one, and take seconds for that: it is asked once at a time, and after a refusal
+/// again only after a pause, longer each time. Switched off in Settings counts as a refusal: from there they come back to the app (`reset`).
+nonisolated struct ActivityAsks: Sendable {
+    static let firstS = 10.0, mostS = 600.0
+
+    private var refusals = 0, notBefore = -Double.infinity
+    private var asking: Int?, last = 0
+
+    /// The number of the question, to be handed back with its answer. nil: not now.
+    /// - Parameter now: any clock that goes on evenly
+    mutating func ask(now: Double) -> Int? {
+        guard asking == nil, now >= notBefore else { return nil }
+        last += 1
+        asking = last
+        return last
+    }
+    /// - Returns: whether the answer is still waited for. If not, an activity that has come of it is nobody's any more.
+    mutating func answered(_ n: Int, isThere: Bool, now: Double) -> Bool {
+        guard asking == n else { return false }
+        asking = nil
+        if isThere { reset() } else {
+            notBefore = now + min(Self.firstS * pow(2, Double(refusals)), Self.mostS)
+            refusals += 1
+        }
+        return true
+    }
+    /// The app has come to the front: it may be asked at once again.
+    mutating func reset() { (refusals, notBefore) = (0, -.infinity) }
+    /// The journey is followed no more: what is still being asked for is not wanted.
+    mutating func end() {
+        asking = nil
+        reset()
+    }
+}
+
 /// How far the trip's clock is ahead of the phone's, by which the Live Activity runs: its times are given in the phone's. It moves only by
 /// steps worth it, so that the times stay the same from one update to the next.
 nonisolated struct ClockShift: Sendable {

@@ -101,6 +101,8 @@ final class KanteClientTests: XCTestCase {
 
     func testTheLimitIsGenerous() {
         XCTAssertEqual([15, 8, 4, 2.5].map { KanteClient.limit(pause: $0) }, [45, 24, 12, 10])
+        // a plan through several vias is as long again in the making
+        XCTAssertEqual([0, 1, 2, 3].map { n in KanteClient.planPause(.with { $0.via = Array(repeating: .init(), count: n) }) }, [15, 15, 30, 30])
     }
 
     /// The vehicles come for as long as the map is looked at.

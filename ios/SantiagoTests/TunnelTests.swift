@@ -158,8 +158,8 @@ struct TunnelTests {
     private func built(_ index: TunnelIndex, _ n: Int, level: Int = 17, points: Int = 48, over: Double = 0.3) throws -> (sheet: LandSheet, mesh: LandMesh, land: [[SIMD3<Double>]], front: [[SIMD3<Double>]]) {
         let f = index.file.fronts[n], key = LandGrid.key(level, f.place), r = LandGrid.rect(key), own = LocalFrame(f.place)
         func local(_ x: Double, _ y: Double) -> SIMD2<Double> { let m = SIMD2(x - own.x, own.y - y) / own.metre; return SIMD2(simd_dot(m, f.right), simd_dot(m, f.inward)) }
-        // (a tube that stands free comes to its slope only at its end; the tile has a point every 4.4 m, so that slope begins as much before)
-        let foot = index.file.holes[f.holes].map { $0.deep > 1.05 ? $0.deep - 5 : 0.5 }.max()!
+        // (a tube that stands free comes to its slope only at its end; the tile has a point every 4.4 m, 6.2 m across a square: the slope is only as high as it says that far behind its foot)
+        let foot = index.file.holes[f.holes].map { $0.deep > 1.05 ? $0.deep - 7 : 0.5 }.max()!
         func height(_ w: Double) -> Double { f.sea + (w < foot ? 0 : min(60, f.top + over + (w - foot) * 0.6)) }
         let data = LandTests.tile(points, low: Float(f.sea - 20), high: Float(f.sea + 100), normals: true) { x, y in height(local(r.west + x * r.width, r.south - y * r.height).y) }
         let blob = LandCut.apply(index.cuts(in: r, level: level), to: try LandMesh(QuantizedMesh(data), key).blob(), key), mesh = try #require(LandMesh(blob)), sheet = try #require(LandSheet(key, blob))

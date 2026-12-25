@@ -33,6 +33,29 @@ final class LiveTripFeelTests: XCTestCase {
         XCTAssertNil(see(.gps, .arrived, step: 3).haptic)
     }
 
+    /// Told to get off, they change what comes after that stop: the way on begins with the same ride, or ends it elsewhere.
+    func testWhereTheyGetOffIsNotSaidAgainOnAnotherJourney() {
+        func trip(_ off: String, before: Bool = false) -> JourneyTimeline {
+            let a = Fx.ride("a", line: Fx.s3, headsign: "Thun", from: Fx.call(1, "Biel", dep: Fx.at(0)), to: Fx.call(4, "Bern", arr: Fx.at(20)))
+            let b = Fx.ride("b", line: Fx.ic, headsign: "Brig", from: Fx.call(1, "Bern", dep: Fx.at(30)), to: Fx.call(off == "Thun" ? 2 : 3, off, arr: Fx.at(50)))
+            return JourneyTimeline(Journey(Fx.journey(off, before ? [a, b] : [b])), destination: "Home")
+        }
+        func told(_ ride: Int) -> TripFeel.Said {
+            var g = Guidance(kind: .gps, action: .alight, key: Guidance.alightKey(ride), step: ride)
+            g.arrivesAt = now + 200
+            return feel.look(g, buzz: true, now: now)
+        }
+        feel = TripFeel()
+        XCTAssertTrue(told(1).isAlight)
+        feel.goOn(from: trip("Thun", before: true), to: trip("Thun"))
+        let again = told(0)
+        XCTAssertFalse(again.isAlight, "it is the first ride by now")
+        XCTAssertEqual(again.haptic, .success, "only that the way on is there")
+        XCTAssertEqual(again.spoken, [])
+        feel.goOn(from: trip("Thun"), to: trip("Spiez"))
+        XCTAssertTrue(told(0).isAlight, "another stop")
+    }
+
     func testWithoutTheBuzzTheirStopIsStillSaid() {
         let off = see(.gps, .alight, buzz: false) { $0.arrivesAt = now + 200 }
         XCTAssertNil(off.haptic)
