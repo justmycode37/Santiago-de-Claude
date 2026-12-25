@@ -165,12 +165,18 @@ final class TrafficPart: WorldPart {
             let mix = UInt32((there < 1 ? there : all) * 255 + 0.5)
             guard there >= 1 || mix > 0 else { continue }
             // (what comes, and what it takes the place of: the plain shape, or the simpler one)
-            let isWhole = there < 1 ? all >= 0.5 : mix > 0, hasBoth = there >= 1 && mix > 0 && mix < 255, isPlain = there < 1 && mix < 255
+            var isWhole = there < 1 ? all >= 0.5 : mix > 0, hasBoth = there >= 1 && mix > 0 && mix < 255
+            let isPlain = there < 1 && mix < 255
             // (what joins it to the next is a shape, too)
-            let more = (isWhole ? size.near : size.middle) + (hasBoth ? size.middle : 0) + box.far - (isPlain ? 0 : nears[i] > round ? box.near : box.far)
+            let rest = box.far - (isPlain ? 0 : nears[i] > round ? box.near : box.far)
+            var more = (isWhole ? size.near : size.middle) + (hasBoth ? size.middle : 0) + rest
             shaped += more
             if isWhole { whole += size.near }
-            guard triangles + more <= Self.most.triangles, let g = group(car, isWhole) else { continue }
+            func shape() -> Int32? { triangles + more <= Self.most.triangles ? group(car, isWhole) : nil }
+            var pick = shape()
+            // (no room for all of it: the simpler one, before it is a plain shape; are the draws used up, only if that is drawn already, or it would count as two that want one)
+            if pick == nil, isWhole, touched.count < calls || lengths[car * 2] > 0 { (isWhole, hasBoth, more) = (false, false, size.middle + rest); pick = shape() }
+            guard let g = pick else { continue }
             triangles += more
             lengths[Int(g)] += 1
             (picks[i], plains[i]) = (g, isPlain ? .going : .none)
@@ -184,6 +190,8 @@ final class TrafficPart: WorldPart {
             if isWhole { counts.whole += 1 } else { counts.simple += 1 }
             counts.plain -= 1
         }
+        // (whose file could not be read has lost its model above, and still waits for it)
+        if models.hasFailed { for (j, c) in t.coaches.enumerated() where nears[Int(spot[j])] > 0 { if let car = c.model, models.kindOf.indices.contains(car) { kindsSeen[models.kindOf[car]] = true } } }
         models.want(kindsSeen, world)
         // (as many draws as there are: the houses leave them room from the next frame on)
         world.vehicleCalls = wishes + 5
