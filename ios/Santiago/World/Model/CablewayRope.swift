@@ -59,7 +59,8 @@ nonisolated struct CablewayRope: Sendable {
     init?(taut a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D, over land: (CLLocationCoordinate2D) -> Double?) {
         let frame = LocalFrame(a), way = frame.metres(b), long = simd_length(way)
         guard long > 20 else { return nil }
-        let n = min(80, max(4, Int(long / 25))), d = way / long
+        // (so close to each other that no hill between two of them sticks out by more than some decimetres)
+        let n = min(300, max(4, Int(long / 10))), d = way / long
         var spots: [Spot] = []
         for i in 0...n {
             let s = long * Double(i) / Double(n), p = d * s
@@ -177,4 +178,32 @@ nonisolated struct CablewayIndex: Sendable {
             return ropes[i] != nil && dx * dx + dy * dy < r * r
         }
     }
+}
+
+nonisolated extension CablewayIndex {
+    /// How high the rope is that goes over a place in some direction, metres above the sea; nil: none does. A look into a table.
+    /// - Parameter room: metres it may be beside the place
+    func rope(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double = 12) -> Double? {
+        var best: (away: Double, sea: Double)?
+        let long = simd_length(toward)
+        for i in cells[Self.key(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude))] ?? [] {
+            guard let r = ropes[Int(i)], case let p = r.project(c), p.away < r.half + room, p.away < best?.away ?? .infinity else { continue }
+            guard long == 0 || abs(simd_dot(r.toward(p.along), toward)) > 0.8 * long else { continue }
+            best = (p.away, r.at(p.along).z)
+        }
+        return best?.sea
+    }
+}
+
+/// How far below its rope a cabin's floor hangs.
+nonisolated enum CablewayArm {
+    /// Metres from the floor of each modelled cabin to the rope in its grip or under its carriage, as `scripts/vehicles/models` has them. (A lift in a shaft hangs on none.)
+    static let known: [String: Double] = [
+        "neutral-gondola/cabin": 4.7, "neutral-cablecar/cabin": 6.2, "neutral-chair/chair": 3.4,
+        "others-eiger/cabin": 6.0, "others-gondola/red": 4.7, "others-gondola/black": 4.7, "others-gondola/silver": 4.7, "others-gondola/blue": 4.7,
+        "others-tramway/red": 6.4, "others-tramway/blue": 6.4, "others-tramway/dragon": 6.4,
+        "others-entlebuch/rothorn": 8.0, "others-entlebuch/rossweid": 4.7, "others-entlebuch/marbachegg": 4.7, "others-gruetschalp/cabin": 7.9,
+    ]
+    /// That of a plain cabin without a model.
+    static let plain = 6.4
 }

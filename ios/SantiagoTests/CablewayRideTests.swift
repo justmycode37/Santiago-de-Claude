@@ -146,7 +146,7 @@ struct CablewayRideTests {
             #expect(LiveGeo.distM(p.middle, last) < 8, "\(k)")
             last = p.middle
         }
-        let car = try #require(p.cars?.first), rear = Self.frame.metres(car.0), front = Self.frame.metres(car.1), up = try #require(Self.ride(ends, i)), along = try #require(p.along.first)
+        let car = try #require(p.cars?.first), rear = Self.frame.metres(car.0), front = Self.frame.metres(car.1), up = try #require(Self.ride(try #require(hop.way?.path).line.points, i)), along = try #require(p.along.first)
         let there = up.at((along.0 + along.1) / 2)
         #expect(simd_distance((rear + front) / 2, Self.frame.metres(there.place)) < 0.05 && abs(simd_distance(rear, front) - make.length) < 0.05)
         #expect(simd_dot(simd_normalize(front - rear), there.toward) > 0.999)
@@ -196,7 +196,8 @@ struct CablewayRideTests {
         for (i, l) in file.lines.enumerated() where l.stops.0 > 0 && l.stops.1 > 0 {
             let s = file.spots[l.spots], a = BridgeFile.place(s.first!.point), b = BridgeFile.place(s.last!.point)
             all += 1
-            if file.line(near: a, b) == i, !CablewayRide.all([a, b], on: index).isEmpty { found += 1 }
+            // (the same rope, or one beside it that is as long)
+            if let r = CablewayRide.all([a, b], on: index).first, let own = index.ropes[i], abs(r.rope.length - own.length) < 1 { found += 1 }
         }
         #expect(all > 500 && Double(found) > 0.97 * Double(all), "\(found) of \(all)")
     }

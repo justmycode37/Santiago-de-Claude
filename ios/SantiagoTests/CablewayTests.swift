@@ -207,7 +207,8 @@ struct CablewayTests {
             #expect(error == nil)
             if let to = ProcessInfo.processInfo.environment["PICTURES"] { p.write("\(to)/cableway-\(name).png") }
         }
-        #expect(part.builds == 1)
+        // (from afar the eye is another kilometre away: once more, but not for every picture)
+        #expect(part.builds <= 2)
         // (over the flat map there is nothing of them)
         await p.draw(p.camera(Self.middle.latitude, Self.middle.longitude, 16, 0))
         #expect(part.numbers.draws == 0)
@@ -232,10 +233,9 @@ struct CablewayTests {
                 let n = part.numbers, frame = try #require(p.renderer.frame)
                 most = (max(most.triangles, n.triangles), max(most.draws, n.draws), n.masts)
                 for _ in 0..<30 {
-                    let began = ContinuousClock.now
+                    let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
                     _ = part.prepare(frame, p.renderer.context)
-                    let d = began.duration(to: .now)
-                    times.append(Double(d.components.attoseconds) / 1e15)
+                    times.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
                 }
             }
         }
