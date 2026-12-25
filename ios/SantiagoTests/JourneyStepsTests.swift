@@ -278,6 +278,12 @@ final class JourneyStepsTests: XCTestCase {
         // with a reminder: early too, every five minutes until the live times matter
         XCTAssertEqual(l.toAsk(now: t(-400), isEarly: true).map(\.trip), ["ic", "s3"])
         XCTAssertEqual(l.toAsk(now: l.end + 1900, isEarly: true), [])
+        // on the way: also one that should be there by now, until it is heard after that
+        var on = l
+        XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true).map(\.trip), ["ic", "s3"])
+        XCTAssertEqual(on.toAsk(now: l.end + 9000, isFollowed: true).map(\.trip), ["ic", "s3"])
+        on.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: Date(timeIntervalSince1970: t(43)))
+        XCTAssertEqual(on.toAsk(now: t(43), isFollowed: true).map(\.trip), ["s3"])
         XCTAssertEqual([-10_000, -2000, -1801, -1700, 60].map { l.awaitedS(now: l.start + $0) }, [300, 200, 30, 30, 30])
         XCTAssertNil(l.stale(now: now, offline: true), "no live times: none are old")
         l.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: now)

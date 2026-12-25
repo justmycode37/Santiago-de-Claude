@@ -45,6 +45,8 @@ final class LiveTripBarTests: XCTestCase {
         let f = traveller().f, end = f.trip.end
         XCTAssertFalse(f.isOver(arrivedAt: nil, now: end + 1700))
         XCTAssertTrue(f.isOver(arrivedAt: nil, now: end + 1801))
+        XCTAssertFalse(f.isOver(arrivedAt: nil, askedAt: end + 1700, now: end + 9000), "it may have become later since")
+        XCTAssertTrue(f.isOver(arrivedAt: nil, askedAt: end + 8990, now: end + 9000))
         XCTAssertFalse(f.isOver(arrivedAt: end, now: end + 599))
         XCTAssertTrue(f.isOver(arrivedAt: end, now: end + 601))
         XCTAssertTrue(f.keepsScreenOn(now: end + 60))
