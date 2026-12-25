@@ -245,6 +245,29 @@ import Testing
         #expect((px[0] & 0xff00_0000) == 0)
     }
 
+    /// Lines and areas that go far beyond their tile, near by, where the decks of bridges are looked up under each of them: drawn, and nothing is found out there.
+    @Test func farOffCoordinatesAreLookedUpSafely() async throws {
+        let decks = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        // (one a bridge itself, one a road that may lie under a deck, one a bridge's area; all from a point on the page)
+        let start = varint((1 << 3) | 1) + zig(2000) + zig(2000)
+        let line = start + varint((1 << 3) | 2) + zig(120_000_000) + zig(0)
+        let area = start + varint((2 << 3) | 2) + zig(1_000_000_000) + zig(0) + zig(0) + zig(100) + varint(15)
+        for extent: UInt64 in [4096, 1] {
+            var layer = lenField(1, Array("transportation".utf8))
+            layer += lenField(2, lenField(2, [0, 0, 1, 1]) + [0x18, 2] + lenField(4, line))
+            layer += lenField(2, lenField(2, [1, 1]) + [0x18, 2] + lenField(4, line))
+            layer += lenField(2, lenField(2, [0, 0, 1, 1]) + [0x18, 3] + lenField(4, area))
+            for key in ["brunnel", "class"] { layer += lenField(3, Array(key.utf8)) }
+            for value in ["bridge", "motorway"] { layer += lenField(4, lenField(1, Array(value.utf8))) }
+            layer += [5 << 3] + varint(extent)
+            let decoded = try VectorSource(name: "base").decode(wrapLayer(layer), TileKey(14, 8551, 5789)), blob = try #require(decoded)
+            let size = GroundPages.full * GroundPages.full * 4, raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+            defer { raw.deallocate() }
+            let drawer = GroundDrawing([false: try Self.realStyle(false)])
+            _ = await drawer.map(TileKey(17, 8551 * 8 + 3, 5789 * 8 + 3), dark: false, decks: decks, base: blob, relief: nil, GroundMaker.Memory(to: raw))
+        }
+    }
+
     /// `VectorTile` must still decode completely even when called from a cancelled Task (`TileFeed` `always: true`).
     @Test func cancelledTaskStillDecodesCompleteVectorTile() async throws {
         let good = GroundStyleTests.tile()
