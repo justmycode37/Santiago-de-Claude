@@ -1,0 +1,239 @@
+import Foundation
+import simd
+
+/// The deck: how it comes to the land at its ends, its top and what it is like from below, and how it opens into another one.
+nonisolated extension BridgeMesh {
+    // MARK: Down to the land
+
+    /// Metres before an end along which a deck comes down or up by this much: the more, the longer, so that no road has a kink there.
+    static func ease(_ gap: Double) -> Double { min(farthest, max(9, abs(gap) * 14)) }
+    static let farthest = 24.0
+    /// How much of the way from the land up to the deck there is so many metres from the end.
+    /// - Parameters:
+    ///   - length: the whole deck's
+    ///   - gap: metres it comes down or up
+    static func eased(_ s: Double, _ length: Double, _ gap: Double) -> Double { let t = min(1, max(0, s / min(ease(gap), max(1, length / 2)))); return t * t * (3 - 2 * t) }
+    /// Metres the land and an end of a deck may differ for the deck to come down to it: beyond that it ends in a bank.
+    static let most = 2.5
+    /// Metres an end comes down or up, for so many it lies under the land. Up only a little: a bank may cover the end of a deck, but no road leaps up before it.
+    static func comes(_ gap: Double) -> Double { abs(gap) < most ? min(gap, 0.6) : 0 }
+
+    /// A line as high as it is drawn, and how it lies at its ends.
+    struct Rest {
+        var line: Line
+        /// The first and the last end is on the land, or a bank covers it, and what runs there goes on on that.
+        var lands = [false, false]
+        /// … or it is far above it, and nothing goes on.
+        var hangs = [false, false]
+    }
+    func settled(_ given: Line, _ goesOn: BridgeFile.Ends, stays: Bool) -> Rest {
+        var out = Rest(line: given)
+        guard given.points.count > 1 else { return out }
+        let whole = given.length
+        var gaps = SIMD2<Double>.zero
+        for e in 0..<2 where !(e == 0 ? goesOn.first : goesOn.last) {
+            let end = e == 0 ? given.points.first! : given.points.last!
+            guard let l = ground(SIMD2(end.x, end.y)) else { continue }
+            let off = l + 0.06 - end.z, gap = stays ? 0 : Self.comes(off)
+            (out.lands[e], out.hangs[e]) = (off - gap > -0.35 && off - gap < Self.most, off - gap < -0.35)
+            guard abs(gap) > 0.005 else { continue }
+            gaps[e] = gap
+            let s = [0.2, 0.4, 0.6, 0.8, 1].map { $0 * min(Self.ease(gap), whole / 2) }
+            out.line.add(e == 0 ? s : s.map { whole - $0 })
+        }
+        guard gaps != .zero else { return out }
+        for i in out.line.points.indices {
+            let s = out.line.along[i]
+            out.line.points[i].z += gaps.x * (1 - Self.eased(s, whole, gaps.x)) + gaps.y * (1 - Self.eased(whole - s, whole, gaps.y))
+        }
+        return out
+    }
+
+    // MARK: Its top, its sides and its underside
+
+    /// A place on the edge of a deck, and which way is off it.
+    struct Edge { var p: SIMD3<Double>, out: SIMD2<Double> }
+    /// A deck as it was drawn: its middle line, and its left and right edge as that runs, with those of its mouths.
+    struct Drawn { var line: Line, left: [Edge] = [], right: [Edge] = [] }
+
+    /// Metres along which a road gets as wide as the ground's picture has it where it goes on.
+    private static let widens = 8.0
+
+    /// - Parameters:
+    ///   - width: metres of what runs on it, `margins`: beyond that to its edges
+    ///   - painted: metres wide what runs there is where it goes on on the land; 0: as here
+    ///   - under: what it is like from below; nil: it lies on a body
+    mutating func deck(_ rest: Rest, _ goesOn: BridgeFile.Ends, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double, under: Stand?, thick: Double, sink: Double, ends: [BridgeJoints.End?] = [nil, nil], isClosed: Bool = true) -> Drawn {
+        var line = rest.line, ends = ends, out = Drawn(line: line)
+        guard line.points.count > 1 else { return out }
+        let half = width / 2 + (margins.x + margins.y) / 2
+        // As wide as the road on the land, there; its slab is never narrower than it was.
+        let isWider = painted > width + 0.1, isPainted = painted > 0
+        for e in 0..<2 where rest.lands[e] && isPainted {
+            if isWider { let more = (painted - width) / 2; line.widen(line.sides[e == 0 ? 0 : line.sides.count - 1] + SIMD2(more, more), over: min(Self.widens, line.length / 3), atEnd: e == 1) }
+            else if painted < width - 0.1 { let s = min(Self.widens, line.length / 3); line.add(e == 0 ? [s / 2, s] : [line.length - s, line.length - s / 2]) }
+        }
+        // (up to where it opens into another one; and as wide as the next one where that goes on; some centimetres into it, or the land would shine through in single points)
+        let into = 0.04
+        for (e, end) in ends.enumerated() { switch end {
+        case .mouth(let m):
+            if !line.cut(m.from - into, atEnd: e == 1) { ends[e] = nil } else { line.widen(SIMD2(half, half), over: 6, atEnd: e == 1) }
+        case .on(let at, let out, let sides, _, let over):
+            let end = e == 0 ? line.points.first! : line.points.last!
+            guard line.cut(simd_dot(SIMD2(end.x - at.x, end.y - at.y), out), atEnd: e == 1) else { ends[e] = nil; continue }
+            line.widen(sides, over: over, atEnd: e == 1)
+            line.move(at + SIMD3(out.x * into, out.y * into, sink), atEnd: e == 1)
+        case nil: break
+        } }
+        if let under, under.isDeep { line.add(under.places(in: line.length)) }
+        for i in line.points.indices { line.points[i].z -= sink }
+        let n = line.points.count, whole = line.length, first = corners.count
+        // Across: from edge to edge, its top a little further in than its sides, for the light goes round the edge; then what it is like from below.
+        let shape = under == nil ? Shape.strip : under!.isDeep ? .box : width > 3 ? .slab : .board
+        let rows = shape.rows
+        for i in 0..<n {
+            let p = line.points[i], (d, bent) = bend(line, i, ends)
+            // (as wide in a bend as before it)
+            let off = SIMD2(d.y, -d.x) * bent, side = SIMD3(d.y, -d.x, 0), high = clear(p)
+            let left = line.sides[i].x, right = line.sides[i].y, round = min(0.3, (left + right) / 6)
+            // What is painted along its edge stays there also where one side gets wider: it is as far from the middle of both sides.
+            let ways = SIMD2(left - margins.x, right - margins.y), middle = (ways.x - ways.y) / 2
+            var paint = max(0.1, (ways.x + ways.y) / 2)
+            if isPainted, !isWider {
+                for e in 0..<2 where rest.lands[e] {
+                    let s = (e == 0 ? line.along[i] : whole - line.along[i]) / min(Self.widens, whole / 3)
+                    if s < 1 { paint += (min(paint, painted / 2) - paint) * (1 - s * s * (3 - 2 * s)) }
+                }
+            }
+            func add(_ x: Double, _ down: Double, _ n: SIMD3<Double>) {
+                corners.append(Corner(p: SIMD3(p.x + off.x * x, p.y + off.y * x, p.z - down), n: n, tone: tone, beside: x + middle, edge: paint, high: high - down))
+            }
+            let up = SIMD3(0.0, 0, 1)
+            switch shape {
+            case .strip, .box:
+                add(-left, 0, up)
+                add(right, 0, up)
+            case .board, .slab:
+                add(-left, 0, simd_normalize(up - side))
+                add(-left + round, 0, up)
+                add(right - round, 0, up)
+                add(right, 0, simd_normalize(up + side))
+            }
+            switch shape {
+            case .strip, .board:
+                add(right, thick, simd_normalize(side - up * 0.35))
+                add(-left, thick, simd_normalize(-side - up * 0.35))
+            case .slab:
+                let inner = min(1, (left + right) / 6)
+                add(right, thick * 0.6, simd_normalize(side - up * 0.35))
+                add(right - inner, thick, -up)
+                add(-left + inner, thick, -up)
+                add(-left, thick * 0.6, simd_normalize(-side - up * 0.35))
+            case .box:
+                // The edge of a plate that reaches out over the beam; each face has its own tone.
+                let deep = under!.depth(line.along[i], whole), wide = (left + right) / 2, m = (right - left) / 2, web = wide * 0.56, foot = wide * 0.46
+                for s in [1.0, -1] {
+                    let e = s > 0 ? right : -left, o = side * s
+                    add(e, 0, simd_normalize(o - up * 0.2))
+                    add(e, 0.4, simd_normalize(o - up * 0.2))
+                    add(e, 0.4, -up)
+                    add(m + web * s, 0.65, -up)
+                    add(m + web * s, 0.65, simd_normalize(o - up * 0.15))
+                    add(m + foot * s, deep, simd_normalize(o - up * 0.15))
+                    add(m + foot * s, deep, -up)
+                }
+            }
+            out.left.append(Edge(p: SIMD3(p.x - off.x * left, p.y - off.y * left, p.z), out: -SIMD2(d.y, -d.x)))
+            out.right.append(Edge(p: SIMD3(p.x + off.x * right, p.y + off.y * right, p.z), out: SIMD2(d.y, -d.x)))
+        }
+        for i in 0..<n - 1 { for (a, b) in shape.faces { quad(first + i * rows + a, first + i * rows + b, first + (i + 1) * rows + a, first + (i + 1) * rows + b) } }
+        // (one that lies on others has no underside)
+        for e in 0..<2 {
+            guard case .mouth(let m)? = ends[e] else { continue }
+            mouth(m, tone: tone, width: width, half: half, thick: thick, under: under != nil)
+            func edge(_ l: [SIMD3<Double>], _ sign: Double) -> [Edge] {
+                l.indices.dropFirst().map { k in let d = l[k] - l[k - 1], v = simd_length(SIMD2(d.x, d.y)); return Edge(p: l[k], out: v > 0.01 ? SIMD2(d.y, -d.x) / v * sign : .zero) }
+            }
+            // (its left is this one's right where it leads out at the first end)
+            if e == 0 { out.left = edge(m.right, 1).reversed() + out.left; out.right = edge(m.left, -1).reversed() + out.right } else { out.left += edge(m.left, -1); out.right += edge(m.right, 1) }
+        }
+        out.line = line
+        // The beam is closed where another deck goes on, for that may have none.
+        if shape == .box { for e in 0..<2 where e == 0 ? goesOn.first : goesOn.last {
+            let k = first + (e == 0 ? 0 : (n - 1) * rows), at = line.at(e == 0 ? 0 : whole), off = SIMD3(at.d.x, at.d.y, 0) * (e == 0 ? -1 : 1)
+            let c = [6, 13, 7, 14].map { corners[k + $0] }
+            face(c[0].p, c[1].p, c[2].p, c[3].p, off, high: (c[0].high, c[1].high, c[2].high, c[3].high))
+        } }
+        // Where nothing goes on it ends in a wall, down into the land also where that falls away beside it.
+        for e in 0..<2 where isClosed && !(e == 0 ? goesOn.first : goesOn.last) {
+            let at = line.at(e == 0 ? 0 : whole), n = SIMD3(at.d.x, at.d.y, 0) * (e == 0 ? -1 : 1), side = SIMD3(at.d.y, -at.d.x, 0)
+            let high = [-at.sides.x, 0, at.sides.y].map { clear(at.p + side * $0) }.max()!, deep = under != nil ? max(thick * 0.6, high + 1.5) : 0.2
+            let l = at.p - side * at.sides.x, r = at.p + side * at.sides.y, down = SIMD3(0, 0, deep)
+            face(l, r, l - down, r - down, n, high: (high, high, high - deep, high - deep))
+        }
+        return out
+    }
+
+    /// Which way a line runs at one of its points, and how many times as long a cut across it is there as it is wide.
+    private func bend(_ line: Line, _ i: Int, _ ends: [BridgeJoints.End?]) -> (d: SIMD2<Double>, bent: Double) {
+        let n = line.points.count
+        // (cut as the one that goes on there is)
+        if i == 0 || i == n - 1, case .on(_, let out, _, let far, _)? = ends[i == 0 ? 0 : 1] { return (i == 0 ? -out : out, far) }
+        let p = line.points[i], a = line.points[max(0, i - 1)], b = line.points[min(n - 1, i + 1)]
+        if i == 0 { return (simd_normalize(SIMD2(b.x - p.x, b.y - p.y)), 1) }
+        let da = simd_normalize(SIMD2(p.x - a.x, p.y - a.y))
+        if i == n - 1 { return (da, 1) }
+        let db = simd_normalize(SIMD2(b.x - p.x, b.y - p.y)), d = simd_length(da + db) > 0.2 ? simd_normalize(da + db) : db
+        return (d, min(1.5, 1 / max(0.3, simd_dot(d, db))))
+    }
+
+    /// What there is of a cross-section, and which two of its corners a face goes between.
+    private enum Shape {
+        case strip, board, slab, box
+        var rows: Int { switch self { case .strip: 4; case .board: 6; case .slab: 8; case .box: 16 } }
+        var faces: [(Int, Int)] {
+            switch self {
+            case .strip: [(3, 0), (0, 1), (1, 2)]
+            case .board: [(5, 0), (0, 1), (1, 2), (2, 3), (3, 4), (4, 5)]
+            case .slab: [(7, 0), (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7)]
+            case .box: [(0, 1), (2, 3), (4, 5), (6, 7), (9, 10), (11, 12), (13, 14), (8, 15)]
+            }
+        }
+    }
+
+    /// The last part of a deck, where it opens into another one: its edges are led round, and it goes in over that one's edge.
+    private mutating func mouth(_ m: BridgeJoints.Mouth, tone: UInt8, width: Double, half: Double, thick: Double, under: Bool) {
+        let n = m.left.count, first = corners.count, inner = 0.9, up = SIMD3(0.0, 0.0, 1.0)
+        // (one side may stand still where the other still goes on straight)
+        func way(_ l: [SIMD3<Double>], _ k: Int) -> SIMD2<Double> {
+            func flat(_ i: Int) -> SIMD2<Double> { SIMD2(l[i].x, l[i].y) }
+            let a = (0..<k).last { simd_distance(flat($0), flat(k)) > 0.02 } ?? k, b = (k..<n).first { simd_distance(flat($0), flat(k)) > 0.02 } ?? k, d = flat(b) - flat(a)
+            return simd_length(d) > 0.001 ? simd_normalize(d) : SIMD2(1, 0)
+        }
+        for k in 0..<n {
+            let l = m.left[k], r = m.right[k]
+            // (it begins as the deck before it ends, or one would see between them)
+            let across = simd_normalize(SIMD2(r.x - l.x, r.y - l.y)), straight = SIMD2(-across.y, across.x), dl = k == 0 ? straight : way(m.left, k), dr = k == 0 ? straight : way(m.right, k)
+            let left = SIMD3(-dl.y, dl.x, 0), right = SIMD3(dr.y, -dr.x, 0), round = min(0.3, half / 3), hl = clear(l), hr = clear(r)
+            func add(_ p: SIMD3<Double>, _ x: Double, _ down: Double, _ n: SIMD3<Double>, _ high: Double) { corners.append(Corner(p: p - SIMD3(0, 0, down), n: n, tone: tone, beside: x, edge: width / 2, high: high - down)) }
+            let deep = under ? thick * 0.6 : thick
+            add(l - left, -half + 1, thick, -up, hl)
+            add(l, -half, deep, simd_normalize(left - up * 0.35), hl)
+            add(l, -half, 0, simd_normalize(left + up), hl)
+            add(l - left * round, -half + round, 0, up, hl)
+            add(l - left * inner, -half + inner, 0, up, hl)
+            add(r - right * inner, half - inner, 0, up, hr)
+            add(r - right * round, half - round, 0, up, hr)
+            add(r, half, 0, simd_normalize(right + up), hr)
+            add(r, half, deep, simd_normalize(right - up * 0.35), hr)
+            add(r - right, half - 1, thick, -up, hr)
+        }
+        for k in 0..<n - 1 { for c in 0..<(under ? 10 : 9) where under || c > 0 { quad(first + k * 10 + c, first + k * 10 + (c + 1) % 10, first + (k + 1) * 10 + c, first + (k + 1) * 10 + (c + 1) % 10) } }
+        // (over the other one's edge, and what is painted along that)
+        let last = corners.count, steps = m.lip.count - 1
+        for k in 0...steps {
+            for q in [m.edge[k], m.lip[k]] { corners.append(Corner(p: q, n: up, tone: tone, edge: width / 2, high: clear(q))) }
+        }
+        for k in 0..<steps { quad(last + k * 2, last + k * 2 + 1, last + k * 2 + 2, last + k * 2 + 3) }
+    }
+}

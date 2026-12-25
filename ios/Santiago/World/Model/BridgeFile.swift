@@ -49,7 +49,7 @@ nonisolated struct BridgeFile: Sendable {
         var build: Int?
     }
     /// What several pieces side by side lie on.
-    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int>, isFunicular = false, build: Int? }
+    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int>, isFunicular = false, build: Int? = nil }
 
     /// How a bridge stands: of a body, or of a piece on its own.
     struct Build: Sendable {
@@ -420,15 +420,13 @@ nonisolated struct BridgeIndex: Sendable {
         }
     }
 
-    /// Metres before an end on the land along which a deck comes down (or up) to it.
-    static let ease = 9.0
-
     /// Metres a deck is drawn higher (or lower) here than it was measured: near its end it comes to the land. - Parameter land: metres above the sea
     func gap(_ s: Spot, _ land: (CLLocationCoordinate2D) -> Double?) -> Double {
-        guard s.toLand < Self.ease, !file.stays(s.piece) else { return 0 }
+        guard s.toLand < BridgeMesh.farthest, !file.stays(s.piece) else { return 0 }
         let r = file.pieces[s.piece].points, end = file.points[s.end == 0 ? r.lowerBound : r.upperBound - 1]
         guard let l = land(BridgeFile.place(end)) else { return 0 }
-        return BridgeMesh.comes(l + 0.06 - Double(end.z) / 100) * (1 - BridgeMesh.eased(s.toLand, s.length))
+        let gap = BridgeMesh.comes(l + 0.06 - Double(end.z) / 100)
+        return gap * (1 - BridgeMesh.eased(s.toLand, s.length, gap))
     }
 
     /// Metres above the sea of what is on a deck: where the bank covers the deck's end it is on the bank.
@@ -455,7 +453,7 @@ nonisolated struct BridgeIndex: Sendable {
     func road(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, height: Double) -> ClosedRange<Double>? {
         var all: [ClosedRange<Double>] = [], own: ClosedRange<Double>?, least = (Double.infinity, Double.infinity)
         each(at: p, toward: toward, room: 8) { s in
-            let piece = file.pieces[s.piece], half = Double(piece.width) / 2 + BridgeMesh.margin(piece.way), isRoad = BridgeFile.Ways.roads.has(piece.way)
+            let piece = file.pieces[s.piece], half = Double(piece.width) / 2 + Double(max(piece.margins.x, piece.margins.y)), isRoad = BridgeFile.Ways.roads.has(piece.way)
             // (beyond its end is the land)
             guard isRoad || piece.way == .tram, abs(s.height - height) < 2, s.toLand > 0, s.along > 0.6 else { return }
             all.append(s.right - half...s.right + half)

@@ -5,7 +5,8 @@ import simd
 /// deck that goes through, and opens into it like the mouth of a road: cut at that one's edge, with its sides led round into it.
 nonisolated struct BridgeJoints {
     /// A deck of the drawn square: its middle line, how far its slab reaches to each side, and metres its top is drawn below the survey's height.
-    struct Deck { var line: BridgeMesh.Line, half: Double, sink: Double }
+    /// `rest`: the same line as it comes to the land, for the mesh.
+    struct Deck { var line: BridgeMesh.Line, half: Double, sink: Double, rest: BridgeMesh.Rest }
     enum End {
         /// The place it ends at, the direction across which it is cut (out of the deck), and metres to its left and right edge there, as its line runs, over so many metres. Along the cut they are `bent` times as long, for that
         /// may lie aslant: the same for all that meet there, or one would see between them.
@@ -62,7 +63,7 @@ nonisolated struct BridgeJoints {
         known.decks[i] = (deck, ends)
         return (deck, ends)
     }
-    private func deck(_ i: Int) -> Deck { look(i).deck }
+    func deck(_ i: Int) -> Deck { look(i).deck }
 
     static func has(_ w: BridgeFile.Way) -> Bool { w == .motorway || w == .road || w == .lane }
     private func isOn(_ i: Int, _ e: Int) -> Bool { e == 0 ? file.pieces[i].goesOn.first : file.pieces[i].goesOn.last }

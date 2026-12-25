@@ -9,18 +9,31 @@ final class BridgePart: WorldPart, WorldDecks {
     private struct Name: Hashable { var key: TileKey, isLong: Bool }
     private final class Standing {
         let frame: LocalFrame
-        var slice: WorldArena.Slice?, vertices = 0, count = 0, base = 0.0, step = 0.0, low = SIMD3<Double>.zero, high = SIMD3<Double>.zero
+        var slice: WorldArena.Slice?, vertices = 0, parts: [Range<Int>] = [], base = 0.0, step = 0.0, low = SIMD3<Double>.zero, high = SIMD3<Double>.zero
         var upkeep = BridgeUpkeep()
         /// How much of it is there, 0…1.
         var shown = 0.0
         var isGone = false, isMaking = false, away = 0.0, used = 0
         init(_ f: LocalFrame) { frame = f }
+        func part(_ l: BridgeMesh.Layer) -> Range<Int> { parts.isEmpty ? 0..<0 : parts[l.rawValue] }
     }
-    private struct Draw { var it: Standing, shown: Float }
+    private struct Draw {
+        var it: Standing, shown: Float, isNear: Bool, isVeiled: Bool, isLaid: Bool
+        /// What is drawn of it in a pass, as places in its indices.
+        func part(_ pass: WorldPass) -> Range<Int> {
+            switch pass {
+            // (parapets come right after what is always there: one call for both)
+            case .solid, .fading: isNear ? it.part(.solid).lowerBound..<it.part(.near).upperBound : it.part(.solid)
+            case .decal: isLaid ? it.part(.laid) : 0..<0
+            case .glass: isVeiled ? it.part(.veil) : 0..<0
+            case .moving: 0..<0
+            }
+        }
+    }
 
     private let file: @Sendable () -> BridgeFile?
     private(set) var index: BridgeIndex?
-    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?
+    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, laid: (any MTLRenderPipelineState)?, veil: (any MTLRenderPipelineState)?
     private var standing: [Name: Standing] = [:], draws: [Draw] = [], near: [(name: Name, away: Double)] = []
     private var due: [(name: Name, standing: Standing, away: Double)] = [], settledCache: [TileKey: Bool] = [:]
     /// What something else stands for, by square, and as of which of `WorldContext.replacings`.
@@ -35,6 +48,8 @@ final class BridgePart: WorldPart, WorldDecks {
 
     /// Metres from the eye the long ones are seen to, and those of lighter land.
     static let far = (all: 6000.0, light: 3500.0)
+    /// … and parapets, which grow out of the deck on the way, and railings; and how a road goes over into the land's, and the shade under a deck. (A metre is 4 pixels wide 1,000 m away.)
+    nonisolated static let near = 1800.0, veil = 1100.0, laid = 1800.0
     /// The coarsest level of the ground's pages without bridges.
     nonisolated static let level = 17
     /// Seconds one takes to come or go.
@@ -46,7 +61,8 @@ final class BridgePart: WorldPart, WorldDecks {
         async let read = Self.open(file)
         let l = try await gpu.library(GroundShader.source + BridgeShader.source)
         async let solid = gpu.pipeline(l, "bridgeVertex", "bridgeFragment"), fading = gpu.pipeline(l, "bridgeVertex", "bridgeFading")
-        (self.solid, self.fading) = try await (solid, fading)
+        async let laid = gpu.pipeline(l, "bridgeVertex", "bridgeLaid", blend: .over), veil = gpu.pipeline(l, "bridgeVertex", "bridgeVeil", blend: .over)
+        (self.solid, self.fading, self.laid, self.veil) = try await (solid, fading, laid, veil)
         index = await read
     }
     @concurrent private nonisolated static func open(_ file: @Sendable () -> BridgeFile?) async -> BridgeIndex? { file().map(BridgeIndex.init) }
@@ -112,12 +128,13 @@ final class BridgePart: WorldPart, WorldDecks {
                 standing[name] = nil
                 continue
             }
-            guard s.shown > 0, s.count > 0 else { continue }
+            guard s.shown > 0, !s.parts.isEmpty else { continue }
             let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, k = s.frame.metre / frame.anchor.metre
             guard frame.sees(low: SIMD3(at.x + s.low.x * k, at.y + s.low.y * k, frame.up(s.low.z)), high: SIMD3(at.x + s.high.x * k, at.y + s.high.y * k, frame.up(s.high.z))) else { continue }
-            draws.append(Draw(it: s, shown: Float(s.shown)))
-            world.triangles += s.count / 3
-            world.calls += 1
+            // (one that goes lies where it lay last)
+            let d = Draw(it: s, shown: Float(s.shown), isNear: s.away < Self.near, isVeiled: s.away < Self.veil, isLaid: s.away < Self.laid)
+            draws.append(d)
+            for pass in [WorldPass.solid, .decal, .glass] { let n = d.part(pass).count; if n > 0 { (world.triangles, world.calls) = (world.triangles + n / 3, world.calls + 1) } }
         }
         return moving
     }
@@ -185,7 +202,7 @@ final class BridgePart: WorldPart, WorldDecks {
         m.vertices.withUnsafeBytes { if let from = $0.baseAddress { slice.contents.copyMemory(from: from, byteCount: $0.count) } }
         m.indices.withUnsafeBytes { if let from = $0.baseAddress { (slice.contents + vertices).copyMemory(from: from, byteCount: $0.count) } }
         if let old = s.slice { gpu.arena.give(old, after: gpu.ring.frame) }
-        (s.slice, s.vertices, s.count, s.base, s.step, s.low, s.high) = (slice, vertices, m.indices.count, m.base, m.step, m.low, m.high)
+        (s.slice, s.vertices, s.parts, s.base, s.step, s.low, s.high) = (slice, vertices, m.isEmpty ? [] : m.parts, m.base, m.step, m.low, m.high)
         return true
     }
 
@@ -202,17 +219,18 @@ final class BridgePart: WorldPart, WorldDecks {
     }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard pass == .solid || pass == .fading, let solid, let fading else { return }
+        guard pass != .moving, let solid, let fading, let laid, let veil else { return }
         var isSet = false
-        for d in draws where (d.shown < 1) == (pass == .fading) {
-            guard let slice = d.it.slice else { continue }
-            if !isSet { e.setRenderPipelineState(pass == .solid ? solid : fading); isSet = true }
+        for d in draws where pass == .decal || pass == .glass || (d.shown < 1) == (pass == .fading) {
+            let part = d.part(pass)
+            guard let slice = d.it.slice, !part.isEmpty else { continue }
+            if !isSet { e.setRenderPipelineState(pass == .solid ? solid : pass == .fading ? fading : pass == .decal ? laid : veil); isSet = true }
             var place = frame.place(d.it.frame, height: d.it.base), shown = d.shown
             place.a = Float(d.it.step)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 3)
-            if pass == .fading { e.setFragmentBytes(&shown, length: 4, index: 2) }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: d.it.count, indexType: .uint32, indexBuffer: slice.buffer, indexBufferOffset: slice.offset + d.it.vertices)
+            if pass != .solid { e.setFragmentBytes(&shown, length: 4, index: 2) }
+            e.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32, indexBuffer: slice.buffer, indexBufferOffset: slice.offset + d.it.vertices + part.lowerBound * 4)
         }
     }
 
@@ -226,6 +244,6 @@ final class BridgePart: WorldPart, WorldDecks {
 
     /// Squares: how many are there, and their triangles and bytes.
     var numbers: (squares: Int, triangles: Int, bytes: Int, making: Int) {
-        (standing.count, draws.reduce(0) { $0 + $1.it.count / 3 }, standing.values.reduce(0) { $0 + ($1.slice?.bytes ?? 0) }, making)
+        (standing.count, draws.reduce(0) { n, d in n + [WorldPass.solid, .decal, .glass].reduce(0) { $0 + d.part($1).count } / 3 }, standing.values.reduce(0) { $0 + ($1.slice?.bytes ?? 0) }, making)
     }
 }

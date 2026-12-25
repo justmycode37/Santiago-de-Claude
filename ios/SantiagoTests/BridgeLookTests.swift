@@ -11,10 +11,10 @@ import Testing
 struct BridgeLookTests {
     private static let environment = ProcessInfo.processInfo.environment
 
-    /// `BRIDGE_LOOK`: a file with "name light|dark latitude,longitude,zoom,tilt,direction", one a line; the pictures go into the folder `BRIDGE_SHOTS`. `BRIDGE_BARE`: without houses, stations and trees.
+    /// `BRIDGE_LOOK`: a file with "name light|dark latitude,longitude,zoom,tilt,direction", one a line; the pictures go into the folder `BRIDGE_SHOTS`. `BRIDGE_BARE`: without houses, stations and trees; if it is `trees`, only without those.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["BRIDGE_LOOK"], let folder = Self.environment["BRIDGE_SHOTS"] else { return }
-        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), isBare = Self.environment["BRIDGE_BARE"] != nil
+        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), bare = Self.environment["BRIDGE_BARE"], isBare = bare != nil && bare != "trees"
         GroundDrawing.folder = resources.appending(path: "Data/Map")
         let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-bridge-look/world"))
         let bridges = BridgePart { (try? Data(contentsOf: resources.appending(path: "Data/Map/bridges.bin"))).flatMap { BridgeFile($0) } }
@@ -23,7 +23,8 @@ struct BridgeLookTests {
             $0.add(LandPart())
             $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
             $0.add(bridges)
-            if !isBare { $0.add(stations); $0.add(BuildingPart()); $0.add(TreePart()) }
+            if !isBare { $0.add(stations); $0.add(BuildingPart()) }
+            if bare == nil { $0.add(TreePart()) }
         }
         let p = try #require(made)
         for t in p.renderer.troubles { Issue.record("\(t.prefix(1500))") }
@@ -33,7 +34,8 @@ struct BridgeLookTests {
             p.renderer.context.look = w[1] == "dark" ? .dark : .light
             let camera = p.camera(n[0], n[1], n[2], n[3], n[4]), began = Date()
             var quiet = 0, last = -1, shown: Date?
-            while quiet < 12, Date().timeIntervalSince(shown ?? began) < (shown == nil ? 60 : 25) {
+            // (the finest land comes last, and without it the ends of the bridges hang in the air)
+            while quiet < 25, Date().timeIntervalSince(shown ?? began) < (shown == nil ? 60 : 90) {
                 let d = await p.draw(camera)
                 #expect(d.error == nil)
                 try await Task.sleep(for: .milliseconds(30))
@@ -43,7 +45,7 @@ struct BridgeLookTests {
                 last = now
             }
             p.write("\(folder)/\(w[0]).png")
-            print("LOOK \(w[0]) \(bridges.numbers) \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
+            print("LOOK \(w[0]) \(quiet < 25 ? "NOT ALL THERE " : "")\(bridges.numbers) calls \(p.renderer.context.calls) \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
         }
     }
 }
