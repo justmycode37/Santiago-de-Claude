@@ -428,29 +428,37 @@ import Testing
     @Test func slowCameraNearLoadThresholdDoesNotSwingDirectWishes() throws {
         let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
         let first = TileKey(LandTree.first, 0, 0)
-        let blob = try LandMesh(QuantizedMesh(Self.tile(64, low: 800, high: 1600) { x, y in 800 + 600 * x * y }), first).blob()
-        var slots: [TileKey: LandSlot] = [:], tree = LandTree(), time = 100.0
+        // Dense mesh (~21,632 tris/tile) so loading through z12..partial z13 pushes drawn triangles genuinely over 86% of `Budget.light.land` (220,000) while z13/z14 direct wishes exist.
+        let blob = try LandMesh(QuantizedMesh(Self.tile(104, low: 800, high: 1600) { x, y in 800 + 600 * x * y }), first).blob()
+        var slots: [TileKey: LandSlot] = [:], probe = LandTree(), time = 100.0
         func add(_ k: TileKey) throws {
             guard slots[k] == nil else { return }
             slots[k] = LandSlot(try #require(LandSheet(k, blob)), steps: .init(), place: slots.count, born: 0)
         }
         let roots = LandGrid.bounds(LandTree.first)
         for y in roots.y { for x in roots.x { try add(TileKey(LandTree.first, x, y)) } }
-        let baseCam = MapCamera(middle: laut, zoom: 13.8, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
-        // Load tiles up to z12 so `triangles` sits right around 86% of `Budget.light.land` (220,000) while z13 direct wishes exist.
-        for _ in 0..<8 {
-            time += 1.0 / 60.0
-            tree.choose(WorldFrame(baseCam, anchor: LocalFrame(laut), shift: 800, rise: 1, time: time), error: 1, isLight: true, slots: slots, empty: [], allowPredict: false)
-            for w in tree.wishes where w.key.level <= 12 { try add(w.key) }
+        let baseCam = MapCamera(middle: laut, zoom: 13.8, pitch: 60, bearing: 173, size: CGSize(width: 402, height: 874))
+        // Seed coarse tiles and partial z12/z13 tiles until `load > 0.88` at `strain == 1` while finer `>= z11` direct wishes remain missing.
+        for _ in 0..<10 {
+            probe.choose(WorldFrame(baseCam, anchor: LocalFrame(laut), shift: 800, rise: 1, time: time), error: 1, isLight: true, slots: slots, empty: [], allowPredict: false)
+            if Double(probe.triangles) / Double(Budget.light.land) > 0.88 { break }
+            var added = 0
+            for w in probe.wishes where w.key.level <= 13 {
+                try add(w.key)
+                added += 1
+                if w.key.level >= 12 && added >= 4 { break }
+            }
+            if added == 0 { break }
         }
+        // Start a fresh `LandTree` (`strain == 1`) right above the 86% load threshold and drift slowly (~3 m/frame).
+        var tree = LandTree()
         var crossedAbove86 = false
         var everWished: Set<TileKey> = [], droppedAfterWish: Set<TileKey> = [], swungKeys: Set<TileKey> = []
         var prevWishes: Set<TileKey> = []
         for step in 0..<120 {
             time += 1.0 / 60.0
-            // Slow drift (~3 m/frame) forward so camera crosses the 86% threshold cleanly without reversing into a new area.
             let p = CLLocationCoordinate2D(latitude: laut.latitude - Double(step) * 0.000025, longitude: laut.longitude)
-            let f = WorldFrame(MapCamera(middle: p, zoom: 13.8, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(laut), shift: 800, rise: 1, time: time)
+            let f = WorldFrame(MapCamera(middle: p, zoom: 13.8, pitch: 60, bearing: 173, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(laut), shift: 800, rise: 1, time: time)
             tree.choose(f, error: 1, isLight: true, slots: slots, empty: [], allowPredict: false)
             let load = Double(tree.triangles) / Double(Budget.light.land)
             if load > 0.86 { crossedAbove86 = true }
@@ -460,7 +468,7 @@ import Testing
             everWished.formUnion(cur)
             prevWishes = cur
         }
-        #expect(crossedAbove86 && !everWished.isEmpty, "test must actually cross load > 0.86 while >= z11 wishes exist")
+        #expect(crossedAbove86 && tree.strain > 1.0 && !everWished.isEmpty, "test must actually cross load > 0.86 and engage nextStrain trimming while >= z11 wishes exist (crossed=\(crossedAbove86), strain=\(tree.strain), wished=\(everWished.count))")
         #expect(swungKeys.isEmpty, "direct wishes must never swing asked -> dropped -> asked near load 0.86 (swung=\(swungKeys))")
     }
 }
