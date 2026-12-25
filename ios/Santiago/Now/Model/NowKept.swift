@@ -3,7 +3,19 @@ import Foundation
 /// The last answers for the cards, kept on the device for when there is no connection. They tell where you go: they are deleted with the
 /// search history.
 nonisolated struct NowKept: Codable, Sendable {
-    struct Answer: Codable, Sendable { var options: [NowOption]; var asked: Double; var from: LatLon }
+    struct Answer: Codable, Sendable {
+        var options: [NowOption]
+        var asked: Double
+        var from: LatLon
+
+        /// Its times are some that a card can say. A walk starts whenever it is looked at: there it is how long it takes that counts.
+        var isSound: Bool {
+            let times = 0...Double(UInt32.max), counts = 0...Int(Int32.max), month = 30 * 86_400.0
+            return times.contains(asked) && options.allSatisfy { o in
+                times.contains(o.leave) && times.contains(o.arrive) && (!o.isWalk || abs(o.arrive - o.leave) <= month) && counts.contains(o.late) && counts.contains(o.changes)
+            }
+        }
+    }
     var answers: [String: Answer] = [:]
 
     static let key = "santiago.now.v1"
@@ -11,7 +23,9 @@ nonisolated struct NowKept: Codable, Sendable {
     static let maxS = 12 * 3600.0
 
     static func read(_ defaults: UserDefaults) -> NowKept {
-        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(NowKept.self, from: $0) } ?? NowKept()
+        var kept = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(NowKept.self, from: $0) } ?? NowKept()
+        kept.answers = kept.answers.filter { $0.value.isSound }
+        return kept
     }
 
     mutating func write(_ defaults: UserDefaults, now: Double) {

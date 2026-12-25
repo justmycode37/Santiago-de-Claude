@@ -152,6 +152,26 @@ final class NowModelTests: XCTestCase {
         }
     }
 
+    func testAnAnswerWithTimesThatAreNoneIsLeftOut() throws {
+        let here = LatLon(lat: 46.95, lon: 7.44), noon = 1_796_727_600.0, last = Double(UInt32.max)
+        func answer(_ options: [NowOption], asked: Double? = nil) -> NowKept.Answer { .init(options: options, asked: asked ?? noon, from: here) }
+        func with(_ change: (inout NowOption) -> Void) -> NowOption { var o = option(noon + 600, noon + 4000); change(&o); return o }
+        try withDefaults { d in
+            let sound: [String: NowKept.Answer] = ["ride": answer([with { $0.late = 4; $0.changes = 2 }, option(noon + 900, noon + 5000)]), "walk": answer([NowOption(leave: noon, arrive: noon + 5400.5)]), "ends": answer([option(0, last)], asked: 0)]
+            let not: [NowKept.Answer] = [answer([option(1e300, noon)]), answer([option(noon, -5)]), answer([option(noon, last + 1)]), answer([option(noon + 600, noon + 4000)], asked: -1), answer([option(noon, noon + 60)], asked: 1e300),
+                       answer([NowOption(leave: 0, arrive: last)]), answer([NowOption(leave: last, arrive: 0)]), answer([with { $0.late = .min }]), answer([with { $0.changes = .max }]),
+                       answer([option(noon + 600, noon + 4000), option(noon, 1e300)])]
+            try keep(sound.merging(not.enumerated().map { ("not \($0.offset)", $0.element) }) { a, _ in a }, d)
+            let read = NowKept.read(d).answers
+            XCTAssertEqual(read.keys.sorted(), ["ends", "ride", "walk"])
+            for (id, a) in read {
+                XCTAssertEqual(a.options, sound[id]?.options)
+                XCTAssertEqual(a.asked, sound[id]?.asked)
+                XCTAssertEqual(a.from, here)
+            }
+        }
+    }
+
     func testMovedGoesBeforeTheRestButNotAtEveryStep() {
         let all = [option(1000, 1900)]
         XCTAssertTrue(NowOption.isDue(all, asked: 0, tried: 0, moved: 250, now: 16), "somewhere else: not after the 20 seconds only")
