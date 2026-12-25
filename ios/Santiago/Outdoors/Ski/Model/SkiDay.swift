@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// A day on skis: which valley station to go to, and which journey there (src/extensions/ski/day.ts).
@@ -28,6 +29,19 @@ nonisolated enum SkiDay {
     private static let downKm = 1.5
     /// How much later you must be able to leave for a station that reaches less, or takes more changes, to win.
     private static let closeS = 600.0
+
+    /// Where a day may start: a position of the last quarter of an hour, as on the web. Without "Precise Location" iOS tells one only about
+    /// every 20 minutes, a few kilometres wide: there one of the last hour does.
+    static func start(at fix: CLLocation?, isPrecise: Bool, now: Date = Date()) -> CLLocation? {
+        fix.flatMap { now.timeIntervalSince($0.timestamp) <= (isPrecise ? 900 : 3600) ? $0 : nil }
+    }
+
+    /// Whether what was planned no longer says how you get there. Before it leaves: it goes from where you are (`isFromHere`), and you are
+    /// somewhere else now. Later, on the same day: you are still where it starts, so it left without you. (Elsewhere you are on your way, or
+    /// there: it stays, and with it the last way home to where you came from.)
+    static func isOutdated(leaves: Date, isFromHere: Bool, isAtStart: Bool, now: Date) -> Bool {
+        now < leaves ? isFromHere && !isAtStart : isAtStart && SwissTime.date(leaves) == SwissTime.date(now)
+    }
 
     private static let surface: Set = ["rope_tow", "magic_carpet"], drag: Set = ["drag_lift", "t-bar", "j-bar", "platter"]
     /// Gondolas before chairs before drag lifts.

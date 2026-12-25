@@ -107,10 +107,14 @@ docs/ski.md, "Ski day"; here they are `SkiDay` and `SkiDayLifts` (pure), `SkiDay
   on show, or in the map's sheet from there. `Outdoors.skiDay(_:)` keeps the store for as long as the page is open anywhere.
 - **Asked**: one plan for each of at most five stations, "arrive by" the time at the lift; then `lastConnection` for the station on show, and for
   another one once it is tapped. A changed time waits 0.6 s for the wheels to come to rest.
-- **The start** is the trip's, else where you are; another one is chosen with `PlacePicker`. The day is today before 08:00, else tomorrow, at 09:00.
+- **The start** is the trip's (not while a journey is followed), else where you are now: up to 5 s are waited for a new position, and one
+  older than 15 minutes counts as none (an hour without "Precise Location", which tells one only now and then). Another one is chosen with `PlacePicker`. The day is today before 08:00, else tomorrow, at 09:00.
 - **Lifts**: nothing is asked before the tap, unless "Lift busyness" is on. A report counts only for the day it was made, and only from
   while lifts run (before that all are closed); of another day the page says that what opens then is not known. A station whose lift is closed today comes last.
-- **"Show the journey"** and the way home open the very journey the page speaks of (`JourneyStore.open(planned:)`), over the page: back leads to it.
+- **"Show the journey"** and the way home open the very journey the page speaks of (`JourneyStore.open(planned:)`), over the page: back leads to it, also
+  where journeys were open under the page before (those are gone: there is one planner).
+- **Back on the page** it is compared again where it no longer fits (`SkiDay.isOutdated`): you are over a kilometre from where it started before
+  it leaves, or still there after it left. Once you are on your way it stays, for the last way home. Closed, nothing more is asked.
 - Left out, as on the web: railways that take skiers up (Parsennbahn, Gornergrat) are no lifts in the data.
 
 Differs: the web's list of ski areas is Explore's here, and the walk to the very platform, which the web adds a moment after the plan, is on the journey only.

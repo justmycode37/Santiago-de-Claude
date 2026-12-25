@@ -2696,46 +2696,46 @@
         }
       }
     },
-    "%lld of %lld lifts open": {
+    "%lld of %lld reported lifts open": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld von %lld Liften offen"
+            "value": "%lld von %lld gemeldeten Liften offen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld remontées ouvertes sur %lld"
+            "value": "%lld remontées ouvertes sur %lld signalées"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld impianti aperti su %lld"
+            "value": "%lld impianti aperti su %lld segnalati"
           }
         }
       }
     },
-    "%lld of %lld lifts open today": {
+    "%lld of %lld reported lifts open today": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Heute %lld von %lld Liften offen"
+            "value": "Heute %lld von %lld gemeldeten Liften offen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld remontées ouvertes sur %lld aujourd’hui"
+            "value": "%lld remontées ouvertes sur %lld signalées aujourd’hui"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oggi %lld impianti aperti su %lld"
+            "value": "Oggi %lld impianti aperti su %lld segnalati"
           }
         }
       }
@@ -10185,7 +10185,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fragen Sie vor der Abfahrt beim Skigebiet nach."
+            "value": "Fragen Sie beim Skigebiet nach, bevor Sie losfahren."
           }
         },
         "fr": {
@@ -29784,7 +29784,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "An diesem Abend keine gefunden."
+            "value": "An diesem Abend keine Verbindung gefunden."
           }
         },
         "fr": {

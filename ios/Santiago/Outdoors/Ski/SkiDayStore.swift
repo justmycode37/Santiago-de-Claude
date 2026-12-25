@@ -11,9 +11,9 @@ final class SkiDayStore {
         var area: (String) async -> SportArea?
         /// The stop nearest to a place of the area; nil: not known.
         var stops: (SportArea) async -> @Sendable (SportPoint) -> SkiDay.Stop?
-        /// Where you are; nil: not known.
+        /// Where you are; nil: not known, or only where you were long ago (`SkiDay.start`).
         var here: () -> JourneyEnd?
-        /// Until that is known, for as long as it is worth waiting.
+        /// Until it is known where you are now, for as long as it is worth waiting.
         var awaitHere: () async -> Void
         var plan: (_ from: JourneyEnd, _ to: JourneyEnd, _ q: JourneyTimeQuery) async throws -> PlanResult?
         /// The last way home on the evening of a day ("2027-01-15").
@@ -74,6 +74,8 @@ final class SkiDayStore {
     private struct Plan { var start: JourneyEnd, day: String, by: Date, isSoonest: Bool, asked: Date }
     private var plan: Plan?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var checking: Task<Void, Never>?
+    @ObservationIgnored private var asking: Task<Void, Never>?
     @ObservationIgnored private var number = 0
     private let lifts: LiftStates
     private let services: Services
@@ -101,6 +103,16 @@ final class SkiDayStore {
         compare()
     }
 
+    /// Nobody looks at it any more: nothing more is asked for it.
+    func close() {
+        stop()
+        task = nil
+    }
+    private func stop() {
+        number += 1
+        for t in [task, checking, asking] { t?.cancel() }
+    }
+
     func start(from place: JourneyEnd?) {
         from = place
         compare()
@@ -116,8 +128,8 @@ final class SkiDayStore {
     /// Too late to be there in time: when you can be there at the earliest.
     func planFromNow() { compare(soonest: true) }
 
-    /// Your position is known now.
-    func located() { if phase == .noStart, from == nil { compare() } }
+    /// There is a new position.
+    func located() { if phase == .noStart, from == nil, services.here() != nil { compare() } }
 
     /// The page or the app is in front again: what got no answer is asked for once more, and the lifts of today.
     func returned() {
@@ -129,6 +141,18 @@ final class SkiDayStore {
         for i in choices.indices { if case .failed = choices[i].home { choices[i].home = .unasked } }
         lookUpHome()
         askLifts()
+        checking?.cancel()
+        checking = Task { [weak self] in await self?.check() }
+    }
+
+    /// Whether what is shown still says how you get there (`SkiDay.isOutdated`).
+    private func check() async {
+        let asked = number
+        guard phase == .ready, let leaves = chosen?.leave, from == nil || leaves <= now() else { return }
+        await services.awaitHere()
+        guard asked == number, !Task.isCancelled, let plan, let leaves = chosen?.leave, let here = services.here() else { return }
+        let isAtStart = LiveGeo.distM(here.coordinate, plan.start.coordinate) < StartPosition.nearM
+        if SkiDay.isOutdated(leaves: leaves, isFromHere: from == nil, isAtStart: isAtStart, now: now()) { compare(soonest: plan.isSoonest) }
     }
 
     func pick(_ id: Int) {
@@ -140,8 +164,7 @@ final class SkiDayStore {
     // MARK: Comparing
 
     private func compare(soonest: Bool = false, after delay: Duration = .zero) {
-        task?.cancel()
-        number += 1
+        stop()
         (phase, choices, picked, plan, isMissingSome) = (.comparing, [], nil, nil, false)
         let asked = number
         task = Task { [weak self] in
@@ -152,11 +175,14 @@ final class SkiDayStore {
     }
 
     /// The comparison is over (tests).
-    func settled() async { await task?.value }
+    func settled() async {
+        await checking?.value
+        await task?.value
+    }
 
     private func look(soonest: Bool, _ asked: Int) async {
         let read = await services.area(areaID)
-        if from == nil, services.here() == nil { await services.awaitHere() }
+        if from == nil { await services.awaitHere() }
         guard asked == number else { return }
         guard let area = read else {
             phase = .failed(String(localized: "The ski area could not be loaded. Check your connection."), canRetry: true)
@@ -267,18 +293,24 @@ final class SkiDayStore {
         return SharedJourney(from: from, to: to, arriveBy: arriveBy, at: Int(at.timeIntervalSince1970), rides: j?.ridesKey ?? "", core: core.isEmpty ? nil : core)
     }
 
-    /// The last way home from the station on show, once for each.
+    /// The last way home from the station on show, once for each. Another one is on show: that of the one before is not waited for any more.
     func lookUpHome() {
-        guard let plan, let c = chosen, case .unasked = c.home else { return }
+        guard let plan, let c = chosen else { return }
+        for i in choices.indices where choices[i].id != c.id {
+            guard case .asking = choices[i].home else { continue }
+            asking?.cancel()
+            choices[i].home = .unasked
+        }
+        guard case .unasked = c.home else { return }
         let asked = number
         keep(.asking, of: c.id)
-        Task {
+        asking = Task {
             let home: Home
             do {
                 let found = try await services.home(Self.end(c.valley), plan.start, plan.day)
                 home = .known(last: found.last.map { JourneyTimeline($0, destination: plan.start.title) }, canWalk: found.walk != nil)
             } catch { home = .failed }
-            if asked == number { keep(home, of: c.id) }
+            if asked == number, !Task.isCancelled { keep(home, of: c.id) }
         }
     }
     private func keep(_ home: Home, of id: Int) { if let i = choices.firstIndex(where: { $0.id == id }) { choices[i].home = home } }

@@ -15,11 +15,17 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
     private static let stations = SkiDay.valleys(area) { _ in nil }
     private static func at(_ time: String, _ day: String = "2027-01-15") -> Date { SwissTime.moment(date: day, time: time)! }
     private static let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), here = JourneyEnd(title: JourneyEnd.yourLocation, latitude: 47.05, longitude: 8.31)
+    private static let home = JourneyEnd(title: JourneyEnd.yourLocation, latitude: 47.20, longitude: 8.55), slopes = JourneyEnd(title: JourneyEnd.yourLocation, latitude: 47.03, longitude: 8.79)
 
     /// The world around it: the time, where you are, what the planner knows, and what was asked.
     private final class World {
         var now = OutdoorsSkiDayStoreTests.at("18:00", "2027-01-14")
         var here: JourneyEnd? = OutdoorsSkiDayStoreTests.here
+        /// Where you turn out to be once a position of now is waited for; nil: none comes.
+        var found: JourneyEnd?
+        var waited = 0
+        /// Reading the area takes this long, and so does the answer to the way home (ms).
+        var areaMs = 0, homeMs = 0, homesEnded = 0
         var area: SportArea? = OutdoorsSkiDayStoreTests.area
         /// By station: when the journey leaves and is there, the changes; nil: none.
         var ways: [(dep: String, arr: String, changes: Int)?] = [("06:10", "08:50", 1), ("06:40", "08:55", 1), ("05:30", "08:40", 2)]
@@ -67,7 +73,15 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         }
         self.lifts = lifts
         return SkiDayStore(Self.id, from: from, lifts: lifts, services: .init(
-            area: { _ in w.area }, stops: { _ in { _ in nil } }, here: { w.here }, awaitHere: {},
+            area: { _ in
+                if w.areaMs > 0 { try? await Task.sleep(for: .milliseconds(w.areaMs)) }
+                return w.area
+            },
+            stops: { _ in { _ in nil } }, here: { w.here },
+            awaitHere: {
+                w.waited += 1
+                if let found = w.found { w.here = found }
+            },
             plan: { from, to, query in
                 w.planned.append(query)
                 w.starts.append(from.title)
@@ -83,6 +97,8 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
             },
             home: { _, to, day in
                 w.homes.append("\(to.title) \(day)")
+                if w.homeMs > 0 { try await Task.sleep(for: .milliseconds(w.homeMs)) }
+                w.homesEnded += 1
                 let dep = try w.home.get()
                 return LastConnection(last: dep.map { Self.journey("home", Self.at($0, day), Self.at($0, day) + 5400, changes: 1) }, walk: nil)
             },
@@ -183,6 +199,99 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         XCTAssertEqual(only.phase, .ready)
     }
 
+    // MARK: Where you are
+
+    /// The position from before the phone was locked is not where you are.
+    func testItStartsWhereYouAreNow() async throws {
+        world.found = Self.home
+        let s = await opened(), j = try XCTUnwrap(s.chosen.flatMap { s.journey($0) })
+        XCTAssertEqual(world.waited, 1)
+        XCTAssertEqual(j.from.latitude, Self.home.latitude)
+        // a start that was chosen waits for nothing
+        s.start(from: Self.bern)
+        await s.settled()
+        XCTAssertEqual(world.waited, 1)
+    }
+
+    /// Compared at work in the evening, looked at again at home the next morning.
+    func testPlannedFromElsewhere() async {
+        let s = await opened(), asked = world.planned.count
+        world.now = Self.at("06:00")
+        world.found = Self.home
+        s.returned()
+        await s.settled()
+        XCTAssertEqual(world.planned.count, 2 * asked)
+        XCTAssertEqual(s.chosen.flatMap { s.journey($0) }?.from.latitude, Self.home.latitude)
+        // still there: nothing is asked again
+        s.returned()
+        await s.settled()
+        XCTAssertEqual(world.planned.count, 2 * asked)
+    }
+
+    func testItLeftWithoutYou() async {
+        world.now = Self.at("05:30")
+        let s = await opened(), asked = world.planned.count
+        XCTAssertEqual(s.chosen.map { SwissTime.clock($0.leave) }, "06:40")
+        // on the way, and there: it stays, with the last way home to where you came from
+        world.here = Self.slopes
+        for time in ["07:30", "15:00"] {
+            world.now = Self.at(time)
+            s.returned()
+            await s.settled()
+        }
+        XCTAssertEqual(world.planned.count, asked)
+        await wait("the way home") { s.chosen?.wayHome != nil }
+        XCTAssertEqual(s.chosen.flatMap { s.journeyHome($0) }?.to.latitude, Self.here.latitude)
+        // not known where you are: it stays too
+        world.here = nil
+        s.returned()
+        await s.settled()
+        XCTAssertEqual(world.planned.count, asked)
+        // still where it starts: compared again
+        world.here = Self.here
+        world.now = Self.at("07:15")
+        world.ways = [("07:20", "08:58", 1), nil, nil]
+        s.returned()
+        await s.settled()
+        XCTAssertEqual(world.planned.count, 2 * asked)
+        XCTAssertEqual(s.chosen.map { SwissTime.clock($0.leave) }, "07:20")
+    }
+
+    /// How old a position may be (the web's quarter of an hour); one that is only roughly known comes about every 20 minutes.
+    func testHowOldAPositionMayBe() {
+        let now = Date()
+        func start(_ minutes: Double, isPrecise: Bool) -> CLLocation? {
+            let l = CLLocation(coordinate: .init(latitude: 47, longitude: 8), altitude: 0, horizontalAccuracy: isPrecise ? 10 : 3000, verticalAccuracy: -1, timestamp: now - minutes * 60)
+            return SkiDay.start(at: l, isPrecise: isPrecise, now: now)
+        }
+        XCTAssertEqual([14, 16].map { start($0, isPrecise: true) != nil }, [true, false])
+        XCTAssertEqual([14, 25, 61].map { start($0, isPrecise: false) != nil }, [true, true, false])
+        XCTAssertNil(SkiDay.start(at: nil, isPrecise: true))
+    }
+
+    /// Closed before it is compared, nothing is asked; closed later, the way home is not waited for. Open again, it starts anew.
+    func testClosed() async {
+        world.areaMs = 50
+        let s = store()
+        s.open()
+        try? await Task.sleep(for: .milliseconds(10))
+        s.close()
+        // (one opened after it is through: by then the first would have asked too)
+        let other = await opened()
+        await wait("its way home") { other.chosen?.wayHome != nil }
+        XCTAssertEqual(world.planned.count, Self.stations.count)
+        world.homes = []
+        world.homesEnded = 0
+        world.homeMs = 1000
+        s.open()
+        await s.settled()
+        XCTAssertEqual(s.phase, .ready)
+        await wait("the way home is asked for") { !world.homes.isEmpty }
+        s.close()
+        try? await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(world.homesEnded, 0)
+    }
+
     // MARK: What is missing
 
     func testWithoutAnswers() async {
@@ -208,6 +317,9 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         let s = await opened()
         XCTAssertEqual(s.phase, .noStart)
         XCTAssertEqual(world.planned.count, 0)
+        s.located()
+        await s.settled()
+        XCTAssertEqual(s.phase, .noStart, "a position that is too old is none")
         world.here = Self.here
         s.located()
         await s.settled()
@@ -248,6 +360,20 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         XCTAssertEqual([j.from.title, j.to.title], [SkiDayStore.name(Self.stations[1]), JourneyEnd.yourLocation])
         XCTAssertFalse(j.arriveBy)
         XCTAssertEqual(j.at, Int(Self.at("17:30").timeIntervalSince1970))
+    }
+
+    /// Tapped on to another station, the way home of the one before is not waited for; back at it, it is asked for again.
+    func testOneWayHomeAtATime() async {
+        world.homeMs = 150
+        let s = await opened()
+        await wait("the first is asked for") { world.homes.count == 1 }
+        s.pick(Self.stations[2].lift)
+        guard case .unasked = s.choices.first(where: { $0.valley == Self.stations[1] })?.home else { return XCTFail("still asked for") }
+        await wait("the way home from there") { s.chosen?.wayHome != nil }
+        XCTAssertEqual([world.homes.count, world.homesEnded], [2, 1])
+        s.pick(Self.stations[1].lift)
+        await wait("the way home of the first") { s.chosen?.wayHome != nil }
+        XCTAssertEqual([world.homes.count, world.homesEnded], [3, 2])
     }
 
     func testNoWayHome() async {
@@ -302,6 +428,7 @@ final class OutdoorsSkiDayStoreTests: XCTestCase {
         let best = Self.stations[1]
         for l in Self.area.lifts where SportGeo.distM(l.bottom, best.at) <= SportGeo.reachM { if let n = l.name { world.states[n] = "closed" } }
         world.now = Self.at("09:20")
+        world.here = Self.slopes
         world.reported = "2027-01-15T09:10:00+01:00"
         s.returned()
         await wait("today's") { if case .known = s.liftsNow { true } else { false } }

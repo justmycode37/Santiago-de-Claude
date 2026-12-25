@@ -5,14 +5,21 @@ struct SkiDayScreen: View {
     let id: String
     @Environment(AppModel.self) private var app
     @Environment(Outdoors.self) private var outdoors
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var day: SkiDayStore?
 
     var body: some View {
         let info = outdoors.ski.areas.first { $0.id == id }, chosen = day?.chosen
-        OutdoorCard(title: Text("Ski day"), subtitle: info.map { Text(verbatim: $0.shortName) }, main: chosen.map { c in
-            OutdoorMain("Show the journey") { if let j = day?.journey(c) { app.journeys.open(planned: j) } }
-        }, onClose: { app.close(.skiDay(id)) }) {
-            if let day { SkiDayContent(day: day, chosen: chosen) }
+        ScrollViewReader { scroll in
+            OutdoorCard(title: Text("Ski day"), subtitle: info.map { Text(verbatim: $0.shortName) }, main: chosen.map { c in
+                OutdoorMain("Show the journey") { if let j = day?.journey(c) { app.journeys.open(planned: j) } }
+            }, onClose: { app.close(.skiDay(id)) }) {
+                if let day { SkiDayContent(day: day, chosen: chosen) }
+            }
+            // (what a tap on another station changes is at the top)
+            .onChange(of: day?.picked) { _, picked in
+                if picked != nil { withAnimation(still ? nil : .snappy) { scroll.scrollTo(SkiDayContent.top, anchor: .top) } }
+            }
         }
         .onAppear {
             if day == nil { day = outdoors.skiDay(id) }
@@ -28,11 +35,14 @@ private struct SkiDayContent: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.scenePhase) private var scenePhase
     @State private var picksStart = false
+    static let top = "ski-day-top"
 
     var body: some View {
         SkiDayForm(day: day, picksStart: $picksStart)
+            .id(Self.top)
             .sheet(isPresented: $picksStart) { PlacePicker(end: .from, offersMap: false) { place in day.start(from: place.map { JourneyEnd($0) }) } }
-            .onChange(of: app.location.isKnown) { _, isKnown in if isKnown { day.located() } }
+            .onChange(of: day.phase == .noStart ? app.location.location?.timestamp : nil) { _, fix in if fix != nil { day.located() } }
+            .onChange(of: said) { _, said in if let said { AccessibilityNotification.Announcement(said).post() } }
             .onChange(of: scenePhase) { _, phase in if phase == .active { day.returned() } }
             .onChange(of: chosen?.id) { _, _ in day.lookUpHome() } // (another is the best once it is known which lifts are closed)
         if let chosen {
@@ -45,6 +55,21 @@ private struct SkiDayContent: View {
             OutdoorAttribution(text: "© OpenStreetMap contributors")
         } else {
             note.transition(.opacity)
+        }
+    }
+
+    /// What VoiceOver says once the stations are compared, and when another one is on show.
+    private var said: String? {
+        if let chosen {
+            let isBest = chosen.id == day.ranked.first?.id
+            return [isBest ? String(localized: "Best station to go to") : String(localized: "Go to"), SkiDayStore.name(chosen.valley),
+                    String(localized: "Leave \(SwissTime.clock(chosen.leave))")].joined(separator: ", ")
+        }
+        return switch day.phase {
+        case .comparing, .ready: nil
+        case .noStart: String(localized: "Where do you start?")
+        case .tooLate: String(localized: "Too late for that")
+        case .failed(let why, _): why
         }
     }
 
@@ -120,16 +145,46 @@ private struct SkiDayForm: View {
             }
             .buttonStyle(.row)
             .accessibilityElement(children: .combine)
-            DatePicker("At the lift by", selection: Binding(get: { day.at }, set: { day.be(at: $0) }), in: SwissTime.calendar.startOfDay(for: AppClock.now)...,
-                       displayedComponents: [.date, .hourAndMinute])
-                .environment(\.timeZone, SwissTime.zone)
-                .environment(\.locale, JourneyTimeSheet.locale)
-                .frame(minHeight: 44)
+            BesideOrAbove {
+                Text("At the lift by").accessibilityHidden(true)
+                DatePicker("At the lift by", selection: Binding(get: { day.at }, set: { day.be(at: $0) }), in: SwissTime.calendar.startOfDay(for: AppClock.now)...,
+                           displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+                    .environment(\.timeZone, SwissTime.zone)
+                    .environment(\.locale, JourneyTimeSheet.locale)
+            }
+            .frame(minHeight: 44)
         }
     }
 
     private var start: Text {
-        if let from = day.from { Text(verbatim: JourneyEnd.shown(from.title)) } else if app.location.isKnown { Text("Your location") } else { Text("Choose a start") }
+        if let from = day.from { Text(verbatim: JourneyEnd.shown(from.title)) } else if app.location.isKnown, day.phase != .noStart { Text("Your location") } else { Text("Choose a start") }
+    }
+}
+
+/// A label and its control: at both ends of a line, or the label above where they do not fit beside each other. (One layout, not one of two
+/// views: the picker stays open while a longer date is chosen.)
+private struct BesideOrAbove: Layout {
+    private let gap = 12.0, lineGap = 6.0
+
+    private func fits(_ sizes: [CGSize], _ width: CGFloat) -> Bool { sizes[0].width + gap + sizes[1].width <= width }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }, width = proposal.width ?? sizes[0].width + gap + sizes[1].width
+        if fits(sizes, width) { return CGSize(width: width, height: max(sizes[0].height, sizes[1].height)) }
+        let own = ProposedViewSize(width: width, height: nil)
+        return CGSize(width: width, height: subviews[0].sizeThatFits(own).height + lineGap + subviews[1].sizeThatFits(own).height)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if fits(subviews.map { $0.sizeThatFits(.unspecified) }, b.width) {
+            subviews[0].place(at: CGPoint(x: b.minX, y: b.midY), anchor: .leading, proposal: .unspecified)
+            subviews[1].place(at: CGPoint(x: b.maxX, y: b.midY), anchor: .trailing, proposal: .unspecified)
+        } else {
+            let own = ProposedViewSize(width: b.width, height: nil)
+            subviews[0].place(at: CGPoint(x: b.minX, y: b.minY), anchor: .topLeading, proposal: own)
+            subviews[1].place(at: CGPoint(x: b.minX, y: b.maxY), anchor: .bottomLeading, proposal: own)
+        }
     }
 }
 
@@ -152,7 +207,7 @@ private struct SkiDayTile: View {
                 .init(id: "leave", label: "Leave", value: SwissTime.clock(choice.leave)),
                 .init(id: "there", label: "At the lift", value: SwissTime.clock(choice.there)),
                 .init(id: "time", label: rides == 0 ? "On foot" : rides == 1 ? "Direct" : rides == 2 ? "1 change" : "\(rides - 1) changes",
-                      value: SwissTime.shortDuration(Int(choice.there.timeIntervalSince(choice.leave)))),
+                      value: SwissTime.shortDuration(from: choice.leave.timeIntervalSince1970, to: choice.there.timeIntervalSince1970)),
             ])
             if let journey = choice.journey {
                 JourneyChainView(chain: journey.chain())
@@ -193,7 +248,7 @@ private struct SkiDayLiftsRow: View {
                 Button { withAnimation(still ? nil : .snappy) { isOpen.toggle() } } label: {
                     let all = open.count + closed.count
                     HStack(spacing: 12) {
-                        SkiDayRowLabel(title: isToday ? Text("\(open.count) of \(all) lifts open") : Text("\(open.count) of \(all) lifts open today"), detail: Self.credit(at))
+                        SkiDayRowLabel(title: isToday ? Text("\(open.count) of \(all) reported lifts open") : Text("\(open.count) of \(all) reported lifts open today"), detail: Self.credit(at))
                         Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).rotationEffect(.degrees(isOpen ? 180 : 0)).accessibilityHidden(true)
                     }
                 }
@@ -248,7 +303,7 @@ private struct SkiDayHomeRow: View {
 
     /// "home 18:42 · 1 h 35 min · 1 change".
     private static func line(_ t: JourneyTimeline) -> String {
-        [String(localized: "home \(SwissTime.clock(Date(timeIntervalSince1970: t.end)))"), SwissTime.shortDuration(Int(t.end - t.start)),
+        [String(localized: "home \(SwissTime.clock(Date(timeIntervalSince1970: t.end)))"), SwissTime.shortDuration(from: t.start, to: t.end),
          JourneyTimeline.changesText(t.rides.count)].joined(separator: " · ")
     }
 }

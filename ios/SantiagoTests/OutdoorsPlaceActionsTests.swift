@@ -53,6 +53,19 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
         XCTAssertEqual(ids(hut), [])
     }
 
+    /// While a journey is followed, its start lies behind you: Ski day of another area does not start there.
+    func testWhereSkiDayStarts() throws {
+        let app = AppModel(kante: KanteClient(baseURL: nil)), outdoors = Outdoors(app: app)
+        app.from = place("Weglosen", SportPoint(8.79, 47.02))
+        let planned = try XCTUnwrap(outdoors.skiDay("hoch-ybrig"))
+        XCTAssertEqual(planned.from?.title, "Weglosen")
+        XCTAssertTrue(outdoors.skiDay("hoch-ybrig") === planned)
+        app.journeys.followedID = "home"
+        XCTAssertNil(try XCTUnwrap(outdoors.skiDay("flumserberg")).from)
+        app.journeys.followedID = nil
+        XCTAssertEqual(outdoors.skiDay("zermatt")?.from?.title, "Weglosen")
+    }
+
     /// The roads are there while a card of their area is open.
     func testWhoseCardIsOpen() {
         XCTAssertEqual(OutdoorRoute.area(.mtb, "wengen").area(of: .mtb), "wengen")

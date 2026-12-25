@@ -87,16 +87,20 @@ final class Outdoors {
     // MARK: Ski day
 
     /// That of an area, for as long as its page is open anywhere (also under a journey that was opened from it). It starts where the trip does,
-    /// else where you are.
+    /// else where you are; also while a journey is followed, whose start lies behind you.
     func skiDay(_ id: String) -> SkiDayStore? {
         if let day, day.areaID == id { return day }
         guard let lifts = ski.lifts else { return nil }
-        let start = app.from.flatMap { $0.kind == .currentLocation ? nil : JourneyEnd($0) }
+        let start = app.journeys.followedID == nil ? app.from.flatMap { $0.kind == .currentLocation ? nil : JourneyEnd($0) } : nil
         let new = SkiDayStore(id, from: start, lifts: lifts, services: .live(app, ski))
+        day?.close()
         day = new
         return new
     }
-    func closeSkiDay() { day = nil }
+    func closeSkiDay() {
+        day?.close()
+        day = nil
+    }
     @ObservationIgnored private var day: SkiDayStore?
 
     /// The add-ons' layers, under the journey (MapPage).
@@ -300,7 +304,10 @@ extension SportTripPlanner {
 extension SkiDayStore.Services {
     static func live(_ app: AppModel, _ ski: SportStore) -> Self {
         let engine = JourneyEngine(app.kante)
-        func here() -> JourneyEnd? { app.location.location.map { JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate) } }
+        func here() -> JourneyEnd? {
+            let l = app.location
+            return (l.isSimulated ? l.location : SkiDay.start(at: l.location, isPrecise: l.isPrecise)).map { JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate) }
+        }
         return Self(
             area: { id in await ski.ready(); return await ski.load(id) },
             stops: { _ in
@@ -312,8 +319,9 @@ extension SkiDayStore.Services {
             },
             here: here,
             awaitHere: {
-                guard app.location.isAuthorized else { return }
-                for _ in 0..<20 where here() == nil && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
+                guard app.location.isAuthorized, !app.location.isCurrent else { return }
+                app.location.renew()
+                _ = await StartPosition.wait { app.location.isCurrent }
             },
             plan: { from, to, query in
                 let s = app.settings.settings

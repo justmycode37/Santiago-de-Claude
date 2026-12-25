@@ -596,8 +596,8 @@ final class JourneyStore {
         phase = .idle
     }
 
-    /// The traveller closes the journeys: the trip is over, unless it is being followed.
-    func close() { if followedID == nil { end() } }
+    /// The traveller closes the journeys: the trip is over, unless it is being followed. (Another one that was planned meanwhile is over too.)
+    func close() { if followedID.flatMap(journey(id:)) == nil { end() } }
     /// The trip is over, with its via and its time.
     func end() {
         (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())
@@ -1164,7 +1164,8 @@ final class JourneyStore {
         trip(s)
         if !s.rides.isEmpty { restoring = s }
         linkKey = tripKey
-        app.path = Array(app.path.prefix { $0 != .journeys }) + [.journeys]
+        // (journeys that were open under the page are gone from the planner now)
+        app.path = (app.path.lastIndex(where: \.isSkiDay).map { app.path[...$0].filter { !$0.isTrip } } ?? []) + [.journeys]
         plan()
         // (from where they are: it goes on from there, not from where they were)
         let started = generation

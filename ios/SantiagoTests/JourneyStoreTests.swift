@@ -1360,6 +1360,11 @@ final class JourneyStoreTests: XCTestCase {
         await store.settled()
         XCTAssertEqual(app.path, under + [.journeys])
         XCTAssertNotEqual(store.notice?.text, SharedJourney.Message.gone)
+        // with journeys open under Ski day, back from this one leads to Ski day all the same; the guide of a trip stays where it was
+        app.path = [.tracking("a"), .journeys, .journeyDetail("a")] + under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: b.ridesKey))
+        await store.settled()
+        XCTAssertEqual(app.path, [.tracking("a")] + under + [.journeys, .journeyDetail("b")])
         // a saved one has nothing under it
         app.showJourneys([.journeys])
         app.path = [.outdoor(.area(.ski, "hoch-ybrig")), .journeys]
@@ -1542,6 +1547,16 @@ final class JourneyStoreTests: XCTestCase {
         store.close()
         XCTAssertEqual(app.to, zurich)
         XCTAssertEqual(store.selected?.id, "a")
+        // another trip, planned meanwhile, does not
+        answer(Fx.direct("x", dep: 20))
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        await plan()
+        store.close()
+        XCTAssertNil(app.to)
+        // and the followed one neither, once it is over
+        (app.from, app.to) = (bern, zurich)
+        answer(Fx.direct("a", dep: 10))
+        await plan()
         store.followedID = nil
         store.close()
         XCTAssertNil(app.to)

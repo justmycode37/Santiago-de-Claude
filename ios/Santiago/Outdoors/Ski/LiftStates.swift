@@ -154,12 +154,12 @@ final class LiftStates {
 
     func isClosed(_ area: String, _ lift: Int) -> Bool { isOn && fresh(area).map { $0.open.indices.contains(lift) && $0.open[lift] == false } == true }
 
-    /// "12 of 20 lifts open", of those whose state is known, and where that is from; nil: nothing is known.
+    /// "12 of 20 reported lifts open", of those whose state is known, and where that is from; nil: nothing is known.
     func summary(_ area: SportArea) -> (text: String, source: String)? {
         guard isOn, let s = fresh(area.id) else { return nil }
         let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
         guard !states.isEmpty else { return nil }
-        return (String(localized: "\(states.count(where: \.self)) of \(states.count) lifts open"), "infosnow via LiftRadar · \(LiftRadar.asOf(s.updated, now: now()))")
+        return (String(localized: "\(states.count(where: \.self)) of \(states.count) reported lifts open"), "infosnow via LiftRadar · \(LiftRadar.asOf(s.updated, now: now()))")
     }
 
     /// How many are open; nil: nothing is known.
