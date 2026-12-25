@@ -8,11 +8,13 @@ final class AppParts {
     /// (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)
     let live: LiveServices
     let search: SearchStore
+    let lastWay: LastWayStore
 
     init() {
         search = StartBench.span("search_store_init") { SearchStore() }
         app = StartBench.span("app_model_init") { AppModel() }
         live = StartBench.span("live_services_init") { LiveServices(app: app) }
+        lastWay = StartBench.span("last_way_init") { LastWayStore(app: app, search: search, live: live) }
     }
 }
 

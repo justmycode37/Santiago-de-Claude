@@ -114,7 +114,7 @@ final class OutdoorsDetourTests: XCTestCase {
     /// "Replan" while the journey on show is followed.
     private func replan(from here: CLLocationCoordinate2D) throws {
         let j = try XCTUnwrap(store.selected), trip = try XCTUnwrap(store.followed(j.id)), t = try XCTUnwrap(store.timelines[j.id])
-        store.replan(trip.ahead(on: t, place: StepPlace(i: 1, kmIn: 0), here: here, isViaDone: false, now: engine.now.timeIntervalSince1970), isFromHere: true)
+        store.replan(trip.ahead(on: t, place: StepPlace(i: 1, kmIn: 0), here: here, now: engine.now.timeIntervalSince1970), isFromHere: true)
     }
 
     /// Replanned on the way: the slope is behind them. Without an answer all stays, the detour too.

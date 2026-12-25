@@ -595,26 +595,25 @@ struct WorldRidesTests {
         let a = CLLocationCoordinate2D(latitude: 47 + Double(n) * 0.001, longitude: 8), points = stride(from: 0, through: metres, by: 100).map { LiveGeo.offset(a, east: $0, north: 0) }
         return RideWay(behind: nil, now: EncodedPath(Polyline.encode(points, precision: Polyline.hopPrecision)), next: nil, mode: mode, length: LiveLine(points).lengthKm * 1000, back: 0)
     }
-    /// (none goes because of other tests, which may keep the main thread for a minute)
-    private func rides(idle: Double = 600) -> WorldRides { WorldRides(idle: idle, fresh: 600) { WorldRides.Files() } }
+    /// (none goes, or is no longer wanted, because of other tests, which may keep the main thread for many minutes)
+    private func rides(idle: Double = 1e6) -> WorldRides { WorldRides(idle: idle, fresh: .infinity) { WorldRides.Files() } }
     /// Counted by looks, not by the clock: other tests keep the main thread for many seconds at a time.
     private func until(_ looks: Int = 1500, _ what: () -> Bool) async -> Bool {
         for _ in 0..<looks { if what() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
         return what()
     }
 
-    /// Asked for once, a hundred ways are all made, one after the other, without a frame that asks again; and it is told, but not a hundred times.
+    /// Asked for once, a hundred ways are all made, one after the other, without a frame that asks again; and it is told, but not more than twenty times a second.
     @Test func allThatAreAskedForAreMade() async {
         let rides = rides(), all = (0..<100).map { Self.ride($0) }
-        var told = 0
-        rides.changed = { told += 1 }
+        var told: [ContinuousClock.Instant] = []
+        rides.changed = { told.append(.now) }
         #expect(!rides.hasFiles)
         for r in all { #expect(rides.heights(of: r, near: 500, world) == nil) }
-        #expect(await until { rides.made == 100 })
-        #expect(await until { all.allSatisfy { rides.heights(of: $0, near: 500, world)?.at(500, now: .infinity).sea == 500 } })
-        #expect(rides.made == 100 && rides.count == 100)
-        #expect(await until { told > 0 })
-        #expect(told < 100)
+        while rides.isAtWork { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(rides.made == 100 && rides.count == 100, "\(rides.made), \(rides.count)")
+        #expect(all.allSatisfy { rides.heights(of: $0, near: 500, world)?.at(500, now: .infinity).sea == 500 })
+        #expect(!told.isEmpty && zip(told, told.dropFirst()).allSatisfy { $0.duration(to: $1) > .milliseconds(49) }, "\(told.count)")
     }
 
     /// Two vehicles far from each other on one long way: each stands on what is under it, and it comes to rest.

@@ -6,6 +6,7 @@ struct NowPage: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(LiveVehiclesStore.self) private var vehicles
+    @Environment(LastWayStore.self) private var lastWay: LastWayStore?
     @Environment(\.scenePhase) private var scene
     @State private var store: NowStore
     @State private var nearby: NearbyDepartures
@@ -48,7 +49,7 @@ struct NowPage: View {
     var body: some View {
         let _ = StartBench.mark("now_page_body_first")
         PageFrame("Now") {
-            MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now)) { cards(store, now: $0.timeIntervalSince1970) }
+            MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now) + (lastWay?.goes ?? [])) { cards(store, now: $0.timeIntervalSince1970) }
             PaceNotice()
             if !needsLocation { NearbyDeparturesView(model: nearby, finder: finder, isOnShow: isOnShow).padding(.top, 10) }
         }
@@ -88,6 +89,7 @@ struct NowPage: View {
                 let _ = StartBench.noteNowCards(count: store.cards.count, hasAnswers: store.cards.contains { !$0.options.isEmpty })
             }
             LeaveReminders(now: now)
+            LastWayRow(now: now)
             if store.missing.count == 2 {
                 QuietRow(symbol: AppSymbol.house, title: Text("Add Home and Work")) { search.startAssigning(.home) }
             } else if let role = store.missing.first, !hasEnough {
@@ -277,6 +279,8 @@ struct QuietRow: View {
     var detail: Text?
     var putAway: (() -> Void)?
     var putAwayLabel: LocalizedStringKey = "Don’t show this again"
+    /// The arrow at its end; not where something else stands there.
+    var hasArrow = true
     let action: () -> Void
 
     var body: some View {
@@ -290,7 +294,7 @@ struct QuietRow: View {
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
-                    if putAway == nil { Image(systemName: "chevron.forward").font(.footnote.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true) }
+                    if putAway == nil, hasArrow { Image(systemName: "chevron.forward").font(.footnote.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true) }
                 }
                 .padding(.vertical, 8)
                 .frame(minHeight: 56)

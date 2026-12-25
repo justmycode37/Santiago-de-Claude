@@ -58,7 +58,7 @@ symbols on a card's ground, as places are; the open one is in the accent.
 
 ## The cards
 
-- `SportAreaScreen`: season and lift hours, kilometres by difficulty, lifts with the switch "Lift busyness" and how many are open, piste
+- `SportAreaScreen`: "Ski day", season and lift hours, kilometres by difficulty, lifts with the switch "Lift busyness" and how many are open, piste
   maps, places. `SportLiftScreen`, `SportPlaceScreen`: the way there, a start there. Outside the area "Go there" plans a journey.
 - `SportWayScreen`: the quickest way at each difficulty to choose from, your speed, the steps (a tap shows one on the map).
 - `PisteMapScreen`: the lift company's picture, over the whole screen, to zoom, with you on it. A picture whose size changed is not shown,
@@ -68,7 +68,8 @@ symbols on a card's ground, as places are; the open one is in the accent.
 - `HikesScreen`: yours, the routes in view or by name, "Import a GPX file". `HikeScreen`: figures, the height profile (Swift Charts; a
   finger along it, or VoiceOver's adjusting, reads the height and moves the point on the map), "Directions" to the start, "Reverse",
   "Delete" and "Export as GPX". The curve is a view of its own that holds the profile only; the finger has a small chart
-  over it. (Measured with 60 moves over 300 heights: the curve built 0 times, before 120 times.)
+  over it. (Measured with 60 moves over 300 heights: the curve built 0 times, before 120 times.) While you walk it, the figures
+  are what is left, a line below them says how far you are, and a dot on the curve is you.
 
 ## Skis and bikes
 
@@ -92,9 +93,31 @@ symbols on a card's ground, as places are; the open one is in the accent.
   It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings ›
   Privacy, and stops it for the day (`SportRecorder.stoppedOn`). These numbers are in the privacy text and in app-store.md too.
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
-  an hour each. Requests carry nothing of the traveller.
+  an hour each; or, off, about the one area whose lifts were asked for by a tap in Ski day (`allow`), and only Ski day shows that answer.
+  Requests carry nothing of the traveller.
 - `SiteFiles`: the areas come from the web app's site, one file at a time. A copy under a day old is used as it is, an older one when
   the site does not answer.
+
+## Ski day
+
+To which valley station of an area, when to leave, which lifts are open, the last way home. The rules and their numbers are in the website's
+docs/ski.md, "Ski day"; here they are `SkiDay` and `SkiDayLifts` (pure), `SkiDayStore` and `SkiDayScreen`.
+
+- **Opened** with `app.open(.outdoor(.skiDay(areaID)))`, from the area's card and from Explore; Skiing has to be on. It needs no map: it opens on the page
+  on show, or in the map's sheet from there. `Outdoors.skiDay(_:)` keeps the store for as long as the page is open anywhere.
+- **Asked**: one plan for each of at most five stations, "arrive by" the time at the lift; then `lastConnection` for the station on show, and for
+  another one once it is tapped. A changed time waits 0.6 s for the wheels to come to rest.
+- **The start** is the trip's (not while a journey is followed), else where you are now: up to 5 s are waited for a new position, and one
+  older than 15 minutes counts as none (an hour without "Precise Location", which tells one only now and then). Another one is chosen with `PlacePicker`. The day is today before 08:00, else tomorrow, at 09:00.
+- **Lifts**: nothing is asked before the tap, unless "Lift busyness" is on. A report counts only for the day it was made, and only from
+  while lifts run (before that all are closed); of another day the page says that what opens then is not known. A station whose lift is closed today comes last.
+- **"Show the journey"** and the way home open the very journey the page speaks of (`JourneyStore.open(planned:)`), over the page: back leads to it, also
+  where journeys were open under the page before (those are gone: there is one planner).
+- **Back on the page** it is compared again where it no longer fits (`SkiDay.isOutdated`): you are over a kilometre from where it started before
+  it leaves, or still there after it left. Once you are on your way it stays, for the last way home. Closed, nothing more is asked.
+- Left out, as on the web: railways that take skiers up (Parsennbahn, Gornergrat) are no lifts in the data.
+
+Differs: the web's list of ski areas is Explore's here, and the walk to the very platform, which the web adds a moment after the plan, is on the journey only.
 
 ## With a journey
 
@@ -121,6 +144,16 @@ its distance, height and place, for a chart that moves a point on the map), `rev
 Add-ons screen opens. A file opened where it is stays; only the copies the system puts into the app's own `Documents/Inbox` are
 deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged-….json` before anything is written.
 
+**On the way** (`Model/HikeProgress.swift`, after the web's `progress.ts`; the rules and their numbers are in the website's docs/hiking.md, "On the way"):
+`HikeWalk.follow` keeps every place on the trail a fix may mean, for each way of walking, with a cost; `HikeNow` is what the page
+says of it: how far is left (with the climb, the descent and the time of arrival at your walking speed), that you should walk on
+a little, that you have arrived, that you are off the trail, or that it waits for GPS. `HikeStore.underway` is nil until you are on the trail.
+It listens to the positions the app has anyway and asks for no permission of its own: with the phone locked none come unless
+a journey is followed, and the first ones after that are enough. The exact position (`.measure`) is wanted only while the page is
+open and you are within a kilometre of where the trail runs. The last minutes' fixes (`LocationStore.recentFixes`) tell
+at once where you are when the page is opened. The walk is only in memory, and goes with another hike, and as soon as the app may
+no longer know exactly where you are (`HikeStore.know`).
+
 ## Differs from the web app
 
 - Bikes: the web app moves speeds kept by its first version to the new form. No native version kept any.
@@ -143,13 +176,13 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
 ## Tests and scenes
 
 On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRouterTests`, `OutdoorsTripTests`, `OutdoorsTrackingTests`,
-`OutdoorsPisteMapTests`, `OutdoorsHikingTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the simulator: `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests` (they need the app).
+`OutdoorsPisteMapTests`, `OutdoorsHikingTests`, `OutdoorsHikeProgressTests`, `OutdoorsSkiDayTests`, `OutdoorsSkiDayStoreTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the simulator: `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests` (they need the app).
 
 Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
 
 - Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-way[-full]`, `ski-no-start`,
-  `piste-map`, `ski-trip`, `ski-trip-down` (in the season and while the lifts run), `ski-settings`
+  `ski-day[:area]`, `ski-day-lifts` (it asks LiftRadar), `ski-day-late`, `piste-map`, `ski-trip`, `ski-trip-down` (in the season and while the lifts run), `ski-settings`
 - Bikes: `mtb-map`, `mtb-area`, `mtb-way`
-- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-opened`
+- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-underway[:arrived|:off|:waiting]`, `hike-opened`
 
 `--loc 46.0045,7.7900` stands on the slopes above Zermatt.

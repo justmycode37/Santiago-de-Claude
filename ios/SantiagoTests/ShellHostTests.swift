@@ -459,6 +459,8 @@ enum VoiceOverTree {
         })
     }
 
+    /// All of them, and where they are.
+    static func frames(in window: UIWindow) -> [(name: String, frame: CGRect)] { elements(of: window).compactMap { e in e.accessibilityLabel.map { ($0, e.accessibilityFrame) } } }
     static func labels(in window: UIWindow) -> [String] { elements(of: window).compactMap(\.accessibilityLabel) }
     /// Where the first of that name is (in the window, which fills the screen).
     static func frame(of names: Set<String>, in window: UIWindow) -> CGRect? { elements(of: window).first { $0.accessibilityLabel.map(names.contains) == true }?.accessibilityFrame }
