@@ -24,14 +24,18 @@ struct JourneyStepsView: View {
     var current: Int?
     /// What is behind them is there without asking.
     var showsPassed = false
+    /// Told where in the list a step begins, and again whenever what is over it has become higher or lower.
+    var moved: ((_ step: Int, _ y: CGFloat) -> Void)?
+    /// The list's own space, for that.
+    nonisolated static let space = "journey-steps"
 
     /// What is unfolded: "stops-2-0", "board-2", "ways-2", "walk-1", "change-1".
     @State private var open: Set<String> = []
 
     init(timeline: JourneyTimeline, context: SheetContext, before: TripPart? = nil, after: TripPart? = nil, focus: Binding<StepFocus?>, current: Int? = nil,
-         showsPassed: Bool = false) {
+         showsPassed: Bool = false, moved: ((_ step: Int, _ y: CGFloat) -> Void)? = nil) {
         (self.timeline, self.context, self.before, self.after, self.current) = (timeline, context, before, after, current)
-        self.showsPassed = showsPassed
+        (self.showsPassed, self.moved) = (showsPassed, moved)
         _focus = focus
         #if DEBUG
         _open = State(initialValue: JourneyScenes.unfolded)
@@ -58,7 +62,7 @@ struct JourneyStepsView: View {
                     }
                 }
                 .opacity(isAside(item) ? 0.5 : 1)
-                .background(alignment: .top) { if let a = anchor(n, in: items) { Color.clear.frame(height: 1).id(a) } } // (behind it: an id of its own would make the row anew)
+                .background(alignment: .top) { if let a = anchor(n, in: items) { place(a) } } // (behind it: an id of its own would make the row anew)
                 .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
             if let after { TripPartRows(part: after, side: .end) }
@@ -66,6 +70,10 @@ struct JourneyStepsView: View {
         .animation(.snappy(duration: 0.25), value: open)
     }
 
+    @ViewBuilder private func place(_ a: StepAnchor) -> some View {
+        let line = Color.clear.frame(height: 1).id(a)
+        if let moved { line.onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { moved(a.step, $0) } } else { line }
+    }
     /// The first row of a step is where the list goes for it.
     private func anchor(_ n: Int, in items: [SheetItem]) -> StepAnchor? {
         guard let s = step(items[n]), items.firstIndex(where: { step($0) == s }) == n else { return nil }
