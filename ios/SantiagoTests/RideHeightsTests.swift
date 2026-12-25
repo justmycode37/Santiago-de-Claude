@@ -236,10 +236,15 @@ nonisolated struct RideHeightsTests {
     @Test func theSurveyIsInMemoryOnce() async throws {
         actor Reads { var n = 0; func add() { n += 1 } }
         let reads = Reads(), file = try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin")
-        let shared = RailTracks.Shared { await reads.add(); return RailTracks(file) }
-        // (what `async let` gives is kept until the end of its function)
-        func both() async -> (RailTracks?, RailTracks?) { async let a = shared.get(), b = shared.get(); return await (a, b) }
-        var (a, b) = await both()
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let shared = RailTracks.Shared { await reads.add(); for await _ in gate {}; return RailTracks(file) }
+        // (all three run on the actor, in this order: what is asked for is read only once both wait for it. What a task gives is kept as long as the task)
+        func both(_ s: isolated RailTracks.Shared) async -> (RailTracks?, RailTracks?) {
+            let a = Task { await s.get() }, b = Task { await s.get() }, last = Task { _ = s; open.finish() }
+            await last.value
+            return await (a.value, b.value)
+        }
+        var (a, b) = await both(shared)
         #expect(try RailTracks.isOne(#require(a), #require(b)), "asked for at once")
         a = nil
         var c = await shared.get()
