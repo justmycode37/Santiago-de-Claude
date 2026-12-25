@@ -30,6 +30,8 @@ final class GroundPicture {
     /// Overridable by tests so batching and cold-height progress do not depend on wall-clock load.
     var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
     var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
+    /// Optional test override pinning `batchLimit` so multi-page copy tests do not depend on busy-Mac GPU/CPU timing.
+    var fixedBatchLimit: Int?
     private(set) var batchLimit = GroundPicture.startBatch
     private(set) var lastCopied = 0
     /// In-flight copy batch waiting for its GPU frame (`ring.finished >= frame`) before steering `batchLimit`, plus recent copy frames with their counts and copy-loop durations.
@@ -109,7 +111,11 @@ final class GroundPicture {
             for c in coming { pages.leave(c.key) }
             coming.removeAll(keepingCapacity: true)
         }
-        if let batch = pendingBatch, ring.finished >= batch.frame {
+        if let fixed = fixedBatchLimit {
+            batchLimit = fixed
+            pendingBatch = nil
+            copyFrames.removeAll(keepingCapacity: true)
+        } else if let batch = pendingBatch, ring.finished >= batch.frame {
             if let measured = copyFrames.last(where: { $0.frame == ring.finished }) {
                 batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: measured.count, gpuMs: ring.gpuTime * 1000, prepMs: measured.prepMs, isLight: world.quality.isLight)
             } else {
@@ -160,9 +166,9 @@ final class GroundPicture {
         var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
         if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
-        let cap = !world.isSeen
+        let cap = fixedBatchLimit ?? (!world.isSeen
             ? (batchLimit < Self.startBatch ? batchLimit : (world.quality.isLight ? Self.startBatch : Self.maxBatch))
-            : (world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit)
+            : (world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit))
         maker.collectReady(pages.wishes, into: &readyKeys)
         if !readyKeys.isEmpty {
             let copyStart = CACurrentMediaTime()
