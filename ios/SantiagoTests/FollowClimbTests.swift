@@ -181,7 +181,6 @@ nonisolated struct FollowClimbTests {
         // (but for some tenths of a metre, until it knows how steeply it goes on: as at any start)
         let off = p[31...].enumerated().map { abs($1 - (902 + Double($0 + 32) / 60)) }.max()!
         #expect(p[..<28].allSatisfy { abs($0 - 502) < 0.1 } && off < 0.6, "\(off) m")
-        print("AGAIN", off)
     }
 
     // MARK: Out of the way of a mountain
