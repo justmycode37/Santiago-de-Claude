@@ -107,6 +107,7 @@ A mast stands about square to its rope, as real ones do (`lean`: how far its foo
 The ski map's own grey line of a lift (`SportMapLayer`), which lies on the land, makes room for the ropes in the same way: it goes between zoom 13 and 14.5, a drag lift's between 14.5 and 16 (`CablewayPart.line(at:isSlim:)`), and stays where the file has no rope along it. So from near a closed lift looks as an open one does; which it is, its card says.
 
 **One neighbourhood instead of squares.** Bridges are drawn in squares, one draw each; that would have cost cableways 30 draws and more in a ski area. Here all lines within 9.4 km, and of those up to 17.4 km the one line they are from there, are one piece of memory, made in the background and anew when the camera has gone on by 1.2 km. In each frame the masts and the pieces of rope in the picture are chosen, and that is **four draws**, however many lines there are.
+Measured on 25 December 2026 (an optimised build on a Mac, 132 cameras at each place, zoom 12 to 17): 4,288 triangles at most round Zermatt, 4,912 round Verbier, 3,596 round Laax; choosing them takes the main thread 0.003 to 0.004 ms, 0.047 ms at worst, and nothing where no cableway is near. Making a neighbourhood takes 1.5 to 3.2 ms in the background.
 
 ## What hangs on them (`CablewayRide`, `CablewayWay`, `RideHeights`)
 
