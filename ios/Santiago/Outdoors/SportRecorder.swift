@@ -31,7 +31,8 @@ final class SportRecorder {
     /// What was measured is written at most this often (s).
     private static let saveS = 30.0
 
-    init(_ sport: Sport, defaults: UserDefaults = .standard, folder: URL = OutdoorFiles.folder) {
+    /// - Parameter start: when the app starts, by the phone's clock as the files' dates are
+    init(_ sport: Sport, defaults: UserDefaults = .standard, folder: URL = OutdoorFiles.folder, start: Date = Date()) {
         self.sport = sport
         self.defaults = defaults
         file = folder.appendingPathComponent("\(sport.rawValue)-history.json")
@@ -42,6 +43,7 @@ final class SportRecorder {
         isOn = defaults.bool(forKey: "santiago.\(sport.rawValue).track")
         stoppedOn = defaults.string(forKey: "santiago.\(sport.rawValue).stopped")
         paceName = defaults.string(forKey: "santiago.\(sport.rawValue).pace") ?? ""
+        OutdoorFiles.dropOldCopies(in: folder, named: asideName, now: start)
     }
 
     private func key(_ name: String) -> String { "santiago.\(sport.rawValue).\(name)" }
@@ -72,7 +74,10 @@ final class SportRecorder {
         saving?.cancel()
         saving = nil
         if isUnread {
-            guard (try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent("\(asideName)\(UUID().uuidString.prefix(8)).json"))) != nil else { return }
+            let aside = file.deletingLastPathComponent().appendingPathComponent("\(asideName)\(UUID().uuidString.prefix(8)).json")
+            guard (try? FileManager.default.moveItem(at: file, to: aside)) != nil else { return }
+            // (its month begins now, however long the file has been there)
+            try? (aside as NSURL).setResourceValue(Date(), forKey: .addedToDirectoryDateKey)
             isUnread = false
         }
         if let data = history.data { OutdoorFiles.write(data, to: file, backedUp: false) }
@@ -122,5 +127,22 @@ nonisolated enum OutdoorFiles {
             }
             return true
         } catch { return false }
+    }
+
+    /// What was set aside in `folder` because it could not be read is there for a month, for a version that can read it.
+    static func dropOldCopies(in folder: URL, named name: String, now: Date) {
+        #if !os(iOS) // (on a Mac only the tests run, and the app's own folder would be that of whoever runs them)
+        if folder.path == Self.folder.path { return }
+        #endif
+        remove(in: folder, named: name, after: 30 * 86_400, now: now)
+    }
+
+    /// Removes the files that came into `folder` longer than `s` seconds ago. (Their other dates are those of what they are copies of.)
+    static func remove(in folder: URL, named name: String = "", after s: Double, now: Date) {
+        let files = FileManager.default, keys: Set<URLResourceKey> = [.isRegularFileKey, .addedToDirectoryDateKey]
+        for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [] where file.lastPathComponent.hasPrefix(name) {
+            guard let v = try? file.resourceValues(forKeys: keys), v.isRegularFile == true, let came = v.addedToDirectoryDate, now.timeIntervalSince(came) > s else { continue }
+            try? files.removeItem(at: file)
+        }
     }
 }

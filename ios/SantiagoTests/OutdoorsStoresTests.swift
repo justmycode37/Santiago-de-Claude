@@ -240,6 +240,8 @@ final class OutdoorsStoresTests: XCTestCase {
         let s = await store(here: Here(nil)), file = folder.appendingPathComponent("ski-history.json"), bad = Data("nonsense".utf8)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try bad.write(to: file)
+        // (from last winter)
+        try (file as NSURL).setResourceValue(Date(timeIntervalSinceNow: -300 * 86_400), forKey: .addedToDirectoryDateKey)
         s.position(Out.fix(Self.top, seconds: 0), simulated: false)
         await wait("the area") { s.loaded["test"] != nil }
         let r = SportRecorder(.ski, defaults: defaults, folder: folder)
@@ -252,6 +254,18 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(SportRecorder(.ski, defaults: defaults, folder: folder).history, r.history)
         func aside() throws -> [URL] { try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("ski-history-damaged-") } }
         XCTAssertEqual(try aside().map { try Data(contentsOf: $0) }, [bad])
+        // for a month from then on; what was measured stays, and so does what is another sport's
+        func start(_ days: Double) -> SportRecorder { SportRecorder(.ski, defaults: defaults, folder: folder, start: Date(timeIntervalSinceNow: days * 86_400)) }
+        let other = folder.appendingPathComponent("mtb-history-damaged-1.json")
+        try bad.write(to: other)
+        XCTAssertEqual(start(0).history, r.history)
+        XCTAssertEqual(start(29).history, r.history)
+        XCTAssertEqual(try aside().map { try Data(contentsOf: $0) }, [bad])
+        XCTAssertEqual(start(31).history, r.history)
+        XCTAssertEqual(try aside(), [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+        // "Delete" does not wait for that
+        try bad.write(to: folder.appendingPathComponent("ski-history-damaged-2.json"))
         r.delete()
         XCTAssertEqual(try aside(), [])
     }

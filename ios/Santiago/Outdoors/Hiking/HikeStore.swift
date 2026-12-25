@@ -114,26 +114,16 @@ final class HikeStore {
         #endif
     }()
 
-    /// What nobody comes back for. A file that waited for the add-on is known only until the app ends; a list that was set aside is there for a
-    /// month, for a version that can read it.
+    /// What nobody comes back for. A file that waited for the add-on is known only until the app ends.
     private nonisolated static func tidy(_ folder: URL, inbox: URL?, now: Date) {
-        if let inbox { remove(in: inbox, after: 86_400, now: now) }
-        remove(in: folder, named: asideName, after: 30 * 86_400, now: now)
+        if let inbox { OutdoorFiles.remove(in: inbox, after: 86_400, now: now) }
+        OutdoorFiles.dropOldCopies(in: folder, named: asideName, now: now)
     }
     private nonisolated static let asideName = "hikes-damaged-"
 
     /// Removes the hikes written as GPX files for the share sheet (`GpxDocument`), each in a folder of its own.
     nonisolated static func dropExports(in tmp: URL = FileManager.default.temporaryDirectory) {
         for old in (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent.hasPrefix("gpx-") { try? FileManager.default.removeItem(at: old) }
-    }
-
-    /// Removes the files that came into `folder` longer than `s` seconds ago. (Their other dates are those of what they are copies of.)
-    private nonisolated static func remove(in folder: URL, named name: String = "", after s: Double, now: Date) {
-        let files = FileManager.default, keys: Set<URLResourceKey> = [.isRegularFileKey, .addedToDirectoryDateKey]
-        for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [] where file.lastPathComponent.hasPrefix(name) {
-            guard let v = try? file.resourceValues(forKeys: keys), v.isRegularFile == true, let came = v.addedToDirectoryDate, now.timeIntervalSince(came) > s else { continue }
-            try? files.removeItem(at: file)
-        }
     }
 
     /// A damaged file is set aside before anything is written, so what is in it is not lost.
