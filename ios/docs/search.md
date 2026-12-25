@@ -34,6 +34,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 | `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
 | `StopCardBoard` | On a stop's card: the stops beside it and its next departures (`DeparturesModel`) |
 | `SearchNoticeBar`, `SearchWords` | "Home saved", "Undo" (`.searchNotices()` on a screen of its own; page and map sheet: `.notices()` in App/Shell/Notices.swift, those of the journeys above); words known only while the app runs |
+| `Model/PictureSize` | A photo is decoded only if its file says how large it is, up to 100 million pixels; a larger one is not fetched again while the app runs, or until the search history is cleared |
 | `Model/PhotoCredit` | Whose photo the card shows: its page on Wikimedia Commons (author, licence), else its website |
 | `Model/PlaceLinks` | The link a place is shared with |
 | `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |
