@@ -208,7 +208,7 @@ private actor LanguageShelf {
 /// The language of Settings for all that is below: the words, the formats of dates and numbers, the direction of writing.
 struct AppLanguageRoot: ViewModifier {
     let settings: SettingsStore
-    @State private var store = LanguageStore()
+    @State private var store = StartBench.span("language_store_init") { LanguageStore() }
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
@@ -218,9 +218,11 @@ struct AppLanguageRoot: ViewModifier {
             .environment(\.locale, AppText.locale)
             .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
             .onChange(of: settings.settings.language, initial: true) { old, code in
-                if old == code { LanguageStore.syncSystem(settings) } // the start
-                store.use(settings.settings.language)
-                if old != code { LanguageStore.syncSystem(settings) }
+                StartBench.span("language_sync_use") {
+                    if old == code { LanguageStore.syncSystem(settings) } // the start
+                    store.use(settings.settings.language)
+                    if old != code { LanguageStore.syncSystem(settings) }
+                }
             }
             .onChange(of: scenePhase) { _, phase in if phase == .active { store.woke() } }
             .onChange(of: language.isRightToLeft, initial: true) { _, rtl in

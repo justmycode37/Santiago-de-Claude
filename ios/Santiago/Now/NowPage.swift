@@ -20,6 +20,7 @@ struct NowPage: View {
     private var watch: [Bool] { [isOnShow, app.location.isAuthorized] }
 
     var body: some View {
+        let _ = StartBench.mark("now_page_body_first")
         PageFrame("Now") {
             if let store {
                 MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now)) { cards(store, now: $0.timeIntervalSince1970) }
@@ -62,6 +63,7 @@ struct NowPage: View {
                     QuietLine(text: note.text, symbol: note == .missing ? "location.slash" : "location").padding(.bottom, 4)
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
+                let _ = StartBench.noteNowCards(count: store.cards.count, hasAnswers: store.cards.contains { !$0.options.isEmpty })
             }
             LeaveReminders(now: now)
             if store.missing.count == 2 {

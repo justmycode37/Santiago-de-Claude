@@ -12,9 +12,9 @@ final class LiveServices {
     init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil) {
         self.app = app
         let clock = EngineClock(), defaults = defaults ?? Self.ownDefaults
-        vehicles = LiveVehiclesStore(app: app, clock: clock)
-        reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
-        tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
+        vehicles = StartBench.span("live_vehicles_init") { LiveVehiclesStore(app: app, clock: clock) }
+        reminders = StartBench.span("reminder_center_init") { ReminderCenter(center: notices, defaults: defaults, now: { clock.now() }) }
+        tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults) }
         onboard = OnboardStore(app: app)
         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
         reminders.acted = { [weak self] in self?.acted($0) }

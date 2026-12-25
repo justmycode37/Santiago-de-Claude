@@ -14,8 +14,8 @@ final class StopStore: StopDirectory {
     func load() async -> StopIndex? {
         if let index { return index }
         let task = loading ?? Task.detached(priority: .userInitiated) {
-            guard let pack = await PlatformStore.shared.pack() else { return nil }
-            return StopIndex(pack)
+            guard let pack = await StartBench.spanAsync("platforms_unpack", { await PlatformStore.shared.pack() }) else { return nil }
+            return StartBench.span("stop_index_build") { StopIndex(pack) }
         }
         loading = task
         let read = await task.value

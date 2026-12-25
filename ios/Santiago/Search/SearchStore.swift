@@ -80,14 +80,14 @@ final class SearchStore {
     /// The place search the tests put in place of the app's.
     @ObservationIgnored private let given: PlaceSearch?
 
-    init(history: SearchHistory = SearchHistory(), saved: SavedPlaces = SavedPlaces(), places given: PlaceSearch? = nil) {
-        self.history = history
-        self.saved = saved
+    init(history: SearchHistory? = nil, saved: SavedPlaces? = nil, places given: PlaceSearch? = nil) {
+        self.history = history ?? StartBench.span("search_history_init") { SearchHistory() }
+        self.saved = saved ?? StartBench.span("saved_places_init") { SavedPlaces() }
         #if DEBUG
         let given = given ?? SearchScenes.standIn
         #endif
         self.given = given
-        let places = given ?? Self.placeSearch(engine)
+        let places = given ?? StartBench.span("place_search_init") { Self.placeSearch(engine) }
         self.places = places
         session = SearchSession(env: .init(places: places, context: { SearchContext.bern }))
     }
@@ -103,38 +103,40 @@ final class SearchStore {
         #if DEBUG
         SearchScenes.store = self
         #endif
-        mapReturn = MapReturn(map: app.map)
-        app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
-        app.closeSearchPage = { [weak self] in
-            defer { self?.page = nil }
-            return self?.page != nil
-        }
-        history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
-        history.whenCleared = { [weak self] in
-            self?.closeNotice() // (its "Undo" may be of what is erased now)
-            PlaceImages.forget()
-            NowKept.forget()
-            OutsideMemory.clear()
-        }
-        saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
-        KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
-        savedTrips = SavedTrips(app)
-        engine = LiveSearchEngine(app.kante)
-        places = given ?? Self.placeSearch(engine)
-        if connection == nil {
-            let watch = ConnectionWatch()
-            watch.cameBack = { [weak self] in
-                guard let engine = self?.engine else { return }
-                engine.wake()
-                Task {
-                    // (what it can do is known first, so that nothing typed goes to the services it replaces)
-                    _ = await Within.seconds(1.5) { await engine.ready() }
-                    self?.sessions.allObjects.forEach { $0.networkCameBack() }
-                }
+        StartBench.span("search_attach") {
+            mapReturn = MapReturn(map: app.map)
+            app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
+            app.closeSearchPage = { [weak self] in
+                defer { self?.page = nil }
+                return self?.page != nil
             }
-            connection = watch
+            history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
+            history.whenCleared = { [weak self] in
+                self?.closeNotice() // (its "Undo" may be of what is erased now)
+                PlaceImages.forget()
+                NowKept.forget()
+                OutsideMemory.clear()
+            }
+            saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
+            KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
+            savedTrips = SavedTrips(app)
+            engine = LiveSearchEngine(app.kante)
+            places = given ?? Self.placeSearch(engine)
+            if connection == nil {
+                let watch = ConnectionWatch()
+                watch.cameBack = { [weak self] in
+                    guard let engine = self?.engine else { return }
+                    engine.wake()
+                    Task {
+                        // (what it can do is known first, so that nothing typed goes to the services it replaces)
+                        _ = await Within.seconds(1.5) { await engine.ready() }
+                        self?.sessions.allObjects.forEach { $0.networkCameBack() }
+                    }
+                }
+                connection = watch
+            }
+            session = makeSession(.to)
         }
-        session = makeSession(.to)
         Task { [engine] in await engine.ready() }
         Task { [weak self] in
             if let pack = await PlatformStore.shared.pack() { self?.platforms = KanteSearch.finder(pack) }

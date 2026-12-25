@@ -5,7 +5,7 @@ import SwiftUI
 final class Outdoors {
     let ski: SportStore
     let bike: SportStore
-    let hikes = HikeStore()
+    let hikes: HikeStore
     let skiTrip: SportTripPlanner
     let bikeTrip: SportTripPlanner
     /// "Ski route" and "Bike route" on a place's card.
@@ -14,10 +14,11 @@ final class Outdoors {
 
     init(app: AppModel) {
         self.app = app
+        hikes = StartBench.span("hike_store_init") { HikeStore() }
         /// Your position, when it is not older than a quarter of an hour.
         func you() -> SportPoint? { app.location.location.flatMap { $0.timestamp.timeIntervalSinceNow > -900 ? SportPoint($0.coordinate) : nil } }
-        ski = SportStore(.ski, you: you)
-        bike = SportStore(.mtb, you: you)
+        ski = StartBench.span("sport_ski_init") { SportStore(.ski, you: you) }
+        bike = StartBench.span("sport_bike_init") { SportStore(.mtb, you: you) }
         func trip(_ store: SportStore) -> SportTripPlanner {
             SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), onDetour: app.journeys.timesOnDetour) { app.journeys.take($0) }
         }
@@ -103,7 +104,7 @@ struct OutdoorStores: ViewModifier {
 
     init(app: AppModel) {
         self.app = app
-        _outdoors = State(initialValue: Outdoors(app: app))
+        _outdoors = State(initialValue: StartBench.span("outdoors_init") { Outdoors(app: app) })
     }
 
     private struct Trip: Equatable {

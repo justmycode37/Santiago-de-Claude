@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""
+Repeatable Release-build iOS Simulator launch & map-open benchmark harness.
+
+Supports:
+  1) Single-build profiling (--app): produces a sorted breakdown of where launch time goes
+     (median & p90 across N runs, Cold and Warm), main-thread blocks > 16 ms in the first 3 s,
+     Map open latency & frame-1 content, plus app size / dylib / static initializer audit.
+  2) Alternating A/B on the same runner (--app-a, --app-b): runs A/B, B/A across N rounds
+     for Cold and Warm on the same simulator and emits median & p90 deltas and speedups.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections import defaultdict
+
+BUNDLE_ID = "app.omniroute.santiago"
+BERN_COORD = "46.9488,7.4391"
+
+
+def sh(cmd, check=True, timeout=None):
+    return subprocess.run(cmd, text=True, capture_output=True, check=check, timeout=timeout)
+
+
+def percentile(values, p):
+    if not values:
+        return None
+    s = sorted(values)
+    if len(s) == 1:
+        return s[0]
+    k = (len(s) - 1) * p
+    lo = math.floor(k)
+    hi = math.ceil(k)
+    if lo == hi:
+        return s[lo]
+    return s[lo] + (s[hi] - s[lo]) * (k - lo)
+
+
+def fmt(v, unit="", dec=1):
+    if v is None:
+        return "—"
+    if dec == 0:
+        return f"{v:.0f}{unit}"
+    return f"{v:.{dec}f}{unit}"
+
+
+def container_dir(sim):
+    return sh(["xcrun", "simctl", "get_app_container", sim, BUNDLE_ID, "data"]).stdout.strip()
+
+
+def install_app(sim, app_path):
+    sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
+    sh(["xcrun", "simctl", "install", sim, app_path], check=True)
+    sh(["xcrun", "simctl", "privacy", sim, "grant", "location", BUNDLE_ID], check=False)
+    sh(["xcrun", "simctl", "privacy", sim, "grant", "motion", BUNDLE_ID], check=False)
+    sh(["xcrun", "simctl", "location", sim, "set", BERN_COORD], check=False)
+
+
+def clear_caches(data_dir):
+    for sub in ("Library/Caches", "tmp"):
+        p = os.path.join(data_dir, sub)
+        if os.path.isdir(p):
+            for name in os.listdir(p):
+                full = os.path.join(p, name)
+                if os.path.isdir(full) and not os.path.islink(full):
+                    shutil.rmtree(full, ignore_errors=True)
+                else:
+                    try:
+                        os.unlink(full)
+                    except OSError:
+                        pass
+
+
+def copy_caches(src_data, dst_cache_dir):
+    src = os.path.join(src_data, "Library/Caches")
+    if os.path.isdir(dst_cache_dir):
+        shutil.rmtree(dst_cache_dir, ignore_errors=True)
+    if os.path.isdir(src):
+        shutil.copytree(src, dst_cache_dir, symlinks=True)
+
+
+def restore_caches(src_cache_dir, dst_data):
+    dst = os.path.join(dst_data, "Library/Caches")
+    if os.path.isdir(dst):
+        shutil.rmtree(dst, ignore_errors=True)
+    if os.path.isdir(src_cache_dir):
+        shutil.copytree(src_cache_dir, dst, symlinks=True)
+    else:
+        os.makedirs(dst, exist_ok=True)
+
+
+def export_defaults(sim, plist_path):
+    sh(["xcrun", "simctl", "spawn", sim, "defaults", "export", BUNDLE_ID, plist_path], check=False)
+
+
+def import_defaults(sim, plist_path):
+    if plist_path and os.path.exists(plist_path):
+        sh(["xcrun", "simctl", "spawn", sim, "defaults", "import", BUNDLE_ID, plist_path], check=False)
+
+
+def delete_defaults_keys(sim, keys):
+    for key in keys:
+        sh(["xcrun", "simctl", "spawn", sim, "defaults", "delete", BUNDLE_ID, key], check=False)
+
+
+def seed_warm_state(sim, app_path, cache_backup_dir, defaults_backup_path, timeout_s=45):
+    install_app(sim, app_path)
+    sh(["xcrun", "simctl", "spawn", sim, "defaults", "write", BUNDLE_ID, "santiago.onboarded", "-bool", "YES"], check=False)
+    data = container_dir(sim)
+    ok_file = os.path.join(data, "tmp", "start-bench-seeded.ok")
+    if os.path.exists(ok_file):
+        os.unlink(ok_file)
+    sh(["xcrun", "simctl", "launch", sim, BUNDLE_ID, "-santiago.start-bench-seed"], check=True)
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if os.path.exists(ok_file):
+            break
+        time.sleep(0.2)
+    sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
+    time.sleep(0.4)
+    # Run one extra warm pass so MapWarmUp / Metal shader cache & snapshots are fully flushed.
+    run_once(sim, app_path, extra_args=["-santiago.start-bench-map"], install=False, timeout_s=25)
+    copy_caches(container_dir(sim), cache_backup_dir)
+    export_defaults(sim, defaults_backup_path)
+
+
+def run_once(sim, app_path, extra_args=None, install=True, cold=False, warm_cache_dir=None, warm_defaults_path=None, timeout_s=30):
+    sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
+    if install:
+        sh(["xcrun", "simctl", "install", sim, app_path], check=True)
+    data = container_dir(sim)
+    if warm_defaults_path is not None:
+        import_defaults(sim, warm_defaults_path)
+    if cold:
+        clear_caches(data)
+        delete_defaults_keys(sim, [
+            "santiago.map.warm",
+            "santiago.world.ahead",
+        ])
+    elif warm_cache_dir is not None:
+        restore_caches(warm_cache_dir, data)
+    out_file = os.path.join(data, "tmp", "start-bench.json")
+    if os.path.exists(out_file):
+        os.unlink(out_file)
+    args = ["xcrun", "simctl", "launch", sim, BUNDLE_ID, "-santiago.start-bench"]
+    if extra_args:
+        args.extend(extra_args)
+    sh(args, check=True)
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if os.path.exists(out_file) and os.path.getsize(out_file) > 10:
+            try:
+                with open(out_file, "r", encoding="utf-8") as f:
+                    result = json.load(f)
+                sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
+                time.sleep(0.25)
+                return result
+            except (json.JSONDecodeError, OSError):
+                pass
+        time.sleep(0.1)
+    sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
+    print(f"WARNING: run timed out after {timeout_s}s waiting for {out_file}", file=sys.stderr, flush=True)
+    return None
+
+
+def audit_bundle(app_path):
+    info = {}
+    total_bytes = 0
+    file_sizes = []
+    for root, _, files in os.walk(app_path):
+        for fn in files:
+            fp = os.path.join(root, fn)
+            try:
+                sz = os.path.getsize(fp)
+            except OSError:
+                continue
+            total_bytes += sz
+            rel = os.path.relpath(fp, app_path)
+            file_sizes.append((sz, rel))
+    file_sizes.sort(reverse=True)
+    info["app_mb"] = round(total_bytes / (1024 * 1024), 2)
+    exe = os.path.join(app_path, "Santiago")
+    info["binary_mb"] = round(os.path.getsize(exe) / (1024 * 1024), 2) if os.path.exists(exe) else 0
+    # Dynamic libraries
+    dylibs = []
+    if os.path.exists(exe):
+        out = sh(["otool", "-L", exe], check=False).stdout
+        for line in out.splitlines()[1:]:
+            s = line.strip().split(" (")[0]
+            if s:
+                dylibs.append(s)
+    info["dylib_count"] = len(dylibs)
+    info["non_system_dylibs"] = [d for d in dylibs if not d.startswith(("/System/", "/usr/lib/"))]
+    # Static initializers (__mod_init_func)
+    mod_init_bytes = 0
+    if os.path.exists(exe):
+        out = sh(["otool", "-l", exe], check=False).stdout
+        m = re.search(r"sectname __mod_init_func\b.*?size 0x([0-9a-fA-F]+)", out, re.S)
+        if m:
+            mod_init_bytes = int(m.group(1), 16)
+    info["mod_init_count"] = mod_init_bytes // 8
+    # Frameworks dir size
+    fw_dir = os.path.join(app_path, "Frameworks")
+    fw_bytes = 0
+    if os.path.isdir(fw_dir):
+        for root, _, files in os.walk(fw_dir):
+            for fn in files:
+                try:
+                    fw_bytes += os.path.getsize(os.path.join(root, fn))
+                except OSError:
+                    pass
+    info["frameworks_mb"] = round(fw_bytes / (1024 * 1024), 2)
+    info["largest_files"] = [{"path": r, "kb": round(sz / 1024, 1)} for sz, r in file_sizes[:15]]
+    return info
+
+
+def extract_metric(run, key):
+    if run is None:
+        return None
+    if key.startswith("mark:"):
+        return run.get("marks_ms", {}).get(key[5:])
+    if key.startswith("total:"):
+        return run.get("total_marks_ms", {}).get(key[6:])
+    if key.startswith("span:"):
+        return run.get("span_totals_ms", {}).get(key[5:])
+    v = run.get(key)
+    if isinstance(v, bool):
+        return 1.0 if v else 0.0
+    return v
+
+
+CORE_METRICS = [
+    ("Pre-main (dyld + static init)", "pre_main_ms", " ms", 1),
+    ("Own time → first frame commit", "mark:first_frame_commit", " ms", 1),
+    ("Own time → first interactive (takes tap)", "mark:first_interactive", " ms", 1),
+    ("Own time → first VSync", "mark:first_vsync", " ms", 1),
+    ("Process start → first frame commit", "total:first_frame_commit", " ms", 1),
+    ("Process start → first interactive", "total:first_interactive", " ms", 1),
+    ("Now cards on frame 1 (rate)", "now_cards_on_frame1", "", 2),
+    ("Now departures on frame 1 (rate)", "now_departures_on_frame1", "", 2),
+    ("Now cards first shown", "mark:now_cards_first", " ms", 1),
+    ("Now departures cached shown", "mark:now_departures_cached", " ms", 1),
+    ("Now departures live shown", "mark:now_departures_live", " ms", 1),
+    ("Main-thread blocks > 16 ms (first 3 s)", "mt_blocks_over_16ms", "", 1),
+    ("Main-thread max block (first 3 s)", "mt_max_block_ms", " ms", 1),
+    ("Main-thread total busy (first 3 s)", "mt_total_busy_3s_ms", " ms", 1),
+    ("Map open → first frame commit", "map_open_commit_ms", " ms", 1),
+    ("Map open frame 1 has content (rate)", "map_open_had_content_frame1", "", 2),
+    ("Map open max main block (1.5 s)", "map_open_max_block_ms", " ms", 1),
+    ("Map open → flat whole", "map_open_flat_whole_ms", " ms", 1),
+    ("Map open → 3D seen", "map_open_3d_seen_ms", " ms", 1),
+    ("Process CPU at frame 1", "proc_cpu_first_frame_ms", " ms", 1),
+    ("Process CPU at 3 s", "proc_cpu_3s_ms", " ms", 1),
+    ("RSS at frame 1", "rss_first_frame_mb", " MB", 1),
+    ("RSS at 3 s", "rss_3s_mb", " MB", 1),
+]
+
+
+def emit_single_table(title, runs, lines):
+    lines.append(f"### {title} (n={len(runs)})")
+    lines.append("")
+    lines.append("| Metric | Median | p90 |")
+    lines.append("|---|---:|---:|")
+    for label, key, unit, dec in CORE_METRICS:
+        vals = [v for v in (extract_metric(r, key) for r in runs) if v is not None]
+        if not vals:
+            continue
+        med = percentile(vals, 0.5)
+        p90 = percentile(vals, 0.9)
+        lines.append(f"| {label} | {fmt(med, unit, dec)} | {fmt(p90, unit, dec)} |")
+    lines.append("")
+
+
+def emit_span_breakdown(title, runs, lines):
+    span_vals = defaultdict(list)
+    span_main = {}
+    for r in runs:
+        if not r:
+            continue
+        totals = r.get("span_totals_ms", {})
+        for sp in r.get("spans", []):
+            span_main[sp["name"]] = span_main.get(sp["name"], False) or bool(sp.get("main"))
+        for k, v in totals.items():
+            span_vals[k].append(v)
+    rows = []
+    for k, vals in span_vals.items():
+        rows.append((percentile(vals, 0.5), percentile(vals, 0.9), k, span_main.get(k, False), len(vals)))
+    rows.sort(reverse=True)
+    lines.append(f"### {title}: Where the Time Goes (sorted by median)")
+    lines.append("")
+    lines.append("| Span | Thread | Median | p90 | Seen |")
+    lines.append("|---|---|---:|---:|---:|")
+    for med, p90, name, is_main, n in rows:
+        if med is not None and med < 0.05 and p90 < 0.2:
+            continue
+        lines.append(f"| `{name}` | {'main' if is_main else 'bg'} | {fmt(med, ' ms', 2)} | {fmt(p90, ' ms', 2)} | {n}/{len(runs)} |")
+    lines.append("")
+    # Top main-thread blocks in first 3 s (sample from median max-block run)
+    valid = [r for r in runs if r]
+    if valid:
+        valid.sort(key=lambda r: r.get("mt_max_block_ms", 0))
+        rep = valid[len(valid) // 2]
+        blocks = rep.get("mt_top_blocks", [])
+        if blocks:
+            lines.append(f"Top main-thread blocks in first 3 s (median run, max={rep.get('mt_max_block_ms', 0):.1f} ms):")
+            lines.append("")
+            lines.append("| At (+ms after frame 1) | Duration | Active/last tag |")
+            lines.append("|---:|---:|---|")
+            for b in blocks[:8]:
+                lines.append(f"| +{b['at_ms']:.1f} ms | {b['dur_ms']:.1f} ms | `{b['tag']}` |")
+            lines.append("")
+
+
+def emit_ab_table(title, runs_a, runs_b, label_a, label_b, lines):
+    lines.append(f"### {title} ({label_a} vs {label_b}, n={len(runs_a)}/{len(runs_b)})")
+    lines.append("")
+    lines.append(f"| Metric | {label_a} med | {label_b} med | {label_a} p90 | {label_b} p90 | Speedup (med) |")
+    lines.append("|---|---:|---:|---:|---:|---:|")
+    for label, key, unit, dec in CORE_METRICS:
+        va = [v for v in (extract_metric(r, key) for r in runs_a) if v is not None]
+        vb = [v for v in (extract_metric(r, key) for r in runs_b) if v is not None]
+        if not va and not vb:
+            continue
+        ma, p90a = percentile(va, 0.5), percentile(va, 0.9)
+        mb, p90b = percentile(vb, 0.5), percentile(vb, 0.9)
+        sp = "—"
+        if ma is not None and mb is not None and mb > 0.01 and ma > 0.01 and unit != "":
+            sp = f"{ma / mb:.2f}×"
+        elif ma is not None and mb is not None and unit == "":
+            sp = f"{mb - ma:+.2f}"
+        lines.append(f"| {label} | {fmt(ma, unit, dec)} | {fmt(mb, unit, dec)} | {fmt(p90a, unit, dec)} | {fmt(p90b, unit, dec)} | {sp} |")
+    lines.append("")
+
+
+def emit_audit(title, audit, lines):
+    lines.append(f"### Size & Pre-Main Audit: {title}")
+    lines.append("")
+    lines.append(f"- Bundle size: **{audit['app_mb']} MB** (executable `{audit['binary_mb']} MB`, embedded frameworks `{audit['frameworks_mb']} MB`)")
+    lines.append(f"- Dynamic libraries: **{audit['dylib_count']}** total, non-system: `{audit['non_system_dylibs']}`")
+    lines.append(f"- Static initializers (`__mod_init_func` entries): **{audit['mod_init_count']}**")
+    lines.append("")
+    lines.append("| Largest files in bundle | Size |")
+    lines.append("|---|---:|")
+    for f in audit["largest_files"][:12]:
+        lines.append(f"| `{f['path']}` | {f['kb']:.1f} KB |")
+    lines.append("")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sim", required=True, help="Booted simulator UDID")
+    ap.add_argument("--app", help="Single .app path to profile")
+    ap.add_argument("--app-a", help="Baseline .app path for A/B")
+    ap.add_argument("--app-b", help="Candidate .app path for A/B")
+    ap.add_argument("--label-a", default="Base")
+    ap.add_argument("--label-b", default="New")
+    ap.add_argument("--rounds", type=int, default=10)
+    ap.add_argument("--summary", default="", help="Markdown output path (e.g. $GITHUB_STEP_SUMMARY)")
+    ap.add_argument("--json-out", default="bench-start-results.json")
+    args = ap.parse_args()
+
+    is_ab = bool(args.app_a and args.app_b)
+    if not is_ab and not args.app:
+        sys.exit("Pass either --app or both --app-a and --app-b")
+
+    tmp = tempfile.mkdtemp(prefix="santiago-start-bench-")
+    lines = ["## Santiago Launch & Map-Open Benchmark (Release, iOS Simulator)", ""]
+    raw = {"mode": "ab" if is_ab else "single", "rounds": args.rounds}
+
+    if not is_ab:
+        cache_dir = os.path.join(tmp, "warm-caches")
+        defaults_plist = os.path.join(tmp, "warm-defaults.plist")
+        print("Seeding warm state...", flush=True)
+        seed_warm_state(args.sim, args.app, cache_dir, defaults_plist)
+
+        warm_runs, cold_runs, early_map_runs = [], [], []
+        print(f"Running {args.rounds} Warm starts...", flush=True)
+        for i in range(args.rounds):
+            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=False, warm_cache_dir=cache_dir, warm_defaults_path=defaults_plist)
+            if r:
+                warm_runs.append(r)
+                print(f"  [warm {i+1}/{args.rounds}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map={r.get('map_open_commit_ms', -1)}ms", flush=True)
+
+        print(f"Running {args.rounds} Cold starts...", flush=True)
+        for i in range(args.rounds):
+            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=True, warm_defaults_path=defaults_plist)
+            if r:
+                cold_runs.append(r)
+                print(f"  [cold {i+1}/{args.rounds}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map={r.get('map_open_commit_ms', -1)}ms", flush=True)
+
+        early_n = min(5, args.rounds)
+        print(f"Running {early_n} Warm Early-Map-Tap starts...", flush=True)
+        for i in range(early_n):
+            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map-early"], install=False, cold=False, warm_cache_dir=cache_dir, warm_defaults_path=defaults_plist)
+            if r:
+                early_map_runs.append(r)
+
+        audit = audit_bundle(args.app)
+        raw.update({"warm": warm_runs, "cold": cold_runs, "early_map": early_map_runs, "audit": audit})
+        emit_single_table("Warm Start", warm_runs, lines)
+        emit_span_breakdown("Warm Start", warm_runs, lines)
+        emit_single_table("Cold Start", cold_runs, lines)
+        emit_span_breakdown("Cold Start", cold_runs, lines)
+        if early_map_runs:
+            emit_single_table("Warm Start + Early Map Tap (+150 ms)", early_map_runs, lines)
+        emit_audit(os.path.basename(args.app), audit, lines)
+    else:
+        cache_a = os.path.join(tmp, "warm-a")
+        cache_b = os.path.join(tmp, "warm-b")
+        defs_a = os.path.join(tmp, "warm-a.plist")
+        defs_b = os.path.join(tmp, "warm-b.plist")
+        print(f"Seeding warm state for {args.label_a}...", flush=True)
+        seed_warm_state(args.sim, args.app_a, cache_a, defs_a)
+        print(f"Seeding warm state for {args.label_b}...", flush=True)
+        seed_warm_state(args.sim, args.app_b, cache_b, defs_b)
+
+        warm_a, warm_b, cold_a, cold_b, early_a, early_b = [], [], [], [], [], []
+        print(f"Running {args.rounds} alternating A/B Warm rounds...", flush=True)
+        for i in range(args.rounds):
+            order = [("A", args.app_a, cache_a, defs_a, warm_a), ("B", args.app_b, cache_b, defs_b, warm_b)]
+            if i % 2 == 1:
+                order.reverse()
+            for tag, path, cdir, dpath, bucket in order:
+                r = run_once(args.sim, path, extra_args=["-santiago.start-bench-map"], install=True, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
+                if r:
+                    bucket.append(r)
+                    print(f"  [warm r={i+1}/{args.rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')}", flush=True)
+
+        print(f"Running {args.rounds} alternating A/B Cold rounds...", flush=True)
+        for i in range(args.rounds):
+            order = [("A", args.app_a, defs_a, cold_a), ("B", args.app_b, defs_b, cold_b)]
+            if i % 2 == 1:
+                order.reverse()
+            for tag, path, dpath, bucket in order:
+                r = run_once(args.sim, path, extra_args=["-santiago.start-bench-map"], install=True, cold=True, warm_defaults_path=dpath)
+                if r:
+                    bucket.append(r)
+                    print(f"  [cold r={i+1}/{args.rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms", flush=True)
+
+        early_n = min(5, args.rounds)
+        print(f"Running {early_n} alternating A/B Early-Map-Tap (+150 ms) rounds...", flush=True)
+        for i in range(early_n):
+            order = [("A", args.app_a, cache_a, defs_a, early_a), ("B", args.app_b, cache_b, defs_b, early_b)]
+            if i % 2 == 1:
+                order.reverse()
+            for tag, path, cdir, dpath, bucket in order:
+                r = run_once(args.sim, path, extra_args=["-santiago.start-bench-map-early"], install=True, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
+                if r:
+                    bucket.append(r)
+                    print(f"  [early-map r={i+1}/{early_n} {tag}] map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}ms", flush=True)
+
+        audit_a = audit_bundle(args.app_a)
+        audit_b = audit_bundle(args.app_b)
+        raw.update({
+            "warm_a": warm_a, "warm_b": warm_b,
+            "cold_a": cold_a, "cold_b": cold_b,
+            "early_a": early_a, "early_b": early_b,
+            "audit_a": audit_a, "audit_b": audit_b,
+        })
+        emit_ab_table("Warm Start A/B", warm_a, warm_b, args.label_a, args.label_b, lines)
+        emit_ab_table("Cold Start A/B", cold_a, cold_b, args.label_a, args.label_b, lines)
+        if early_a or early_b:
+            emit_ab_table("Warm Early-Map-Tap (+150 ms) A/B", early_a, early_b, args.label_a, args.label_b, lines)
+        emit_span_breakdown(f"Warm Start ({args.label_b})", warm_b, lines)
+        emit_span_breakdown(f"Cold Start ({args.label_b})", cold_b, lines)
+        emit_audit(args.label_a, audit_a, lines)
+        emit_audit(args.label_b, audit_b, lines)
+
+    with open(args.json_out, "w", encoding="utf-8") as f:
+        json.dump(raw, f, indent=2)
+    md = "\n".join(lines)
+    print(md, flush=True)
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as f:
+            f.write(md + "\n")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

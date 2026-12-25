@@ -8,16 +8,19 @@ struct SantiagoApp: App {
     private let before: BeforeUnlock?
 
     init() {
+        StartBench.begin()
         // (read beside the main thread; whoever needs one of them before waits for it)
-        Task.detached(priority: .userInitiated) { _ = LineColors.bundled }
-        Task.detached(priority: .userInitiated) { _ = Shelter.bundled }
+        Task.detached(priority: .userInitiated) { StartBench.span("line_colors_parse") { _ = LineColors.bundled } }
+        Task.detached(priority: .userInitiated) { StartBench.span("shelter_parse") { _ = Shelter.bundled } }
         // (the group's too: what the widgets have must not be written over either)
-        start = WhenUnlocked(AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)), isUnlocked: {
+        let lock = StartBench.span("when_unlocked_lock") { AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)) }
+        start = WhenUnlocked(lock, isUnlocked: {
             let app = UIApplication.shared
             return !app.isProtectedDataAvailable ? false : app.applicationState == .active ? true : nil
-        }, make: { AppParts() })
+        }, make: { StartBench.span("app_parts_init") { AppParts() } })
         before = start.value == nil ? BeforeUnlock(start) : nil
         OutsideActions.open = { AppRouter.shared.open(.go($0)) }
+        StartBench.mark("app_init_end")
     }
 
     var body: some Scene {

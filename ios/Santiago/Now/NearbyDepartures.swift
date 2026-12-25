@@ -299,6 +299,7 @@ private struct NearbyStopSection: View {
                 }
             case .none: note(Text("No departures in the next hours."))
             case .departures(let services, let asOf):
+                let _ = StartBench.noteNowDepartures(stops: 1, services: services.count, isOld: asOf != nil)
                 ForEach(services) { d in
                     ThinLine()
                     NearbyDepartureRow(departure: d, now: now, stale: asOf != nil) {

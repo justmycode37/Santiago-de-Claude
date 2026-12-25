@@ -17,6 +17,7 @@ struct MapPage: View {
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
 
     var body: some View {
+        let _ = StartBench.mark("map_page_body_first")
         MapCanvas(map: app.map, isBehind: app.isBehind(.map))
             .ignoresSafeArea()
             .background { MapTraveller() }
@@ -68,21 +69,23 @@ struct MapPage: View {
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
-        search.attach(app)
-        search.use(places)
-        search.openLine = { [live, app] line in
-            live.show(line: line)
-            app.open(.line)
+        StartBench.span("map_add_layers") {
+            search.attach(app)
+            search.use(places)
+            search.openLine = { [live, app] line in
+                live.show(line: line)
+                app.open(.line)
+            }
+            if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
+            outdoors.addLayers(app)
+            app.map.add(JourneyMapLayer(app: app, tracking: tracking))
+            app.map.add(PlacesMapLayer(app: app, places: places, events: events))
+            app.map.add(VehicleLayer(source: live))
+            app.map.add(SearchPinsLayer(store: search, map: app.map))
         }
-        if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
-        outdoors.addLayers(app)
-        app.map.add(JourneyMapLayer(app: app, tracking: tracking))
-        app.map.add(PlacesMapLayer(app: app, places: places, events: events))
-        app.map.add(VehicleLayer(source: live))
-        app.map.add(SearchPinsLayer(store: search, map: app.map))
         Task { [live, stops = app.stops as? StopStore] in
             async let index = stops?.load()
-            async let tunnels = RailTunnels.load()
+            async let tunnels = StartBench.spanAsync("rail_tunnels_load") { await RailTunnels.load() }
             await live.know(index, tunnels)
         }
     }

@@ -42,9 +42,9 @@ final class MapHost: NSObject {
         theme = MapTheme(dark: UITraitCollection.current.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: 1)
         frame = MapCameraFrame(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0, metresPerPoint: 1)
         ground = MapStyle(theme)
-        view = MapCanvasView()
+        view = StartBench.span("map_canvas_view_init") { MapCanvasView() }
         super.init()
-        configure()
+        StartBench.span("map_host_configure") { configure() }
         view.cover(ground.ground)
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
@@ -74,7 +74,7 @@ final class MapHost: NSObject {
         map.showsLogoView = false // (`MapCredit` says who it is from, MapControls has the compass)
         map.showsAttributionButton = false
         map.showsCompassView = false
-        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in }
+        StartBench.span("map_offline_cache_limit") { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in } }
         place(Camera(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0))
         // Views over the map go with it only while MapLibre sends its frames together with UIKit's: it does as long as it has an
         // annotation with a view of its own. This one is never seen.
@@ -82,7 +82,7 @@ final class MapHost: NSObject {
         anchor.coordinate = model.start.center
         map.addAnnotation(anchor)
         optionsChanged()
-        map.styleJSON = ground.json
+        StartBench.span("map_style_json") { map.styleJSON = ground.json }
     }
 
     // MARK: Size and insets
@@ -114,19 +114,21 @@ final class MapHost: NSObject {
             place(Camera(center: keep, zoom: zoom, heading: frame.heading, pitch: frame.pitch))
             return
         }
-        refreshTheme()
-        if !model.isAway { makeWorld(); looksSoon() }
-        place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
-        // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
-        lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
-        isReady = true
-        wasFree = freeRect
-        readFrame()
-        model.ready()
-        for s in surfaces { s.layer?.attach(to: s) }
-        settleSoon()
-        // (the app starts on another page: nobody tells the map so any more)
-        if model.isAway { awayChanged() }
+        StartBench.span("map_laid_out_first") {
+            refreshTheme()
+            if !model.isAway { makeWorld(); looksSoon() }
+            place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
+            // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
+            lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
+            isReady = true
+            wasFree = freeRect
+            readFrame()
+            model.ready()
+            for s in surfaces { s.layer?.attach(to: s) }
+            settleSoon()
+            // (the app starts on another page: nobody tells the map so any more)
+            if model.isAway { awayChanged() }
+        }
     }
 
     /// The sheet goes up or down. What the map goes along with, or was just sent to, comes to the middle of what is free now, as softly as the
@@ -512,7 +514,7 @@ final class MapHost: NSObject {
     private func makeWorld() {
         ahead?.cancel()
         ahead = nil
-        if model.in3D, world == nil { world = makes(self) }
+        if model.in3D, world == nil { world = StartBench.span("world_make") { makes(self) } }
     }
     /// (the tests have one that draws nothing)
     var makes: (MapHost) -> (any MapWorld)? = { WorldMap($0, device: MTLCreateSystemDefaultDevice()) }
@@ -1668,10 +1670,20 @@ private final class LinkTarget: NSObject {
 }
 
 extension MapHost: MLNMapViewDelegate {
-    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { styleLoaded(style) }
+    /// Whether the map shows visible land/snapshot right now (not a blank ground-colour curtain).
+    var benchHasVisibleContent: Bool {
+        if world?.isSeen == true && world?.isBare != true { return true }
+        if isDrawn && view.curtain == nil { return true }
+        if view.curtain is UIImageView { return true }
+        return false
+    }
+
+    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { StartBench.span("map_style_loaded") { styleLoaded(style) } }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
         world?.drawn(whole: fullyRendered)
+        if world?.isSeen == true { StartBench.noteWorldSeen() }
+        if world?.isWhole == true { StartBench.noteWorldWhole() }
         // (not all of it: the first trains come long before the last tile. Without its style yet it has drawn nothing)
         if !model.hasDrawn, mapView.style != nil { model.hasDrawn = true }
         // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well. When that comes
@@ -1682,6 +1694,7 @@ extension MapHost: MLNMapViewDelegate {
         }
         guard fullyRendered else { return }
         isDrawn = true
+        StartBench.noteMapFlatWhole()
         WorldStages.reach("map whole")
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }

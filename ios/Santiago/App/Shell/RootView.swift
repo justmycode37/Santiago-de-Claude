@@ -18,6 +18,7 @@ struct RootView: View {
     }
 
     var body: some View {
+        let _ = StartBench.mark("root_body_first")
         ZStack(alignment: .bottom) {
             // (what is typed in is the strip's field, or one of an opened page: then the page ends at the keyboard, which covers strip and tabs)
             pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
@@ -44,11 +45,14 @@ struct RootView: View {
         .stationsAhead(app)
         .outdoorNotices()
         .onAppear {
-            search.attach(app)
-            search.hasEvents = { [addons] in addons.isEnabled(.events) }
-            app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
-            app.started()
+            StartBench.span("root_on_appear") {
+                search.attach(app)
+                search.hasEvents = { [addons] in addons.isEnabled(.events) }
+                app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
+                app.started()
+            }
         }
+        .background { if StartBench.isEnabled { StartBenchHost() } }
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
         .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }

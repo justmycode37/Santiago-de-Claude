@@ -11,6 +11,7 @@ struct SideMenu: View {
 
     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
+        let _ = StartBench.mark("side_menu_body_first")
         ZStack {
             Group {
                 Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
