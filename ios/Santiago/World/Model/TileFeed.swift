@@ -69,11 +69,7 @@ final class TileFeed {
     /// Local lane (disk + bundled) never waits behind network transfers; network lane multiplexes HTTP/2 and tightens in Low Data Mode.
     private static let maxLocal = 24, maxLocalSlow = 12
     private static let maxNetwork = 24, maxNetworkConstrained = 6
-    /// Per-host HTTP/2 stream caps on `3d.geo.admin.ch`:
-    /// Normally 16 = 8 fast (`LandSource`) + 8 slow (`BuildingSource` / `TreeSource`) against 8 streams on `vectortiles.geo.admin.ch` (2:1 in favour of 3D).
-    /// While visible ground is bare and urgent ground roots/covers (`base`/`relief`, `rank < urgentGroundRank`) are fetching on the network,
-    /// briefly halve `3d.geo.admin.ch` from 16 to 8 (4 fast + 4 slow) so `vectortiles` and `3d` share the link 1:1 (8 vs 8) while keeping
-    /// `3d`'s own 50/50 balance between terrain and near buildings. Reopens to 16 automatically on cover, failure, pause, cancel, or `groundPriorityTimeout`.
+    /// Per-host `3d.geo.admin.ch` caps (16 normally, briefly halved to 8 while visible ground is bare; see `docs/map-3d.md`).
     private static let host3DCap = 16, host3DBareGroundCap = 8
 
     nonisolated let fetch: Fetch
@@ -93,17 +89,19 @@ final class TileFeed {
     private var networkHosts: [String] = []
     private var ready: [(job: TileQueue.Job, blob: TileBlob?, rank: Float)] = []
     private var retry: Task<Void, Never>?, urgentGroundTimer: Task<Void, Never>?, isPumping = false
-    /// Bounds bare-ground pipe trimming if a single ground request hangs (seconds after the last ground tile arrived).
+    /// Bounds bare-ground pipe trimming if a single ground request hangs (seconds after the last urgent ground tile arrived).
     var groundPriorityTimeout = 2.0
-    private var urgentGroundSince: Double?, urgentGroundLastProgress = 0.0
+    private var urgentGroundActive = false, urgentGroundLastProgress = 0.0
+    private var urgentGroundTimerDeadline: Double?
     /// Whether visible 3D ground still has bare areas; when false, urgent-ground pipe trimming ends immediately.
     var isGroundBare = true {
         didSet {
             guard isGroundBare != oldValue else { return }
             if !isGroundBare {
-                urgentGroundSince = nil
+                urgentGroundActive = false
                 urgentGroundTimer?.cancel()
                 urgentGroundTimer = nil
+                urgentGroundTimerDeadline = nil
                 guard !isPumping else { return }
                 isPumping = true
                 Task { isPumping = false; pump() }
@@ -200,7 +198,8 @@ final class TileFeed {
         retry = nil
         urgentGroundTimer?.cancel()
         urgentGroundTimer = nil
-        urgentGroundSince = nil
+        urgentGroundTimerDeadline = nil
+        urgentGroundActive = false
         groundLoads.removeAll(keepingCapacity: true)
     }
 
@@ -288,11 +287,7 @@ final class TileFeed {
                 start(job, isLocal: true)
             }
         }
-        // 2. Network lane: seats counted per host so one host (e.g. 3d.geo.admin.ch) never occupies global seats while
-        // another host (vectortiles.geo.admin.ch) sits idle, and a quarter of shared hosts is reserved for slow (house) tiles.
-        // While visible ground is bare and urgent `isGround` covers/roots (`rank < 50`) are fetching or runnable on the network, briefly halve
-        // `3d.geo.admin.ch` concurrency from 16 to 8 (4 fast terrain + 4 slow near buildings, giving `vectortiles` an equal 8:8 share of the link,
-        // for at most `groundPriorityTimeout` s after the last ground tile arrived). Failed, empty, paused, cancelled, covered, or stalled ground reopens all 16 seats automatically.
+        // 2. Network lane: per-host seats with bare-ground trim on `3d.geo.admin.ch` (see `docs/map-3d.md`).
         let rawUrgentGround = !isConstrained && isGroundBare && (
             groundLoads.contains { what in
                 loads[what].map { load in
@@ -304,29 +299,37 @@ final class TileFeed {
         )
         let hasUrgentGround: Bool
         if rawUrgentGround {
-            if urgentGroundSince == nil {
-                urgentGroundSince = now
+            if !urgentGroundActive {
+                urgentGroundActive = true
                 urgentGroundLastProgress = now
             }
-            let remaining = (urgentGroundLastProgress + groundPriorityTimeout) - now
+            let deadline = urgentGroundLastProgress + groundPriorityTimeout
+            let remaining = deadline - now
             if remaining > 0 {
                 hasUrgentGround = true
-                urgentGroundTimer?.cancel()
-                let waitSeconds = max(0.005, remaining + 0.002)
-                urgentGroundTimer = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(waitSeconds))
-                    if !Task.isCancelled { self?.pump() }
+                if urgentGroundTimerDeadline != deadline {
+                    urgentGroundTimer?.cancel()
+                    urgentGroundTimerDeadline = deadline
+                    let waitSeconds = max(0.005, remaining + 0.002)
+                    urgentGroundTimer = Task { [weak self] in
+                        try? await Task.sleep(for: .seconds(waitSeconds))
+                        guard !Task.isCancelled, let self else { return }
+                        self.urgentGroundTimerDeadline = nil
+                        self.pump()
+                    }
                 }
             } else {
                 hasUrgentGround = false
                 urgentGroundTimer?.cancel()
                 urgentGroundTimer = nil
+                urgentGroundTimerDeadline = nil
             }
         } else {
             hasUrgentGround = false
-            urgentGroundSince = nil
+            urgentGroundActive = false
             urgentGroundTimer?.cancel()
             urgentGroundTimer = nil
+            urgentGroundTimerDeadline = nil
         }
         let netCap = isConstrained ? Self.maxNetworkConstrained : Self.maxNetwork
         for host in networkHosts {
@@ -425,8 +428,8 @@ final class TileFeed {
         }
         let now = clock()
         let groundProgressed: Bool = switch outcome { case .tile, .empty: true; default: false }
-        if fromNetwork, groundProgressed, urgentGroundSince != nil,
-           jobs.contains(where: { sources[$0.source].source.isGround }) {
+        if fromNetwork, groundProgressed, urgentGroundActive,
+           jobs.contains(where: { sources[$0.source].source.isGround && (queue.rank(of: $0) ?? .infinity) < TileQueue.urgentGroundRank }) {
             urgentGroundLastProgress = now
         }
         var notify = false
