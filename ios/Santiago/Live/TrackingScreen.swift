@@ -40,7 +40,7 @@ struct TrackingScreen: View {
                         }
                         .animation(still ? nil : .smooth(duration: 0.25), value: app.detent)
                         .padding(.horizontal, 24)
-                        .padding(.top, isPinned && !isWhole ? 12 : 26)
+                        .padding(.top, isPinned && !isWhole ? 12 : 6)
                         .padding(.bottom, 24)
                         .id(TripList.Place.top)
                     }
@@ -48,12 +48,12 @@ struct TrackingScreen: View {
                     .scrollDisabled(isLow)
                     .sceneScroll()
                     .softEdges()
-                    .mask { UnderHead(hasHead: isPinned && !isWhole) }
+                    .mask { UnderHead() }
                     .onScrollPhaseChange { _, phase in keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating }
                     .task(id: ask) { await go(list) }
                 }
                 .safeAreaBar(edge: .top, spacing: 0) {
-                    if isPinned, !isWhole { now.padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 10).transition(.opacity) }
+                    if isPinned, !isWhole { now.padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 10).transition(.opacity) } else { BarRoom(height: 20) } // (the grabber)
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
                 .onChange(of: nowHeight, initial: true) { _, h in if h > 0 { app.nowHeight = h } }
@@ -180,17 +180,14 @@ private struct UnderNow: ViewModifier {
     }
 }
 
-/// What is seen of the list: nothing of it behind what to do now, whose large words the system's soft edge alone would leave standing in others.
+/// What is seen of the list: nothing of it behind what to do now, whose large words the system's soft edge alone would leave standing in others, nor
+/// under the grabber.
 private struct UnderHead: View {
-    let hasHead: Bool
-
     var body: some View {
-        if hasHead {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
-                Color.black.ignoresSafeArea()
-            }
-        } else { Color.black.ignoresSafeArea() }
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 10)
+            Color.black.ignoresSafeArea()
+        }
     }
 }
 
