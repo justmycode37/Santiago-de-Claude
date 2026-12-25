@@ -355,7 +355,10 @@ final class TrackingStore {
     /// (while they are asked for the page waits with saying so, but what it says stays until they have come)
     private func staleTimes(_ f: TripFollower, now: Double) -> StaleTimes? {
         guard f.track?.arrived != true else { return nil }
-        let isOffline = network.isOffline(at: .now)
+        var isOffline = network.isOffline(at: .now)
+        #if DEBUG
+        if isPretendingOffline { isOffline = true }
+        #endif
         return f.trip.stale(now: Date(timeIntervalSince1970: now), offline: isOffline, asking: stale == nil && tasks.isRunning("trips")).map { StaleTimes(text: $0, isOffline: isOffline) }
     }
     private func set<V: Equatable>(_ key: ReferenceWritableKeyPath<TrackingStore, V>, _ v: V) { if self[keyPath: key] != v { self[keyPath: key] = v } }
@@ -734,6 +737,8 @@ final class TrackingStore {
         offer = follower.map { RideOfferText($0.trip.journey, trip: Kante_V1_Trip(), on: $0, now: now) }
     }
     @ObservationIgnored private var isPretending = false
+    /// As if in a tunnel.
+    @ObservationIgnored var isPretendingOffline = false
     /// As if the app had been ended on the way; `isGone`: and the journey were not found again.
     func pretendLeftOff(isGone gone: Bool = false) {
         guard let k = kept else { return }
