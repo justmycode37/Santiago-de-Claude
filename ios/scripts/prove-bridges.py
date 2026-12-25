@@ -17,7 +17,7 @@ FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
 LED = ROOT / "ios/scripts/bridge-ends.json"
 MARKS = ROOT / "ios/Santiago/Resources/Landmarks/landmarks.json"
 GAPS = ROOT / "ios/scripts/bridge-gaps.json"
-GAP_WORDS = {"245D8010": "the lowest steps of a staircase, which its deck in the tiles lacks"}
+GAP_WORDS = {"245D8010": "the lowest steps of a staircase, which its deck in the tiles lacks", "1E416D49": "a staircase up to a house's roof, where its way goes on"}
 OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's without a deck: looked at on the aerial pictures and beside the survey's lines (24 December 2026)
     "newer than the survey, which has no height for it": (23556200, 60351588, 1307681267, 1594824618),
     "not in the survey: a siding, a hotel's, a fort's, a boat lift's or a crane's": (279954549, 98251661, 1050392705, 1096706341, 1097805006),
@@ -26,9 +26,11 @@ OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's w
     "shorter or lower in the survey": (37341059, 209620824, 219079750),
     "three metres of open air between two tunnels": (1191483567,)}.items() for w in ways}
 # Ends led on by more than 7.5 m and high over the land: looked at on swisstopo's aerial pictures (24 December 2026), they lie on their own road or track, or go into their tunnel. Others of that kind have a word in `BY_EYE` (make-bridges.py).
-LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F 44166A4D 4BB91C20 4B85E83E A709F703 CC3E829B""".split())
+LOOKED_AT = set("""08824C3C 382F07AA 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F 44166A4D 4BB91C20 4B85E83E A709F703 CC3E829B 2F2F58A2""".split())
+# Paths led on by a metre or three beside a road that the land's model has some metres lower, at a quay and on a stream's bank: looked at as well, and right.
+BESIDE_A_ROAD = {"11211046", "661AF750"}
 # Footbridges that climb more than a metre for each metre at one place, 2 m long, in the survey's own line of them: steps at an end.
-STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C".split())
+STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C 14CED72B".split())
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed", "dam", "ramp"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
@@ -123,6 +125,7 @@ def led_right(f, free, rows):
         i, kind = piece[k], KINDS[f["way"][piece[k]]]
         why = [w for w, no in (("under the land", not under[k] <= 0.3), ("still in the air", under[k] < -2.5), ("stairs", kind == "stairs"), ("a long path", kind == "path" and by[k] > 5.05), ("steep", abs(free[n, 7]) > 0.22),
                                ("longer than the piece was", grows[i] > free[n, 8] - grows[i] + 0.1)) if no] + [f"through a {w}" if w == "house" else f"over {w}" for w in dict.fromkeys(met[k])]
+        if why == ["over road"] and f"{f['id'][i]:08X}" in BESIDE_A_ROAD: why = []
         name = f"{f['id'][i]:08X} {free[n, 1]:.0f}, {kind} at {free[n, 2]:.0f}, {free[n, 3]:.0f}, led {by[k]:.1f} m"
         if why: bad.append(f"{name}: {', '.join(why)}" + (f" ({under[k]:.1f} m)" if under[k] > 0.3 else ""))
         new = below[k][:int(by[k]) + 1]
@@ -236,7 +239,7 @@ def gaps(f, cache):
     # (nor is one that is not drawn, as a landmark stands for it)
     modelled = {int(i.removeprefix("ID_")[:8], 16) for m in json.loads(MARKS.read_text())["landmarks"] for i in m.get("replaces", [])}
     known = lambda n, e: next((w for v in ("road", "rail") for u, y, long, w in words[v, f"{f['id'][n]:08X}"] if math.hypot(u - lines[n][-e, 0], y - lines[n][-e, 1]) < long + g.WIDE), None)
-    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e) and int(f["id"][n]) not in modelled]
+    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e) and int(f["id"][n]) not in modelled and f"{f['id'][n]:08X}" not in GAP_WORDS]
     # A deck lies along its way: not across it, though it may be wider than long, and without a hook. (Winding stairs turn back too: where the deck is the survey's line, point by point, it is right.)
     is_line = lambda l, q: len(l) == len(q) and min(np.hypot(*(l - p)[:, :2].T).max() for p in (q, q[::-1])) < 0.3
     # (a short one whose last part is led round into another road still begins along its way; one with its side taken for its middle does so at neither end)
