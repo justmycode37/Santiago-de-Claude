@@ -1143,7 +1143,7 @@ final class VehicleGlyph {
             coaches.append(c)
         }
         Traffic.closeUp(&coaches)
-        // The bar from a cabin's roof to its rope: its model has one of its own, but from afar it is a box.
+        // The bar from a cabin's roof to its rope, for as long as it is a box: its model has one of its own (`TrafficPart`).
         if let c = coaches.first, heights?.rope != nil, case let arm = Float(make.arm * tall), arm > c.height {
             let m = (c.rear + c.front) / 2 + SIMD3(0, 0, c.height), t = simd_normalize(c.front - c.rear) * 0.08
             coaches.append(Traffic.Coach(rear: m - t, width: 0.16, front: m + t, height: arm - c.height, colour: colour, flags: flags | Traffic.Coach.joint, before: c.before))
