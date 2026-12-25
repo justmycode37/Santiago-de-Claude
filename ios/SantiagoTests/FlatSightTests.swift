@@ -95,9 +95,10 @@ import UniformTypeIdentifiers
     /// A flat map of red and blue fields.
     private static func isRed(_ p: SIMD2<Double>) -> Bool { (Int((p.x / side).rounded(.down)) + Int((p.y / side).rounded(.down))) & 1 == 0 }
 
+    /// - Parameter side: metres of a field
     /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
     /// - Parameter pictures: MB for the ground's pictures
-    private func world(photos: Gate? = nil, pictures: Int = 24) async throws -> WorldPicture? {
+    private func world(photos: Gate? = nil, pictures: Int = 24, side: Double = side) async throws -> WorldPicture? {
         let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: pictures << 20)) }), gpu = p.renderer.gpu
         await p.renderer.context.sight.build()
         guard p.renderer.context.sight.isPossible else {
@@ -112,7 +113,7 @@ import UniformTypeIdentifiers
         vertex Out fieldsVertex(uint i [[vertex_id]]) { float2 p = float2(i == 1 ? 3 : -1, i == 2 ? 3 : -1); return { float4(p, 0, 1), float2(p.x + 1, 1 - p.y) / 2 }; }
         fragment float4 fieldsFragment(Out in [[stage_in]], constant float3x3& to [[buffer(0)]], constant float2& eye [[buffer(1)]]) {
             float3 q = to * float3(in.uv, 1);
-            int2 f = int2(floor((q.xy / q.z + eye) / \(Self.side)));
+            int2 f = int2(floor((q.xy / q.z + eye) / \(side)));
             return ((f.x + f.y) & 1) == 0 ? float4(0.8, 0.1, 0.1, 1) : float4(0.1, 0.1, 0.8, 1);
         }
         """
@@ -265,7 +266,8 @@ import UniformTypeIdentifiers
         // (in steps, as under two fingers)
         for i in 1...4 {
             await p.draw(p.camera(46.948, 7.449, 15.5 + Double(i) * 0.1, 55, 80))
-            #expect(!shows && !land.isBare && land.pictures != .all && r.context.sight.view != nil, "step \(i): \(land.pictures)")
+            // (how many of the finer pages have come by then is a matter of the Mac's speed: what counts is that there is one everywhere, and not all of them)
+            #expect(!shows && !land.isBare && land.pictures != .all && r.context.sight.view != nil, "step \(i): \(land.pictures), bare \(land.isBare)")
         }
         #expect(shown(p) == (0, 0))
         // A zoom level away nothing is left of it.
@@ -285,6 +287,78 @@ import UniformTypeIdentifiers
         // (the land is as coarse as it was at first: a few places are a little beside theirs)
         #expect(try right(p) > 0.9)
         r.context.feed.rest()
+    }
+
+    /// What comes into view beside the picture has its colours, one after the other as in it, and softer the further out: no point of its edge is drawn out into a line, and
+    /// no field stands there that would be another place's.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func besideThePictureNothingIsDrawnOut() async throws {
+        guard let p = try await world(side: 7) else { return }
+        let r = p.renderer
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 45), within: Self.long) { r.blend == 1 && (r.frame?.rise ?? 0) >= WorldFrame.rise(pitch: 45) })
+        // (the map goes on without a whole picture, so the last one stays: a little further to the east its edge lies on the screen)
+        p.flatIsWhole = false
+        let there = p.camera(46.948, 7.4494, 16, 45)
+        for _ in 0..<4 { await p.draw(there) }
+        #expect(r.context.sight.counts > 0)
+        let from = 402 - 0.0004 / 360 * 512 * pow(2, 16.0)
+        /// How much the colour changes from one point to the next, so far beside the edge.
+        func change(_ past: ClosedRange<Double>) -> Double {
+            var all: [Double] = []
+            for y in stride(from: 380.0, through: 500, by: 3) { for x in stride(from: from + past.lowerBound, to: from + past.upperBound, by: 1) {
+                let a = p.colour(CGPoint(x: x, y: y)), b = p.colour(CGPoint(x: x + 1, y: y))
+                all.append(abs(a.x - a.z - b.x + b.z))
+            } }
+            return all.reduce(0, +) / Double(max(1, all.count))
+        }
+        let inside = change(-40 ... -5), near = change(3...12), far = change(26...35)
+        #expect(inside > 0.05, "\(inside)")
+        #expect(near > inside * 0.25, "\(near) of \(inside)")
+        #expect(far < near / 2, "\(far) of \(near)")
+        r.context.feed.rest()
+    }
+
+    /// On tilted land a pixel is some times as long as it is wide in the picture: its softness begins beside the edge and grows without a leap, or there would be a seam along it.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func theSoftnessBesideThePictureGrowsWithoutASeam() async throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), side = 256, count = 4 * 200
+        // (each level of the picture has its number for a colour: what is read is how soft it is)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: side, height: side, mipmapped: true)
+        (d.usage, d.storageMode, d.pixelFormat) = (.shaderRead, .shared, .rgba16Float)
+        let picture = try #require(gpu.device.makeTexture(descriptor: d))
+        for level in 0..<picture.mipmapLevelCount {
+            let n = side >> level
+            picture.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: level, withBytes: [SIMD4<Float16>](repeating: SIMD4(repeating: Float16(level)), count: n * n), bytesPerRow: n * 8)
+        }
+        let library = try await gpu.library(GroundShader.source + """
+
+        kernel void softness(texture2d<float> sight [[texture(0)]], device float* out [[buffer(0)]], constant float4& d [[buffer(1)]], uint i [[thread_position_in_grid]]) {
+            float2 size = float2(sight.get_width(), sight.get_height());
+            out[i] = groundFlat(sight, float2(1, 0.4) + float2(float(i) / 4 / size.x, 0), d.xy / size, d.zw / size).r;
+        }
+        """)
+        let state = try await gpu.device.makeComputePipelineState(function: #require(library.makeFunction(name: "softness"))), queue = try #require(gpu.device.makeCommandQueue())
+        // (how many texels from one pixel to the next, across and down; and how soft that is by itself)
+        let all: [(steps: SIMD4<Float>, soft: Double)] = [(SIMD4(8, 0, 0, 2), 1), (SIMD4(0, 2, 8, 0), 1), (SIMD4(5, 5, -1.5, 1.5), 1.1), (SIMD4(4, 0, 0, 4), 2), (SIMD4(0, 0, 0, 2), 0), (SIMD4(repeating: 0), 0)]
+        for (steps, atTheEdge) in all {
+            let out = try #require(gpu.device.makeBuffer(length: count * 4, options: .storageModeShared)), c = try #require(queue.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder())
+            var given = steps
+            e.setComputePipelineState(state)
+            e.setTexture(picture, index: 0)
+            e.setBuffer(out, offset: 0, index: 0)
+            e.setBytes(&given, length: MemoryLayout<SIMD4<Float>>.size, index: 1)
+            e.dispatchThreads(MTLSize(width: count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+            e.endEncoding()
+            await withCheckedContinuation { done in
+                c.addCompletedHandler { _ in done.resume() }
+                c.commit()
+            }
+            #expect(c.error == nil)
+            let soft = UnsafeBufferPointer(start: out.contents().assumingMemoryBound(to: Float.self), count: count).map { Double($0) }
+            let leap = zip(soft, soft.dropFirst()).map { abs($1 - $0) }.max() ?? 9
+            #expect(abs(soft[0] - atTheEdge) < 0.3, "\(steps): \(soft[0])")
+            #expect(soft.allSatisfy(\.isFinite) && leap < 0.4, "\(steps): \(leap) levels at once")
+            // (200 texels beside it: 70 of them in one)
+            #expect(abs(soft[count - 1] - log2(70)) < 0.6, "\(steps): \(soft[count - 1])")
+        }
     }
 
     /// Another look: the old one's picture is not laid on the new one's land, nor is what the map still shows of the old one.

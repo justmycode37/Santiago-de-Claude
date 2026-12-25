@@ -119,7 +119,13 @@ final class WorldMap: MapWorld {
     private var isCovered = false
 
     init?(_ host: MapHost, device: (any MTLDevice)?) {
+        #if DEBUG
+        // (`-santiago.map.slow 1.5`: each answer of the network comes so many seconds later)
+        let late = UserDefaults.standard.double(forKey: "santiago.map.slow")
+        let door = late > 0 ? WorldDoor { url in try await Task.sleep(for: .seconds(late)); return try await TileFeed.web(url) } : WorldDoor()
+        #else
         let door = WorldDoor()
+        #endif
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed(fetch: door.fetch)) else { return nil }
         // (the map may not be in a window yet)
         let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
@@ -130,7 +136,9 @@ final class WorldMap: MapWorld {
             DispatchQueue.main.async { self?.asksForFrame() }
         }
         r.isHeld = { [weak host] in host?.isHeld ?? false }
-        r.covering = { [weak host] all in host?.showsFlat = !all }
+        // (only the world the map has: one that was before it would hide what nobody shows again)
+        r.covering = { [weak self, weak host] all in if let host, let self, host.world === self { host.showsFlat = !all } }
+        r.naming = { [weak self, weak host] own in if let host, let self, host.world === self { host.showsFlatNames = !own } }
         r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
         rides.changed = { [weak host] in host?.heightsChanged() }
         r.middleMoved = { [weak host] in DispatchQueue.main.async { host?.middleMoved() } }

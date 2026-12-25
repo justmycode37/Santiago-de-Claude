@@ -130,6 +130,23 @@ final class LocationTests: XCTestCase {
         XCTAssertEqual(app.locationNeeds, [.map, .way, .camera, .measure])
     }
 
+    /// Then no exact place is to be had: the last one from before is none to leave from either, and the phone does not go on looking for a better one.
+    func testWithoutPreciseLocationNothingExactIsLookedFor() {
+        let l = known()
+        l.changed(.authorizedWhenInUse, isPrecise: true)
+        XCTAssertNotNil(l.goodFix)
+        XCTAssertEqual(l.plan?.accuracy, .best)
+        l.changed(.authorizedWhenInUse, isPrecise: false)
+        XCTAssertNil(l.goodFix)
+        XCTAssertFalse(l.hasGoodFix)
+        XCTAssertEqual(l.plan?.accuracy, .hundredMetres)
+        l.renew()
+        XCTAssertEqual(l.plan?.accuracy, .hundredMetres, "nor when it is asked for anew")
+        // (a place that is only pretended, in the testing tools, counts all the same)
+        l.simulate(bern)
+        XCTAssertNotNil(l.goodFix)
+    }
+
     func testTheMapForgetsItToo() throws {
         let name = "location-tests", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }

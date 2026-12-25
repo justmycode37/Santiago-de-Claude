@@ -4,8 +4,10 @@
 # UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
 # feature, the world's Metal and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
 # The rules of the translations (check-strings.mjs) are checked first.
-# Usage: ios/scripts/test-logic.sh [swift test arguments, e.g. --filter JourneyTests]
+# Usage: ios/scripts/test-logic.sh [--asan] [swift test arguments, e.g. --filter JourneyTests]
 set -euo pipefail
+asan=0
+if [ "${1:-}" = "--asan" ]; then asan=1; shift; fi
 here="$(cd "$(dirname "$0")/.." && pwd)"
 strings=0; node "$here/scripts/check-strings.mjs" || strings=$?
 work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
@@ -56,23 +58,29 @@ log="$work/test.log"; ok=0
 one='(FlatSight|GroundShelf|Station|Traffic|TrafficModels|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
 xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 both() {
-  local ok=0 ran all which
-  swift test "$@" --skip "$one" || ok=$?
+  local ok=0 ran all which extra=()
+  if [ "${asan:-0}" = 1 ]; then
+    extra=(--sanitize=address --scratch-path "$work/.build-asan")
+  fi
+  swift test ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
   # (it did not build: there is nothing new to run)
   [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
   ran=$(xctests)
-  swift test --skip-build --no-parallel "$@" --skip "^(?!.*$one)" || ok=$?
+  swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
   # None may be left out by both.
   case $# in 0) which=. ;; 2) [ "$1" = --filter ] || return $ok; which=$2 ;; *) return $ok ;; esac
   ran=$((ran + $(xctests) + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
-  all=$(swift test list --skip-build 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
+  all=$(swift test list --skip-build ${extra[@]+"${extra[@]}"} 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
   [ "$ran" = "$all" ] || { echo "error: $ran tests ran, there are $all"; return 1; }
   return $ok
 }
-export -f both xctests; export one log
+export -f both xctests; export one log asan work
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
 # (whichever place is free first; 75 is lockf's word for a taken one)
+if [ "$asan" = 1 ]; then
+  export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}"
+fi
 while :; do
   for n in 1 2; do
     ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 bash -c 'both "$@"' both "$@" > "$log" 2>&1 || ok=$?
