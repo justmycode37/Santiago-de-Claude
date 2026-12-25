@@ -24,6 +24,10 @@ final class ExploreStore {
 
     private(set) var data = ExploreData()
     private(set) var today: [Suggestion] = []
+    /// Of today's, what the cover shows.
+    private(set) var cover: [Suggestion] = []
+    /// The card of the cover that one looks at; nil: the first.
+    @ObservationIgnored var inFront: String?
     /// The weekend to come, what is left of it; on a Sunday evening, tomorrow.
     var later: [Suggestion] { laterDays.flatMap { byDay[Self.key($0)] ?? [] } }
     var isLaterWeekend: Bool { laterDays.contains { [1, 7].contains(SwissTime.calendar.component(.weekday, from: $0)) } }
@@ -57,10 +61,10 @@ final class ExploreStore {
         var travel: ExploreTravel?
         var at: Date
         var from: SportPoint
-        /// It would take away a row that can be read: that one stays as it is while the page is in front.
+        /// It would take away a row of the days to come that can be read: that one stays as it is while the page is in front.
         var isLate = false
     }
-    private struct Lifts { var open: Int?; var at: Date; var isLate = false }
+    private struct Lifts { var open: Int?; var at: Date }
     /// By day and suggestion.
     @ObservationIgnored private var answers: [String: Answer] = [:]
     @ObservationIgnored private var lifts: [String: Lifts] = [:]
@@ -84,7 +88,6 @@ final class ExploreStore {
     func leave() {
         front = [:]
         for key in answers.keys { answers[key]?.isLate = false }
-        for area in lifts.keys { lifts[area]?.isLate = false }
     }
 
     /// The lists' data, without a suggestion.
@@ -104,7 +107,9 @@ final class ExploreStore {
         var left = Self.mostAsks
         // (before seven, as of seven)
         let start = max(now, Self.clock(7, now))
-        let list = await fill(c, start, asked: now, leaving: start > now ? start : nil, count: ExploreQuestion.most, without: [], left: &left, openLifts, ask) { self.today = $0 }
+        let list = await fill(c, start, asked: now, leaving: start > now ? start : nil, count: ExploreQuestion.most, without: [], left: &left, openLifts, ask) { list in
+            (self.today, self.cover) = (list, Self.cover(list, before: self.cover.map(\.id), inFront: self.inFront, readable: self.front[Self.key(start)] ?? []))
+        }
         guard let list else { return }
         var days = Self.weekend(after: now)
         if days.isEmpty, list.count < Self.few, now >= Self.clock(Self.lateHour, now) { days = [Self.morning(1, now)] }
@@ -176,12 +181,13 @@ final class ExploreStore {
         var answered: [String] = []
         while true {
             let known = answers.filter { $0.key.hasPrefix(day + "|") && !$0.value.isLate }.map { (String($0.key.dropFirst(day.count + 1)), $0.value.travel.map { $0.isGone(asked) ? $0.withoutTime : $0 }) }
-            let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, tags: c.tags, openLifts: openLifts == nil ? [:] : lifts.compactMapValues { $0.isLate ? nil : $0.open },
+            let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, tags: c.tags, openLifts: openLifts == nil ? [:] : lifts.compactMapValues(\.open),
                                     isBarrierFree: c.isBarrierFree, travel: Dictionary(uniqueKeysWithValues: known.compactMap { id, t in t.map { (id, $0) } }),
                                     kept: kept[day] ?? [], without: without, last: last)
             let list = Self.inPlace(await Self.choose(q, count), kept[day] ?? [])
             guard !Task.isCancelled else { return nil }
-            let lost = answered.filter { id in front[day]?.contains(id) == true && !list.contains { $0.id == id } }
+            // (of today's only the cover shows any, and there one without a way goes: a photo that promises nothing is worse than another one)
+            let lost = day == Self.key(asked) ? [] : answered.filter { id in front[day]?.contains(id) == true && !list.contains { $0.id == id } }
             answered = []
             if !lost.isEmpty {
                 for id in lost { answers["\(day)|\(id)"]?.isLate = true }
@@ -195,28 +201,43 @@ final class ExploreStore {
             // (after a failure one question is enough to see whether there is a network again)
             let some = isUnanswered ? unknown.prefix(1) : unknown
             let open = ContinuousClock.now >= patient ? [] : Set(some.filter { $0.travel == nil && $0.km >= Self.besideKm }.map(\.id)).union(list.filter { $0.kind == .ski && areas.contains($0.key) }.map(\.id)).subtracting(front[day] ?? [])
-            show(list.map { s in
-                var s = s
-                s.isAsked = open.contains(s.id)
-                return s
-            })
-            front[day, default: []].formUnion(list.map(\.id).filter { !open.contains($0) })
+            var isOver = false, heard: [String: Suggestion] = [:]
+            func rows() -> [Suggestion] {
+                list.map { s in
+                    var row = heard[s.id] ?? s
+                    row.isAsked = !isOver && open.contains(s.id) && (heard[s.id] == nil || areas.contains(s.key))
+                    return row
+                }
+            }
+            func isRead() { front[day, default: []].formUnion(rows().filter { !$0.isAsked }.map(\.id)) }
+            show(rows())
+            isRead()
             isReady = true
             guard !unknown.isEmpty || !areas.isEmpty else { return list }
             left -= some.count
             let waiting = open.isEmpty ? nil : Task {
                 await wait(patient)
                 guard !Task.isCancelled else { return }
-                show(list)
-                front[day, default: []].formUnion(open)
+                isOver = true
+                show(rows())
+                isRead()
             }
             async let states = Self.states(Array(areas), openLifts)
-            let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, Self.rounded(c.here), ask)
+            let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, Self.rounded(c.here), ask) { id, t in
+                // (a quick answer does not wait for a slow one: where it stays with that, its time is there at once)
+                guard t.minutes != nil else { return }
+                var q = q
+                q.travel[id] = t
+                guard let s = await Self.choose(q, count).first(where: { $0.id == id }), !Task.isCancelled else { return }
+                heard[id] = s
+                show(rows())
+                isRead()
+            }
             let found = await states
             waiting?.cancel()
             answered = got.map(\.0)
             guard !Task.isCancelled else { return nil }
-            for (area, n) in found { lifts[area] = Lifts(open: n, at: asked, isLate: n == 0 && front[day]?.contains("ski:\(area)") == true) }
+            for (area, n) in found { lifts[area] = Lifts(open: n, at: asked) }
             var failed = false
             for (id, r) in got {
                 switch r {
@@ -228,8 +249,9 @@ final class ExploreStore {
             }
             if !some.isEmpty { isUnanswered = failed }
             if failed && areas.isEmpty {
-                show(list)
-                front[day, default: []].formUnion(open)
+                isOver = true
+                show(rows())
+                isRead()
                 return list
             }
             if failed { left = 0 }
@@ -244,12 +266,32 @@ final class ExploreStore {
         return rows.compactMap { $0 ?? next.next() }
     }
 
+    /// A card of the cover promises a journey: as soon as one is known, those without go, and whoever answers late is put behind. While none
+    /// is, they say how far away they are. Nothing moves under a finger: a card keeps its place, and one that can be read stays up to the one
+    /// in front until its own answer is there; when that is "no way there", `list` has it no longer, and it goes.
+    /// - Parameter before: what the cover shows, `readable` which of it is not grey
+    static func cover(_ list: [Suggestion], before: [String], inFront: String?, readable: Set<String>) -> [Suggestion] {
+        var chosen = list
+        if !list.contains(where: \.isAsked), list.contains(where: { $0.travel?.minutes != nil }) {
+            let front = inFront ?? before.first, isThere = list.contains { $0.id == front }
+            let looked = isThere ? before.firstIndex { $0 == front }.map { readable.intersection(before[...$0]) } ?? [] : []
+            chosen = list.filter { $0.travel?.minutes != nil || looked.contains($0.id) }
+        }
+        var new = chosen.filter { !before.contains($0.id) }[...]
+        let old = before.compactMap { id in chosen.first { $0.id == id } ?? new.popFirst() }
+        return old + new
+    }
+
     @concurrent
     private static func choose(_ q: ExploreQuestion, _ count: Int) async -> [Suggestion] { q.choose(count) }
 
-    /// All asked at the same time.
-    private static func times(_ list: [(Suggestion, JourneyTimeQuery)], _ here: SportPoint, _ ask: @escaping Ask) async -> [(String, Result<ExploreTravel, any Error>)] {
-        let asks = list.map { s, at in (s.id, Task { try await ask(s, here, at) }) }
+    /// All asked at the same time; `heard` with each answer as it comes.
+    private static func times(_ list: [(Suggestion, JourneyTimeQuery)], _ here: SportPoint, _ ask: @escaping Ask, heard: @escaping (String, ExploreTravel) async -> Void) async -> [(String, Result<ExploreTravel, any Error>)] {
+        let asks = list.map { s, at in (s.id, Task {
+            let t = try await ask(s, here, at)
+            await heard(s.id, t)
+            return t
+        }) }
         return await withTaskCancellationHandler {
             var out: [(String, Result<ExploreTravel, any Error>)] = []
             for (id, a) in asks { out.append((id, await a.result)) }
