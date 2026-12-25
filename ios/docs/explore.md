@@ -7,7 +7,7 @@ needs one opens it.
 
 - **The cover** (`ExploreCover`): what is good for today, one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
   one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
-  Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised.
+  Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised. A ski area has "Plan a ski day" beside it, which finds its own times ([outdoors.md](outdoors.md), "Ski day").
 - **A card needs a journey**: as soon as one of them has a time to leave, those without go (`ExploreStore.cover`); an answer that comes late is put behind. Only while nobody has said any (offline) they say how far away they are.
 - **Its lower edge goes over into the page** (`PhotoFinish.End`): the photo grows out of focus, then lighter in a haze of its own colour, and that into white; into the dark page it sinks. The words end above it, and the first tile comes up out of it. With Reduce
   Transparency without the blur. The opened suggestion's photo ends the same way.

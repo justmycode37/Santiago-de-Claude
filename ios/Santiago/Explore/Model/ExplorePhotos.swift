@@ -275,7 +275,7 @@ nonisolated extension ExploreRow {
 
     func photoKeys(_ list: ExploreList) -> [String] {
         switch list {
-        case .ski: ["ski/\(id)"]
+        case .ski, .skiDay: ["ski/\(id)"]
         case .mtb: ["mtb/\(id)"]
         case .hikes: id.hasPrefix("s:") ? ["hikes/\(id.dropFirst(2))"] : [] // (one of your own has none)
         case .trips: ["trips/\(id)", "sights/\(id)"]

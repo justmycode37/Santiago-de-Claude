@@ -3,10 +3,12 @@ import Foundation
 /// The lists behind Explore's tiles; the events have one of their own (`SheetRoute.events`).
 nonisolated enum ExploreList: String, Hashable, Sendable {
     case ski, mtb, hikes, trips
+    /// The ski areas again, to plan a day in one (from the search).
+    case skiDay
 
     var photoKind: String {
         switch self {
-        case .ski: "ski"
+        case .ski, .skiDay: "ski"
         case .mtb: "mtb"
         case .hikes: "hike"
         case .trips: "trip"
@@ -35,7 +37,7 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
             data.areas(sport).filter { fits($0.name) }.map { ExploreRow(id: $0.id, title: $0.name, line: ExploreText.area($0, sport), km: $0.door.map(km)) }
         }
         let rows: [ExploreRow] = switch list {
-        case .ski: areas(.ski)
+        case .ski, .skiDay: areas(.ski)
         case .mtb: areas(.mtb)
         case .hikes:
             data.hikes.filter { $0.isBarrierFree == isBarrierFree && fits($0.name, $0.from, $0.to) }

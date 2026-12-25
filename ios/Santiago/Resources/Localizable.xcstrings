@@ -34463,6 +34463,28 @@
         }
       }
     },
+    "Plan a ski day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skitag planen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journée de ski"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giornata sugli sci"
+          }
+        }
+      }
+    },
     "Plan a trip to ${target}": {
       "localizations": {
         "de": {

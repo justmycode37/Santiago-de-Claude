@@ -692,6 +692,8 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(got, ["Near", "Far", "nostop"])
         got = await ids(.ski, " fa ")
         XCTAssertEqual(got, ["Far"])
+        got = await ids(.skiDay)
+        XCTAssertEqual(got, ["Near", "Far", "nostop"])
         got = await ids(.hikes)
         XCTAssertEqual(got, ["s:1.01"])
         got = await ids(.hikes, free: true)

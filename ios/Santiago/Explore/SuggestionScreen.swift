@@ -1,11 +1,12 @@
 import SwiftUI
 
 /// Something Explore suggests, opened: its photo at the head, grown out of the one that was tapped, then what one has to know, the way on to
-/// everything else, and "Directions", which plans the journey that was promised.
+/// everything else, and "Directions", which plans the journey that was promised. For a ski area "Plan a ski day" too, which finds its own times.
 struct SuggestionScreen: View {
     let suggestion: Suggestion
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(Outdoors.self) private var outdoors
     @Environment(\.photoZoom) private var zoom
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var data = ExploreData()
@@ -49,7 +50,7 @@ struct SuggestionScreen: View {
             }
             .softEdges()
             .scrollEdgeEffectHidden(isUnderClock, for: .top)
-            .safeAreaBar(edge: .bottom, spacing: 0) { FootBar(title: "Directions") { plan() } others: {} }
+            .safeAreaBar(edge: .bottom, spacing: 0) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski { skiDay } } }
         }
         .navigationTitle(Text(verbatim: ExploreText.name(suggestion)))
         .toolbarTitleDisplayMode(.inline)
@@ -126,6 +127,15 @@ struct SuggestionScreen: View {
     }
 
     // MARK: On from here
+
+    private var skiDay: some View {
+        Button {
+            // (one for Saturday is planned for Saturday)
+            if let day = suggestion.day { outdoors.skiDay(suggestion.key)?.be(on: day) }
+            app.open(.outdoor(.skiDay(suggestion.key)))
+        } label: { Text("Plan a ski day").fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity) }
+            .buttonStyle(.feltGlass).buttonBorderShape(.capsule).controlSize(.large).foregroundStyle(.primary)
+    }
 
     private func plan() {
         let place = suggestion.kind == .trip ? data.trips.first { $0.id == suggestion.key }?.place : nil

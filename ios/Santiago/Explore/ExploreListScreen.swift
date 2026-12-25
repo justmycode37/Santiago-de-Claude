@@ -8,6 +8,7 @@ struct ExploreListScreen: View {
     @Environment(Addons.self) private var addons
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.page) private var page
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scene // (back in front on another day it is made anew)
     @State private var query = ""
@@ -20,9 +21,10 @@ struct ExploreListScreen: View {
     var body: some View {
         List {
             // (while one searches the results are what counts)
-            if query.isEmpty, let photo = gallery.photos.ofKind([list.photoKind], AppClock.now, turn: 1, missing: gallery.shelf.missing) {
+            if query.isEmpty, list != .skiDay, let photo = gallery.photos.ofKind([list.photoKind], AppClock.now, turn: 1, missing: gallery.shelf.missing) {
                 PhotoPoster(photo: photo) { EmptyView() }.aspectRatio(16 / 9, contentMode: .fit).clipShape(.rect(cornerRadius: 26, style: .continuous)).plain()
             }
+            if list == .skiDay, query.isEmpty { Text("Where to go up, when to leave, the last way home").foregroundStyle(.secondary).wholeText().plain() }
             if list == .hikes || list == .trips {
                 Button { isBarrierFree = !free } label: { Text("Barrier-free") }
                     .buttonStyle(.chip(on: free))
@@ -52,6 +54,10 @@ struct ExploreListScreen: View {
         // (small: under a page without a bar a large one lies over the search field, now and then)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // (the first in the map's sheet has nothing to go back to)
+            if page == .map, app.mapPath.first == .explore(list) {
+                ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.paths[.map].removeAll { $0 == .explore(list) } } }
+            }
             if list == .hikes {
                 ToolbarItem(placement: .primaryAction) {
                     Button { app.page = .map; app.open(.outdoor(.hikes)) } label: { Image(systemName: "map") }.tint(.primary).accessibilityLabel("On the map")
@@ -68,7 +74,7 @@ struct ExploreListScreen: View {
     private var free: Bool { isBarrierFree ?? settings.settings.effective.stepFree }
     private var isOn: Bool {
         switch list {
-        case .ski: addons.isEnabled(.ski)
+        case .ski, .skiDay: addons.isEnabled(.ski)
         case .mtb: addons.isEnabled(.mtb)
         case .hikes: addons.isEnabled(.hiking)
         case .trips: true
@@ -103,7 +109,8 @@ struct ExploreListScreen: View {
 
     @ViewBuilder private func row(_ r: ExploreRow) -> some View {
         let pick = gallery.pick(for: r, of: list)
-        if let pick, query.isEmpty { picture(r, pick) } else { line(r, pick) }
+        // (to choose an area for a ski day as many as possible are in sight)
+        if let pick, query.isEmpty, list != .skiDay { picture(r, pick) } else { line(r, pick) }
     }
 
     /// A place with a photo of its own. Until that is loaded an example of what one does there, a town's card is plain.
@@ -164,6 +171,7 @@ struct ExploreListScreen: View {
     private func open(_ r: ExploreRow) {
         switch list {
         case .ski: app.open(.outdoor(.area(.ski, r.id)))
+        case .skiDay: app.open(.outdoor(.skiDay(r.id)))
         case .mtb: app.open(.outdoor(.area(.mtb, r.id)))
         case .hikes: app.open(.outdoor(.hike(r.id)))
         case .trips: if let t = r.place { app.open(.place(t.place)) }
@@ -192,6 +200,7 @@ extension ExploreList {
     var title: LocalizedStringKey {
         switch self {
         case .ski: "Skiing"
+        case .skiDay: "Ski day"
         case .mtb: "Mountain biking"
         case .hikes: "Hiking"
         case .trips: "Day trips"
@@ -200,7 +209,7 @@ extension ExploreList {
 
     var prompt: LocalizedStringKey {
         switch self {
-        case .ski: "Search ski areas"
+        case .ski, .skiDay: "Search ski areas"
         case .mtb: "Search bike areas"
         case .hikes: "Search hiking routes"
         case .trips: "Search places and towns"
