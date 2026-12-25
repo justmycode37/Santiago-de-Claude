@@ -71,6 +71,11 @@ nonisolated struct WorldFrame: Sendable {
     static let near = 1.0
     /// The tilt the world comes in at, still flat, and the one it stands at its full height at, degrees.
     static let flat = 2.0, risen = 15.0
+    /// What the graphics chip gets of all heights at least: on a map that lies flat they still say what is above what (a deck above the tracks and its own underside, a roof above its
+    /// floor), and `clipOf` lays it flat on the screen.
+    static let least = 0.01
+    /// `rise`, or `least`.
+    var order: Double { max(rise, Self.least) }
 
     static func rise(pitch: Double) -> Double {
         let t = min(1, max(0, (pitch - flat) / (risen - flat)))
@@ -108,7 +113,7 @@ nonisolated struct WorldFrame: Sendable {
     /// How something measured in metres round `f`, its heights counted from `height` above the sea, gets to the eye.
     func place(_ f: LocalFrame, height: Double = 0) -> WorldPlace {
         let at = SIMD2(f.x - anchor.x, anchor.y - f.y) / anchor.metre
-        return WorldPlace(offset: SIMD3<Float>(SIMD3(at.x, at.y, (height - shift) * rise) - eye), scale: Float(f.metre / anchor.metre), rise: Float(rise))
+        return WorldPlace(offset: SIMD3<Float>(SIMD3(at.x, at.y, (height - shift) * order) - eye), scale: Float(f.metre / anchor.metre), rise: Float(order))
     }
 
     // MARK: On the screen
@@ -179,6 +184,8 @@ nonisolated struct WorldPlace {
     var offset: SIMD3<Float>, scale: Float, rise: Float
     /// For the part's own use.
     var a: Float = 0, b: Float = 0, c: Float = 0
+    /// Explicit tail padding so `size == stride == sizeof(Place)` in Metal (48 B).
+    var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
 }
 
 /// What stays from frame to frame: the anchor, and how high above the sea the map's plane is.

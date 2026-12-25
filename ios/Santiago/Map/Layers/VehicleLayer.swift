@@ -272,6 +272,7 @@ final class VehicleLayer: MapLayer {
         self.look = look
         MapCost.time("v land") { hideBehindLand(scene) }
         let picture = screen.insetBy(dx: -VehicleLook.edge, dy: -VehicleLook.edge)
+        source.layout.drawsBodies = zoom >= VehicleLook.bodyZoom
         if zoom < VehicleLook.bodyZoom {
             (placed, isSettling) = ([], false)
             let perMetre = (scene.tilted ? 2 : 1) / camera.metresPerPoint
@@ -285,11 +286,11 @@ final class VehicleLayer: MapLayer {
                 isComing = isComing || s.change != nil
             }
         } else {
-            let perMetre = 1 / camera.metresPerPoint
+            let perMetre = 1 / camera.metresPerPoint, decks = scene.world.map { w in { (ride: RideWay, metres: Double) in w.heights(of: ride, near: metres) } }
             if start >= placedUntil || placed.isEmpty {
                 placed = MapCost.time("v place") {
                     let slack = surface.isMoving ? 0 : VehicleLook.step * camera.metresPerPoint / (scene.tilted ? 2 : 1)
-                    return source.layout.place(list, clock: start, slack: slack, exact: source.focusedVehicle) { c, reach in
+                    return source.layout.place(list, clock: start, slack: slack, exact: source.focusedVehicle, decks: decks) { c, reach in
                         // (tilted, the middle of a long one may lie far below the screen, or behind the camera, and its front be in view)
                         if scene.tilted, LiveGeo.distM(c, camera.center) < reach + screen.height * camera.metresPerPoint { return .yes }
                         // (its own height is known only once it is laid out: under a mountain it is anywhere from the map's plane up to the land)
@@ -303,8 +304,9 @@ final class VehicleLayer: MapLayer {
                 let most = placed.reduce(0) { max($0, $1.speed) } * perMetre * (scene.tilted ? 2 : 1)
                 placedUntil = surface.isMoving ? start + min(0.05, 0.5 / max(most, 1)) : 0
             } else if let led, let n = placed.firstIndex(where: { $0.vehicle.id == led }) {
-                placed[n] = source.layout.again(placed[n])
+                placed[n] = source.layout.again(placed[n], decks: decks)
             }
+            isComing = isComing || source.layout.isEasing
             if surface.isMoving, scene.paints {
                 scene.until = CACurrentMediaTime() + Self.newWork
                 // (the world is given all of them in each frame: then nobody waits for a turn)
@@ -333,7 +335,7 @@ final class VehicleLayer: MapLayer {
                         var s = scene
                         s.paints = false
                         g.body(p, s)
-                    } else if !scene.isAside(p.vehicle.id), let at = project.point(p.shown.coordinate, height: scene.height(p, scene.heights(p))) {
+                    } else if !scene.isAside(p.vehicle.id), let at = project.point(p.middle, height: scene.height(p, scene.heights(p))) {
                         g.badge(p.vehicle, at: at, there: p.shown.strength, scene)
                     }
                     isComing = isComing || g.isComing
@@ -878,7 +880,7 @@ final class VehicleGlyph {
         let v = p.vehicle, make = v.make, zoom = s.camera.zoom, perMetre = 1 / s.camera.metresPerPoint
         let W = CGFloat(VehicleLook.width(make, zoom: zoom, pointsPerMetre: perMetre)), words = words(v, signed: zoom >= VehicleLook.signZoom, s), fill = words.fill
         let marked = s.focus == v.id || s.open == v.id
-        let heights = s.heights(p), height = s.height(p, heights), pose = Pose(p.shown.coordinate, height: height, s)
+        let heights = s.heights(p), height = s.height(p, heights), at = p.middle, pose = Pose(at, height: height, s)
         let there = p.shown.strength
         isComing = p.shown.change != nil
         laidAs = (p.stamp, heights?.version)
@@ -897,7 +899,7 @@ final class VehicleGlyph {
         body.position = zero
         body.setAffineTransform(.identity)
         body.opacity = Float(s.alpha(v, faded: 0.55) * there)
-        var middle = s.point(p.shown.coordinate, height: height), lift = W / 2
+        var middle = s.point(at, height: height), lift = W / 2
         if let parts = p.cars {
             if s.paints, dot != nil || cars.count != parts.count { clearBody() }
             stand(parts, p, v, heights, W: W, fill: fill, doors: marked && zoom >= 17, s)

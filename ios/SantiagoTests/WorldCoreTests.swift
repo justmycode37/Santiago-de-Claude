@@ -9,6 +9,14 @@ import Testing
 
 /// The core of the world: where things land on the screen, what is loaded when, and when detail gives way.
 struct WorldFrameTests {
+    /// On a map that lies flat what is higher still is so for the graphics chip, by a hundredth; on the screen all of it lies in the plane.
+    @Test func heightsKeepTheirOrderOnAFlatMap() {
+        let at = LocalFrame(zurich), flat = WorldFrame(camera(pitch: 0, bearing: 0), anchor: at, shift: 408), tilted = WorldFrame(camera(pitch: 60, bearing: 0), anchor: at, shift: 408)
+        let low = flat.place(at, height: 408), high = flat.place(at, height: 508)
+        #expect(flat.rise == 0 && flat.up(508) == 0 && low.rise == Float(WorldFrame.least) && abs(high.offset.z - low.offset.z - 1) < 1e-3)
+        #expect(tilted.order == tilted.rise && tilted.place(at, height: 408).rise == Float(tilted.rise))
+    }
+
     private let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402), size = CGSize(width: 402, height: 874)
 
     private func camera(pitch: Double, bearing: Double, zoom: Double = 16) -> MapCamera { MapCamera(middle: zurich, zoom: zoom, pitch: pitch, bearing: bearing, size: size) }

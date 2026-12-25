@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import Foundation
 import XCTest
+@testable import Santiago
 
 /// Files of the repository a test reads (the web app's benches, recordings of what it answers): beside this file in the
 /// simulator, by the app's resources when `scripts/test-logic.sh` runs the tests on the Mac; not there on a phone.
@@ -21,4 +22,9 @@ nonisolated enum RepoFiles {
     }
 
     static func json<T: Decodable>(_ path: String, as: T.Type = T.self) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
+}
+
+nonisolated extension BridgeFile {
+    /// All of Switzerland, read once for all tests: it takes seconds without the compiler's optimisation.
+    static let whole = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")).flatMap { BridgeFile($0) }
 }

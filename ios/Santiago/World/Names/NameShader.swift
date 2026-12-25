@@ -13,6 +13,8 @@ enum NameShader {
         var came: Float, left: Float
         /// Metres it was above that when finer land came, and when these names did: from there it goes softly to its place (`SignGround`).
         var off: Float = 0, moved: Float = 0
+        /// Points it stands lower here than the flat map has it, for a stop's dot: `corner` has them in it.
+        var aside: Float = 0
         static let stays: Float = 1e9
     }
 
@@ -28,12 +30,18 @@ enum NameShader {
         var fade: Float = Float(NameShader.fade)
         /// Seconds a name takes to another height.
         var takes: Float = Float(SignGround.takes)
+        /// How much is seen of those that stay, of those that go, and of those that were going already when these came (`NameFade`).
+        var stay: Float = 1, leave: Float = 1, gone: Float = 1
+        /// Explicit tail padding so `size == stride == sizeof(Now)` in Metal (48 B).
+        var pad: Float = 0
     }
     nonisolated static let fade = 0.2
 
     static let source = """
-    struct Name { float2 corner, size, from, part; packed_float3 at; float came, left, off, moved; };
-    struct Now { float2 pixels; float scale, blend, time, began, fade, takes; };
+    struct Name { float2 corner, size, from, part; packed_float3 at; float came, left, off, moved, aside; };
+    struct Now { float2 pixels; float scale, blend, time, began, fade, takes, stay, leave, gone; };
+    static_assert(sizeof(Name) == \(MemoryLayout<Name>.size) && sizeof(Name) == \(MemoryLayout<Name>.stride), "Name layout");
+    static_assert(sizeof(Now) == \(MemoryLayout<Now>.size) && sizeof(Now) == \(MemoryLayout<Now>.stride), "Now layout");
     struct Out { float4 at [[position]]; float2 uv; float4 place [[flat]]; float alpha [[flat]]; };
 
     /// Upright and as large as on the flat map, wherever its place is seen.
@@ -44,9 +52,11 @@ enum NameShader {
         at3.z += n.off * (1 - smoothstep(0, now.takes, now.time - (n.moved < 0 ? now.began : n.moved)));
         float4 c = clipOf(w, t.at(at3));
         float came = n.came < 0 ? now.began : n.came, left = n.left < 0 ? now.began : n.left;
-        float a = saturate((now.time - came) / now.fade) * saturate(1 - (now.time - left) / now.fade) * now.blend;
+        float a = saturate((now.time - came) / now.fade) * saturate(1 - (now.time - left) / now.fade) * now.blend * (n.left >= 1e8 ? now.stay : n.left < 0 ? now.leave : now.gone);
         if (a <= 0 || c.w < 1) return { float4(2, 2, 2, 1), float2(0), float4(0), 0 };
         float2 q = float2(v & 1, v >> 1), points = n.corner + q * n.size;
+        // (as the land sinks it goes to where the flat map writes it, and is there before that one's names come, at 6° of tilt, where 0.23 of the heights are left: or it would be read twice)
+        points.y -= n.aside * (1 - saturate((w.rise - 0.25) / 0.35));
         float2 at = c.xy / c.w + points * now.scale * float2(2, -2) / now.pixels;
         return { float4(at, 0, 1), n.from + q * n.part, float4(n.from, n.from + n.part), a };
     }

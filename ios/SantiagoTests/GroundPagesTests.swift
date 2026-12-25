@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Santiago
@@ -194,7 +195,8 @@ import Testing
         let x = LocalFrame.x(7.45), y = LocalFrame.y(46.95), view = [(frames: 0, zoom: zoom, pitch: 55.0, bearing: 80.0)]
         func isHere(_ k: TileKey) -> Bool { let n = Double(1 << Int(k.level)); return Int32(x * n) == k.x && Int32(y * n) == k.y }
         let all = try #require(Self.fly(45, view)), fine = try #require(all.pages.look(x, y, level: GroundPages.last)).key
-        #expect(all.pages.lacking == 0 && all.made.count == all.pages.wanted, "nothing in vain")
+        let wantedMade = all.made.filter { k in all.pages.layers.contains { $0?.key == k && !$0!.isCover } }
+        #expect(all.pages.lacking == 0 && wantedMade.count == all.pages.wanted, "nothing in vain")
         // (nor any finer one, if there were room for it)
         let some = try #require(Self.fly(45, view) { $0.level >= fine.level && isHere($0) }), got = try #require(some.pages.look(x, y, level: GroundPages.last))
         #expect(some.pages.lacking == 1 && some.pages.bare == 0)
@@ -362,15 +364,15 @@ import Testing
             return out
         }
         p.show(2, coarse: (17, 2))
-        let first = all(), fine = first.filter { $0.level >= 17 }
-        #expect(!fine.isEmpty && fine.count < first.count && p.wishes.isEmpty)
+        let first = all(), wantedFirst = first.filter { k in p.layers.contains { $0?.key == k && !$0!.isCover } }, fine = wantedFirst.filter { $0.level >= 17 }
+        #expect(!fine.isEmpty && fine.count < wantedFirst.count && p.wishes.isEmpty)
         p.show(4, coarse: (17, 2))
         let again = all()
         #expect(Set(again) == Set(fine) && again.count == fine.count)
-        // (light and dark concerns all of them)
+        // (light and dark concerns all resting wanted pages; no coarse covers are needed when the old look already covers the screen)
         p.show(5, coarse: (17, 3))
         let dark = all()
-        #expect(Set(dark) == Set(first))
+        #expect(Set(dark) == Set(wantedFirst))
     }
 
     /// A frame the graphics chip lost, or one that was not drawn after all: what it was to copy is made again.
@@ -418,5 +420,530 @@ import Testing
         #expect(half.key == w.key && abs(half.shown - 0.5) < 0.02 && p.moving)
         Self.choose(&p, Self.frame(16.5, longitude: 8.23, time: 201), n + 4)
         #expect(p.look(x, y, level: Int(w.key.level))?.shown == 1)
+    }
+
+    /// A leap to a new place wishes uncounted coarse covers (3 levels above bare pages) first so nothing stays bare while sharp pages arrive.
+    @Test func aLeapIsCoveredCoarselyBeforeSharpPagesArrive() throws {
+        var withCovers = GroundPages(count: 45), withoutCovers = GroundPages(count: 45)
+        let f1 = Self.frame(15.5, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 100)
+        // First settle Bern on both pools, then leap to Zürich.
+        for n in 1...80 {
+            withCovers.choose(f1, sharp: 2, count: n, bounds: Self.swiss, covers: true) { _ in (540, 560) }
+            if let w = withCovers.wishes.first, withCovers.take(w.key, count: n) != nil { withCovers.made(w.key, at: 100, count: n) }
+            withoutCovers.choose(f1, sharp: 2, count: n, bounds: Self.swiss, covers: false) { _ in (540, 560) }
+            if let w = withoutCovers.wishes.first, withoutCovers.take(w.key, count: n) != nil { withoutCovers.made(w.key, at: 100, count: n) }
+        }
+        let f2 = Self.frame(15.5, pitch: 55, bearing: 15, latitude: 47.3779, longitude: 8.5402, time: 200)
+        var bareFramesWith = 0, bareFramesWithout = 0
+        for step in 1...80 {
+            let n = 100 + step
+            withCovers.choose(f2, sharp: 2, count: n, bounds: Self.swiss, covers: true) { _ in (410, 440) }
+            if withCovers.bare > 0 { bareFramesWith += 1 }
+            if let w = withCovers.wishes.first, withCovers.take(w.key, count: n) != nil { withCovers.made(w.key, at: 200, count: n) }
+
+            withoutCovers.choose(f2, sharp: 2, count: n, bounds: Self.swiss, covers: false) { _ in (410, 440) }
+            if withoutCovers.bare > 0 { bareFramesWithout += 1 }
+            if let w = withoutCovers.wishes.first, withoutCovers.take(w.key, count: n) != nil { withoutCovers.made(w.key, at: 200, count: n) }
+        }
+        #expect(withCovers.bare == 0 && withCovers.lacking == 0)
+        #expect(bareFramesWith <= 8 && bareFramesWith * 2 < bareFramesWithout, "coarse covers must clear bare ground much faster after a leap (with=\(bareFramesWith) vs without=\(bareFramesWithout))")
+    }
+
+    /// Uncounted coarse covers leave resting `strain`, `wanted`, and every visible page on screen identical to `covers: false` (including Bern's tight 33-layer pool).
+    @Test(arguments: [(33, 46.9489, 7.4391, 90.0), (45, 47.3779, 8.5402, 15.0)]) func coarseCoversLeaveStrainWantedAndRestingPagesIdentical(_ layers: Int, _ lat: Double, _ lon: Double, _ bearing: Double) {
+        let f = Self.frame(15.5, pitch: 55, bearing: bearing, latitude: lat, longitude: lon, time: 100)
+        func run(covers: Bool) -> (pages: GroundPages, lastCount: Int) {
+            var p = GroundPages(count: layers), last = 0
+            for n in 1...300 {
+                last = n
+                p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: covers) { _ in (0, 0) }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 0, count: n) }
+                p.fill(f)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            return (p, last)
+        }
+        let withC = run(covers: true), withoutC = run(covers: false)
+        #expect(withC.pages.lacking == 0 && withoutC.pages.lacking == 0)
+        #expect(withC.pages.strain == withoutC.pages.strain, "strain must match (\(withC.pages.strain) vs \(withoutC.pages.strain))")
+        #expect(withC.pages.wanted == withoutC.pages.wanted, "wanted must match (\(withC.pages.wanted) vs \(withoutC.pages.wanted))")
+        let keysWith = Set(withC.pages.layers.compactMap { $0 }.filter { $0.used == withC.lastCount }.map(\.key))
+        let keysWithout = Set(withoutC.pages.layers.compactMap { $0 }.filter { $0.used == withoutC.lastCount }.map(\.key))
+        #expect(keysWith == keysWithout, "resting wanted pages must be identical")
+        for q in Self.places(f) {
+            #expect(withC.pages.look(q.x, q.y, level: GroundPages.last)?.key == withoutC.pages.look(q.x, q.y, level: GroundPages.last)?.key)
+        }
+    }
+
+    /// A full pool (`layers == wanted`, e.g. Zürich at 60° = 45/45) with coarse covers exercises `soloCover`, rests at `strain == 1`, never drops any covered place back to `z6`, and makes a page reclaiming its own cover appear immediately (`shown == 1`) without a 0.25 s coarse flash.
+    @Test(arguments: [(47.3779, 8.5402, 15.5, 60.0, 15.0), (46.9489, 7.4391, 15.5, 55.0, 90.0)]) func aFullPoolWithCoarseCoversRests(_ lat: Double, _ lon: Double, _ zoom: Double, _ pitch: Double, _ bearing: Double) throws {
+        let f0 = Self.frame(zoom, pitch: pitch, bearing: bearing, latitude: lat, longitude: lon, time: 100)
+        var probe = GroundPages(count: 80)
+        probe.choose(f0, sharp: 2, count: 1, bounds: Self.swiss, covers: false, coverFloor: 14) { _ in (0, 0) }
+        let exact = probe.wanted
+        try #require(exact >= 20)
+
+        var p = GroundPages(count: exact)
+        let places = Self.places(f0)
+        var coveredPlace = [Bool](repeating: false, count: places.count)
+        var tookCover = false, hitFullWithLacking = false, reclaimedOwnCover = false
+        for n in 1...300 {
+            let f = Self.frame(zoom, pitch: pitch, bearing: bearing, latitude: lat, longitude: lon, time: 100 + Double(n) / 60)
+            p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+            if p.lacking > 0 && p.layers.allSatisfy({ $0 != nil }) { hitFullWithLacking = true }
+            if let w = p.wishes.first {
+                let wasCoverWish = p.isCoverWish(w.key)
+                let hadCover = !wasCoverWish && (1...3).contains { up in
+                    Int(w.key.level) - up > GroundPages.first && p.has(GroundPages.parent(w.key, up: up))
+                }
+                if p.take(w.key, count: n) != nil {
+                    if wasCoverWish { tookCover = true }
+                    let tookOwnCover = hadCover && !(1...3).contains { up in
+                        Int(w.key.level) - up > GroundPages.first && p.has(GroundPages.parent(w.key, up: up))
+                    }
+                    p.made(w.key, at: f.time, count: n)
+                    p.fill(f)
+                    if tookOwnCover {
+                        reclaimedOwnCover = true
+                        let r = GroundPages.rect(w.key)
+                        let seen = p.look((r.west + r.east) / 2, (r.north + r.south) / 2, level: Int(w.key.level))
+                        #expect(seen?.key == w.key && seen?.shown == 1, "page \(w.key) reclaiming its own coarse cover must appear immediately (shown=\(seen?.shown ?? -1)) instead of fading from z6")
+                    }
+                } else {
+                    p.fill(f)
+                }
+            } else {
+                p.fill(f)
+            }
+            for (idx, q) in places.enumerated() {
+                if let seen = p.look(q.x, q.y, level: GroundPages.last) {
+                    if seen.key.level > GroundPages.first { coveredPlace[idx] = true }
+                    if coveredPlace[idx] {
+                        #expect(seen.key.level > GroundPages.first, "covered place fell back to z6 at step \(n)")
+                    }
+                }
+            }
+            if p.wishes.isEmpty && !p.moving { break }
+        }
+        #expect(tookCover && hitFullWithLacking && reclaimedOwnCover, "test must exercise cover creation, full-pool soloCover, and own-cover reclamation (tookCover=\(tookCover), full=\(hitFullWithLacking), reclaimed=\(reclaimedOwnCover))")
+        #expect(p.lacking == 0 && p.bare == 0 && p.strain == 1.0, "exact layers==wanted pool must rest at strain 1 (lacking=\(p.lacking), bare=\(p.bare), strain=\(p.strain))")
+
+        // Also keep the multi-view transition check on a tight pool.
+        let views = [(frames: 100, zoom: 14.5, pitch: 60.0, bearing: 0.0), (frames: 0, zoom: 16.5, pitch: 55.0, bearing: 120.0)]
+        let res = try #require(Self.fly(33, views), "full pool with coarse covers must rest")
+        #expect(res.pages.lacking == 0 && res.pages.bare == 0 && res.pages.strain < 4)
+    }
+
+    /// An unavailable coarse cover (`lacks(cover) == true`) is not re-wished, `lacks` is queried at most once per unique cover, and unavailable covers never keep `isWaiting` true so the map can sleep.
+    @Test func unavailableCoarseCoverLetsMapSleep() {
+        let f = Self.frame(15.5, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 100)
+        var p = GroundPages(count: 33)
+        // First verify coarse covers are wished when available.
+        p.choose(f, sharp: 2, count: 1, bounds: Self.swiss, covers: true) { _ in (520, 560) }
+        let coverKeys = Set(p.wishes.filter { p.isCoverWish($0.key) }.map(\.key))
+        #expect(!coverKeys.isEmpty, "expected uncounted coarse covers on bare initial frame")
+        // Mark ONLY the coarse covers unavailable (fine pages remain available so the cover loop actually runs and hits `!lacks(a)`).
+        var lacksCalls: [TileKey: Int] = [:]
+        p.choose(f, sharp: 2, count: 2, bounds: Self.swiss, lacks: { k in
+            lacksCalls[k, default: 0] += 1
+            return coverKeys.contains(k)
+        }, covers: true) { _ in (520, 560) }
+        #expect(p.wishes.allSatisfy { !coverKeys.contains($0.key) }, "unavailable coarse covers must not be re-wished")
+        #expect(coverKeys.allSatisfy { (lacksCalls[$0] ?? 0) == 1 }, "lacks(a) must be called once per unique cover candidate, got \(coverKeys.map { ($0, lacksCalls[$0] ?? 0) })")
+        // Now mark all wishes unavailable too: covers stay absent and `isWaiting` must be false.
+        p.choose(f, sharp: 2, count: 3, bounds: Self.swiss, lacks: { _ in true }, covers: true) { _ in (520, 560) }
+        #expect(p.wishes.allSatisfy { !p.isCoverWish($0.key) }, "unavailable coarse covers must not be re-wished")
+        #expect(!p.isWaiting, "unavailable coarse covers must never keep the map awake")
+    }
+
+    /// A coarse cover holding a lost sibling must NOT be reclaimed by `soloCover` when another sibling under the same cover arrives.
+    @Test func soloCoverDoesNotEvictCoverUsedByLostSibling() throws {
+        let f = Self.frame(15.5, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 100)
+        // Measure exact wanted count so `wanted == layers.count` (strain stays 1.0) while every layer is occupied on frame 2.
+        var probe = GroundPages(count: 60)
+        probe.choose(f, sharp: 2, count: 1, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+        var p = GroundPages(count: probe.wanted)
+        p.choose(f, sharp: 2, count: 1, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+        #expect(p.wanted == probe.wanted && p.strain == 1.0)
+
+        let wantedFine = p.wishes.filter { !p.isCoverWish($0.key) && $0.key.level > 14 }.map(\.key)
+        let coverWishes = p.wishes.filter { p.isCoverWish($0.key) }.map(\.key)
+        // Pick a z14 cover with >= 2 descendants at level >= cover+2 so `stead(for: lostSibling)` sees the cover (`born != nil`) and returns nil, removing `lostSibling` from `missing`.
+        let coverKey = try #require(coverWishes.first { c in
+            wantedFine.count(where: { $0.level >= c.level + 2 && GroundPages.parent($0, up: Int($0.level) - Int(c.level)) == c }) >= 2
+        })
+        let siblings = wantedFine.filter { $0.level >= coverKey.level + 2 && GroundPages.parent($0, up: Int($0.level) - Int(coverKey.level)) == coverKey }
+        let readySibling = siblings[0], lostSibling = siblings[1]
+        let otherWanted = p.wishes.filter { !p.isCoverWish($0.key) && $0.key != readySibling && $0.key != lostSibling }.map(\.key)
+        // A second cover held by one fading page fills the last layer so zero free/idle layers exist while `wanted == layers.count`.
+        let cover2 = try #require(coverWishes.first { c in
+            c != coverKey && otherWanted.contains(where: { $0.level > c.level && GroundPages.parent($0, up: Int($0.level) - Int(c.level)) == c })
+        })
+        let fadingPage = try #require(otherWanted.first { $0.level > cover2.level && GroundPages.parent($0, up: Int($0.level) - Int(cover2.level)) == cover2 })
+
+        try #require(p.take(coverKey, count: 1) != nil)
+        p.made(coverKey, at: 0, count: 1)
+        try #require(p.take(cover2, count: 1) != nil)
+        p.made(cover2, at: 0, count: 1)
+        for k in otherWanted {
+            try #require(p.take(k, count: 1) != nil)
+            p.made(k, at: k == fadingPage ? 99.9 : 0, count: 1)
+        }
+        #expect(p.layers.allSatisfy { $0 != nil }, "pool must be completely full")
+
+        // Frame 2: lostSibling lacks (lives off coverKey and is removed from `missing`), while readySibling is available.
+        p.choose(f, sharp: 2, count: 2, bounds: Self.swiss, lacks: { $0 == lostSibling }, covers: true, coverFloor: 14) { _ in (0, 0) }
+        #expect(p.has(coverKey))
+        #expect(!p.wishes.contains(where: { $0.key == readySibling }), "choose must not keep readySibling reclaimable via soloCover while lostSibling relies on coverKey")
+        let reclaimed = p.take(readySibling, count: 2)
+        #expect(reclaimed == nil && p.has(coverKey), "readySibling must not evict shared coarse cover while lostSibling still relies on it")
+    }
+
+    /// Coarse covers are skipped when `covers: false` (sight active or Low Data Mode), and switching dark/light keeps existing covers while loading (never flashing z6) then drops old-look covers once the new look finishes.
+    @Test func coarseCoversRespectDisabledFlagAndLookSwitch() throws {
+        let f = Self.frame(15.5, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 100)
+        var disabled = GroundPages(count: 45)
+        disabled.choose(f, sharp: 2, count: 1, bounds: Self.swiss, covers: false) { _ in (520, 560) }
+        #expect(disabled.wishes.allSatisfy { !disabled.isCoverWish($0.key) })
+
+        // Load a coarse cover in light look (2), then switch to dark look (3): cover stays while dark loads (no drop to z6), and is freed once all dark wanted pages arrive (`isMixed`).
+        var p = GroundPages(count: 45)
+        p.show(2, coarse: (17, 2))
+        p.choose(f, sharp: 2, count: 1, bounds: Self.swiss, covers: true) { _ in (520, 560) }
+        let coverKey = try #require(p.wishes.first { p.isCoverWish($0.key) }?.key)
+        try #require(p.take(coverKey, count: 1) != nil)
+        p.made(coverKey, at: 100, count: 1)
+        #expect(p.has(coverKey))
+        p.show(5, coarse: (17, 3))
+        #expect(p.has(coverKey), "switching light/dark must keep existing covers until the new look arrives so the ground never drops to z6")
+        for n in 2...200 {
+            p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: true) { _ in (520, 560) }
+            guard let w = p.wishes.first else { break }
+            if p.take(w.key, count: n) != nil { p.made(w.key, at: 100, count: n) }
+        }
+        #expect(!p.has(coverKey), "once the new look finishes, isMixed must drop old-look covers so they can never flash later")
+    }
+
+    /// Vector maps pass `coverFloor: 14`: bare `z15..z17` pages are covered by `z14` covers (reusing the `z14` vector tile) with zero `< z14` cover requests.
+    @Test func vectorCoverFloorReusesZ14WithoutCoarserDownloads() {
+        let f = Self.frame(15.5, pitch: 55, bearing: 15, latitude: 47.3779, longitude: 8.5402, time: 100)
+        var p = GroundPages(count: 45)
+        p.choose(f, sharp: 2, count: 1, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+        #expect(p.wishes.contains { !p.isCoverWish($0.key) && ($0.key.level == 15 || $0.key.level == 16) }, "view must contain bare z15/z16 pages")
+        let covers = p.wishes.filter { p.isCoverWish($0.key) }
+        #expect(!covers.isEmpty, "expected z14 coarse covers for bare z15..z17 pages")
+        #expect(covers.allSatisfy { $0.key.level >= 14 }, "vector coverFloor 14 must never request throwaway < z14 cover tiles: \(covers.map(\.key))")
+        // Make ONLY the z6 root + z14 coarse covers: every z15..z17 page must now be covered (`bare == 0`).
+        for n in 1...(covers.count + 2) {
+            p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+            guard let w = p.wishes.first, p.isCoverWish(w.key) || w.key.level == GroundPages.first else { break }
+            if p.take(w.key, count: n) != nil { p.made(w.key, at: 100, count: n) }
+        }
+        p.choose(f, sharp: 2, count: 20, bounds: Self.swiss, covers: true, coverFloor: 14) { _ in (0, 0) }
+        #expect(p.bare == 0, "z14 covers alone must cover all z15..z17 pages without downloading z12/z13 tiles (bare=\(p.bare))")
+    }
+
+    /// Zooming out from a settled town (`z15.5`) to `z12` and back to `z15.5` covers bare ground via coarse covers in both directions and rests with identical pages & strain.
+    @Test func zoomOutToZ12AndBackIsCoveredQuickly() {
+        let town = Self.frame(15.5, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 100)
+        let wide = Self.frame(12.0, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 200)
+        let back = Self.frame(15.5, pitch: 55, bearing: 90, latitude: 46.9489, longitude: 7.4391, time: 300)
+        func run(covers: Bool) -> (bareOut: Int, bareBack: Int, strainOut: Double, wantedOut: Int, strainBack: Double, wantedBack: Int) {
+            var p = GroundPages(count: 45), n = 0
+            // 1. Settle at z15.5
+            for _ in 1...120 {
+                n += 1
+                p.choose(town, sharp: 2, count: n, bounds: Self.swiss, covers: covers, coverFloor: 14) { _ in (0, 0) }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 100, count: n) }
+                p.fill(town)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            // 2. Zoom out to z12
+            var bareOut = 0
+            for _ in 1...120 {
+                n += 1
+                p.choose(wide, sharp: 2, count: n, bounds: Self.swiss, covers: covers, coverFloor: 14) { _ in (0, 0) }
+                if p.bare > 0 { bareOut += 1 }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 200, count: n) }
+                p.fill(wide)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            let strainOut = p.strain, wantedOut = p.wanted
+            // 3. Zoom back in to z15.5
+            var bareBack = 0
+            for _ in 1...120 {
+                n += 1
+                p.choose(back, sharp: 2, count: n, bounds: Self.swiss, covers: covers, coverFloor: 14) { _ in (0, 0) }
+                if p.bare > 0 { bareBack += 1 }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 300, count: n) }
+                p.fill(back)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            return (bareOut, bareBack, strainOut, wantedOut, p.strain, p.wanted)
+        }
+        let withC = run(covers: true), withoutC = run(covers: false)
+        #expect(withC.bareOut * 2 < withoutC.bareOut, "zooming out to z12 must clear bare ground >2x faster with coarse covers (with=\(withC.bareOut) vs without=\(withoutC.bareOut))")
+        #expect(withC.bareBack <= withoutC.bareBack && withC.bareBack <= 6, "zooming back in to z15.5 must clear bare ground promptly (with=\(withC.bareBack) vs without=\(withoutC.bareBack))")
+        #expect(withC.strainOut == withoutC.strainOut && withC.wantedOut == withoutC.wantedOut, "z12 resting strain/wanted must match")
+        #expect(withC.strainBack == withoutC.strainBack && withC.wantedBack == withoutC.wantedBack, "z15.5 resting strain/wanted must match")
+    }
+
+    /// Resting `wanted`, `strain`, and every visible page are identical with and without coarse covers across Zürich, Bern, and Lauterbrunnen at 50° and 60° on both 33-layer (48 MB) and 45-layer (64 MB) pools.
+    @Test(arguments: [
+        (33, 50.0, 47.3779, 8.5402, 15.5, 15.0), (33, 60.0, 47.3779, 8.5402, 15.5, 15.0),
+        (33, 50.0, 46.9489, 7.4391, 15.5, 90.0), (33, 60.0, 46.9489, 7.4391, 15.5, 90.0),
+        (33, 50.0, 46.5935, 7.9091, 14.2, 180.0), (33, 60.0, 46.5935, 7.9091, 14.2, 180.0),
+        (45, 50.0, 46.9489, 7.4391, 15.5, 90.0), (45, 60.0, 46.5935, 7.9091, 14.2, 180.0),
+    ]) func coarseCoversKeepPoolUnchangedAt50And60Degrees(_ layers: Int, _ pitch: Double, _ lat: Double, _ lon: Double, _ zoom: Double, _ bearing: Double) {
+        let f = Self.frame(zoom, pitch: pitch, bearing: bearing, latitude: lat, longitude: lon, time: 100)
+        func run(covers: Bool) -> (pages: GroundPages, last: Int) {
+            var p = GroundPages(count: layers), last = 0
+            for n in 1...300 {
+                last = n
+                p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: covers, coverFloor: 14) { _ in (0, 0) }
+                if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 0, count: n) }
+                p.fill(f)
+                if p.wishes.isEmpty && !p.moving { break }
+            }
+            return (p, last)
+        }
+        let withC = run(covers: true), withoutC = run(covers: false)
+        #expect(withC.pages.lacking == 0 && withoutC.pages.lacking == 0)
+        #expect(withC.pages.strain == withoutC.pages.strain && withC.pages.wanted == withoutC.pages.wanted, "wanted/strain changed: (\(withC.pages.wanted),\(withC.pages.strain)) vs (\(withoutC.pages.wanted),\(withoutC.pages.strain))")
+        for q in Self.places(f) {
+            #expect(withC.pages.look(q.x, q.y, level: GroundPages.last)?.key == withoutC.pages.look(q.x, q.y, level: GroundPages.last)?.key)
+        }
+    }
+
+    /// Stale page heights (`old.version != store.version`) refresh by `heightPrepBudget` beyond 8/frame while keeping `Self.looks = 8` as a guaranteed per-frame floor.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func staleHeightsRefreshWithinBudgetBeyondFixedEight() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-b1-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let tileData = LandTests.tile(4, low: 500, high: 560) { _, _ in 530 }
+        let store = LandStore()
+        func addLand(_ k: TileKey) async throws {
+            let blob = try LandMesh(QuantizedMesh(tileData), k).blob()
+            store.put(k, blob, gpu, now: { 1 }) {}
+            for _ in 0..<400 where store.slots[k]?.sheet == nil { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(store.slots[k]?.sheet != nil)
+        }
+        try await addLand(LandGrid.key(6, bern))
+
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let picture = GroundPicture(memory: 64 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.heightPrepBudget = 1.0
+
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(bern)
+        func step(_ time: Double) async throws {
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: time), ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+        }
+
+        // Prime cached heights for > 16 visible pages so all entries have `old != nil`.
+        for i in 0..<3 { try await step(1.0 + Double(i)) }
+        #expect(picture.pages.wanted > GroundPicture.looks * 2 && picture.knownLandVersion == store.version)
+
+        // Bump `store.version` so every cached height becomes stale: 1 single frame with generous budget must refresh all of them (old 8/frame cap took 3+ frames).
+        try await addLand(LandGrid.key(7, bern))
+        try await step(10.0)
+        #expect(picture.knownLandVersion == store.version, "stale height refresh must burst within heightPrepBudget instead of stopping at 8/frame (known=\(String(describing: picture.knownLandVersion)), ver=\(store.version), wanted=\(picture.pages.wanted))")
+
+        // With `heightPrepBudget = 0`, the `Self.looks = 8` floor must still guarantee completion in bounded frames without livelock.
+        try await addLand(LandGrid.key(8, bern))
+        picture.heightPrepBudget = 0
+        for i in 0..<30 {
+            try await step(20.0 + Double(i) * 0.05)
+            if picture.knownLandVersion == store.version { break }
+        }
+        #expect(picture.knownLandVersion == store.version, "guaranteed 8/frame stale floor must resolve even with heightPrepBudget == 0")
+        feed.rest()
+    }
+
+    /// Pages copied before the 3D world is visible (`!world.isSeen`) start opaque and use the larger pre-show batch (always >= 1 under budget), while pages copied when visible (`world.isSeen`, including after a #470 far jump) still respect `batchLimit` and fade in smoothly.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func preShowCopiesOpaqueAndLargerBatchWhileSeenStillFades() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-b2-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let store = LandStore()
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(bern)
+        let styleHashes = await GroundMaker.resolvedStyleHashes()
+
+        func makeReadyPicture(isSeen: Bool, copyBudget: Double = 1.0) async throws -> (GroundPicture, WorldContext) {
+            let ctx = WorldContext(gpu: gpu, feed: feed)
+            ctx.isSeen = isSeen
+            let picture = GroundPicture(memory: 64 << 20)
+            try picture.build(gpu)
+            picture.configure(styleHashes: styleHashes)
+            picture.copyPrepBudget = copyBudget
+            let frame = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0)
+            for _ in 0..<250 where picture.took.count < GroundPicture.maxBatch {
+                feed.deliver()
+                let cmd = try #require(queue.makeCommandBuffer())
+                gpu.ring.begin(cmd)
+                _ = picture.prepare(frame, ctx, store, isBusy: false)
+                cmd.commit(); await cmd.completed()
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(picture.took.count >= GroundPicture.maxBatch && picture.pages.strain == 1)
+            return (picture, ctx)
+        }
+
+        // 1. Hidden (`!world.isSeen`, blend == 0): copies up to `maxBatch` (6), does not distort `batchLimit`, and starts opaque (no 0.25 s fade).
+        let (hiddenPic, hiddenCtx) = try await makeReadyPicture(isSeen: false)
+        let f10 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 10.0)
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = hiddenPic.prepare(f10, hiddenCtx, store, isBusy: false)
+        hiddenPic.before(cmd1, f10, hiddenCtx)
+        cmd1.commit(); await cmd1.completed()
+        #expect(hiddenPic.lastCopied == GroundPicture.maxBatch, "pre-show frame must copy up to maxBatch (\(GroundPicture.maxBatch), got \(hiddenPic.lastCopied))")
+        #expect(hiddenPic.batchLimit == GroundPicture.startBatch)
+        // Next frame at same timestamp `t = 10.0`: copied pages must already be opaque (`moving == false`).
+        let cmd1b = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1b)
+        _ = hiddenPic.prepare(f10, hiddenCtx, store, isBusy: false)
+        cmd1b.commit(); await cmd1b.completed()
+        #expect(!hiddenPic.pages.moving, "pages laid while nothing of the world is visible must start opaque without fading")
+        let bornLayers = hiddenPic.pages.layers.compactMap { $0 }.filter { $0.born != nil }
+        #expect(bornLayers.count == GroundPicture.maxBatch && bornLayers.allSatisfy { f10.time - $0.born! >= GroundPages.fade })
+
+        // 2. Hidden with `copyPrepBudget == 0`: must still let at least 1 page through.
+        let (zeroPic, zeroCtx) = try await makeReadyPicture(isSeen: false, copyBudget: 0)
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = zeroPic.prepare(f10, zeroCtx, store, isBusy: false)
+        zeroPic.before(cmd2, f10, zeroCtx)
+        cmd2.commit(); await cmd2.completed()
+        #expect(zeroPic.lastCopied == 1, "copy budget must always let 1 page through")
+
+        // 3. Visible (`world.isSeen == true`, e.g., after 3D is shown or during a #470 far jump): must respect `batchLimit` (`startBatch = 2`) and fade in smoothly.
+        let (seenPic, seenCtx) = try await makeReadyPicture(isSeen: true)
+        let f20 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 20.0)
+        let cmd3 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd3)
+        _ = seenPic.prepare(f20, seenCtx, store, isBusy: false)
+        seenPic.before(cmd3, f20, seenCtx)
+        cmd3.commit(); await cmd3.completed()
+        #expect(seenPic.lastCopied == GroundPicture.startBatch, "visible world must stay on adaptive batchLimit (got \(seenPic.lastCopied))")
+        let f20b = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 20.05)
+        let cmd3b = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd3b)
+        _ = seenPic.prepare(f20b, seenCtx, store, isBusy: false)
+        cmd3b.commit(); await cmd3b.completed()
+        let seenBorn = seenPic.pages.layers.compactMap { $0 }.filter { $0.born != nil }
+        #expect(seenPic.pages.moving && seenBorn.count == GroundPicture.startBatch && seenBorn.allSatisfy { f20b.time - $0.born! < GroundPages.fade }, "pages laid while world is visible (blend > 0, e.g. #470 far jump) must fade in and not pop opaque")
+
+        // 4. Already-lowered `batchLimit` (below `startBatch`, e.g., after slow GPU/light-quality frames) must be respected even when `!world.isSeen`.
+        let (lowPic, lowCtx) = try await makeReadyPicture(isSeen: true)
+        lowCtx.quality = Budget.Quality(isLight: true)
+        let f21 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 21.0)
+        let cmd4a = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd4a)
+        let frame4a = gpu.ring.frame
+        _ = lowPic.prepare(f21, lowCtx, store, isBusy: false)
+        lowPic.before(cmd4a, f21, lowCtx)
+        cmd4a.commit(); await cmd4a.completed()
+        for _ in 0..<200 where gpu.ring.finished < frame4a { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(lowPic.lastCopied == GroundPicture.startBatch)
+        let cmd4b = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd4b)
+        _ = lowPic.prepare(WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 21.1), lowCtx, store, isBusy: false)
+        cmd4b.commit(); await cmd4b.completed()
+        #expect(lowPic.batchLimit == GroundPicture.minBatch, "light quality copy frame must lower batchLimit to minBatch (got \(lowPic.batchLimit))")
+
+        // Switch back to hidden (`!isSeen`) with normal quality and a fresh look so pages are re-rendered: must keep lowered `batchLimit` (`1`), not burst to `maxBatch` (`6`).
+        lowCtx.isSeen = false
+        lowCtx.quality = Budget.Quality()
+        lowCtx.look = .dark
+        let tookBefore = lowPic.took.count
+        for _ in 0..<250 where lowPic.took.count < tookBefore + GroundPicture.maxBatch {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = lowPic.prepare(WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 22.0), lowCtx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let cmd4c = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd4c)
+        let f23 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 23.0)
+        _ = lowPic.prepare(f23, lowCtx, store, isBusy: false)
+        lowPic.before(cmd4c, f23, lowCtx)
+        cmd4c.commit(); await cmd4c.completed()
+        #expect(lowPic.lastCopied == GroundPicture.minBatch, "hidden pre-show batch must respect already-lowered batchLimit (got \(lowPic.lastCopied))")
+        feed.rest()
+    }
+
+    /// When `world.isSeen` flips from `false` to `true` between `GroundPicture.prepare` and `before` (as in `WorldRenderer.draw` on the first visible frame), `before` must check the live `world.isSeen`: pages must fade in rather than popping opaque, and the copy must steer `batchLimit`.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func groundPictureChecksIsSeenInBeforeWhenVisibilityFlipsAfterPrepare() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-flip-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let store = LandStore()
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(bern)
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        ctx.isSeen = false
+        let picture = GroundPicture(memory: 64 << 20)
+        try picture.build(gpu)
+        picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
+        picture.copyPrepBudget = 1.0
+
+        let f1 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0)
+        for _ in 0..<250 where picture.took.count < GroundPicture.startBatch {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            _ = picture.prepare(f1, ctx, store, isBusy: false)
+            cmd.commit(); await cmd.completed()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(picture.took.count >= GroundPicture.startBatch)
+
+        // `prepare` sees `isSeen == false`, then `WorldRenderer` transitions `blend` > 0 (`isSeen = true`) BEFORE `before` runs.
+        ctx.quality = Budget.Quality(isLight: true)
+        let f10 = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 10.0)
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = picture.prepare(f10, ctx, store, isBusy: false)
+        ctx.isSeen = true
+        picture.before(cmd1, f10, ctx)
+        cmd1.commit(); await cmd1.completed()
+        #expect(picture.lastCopied > 0)
+
+        // Pages copied on the first visible frame must fade in (`born == f10.time`, `moving == true`), AND `pendingBatch` must adapt `batchLimit` once GPU finishes.
+        let f10b = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 10.05)
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = picture.prepare(f10b, ctx, store, isBusy: false)
+        cmd2.commit(); await cmd2.completed()
+        let born = picture.pages.layers.compactMap { $0 }.filter { $0.born != nil }
+        #expect(picture.pages.moving && !born.isEmpty && born.allSatisfy { f10b.time - $0.born! < GroundPages.fade }, "pages copied when isSeen turned true before `before` must fade in, not pop opaque")
+        #expect(picture.batchLimit == GroundPicture.minBatch, "visible copy pass must be tracked by pendingBatch/batchLimit (got \(picture.batchLimit))")
+        feed.rest()
     }
 }

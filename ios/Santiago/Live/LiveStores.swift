@@ -12,16 +12,17 @@ struct LiveStores: ViewModifier {
     private var tracking: TrackingStore { live.tracking }
     private var reminders: ReminderCenter { live.reminders }
 
-    /// What decides whether the vehicles are asked for again: where the map is and whether it is seen, and whether Settings has them on.
+    /// What decides whether the vehicles are asked for again: where the map is, whether it is seen and has been drawn, and whether Settings has them on.
     private struct Wanted: Equatable {
         var region: RegionKey?
         var on: Bool
         var isAsleep: Bool
         var isAway: Bool
+        var hasDrawn: Bool
     }
 
     private var wanted: Wanted {
-        Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles, isAsleep: app.map.isAsleep, isAway: app.map.isAway)
+        Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles, isAsleep: app.map.isAsleep, isAway: app.map.isAway, hasDrawn: app.map.hasDrawn)
     }
 
     func body(content: Content) -> some View {

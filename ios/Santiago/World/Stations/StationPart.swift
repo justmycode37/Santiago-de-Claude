@@ -57,6 +57,7 @@ final class StationPart: WorldPart, WorldRails {
     private weak var world: WorldContext?
 
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
+    private static let parallel = 3
     /// How large each is that has been made once, and when there last was no room for one.
     private var sizes: [Int: Int] = [:], full = -Double.infinity
     /// Those the land did not reach yet, and which land that was: they are tried again on another.
@@ -65,7 +66,10 @@ final class StationPart: WorldPart, WorldRails {
     /// Stops of trams, buses and boats, kept without heights: laid on the land, again when finer land has come, and seen from less far.
     private let onLand: Bool
     private var reach: Double { onLand ? 800 : StationDetail.reach.none }
-    private var limit: Int { onLand ? 8 << 20 : 28 << 20 }
+    /// Optional memory cap override and background-build hook for deterministic tests.
+    var memoryLimit: Int?
+    var beforeMake: (@Sendable (Int) async -> Void)?
+    private var limit: Int { memoryLimit ?? (onLand ? 8 << 20 : 28 << 20) }
     /// How much higher than it is a station counts for what hides what (`forward` in the shader), at least: the land's mesh has the platforms
     /// in it, one slope with the tracks beside them, so it lies up to a platform's height over the ballast. What drives on the tracks takes the same.
     static let before = 1.25
@@ -109,7 +113,8 @@ final class StationPart: WorldPart, WorldRails {
 
     private struct Draw { var station: Standing, span: Range<Int>, shown: Float }
     private var draws: [Draw] = [], near: [(station: Standing, detail: Float, tails: Float)] = [], measured: [(away: Double, triangles: SIMD3<Int32>)] = []
-    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, tight = 1.0, landSeen = -1
+    private var picks: [(row: Int, unseen: Int, away: Double)] = []
+    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, arrived = false, tight = 1.0, landSeen = -1
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         if !onLand, world.rails == nil { world.rails = self }
@@ -121,7 +126,7 @@ final class StationPart: WorldPart, WorldRails {
         if full > -.infinity, now - full > world.gpu.arena.pause { (full, isStale) = (-.infinity, true) }
         let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
         var waits = has || isStale
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
+        if waits, chosen == nil || arrived || now - chosen!.at >= 0.1 { choose(frame, world); waits = false }
 
         draws.removeAll(keepingCapacity: true); near.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0
@@ -174,7 +179,7 @@ final class StationPart: WorldPart, WorldRails {
         guard let read, let gpu else { return }
         let now = frame.time
         chosen = (frame.eye, frame.look, frame.up(0), now)
-        isStale = false
+        (isStale, arrived) = (false, false)
         let k = min(1.5, frame.focal / StationDetail.focal) * world.quality.radius * (world.lean ? 0.6 : 1), most = reach * k
         // The eye on Mercator's square, for a first look over all of them.
         let ex = frame.anchor.x + frame.eye.x * frame.anchor.metre, ey = frame.anchor.y - frame.eye.y * frame.anchor.metre
@@ -199,44 +204,57 @@ final class StationPart: WorldPart, WorldRails {
             if stands != s.isUp { s.isUp = stands; laid(s); world.replace(station: s.row, read.keys[s.row] ?? [], stands, by: s.place) }
             if s.away < most * 1.1 { s.wanted = now }
         }
-        guard coming.count < 3, full == -.infinity else { return }
-        let room = limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
+        guard coming.count < Self.parallel, full == -.infinity else { return }
+        var room = limit - bytes - coming.reduce(0) { $0 + (sizes[$1] ?? 0) } + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
         let land = onLand ? (world.ground as? LandPart)?.store : nil
+        func insertPick(_ row: Int, unseen: Int, away: Double, limit slots: Int) {
+            if picks.count == slots, let last = picks.last, (last.unseen, last.away) <= (unseen, away) { return }
+            let at = picks.firstIndex { (unseen, away) < ($0.unseen, $0.away) } ?? picks.count
+            picks.insert((row, unseen, away), at: at)
+            if picks.count > slots { picks.removeLast() }
+        }
         if onLand {
             guard let land else { return }
+            let slots = Self.parallel - coming.count
+            picks.removeAll(keepingCapacity: true)
             // (also what is not in view: laid on rough land it may be so far off that it never would be)
-            var due: (station: Standing, away: Double)?
             for s in standing.values where s.version != land.version && !coming.contains(s.row) {
                 let r = read.file.rows[s.row], away = simd_length(SIMD2(r.frame.x - ex, r.frame.y - ey)) / frame.anchor.metre - r.reach
                 guard away < most else { continue }
                 if land.sheets(in: Self.square(r)).map(\.key) == s.land || early[s.row] == land.version { s.version = land.version; continue }
-                if due.map({ away < $0.away }) ?? true { due = (s, away) }
+                let level = world.height(at: r.place) ?? r.level
+                let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
+                let isSeen = frame.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, frame.up(level + r.low - 60)), high: SIMD3(c.x + r.reach, c.y + r.reach, frame.up(level + r.high + 60)))
+                insertPick(s.row, unseen: isSeen ? 0 : 1, away: away, limit: slots)
             }
-            if let s = due?.station {
-                coming.insert(s.row)
-                fetch(s.row, read, gpu, world, land.sheets(in: Self.square(read.file.rows[s.row])), land.version)
-                return
+            for pick in picks {
+                room -= sizes[pick.row] ?? 0
+                coming.insert(pick.row)
+                fetch(pick.row, read, gpu, world, land.sheets(in: Self.square(read.file.rows[pick.row])), land.version)
             }
+            guard coming.count < Self.parallel else { return }
         }
-        var next: (row: Int, away: Double)?
+        let slots = Self.parallel - coming.count
+        picks.removeAll(keepingCapacity: true)
         for (i, r) in read.file.rows.enumerated() {
             let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
             guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
             // (the first land there is may be hundreds of metres off, or not reach it yet)
             if let land, early[i] == land.version || (land.off(at: r.place) ?? .infinity) > Self.rough { continue }
             let level = onLand ? world.height(at: r.place) ?? r.level : r.level, up = frame.up(level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
-            // (what lies behind comes after what is seen)
-            let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
-            let isSeen = frame.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, frame.up(level + r.low - (onLand ? 60 : 0))), high: SIMD3(c.x + r.reach, c.y + r.reach, frame.up(level + r.high + (onLand ? 60 : 0)))), rank = away * (isSeen ? 1 : 3)
             guard away < most else { continue }
-            if next.map({ rank < $0.away }) ?? true { next = (i, rank) }
+            // (what lies behind waits until all that is seen is launched, never skipped)
+            let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
+            let isSeen = frame.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, frame.up(level + r.low - (onLand ? 60 : 0))), high: SIMD3(c.x + r.reach, c.y + r.reach, frame.up(level + r.high + (onLand ? 60 : 0))))
+            insertPick(i, unseen: isSeen ? 0 : 1, away: away, limit: slots)
         }
-        guard let next else { return }
-        let sheets = land?.sheets(in: Self.square(read.file.rows[next.row]))
-        if let sheets, sheets.isEmpty { return }
-        coming.insert(next.row)
-        isStale = true
-        fetch(next.row, read, gpu, world, sheets, land?.version ?? 0)
+        for pick in picks where sizes[pick.row] ?? 0 <= room {
+            let sheets = land?.sheets(in: Self.square(read.file.rows[pick.row]))
+            if let sheets, sheets.isEmpty { continue }
+            room -= sizes[pick.row] ?? 0
+            coming.insert(pick.row)
+            fetch(pick.row, read, gpu, world, sheets, land?.version ?? 0)
+        }
     }
 
     private static func square(_ r: StationFile.Row) -> MercatorRect {
@@ -249,7 +267,7 @@ final class StationPart: WorldPart, WorldRails {
         Task {
             await bring(row, read, gpu, land, version)
             coming.remove(row)
-            isStale = true
+            (isStale, arrived) = (true, true)
             // (also when it did not come: another one may, on a map that stands still)
             world.feed.arrived()
         }
@@ -257,6 +275,7 @@ final class StationPart: WorldPart, WorldRails {
 
     private func bring(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ land: [LandSheet]?, _ version: Int) async {
         let file = read.file
+        if let hook = beforeMake { await hook(row) }
         guard let made = await Self.make(row, file, alphabet.letters, read.apart, land) else { broken.insert(row); return }
         guard let mesh = made.mesh else { early[row] = version; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime

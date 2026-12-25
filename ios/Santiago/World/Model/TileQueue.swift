@@ -24,7 +24,12 @@ nonisolated struct TileQueue: Sendable {
     var slow: Set<Int> = [], mostSlow = 5
     /// Optional network host per source; a 429/503 pause on one source pauses every source sharing the same host.
     var host: [Int: String] = [:]
+    /// Sources that paint the ground itself (`TileSource.isGround`), plus the rank cutoff for urgent bare-ground pipe priority (roots, coarse covers, and near bare pages).
+    static let urgentGroundRank: Float = 150
+    var urgentGroundSources: Set<Int> = []
     private var wishes: [Job: Float] = [:]
+    /// Subset of `wishes` belonging to `urgentGroundSources` with `rank < urgentGroundRank` so `TileFeed.pump()` checks ground urgency in O(1) without scanning all wishes.
+    private var urgentGroundWishes: [Job: Float] = [:]
     private(set) var running: Set<Job> = []
     private var failed: [Job: (tries: Int, until: Double)] = [:]
     /// Until when a source is asked nothing.
@@ -51,13 +56,27 @@ nonisolated struct TileQueue: Sendable {
     mutating func want(_ source: Int, _ list: [Wish]) {
         wishes = wishes.filter { $0.key.source != source }
         for w in list { wishes[Job(source: source, key: w.key)] = w.rank }
+        if urgentGroundSources.contains(source) {
+            urgentGroundWishes = urgentGroundWishes.filter { $0.key.source != source }
+            for w in list where w.rank < Self.urgentGroundRank { urgentGroundWishes[Job(source: source, key: w.key)] = w.rank }
+        }
     }
 
     /// Nothing is wanted any more, by nobody.
-    mutating func rest() { wishes = [:] }
+    mutating func rest() { wishes = [:]; urgentGroundWishes = [:] }
 
     /// Current priority rank of a wanted job, if still queued.
     func rank(of job: Job) -> Float? { wishes[job] }
+
+    /// Number of queued urgent ground jobs matching `keep` (O(1) scan over `urgentGroundWishes`).
+    func runnableUrgentGroundCount(now: Double, matching keep: (Job) -> Bool) -> Int {
+        guard !urgentGroundWishes.isEmpty else { return 0 }
+        var n = 0
+        for job in urgentGroundWishes.keys where !running.contains(job) && (failed[job]?.until ?? 0) <= now && (pauses[job.source] ?? 0) <= now && keep(job) {
+            n += 1
+        }
+        return n
+    }
 
     /// The jobs to start now (used by unit tests and single-lane callers).
     mutating func start(now: Double) -> [Job] {
@@ -66,12 +85,12 @@ nonisolated struct TileQueue: Sendable {
         return start(now: now, upTo: room, maxSlow: slowRoom) { _ in true }
     }
 
-    /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` so fast sources (land, ground) always keep seats,
-    /// while reserving up to `minSlow` seats for slow sources (e.g. near buildings) when queued.
-    mutating func start(now: Double, upTo room: Int, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, matching keep: (Job) -> Bool) -> [Job] {
+    /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` (and optionally fast sources at `fastRoom`)
+    /// so fast sources (land, ground) and reserved slow sources (near buildings) never starve each other during cap transitions.
+    mutating func start(now: Double, upTo room: Int, maxFast fastRoom: Int? = nil, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, matching keep: (Job) -> Bool) -> [Job] {
         pauses = pauses.filter { $0.value > now }
         guard room > 0 else { return [] }
-        func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.source, a.job.key.x, a.job.key.y) < (b.rank, b.job.source, b.job.key.x, b.job.key.y) }
+        func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.key.level, a.job.key.x, a.job.key.y, a.job.source) < (b.rank, b.job.key.level, b.job.key.x, b.job.key.y, b.job.source) }
         // (a few of a thousand, after every tile that comes: they are picked, not all of them sorted)
         func pick(_ limit: Int, isSlow: Bool) -> [(job: Job, rank: Float)] {
             var next: [(job: Job, rank: Float)] = []
@@ -85,7 +104,7 @@ nonisolated struct TileQueue: Sendable {
             }
             return next
         }
-        let fastPicked = pick(room, isSlow: false)
+        let fastPicked = pick(min(room, fastRoom ?? room), isSlow: false)
         let slowPicked = pick(min(room, slowRoom), isSlow: true)
         let reserved = min(room, max(0, minSlow), slowPicked.count)
         let keptSlow = Array(slowPicked.prefix(reserved))
@@ -107,6 +126,7 @@ nonisolated struct TileQueue: Sendable {
         switch outcome {
         case .tile, .empty:
             failed[job] = nil
+            urgentGroundWishes[job] = nil
             if fromNetwork {
                 let key = hostKey(for: job.source)
                 hostUnavailable[key] = 0
