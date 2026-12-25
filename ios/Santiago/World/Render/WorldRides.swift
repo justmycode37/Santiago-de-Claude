@@ -23,9 +23,11 @@ protocol RideWorld: AnyObject {
 final class WorldRides {
     /// The survey of the tracks, and OpenStreetMap's tunnels.
     struct Files: Sendable { var tracks: RailTracks?, tunnels: RailTunnels?, deep: TunnelHeights? }
+    /// A way's track, and the floor at its places that are in long tunnels of roads (`TunnelFloors.through`).
+    private nonisolated struct Track: Sendable { var it: RideTrack, inside: [SIMD2<Double>: Double] = [:] }
     private struct Name: Hashable { var path: EncodedPath, mode: Kante_V1_Mode }
     private final class Way {
-        var track: RideTrack?, parts: [Int: Part] = [:]
+        var track: Track?, parts: [Int: Part] = [:]
         /// Its track is being looked for; there is none to be found.
         var isBusy = false, isBroken = false
     }
@@ -155,9 +157,9 @@ final class WorldRides {
             guard era == self.era else { return }
             guard let track = found else { (w.isBroken, w.parts) = (true, [:]); return }
             w.track = track
-            let n = Int(Self.reach / WayHeights.step), at = Int(Self.middle(i) / WayHeights.step), part = (at - n..<at + n + 1).clamped(to: 0..<track.places.count)
+            let n = Int(Self.reach / WayHeights.step), at = Int(Self.middle(i) / WayHeights.step), part = (at - n..<at + n + 1).clamped(to: 0..<track.it.places.count)
             guard let world, !part.isEmpty else { return }
-            let square = p.square ?? Self.square(track.places[part])
+            let square = p.square ?? Self.square(track.it.places[part])
             p.square = square
             guard let under = world.under(square) else { return }
             let isFirst = p.heights == nil, on = world.ridesVersion
@@ -193,14 +195,23 @@ final class WorldRides {
     }
 
     /// nil also for a train without the survey: it keeps the heights it has by itself, straight through its tunnels, instead of going over the mountains.
-    @concurrent private nonisolated static func track(_ path: EncodedPath, _ mode: Kante_V1_Mode, _ files: Files) async -> RideTrack? {
-        files.tracks == nil && RideTrack.runsOnRails(mode) ? nil : RideTrack(path, mode, files.tracks, files.tunnels)
+    @concurrent private nonisolated static func track(_ path: EncodedPath, _ mode: Kante_V1_Mode, _ files: Files) async -> Track? {
+        guard files.tracks != nil || !RideTrack.runsOnRails(mode), let t = RideTrack(path, mode, files.tracks, files.tunnels) else { return nil }
+        return Track(it: t, inside: RideTrack.runsOnRails(mode) ? [:] : TunnelIndex.app?.floors.through(t.places, t.toward, step: WayHeights.step) ?? [:])
     }
 
     /// Those of the part alone.
     /// - Parameter isFirst: it was drawn by the places of its parts until now: those heights as well, to go on from
-    @concurrent private nonisolated static func heights(_ t: RideTrack, _ make: @Sendable () -> RideGround, _ part: Range<Int>, _ files: Files, isFirst: Bool) async -> (heights: [Float], under: [Bool], aside: [Int8], before: [Float])? {
-        let g = make()
+    @concurrent private nonisolated static func heights(_ track: Track, _ make: @Sendable () -> RideGround, _ part: Range<Int>, _ files: Files, isFirst: Bool) async -> (heights: [Float], under: [Bool], aside: [Int8], before: [Float])? {
+        var g = make()
+        let t = track.it, inside = track.inside, decks = g.decks
+        // (whoever goes through a long tunnel is on its floor, not on the hill)
+        if !inside.isEmpty {
+            g.decks = { p, toward, mode, add in
+                if let sea = inside[SIMD2(p.latitude, p.longitude)] { add(sea, 0) }
+                decks(p, toward, mode, add)
+            }
+        }
         guard let h = RideProfile.heights(t, g, in: part) else { return nil }
         var before: [Float] = []
         if isFirst {

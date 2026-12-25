@@ -25,7 +25,9 @@ struct TunnelTests {
         /// Left and right edge, floor; then the way beside the left edge and the roof on both sides.
         var corners: [[Double]] = [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 1, 5, 6, 7], [-7, 30, 3, 32, 1.5, 5, 6.5, 7]]
     }
-    static func file(_ fronts: [Front], roofs: [Roof] = [], version: Int = TunnelFile.version, after: [UInt8] = []) throws -> Data {
+    /// A road's tunnel from mouth to mouth: latitude, longitude, metres above the sea.
+    struct Passage { var kind = 3, places = [SIMD3(46.8, 8.2, 700.0), SIMD3(46.805, 8.2, 720), SIMD3(46.81, 8.205, 710)] }
+    static func file(_ fronts: [Front], roofs: [Roof] = [], passages: [Passage] = [], version: Int = TunnelFile.version, after: [UInt8] = []) throws -> Data {
         func number(_ v: Int) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 127) | (v > 127 ? 128 : 0)); v >>= 7 } while v > 0; return out }
         func word(_ v: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(v).littleEndian) { Array($0) } }
         func fold(_ v: Int) -> [UInt8] { number(v << 1 ^ v >> 63) }
@@ -45,7 +47,10 @@ struct TunnelTests {
         /// Each number of a corner from the same of the one before.
         func moved(_ some: Range<Int>) -> [UInt8] { roofs.flatMap { r in r.corners.indices.flatMap { i in some.flatMap { k in fold(cm(r.corners[i][k]) - (i == 0 ? 0 : cm(r.corners[i - 1][k]))) } } } }
         all += [moved(0..<4), moved(4..<5), roofs.flatMap { $0.corners.flatMap { number(cm($0[5])) } }, roofs.flatMap { $0.corners.flatMap { number(cm($0[6])) + number(cm($0[7])) } }]
-        let raw = Data([fronts.count, wings.count, holes.count, holes.reduce(0) { $0 + $1.tracks.count }, lines.count, roofs.count, roofs.reduce(0) { $0 + $1.corners.count }, roofs.reduce(0) { $0 + $1.ways.count }].flatMap(word) + all.flatMap { word($0.count) + $0 } + after)
+        let places = passages.flatMap(\.places), lon = places.map { Int(($0.y * 4e6).rounded()) }, lat = places.map { Int(($0.x * 4e6).rounded()) }
+        func step(_ v: [Int], _ i: Int) -> [UInt8] { fold(v[i] - (i > 0 ? v[i - 1] : 0)) }
+        all += [passages.flatMap { number($0.kind | $0.places.count << 3) }, places.indices.flatMap { step(lon, $0) + step(lat, $0) }, steps(places.map { cm($0.z) })]
+        let raw = Data([fronts.count, wings.count, holes.count, holes.reduce(0) { $0 + $1.tracks.count }, lines.count, roofs.count, roofs.reduce(0) { $0 + $1.corners.count }, roofs.reduce(0) { $0 + $1.ways.count }, passages.count, places.count].flatMap(word) + all.flatMap { word($0.count) + $0 } + after)
         return Data("SNTN".utf8) + Data(word(version) + word(raw.count)) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
 
@@ -73,13 +78,22 @@ struct TunnelTests {
             { $0.corners[2][1] = 900 }, { $0.corners[0][2] = -4 }, { $0.corners[0][5] = 12 }, { $0.corners[0][6] = 0.5 }, { $0.corners[0][7] = 60 }, { $0.corners[1][4] = 200 }] { #expect(try !isRead(change)) }
     }
 
+    @Test func aPassageReadsBack() throws {
+        let f = try #require(TunnelFile(try Self.file([Front()], passages: [Passage(), Passage(kind: 2, places: [SIMD3(47, 9, 400), SIMD3(47.01, 9, 401)])])))
+        #expect(f.passages.count == 2 && f.passages[0].way == .road && f.passages[0].places == 0..<3 && f.passages[1].way == .motorway && f.passages[1].places == 3..<5)
+        #expect(f.places[2] == SIMD3(32_820_000, 187_240_000, 71_000) && f.places[3] == SIMD3(36_000_000, 188_000_000, 40_000))
+        for p in [Passage(kind: 0), Passage(kind: 5), Passage(kind: 6), Passage(places: [SIMD3(46.8, 8.2, 700)]), Passage(places: [SIMD3(46.8, 8.2, 700), SIMD3(46.8, 12, 700)]), Passage(places: [SIMD3(46.8, 8.2, 700), SIMD3(46.81, 8.2, 6000)])] {
+            #expect(TunnelFile(try Self.file([Front()], passages: [p])) == nil)
+        }
+    }
+
     /// Cut off or with a byte wrong it is refused or read, never a crash; also what unpacks well.
     @Test func brokenFilesDoNotCrash() throws {
-        let good = try Self.file([Front(), Front(lat: 46.9)], roofs: [Roof(lat: 46.85, ways: [4])])
+        let good = try Self.file([Front(), Front(lat: 46.9)], roofs: [Roof(lat: 46.85, ways: [4])], passages: [Passage()])
         for n in 0..<good.count { #expect(TunnelFile(good.prefix(n)) == nil) }
         let old = try Self.file([Front()], version: 1), longer = try Self.file([Front()], after: [0])
         #expect(TunnelFile(old) == nil && TunnelFile(longer) == nil)
-        func look(_ d: Data) { if let f = TunnelFile(d) { let i = TunnelIndex(f); for k in i.cells.keys { _ = TunnelMesh(i, k); _ = i.cuts(in: GroundPages.rect(k), level: 15) } } }
+        func look(_ d: Data) { if let f = TunnelFile(d) { let i = TunnelIndex(f); for k in i.cells.keys { _ = TunnelMesh(i, k); _ = i.cuts(in: GroundPages.rect(k), level: 15) }; _ = i.floors.through(Self.along([SIMD2(0, -50), SIMD2(0, 1500)]).places, [SIMD2<Double>](repeating: SIMD2(0, 1), count: 311), step: 5) } }
         for i in 0..<good.count { for x: UInt8 in [0x80, 0x7f, 0x01] { var d = good; d[i] ^= x; look(d) } }
         let raw = try (good.subdata(in: 12..<good.count) as NSData).decompressed(using: .zlib) as Data
         for i in 0..<raw.count { for x: UInt8 in [0x80, 0x40, 0x7f, 0x01] {
@@ -375,6 +389,46 @@ struct TunnelTests {
         // The 624 goes under Brig's station.
         let brig = try #require(Self.whole).floors.floor(at: CLLocationCoordinate2D(latitude: 46.31963, longitude: 7.98647), toward: SIMD2(0, 1), on: .road)
         #expect(abs(try #require(brig) - 672.1) < 0.6)
+    }
+
+    /// A way over places in metres round (46.8, 8.2), every 5 m of it, and where it goes there.
+    private static func along(_ corners: [SIMD2<Double>]) -> (places: [CLLocationCoordinate2D], toward: [SIMD2<Double>]) {
+        let at = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
+        var out: [SIMD2<Double>] = []
+        for (a, b) in zip(corners, corners.dropFirst()) { let n = Int(simd_distance(a, b) / 5); for k in 0..<n { out.append(a + (b - a) * Double(k) / Double(n)) } }
+        out.append(corners[corners.count - 1])
+        return (out.map(at.place), out.indices.map { out[min(out.count - 1, $0 + 1)] - out[max(0, $0 - 1)] })
+    }
+
+    /// A ride that goes in at one mouth of a long tunnel and comes out of the other is on its floor all the way, whichever way it goes; one on the street over it, over the pass, or that turns round before the mouth is not.
+    @Test func whoGoesThroughALongTunnelIsInIt() throws {
+        let at = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2)), line = [SIMD3(0.0, 0, 700), SIMD3(0, 600, 712), SIMD3(400, 1200, 706)]
+        let p = Passage(places: line.map { let c = at.place(SIMD2($0.x, $0.y)); return SIMD3(c.latitude, c.longitude, $0.z) }), floors = TunnelIndex(try #require(TunnelFile(try Self.file([Front()], passages: [p])))).floors
+        func inside(_ corners: [SIMD2<Double>]) -> [Double?] { let w = Self.along(corners), i = floors.through(w.places, w.toward, step: 5); return w.places.map { i[SIMD2($0.latitude, $0.longitude)] } }
+        // (the maps are some metres apart)
+        let there = [SIMD2(3.0, -200), SIMD2(3, 0), SIMD2(20, 590), SIMD2(402, 1198), SIMD2(600, 1500)], sea = inside(there), back = inside(there.reversed())
+        for s in [sea, Array(back.reversed())] {
+            #expect(s[..<38].allSatisfy { $0 == nil } && s[42..<280].allSatisfy { $0 != nil } && s.suffix(60).allSatisfy { $0 == nil })
+            #expect(abs(try #require(s[100]) - 706) < 0.3 && abs(try #require(s[160]) - 712) < 0.3 && abs(try #require(s[230]) - 709) < 0.4)
+        }
+        let twice = inside(there + there.reversed())
+        #expect(twice.filter { $0 != nil }.count == 2 * sea.filter { $0 != nil }.count)
+        for none in [[SIMD2(16.0, -200), SIMD2(16, 0), SIMD2(16, 600), SIMD2(410, 1190), SIMD2(600, 1500)], [SIMD2(0, -200), SIMD2(0, 10), SIMD2(-700, 600), SIMD2(400, 1200), SIMD2(600, 1500)], [SIMD2(0, -200), SIMD2(0, 20), SIMD2(0, -200)], [SIMD2(0, 300), SIMD2(0, 600), SIMD2(400, 1200), SIMD2(600, 1500)]] {
+            #expect(inside(none).allSatisfy { $0 == nil }, "\(none)")
+        }
+        #expect(floors.through([], [], step: 5).isEmpty && floors.through(Self.along([.zero, .zero]).places, [.zero], step: 5).isEmpty)
+    }
+
+    /// The Gotthard road tunnel is one, and a bus in it is 1,000 m and more below the mountain's top.
+    @Test func throughTheGotthardOnTheRoad() throws {
+        let index = try #require(Self.whole), f = index.file, at = LocalFrame(CLLocationCoordinate2D(latitude: 46.6717, longitude: 8.5924))
+        #expect(f.passages.count > 200, "\(f.passages.count)")
+        func place(_ p: SIMD3<Int32>) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: Double(p.y) / 4e6, longitude: Double(p.x) / 4e6) }
+        let own = try #require(f.passages.min { a, b in
+            func away(_ p: TunnelFile.Passage) -> Double { min(simd_length(at.metres(place(f.places[p.places.lowerBound]))), simd_length(at.metres(place(f.places[p.places.upperBound - 1])))) }
+            return away(a) < away(b)
+        }), t = try #require(RideTrack(LiveLine(f.places[own.places].map(place)), .bus, nil)), sea = index.floors.through(t.places, t.toward, step: WayHeights.step)
+        #expect(abs(t.length - 16_900) < 300 && sea.count > 3300 && sea.values.min()! > 1060 && sea.values.max()! < 1200, "\(t.length) m, \(sea.count) places")
     }
 
     /// Underpasses come last in a square, so that they can be left out from afar.

@@ -75,12 +75,18 @@ nonisolated struct TunnelFile: Sendable {
         var middle: SIMD2<Double> { (left + right) / 2 }
     }
 
+    /// A long tunnel of a road, from one mouth to the other: for who goes through it.
+    struct Passage: Sendable { var way: Way, places: Range<Int> }
+
+    private(set) var passages: [Passage] = []
+    /// Of the passages: quarters of a millionth of a degree, east and north, and centimetres above the sea.
+    private(set) var places: [SIMD3<Int32>] = []
     private(set) var roofs: [Roof] = [], corners: [Corner] = []
     private(set) var fronts: [Front] = [], wings: [Wing] = [], holes: [Hole] = [], tracks: [Double] = [], points: [SIMD3<Double>] = []
     /// Another number for another file: what was made with it is made again.
     let fingerprint: UInt64
 
-    static let version = 2
+    static let version = 3
     /// Metres anything of a front may be away from its middle.
     private static let reach = 280.0
 
@@ -88,7 +94,7 @@ nonisolated struct TunnelFile: Sendable {
     init?(_ file: Data) {
         guard file.count > 12, file.starts(with: Array("SNTN".utf8)) else { return nil }
         let head = file.withUnsafeBytes { (Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))), Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))) }
-        guard head.0 == Self.version, head.1 > 32, head.1 < 32 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
+        guard head.0 == Self.version, head.1 > 40, head.1 < 32 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         for b in file { h = (h ^ UInt64(b)) &* 0x0000_0100_0000_01b3 }
         fingerprint = h
@@ -138,7 +144,7 @@ nonisolated struct TunnelFile: Sendable {
 
     private mutating func read(_ from: Columns) -> Bool {
         var c = from
-        let n = (0..<8).map { _ in c.word() }
+        let n = (0..<10).map { _ in c.word() }
         guard !c.isBroken, n[0] > 0, n.allSatisfy({ $0 < 1 << 20 }) else { return false }
         let lon = c.next(n[0], folded: true), lat = c.next(n[0], folded: true), sea = c.next(n[0], folded: true)
         let turn = c.next(n[0]), top = c.next(n[0]), left = c.next(n[0]), leftUp = c.next(n[0]), right = c.next(n[0]), rightUp = c.next(n[0]), fill = c.next(n[0]), parts = c.next(n[0])
@@ -147,6 +153,7 @@ nonisolated struct TunnelFile: Sendable {
         let beside = c.next(n[3], folded: true), way = c.next(n[4] * 2, folded: true), wayUp = c.next(n[4], folded: true)
         let roof = Roofs(lon: c.next(n[5], folded: true), lat: c.next(n[5], folded: true), sea: c.next(n[5], folded: true), kind: c.next(n[5]), high: c.next(n[5]), many: c.next(n[5]), ways: c.next(n[7], folded: true),
                          at: c.next(n[6] * 4, folded: true), floor: c.next(n[6], folded: true), way: c.next(n[6]), up: c.next(n[6] * 2))
+        let through = c.next(n[8]), throughAt = c.next(n[9] * 2, folded: true), throughUp = c.next(n[9], folded: true)
         guard c.isAtTheEnd else { return false }
 
         // (a damaged file may well unpack: what no tunnel can have is not calculated with)
@@ -189,7 +196,23 @@ nonisolated struct TunnelFile: Sendable {
                                 rightEnd: metres(right[i]), rightUp: metres(rightUp[i]), fill: Double(fill[i]) / 10, wings: wing..<wing + w, holes: hole..<hole + h))
             (wing, hole) = (wing + w, hole + h)
         }
-        return wing == n[1] && hole == n[2] && track == n[3] && point == n[4] && read(roof)
+        return wing == n[1] && hole == n[2] && track == n[3] && point == n[4] && read(roof) && read(through, throughAt, throughUp)
+    }
+
+    private mutating func read(_ through: [Int], _ at: [Int], _ up: [Int]) -> Bool {
+        var p = SIMD3<Int>.zero, i = 0
+        for t in through {
+            guard let way = Way(rawValue: UInt8(t & 7)), !way.isRail, way != .path, t >> 3 > 1, i + (t >> 3) <= up.count else { return false }
+            let all = i..<i + (t >> 3)
+            for j in all {
+                p = SIMD3(p.x &+ at[j * 2], p.y &+ at[j * 2 + 1], p.z &+ up[j])
+                guard Self.isInTheCountry(p) else { return false }
+                places.append(SIMD3(Int32(p.x), Int32(p.y), Int32(p.z)))
+            }
+            passages.append(Passage(way: way, places: all))
+            i = all.upperBound
+        }
+        return i == up.count
     }
 
     /// The columns of the galleries.
