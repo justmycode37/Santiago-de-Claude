@@ -46,15 +46,19 @@ struct HikeScreen: View {
 
     @ViewBuilder
     private func content(_ hike: Hike) -> some View {
-        let c = store.climb, isLoading = store.heights == .loading, none = "–"
-        OutdoorFacts(facts: [
-            .init(id: "km", label: "Distance", value: SportText.hikeKm(hike.km)),
-            .init(id: "up", label: "Up", value: c.map { "\($0.up) m" } ?? none, isLoading: isLoading),
-            .init(id: "down", label: "Down", value: c.map { "\($0.down) m" } ?? none, isLoading: isLoading),
-            .init(id: "time", label: "Walking time", value: store.minutes.map(Hike.duration) ?? none, isLoading: isLoading),
-        ])
+        let isLoading = store.heights == .loading, now = store.underway
+        VStack(alignment: .leading, spacing: 10) {
+            OutdoorFacts(facts: now?.ahead.map { ahead($0, isLoading) } ?? whole(hike, isLoading))
+            if let now { HikeNowLine(now: now) }
+        }
+        .task(id: now == nil) {
+            // (a phone that lies still may send no fix by itself)
+            while store.underway != nil, (try? await Task.sleep(for: .seconds(30))) != nil {
+                if store.look(at: AppClock.now) { app.location.renew() }
+            }
+        }
         if let profile = store.profile {
-            HikeProfileChart(profile: profile, touched: Binding { store.touched } set: { store.touched = $0 })
+            HikeProfileChart(profile: profile, here: now?.at.flatMap(profile.sample), touched: Binding { store.touched } set: { store.touched = $0 })
         } else if isLoading {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary).frame(height: 150).accessibilityHidden(true)
         }
@@ -64,11 +68,56 @@ struct HikeScreen: View {
         }
         OutdoorAttribution(text: hike.isYours ? Wanderland.ownNote : Wanderland.attribution)
     }
+
+    private static let none = "–"
+
+    private func whole(_ hike: Hike, _ isLoading: Bool) -> [OutdoorFacts.Fact] {
+        let c = store.climb
+        return [
+            .init(id: "km", label: "Distance", value: SportText.hikeKm(hike.km)),
+            .init(id: "up", label: "Up", value: c.map { "\($0.up) m" } ?? Self.none, isLoading: isLoading),
+            .init(id: "down", label: "Down", value: c.map { "\($0.down) m" } ?? Self.none, isLoading: isLoading),
+            .init(id: "time", label: "Walking time", value: store.minutes.map(Hike.duration) ?? Self.none, isLoading: isLoading),
+        ]
+    }
+
+    private func ahead(_ a: HikeNow.Ahead, _ isLoading: Bool) -> [OutdoorFacts.Fact] {
+        [
+            .init(id: "km", label: "Still to go", value: SportText.hikeKm(a.km)),
+            .init(id: "up", label: "Still up", value: a.up.map { "\($0) m" } ?? Self.none, isLoading: isLoading),
+            .init(id: "down", label: "Still down", value: a.down.map { "\($0) m" } ?? Self.none, isLoading: isLoading),
+            .init(id: "time", label: a.isToEnd ? "Arrival" : "At the start", value: a.arrival.map(SwissTime.clock) ?? Self.none, isLoading: isLoading),
+        ]
+    }
+}
+
+/// How far you are along a hike, in a line: "2.3 km from the start · 1 h 20 min to go".
+struct HikeNowLine: View {
+    let now: HikeNow
+
+    var body: some View {
+        text.font(.subheadline).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var text: Text {
+        switch now {
+        case .waiting: Text("Waiting for GPS…")
+        case .off: Text("Off the trail")
+        case .unsure: Text("Walk on a little to see how far is left.")
+        case .arrived(let atEnd, _): atEnd ? Text("You have reached the end.") : Text("You have reached the start.")
+        case .underway(let a):
+            Text(line: [a.isOff ? String(localized: "Off the trail") : nil,
+                        a.isToEnd ? String(localized: "\(SportText.hikeKm(a.gone)) from the start") : String(localized: "\(SportText.hikeKm(a.gone)) from the end"),
+                        a.minutes.map { String(localized: "\(Hike.duration($0)) to go") }].compactMap(\.self).joined(separator: " · "))
+        }
+    }
 }
 
 /// The hike's heights along its way. A finger on it reads the height there, and the map shows the point.
 struct HikeProfileChart: View {
     let profile: HikeProfile
+    /// You, while you walk it.
+    var here: HikeProfile.Sample?
     @Binding var touched: HikeProfile.Sample?
     @ScaledMetric(relativeTo: .caption) private var height = 150.0
     @Environment(\.layoutDirection) private var direction
@@ -81,7 +130,7 @@ struct HikeProfileChart: View {
                     GeometryReader { space in
                         // (the frame counts from the left, a position from where the text begins)
                         let x = direction == .rightToLeft ? space.size.width - plot.midX : plot.midX
-                        HikeProfileFinger(profile: profile, touched: $touched).frame(width: plot.width, height: plot.height).position(x: x, y: plot.midY)
+                        HikeProfileFinger(profile: profile, here: here, touched: $touched).frame(width: plot.width, height: plot.height).position(x: x, y: plot.midY)
                     }
                 }
                 .frame(height: min(height, 220))
@@ -162,7 +211,8 @@ private struct HikeProfileCurve: View {
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
                 AxisGridLine().foregroundStyle(Palette.line)
-                AxisValueLabel { if let m = v.as(Double.self) { Text(verbatim: "\(Int(m)) m") } }
+                // (beside the mark where you are, also at the end of the trail)
+                AxisValueLabel(horizontalSpacing: 12) { if let m = v.as(Double.self) { Text(verbatim: "\(Int(m)) m") } }
             }
         }
         .chartOverlay { chart in
@@ -173,14 +223,19 @@ private struct HikeProfileCurve: View {
     }
 }
 
-/// Over the curve, on the same scales: takes the finger and marks the point under it.
+/// Over the curve, on the same scales: marks where you are, takes the finger and marks the point under it.
 private struct HikeProfileFinger: View {
     let profile: HikeProfile
+    let here: HikeProfile.Sample?
     @Binding var touched: HikeProfile.Sample?
     @State private var km: Double?
 
     var body: some View {
         Chart {
+            if let here {
+                PointMark(x: .value("Distance", here.km), y: .value("Height", here.height)).symbolSize(190).foregroundStyle(Palette.sheet)
+                PointMark(x: .value("Distance", here.km), y: .value("Height", here.height)).symbolSize(100).foregroundStyle(Palette.accent)
+            }
             if let touched {
                 RuleMark(x: .value("Distance", touched.km)).foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1))
                 PointMark(x: .value("Distance", touched.km), y: .value("Height", touched.height)).symbolSize(150).foregroundStyle(Palette.sheet)
