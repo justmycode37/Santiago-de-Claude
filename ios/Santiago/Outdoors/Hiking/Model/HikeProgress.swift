@@ -249,6 +249,8 @@ nonisolated enum HikeNow: Hashable, Sendable {
     var ahead: Ahead? { if case .underway(let a) = self { a } else { nil } }
 
     private static let staleMs = 90_000.0, offMs = 20_000.0, farM = 1000.0, nearM = 300.0, step = 300.0
+    /// "Normal" of the walking speeds of Settings: what the estimate is made for.
+    static let normalKmh = 4.7
 
     /// nil: you have not been on the trail, or are far from it.
     /// - Parameter walkKmh: the walking speed of Settings; its "Normal" is the estimate as it is
@@ -261,7 +263,7 @@ nonisolated enum HikeNow: Hashable, Sendable {
         guard let p = walk.progress(on: line) else { return isOff ? .off : .unsure }
         if p.hasArrived { return .arrived(atEnd: p.isToEnd, km: p.km) }
         let scale = hike.km / line.km, km = p.left * scale, climb = profile?.ahead(km: p.km, isToEnd: p.isToEnd).climb
-        let minutes = climb.map { Double(Hike.minutes(km: km, up: $0.up, down: $0.down)) * Settings().walkKmh / walkKmh }
+        let minutes = climb.map { Double(Hike.minutes(km: km, up: $0.up, down: $0.down)) * normalKmh / walkKmh }
         let there = minutes.map { Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + $0 * 60) / step).rounded(.up) * step) }
         return .underway(Ahead(at: p.km, isToEnd: p.isToEnd, isOff: isOff, km: km, gone: (line.km - p.left) * scale, up: climb?.up, down: climb?.down,
                                minutes: minutes.map { Int($0.rounded()) }, arrival: there.flatMap { SwissTime.date($0) == SwissTime.date(now) ? $0 : nil }))

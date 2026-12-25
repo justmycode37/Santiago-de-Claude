@@ -214,6 +214,7 @@ final class OutdoorsHikeProgressTests: XCTestCase {
         // 28 min of climbing and half of 21 min of way: 38.5, there at 12:40
         XCTAssertEqual(Double(try XCTUnwrap(a.minutes)), 39, accuracy: 1)
         XCTAssertEqual(a.arrival.map(SwissTime.clock), "12:40")
+        XCTAssertEqual(HikeNow.normalKmh, Settings().walkKmh)
         // half as fast, and back to the start, where it goes down
         guard case .underway(let slow) = now(hike, line, 0.6, profile: profile, kmh: 2.35), case .underway(let home) = now(hike, line, 0.6, back: true, profile: profile) else { return XCTFail() }
         XCTAssertEqual(Double(try XCTUnwrap(slow.minutes)), 77, accuracy: 2)
