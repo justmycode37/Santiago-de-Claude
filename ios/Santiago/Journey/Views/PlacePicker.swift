@@ -14,6 +14,8 @@ struct PlacePicker: View {
     let end: TripEnd
     /// Only stations can be a via with this engine.
     var stationsOnly = false
+    /// "Pick a spot on the map" is offered: it is for the trip on the page.
+    var hasMap = true
     /// Getting onto a friend's trip, from a start still to be picked.
     var asksForStart = false
     /// nil: your location.
@@ -70,7 +72,7 @@ struct PlacePicker: View {
             row(Text("Your location"), icon: SearchIcon(symbol: "location")) { onPick(nil) }
         }
         // (a spot is no station)
-        if !stationsOnly { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
+        if hasMap, !stationsOnly { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
         let saved = search.saved.list.filter { fits($0.p.searchResult) }
         ForEach(saved) { s in
             let r = s.p.searchResult
