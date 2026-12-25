@@ -1,0 +1,86 @@
+name: 3D Load A/B Benchmark
+
+on:
+  push:
+    branches: [neon/cure-3-bench]
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: "Base git commit or ref (default: origin/native-ios-dev)"
+        default: "origin/native-ios-dev"
+      new_sha:
+        description: "New git commit or ref (default: HEAD)"
+        default: "HEAD"
+      label:
+        description: "Short label for new build"
+        default: "cure3"
+      view_rounds:
+        description: "Alternating view rounds (cold 4G + warm disk)"
+        default: "5"
+      turn_rounds:
+        description: "Alternating turn/tilt rounds"
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-3d-load-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  bench:
+    name: 3D Load A/B (macos-26)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Runner hardware
+        run: |
+          echo "CPU: $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
+          echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
+          echo "Metal: $(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "nil")')"
+
+      - name: Cache recorded swisstopo tile responses
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-world-bench/recorded-net
+          key: bench-3d-load-recorded-net-v1
+
+      - name: Run alternating release A/B benchmark
+        env:
+          BASE_REF: ${{ inputs.base_sha || 'origin/native-ios-dev' }}
+          NEW_REF: ${{ inputs.new_sha || 'origin/neon/cure-3' }}
+          NEW_LABEL: ${{ inputs.label || 'cure3' }}
+          VIEW_ROUNDS: ${{ inputs.view_rounds || '5' }}
+          TURN_ROUNDS: ${{ inputs.turn_rounds || '3' }}
+        run: |
+          set -o pipefail
+          chmod +x ios/scripts/bench-3d-load/bench-ab.sh
+          git fetch --no-tags origin native-ios-dev neon/cure-3
+          BASE_SHA="$(git rev-parse "$BASE_REF")"
+          NEW_SHA="$(git rev-parse "$NEW_REF")"
+          BENCH_OUT_DIR="$PWD/bench-out" \
+            ios/scripts/bench-3d-load/bench-ab.sh "$BASE_SHA" "$NEW_SHA" "$NEW_LABEL" "$VIEW_ROUNDS" "$TURN_ROUNDS" | tee bench-out-full.txt
+          if [ -f bench-out/summary.md ]; then
+            cat bench-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-3d-load-results
+          path: |
+            bench-out/summary.md
+            bench-out/rows.tsv
+            bench-out/bd-base.txt
+            bench-out/bd-new.txt
+            bench-out/build-*.log
+            bench-out-full.txt
+          retention-days: 5
