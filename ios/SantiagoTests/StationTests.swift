@@ -73,6 +73,33 @@ import Testing
         }
     }
 
+    /// Both faces of a clock show the time as whoever stands before them reads it, 10:08: they were mirrored, ten to two.
+    @Test(arguments: [Float(0), 0.7, 3.9], [Float(-1), 1]) func aClockGoesClockwiseOnBothSides(turn: Float, side: Float) throws {
+        var plan = WorldStationPlan()
+        plan.things = [.init(kind: .clock, at: .zero, turn: turn, text: "", size: 0)]
+        let mesh = WorldStationMesh(plan, reach: 100)
+        let front = SIMD3<Float>(cos(turn), sin(turn), 0) * side, right = simd_cross(SIMD3<Float>(0, 0, 1), front)
+        // What is dark on this side: to the right of the middle and above it, four corners each.
+        var ink: [SIMD2<Float>] = []
+        for v in mesh.vertices where v.tone == StationTone.ink.rawValue {
+            let p = SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z)) * mesh.step - SIMD3<Float>(0, 0, 3.35)
+            if simd_dot(p, front) > 0 { ink.append(SIMD2<Float>(simd_dot(p, right), p.z)) }
+        }
+        // A hand begins at the middle, a mark does not.
+        var hands: [SIMD2<Float>] = []
+        for i in stride(from: 0, to: ink.count - 3, by: 4) {
+            let ends = ink[i..<i + 4].filter { simd_length($0) > 0.1 }
+            if ends.count == 2 { hands.append((ends[0] + ends[1]) / 2) }
+        }
+        try #require(hands.count == 2)
+        hands.sort { simd_length($0) < simd_length($1) }
+        let degrees = hands.map { (v: SIMD2<Float>) -> Float in
+            let a = atan2(v.x, v.y) * 180 / Float.pi
+            return a < 0 ? a + 360 : a
+        }
+        #expect(abs(degrees[0] - 304) < 8 && abs(degrees[1] - 48) < 8, "\(degrees)")
+    }
+
     @Test func aStationHasLessFromAfar() {
         let far = StationDetail.reach, f = StationDetail.focal
         #expect(StationDetail.level(away: 100, focal: f, tight: 1, now: nil) == .near)
@@ -90,7 +117,8 @@ import Testing
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(LandPart()); $0.add(bridges); $0.add(stations) }
         let p = try #require(made), camera = p.camera(47.3850, 8.5166, 17, WorldFrame.flat + 0.01) // (tilted no more the world is not drawn, unless it waits for the flat map)
         p.renderer.context.look = isDark ? .dark : .light
-        #expect(await p.rest(camera, isStill: true) { bridges.numbers.squares > 0 && bridges.numbers.making == 0 && stations.numbers.standing > 0 && stations.numbers.coming == 0 })
+        // (its parts can all be there before the land is fine enough for the world to be shown: until then the picture is empty)
+        #expect(await p.rest(camera, isStill: true) { p.renderer.blend == 1 && bridges.numbers.squares > 0 && bridges.numbers.making == 0 && stations.numbers.standing > 0 && stations.numbers.coming == 0 })
         let f = try #require(p.renderer.frame), index = try #require(bridges.index), way = SIMD2(-0.6, -0.8)
         #expect(f.rise < 1e-5)
         // Everywhere on the road's deck where a track runs below it.
@@ -104,6 +132,11 @@ import Testing
         #expect(deck.count > 20 && track.count > 200, "\(deck.count), \(track.count)")
         let (above, below) = (grey(deck), grey(track))
         #expect(abs(above - (isDark ? 0.22 : 0.93)) < 0.06 && abs(above - below) > 0.05, "deck \(above), tracks \(below)")
+    }
+
+    /// Until what is being made is there, however long a busy Mac takes for it: each one comes to its end by itself, and only a new frame begins others.
+    @MainActor private static func allHaveCome(_ part: StationPart) async throws {
+        while part.numbers.coming > 0 { try await Task.sleep(for: .milliseconds(1)) }
     }
 
     /// Free `coming` slots fill in parallel (`3`), in-view stations launch strictly before behind-camera ones, completion continues immediately without waiting 0.1 s, and behind-camera stations are deferred rather than skipped.
@@ -141,21 +174,21 @@ import Testing
         #expect(part.numbers.coming == 3, "must fill all 3 free coming slots on the first frame (got \(part.numbers.coming))")
 
         // Let the first 3 tasks finish, then call prepare only 0.001 s later (< 0.1 s throttle).
-        for _ in 0..<2000 where part.numbers.coming > 0 { try await Task.sleep(for: .milliseconds(1)) }
-        #expect(part.numbers.coming == 0)
+        try await Self.allHaveCome(part)
         _ = part.prepare(frame(10.001), ctx)
         let firstUp = Set(part.up.map(\.row))
         #expect(firstUp.count == 3 && firstUp.isSubset(of: inView), "first 3 stations must all be in-view before behind-camera ones (first=\(firstUp), inView=\(inView))")
         #expect(part.numbers.coming == min(3, expected - 3), "must immediately launch next batch without waiting 0.1 s (coming=\(part.numbers.coming))")
 
         // Drain all remaining stations while keeping frame time strictly within < 0.09 s of frame 0 (never tripping 0.1 s).
+        // (a frame that begins none while none is on its way: no more will come)
         var step = 2
-        for _ in 0..<4000 {
-            if part.numbers.standing == expected && part.numbers.coming == 0 { break }
+        while true {
             if part.numbers.coming < 3 {
                 let t = 10.0 + min(0.08, Double(step) * 0.0005)
                 step += 1
                 _ = part.prepare(frame(t), ctx)
+                if part.numbers.coming == 0 { break }
             }
             try await Task.sleep(for: .milliseconds(1))
         }
@@ -188,30 +221,30 @@ import Testing
         })
 
         // 1. Warm up every station in reach so `sizes` records every row's exact byte size, capturing the nearest (Zürich HB) station's exact byte size first.
-        let gate = OSAllocatedUnfairLock(initialState: (active: true, allowed: Set<Int>([nearestRow])))
+        let gate = OSAllocatedUnfairLock(initialState: (active: true, allowed: Set<Int>([nearestRow]), begun: Set<Int>()))
         part.beforeMake = { row in
+            gate.withLock { _ = $0.begun.insert(row) }
             while gate.withLock({ $0.active && !$0.allowed.contains(row) }) {
                 try? await Task.sleep(for: .milliseconds(1))
             }
         }
         _ = part.prepare(frame(1.0), ctx)
-        for _ in 0..<2000 where part.numbers.standing < 1 { try await Task.sleep(for: .milliseconds(1)) }
+        // (the others are held: the first that is no longer on its way is the nearest)
+        let begun = part.numbers.coming
+        while gate.withLock({ $0.begun.count }) < begun { try await Task.sleep(for: .milliseconds(1)) }
+        try #require(gate.withLock { $0.begun.contains(nearestRow) })
+        while part.numbers.coming == begun { try await Task.sleep(for: .milliseconds(1)) }
         let firstSize = part.bytes
         #expect(firstSize > 100_000, "Zürich HB must be a large station (got \(firstSize))")
 
         // Release the remaining stations in reach at full speed so every station in reach populates `sizes`.
         gate.withLock { $0.active = false }
         var t = 1.2
-        for _ in 0..<4000 {
-            if part.numbers.coming == 0 {
-                let before = part.numbers.standing
-                _ = part.prepare(frame(t), ctx)
-                t += 0.15
-                if part.numbers.coming == 0 && part.numbers.standing == before { break }
-            } else {
-                try await Task.sleep(for: .milliseconds(5))
-            }
-        }
+        repeat {
+            try await Self.allHaveCome(part)
+            _ = part.prepare(frame(t), ctx)
+            t += 0.15
+        } while part.numbers.coming > 0
         #expect(part.numbers.standing >= 2 && part.numbers.coming == 0, "all stations in reach must finish warm-up (standing=\(part.numbers.standing), coming=\(part.numbers.coming))")
 
         // Clear standing (`bytes == 0`) while keeping cached `sizes`.
@@ -234,7 +267,7 @@ import Testing
 
         // Release `firstRow`: finishes cleanly within `memoryLimit` without hitting `full` or discarding work.
         gate.withLock { $0.active = false }
-        for _ in 0..<2000 where part.numbers.coming > 0 { try await Task.sleep(for: .milliseconds(1)) }
+        try await Self.allHaveCome(part)
         #expect(part.numbers.standing == 1 && part.bytes == firstSize)
         feed.rest()
     }
