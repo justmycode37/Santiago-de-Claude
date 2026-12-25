@@ -13,7 +13,7 @@ final class BridgePart: WorldPart, WorldDecks {
         var upkeep = BridgeUpkeep()
         /// How much of it is there, 0…1.
         var shown = 0.0
-        var isGone = false, away = 0.0, used = 0, builds = 0
+        var isGone = false, isMaking = false, away = 0.0, used = 0
         init(_ f: LocalFrame) { frame = f }
     }
     private struct Draw { var it: Standing, shown: Float }
@@ -22,12 +22,15 @@ final class BridgePart: WorldPart, WorldDecks {
     private(set) var index: BridgeIndex?
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?
     private var standing: [Name: Standing] = [:], draws: [Draw] = [], near: [(name: Name, away: Double)] = []
+    private var due: [(name: Name, standing: Standing, away: Double)] = [], settledCache: [TileKey: Bool] = [:]
     /// What something else stands for, by square, and as of which of `WorldContext.replacings`.
     private var without: [TileKey: Set<UInt32>] = [:], replacings = 0
     private var making = 0, turn = 0
     /// Total meshes built across squares (for tests and measuring re-mesh counts).
     private(set) var builds = 0
-    private static let parallel = 2
+    /// For tests: optional hook awaited inside the background mesh task before building geometry.
+    var beforeMesh: (@Sendable () async -> Void)?
+    private static let parallel = 2, maxScans = 16
     private weak var world: WorldContext?
 
     /// Metres from the eye the long ones are seen to, and those of lighter land.
@@ -58,21 +61,47 @@ final class BridgePart: WorldPart, WorldDecks {
         // (a page of that level is drawn where one above it is not sharp enough any more, and reaches some 300 m further)
         let short = GroundPages.distance(frame, sharp: land.picture.sharp) / Double(1 << (Self.level - 1)) + 300, far = max(short, world.quality.isLight ? Self.far.light : Self.far.all)
         choose(frame, index, short: short, far: far)
-        // (up to two squares at a time, nearest due first)
-        var moving = false, looked = 0
+        // (up to two squares at a time; longest-waiting due first so near settled squares never starve farther ones)
+        var moving = false
         let step = min(frame.step, 0.05) / Self.fade, wide = 60 * frame.anchor.metre
+        due.removeAll(keepingCapacity: true)
+        settledCache.removeAll(keepingCapacity: true)
         for n in near {
             let s = standing[n.name] ?? { let s = Standing(LocalFrame(Self.middle(n.name.key))); standing[n.name] = s; return s }()
             (s.away, s.used) = (n.away, turn)
+            guard !s.isMaking, making < Self.parallel else { continue }
             let skipped = without[n.name.key] ?? []
-            guard making < Self.parallel, var wait = s.upkeep.wait(land.store.version, skipped, now: frame.time) else { continue }
-            if wait > 0, let rect = index.cells[n.name.key]?.rect {
+            guard var wait = s.upkeep.wait(land.store.version, skipped, now: frame.time) else { continue }
+            if let rect = index.cells[n.name.key]?.rect {
                 let padded = MercatorRect(west: rect.west - wide, north: rect.north - wide, east: rect.east + wide, south: rect.south + wide)
-                if land.isSettled(in: padded, feed: world.feed) {
-                    wait = s.upkeep.wait(land.store.version, skipped, now: frame.time, isSettled: true) ?? wait
+                if skipped == s.upkeep.asked, !land.store.changed(since: s.upkeep.version, in: padded) {
+                    s.upkeep.catchUp(to: land.store.version)
+                    continue
+                }
+                if wait > 0, !s.upkeep.isBackedOff {
+                    let isSettled: Bool
+                    if let cached = settledCache[n.name.key] {
+                        isSettled = cached
+                    } else {
+                        isSettled = land.isSettled(in: padded, feed: world.feed)
+                        settledCache[n.name.key] = isSettled
+                    }
+                    if isSettled {
+                        wait = s.upkeep.wait(land.store.version, skipped, now: frame.time, isSettled: true) ?? wait
+                    }
                 }
             }
-            if wait > 0 { world.soon(wait) } else if looked >= Self.parallel { moving = true } else { looked += 1; make(n.name, s, land.store, frame, world) }
+            if wait > 0 { world.soon(wait) } else { due.append((n.name, s, n.away)) }
+        }
+        if !due.isEmpty {
+            due.sort { ($0.standing.upkeep.looked, $0.away) < ($1.standing.upkeep.looked, $1.away) }
+            var scans = 0
+            for item in due {
+                guard making < Self.parallel else { break }
+                if scans >= Self.maxScans { moving = true; break }
+                scans += 1
+                _ = make(item.name, item.standing, land.store, frame, world)
+            }
         }
         for (name, s) in standing {
             let goal = s.used == turn && s.slice != nil ? 1.0 : 0.0
@@ -124,21 +153,26 @@ final class BridgePart: WorldPart, WorldDecks {
     }
 
     /// Makes a square's bridges on the land that is there, away from the main thread, unless they stand on just that.
-    private func make(_ name: Name, _ s: Standing, _ store: LandStore, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let index, let rect = index.cells[name.key]?.rect else { return }
+    /// - Returns: whether a background mesh build was started
+    private func make(_ name: Name, _ s: Standing, _ store: LandStore, _ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        guard let index, let rect = index.cells[name.key]?.rect else { return false }
         let wide = 60 * frame.anchor.metre
         let sheets = store.sheets(in: MercatorRect(west: rect.west - wide, north: rect.north - wide, east: rect.east + wide, south: rect.south + wide)), keys = sheets.map(\.key), version = store.version
         let without = without[name.key] ?? [], gpu = world.gpu, feed = world.feed
-        guard s.upkeep.look(version, keys, without, now: frame.time) else { return }
+        guard s.upkeep.look(version, keys, without, now: frame.time) else { return false }
+        s.isMaking = true
         making += 1
         builds += 1
-        s.builds += 1
+        let hook = beforeMesh
         Task {
+            if let hook { await hook() }
             let mesh = await Self.mesh(index, name.key, isLong: name.isLong, without, sheets)
+            s.isMaking = false
             making -= 1
             if s.isGone {} else if write(mesh, s, gpu) { s.upkeep.made(version, keys, without) } else { s.upkeep.failed(now: ProcessInfo.processInfo.systemUptime) }
             feed.arrived()
         }
+        return true
     }
     @concurrent private nonisolated static func mesh(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, _ without: Set<UInt32>, _ sheets: [LandSheet]) async -> BridgeMesh {
         BridgeMesh(index, key, isLong: isLong, without: without, land: BridgeLand(sheets).height)
@@ -194,6 +228,4 @@ final class BridgePart: WorldPart, WorldDecks {
     var numbers: (squares: Int, triangles: Int, bytes: Int, making: Int) {
         (standing.count, draws.reduce(0) { $0 + $1.it.count / 3 }, standing.values.reduce(0) { $0 + ($1.slice?.bytes ?? 0) }, making)
     }
-    /// Highest build count for any currently standing square (for tests and measuring re-meshes per square).
-    var maxSquareBuilds: Int { standing.values.map(\.builds).max() ?? 0 }
 }

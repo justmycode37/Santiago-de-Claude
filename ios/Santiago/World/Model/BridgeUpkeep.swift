@@ -5,7 +5,15 @@ nonisolated struct BridgeUpkeep {
     /// The land's tiles it was made on, and the bridges of this square that something else stood for.
     private(set) var land: [TileKey] = [], without: Set<UInt32> = []
     /// As of which land, and without which, it was last looked at.
-    private var version = -1, asked: Set<UInt32> = [], looked = -Double.infinity, tries = 0
+    private(set) var version = -1, asked: Set<UInt32> = []
+    private var tries = 0
+    /// When this square was last looked at (`-.infinity` before its first look), used to check longest-waiting due squares first.
+    private(set) var looked = -Double.infinity
+    /// Whether this square is currently in arena-failure backoff (`tries > 0`).
+    var isBackedOff: Bool { tries > 0 }
+
+    /// Advances the last-checked land version without waking or re-meshing when no land change since `self.version` overlapped this square.
+    mutating func catchUp(to version: Int) { self.version = version }
 
     /// Seconds until it is to be looked at; nil: all is as it was.
     func wait(_ version: Int, _ without: Set<UInt32>, now: Double, isSettled: Bool = false) -> Double? {

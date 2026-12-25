@@ -14,6 +14,8 @@ final class LandPart: WorldPart, WorldGround {
     private var wanted: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1
     private var groundDeferred = false
+    /// Cached `(key, rect)` pairs for `tree.wishes` in the current frame, populated lazily on first `isSettled` call.
+    private var wishRects: [(key: TileKey, rect: MercatorRect)]?
     /// Points the land may be off when there is room for all of it.
     var finest = 0.5
 
@@ -31,9 +33,14 @@ final class LandPart: WorldPart, WorldGround {
     func isSettled(in rect: MercatorRect, feed: TileFeed) -> Bool {
         if store.hasPendingSheet(in: rect) { return false }
         guard let source else { return !store.isBusy }
-        for w in tree.wishes {
-            guard LandGrid.rect(w.key).meets(rect) else { continue }
-            if !feed.hasFailed(TileQueue.Job(source: source, key: w.key)) { return false }
+        if tree.wishes.isEmpty { return true }
+        let rects = wishRects ?? {
+            let built = tree.wishes.map { ($0.key, LandGrid.rect($0.key)) }
+            wishRects = built
+            return built
+        }()
+        for item in rects where item.rect.meets(rect) {
+            if !feed.hasFailed(TileQueue.Job(source: source, key: item.key)) { return false }
         }
         return true
     }
@@ -71,6 +78,7 @@ final class LandPart: WorldPart, WorldGround {
         let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting)
+        wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         var landAsked = false
