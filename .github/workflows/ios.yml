@@ -143,7 +143,7 @@ jobs:
     name: Launch benchmark (Release)
     if: ${{ inputs.only == 'bench' }}
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
       BENCH_OPTS: ${{ inputs.scenes }}
     steps:
@@ -155,62 +155,62 @@ jobs:
           key: ios-packages-${{ hashFiles('ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Parse options
         run: |
-          base=""; rounds="10"; steps=""
+          base=""; rounds="10"; early_rounds="5"
           IFS=';' read -ra parts <<< "$BENCH_OPTS"
           for p in "${parts[@]}"; do
             p="${p#"${p%%[![:space:]]*}"}"; p="${p%"${p##*[![:space:]]}"}"
             case "$p" in
               base=*) base="${p#base=}" ;;
               rounds=*) rounds="${p#rounds=}" ;;
-              steps=*) steps="${p#steps=}" ;;
+              early=*) early_rounds="${p#early=}" ;;
             esac
           done
           echo "BASE_REF=$base" >> "$GITHUB_ENV"
           echo "ROUNDS=$rounds" >> "$GITHUB_ENV"
-          echo "STEPS=$steps" >> "$GITHUB_ENV"
+          echo "EARLY_ROUNDS=$early_rounds" >> "$GITHUB_ENV"
+          mkdir -p bench-out bench-state
       - name: Build Release (HEAD)
         run: |
           set -o pipefail
           xcodebuild -project ios/Santiago.xcodeproj -scheme Santiago -configuration Release -derivedDataPath dd \
-            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > build-head.txt 2>&1 \
-            || { grep -E "error:" build-head.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
-          grep -E "\.swift.*warning:" build-head.txt | sort -u | head -30 || true
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > bench-out/build-head.txt 2>&1 \
+            || { grep -E "error:" bench-out/build-head.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          grep -E "\.swift.*warning:" bench-out/build-head.txt | sort -u | head -30 || true
       - name: Build Release (Base, when requested)
         if: ${{ env.BASE_REF != '' }}
         run: |
           set -o pipefail
           git worktree add --detach base-src "$BASE_REF"
+          if [ ! -f base-src/ios/Santiago/App/StartBench.swift ]; then
+            echo "Applying passive StartBench measurement shim to $BASE_REF (zero behavior change)..."
+            git -C base-src apply "$PWD/ios/scripts/bench-base-shim.patch"
+          fi
           mkdir -p dd-base base-app
           cp -R dd/SourcePackages dd-base/SourcePackages
           xcodebuild -project base-src/ios/Santiago.xcodeproj -scheme Santiago -configuration Release -derivedDataPath dd-base \
-            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > build-base.txt 2>&1 \
-            || { grep -E "error:" build-base.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
-          grep -E "\.swift.*warning:" build-base.txt | sort -u | head -30 || true
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > bench-out/build-base.txt 2>&1 \
+            || { grep -E "error:" bench-out/build-base.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          grep -E "\.swift.*warning:" bench-out/build-base.txt | sort -u | head -30 || true
           cp -R dd-base/Build/Products/Release-iphonesimulator/Santiago.app base-app/Santiago.app
-      - name: Build Release (Steps, when requested)
-        if: ${{ env.STEPS != '' }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: bench-start-build-logs
+          path: bench-out/build-*.txt
+          retention-days: 5
+      - name: Bundle & Pre-Main Audit
         run: |
-          set -o pipefail
-          mkdir -p step-apps
-          IFS=',' read -ra refs <<< "$STEPS"
           if [ -n "$BASE_REF" ]; then
-            src_dir="base-src"; dd_dir="dd-base"
+            python3 ios/scripts/bench-start.py --phase audit \
+              --app-a base-app/Santiago.app --label-a "$BASE_REF" \
+              --app-b dd/Build/Products/Release-iphonesimulator/Santiago.app --label-b "HEAD" \
+              --json-out bench-out/bench-audit.json --report-out bench-out/bench-audit.md
           else
-            src_dir="step-src"; dd_dir="dd-step"
-            mkdir -p "$dd_dir"
-            cp -R dd/SourcePackages "$dd_dir/SourcePackages"
-            git worktree add --detach "$src_dir" "${refs[0]}"
+            python3 ios/scripts/bench-start.py --phase audit \
+              --app dd/Build/Products/Release-iphonesimulator/Santiago.app \
+              --json-out bench-out/bench-audit.json --report-out bench-out/bench-audit.md
           fi
-          idx=0
-          for ref in "${refs[@]}"; do
-            idx=$((idx + 1))
-            git -C "$src_dir" checkout --detach "$ref"
-            xcodebuild -project "$src_dir/ios/Santiago.xcodeproj" -scheme Santiago -configuration Release -derivedDataPath "$dd_dir" \
-              -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > "build-step-$idx.txt" 2>&1 \
-              || { grep -E "error:" "build-step-$idx.txt" | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
-            cp -R "$dd_dir/Build/Products/Release-iphonesimulator/Santiago.app" "step-apps/$idx-$ref.app"
-          done
-      - name: Boot simulator
+      - name: Boot simulator & seed warm state
         run: |
           device=$(xcrun simctl list devicetypes | grep -Eo 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-15\b' | head -1 || true)
           [ -n "$device" ] || device="com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
@@ -218,35 +218,89 @@ jobs:
           id=$(xcrun simctl create "Santiago Bench" "$device")
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
-      - name: Benchmark
-        run: |
-          rounds="${ROUNDS:-10}"
-          step_args=()
-          if [ -n "$STEPS" ]; then
-            IFS=',' read -ra refs <<< "$STEPS"
-            idx=0
-            for ref in "${refs[@]}"; do
-              idx=$((idx + 1))
-              step_args+=(--step "$ref=step-apps/$idx-$ref.app")
-            done
-          fi
           if [ -n "$BASE_REF" ]; then
-            python3 ios/scripts/bench-start.py --sim "$SIM" \
+            python3 ios/scripts/bench-start.py --phase seed --sim "$id" --state-dir bench-state \
               --app-a base-app/Santiago.app --label-a "$BASE_REF" \
               --app-b dd/Build/Products/Release-iphonesimulator/Santiago.app --label-b "HEAD" \
-              ${step_args[@]+"${step_args[@]}"} \
-              --rounds "$rounds" --summary "$GITHUB_STEP_SUMMARY" --json-out bench-start-results.json
+              --json-out bench-out/bench-seed.json
           else
-            python3 ios/scripts/bench-start.py --sim "$SIM" \
+            python3 ios/scripts/bench-start.py --phase seed --sim "$id" --state-dir bench-state \
               --app dd/Build/Products/Release-iphonesimulator/Santiago.app \
-              ${step_args[@]+"${step_args[@]}"} \
-              --rounds "$rounds" --summary "$GITHUB_STEP_SUMMARY" --json-out bench-start-results.json
+              --json-out bench-out/bench-seed.json
+          fi
+      - name: Part 1 — Warm Start A/B
+        run: |
+          rounds="${ROUNDS:-10}"
+          if [ -n "$BASE_REF" ]; then
+            python3 ios/scripts/bench-start.py --phase warm --sim "$SIM" --state-dir bench-state \
+              --app-a base-app/Santiago.app --label-a "$BASE_REF" \
+              --app-b dd/Build/Products/Release-iphonesimulator/Santiago.app --label-b "HEAD" \
+              --rounds "$rounds" --json-out bench-out/bench-warm.json --report-out bench-out/bench-warm.md
+          else
+            python3 ios/scripts/bench-start.py --phase warm --sim "$SIM" --state-dir bench-state \
+              --app dd/Build/Products/Release-iphonesimulator/Santiago.app \
+              --rounds "$rounds" --json-out bench-out/bench-warm.json --report-out bench-out/bench-warm.md
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('bench-out/bench-warm.json') != ''
+        with:
+          name: bench-start-warm
+          path: |
+            bench-out/bench-warm.json
+            bench-out/bench-warm.md
+            bench-out/bench-audit.json
+            bench-out/bench-audit.md
+          retention-days: 5
+      - name: Part 2 — Cold Start A/B
+        run: |
+          rounds="${ROUNDS:-10}"
+          if [ -n "$BASE_REF" ]; then
+            python3 ios/scripts/bench-start.py --phase cold --sim "$SIM" --state-dir bench-state \
+              --app-a base-app/Santiago.app --label-a "$BASE_REF" \
+              --app-b dd/Build/Products/Release-iphonesimulator/Santiago.app --label-b "HEAD" \
+              --rounds "$rounds" --json-out bench-out/bench-cold.json --report-out bench-out/bench-cold.md
+          else
+            python3 ios/scripts/bench-start.py --phase cold --sim "$SIM" --state-dir bench-state \
+              --app dd/Build/Products/Release-iphonesimulator/Santiago.app \
+              --rounds "$rounds" --json-out bench-out/bench-cold.json --report-out bench-out/bench-cold.md
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('bench-out/bench-cold.json') != ''
+        with:
+          name: bench-start-cold
+          path: |
+            bench-out/bench-cold.json
+            bench-out/bench-cold.md
+          retention-days: 5
+      - name: Part 3 — Early-Map-Tap A/B & Combined Report
+        run: |
+          early="${EARLY_ROUNDS:-5}"
+          if [ -n "$BASE_REF" ]; then
+            python3 ios/scripts/bench-start.py --phase early-map --sim "$SIM" --state-dir bench-state \
+              --app-a base-app/Santiago.app --label-a "$BASE_REF" \
+              --app-b dd/Build/Products/Release-iphonesimulator/Santiago.app --label-b "HEAD" \
+              --early-rounds "$early" --json-out bench-out/bench-early-map.json --report-out bench-out/bench-early-map.md
+            python3 ios/scripts/bench-start.py --phase combine \
+              --label-a "$BASE_REF" --label-b "HEAD" \
+              --combine bench-out/bench-warm.json bench-out/bench-cold.json bench-out/bench-early-map.json bench-out/bench-audit.json \
+              --summary "$GITHUB_STEP_SUMMARY" --report-out bench-out/bench-start-report.md --json-out bench-out/bench-start-results.json
+          else
+            python3 ios/scripts/bench-start.py --phase early-map --sim "$SIM" --state-dir bench-state \
+              --app dd/Build/Products/Release-iphonesimulator/Santiago.app \
+              --early-rounds "$early" --json-out bench-out/bench-early-map.json --report-out bench-out/bench-early-map.md
+            python3 ios/scripts/bench-start.py --phase combine \
+              --combine bench-out/bench-warm.json bench-out/bench-cold.json bench-out/bench-early-map.json bench-out/bench-audit.json \
+              --summary "$GITHUB_STEP_SUMMARY" --report-out bench-out/bench-start-report.md --json-out bench-out/bench-start-results.json
           fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bench-start
           path: |
-            bench-start-results.json
-            build-*.txt
+            bench-out/bench-start-results.json
+            bench-out/bench-start-report.md
+            bench-out/bench-early-map.json
+            bench-out/bench-early-map.md
+            bench-out/bench-audit.json
+            bench-out/build-*.txt
           retention-days: 5

@@ -7,7 +7,10 @@ Supports:
      (median & p90 across N runs, Cold and Warm), main-thread blocks > 16 ms in the first 3 s,
      Map open latency & frame-1 content, plus app size / dylib / static initializer audit.
   2) Alternating A/B on the same runner (--app-a, --app-b): runs A/B, B/A across N rounds
-     for Cold and Warm on the same simulator and emits median & p90 deltas and speedups.
+     for Warm, Cold, and Early-Map-Tap (+150 ms) on the same simulator and emits median & p90
+     deltas and speedups.
+  3) Part-by-part execution (--phase seed|warm|cold|early-map|audit|combine with --state-dir)
+     so CI jobs and local scripts can upload/save artifacts right after each part finishes.
 """
 import argparse
 import json
@@ -188,7 +191,6 @@ def audit_bundle(app_path):
     info["app_mb"] = round(total_bytes / (1024 * 1024), 2)
     exe = os.path.join(app_path, "Santiago")
     info["binary_mb"] = round(os.path.getsize(exe) / (1024 * 1024), 2) if os.path.exists(exe) else 0
-    # Dynamic libraries
     dylibs = []
     if os.path.exists(exe):
         out = sh(["otool", "-L", exe], check=False).stdout
@@ -198,7 +200,6 @@ def audit_bundle(app_path):
                 dylibs.append(s)
     info["dylib_count"] = len(dylibs)
     info["non_system_dylibs"] = [d for d in dylibs if not d.startswith(("/System/", "/usr/lib/"))]
-    # Static initializers (__mod_init_func)
     mod_init_bytes = 0
     if os.path.exists(exe):
         out = sh(["otool", "-l", exe], check=False).stdout
@@ -206,7 +207,6 @@ def audit_bundle(app_path):
         if m:
             mod_init_bytes = int(m.group(1), 16)
     info["mod_init_count"] = mod_init_bytes // 8
-    # Frameworks dir size
     fw_dir = os.path.join(app_path, "Frameworks")
     fw_bytes = 0
     if os.path.isdir(fw_dir):
@@ -302,7 +302,6 @@ def emit_span_breakdown(title, runs, lines):
             continue
         lines.append(f"| `{name}` | {'main' if is_main else 'bg'} | {fmt(med, ' ms', 2)} | {fmt(p90, ' ms', 2)} | {n}/{len(runs)} |")
     lines.append("")
-    # Top main-thread blocks in first 3 s (sample from median max-block run)
     valid = [r for r in runs if r]
     if valid:
         valid.sort(key=lambda r: r.get("mt_max_block_ms", 0))
@@ -353,54 +352,260 @@ def emit_audit(title, audit, lines):
     lines.append("")
 
 
+def state_paths(state_dir, is_ab):
+    os.makedirs(state_dir, exist_ok=True)
+    if is_ab:
+        return {
+            "cache_a": os.path.join(state_dir, "warm-a"),
+            "cache_b": os.path.join(state_dir, "warm-b"),
+            "defs_a": os.path.join(state_dir, "warm-a.plist"),
+            "defs_b": os.path.join(state_dir, "warm-b.plist"),
+        }
+    return {
+        "cache": os.path.join(state_dir, "warm-caches"),
+        "defs": os.path.join(state_dir, "warm-defaults.plist"),
+    }
+
+
+def run_ab_warm(sim, app_a, app_b, sp, rounds):
+    warm_a, warm_b = [], []
+    print(f"Running {rounds} alternating A/B Warm rounds...", flush=True)
+    for i in range(rounds):
+        order = [("A", app_a, sp["cache_a"], sp["defs_a"], warm_a), ("B", app_b, sp["cache_b"], sp["defs_b"], warm_b)]
+        if i % 2 == 1:
+            order.reverse()
+        for tag, path, cdir, dpath, bucket in order:
+            r = run_once(sim, path, extra_args=["-santiago.start-bench-map"], install=True, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
+            if r:
+                bucket.append(r)
+                print(f"  [warm r={i+1}/{rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')}", flush=True)
+    return warm_a, warm_b
+
+
+def run_ab_cold(sim, app_a, app_b, sp, rounds):
+    cold_a, cold_b = [], []
+    print(f"Running {rounds} alternating A/B Cold rounds...", flush=True)
+    for i in range(rounds):
+        order = [("A", app_a, sp["defs_a"], cold_a), ("B", app_b, sp["defs_b"], cold_b)]
+        if i % 2 == 1:
+            order.reverse()
+        for tag, path, dpath, bucket in order:
+            r = run_once(sim, path, extra_args=["-santiago.start-bench-map"], install=True, cold=True, warm_defaults_path=dpath)
+            if r:
+                bucket.append(r)
+                print(f"  [cold r={i+1}/{rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms", flush=True)
+    return cold_a, cold_b
+
+
+def run_ab_early_map(sim, app_a, app_b, sp, early_n):
+    early_a, early_b = [], []
+    print(f"Running {early_n} alternating A/B Early-Map-Tap (+150 ms) rounds...", flush=True)
+    for i in range(early_n):
+        order = [("A", app_a, sp["cache_a"], sp["defs_a"], early_a), ("B", app_b, sp["cache_b"], sp["defs_b"], early_b)]
+        if i % 2 == 1:
+            order.reverse()
+        for tag, path, cdir, dpath, bucket in order:
+            r = run_once(sim, path, extra_args=["-santiago.start-bench-map-early"], install=True, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
+            if r:
+                bucket.append(r)
+                print(f"  [early-map r={i+1}/{early_n} {tag}] map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}ms", flush=True)
+    return early_a, early_b
+
+
+def write_outputs(raw, lines, json_out, summary_path, report_out=""):
+    if json_out:
+        out_dir = os.path.dirname(os.path.abspath(json_out))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        with open(json_out, "w", encoding="utf-8") as f:
+            json.dump(raw, f, indent=2)
+    md = "\n".join(lines) + "\n"
+    if report_out:
+        out_dir = os.path.dirname(os.path.abspath(report_out))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        with open(report_out, "w", encoding="utf-8") as f:
+            f.write(md)
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as f:
+            f.write(md)
+    print(md, flush=True)
+
+
+def run_combine(args):
+    merged = {"mode": "ab", "label_a": args.label_a, "label_b": args.label_b}
+    for path in args.combine:
+        if not os.path.exists(path):
+            continue
+        with open(path, "r", encoding="utf-8") as f:
+            part = json.load(f)
+        for k, v in part.items():
+            if k == "phase":
+                continue
+            merged[k] = v
+    label_a = merged.get("label_a", args.label_a)
+    label_b = merged.get("label_b", args.label_b)
+    lines = ["## Santiago Launch & Map-Open Benchmark (Release, iOS Simulator)", ""]
+    if merged.get("mode") == "single":
+        if merged.get("warm"):
+            emit_single_table("Warm Start", merged["warm"], lines)
+            emit_span_breakdown("Warm Start", merged["warm"], lines)
+        if merged.get("cold"):
+            emit_single_table("Cold Start", merged["cold"], lines)
+            emit_span_breakdown("Cold Start", merged["cold"], lines)
+        if merged.get("early_map"):
+            emit_single_table("Warm Start + Early Map Tap (+150 ms)", merged["early_map"], lines)
+        if merged.get("audit"):
+            emit_audit(merged.get("label", "HEAD"), merged["audit"], lines)
+    else:
+        if merged.get("warm_a") or merged.get("warm_b"):
+            emit_ab_table("Warm Start A/B", merged.get("warm_a", []), merged.get("warm_b", []), label_a, label_b, lines)
+        if merged.get("cold_a") or merged.get("cold_b"):
+            emit_ab_table("Cold Start A/B", merged.get("cold_a", []), merged.get("cold_b", []), label_a, label_b, lines)
+        if merged.get("early_a") or merged.get("early_b"):
+            emit_ab_table("Warm Early-Map-Tap (+150 ms) A/B", merged.get("early_a", []), merged.get("early_b", []), label_a, label_b, lines)
+        if merged.get("warm_a"):
+            emit_span_breakdown(f"Warm Start ({label_a})", merged["warm_a"], lines)
+        if merged.get("cold_a"):
+            emit_span_breakdown(f"Cold Start ({label_a})", merged["cold_a"], lines)
+        if merged.get("warm_b"):
+            emit_span_breakdown(f"Warm Start ({label_b})", merged["warm_b"], lines)
+        if merged.get("cold_b"):
+            emit_span_breakdown(f"Cold Start ({label_b})", merged["cold_b"], lines)
+        if merged.get("audit_a"):
+            emit_audit(label_a, merged["audit_a"], lines)
+        if merged.get("audit_b"):
+            emit_audit(label_b, merged["audit_b"], lines)
+    write_outputs(merged, lines, args.json_out, args.summary, args.report_out)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sim", required=True, help="Booted simulator UDID")
+    ap.add_argument("--sim", default="", help="Booted simulator UDID (required except for --phase audit/combine)")
     ap.add_argument("--app", help="Single .app path to profile")
     ap.add_argument("--app-a", help="Baseline .app path for A/B")
     ap.add_argument("--app-b", help="Candidate .app path for A/B")
     ap.add_argument("--label-a", default="Base")
     ap.add_argument("--label-b", default="New")
     ap.add_argument("--rounds", type=int, default=10)
+    ap.add_argument("--early-rounds", type=int, default=0, help="Early-Map-Tap rounds (default: min(5, rounds))")
+    ap.add_argument("--phase", choices=["all", "seed", "warm", "cold", "early-map", "audit", "combine"], default="all")
+    ap.add_argument("--state-dir", default="", help="Directory holding seeded warm caches/defaults across phases")
+    ap.add_argument("--combine", nargs="*", default=[], help="Part JSON files to merge for --phase combine")
     ap.add_argument("--step", action="append", default=[], help="Optional extra progression step as label=/path/to/Santiago.app (3 warm + 3 cold)")
     ap.add_argument("--step-rounds", type=int, default=3)
-    ap.add_argument("--summary", default="", help="Markdown output path (e.g. $GITHUB_STEP_SUMMARY)")
+    ap.add_argument("--summary", default="", help="Markdown summary path to append to (e.g. $GITHUB_STEP_SUMMARY)")
+    ap.add_argument("--report-out", default="", help="Standalone Markdown report path to write")
     ap.add_argument("--json-out", default="bench-start-results.json")
     args = ap.parse_args()
+
+    if args.phase == "combine":
+        run_combine(args)
+        return
 
     is_ab = bool(args.app_a and args.app_b)
     if not is_ab and not args.app:
         sys.exit("Pass either --app or both --app-a and --app-b")
+    if args.phase != "audit" and not args.sim:
+        sys.exit("--sim is required for this phase")
 
-    tmp = tempfile.mkdtemp(prefix="santiago-start-bench-")
+    early_n = args.early_rounds if args.early_rounds > 0 else min(5, args.rounds)
+    state_dir = args.state_dir or tempfile.mkdtemp(prefix="santiago-start-bench-")
+    sp = state_paths(state_dir, is_ab)
+
+    if args.phase == "seed":
+        if is_ab:
+            print(f"Seeding warm state for {args.label_a}...", flush=True)
+            seed_warm_state(args.sim, args.app_a, sp["cache_a"], sp["defs_a"])
+            print(f"Seeding warm state for {args.label_b}...", flush=True)
+            seed_warm_state(args.sim, args.app_b, sp["cache_b"], sp["defs_b"])
+        else:
+            print("Seeding warm state...", flush=True)
+            seed_warm_state(args.sim, args.app, sp["cache"], sp["defs"])
+        meta = {"phase": "seed", "mode": "ab" if is_ab else "single", "label_a": args.label_a, "label_b": args.label_b, "state_dir": state_dir}
+        if args.json_out:
+            with open(args.json_out, "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2)
+        return
+
+    if args.phase == "audit":
+        lines = []
+        if is_ab:
+            audit_a = audit_bundle(args.app_a)
+            audit_b = audit_bundle(args.app_b)
+            raw = {"phase": "audit", "mode": "ab", "label_a": args.label_a, "label_b": args.label_b, "audit_a": audit_a, "audit_b": audit_b}
+            emit_audit(args.label_a, audit_a, lines)
+            emit_audit(args.label_b, audit_b, lines)
+        else:
+            audit = audit_bundle(args.app)
+            raw = {"phase": "audit", "mode": "single", "label": os.path.basename(args.app), "audit": audit}
+            emit_audit(os.path.basename(args.app), audit, lines)
+        write_outputs(raw, lines, args.json_out, args.summary, args.report_out)
+        return
+
+    if args.phase in ("warm", "cold", "early-map"):
+        lines = []
+        if is_ab:
+            if args.phase == "warm":
+                wa, wb = run_ab_warm(args.sim, args.app_a, args.app_b, sp, args.rounds)
+                raw = {"phase": "warm", "mode": "ab", "rounds": args.rounds, "label_a": args.label_a, "label_b": args.label_b, "warm_a": wa, "warm_b": wb}
+                emit_ab_table("Warm Start A/B", wa, wb, args.label_a, args.label_b, lines)
+                emit_span_breakdown(f"Warm Start ({args.label_a})", wa, lines)
+                emit_span_breakdown(f"Warm Start ({args.label_b})", wb, lines)
+            elif args.phase == "cold":
+                ca, cb = run_ab_cold(args.sim, args.app_a, args.app_b, sp, args.rounds)
+                raw = {"phase": "cold", "mode": "ab", "rounds": args.rounds, "label_a": args.label_a, "label_b": args.label_b, "cold_a": ca, "cold_b": cb}
+                emit_ab_table("Cold Start A/B", ca, cb, args.label_a, args.label_b, lines)
+                emit_span_breakdown(f"Cold Start ({args.label_a})", ca, lines)
+                emit_span_breakdown(f"Cold Start ({args.label_b})", cb, lines)
+            else:
+                ea, eb = run_ab_early_map(args.sim, args.app_a, args.app_b, sp, early_n)
+                raw = {"phase": "early-map", "mode": "ab", "early_rounds": early_n, "label_a": args.label_a, "label_b": args.label_b, "early_a": ea, "early_b": eb}
+                emit_ab_table("Warm Early-Map-Tap (+150 ms) A/B", ea, eb, args.label_a, args.label_b, lines)
+        else:
+            if args.phase == "warm":
+                runs = [r for _ in range(args.rounds) if (r := run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=False, warm_cache_dir=sp["cache"], warm_defaults_path=sp["defs"]))]
+                raw = {"phase": "warm", "mode": "single", "rounds": args.rounds, "warm": runs}
+                emit_single_table("Warm Start", runs, lines)
+                emit_span_breakdown("Warm Start", runs, lines)
+            elif args.phase == "cold":
+                runs = [r for _ in range(args.rounds) if (r := run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=True, warm_defaults_path=sp["defs"]))]
+                raw = {"phase": "cold", "mode": "single", "rounds": args.rounds, "cold": runs}
+                emit_single_table("Cold Start", runs, lines)
+                emit_span_breakdown("Cold Start", runs, lines)
+            else:
+                runs = [r for _ in range(early_n) if (r := run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map-early"], install=False, cold=False, warm_cache_dir=sp["cache"], warm_defaults_path=sp["defs"]))]
+                raw = {"phase": "early-map", "mode": "single", "early_rounds": early_n, "early_map": runs}
+                emit_single_table("Warm Start + Early Map Tap (+150 ms)", runs, lines)
+        write_outputs(raw, lines, args.json_out, args.summary, args.report_out)
+        return
+
+    # Full run (--phase all)
     lines = ["## Santiago Launch & Map-Open Benchmark (Release, iOS Simulator)", ""]
-    raw = {"mode": "ab" if is_ab else "single", "rounds": args.rounds}
+    raw = {"mode": "ab" if is_ab else "single", "rounds": args.rounds, "label_a": args.label_a, "label_b": args.label_b}
 
     if not is_ab:
-        cache_dir = os.path.join(tmp, "warm-caches")
-        defaults_plist = os.path.join(tmp, "warm-defaults.plist")
         print("Seeding warm state...", flush=True)
-        seed_warm_state(args.sim, args.app, cache_dir, defaults_plist)
+        seed_warm_state(args.sim, args.app, sp["cache"], sp["defs"])
 
         warm_runs, cold_runs, early_map_runs = [], [], []
         print(f"Running {args.rounds} Warm starts...", flush=True)
         for i in range(args.rounds):
-            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=False, warm_cache_dir=cache_dir, warm_defaults_path=defaults_plist)
+            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=False, warm_cache_dir=sp["cache"], warm_defaults_path=sp["defs"])
             if r:
                 warm_runs.append(r)
                 print(f"  [warm {i+1}/{args.rounds}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map={r.get('map_open_commit_ms', -1)}ms", flush=True)
 
         print(f"Running {args.rounds} Cold starts...", flush=True)
         for i in range(args.rounds):
-            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=True, warm_defaults_path=defaults_plist)
+            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map"], install=False, cold=True, warm_defaults_path=sp["defs"])
             if r:
                 cold_runs.append(r)
                 print(f"  [cold {i+1}/{args.rounds}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map={r.get('map_open_commit_ms', -1)}ms", flush=True)
 
-        early_n = min(5, args.rounds)
         print(f"Running {early_n} Warm Early-Map-Tap starts...", flush=True)
         for i in range(early_n):
-            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map-early"], install=False, cold=False, warm_cache_dir=cache_dir, warm_defaults_path=defaults_plist)
+            r = run_once(args.sim, args.app, extra_args=["-santiago.start-bench-map-early"], install=False, cold=False, warm_cache_dir=sp["cache"], warm_defaults_path=sp["defs"])
             if r:
                 early_map_runs.append(r)
 
@@ -414,50 +619,14 @@ def main():
             emit_single_table("Warm Start + Early Map Tap (+150 ms)", early_map_runs, lines)
         emit_audit(os.path.basename(args.app), audit, lines)
     else:
-        cache_a = os.path.join(tmp, "warm-a")
-        cache_b = os.path.join(tmp, "warm-b")
-        defs_a = os.path.join(tmp, "warm-a.plist")
-        defs_b = os.path.join(tmp, "warm-b.plist")
         print(f"Seeding warm state for {args.label_a}...", flush=True)
-        seed_warm_state(args.sim, args.app_a, cache_a, defs_a)
+        seed_warm_state(args.sim, args.app_a, sp["cache_a"], sp["defs_a"])
         print(f"Seeding warm state for {args.label_b}...", flush=True)
-        seed_warm_state(args.sim, args.app_b, cache_b, defs_b)
+        seed_warm_state(args.sim, args.app_b, sp["cache_b"], sp["defs_b"])
 
-        warm_a, warm_b, cold_a, cold_b, early_a, early_b = [], [], [], [], [], []
-        print(f"Running {args.rounds} alternating A/B Warm rounds...", flush=True)
-        for i in range(args.rounds):
-            order = [("A", args.app_a, cache_a, defs_a, warm_a), ("B", args.app_b, cache_b, defs_b, warm_b)]
-            if i % 2 == 1:
-                order.reverse()
-            for tag, path, cdir, dpath, bucket in order:
-                r = run_once(args.sim, path, extra_args=["-santiago.start-bench-map"], install=True, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
-                if r:
-                    bucket.append(r)
-                    print(f"  [warm r={i+1}/{args.rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')}", flush=True)
-
-        print(f"Running {args.rounds} alternating A/B Cold rounds...", flush=True)
-        for i in range(args.rounds):
-            order = [("A", args.app_a, defs_a, cold_a), ("B", args.app_b, defs_b, cold_b)]
-            if i % 2 == 1:
-                order.reverse()
-            for tag, path, dpath, bucket in order:
-                r = run_once(args.sim, path, extra_args=["-santiago.start-bench-map"], install=True, cold=True, warm_defaults_path=dpath)
-                if r:
-                    bucket.append(r)
-                    print(f"  [cold r={i+1}/{args.rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms", flush=True)
-
-        early_n = min(5, args.rounds)
-        print(f"Running {early_n} alternating A/B Early-Map-Tap (+150 ms) rounds...", flush=True)
-        for i in range(early_n):
-            order = [("A", args.app_a, cache_a, defs_a, early_a), ("B", args.app_b, cache_b, defs_b, early_b)]
-            if i % 2 == 1:
-                order.reverse()
-            for tag, path, cdir, dpath, bucket in order:
-                r = run_once(args.sim, path, extra_args=["-santiago.start-bench-map-early"], install=True, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
-                if r:
-                    bucket.append(r)
-                    print(f"  [early-map r={i+1}/{early_n} {tag}] map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}ms", flush=True)
-
+        warm_a, warm_b = run_ab_warm(args.sim, args.app_a, args.app_b, sp, args.rounds)
+        cold_a, cold_b = run_ab_cold(args.sim, args.app_a, args.app_b, sp, args.rounds)
+        early_a, early_b = run_ab_early_map(args.sim, args.app_a, args.app_b, sp, early_n)
         audit_a = audit_bundle(args.app_a)
         audit_b = audit_bundle(args.app_b)
         raw.update({
@@ -499,8 +668,8 @@ def main():
             if "=" not in spec:
                 continue
             slabel, spath = spec.split("=", 1)
-            scache = os.path.join(tmp, f"step-{len(step_results)}")
-            sdefs = os.path.join(tmp, f"step-{len(step_results)}.plist")
+            scache = os.path.join(state_dir, f"step-{len(step_results)}")
+            sdefs = os.path.join(state_dir, f"step-{len(step_results)}.plist")
             print(f"Benchmarking step {slabel}...", flush=True)
             seed_warm_state(args.sim, spath, scache, sdefs)
             sw, sc = [], []
@@ -527,14 +696,7 @@ def main():
         lines.append("")
         raw["steps"] = step_results
 
-    with open(args.json_out, "w", encoding="utf-8") as f:
-        json.dump(raw, f, indent=2)
-    md = "\n".join(lines)
-    print(md, flush=True)
-    if args.summary:
-        with open(args.summary, "a", encoding="utf-8") as f:
-            f.write(md + "\n")
-    shutil.rmtree(tmp, ignore_errors=True)
+    write_outputs(raw, lines, args.json_out, args.summary, args.report_out)
 
 
 if __name__ == "__main__":

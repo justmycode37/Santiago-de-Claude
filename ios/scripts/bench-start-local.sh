@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# Runs the exact same Release-build iOS Simulator A/B launch & map-open benchmark locally
+# (Base ref with passive StartBench shim vs current HEAD), cleanly separated into:
+#   Phase 1 (--build-only): builds BOTH Release simulator .app bundles first (removing
+#                           DerivedData intermediates afterward to keep disk free).
+#   Phase 2 (--measure-only): boots a fresh simulator and runs alternating A/B Warm, Cold,
+#                             Early-Map-Tap, and bundle audit (~7–12 min on a quiet Mac),
+#                             writing per-part JSON + Markdown reports after each part.
+#
+# Usage:
+#   ios/scripts/bench-start-local.sh                           # build both, then measure (~12 min on a quiet Mac)
+#   ios/scripts/bench-start-local.sh --build-only              # build Base + HEAD Release .apps only
+#   ios/scripts/bench-start-local.sh --measure-only            # measure prebuilt .apps in --out (zero compile load)
+#   ios/scripts/bench-start-local.sh --base e8122e161 --rounds 10 --early-rounds 5 --out /tmp/santiago-bench-start
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+BASE_REF="e8122e161"
+ROUNDS=10
+EARLY_ROUNDS=5
+OUT_DIR="/tmp/santiago-bench-start"
+DO_BUILD=1
+DO_MEASURE=1
+KEEP_DD=0
+MIN_FREE_GB=14
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --base) BASE_REF="$2"; shift 2 ;;
+    --rounds) ROUNDS="$2"; shift 2 ;;
+    --early-rounds) EARLY_ROUNDS="$2"; shift 2 ;;
+    --out) OUT_DIR="$2"; shift 2 ;;
+    --build-only) DO_BUILD=1; DO_MEASURE=0; shift ;;
+    --measure-only) DO_BUILD=0; DO_MEASURE=1; shift ;;
+    --keep-dd) KEEP_DD=1; shift ;;
+    -h|--help)
+      sed -n '2,15p' "$0"
+      exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+APP_BASE="$OUT_DIR/apps/Base-$BASE_REF.app"
+APP_HEAD="$OUT_DIR/apps/HEAD.app"
+STATE_DIR="$OUT_DIR/state"
+BASE_WT="$OUT_DIR/base-src"
+SIM_ID=""
+
+cleanup() {
+  if [[ -n "$SIM_ID" ]]; then
+    xcrun simctl shutdown "$SIM_ID" >/dev/null 2>&1 || true
+    xcrun simctl delete "$SIM_ID" >/dev/null 2>&1 || true
+  fi
+  if [[ -d "$BASE_WT" ]]; then
+    git -C "$REPO_ROOT" worktree remove --force "$BASE_WT" >/dev/null 2>&1 || rm -rf "$BASE_WT"
+  fi
+}
+trap cleanup EXIT
+
+check_disk_space() {
+  local free_kb
+  free_kb=$(df -k "$OUT_DIR" | awk 'NR==2 {print $4}')
+  local free_gb=$((free_kb / 1024 / 1024))
+  echo "Free disk space: ${free_gb} GB (minimum required before build: ${MIN_FREE_GB} GB)"
+  if (( free_gb < MIN_FREE_GB )); then
+    echo "ERROR: Less than ${MIN_FREE_GB} GB free on disk (${free_gb} GB). Free space before building." >&2
+    exit 1
+  fi
+}
+
+find_source_packages() {
+  local candidate
+  for candidate in \
+    "${SANTIAGO_DERIVED:-}/SourcePackages" \
+    "$OUT_DIR/SourcePackages" \
+    "$HOME/Library/Developer/Xcode/DerivedData"/Santiago-*/SourcePackages; do
+    if [[ -d "$candidate/checkouts" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+build_one() {
+  local label="$1" project="$2" dd="$3" dst_app="$4" log_file="$5"
+  echo "=== Building Release ($label) ==="
+  rm -rf "$dd/Build"
+  mkdir -p "$dd" "$(dirname "$dst_app")"
+  local sp_arg=()
+  if sp=$(find_source_packages); then
+    sp_arg=(-clonedSourcePackagesDirPath "$sp")
+    echo "Reusing SwiftPM SourcePackages from $sp"
+  else
+    mkdir -p "$OUT_DIR/SourcePackages"
+    sp_arg=(-clonedSourcePackagesDirPath "$OUT_DIR/SourcePackages")
+  fi
+  set -o pipefail
+  xcodebuild -project "$project" -scheme Santiago -configuration Release \
+    -derivedDataPath "$dd" "${sp_arg[@]}" \
+    -destination 'generic/platform=iOS Simulator' \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES build > "$log_file" 2>&1 \
+    || { grep -E "error:" "$log_file" | sort -u | head -60 >&2; exit 1; }
+  grep -E "\.swift.*warning:" "$log_file" | sort -u | head -20 || true
+  rm -rf "$dst_app"
+  cp -R "$dd/Build/Products/Release-iphonesimulator/Santiago.app" "$dst_app"
+  echo "Built $label -> $dst_app"
+}
+
+mkdir -p "$OUT_DIR/apps" "$STATE_DIR"
+
+if (( DO_BUILD == 1 )); then
+  check_disk_space
+  t_build_start=$(date +%s)
+
+  # 1) Build HEAD Release
+  build_one "HEAD ($(git -C "$REPO_ROOT" rev-parse --short HEAD))" \
+    "$REPO_ROOT/ios/Santiago.xcodeproj" \
+    "$OUT_DIR/dd-head" \
+    "$APP_HEAD" \
+    "$OUT_DIR/build-head.txt"
+  if (( KEEP_DD == 0 )); then
+    rm -rf "$OUT_DIR/dd-head"
+  fi
+
+  # 2) Build Base Release (applying passive StartBench shim when absent)
+  rm -rf "$BASE_WT"
+  git -C "$REPO_ROOT" worktree add --detach "$BASE_WT" "$BASE_REF"
+  if [[ ! -f "$BASE_WT/ios/Santiago/App/StartBench.swift" ]]; then
+    echo "Applying passive StartBench measurement shim to $BASE_REF (zero behavior change)..."
+    git -C "$BASE_WT" apply "$REPO_ROOT/ios/scripts/bench-base-shim.patch"
+  fi
+  build_one "Base ($BASE_REF)" \
+    "$BASE_WT/ios/Santiago.xcodeproj" \
+    "$OUT_DIR/dd-base" \
+    "$APP_BASE" \
+    "$OUT_DIR/build-base.txt"
+  git -C "$REPO_ROOT" worktree remove --force "$BASE_WT" >/dev/null 2>&1 || rm -rf "$BASE_WT"
+  if (( KEEP_DD == 0 )); then
+    rm -rf "$OUT_DIR/dd-base"
+  fi
+
+  t_build_end=$(date +%s)
+  echo "Both Release builds finished in $((t_build_end - t_build_start))s."
+fi
+
+if (( DO_MEASURE == 1 )); then
+  [[ -d "$APP_BASE" ]] || { echo "ERROR: Missing base app at $APP_BASE (run without --measure-only first)" >&2; exit 1; }
+  [[ -d "$APP_HEAD" ]] || { echo "ERROR: Missing HEAD app at $APP_HEAD (run without --measure-only first)" >&2; exit 1; }
+
+  t_meas_start=$(date +%s)
+  HEAD_LABEL="HEAD ($(git -C "$REPO_ROOT" rev-parse --short HEAD))"
+
+  echo "=== Part 0: Bundle & Pre-Main Audit ==="
+  python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase audit \
+    --app-a "$APP_BASE" --label-a "$BASE_REF" \
+    --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
+    --json-out "$OUT_DIR/bench-audit.json" --report-out "$OUT_DIR/bench-audit.md"
+
+  echo "=== Booting clean iPhone 15 simulator ==="
+  DEVICE=$(xcrun simctl list devicetypes | grep -Eo 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-15\b' | head -1 || true)
+  [[ -n "$DEVICE" ]] || DEVICE=$(xcrun simctl list devicetypes | grep -Eo 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9]+(-Pro)?\b' | tail -1)
+  echo "Using simulator device type: $DEVICE"
+  SIM_ID=$(xcrun simctl create "Santiago Local Bench" "$DEVICE")
+  xcrun simctl boot "$SIM_ID"
+  xcrun simctl bootstatus "$SIM_ID" >/dev/null
+
+  echo "=== Seeding warm state ==="
+  rm -rf "$STATE_DIR" && mkdir -p "$STATE_DIR"
+  python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase seed --sim "$SIM_ID" --state-dir "$STATE_DIR" \
+    --app-a "$APP_BASE" --label-a "$BASE_REF" \
+    --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
+    --json-out "$OUT_DIR/bench-seed.json"
+
+  echo "=== Part 1: Warm Start A/B ($ROUNDS alternating rounds) ==="
+  python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase warm --sim "$SIM_ID" --state-dir "$STATE_DIR" \
+    --app-a "$APP_BASE" --label-a "$BASE_REF" \
+    --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
+    --rounds "$ROUNDS" \
+    --json-out "$OUT_DIR/bench-warm.json" --report-out "$OUT_DIR/bench-warm.md"
+
+  echo "=== Part 2: Cold Start A/B ($ROUNDS alternating rounds) ==="
+  python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase cold --sim "$SIM_ID" --state-dir "$STATE_DIR" \
+    --app-a "$APP_BASE" --label-a "$BASE_REF" \
+    --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
+    --rounds "$ROUNDS" \
+    --json-out "$OUT_DIR/bench-cold.json" --report-out "$OUT_DIR/bench-cold.md"
+
+  echo "=== Part 3: Warm Early-Map-Tap (+150 ms) A/B ($EARLY_ROUNDS alternating rounds) ==="
+  python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase early-map --sim "$SIM_ID" --state-dir "$STATE_DIR" \
+    --app-a "$APP_BASE" --label-a "$BASE_REF" \
+    --app-b "$APP_HEAD" --label-b "$HEAD_LABEL" \
+    --early-rounds "$EARLY_ROUNDS" \
+    --json-out "$OUT_DIR/bench-early-map.json" --report-out "$OUT_DIR/bench-early-map.md"
+
+  echo "=== Combining final report ==="
+  python3 "$REPO_ROOT/ios/scripts/bench-start.py" --phase combine \
+    --label-a "$BASE_REF" --label-b "$HEAD_LABEL" \
+    --combine "$OUT_DIR/bench-warm.json" "$OUT_DIR/bench-cold.json" "$OUT_DIR/bench-early-map.json" "$OUT_DIR/bench-audit.json" \
+    --report-out "$OUT_DIR/bench-start-report.md" --json-out "$OUT_DIR/bench-start-results.json"
+
+  t_meas_end=$(date +%s)
+  echo "Measurement finished in $((t_meas_end - t_meas_start))s."
+  echo "Results written to:"
+  echo "  $OUT_DIR/bench-start-report.md"
+  echo "  $OUT_DIR/bench-start-results.json"
+fi

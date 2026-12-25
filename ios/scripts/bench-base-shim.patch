@@ -1,0 +1,1296 @@
+diff --git a/ios/Santiago/Addons/AddonStores.swift b/ios/Santiago/Addons/AddonStores.swift
+index 6025f2839..e44a52a0a 100644
+--- a/ios/Santiago/Addons/AddonStores.swift
++++ b/ios/Santiago/Addons/AddonStores.swift
+@@ -5,11 +5,11 @@ import SwiftUI
+ /// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`.
+ struct AddonStores: ViewModifier {
+     let app: AppModel
+-    @State private var addons = Addons()
++    @State private var addons = StartBench.span("addons_init") { Addons() }
+     @State private var events = EventsStore()
+     @State private var places = PlacesStore()
+-    @State private var fares = FareStore()
+-    @State private var pace = WalkPace()
++    @State private var fares = StartBench.span("fare_store_init") { FareStore() }
++    @State private var pace = StartBench.span("walk_pace_init") { WalkPace() }
+     @Environment(\.scenePhase) private var scenePhase
+ 
+     /// What the map's icons depend on; a change restarts the loading.
+@@ -63,7 +63,7 @@ struct AddonStores: ViewModifier {
+             .onChange(of: scenePhase) { _, phase in
+                 if phase != .active { pace.pause() }
+             }
+-            .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await events.load() } }
++            .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await StartBench.spanAsync("events_load") { await events.load() } } }
+             .task {
+                 #if DEBUG
+                 DebugScene.stores = (fares, pace)
+diff --git a/ios/Santiago/App/AppModel.swift b/ios/Santiago/App/AppModel.swift
+index 6e7682d57..4423d87ca 100644
+--- a/ios/Santiago/App/AppModel.swift
++++ b/ios/Santiago/App/AppModel.swift
+@@ -63,11 +63,11 @@ final class AppModel {
+     let kante: KanteClient
+ 
+     /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
+-    @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self, stations: stations)
++    @ObservationIgnored private(set) lazy var journeys = StartBench.span("journey_store_init") { JourneyStore(app: self, stations: stations) }
+     @ObservationIgnored private let stations: StationWalks
+ 
+     /// The map: what it shows and how to move it (docs/map.md).
+-    let map = MapModel()
++    let map = StartBench.span("map_model_init") { MapModel() }
+ 
+     /// The page on show.
+     var page = AppPage.now
+@@ -142,15 +142,15 @@ final class AppModel {
+     var from: AppPlace?
+     var to: AppPlace?
+ 
+-    init(settings: SettingsStore = SettingsStore(), location: LocationService = LocationService(), kante: KanteClient = .shared, stations: StationWalks = .shared) {
+-        self.settings = settings
++    init(settings: SettingsStore? = nil, location: LocationService? = nil, kante: KanteClient = .shared, stations: StationWalks = .shared) {
++        self.settings = settings ?? StartBench.span("settings_store_init") { SettingsStore() }
+         self.stations = stations
+-        self.location = location
++        self.location = location ?? StartBench.span("location_service_init") { LocationService() }
+         self.kante = kante
+-        let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
+-        if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
++        let is3D = StartBench.span("world_diary_start") { map.startAgain(self.settings.settings.map3d) } // (before the map is made)
++        if is3D != self.settings.settings.map3d { self.settings.settings.map3d = is3D }
+         map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
+-        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
++        if !self.location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
+     }
+ 
+     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
+diff --git a/ios/Santiago/App/BeforeUnlock.swift b/ios/Santiago/App/BeforeUnlock.swift
+index e3dfd6007..4d01743f9 100644
+--- a/ios/Santiago/App/BeforeUnlock.swift
++++ b/ios/Santiago/App/BeforeUnlock.swift
+@@ -7,13 +7,14 @@ final class AppParts {
+     let app: AppModel
+     /// (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)
+     let live: LiveServices
+-    let search = SearchStore()
++    let search: SearchStore
+     let lastWay: LastWayStore
+ 
+     init() {
+-        app = AppModel()
+-        live = LiveServices(app: app)
+-        lastWay = LastWayStore(app: app, search: search, live: live)
++        search = StartBench.span("search_store_init") { SearchStore() }
++        app = StartBench.span("app_model_init") { AppModel() }
++        live = StartBench.span("live_services_init") { LiveServices(app: app) }
++        lastWay = StartBench.span("last_way_init") { LastWayStore(app: app, search: search, live: live) }
+     }
+ }
+ 
+diff --git a/ios/Santiago/App/DebugScene.swift b/ios/Santiago/App/DebugScene.swift
+index 506417f0b..4e6833143 100644
+--- a/ios/Santiago/App/DebugScene.swift
++++ b/ios/Santiago/App/DebugScene.swift
+@@ -15,6 +15,7 @@ enum DebugScene {
+ 
+     /// The scenes by name. A feature's own are added in `all` below, one line each.
+     static let scenes: [String: Run] = [
++        "start-bench": { _, _ in },
+         "search-empty": { app, _ in app.searching = true },
+         "first-start": { app, _ in app.askingLocation = true },
+         "departures": { app, uic in
+@@ -53,7 +54,7 @@ enum DebugScene {
+         app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
+         try? await Task.sleep(for: .milliseconds(700)) // the pages are up
+         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
+-        if ShellScenes.all[requested.name] == nil, !["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(requested.name) { app.page = .map } // (those of the shell choose their page)
++        if ShellScenes.all[requested.name] == nil, !["world-open", "world-open-moving", "world-behind", "world-quiet", "start-bench"].contains(requested.name) { app.page = .map } // (those of the shell choose their page)
+         await scene(app, requested.argument)
+         // (the sheet at its lowest, whatever is in it: `-- -santiago.low YES`)
+         guard UserDefaults.standard.bool(forKey: "santiago.low") else { return }
+diff --git a/ios/Santiago/App/SantiagoApp.swift b/ios/Santiago/App/SantiagoApp.swift
+index fefa81e85..f64a22b82 100644
+--- a/ios/Santiago/App/SantiagoApp.swift
++++ b/ios/Santiago/App/SantiagoApp.swift
+@@ -8,16 +8,19 @@ struct SantiagoApp: App {
+     private let before: BeforeUnlock?
+ 
+     init() {
++        StartBench.begin()
+         // (read beside the main thread; whoever needs one of them before waits for it)
+-        Task.detached(priority: .userInitiated) { _ = LineColors.bundled }
+-        Task.detached(priority: .userInitiated) { _ = Shelter.bundled }
++        Task.detached(priority: .userInitiated) { StartBench.span("line_colors_parse") { _ = LineColors.bundled } }
++        Task.detached(priority: .userInitiated) { StartBench.span("shelter_parse") { _ = Shelter.bundled } }
+         // (the group's too: what the widgets have must not be written over either)
+-        start = WhenUnlocked(AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)), isUnlocked: {
++        let lock = StartBench.span("when_unlocked_lock") { AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)) }
++        start = WhenUnlocked(lock, isUnlocked: {
+             let app = UIApplication.shared
+             return !app.isProtectedDataAvailable ? false : app.applicationState == .active ? true : nil
+-        }, make: { AppParts() })
++        }, make: { StartBench.span("app_parts_init") { AppParts() } })
+         before = start.value == nil ? BeforeUnlock(start) : nil
+         OutsideActions.open = { AppRouter.shared.open(.go($0)) }
++        StartBench.mark("app_init_end")
+     }
+ 
+     var body: some Scene {
+diff --git a/ios/Santiago/App/Shell/MenuBackdrop.swift b/ios/Santiago/App/Shell/MenuBackdrop.swift
+index 1ee63d19c..91a05fdfc 100644
+--- a/ios/Santiago/App/Shell/MenuBackdrop.swift
++++ b/ios/Santiago/App/Shell/MenuBackdrop.swift
+@@ -76,13 +76,15 @@ final class MenuBlurView: UIView {
+ 
+     private func makeShape() {
+         guard !words.isEmpty, bounds.width > 0 else { return }
+-        isShaped = true
+-        let lines = words.values.map { r in isMirrored ? CGRect(x: bounds.width - r.maxX, y: r.minY, width: r.width, height: r.height) : r }
+-        // (a screen more above and below: it goes with the words when the list is scrolled)
+-        let all = lines.reduce(CGRect.null) { $0.union($1) }
+-        area = CGRect(x: 0, y: all.minY - bounds.height, width: bounds.width, height: all.height + 2 * bounds.height)
+-        let masks = MenuVeil.masks(in: area, words: lines, isMirrored: isMirrored)
+-        for (shape, bytes) in zip(shapes, masks.bytes) { shape.layer.contents = Self.image(bytes, masks.width, masks.height) }
++        StartBench.span("menu_blur_shape") {
++            isShaped = true
++            let lines = words.values.map { r in isMirrored ? CGRect(x: bounds.width - r.maxX, y: r.minY, width: r.width, height: r.height) : r }
++            // (a screen more above and below: it goes with the words when the list is scrolled)
++            let all = lines.reduce(CGRect.null) { $0.union($1) }
++            area = CGRect(x: 0, y: all.minY - bounds.height, width: bounds.width, height: all.height + 2 * bounds.height)
++            let masks = MenuVeil.masks(in: area, words: lines, isMirrored: isMirrored)
++            for (shape, bytes) in zip(shapes, masks.bytes) { shape.layer.contents = Self.image(bytes, masks.width, masks.height) }
++        }
+     }
+ 
+     private static func image(_ bytes: [UInt8], _ width: Int, _ height: Int) -> CGImage? {
+diff --git a/ios/Santiago/App/Shell/RootView.swift b/ios/Santiago/App/Shell/RootView.swift
+index b4696cbac..41ea53c5e 100644
+--- a/ios/Santiago/App/Shell/RootView.swift
++++ b/ios/Santiago/App/Shell/RootView.swift
+@@ -18,6 +18,7 @@ struct RootView: View {
+     }
+ 
+     var body: some View {
++        let _ = StartBench.mark("root_body_first")
+         ZStack(alignment: .bottom) {
+             // (what is typed in is the strip's field, or one of an opened page: then the page ends at the keyboard, which covers strip and tabs)
+             pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
+@@ -44,11 +45,14 @@ struct RootView: View {
+         .stationsAhead(app)
+         .outdoorNotices()
+         .onAppear {
+-            search.attach(app)
+-            search.hasEvents = { [addons] in addons.isEnabled(.events) }
+-            app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
+-            app.started()
++            StartBench.span("root_on_appear") {
++                search.attach(app)
++                search.hasEvents = { [addons] in addons.isEnabled(.events) }
++                app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
++                app.started()
++            }
+         }
++        .background { if StartBench.isEnabled { StartBenchHost() } }
+         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
+         .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
+         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
+diff --git a/ios/Santiago/App/Shell/SideMenu.swift b/ios/Santiago/App/Shell/SideMenu.swift
+index d6fe1bbae..0feafc79a 100644
+--- a/ios/Santiago/App/Shell/SideMenu.swift
++++ b/ios/Santiago/App/Shell/SideMenu.swift
+@@ -11,6 +11,7 @@ struct SideMenu: View {
+ 
+     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
+     var body: some View {
++        let _ = StartBench.mark("side_menu_body_first")
+         ZStack {
+             Group {
+                 Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
+diff --git a/ios/Santiago/App/StartBench.swift b/ios/Santiago/App/StartBench.swift
+new file mode 100644
+index 000000000..a2e69717c
+--- /dev/null
++++ b/ios/Santiago/App/StartBench.swift
+@@ -0,0 +1,652 @@
++import CoreLocation
++import Darwin
++import Foundation
++import os
++import QuartzCore
++import SwiftUI
++import UIKit
++
++/// Launch and map-open timing harness: signposts and `ContinuousClock` stamps from process start through first frame,
++/// 3 s main-thread quietness window, and opening the Map page. Active only when launched with `-santiago.start-bench`
++/// (Release or Debug) or `SANTIAGO_SCENE=start-bench` (Debug). Reads no `UserDefaults` or protected files before unlock.
++nonisolated final class StartBench: @unchecked Sendable {
++    static let shared = StartBench()
++
++    static let isEnabled: Bool = {
++        let args = ProcessInfo.processInfo.arguments
++        if args.contains("-santiago.start-bench") || args.contains("-santiago.start-bench-seed") { return true }
++        #if DEBUG
++        if let s = ProcessInfo.processInfo.environment["SANTIAGO_SCENE"], s == "start-bench" || s.hasPrefix("start-bench:") { return true }
++        #endif
++        return false
++    }()
++
++    static let isSeedMode: Bool = ProcessInfo.processInfo.arguments.contains("-santiago.start-bench-seed")
++
++    static let wantsMap: Bool = {
++        let args = ProcessInfo.processInfo.arguments
++        if args.contains("-santiago.start-bench-map") || args.contains("-santiago.start-bench-map-early") { return true }
++        #if DEBUG
++        if let s = ProcessInfo.processInfo.environment["SANTIAGO_SCENE"], s.hasPrefix("start-bench:map") { return true }
++        #endif
++        return false
++    }()
++
++    static let wantsEarlyMap: Bool = {
++        let args = ProcessInfo.processInfo.arguments
++        if args.contains("-santiago.start-bench-map-early") { return true }
++        #if DEBUG
++        if let s = ProcessInfo.processInfo.environment["SANTIAGO_SCENE"], s == "start-bench:map-early" { return true }
++        #endif
++        return false
++    }()
++
++    private static let signposter = OSSignposter(subsystem: "app.omniroute.santiago", category: "Start")
++    private static let log = Logger(subsystem: "app.omniroute.santiago", category: "StartBench")
++
++    struct SpanRecord: Codable, Sendable {
++        var name: String
++        var start_ms: Double
++        var dur_ms: Double
++        var main: Bool
++    }
++
++    struct BlockRecord: Codable, Sendable {
++        var at_ms: Double
++        var dur_ms: Double
++        var tag: String
++    }
++
++    struct Report: Codable, Sendable {
++        var build: String
++        var pre_main_ms: Double
++        var marks_ms: [String: Double]
++        var total_marks_ms: [String: Double]
++        var spans: [SpanRecord]
++        var span_totals_ms: [String: Double]
++        var now_cards_on_frame1: Bool
++        var now_departures_on_frame1: Bool
++        var now_cards_count: Int
++        var now_departures_count: Int
++        var mt_blocks_over_16ms: Int
++        var mt_max_block_ms: Double
++        var mt_total_busy_3s_ms: Double
++        var mt_top_blocks: [BlockRecord]
++        var map_open_commit_ms: Double?
++        var map_open_max_block_ms: Double?
++        var map_open_had_content_frame1: Bool?
++        var map_open_flat_whole_ms: Double?
++        var map_open_3d_seen_ms: Double?
++        var proc_cpu_first_frame_ms: Double
++        var proc_cpu_3s_ms: Double
++        var rss_first_frame_mb: Double
++        var rss_3s_mb: Double
++    }
++
++    private struct State {
++        var started = false
++        var t0 = ContinuousClock.now
++        var preMainMs = 0.0
++        var marks: [String: Double] = [:]
++        var spans: [SpanRecord] = []
++        var activeMainTag = "idle"
++        var lastMainTag = "init"
++        var firstFrameCommittedMs: Double?
++        var firstInteractiveMs: Double?
++        var nowCardsCount = 0
++        var nowDeparturesCount = 0
++        var nowCardsOnFrame1 = false
++        var nowDeparturesOnFrame1 = false
++        var blocks3s: [BlockRecord] = []
++        var totalBusy3sMs = 0.0
++        var procCpuFirstFrameMs = 0.0
++        var rssFirstFrameMb = 0.0
++        var mapTapMs: Double?
++        var mapOpenCommitMs: Double?
++        var mapOpenMaxBlockMs: Double?
++        var mapOpenHadContentFrame1: Bool?
++        var mapOpenFlatWholeMs: Double?
++        var mapOpen3DSeenMs: Double?
++        var mapBlocks: [BlockRecord] = []
++    }
++
++    private let lock = OSAllocatedUnfairLock(initialState: State())
++
++    private init() {}
++
++    /// Call on the very first line of `SantiagoApp.init()`.
++    static func begin() {
++        guard isEnabled else { return }
++        let nowMono = ContinuousClock.now
++        var tv = timeval()
++        gettimeofday(&tv, nil)
++        let wallNow = Double(tv.tv_sec) + Double(tv.tv_usec) / 1e6
++        let procStart = processStartWallSeconds() ?? wallNow
++        let preMain = max(0, (wallNow - procStart) * 1000.0)
++        shared.lock.withLock { s in
++            guard !s.started else { return }
++            s.started = true
++            s.t0 = nowMono
++            s.preMainMs = preMain
++            s.marks["app_init_start"] = 0
++        }
++        signposter.emitEvent("app_init_start")
++    }
++
++    private static func processStartWallSeconds() -> Double? {
++        var info = kinfo_proc()
++        var size = MemoryLayout<kinfo_proc>.stride
++        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
++        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return nil }
++        let t = info.kp_proc.p_starttime
++        return Double(t.tv_sec) + Double(t.tv_usec) / 1e6
++    }
++
++    private func elapsedMs(_ now: ContinuousClock.Instant = .now) -> Double {
++        lock.withLock { s in
++            guard s.started else { return 0 }
++            return durationMs(s.t0.duration(to: now))
++        }
++    }
++
++    private static func durationMs(_ d: Duration) -> Double {
++        let c = d.components
++        return Double(c.seconds) * 1000.0 + Double(c.attoseconds) / 1e15
++    }
++
++    static func mark(_ name: String) {
++        guard isEnabled else { return }
++        let now = ContinuousClock.now
++        let ms = shared.lock.withLock { s -> Double? in
++            guard s.started, s.marks[name] == nil else { return nil }
++            let ms = durationMs(s.t0.duration(to: now))
++            s.marks[name] = ms
++            if Thread.isMainThread { s.lastMainTag = name }
++            return ms
++        }
++        if ms != nil { signposter.emitEvent("mark", "\(name, privacy: .public)") }
++    }
++
++    /// Measures a synchronous span on any thread. Zero overhead when disabled.
++    static func span<T>(_ name: String, _ body: () throws -> T) rethrows -> T {
++        guard isEnabled else { return try body() }
++        let isMain = Thread.isMainThread
++        let start = ContinuousClock.now
++        let id = signposter.makeSignpostID()
++        let state = signposter.beginInterval("span", id: id, "\(name, privacy: .public)")
++        var prevTag = ""
++        if isMain {
++            shared.lock.withLock { s in
++                prevTag = s.activeMainTag
++                s.activeMainTag = name
++                s.lastMainTag = name
++            }
++        }
++        defer {
++            let end = ContinuousClock.now
++            signposter.endInterval("span", state)
++            let dur = durationMs(start.duration(to: end))
++            shared.lock.withLock { s in
++                if isMain { s.activeMainTag = prevTag }
++                guard s.started else { return }
++                let startMs = durationMs(s.t0.duration(to: start))
++                if s.spans.count < 4000 {
++                    s.spans.append(SpanRecord(name: name, start_ms: round3(startMs), dur_ms: round3(dur), main: isMain))
++                }
++            }
++        }
++        return try body()
++    }
++
++    /// Measures an async span (e.g., off-main decoding or network warm).
++    static func spanAsync<T>(_ name: String, _ body: () async throws -> T) async rethrows -> T {
++        guard isEnabled else { return try await body() }
++        let start = ContinuousClock.now
++        let id = signposter.makeSignpostID()
++        let state = signposter.beginInterval("span", id: id, "\(name, privacy: .public)")
++        defer {
++            let end = ContinuousClock.now
++            signposter.endInterval("span", state)
++            let dur = durationMs(start.duration(to: end))
++            shared.lock.withLock { s in
++                guard s.started else { return }
++                let startMs = durationMs(s.t0.duration(to: start))
++                if s.spans.count < 4000 {
++                    s.spans.append(SpanRecord(name: name, start_ms: round3(startMs), dur_ms: round3(dur), main: false))
++                }
++            }
++        }
++        return try await body()
++    }
++
++    static func noteNowCards(count: Int, hasAnswers: Bool) {
++        guard isEnabled else { return }
++        let now = ContinuousClock.now
++        shared.lock.withLock { s in
++            guard s.started else { return }
++            s.nowCardsCount = max(s.nowCardsCount, count)
++            let ms = durationMs(s.t0.duration(to: now))
++            if count > 0, s.marks["now_cards_first"] == nil {
++                s.marks["now_cards_first"] = ms
++                if s.firstFrameCommittedMs == nil { s.nowCardsOnFrame1 = true }
++            }
++            if hasAnswers, s.marks["now_cards_answered"] == nil {
++                s.marks["now_cards_answered"] = ms
++                if s.firstFrameCommittedMs == nil { s.nowCardsOnFrame1 = true }
++            }
++        }
++    }
++
++    fileprivate var hasNowDepartures: Bool {
++        lock.withLock { $0.nowDeparturesCount > 0 }
++    }
++
++    static func noteNowDepartures(stops: Int, services: Int, isOld: Bool) {
++        guard isEnabled, stops > 0, services > 0 else { return }
++        let now = ContinuousClock.now
++        shared.lock.withLock { s in
++            guard s.started else { return }
++            s.nowDeparturesCount = max(s.nowDeparturesCount, services)
++            let ms = durationMs(s.t0.duration(to: now))
++            if s.marks["now_departures_first"] == nil {
++                s.marks["now_departures_first"] = ms
++                if s.firstFrameCommittedMs == nil { s.nowDeparturesOnFrame1 = true }
++            }
++            if isOld {
++                if s.marks["now_departures_cached"] == nil { s.marks["now_departures_cached"] = ms }
++            } else {
++                if s.marks["now_departures_live"] == nil { s.marks["now_departures_live"] = ms }
++            }
++        }
++    }
++
++    static func noteMapFlatWhole() {
++        guard isEnabled else { return }
++        let now = ContinuousClock.now
++        shared.lock.withLock { s in
++            guard s.started else { return }
++            let ms = durationMs(s.t0.duration(to: now))
++            if s.marks["map_flat_whole"] == nil { s.marks["map_flat_whole"] = ms }
++            if let tap = s.mapTapMs, s.mapOpenFlatWholeMs == nil {
++                s.mapOpenFlatWholeMs = max(0, ms - tap)
++            }
++        }
++    }
++
++    static func noteWorldSeen() {
++        guard isEnabled else { return }
++        let now = ContinuousClock.now
++        shared.lock.withLock { s in
++            guard s.started else { return }
++            let ms = durationMs(s.t0.duration(to: now))
++            if s.marks["world_3d_seen"] == nil { s.marks["world_3d_seen"] = ms }
++            if let tap = s.mapTapMs, s.mapOpen3DSeenMs == nil {
++                s.mapOpen3DSeenMs = max(0, ms - tap)
++            }
++        }
++    }
++
++    static func noteWorldWhole() {
++        guard isEnabled else { return }
++        mark("world_3d_whole")
++    }
++
++    fileprivate static func recordFirstFrameCommit() {
++        let now = ContinuousClock.now
++        let cpu = processCpuMs()
++        let rss = physicalFootprintMB()
++        let first = shared.lock.withLock { s -> Bool in
++            guard s.started, s.firstFrameCommittedMs == nil else { return false }
++            let ms = durationMs(s.t0.duration(to: now))
++            s.firstFrameCommittedMs = ms
++            s.marks["first_frame_commit"] = ms
++            s.procCpuFirstFrameMs = cpu
++            s.rssFirstFrameMb = rss
++            return true
++        }
++        if first { signposter.emitEvent("first_frame_commit") }
++    }
++
++    fileprivate static func recordFirstInteractive() {
++        let now = ContinuousClock.now
++        let first = shared.lock.withLock { s -> Bool in
++            guard s.started, s.firstInteractiveMs == nil else { return false }
++            let ms = durationMs(s.t0.duration(to: now))
++            s.firstInteractiveMs = ms
++            s.marks["first_interactive"] = ms
++            return true
++        }
++        if first { signposter.emitEvent("first_interactive") }
++    }
++
++    fileprivate static func recordRunLoopBusy(start: ContinuousClock.Instant, end: ContinuousClock.Instant) {
++        let dur = durationMs(start.duration(to: end))
++        guard dur > 0 else { return }
++        shared.lock.withLock { s in
++            guard s.started, let ff = s.firstFrameCommittedMs else { return }
++            let startMs = durationMs(s.t0.duration(to: start))
++            let endMs = durationMs(s.t0.duration(to: end))
++            let tag = s.activeMainTag == "idle" ? s.lastMainTag : s.activeMainTag
++            if endMs >= ff && startMs <= ff + 3000.0 {
++                s.totalBusy3sMs += dur
++                if dur >= 4.0 {
++                    s.blocks3s.append(BlockRecord(at_ms: round3(startMs - ff), dur_ms: round3(dur), tag: tag))
++                }
++            }
++            if let tap = s.mapTapMs, endMs >= tap && startMs <= tap + 1500.0 {
++                if dur >= 4.0 {
++                    s.mapBlocks.append(BlockRecord(at_ms: round3(startMs - tap), dur_ms: round3(dur), tag: tag))
++                }
++            }
++        }
++    }
++
++    fileprivate static func noteMapTap(alreadyWhole: Bool, already3DSeen: Bool) {
++        let now = ContinuousClock.now
++        shared.lock.withLock { s in
++            guard s.started else { return }
++            let ms = durationMs(s.t0.duration(to: now))
++            s.mapTapMs = ms
++            s.marks["map_tap"] = ms
++            if alreadyWhole { s.mapOpenFlatWholeMs = 0 }
++            if already3DSeen { s.mapOpen3DSeenMs = 0 }
++        }
++    }
++
++    fileprivate static func noteMapFirstFrameCommit(hasContent: Bool) {
++        let now = ContinuousClock.now
++        shared.lock.withLock { s in
++            guard s.started, let tap = s.mapTapMs, s.mapOpenCommitMs == nil else { return }
++            let ms = durationMs(s.t0.duration(to: now))
++            s.mapOpenCommitMs = max(0, ms - tap)
++            s.mapOpenHadContentFrame1 = hasContent
++            s.marks["map_open_commit"] = ms
++        }
++    }
++
++    fileprivate static func finishMapWindow() {
++        shared.lock.withLock { s in
++            let maxB = s.mapBlocks.map(\.dur_ms).max() ?? 0
++            s.mapOpenMaxBlockMs = round3(maxB)
++        }
++    }
++
++    fileprivate static func writeReport() {
++        let cpu3s = processCpuMs()
++        let rss3s = physicalFootprintMB()
++        let report: Report = shared.lock.withLock { s in
++            var totals: [String: Double] = [:]
++            for (k, v) in s.marks { totals[k] = round3(s.preMainMs + v) }
++            var roundedMarks: [String: Double] = [:]
++            for (k, v) in s.marks { roundedMarks[k] = round3(v) }
++            var spanTotals: [String: Double] = [:]
++            for sp in s.spans { spanTotals[sp.name, default: 0] += sp.dur_ms }
++            for k in spanTotals.keys { spanTotals[k] = round3(spanTotals[k] ?? 0) }
++            let sortedBlocks = s.blocks3s.sorted { $0.dur_ms > $1.dur_ms }
++            let over16 = sortedBlocks.count { $0.dur_ms > 16.0 }
++            let maxBlock = sortedBlocks.first?.dur_ms ?? 0
++            #if DEBUG
++            let build = "debug"
++            #else
++            let build = "release"
++            #endif
++            return Report(
++                build: build,
++                pre_main_ms: round3(s.preMainMs),
++                marks_ms: roundedMarks,
++                total_marks_ms: totals,
++                spans: s.spans,
++                span_totals_ms: spanTotals,
++                now_cards_on_frame1: s.nowCardsOnFrame1,
++                now_departures_on_frame1: s.nowDeparturesOnFrame1,
++                now_cards_count: s.nowCardsCount,
++                now_departures_count: s.nowDeparturesCount,
++                mt_blocks_over_16ms: over16,
++                mt_max_block_ms: round3(maxBlock),
++                mt_total_busy_3s_ms: round3(s.totalBusy3sMs),
++                mt_top_blocks: Array(sortedBlocks.prefix(10)),
++                map_open_commit_ms: s.mapOpenCommitMs.map(round3),
++                map_open_max_block_ms: s.mapOpenMaxBlockMs,
++                map_open_had_content_frame1: s.mapOpenHadContentFrame1,
++                map_open_flat_whole_ms: s.mapOpenFlatWholeMs.map(round3),
++                map_open_3d_seen_ms: s.mapOpen3DSeenMs.map(round3),
++                proc_cpu_first_frame_ms: round3(s.procCpuFirstFrameMs),
++                proc_cpu_3s_ms: round3(cpu3s),
++                rss_first_frame_mb: round3(s.rssFirstFrameMb),
++                rss_3s_mb: round3(rss3s)
++            )
++        }
++        let enc = JSONEncoder()
++        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
++        guard let data = try? enc.encode(report) else { return }
++        let out = URL.temporaryDirectory.appending(path: "start-bench.json")
++        try? data.write(to: out, options: .atomic)
++        let ff = report.marks_ms["first_frame_commit"] ?? -1
++        let inter = report.marks_ms["first_interactive"] ?? -1
++        log.notice("start-bench pre=\(report.pre_main_ms, format: .fixed(precision: 1), privacy: .public)ms ff=\(ff, format: .fixed(precision: 1), privacy: .public)ms inter=\(inter, format: .fixed(precision: 1), privacy: .public)ms blocks16=\(report.mt_blocks_over_16ms, privacy: .public) max=\(report.mt_max_block_ms, format: .fixed(precision: 1), privacy: .public)ms")
++    }
++
++    private static func round3(_ x: Double) -> Double { (x * 1000.0).rounded() / 1000.0 }
++
++    private static func processCpuMs() -> Double {
++        var ru = rusage()
++        guard getrusage(RUSAGE_SELF, &ru) == 0 else { return 0 }
++        let u = Double(ru.ru_utime.tv_sec) * 1000.0 + Double(ru.ru_utime.tv_usec) / 1000.0
++        let s = Double(ru.ru_stime.tv_sec) * 1000.0 + Double(ru.ru_stime.tv_usec) / 1000.0
++        return u + s
++    }
++
++    private static func physicalFootprintMB() -> Double {
++        var vm = task_vm_info_data_t()
++        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<integer_t>.stride)
++        let kr = withUnsafeMutablePointer(to: &vm) { ptr in
++            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
++                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
++            }
++        }
++        guard kr == KERN_SUCCESS else { return 0 }
++        return Double(vm.phys_footprint) / (1024.0 * 1024.0)
++    }
++}
++
++/// Mounted inside `RootView` only when `StartBench.isEnabled` is true: captures exact first-frame CA commit,
++/// first interactive turn, main-thread busy slices over the first 3 s, optional Map tap, and writes `start-bench.json`.
++struct StartBenchHost: View {
++    @Environment(AppModel.self) private var app
++    @Environment(SearchStore.self) private var search
++    @Environment(Addons.self) private var addons
++    @State private var monitor = StartBenchMonitor()
++
++    var body: some View {
++        StartBenchProbe { monitor.attached() }
++            .frame(width: 0, height: 0)
++            .allowsHitTesting(false)
++            .accessibilityHidden(true)
++            .task { await run() }
++    }
++
++    private func run() async {
++        if StartBench.isSeedMode {
++            await seed()
++            return
++        }
++        // Wait for first frame to commit (up to 5 s safety).
++        let waitCommit = ContinuousClock.now + .seconds(5)
++        while !monitor.didCommitFirstFrame && ContinuousClock.now < waitCommit {
++            try? await Task.sleep(for: .milliseconds(5))
++        }
++        if StartBench.wantsEarlyMap {
++            try? await Task.sleep(for: .milliseconds(150))
++            await measureMapOpen()
++            StartBench.writeReport()
++            return
++        }
++        // Hold the full 3 s main-thread quietness window after first frame commit.
++        try? await Task.sleep(for: .milliseconds(3100))
++        if StartBench.wantsMap {
++            await measureMapOpen()
++        }
++        StartBench.writeReport()
++    }
++
++    private func measureMapOpen() async {
++        let alreadyWhole = app.map.benchIsFlatWhole
++        let already3D = app.map.benchIs3DSeen
++        StartBench.noteMapTap(alreadyWhole: alreadyWhole, already3DSeen: already3D)
++        monitor.awaitNextCommit {
++            let content = app.map.benchHasVisibleContent
++            StartBench.noteMapFirstFrameCommit(hasContent: content)
++        }
++        app.show(.map)
++        // Wait up to 4 s for flat whole + 3D seen (and at least 1.5 s to capture map-open blocks).
++        let minEnd = ContinuousClock.now + .milliseconds(1600)
++        let maxEnd = ContinuousClock.now + .seconds(5)
++        while ContinuousClock.now < maxEnd {
++            let done = app.map.benchIsFlatWhole && (!app.map.in3D || app.map.benchIs3DSeen)
++            if done && ContinuousClock.now >= minEnd { break }
++            try? await Task.sleep(for: .milliseconds(50))
++        }
++        StartBench.finishMapWindow()
++    }
++
++    /// Seeds realistic warm-user state (onboarded, Home/Work, history, add-ons, cached Now + Map tiles/snapshots).
++    private func seed() async {
++        UserDefaults.standard.set(true, forKey: "santiago.onboarded")
++        app.askingLocation = false
++        for a in Addon.allCases where !addons.isEnabled(a) { addons.install(a) }
++        if search.saved.get(.home) == nil {
++            search.saved.setRole(.home, HistoryPlace(title: "Zürich HB", sub: "Station", kind: "stop", origin: "kante", lat: 47.3779, lon: 8.5403, kanteID: "st:Parentch:1:sloid:3000"))
++        }
++        if search.saved.get(.work) == nil {
++            search.saved.setRole(.work, HistoryPlace(title: "Bern Wankdorf", sub: "Station", kind: "stop", origin: "kante", lat: 46.9679, lon: 7.4651, kanteID: "st:Parentch:1:sloid:7007"))
++        }
++        if search.history.count < 3 {
++            search.history.record(place: HistoryPlace(title: "Basel SBB", sub: "Station", kind: "stop", origin: "kante", lat: 47.5476, lon: 7.5895, kanteID: "st:Parentch:1:sloid:10"))
++            search.history.record(place: HistoryPlace(title: "Luzern", sub: "Station", kind: "stop", origin: "kante", lat: 47.0502, lon: 8.3102, kanteID: "st:Parentch:1:sloid:5000"))
++            search.history.record(place: HistoryPlace(title: "Olten", sub: "Station", kind: "stop", origin: "kante", lat: 47.3519, lon: 7.9077, kanteID: "st:Parentch:1:sloid:218"))
++        }
++        // Wait up to 8 s for Now to fetch & persist cached cards/departures.
++        let nowEnd = ContinuousClock.now + .seconds(8)
++        while ContinuousClock.now < nowEnd {
++            if UserDefaults.standard.data(forKey: "santiago.now.v1") != nil,
++               StartBench.shared.hasNowDepartures { break }
++            try? await Task.sleep(for: .milliseconds(300))
++        }
++        // Open Map briefly so MapLibre ambient cache, WorldAhead, and any snapshot populate.
++        app.show(.map)
++        let mapEnd = ContinuousClock.now + .seconds(8)
++        while ContinuousClock.now < mapEnd {
++            if app.map.benchIsFlatWhole && (!app.map.in3D || app.map.benchIs3DSeen) { break }
++            try? await Task.sleep(for: .milliseconds(200))
++        }
++        try? await Task.sleep(for: .seconds(1))
++        app.show(.now)
++        try? await Task.sleep(for: .milliseconds(500))
++        let ok = URL.temporaryDirectory.appending(path: "start-bench-seeded.ok")
++        try? Data("ok\n".utf8).write(to: ok, options: .atomic)
++    }
++}
++
++private final class StartBenchMonitor {
++    private(set) var didCommitFirstFrame = false
++    private var attachedToWindow = false
++    private var wakeTime: ContinuousClock.Instant?
++    private var wakeObserver: CFRunLoopObserver?
++    private var preCommitObserver: CFRunLoopObserver?
++    private var postCommitObserver: CFRunLoopObserver?
++    private var displayLink: CADisplayLink?
++    private var nextCommitHook: (() -> Void)?
++
++    init() { installObservers() }
++
++    isolated deinit {
++        if let o = wakeObserver { CFRunLoopObserverInvalidate(o) }
++        if let o = preCommitObserver { CFRunLoopObserverInvalidate(o) }
++        if let o = postCommitObserver { CFRunLoopObserverInvalidate(o) }
++        displayLink?.invalidate()
++    }
++
++    func attached() {
++        guard !attachedToWindow else { return }
++        attachedToWindow = true
++        StartBench.mark("window_attached")
++        let link = CADisplayLink(target: DisplayTarget { [weak self] in
++            StartBench.mark("first_vsync")
++            self?.displayLink?.invalidate()
++            self?.displayLink = nil
++        }, selector: #selector(DisplayTarget.fire))
++        link.add(to: .main, forMode: .common)
++        displayLink = link
++    }
++
++    func awaitNextCommit(_ body: @escaping () -> Void) {
++        nextCommitHook = body
++    }
++
++    private func installObservers() {
++        let main = CFRunLoopGetMain()
++        wakeObserver = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.entry.rawValue, true, 0) { [weak self] _, _ in
++            MainActor.assumeIsolated { self?.wakeTime = .now }
++        }
++        // Before Core Animation commits (order 0): lets us track commit start if needed.
++        preCommitObserver = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in
++            MainActor.assumeIsolated {
++                guard let self, attachedToWindow, !didCommitFirstFrame else { return }
++                StartBench.mark("first_frame_pre_commit")
++            }
++        }
++        // Immediately AFTER Core Animation's transaction commit observer (order 2_000_000): exact frame commit completion!
++        postCommitObserver = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { [weak self] _, _ in
++            MainActor.assumeIsolated {
++                guard let self else { return }
++                let now = ContinuousClock.now
++                if let wake = wakeTime {
++                    StartBench.recordRunLoopBusy(start: wake, end: now)
++                    wakeTime = nil
++                }
++                if let hook = nextCommitHook {
++                    nextCommitHook = nil
++                    hook()
++                }
++                if attachedToWindow, !didCommitFirstFrame {
++                    didCommitFirstFrame = true
++                    StartBench.recordFirstFrameCommit()
++                    // Schedule an immediate main-queue probe to mark when the first user tap can execute.
++                    DispatchQueue.main.async {
++                        StartBench.recordFirstInteractive()
++                    }
++                }
++            }
++        }
++        if let o = wakeObserver { CFRunLoopAddObserver(main, o, .commonModes) }
++        if let o = preCommitObserver { CFRunLoopAddObserver(main, o, .commonModes) }
++        if let o = postCommitObserver { CFRunLoopAddObserver(main, o, .commonModes) }
++    }
++
++    private final class DisplayTarget: NSObject {
++        let onFire: () -> Void
++        init(_ onFire: @escaping () -> Void) { self.onFire = onFire }
++        @objc func fire() { onFire() }
++    }
++}
++
++private struct StartBenchProbe: UIViewRepresentable {
++    let onAttached: () -> Void
++
++    func makeUIView(context: Context) -> ProbeView { ProbeView(onAttached: onAttached) }
++    func updateUIView(_ view: ProbeView, context: Context) {}
++
++    final class ProbeView: UIView {
++        let onAttached: () -> Void
++        init(onAttached: @escaping () -> Void) {
++            self.onAttached = onAttached
++            super.init(frame: .zero)
++            isUserInteractionEnabled = false
++        }
++        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
++        override func didMoveToWindow() {
++            super.didMoveToWindow()
++            if window != nil { onAttached() }
++        }
++    }
++}
+diff --git a/ios/Santiago/Live/LiveServices.swift b/ios/Santiago/Live/LiveServices.swift
+index eb7aea825..d77706fb4 100644
+--- a/ios/Santiago/Live/LiveServices.swift
++++ b/ios/Santiago/Live/LiveServices.swift
+@@ -14,9 +14,9 @@ final class LiveServices {
+     init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil) {
+         self.app = app
+         let clock = EngineClock(), defaults = defaults ?? Self.ownDefaults
+-        vehicles = LiveVehiclesStore(app: app, clock: clock)
+-        reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
+-        tracking = TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults)
++        vehicles = StartBench.span("live_vehicles_init") { LiveVehiclesStore(app: app, clock: clock) }
++        reminders = StartBench.span("reminder_center_init") { ReminderCenter(center: notices, defaults: defaults, now: { clock.now() }) }
++        tracking = StartBench.span("tracking_store_init") { TrackingStore(app: app, live: vehicles, reminders: reminders, clock: clock, defaults: defaults) }
+         onboard = OnboardStore(app: app)
+         app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
+         reminders.acted = { [weak self] in self?.acted($0) }
+diff --git a/ios/Santiago/Map/MapHost.swift b/ios/Santiago/Map/MapHost.swift
+index c9838a978..08ce54f6c 100644
+--- a/ios/Santiago/Map/MapHost.swift
++++ b/ios/Santiago/Map/MapHost.swift
+@@ -42,9 +42,9 @@ final class MapHost: NSObject {
+         theme = MapTheme(dark: UITraitCollection.current.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: 1)
+         frame = MapCameraFrame(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0, metresPerPoint: 1)
+         ground = MapStyle(theme)
+-        view = MapCanvasView()
++        view = StartBench.span("map_canvas_view_init") { MapCanvasView() }
+         super.init()
+-        configure()
++        StartBench.span("map_host_configure") { configure() }
+         view.cover(ground.ground)
+         view.onLayout = { [weak self] in self?.laidOut() }
+         map.onFrame = { [weak self] in self?.drawing() }
+@@ -74,7 +74,7 @@ final class MapHost: NSObject {
+         map.showsLogoView = false // (`MapCredit` says who it is from, MapControls has the compass)
+         map.showsAttributionButton = false
+         map.showsCompassView = false
+-        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in }
++        StartBench.span("map_offline_cache_limit") { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in } }
+         place(Camera(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0))
+         // Views over the map go with it only while MapLibre sends its frames together with UIKit's: it does as long as it has an
+         // annotation with a view of its own. This one is never seen.
+@@ -82,7 +82,7 @@ final class MapHost: NSObject {
+         anchor.coordinate = model.start.center
+         map.addAnnotation(anchor)
+         optionsChanged()
+-        map.styleJSON = ground.json
++        StartBench.span("map_style_json") { map.styleJSON = ground.json }
+     }
+ 
+     // MARK: Size and insets
+@@ -114,19 +114,21 @@ final class MapHost: NSObject {
+             place(Camera(center: keep, zoom: zoom, heading: frame.heading, pitch: frame.pitch))
+             return
+         }
+-        refreshTheme()
+-        if !model.isAway { makeWorld(); looksSoon() }
+-        place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
+-        // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
+-        lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
+-        isReady = true
+-        wasFree = freeRect
+-        readFrame()
+-        model.ready()
+-        for s in surfaces { s.layer?.attach(to: s) }
+-        settleSoon()
+-        // (the app starts on another page: nobody tells the map so any more)
+-        if model.isAway { awayChanged() }
++        StartBench.span("map_laid_out_first") {
++            refreshTheme()
++            if !model.isAway { makeWorld(); looksSoon() }
++            place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
++            // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
++            lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
++            isReady = true
++            wasFree = freeRect
++            readFrame()
++            model.ready()
++            for s in surfaces { s.layer?.attach(to: s) }
++            settleSoon()
++            // (the app starts on another page: nobody tells the map so any more)
++            if model.isAway { awayChanged() }
++        }
+     }
+ 
+     /// The sheet goes up or down. What the map goes along with, or was just sent to, comes to the middle of what is free now, as softly as the
+@@ -512,7 +514,7 @@ final class MapHost: NSObject {
+     private func makeWorld() {
+         ahead?.cancel()
+         ahead = nil
+-        if model.in3D, world == nil { world = makes(self) }
++        if model.in3D, world == nil { world = StartBench.span("world_make") { makes(self) } }
+     }
+     /// (the tests have one that draws nothing)
+     var makes: (MapHost) -> (any MapWorld)? = { WorldMap($0, device: MTLCreateSystemDefaultDevice()) }
+@@ -1668,10 +1670,20 @@ private final class LinkTarget: NSObject {
+ }
+ 
+ extension MapHost: MLNMapViewDelegate {
+-    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { styleLoaded(style) }
++    /// Whether the map shows visible land/snapshot right now (not a blank ground-colour curtain).
++    var benchHasVisibleContent: Bool {
++        if world?.isSeen == true && world?.isBare != true { return true }
++        if isDrawn && view.curtain == nil { return true }
++        if view.curtain is UIImageView { return true }
++        return false
++    }
++
++    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { StartBench.span("map_style_loaded") { styleLoaded(style) } }
+     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
+     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
+         world?.drawn(whole: fullyRendered)
++        if world?.isSeen == true { StartBench.noteWorldSeen() }
++        if world?.isWhole == true { StartBench.noteWorldWhole() }
+         // (not all of it: the first trains come long before the last tile. Without its style yet it has drawn nothing)
+         if !model.hasDrawn, mapView.style != nil { model.hasDrawn = true }
+         // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well. When that comes
+@@ -1682,6 +1694,7 @@ extension MapHost: MLNMapViewDelegate {
+         }
+         guard fullyRendered else { return }
+         isDrawn = true
++        StartBench.noteMapFlatWhole()
+         WorldStages.reach("map whole")
+         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
+     }
+diff --git a/ios/Santiago/Map/MapModel.swift b/ios/Santiago/Map/MapModel.swift
+index bb0ea7041..f9f32c289 100644
+--- a/ios/Santiago/Map/MapModel.swift
++++ b/ios/Santiago/Map/MapModel.swift
+@@ -505,6 +505,11 @@ final class MapModel {
+     func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? { host?.projection()?.point(c) }
+     #endif
+ 
++    /// Read-only state probes for `StartBench` (active only when `-santiago.start-bench` is passed).
++    var benchIsFlatWhole: Bool { host?.isDrawn ?? false }
++    var benchIs3DSeen: Bool { host?.world?.isSeen ?? false }
++    var benchHasVisibleContent: Bool { host?.benchHasVisibleContent ?? false }
++
+     func settled(_ v: MapViewport) { viewport = v }
+     func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }
+ 
+diff --git a/ios/Santiago/Map/MapPage.swift b/ios/Santiago/Map/MapPage.swift
+index 2b48e2480..8197e59c7 100644
+--- a/ios/Santiago/Map/MapPage.swift
++++ b/ios/Santiago/Map/MapPage.swift
+@@ -17,6 +17,7 @@ struct MapPage: View {
+     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
+ 
+     var body: some View {
++        let _ = StartBench.mark("map_page_body_first")
+         MapCanvas(map: app.map, isBehind: app.isBehind(.map))
+             .ignoresSafeArea()
+             .background { MapTraveller() }
+@@ -68,21 +69,23 @@ struct MapPage: View {
+ 
+     private func addLayers() {
+         guard app.map.layers.isEmpty else { return }
+-        search.attach(app)
+-        search.use(places)
+-        search.openLine = { [live, app] line in
+-            live.show(line: line)
+-            app.open(.line)
++        StartBench.span("map_add_layers") {
++            search.attach(app)
++            search.use(places)
++            search.openLine = { [live, app] line in
++                live.show(line: line)
++                app.open(.line)
++            }
++            if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
++            outdoors.addLayers(app)
++            app.map.add(JourneyMapLayer(app: app, tracking: tracking))
++            app.map.add(PlacesMapLayer(app: app, places: places, events: events))
++            app.map.add(VehicleLayer(source: live))
++            app.map.add(SearchPinsLayer(store: search, map: app.map))
+         }
+-        if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
+-        outdoors.addLayers(app)
+-        app.map.add(JourneyMapLayer(app: app, tracking: tracking))
+-        app.map.add(PlacesMapLayer(app: app, places: places, events: events))
+-        app.map.add(VehicleLayer(source: live))
+-        app.map.add(SearchPinsLayer(store: search, map: app.map))
+         Task { [live, stops = app.stops as? StopStore] in
+             async let index = stops?.load()
+-            async let tunnels = RailTunnels.load()
++            async let tunnels = StartBench.spanAsync("rail_tunnels_load") { await RailTunnels.load() }
+             await live.know(index, tunnels)
+         }
+     }
+diff --git a/ios/Santiago/Map/StopStore.swift b/ios/Santiago/Map/StopStore.swift
+index 6de5c69b1..2dbba8f46 100644
+--- a/ios/Santiago/Map/StopStore.swift
++++ b/ios/Santiago/Map/StopStore.swift
+@@ -14,8 +14,8 @@ final class StopStore: StopDirectory {
+     func load() async -> StopIndex? {
+         if let index { return index }
+         let task = loading ?? Task.detached(priority: .userInitiated) {
+-            guard let pack = await PlatformStore.shared.pack() else { return nil }
+-            return StopIndex(pack)
++            guard let pack = await StartBench.spanAsync("platforms_unpack", { await PlatformStore.shared.pack() }) else { return nil }
++            return StartBench.span("stop_index_build") { StopIndex(pack) }
+         }
+         loading = task
+         let read = await task.value
+diff --git a/ios/Santiago/Now/NearbyDepartures.swift b/ios/Santiago/Now/NearbyDepartures.swift
+index 53ad2aaa6..32d0666e8 100644
+--- a/ios/Santiago/Now/NearbyDepartures.swift
++++ b/ios/Santiago/Now/NearbyDepartures.swift
+@@ -299,6 +299,7 @@ private struct NearbyStopSection: View {
+                 }
+             case .none: note(Text("No departures in the next hours."))
+             case .departures(let services, let asOf):
++                let _ = StartBench.noteNowDepartures(stops: 1, services: services.count, isOld: asOf != nil)
+                 ForEach(services) { d in
+                     ThinLine()
+                     NearbyDepartureRow(departure: d, now: now, stale: asOf != nil) {
+diff --git a/ios/Santiago/Now/NowPage.swift b/ios/Santiago/Now/NowPage.swift
+index b256ba2ff..1d3f54092 100644
+--- a/ios/Santiago/Now/NowPage.swift
++++ b/ios/Santiago/Now/NowPage.swift
+@@ -21,6 +21,7 @@ struct NowPage: View {
+     private var watch: [Bool] { [isOnShow, app.location.isAuthorized] }
+ 
+     var body: some View {
++        let _ = StartBench.mark("now_page_body_first")
+         PageFrame("Now") {
+             if let store {
+                 MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now) + (lastWay?.goes ?? [])) { cards(store, now: $0.timeIntervalSince1970) }
+@@ -63,6 +64,7 @@ struct NowPage: View {
+                     QuietLine(text: note.text, symbol: note == .missing ? "location.slash" : "location").padding(.bottom, 4)
+                 }
+                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
++                let _ = StartBench.noteNowCards(count: store.cards.count, hasAnswers: store.cards.contains { !$0.options.isEmpty })
+             }
+             LeaveReminders(now: now)
+             LastWayRow(now: now)
+diff --git a/ios/Santiago/Outdoors/OutdoorStores.swift b/ios/Santiago/Outdoors/OutdoorStores.swift
+index 0d245df36..9b6998611 100644
+--- a/ios/Santiago/Outdoors/OutdoorStores.swift
++++ b/ios/Santiago/Outdoors/OutdoorStores.swift
+@@ -5,7 +5,7 @@ import SwiftUI
+ final class Outdoors {
+     let ski: SportStore
+     let bike: SportStore
+-    let hikes = HikeStore()
++    let hikes: HikeStore
+     let skiTrip: SportTripPlanner
+     let bikeTrip: SportTripPlanner
+     /// "Ski route" and "Bike route" on a place's card.
+@@ -14,10 +14,11 @@ final class Outdoors {
+ 
+     init(app: AppModel) {
+         self.app = app
++        hikes = StartBench.span("hike_store_init") { HikeStore() }
+         /// Your position, when it is not older than a quarter of an hour.
+         func you() -> SportPoint? { app.location.location.flatMap { $0.timestamp.timeIntervalSinceNow > -900 ? SportPoint($0.coordinate) : nil } }
+-        ski = SportStore(.ski, you: you)
+-        bike = SportStore(.mtb, you: you)
++        ski = StartBench.span("sport_ski_init") { SportStore(.ski, you: you) }
++        bike = StartBench.span("sport_bike_init") { SportStore(.mtb, you: you) }
+         func trip(_ store: SportStore) -> SportTripPlanner {
+             SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), onDetour: app.journeys.timesOnDetour) { app.journeys.take($0) }
+         }
+@@ -125,7 +126,7 @@ struct OutdoorStores: ViewModifier {
+ 
+     init(app: AppModel) {
+         self.app = app
+-        _outdoors = State(initialValue: Outdoors(app: app))
++        _outdoors = State(initialValue: StartBench.span("outdoors_init") { Outdoors(app: app) })
+     }
+ 
+     private struct Trip: Equatable {
+diff --git a/ios/Santiago/Outside/OutsideRoot.swift b/ios/Santiago/Outside/OutsideRoot.swift
+index 7c2161e65..42fc418d2 100644
+--- a/ios/Santiago/Outside/OutsideRoot.swift
++++ b/ios/Santiago/Outside/OutsideRoot.swift
+@@ -73,12 +73,12 @@ private struct OutsideTeller: View {
+             }
+             .task(id: news) {
+                 guard let news else { return }
+-                UIApplication.shared.shortcutItems = news.icons.map(QuickActions.item)
++                StartBench.span("outside_shortcuts_set") { UIApplication.shared.shortcutItems = news.icons.map(QuickActions.item) }
+                 // (a language that is just being fetched comes in pieces)
+                 try? await Task.sleep(for: .seconds(1))
+                 guard !Task.isCancelled else { return }
+-                tell(news.state)
+-                await index(news.state.places)
++                StartBench.span("outside_tell") { tell(news.state) }
++                await StartBench.spanAsync("outside_spotlight_index") { await index(news.state.places) }
+             }
+             .onChange(of: app.path.last) { _, route in
+                 guard case .departures(let place) = route, let stop = OutsideStop(place), OutsideStore.shared.lastStop != stop else { return }
+diff --git a/ios/Santiago/Search/SearchStore.swift b/ios/Santiago/Search/SearchStore.swift
+index 3558f4211..1c943380a 100644
+--- a/ios/Santiago/Search/SearchStore.swift
++++ b/ios/Santiago/Search/SearchStore.swift
+@@ -80,14 +80,14 @@ final class SearchStore {
+     /// The place search the tests put in place of the app's.
+     @ObservationIgnored private let given: PlaceSearch?
+ 
+-    init(history: SearchHistory = SearchHistory(), saved: SavedPlaces = SavedPlaces(), places given: PlaceSearch? = nil) {
+-        self.history = history
+-        self.saved = saved
++    init(history: SearchHistory? = nil, saved: SavedPlaces? = nil, places given: PlaceSearch? = nil) {
++        self.history = history ?? StartBench.span("search_history_init") { SearchHistory() }
++        self.saved = saved ?? StartBench.span("saved_places_init") { SavedPlaces() }
+         #if DEBUG
+         let given = given ?? SearchScenes.standIn
+         #endif
+         self.given = given
+-        let places = given ?? Self.placeSearch(engine)
++        let places = given ?? StartBench.span("place_search_init") { Self.placeSearch(engine) }
+         self.places = places
+         session = SearchSession(env: .init(places: places, context: { SearchContext.bern }))
+     }
+@@ -103,38 +103,40 @@ final class SearchStore {
+         #if DEBUG
+         SearchScenes.store = self
+         #endif
+-        mapReturn = MapReturn(map: app.map)
+-        app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
+-        app.closeSearchPage = { [weak self] in
+-            defer { self?.page = nil }
+-            return self?.page != nil
+-        }
+-        history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
+-        history.whenCleared = { [weak self] in
+-            self?.closeNotice() // (its "Undo" may be of what is erased now)
+-            PlaceImages.forget()
+-            NowKept.forget()
+-            OutsideMemory.clear()
+-        }
+-        saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
+-        KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
+-        savedTrips = SavedTrips(app)
+-        engine = LiveSearchEngine(app.kante)
+-        places = given ?? Self.placeSearch(engine)
+-        if connection == nil {
+-            let watch = ConnectionWatch()
+-            watch.cameBack = { [weak self] in
+-                guard let engine = self?.engine else { return }
+-                engine.wake()
+-                Task {
+-                    // (what it can do is known first, so that nothing typed goes to the services it replaces)
+-                    _ = await Within.seconds(1.5) { await engine.ready() }
+-                    self?.sessions.allObjects.forEach { $0.networkCameBack() }
++        StartBench.span("search_attach") {
++            mapReturn = MapReturn(map: app.map)
++            app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
++            app.closeSearchPage = { [weak self] in
++                defer { self?.page = nil }
++                return self?.page != nil
++            }
++            history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
++            history.whenCleared = { [weak self] in
++                self?.closeNotice() // (its "Undo" may be of what is erased now)
++                PlaceImages.forget()
++                NowKept.forget()
++                OutsideMemory.clear()
++            }
++            saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
++            KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
++            savedTrips = SavedTrips(app)
++            engine = LiveSearchEngine(app.kante)
++            places = given ?? Self.placeSearch(engine)
++            if connection == nil {
++                let watch = ConnectionWatch()
++                watch.cameBack = { [weak self] in
++                    guard let engine = self?.engine else { return }
++                    engine.wake()
++                    Task {
++                        // (what it can do is known first, so that nothing typed goes to the services it replaces)
++                        _ = await Within.seconds(1.5) { await engine.ready() }
++                        self?.sessions.allObjects.forEach { $0.networkCameBack() }
++                    }
+                 }
++                connection = watch
+             }
+-            connection = watch
++            session = makeSession(.to)
+         }
+-        session = makeSession(.to)
+         Task { [engine] in await engine.ready() }
+         Task { [weak self] in
+             if let pack = await PlatformStore.shared.pack() { self?.platforms = KanteSearch.finder(pack) }
+diff --git a/ios/Santiago/Settings/Language/LanguageStore.swift b/ios/Santiago/Settings/Language/LanguageStore.swift
+index 0ba663f23..fdeda5920 100644
+--- a/ios/Santiago/Settings/Language/LanguageStore.swift
++++ b/ios/Santiago/Settings/Language/LanguageStore.swift
+@@ -208,7 +208,7 @@ private actor LanguageShelf {
+ /// The language of Settings for all that is below: the words, the formats of dates and numbers, the direction of writing.
+ struct AppLanguageRoot: ViewModifier {
+     let settings: SettingsStore
+-    @State private var store = LanguageStore()
++    @State private var store = StartBench.span("language_store_init") { LanguageStore() }
+     @Environment(\.scenePhase) private var scenePhase
+ 
+     func body(content: Content) -> some View {
+@@ -218,9 +218,11 @@ struct AppLanguageRoot: ViewModifier {
+             .environment(\.locale, AppText.locale)
+             .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
+             .onChange(of: settings.settings.language, initial: true) { old, code in
+-                if old == code { LanguageStore.syncSystem(settings) } // the start
+-                store.use(settings.settings.language)
+-                if old != code { LanguageStore.syncSystem(settings) }
++                StartBench.span("language_sync_use") {
++                    if old == code { LanguageStore.syncSystem(settings) } // the start
++                    store.use(settings.settings.language)
++                    if old != code { LanguageStore.syncSystem(settings) }
++                }
+             }
+             .onChange(of: scenePhase) { _, phase in if phase == .active { store.woke() } }
+             .onChange(of: language.isRightToLeft, initial: true) { _, rtl in
+diff --git a/ios/Santiago/Station3D/Station3DEntry.swift b/ios/Santiago/Station3D/Station3DEntry.swift
+index f7a26315e..71b040011 100644
+--- a/ios/Santiago/Station3D/Station3DEntry.swift
++++ b/ios/Santiago/Station3D/Station3DEntry.swift
+@@ -81,8 +81,8 @@ private struct StationsAhead: ViewModifier {
+     func body(content: Content) -> some View {
+         content
+             .task {
+-                await Station3DCatalog.warm()
+-                await Station3DCatalog.refresh()
++                await StartBench.spanAsync("station3d_catalog_warm") { await Station3DCatalog.warm() }
++                await StartBench.spanAsync("station3d_catalog_refresh") { await Station3DCatalog.refresh() }
+             }
+             .onChange(of: app.station3D?.stationID, initial: true) { StationMemory.shared.shown = $1 }
+             .task(id: app.journeys.selected?.id) {
