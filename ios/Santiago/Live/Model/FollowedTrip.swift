@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// The trip the followed journey is for, as it was at "Start": its two ends and the via. A new way is planned from this and never from the
+/// The trip the followed journey is for, as it was at "Start": its two ends and the vias. A new way is planned from this and never from the
 /// timetable page, where the traveller may have closed the trip or be planning another one meanwhile. The options are not the trip's: all of
 /// them are in Settings, and a new way is planned with the settings as they are then.
 nonisolated struct FollowedTrip: Codable, Equatable, Sendable {
@@ -10,21 +10,27 @@ nonisolated struct FollowedTrip: Codable, Equatable, Sendable {
     /// They start from where they are: a new plan does too.
     var startsHere = false
     var to: JourneyEnd
-    /// With the time to stay there.
+    /// The first via with those after it, each with the time to stay there.
     var via: JourneyVia?
 
-    var withoutVia: FollowedTrip { var t = self; t.via = nil; return t }
+    /// It without its first `been` vias.
+    func after(_ been: Int) -> FollowedTrip {
+        var t = self
+        t.via = via.flatMap { v in been < v.number ? v.all[been] : nil }
+        return t
+    }
 
-    /// It from here on: from where they are, by the via and what is left of its stay.
+    /// It from here on: from where they are, by the vias still to come and what is left of the first one's stay.
     /// - Parameters:
     ///   - t: the followed journey as it is now
     ///   - place: where on it GPS has them
     ///   - here: where that is; nil without GPS: the new way starts where this one did
-    ///   - isViaDone: they have been at the via (`TripFollower.isViaDone` says when to ask them): the new way leaves it out
-    func ahead(on t: JourneyTimeline, place: StepPlace?, here: CLLocationCoordinate2D?, isViaDone: Bool, now: Double) -> FollowedTrip {
-        var out = isViaDone ? withoutVia : self
-        if !isViaDone, via != nil, t.via != nil {
-            out.via = t.viaAhead(place: place, here: here, now: now) ?? via
+    ///   - been: at how many of the vias they have been (`TripFollower.isViaDone` says when to ask them): the new way leaves these out
+    func ahead(on t: JourneyTimeline, place: StepPlace?, here: CLLocationCoordinate2D?, been: Int = 0, now: Double) -> FollowedTrip {
+        var out = after(been)
+        // (one that looks done with, and they say it is not: with all of its stay)
+        if let next = out.via, t.via?.numbered(next.number)?.place == next.place, let s = t.viaNow(next.number, place: place, here: here, now: now), !s.behind, let at = s.since {
+            out.via!.stayS = Int(max(0, Double(next.stayS) - (now - at)))
         }
         if let here { (out.from, out.startsHere) = (JourneyEnd(title: JourneyEnd.yourLocation, at: here), true) }
         return out

@@ -432,21 +432,28 @@ nonisolated struct TripFollower: Sendable {
     }
     private static let atWayM = 60.0
 
-    // MARK: The via
+    // MARK: The vias
 
     /// Where GPS last had them surely on the way.
     func surePlace(now: Double) -> (place: StepPlace?, here: CLLocationCoordinate2D?) {
         guard hasPosition(now: now), let t = track else { return (nil, nil) }
         return (t.off || t.offCount > 0 ? t.lastOn ?? StepPlace(i: 0, kmIn: 0) : t.snap.place, position)
     }
-    /// The via may be behind them: they are asked before a new plan leaves it out. `onBoard`: planning on from a vehicle, a place
-    /// that is no stop counts as soon as they got there.
-    func isViaDone(onBoard: Bool = false, now: Double) -> Bool {
-        guard let via = trip.via else { return false }
+    /// A via may be behind them (the first, or the one after the first `been`): they are asked before a new plan leaves it out. `onBoard`:
+    /// planning on from a vehicle, a place that is no stop counts as soon as they got there.
+    func isViaDone(_ been: Int = 0, onBoard: Bool = false, now: Double) -> Bool {
+        guard let all = trip.via?.all, all.indices.contains(been) else { return false }
+        let via = all[been]
         let g = surePlace(now: now)
         guard hasPosition(now: now), track != nil else { return false }
-        let s = trip.viaNow(place: g.place, here: g.here, now: now)
+        guard let s = trip.viaNow(via.number, place: g.place, here: g.here, now: now) else { return false }
         return s.behind || (onBoard && via.place.station == nil && s.since != nil)
+    }
+    private static let atViaM = 30.0
+    /// They are at one of several vias, a place that is no stop: the engine plans nothing through it from so near.
+    func isAtVia(_ been: Int, now: Double) -> Bool {
+        guard let all = trip.via?.all, all.count > 1, all.indices.contains(been), all[been].place.station == nil, hasPosition(now: now), let position else { return false }
+        return OutsideModel.distanceM(position, all[been].place.coordinate) < Self.atViaM
     }
 
     // MARK: Live times

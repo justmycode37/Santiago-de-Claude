@@ -168,7 +168,7 @@ nonisolated extension TripFollower {
             return g
         }
         let walking = t.map { $0.arrived ? false : steps($0.i).kind != .ride && !steps($0.i).isFinal && steps($0.i).nextRide != nil } ?? false
-        // (standing at the via with its stay not over: the change after it is still to be made)
+        // (standing at a via with its stay not over: the change after it is still to be made)
         let staying = walking && trip.via != nil && viaStayLeft(t!, now: now) > 0
         if let n = brokenChange(from: t.map { $0.i + (walking && !staying ? 1 : 0) } ?? 0, now: now) {
             let r = trip.rides[n], dep = r.from.live(arrival: false) ?? 0
@@ -182,9 +182,9 @@ nonisolated extension TripFollower {
     private func steps(_ i: Int) -> JourneyStep { trip.steps[i] }
 
     private func viaStayLeft(_ t: TrackState, now: Double) -> Double {
-        guard let a = trip.viaArrival(place: t.snap.place, now: now), a.i <= t.i else { return 0 }
         let g = surePlace(now: now)
-        return Double(trip.viaAhead(place: g.place, here: g.here, now: now)?.stayS ?? 0)
+        guard let ahead = trip.viaAhead(place: g.place, here: g.here, now: now), let a = trip.viaArrival(ahead.number, place: t.snap.place, now: now), a.i <= t.i else { return 0 }
+        return Double(ahead.stayS)
     }
 
     /// The first ride ahead that cannot be reached in time by the live times.
@@ -193,11 +193,11 @@ nonisolated extension TripFollower {
             if st.kind == .change {
                 let a = trip.rides[st.from!], b = trip.rides[st.next!], stay = Double(trip.viaStay(at: i))
                 guard a.to.hasForecast(arrival: true) || b.from.hasForecast(arrival: false), let arr = a.to.live(arrival: true), let dep = b.from.live(arrival: false) else { continue }
-                let there = stay > 0 ? trip.viaArrival(place: track?.snap.place, now: now).flatMap { $0.i == i ? $0.t : nil } : nil
+                let there = stay > 0 ? trip.viaArrival(trip.vias(at: st).last?.number, place: track?.snap.place, now: now).flatMap { $0.i == i ? $0.t : nil } : nil
                 if now < dep || now < arr || now < (there ?? arr) + stay, let s = trip.spare(at: i, place: track?.snap.place, now: now), s.seconds < 0 { return st.next }
             } else if st.kind == .walk, let s = trip.viaSpare(at: i, place: track?.snap.place, now: now), s.level == .missed, let n = trip.viaOnward(i) {
                 let there = st.via == .to ? trip.endAt(i, place: track?.snap.place, now: now) : i > 0 ? trip.endAt(i - 1, place: track?.snap.place, now: now) : nil
-                if now < trip.rides[n].from.live(arrival: false) ?? 0 || now < (there ?? 0) + Double(trip.via?.stayS ?? 0) { return n }
+                if now < trip.rides[n].from.live(arrival: false) ?? 0 || now < (there ?? 0) + trip.walkStay(st) { return n }
             }
         }
         return nil
