@@ -12,23 +12,25 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / "ios/Santiago/Resources/Data/Map/tunnels.bin"
 KEPT = pathlib.Path.home() / "Library/Caches/santiago-tunnels"
 NAMES = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "earth", "many", "before", "beforeUp", "tracks", "way", "wayUp",
-         "rooflon", "rooflat", "roofz", "roofKind", "roofHigh", "roofMany", "roofWays", "cornerAt", "cornerFloor", "cornerWay", "cornerUp"]
-SIGNED = {"rooflon", "rooflat", "roofz", "roofWays", "cornerAt", "cornerFloor", "lon", "lat", "z", "wingAt", "wingUp", "before", "beforeUp", "tracks", "way", "wayUp"}
+         "rooflon", "rooflat", "roofz", "roofKind", "roofHigh", "roofMany", "roofWays", "cornerAt", "cornerFloor", "cornerWay", "cornerUp", "through", "throughAt", "throughUp"]
+SIGNED = {"rooflon", "rooflat", "roofz", "roofWays", "cornerAt", "cornerFloor", "throughAt", "throughUp", "lon", "lat", "z", "wingAt", "wingUp", "before", "beforeUp", "tracks", "way", "wayUp"}
 WAYS = ["rail", "narrow", "motorway", "road", "lane", "path"]
 # Name, latitude, longitude, metres above the sea of the floor there, what goes in.
 KNOWN = [("Gotthard, Göschenen", 46.6628, 8.5888, 1106, (0,)), ("Gotthard road, Göschenen", 46.6717, 8.5924, 1065, (2, 3)), ("Gotthard, Airolo", 46.5283, 8.6037, 1142, (0,)), ("Simplon, Brig", 46.3246, 8.0070, 682, (0,)),
          ("Lötschberg, Kandersteg", 46.4783, 7.6669, 1197, (0,)), ("Gotthard base tunnel, Erstfeld, east", 46.8360, 8.6468, 460, (0,)), ("Gotthard base tunnel, Erstfeld, west", 46.8360, 8.6464, 460, (0,)),
          ("Gotthard base tunnel, Bodio", 46.3727, 8.9252, 310, (0,))]
+# Road tunnels one goes through: about where a mouth is, and how long it is, metres (as the Federal Roads Office has them).
+THROUGH = [("Gotthard road", 46.6717, 8.5924, 16_900), ("Seelisberg", 46.961, 8.490, 9_280), ("San Bernardino", 46.465, 9.190, 6_600)]
 OSM = """[out:json][timeout:170];area["ISO3166-1"="CH"][admin_level=2]->.c;(way(area.c)["railway"~"^(rail|light_rail|subway|tram|narrow_gauge)$"]["tunnel"]["tunnel"!="no"];
 way(area.c)["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|motorway_link|trunk_link|primary_link|secondary_link)$"]["tunnel"]["tunnel"!="no"];);out geom;"""
 
 
 def read(data=None):
-    """The columns by their name, and the numbers of fronts, wings, holes, tracks, points, galleries, their corners and more ways."""
+    """The columns by their name, and the numbers of fronts, wings, holes, tracks, points, galleries, their corners and more ways, passages and their places."""
     data = data or FILE.read_bytes()
     raw = zlib.decompress(data[12:], -15)
-    assert data[:4] == b"SNTN" and struct.unpack("<II", data[4:12]) == (2, len(raw))
-    n, at, col = struct.unpack("<8I", raw[:32]), 32, {}
+    assert data[:4] == b"SNTN" and struct.unpack("<II", data[4:12]) == (3, len(raw))
+    n, at, col = struct.unpack("<10I", raw[:40]), 40, {}
     for k in NAMES:
         size, = struct.unpack("<I", raw[at:at + 4])
         b = np.frombuffer(raw[at + 4:at + 4 + size], np.uint8)
@@ -54,7 +56,7 @@ def main():
     a.add_argument("--list", type=int, default=15)
     a.add_argument("--file", type=pathlib.Path, default=FILE)
     o = a.parse_args()
-    c, (n, wings, holes, tracks, points, roofs, corners, ways) = read(o.file.read_bytes())
+    c, (n, wings, holes, tracks, points, roofs, corners, ways, passages, places) = read(o.file.read_bytes())
     lon, lat, z = c["lon"] / 4e6, c["lat"] / 4e6, c["z"] / 100
     of, many = np.repeat(np.arange(n), c["parts"] >> 2), c["many"] >> 3
     assert [len(c[k]) for k in ("lon", "wingAt", "kind", "tracks", "way")] == [n, wings * 4, holes, tracks, points * 2]
@@ -107,7 +109,6 @@ def main():
     limits("gallery's edge", edge.ravel(), -most, most), limits("gallery's width", wide, 2, 45), limits("gallery's way", wide - c["cornerWay"] / 100, 0.01, 45), limits("gallery's roof", c["cornerUp"], 200, 4000), limits("gallery's ceiling", c["roofHigh"], 200, 1200)
     go = np.hypot(*np.diff((edge[:, :2] + edge[:, 2:]) / 2, axis=0).T)
     limits("gallery's step", np.delete(go, at[1:-1] - 1), 0.05, most), limits("gallery's corners", many_, 2, 1e5), limits("gallery's open side", c["roofKind"] >> 3 & 3, 1, 3)
-    for word, k, v in wrong[:o.list]: print(f"  {word}: {'' if k is None else f'{lat[k]:.5f},{lon[k]:.5f}'}  {v:.2f}")
     p = flat(lat, lon)
     missing = 0
     for name, y, x, high, kinds in KNOWN:
@@ -116,6 +117,22 @@ def main():
         good = off[i] < 30 and abs(z[of[i]] - high) < 6
         missing += not good
         print(f"  {'ok     ' if good else 'MISSING'} {name}: {off[i]:.0f} m off, {z[of[i]]:.0f} m above the sea")
+    # Who goes through a tunnel goes on without a step, and no steeper than a road, from one place in the country to another.
+    q, ends_ = np.cumsum(np.column_stack([c["throughAt"].reshape(-1, 2), c["throughUp"]]), 0), np.cumsum(c["through"] >> 3)
+    assert len(q) == places == ends_[-1] and len(ends_) == passages
+    p_, long, steep = flat(q[:, 1] / 4e6, q[:, 0] / 4e6), [], []
+    limits("longitude inside", q[:, 0], 23e6, 43e6), limits("latitude inside", q[:, 1], 182e6, 192e6), limits("height inside", q[:, 2], 1e4, 47e4), limits("places inside", c["through"] >> 3, 2, 1e5), limits("what goes through", c["through"] & 7, 2, 4)
+    for a, b in zip([0, *ends_[:-1]], ends_):
+        run = np.hypot(*np.diff(p_[a:b], axis=0).T)
+        long.append(run.sum()); steep.append(np.max(np.abs(np.diff(q[a:b, 2])) / 100 / np.maximum(run, 3)))
+        if steep[-1] > 0.16 or run.min() < 0.04: wrong.append((f"passage {steep[-1]:.2f} steep, {run.min():.2f} m at least, at {q[a, 1] / 4e6:.5f},{q[a, 0] / 4e6:.5f}", None, long[-1]))
+    print(f"{passages} tunnels one goes through, {places} places, {sum(long) / 1000:.0f} km, the longest {max(long):.0f} m, half of them longer than {np.median(long):.0f} m, at most {max(steep):.3f} steep")
+    for name, y, x, metres in THROUGH:
+        off = np.minimum(*(np.hypot(*(p_[k] - flat([y], [x])).T) for k in (np.concatenate([[0], ends_[:-1]]), ends_ - 1))) + 1e6 * (np.abs(np.array(long) / metres - 1) > 0.03)
+        i = int(off.argmin())
+        missing += (bad := off[i] > 2000)
+        print(f"  {'MISSING' if bad else 'ok     '} through {name}: {off[i]:.0f} m off, {long[i]:.0f} m long")
+    for word, k, v in wrong[:o.list]: print(f"  {word}: {'' if k is None else f'{lat[k]:.5f},{lon[k]:.5f}'}  {v:.2f}")
     if o.osm:
         # (a gallery begins and ends without a front: the middles of its roof's ends are its mouths)
         at = np.concatenate([[0], np.cumsum(c["roofMany"] >> 3)])
