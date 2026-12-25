@@ -213,6 +213,24 @@ nonisolated struct RideHeightsTests {
     }
 
     /// Only between two decks a street stays up without one, and for no more than 20 m: over land at 500 m, decks at 509 m but for a gap.
+    /// The buses 61 and 759 up the ramp from the south and round the ring: for 35 m no deck is in reach of the street their way follows.
+    @Test func aBusStaysOnItsRampAtGlatt() throws {
+        let bridges = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let way = [(47.406303, 8.591530), (47.407197, 8.592159), (47.407513, 8.592411), (47.407662, 8.592560), (47.407701, 8.592592), (47.408376, 8.593123), (47.408528, 8.593266), (47.408563, 8.593306), (47.408724, 8.593538), (47.408751, 8.593591), (47.408882, 8.593861), (47.408906, 8.593917), (47.408928, 8.593976), (47.409055, 8.594327), (47.409087, 8.594374)]
+        let t = try #require(RideTrack(LiveLine(way.map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }), .bus, nil)), land = 429.0
+        let g = RideGround(land: { _ in (land, 0.4) }, rails: { _ in nil }, decks: { p, toward, mode, add in WorldRides.decks(bridges, p, toward, mode, land: { _ in land }, add) })
+        let h = try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).heights
+        var on = 0, without = 0
+        // (without the feet of the ramps: the land is level here, and the step up to the deck is evened)
+        for (k, p) in t.places.enumerated().dropFirst(2).dropLast(4) {
+            var off = Double.infinity
+            g.decks(p, t.toward[k], .bus) { deck, _ in off = min(off, abs(Double(h[k]) - deck)) }
+            guard off < .infinity else { without += 1; #expect(h[k] > 436, "\(p.latitude), \(p.longitude): \(h[k])"); continue }
+            on += 1
+            #expect(off < 0.9, "\(p.latitude), \(p.longitude): \(h[k]) is \(off) m off its deck")
+        }
+        #expect(on > 60 && without >= 5, "\(on) \(without)")
+    }
     @Test func onlyAShortGapIsBridged() throws {
         let t = try Self.way(1000, .bus)
         func heights(_ deck: @escaping @Sendable (Double) -> Double?) throws -> (Double) -> Double {
@@ -222,18 +240,26 @@ nonisolated struct RideHeightsTests {
         // a gap of 15 m: over it
         let short = try heights { (300...497).contains($0) || (513...700).contains($0) ? 509 : nil }
         #expect([400, 495, 505, 515, 600].allSatisfy { abs(short($0) - 509) < 0.5 })
+        // one of 35 m too
+        let wide = try heights { (300...497).contains($0) || (533...700).contains($0) ? 509 : nil }
+        #expect([400, 495, 505, 515, 525, 600].allSatisfy { abs(wide($0) - 509) < 0.5 })
+        // one of 60 m: down
+        let open = try heights { (200...470).contains($0) || (530...800).contains($0) ? 509 : nil }
+        #expect(abs(open(500) - 500) < 2)
         // one of 200 m: down to the land in between
         let long = try heights { $0 < 400 || $0 > 600 ? 509 : nil }
         #expect(abs(long(500) - 500) < 0.5 && abs(long(300) - 509) < 0.5)
         // the last deck ends: down, and as soon as without the rule (a road falls 9 m in 60 m, half of them before the end)
         let end = try heights { (300...600).contains($0) ? 509 : nil }
         #expect(abs(end(650) - 500) < 0.5 && end(605) < 506)
-        // down a ramp to the land, with another bridge 15 m further on over the street, which goes under it
-        let ramp = try heights { x in (300...500).contains(x) ? 509 - max(0, x - 410) / 10 : (515...525).contains(x) ? 507 : nil }
-        #expect([500, 510, 520, 530].allSatisfy { abs(ramp($0) - 500) < 0.8 })
-        // under two bridges, 15 m from one to the next: on the land all the way
-        let under = try heights { (300...310).contains($0) || (325...335).contains($0) ? 507 : nil }
-        #expect([290, 305, 320, 330, 345].allSatisfy { abs(under($0) - 500) < 0.5 })
+        for apart in [15.0, 35] {
+            // down a ramp to the land, with another bridge further on over the street, which goes under it
+            let ramp = try heights { x in (300...500).contains(x) ? 509 - max(0, x - 410) / 10 : (500 + apart...510 + apart).contains(x) ? 507 : nil }
+            #expect([500, 510, 505 + apart, 515 + apart].allSatisfy { abs(ramp($0) - 500) < 0.8 })
+            // under two bridges: on the land all the way
+            let under = try heights { (300...310).contains($0) || (310 + apart...320 + apart).contains($0) ? 507 : nil }
+            #expect([290, 305, 320, 315 + apart, 330 + apart].allSatisfy { abs(under($0) - 500) < 0.5 })
+        }
     }
 
     /// A tunnel in the survey (the line is Zürich Stadelhofen's track 3, the land made up): where the drawn land is hardly over the rails a train is not under the ground. Under a hill it is, as there in truth, and where the land is not known, or only roughly.

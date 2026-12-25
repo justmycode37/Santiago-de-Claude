@@ -242,8 +242,8 @@ nonisolated enum RideProfile {
     /// Whether a track that the survey has in a tunnel lies open in what is drawn: no train fits under land that is less than 3 m over its rails, as at a portal or in a cut. (Zürich Stadelhofen's track 3 is none of these: the drawn hill is 9 to 14 m over it.)
     private static func isOpen(_ t: RideTrack, _ g: RideGround, _ i: Int, _ h: Double) -> Bool { g.land(t.places[i]).map { $0.off < 1.5 && $0.sea - h < 3 } ?? false }
 
-    /// For how many places a street may be without its deck: 20 m.
-    private static let gap = 4
+    /// For how many places a street may be without its deck: 40 m. In less than that none comes down from a bridge and up to the next one.
+    private static let gap = 8
 
     /// Without a survey: the land and the decks, as one line that takes the fewest steps. What goes under a bridge stays under it.
     private static func free(_ t: RideTrack, _ g: RideGround, _ part: Range<Int>, _ onRails: Bool) -> [Double] {
