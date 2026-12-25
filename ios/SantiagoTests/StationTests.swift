@@ -228,8 +228,9 @@ import Testing
         _ = part.prepare(frame(t + 1.0), ctx)
         #expect(part.numbers.coming == 1, "first frame must launch only 1 station under tight limit (got \(part.numbers.coming), limit=\(part.memoryLimit ?? 0))")
 
-        // Frame B (0.2 s later, while `firstRow` is STILL in `coming` and `bytes == 0`): must subtract in-flight `sizes` from `room` and NOT launch a second station.
-        _ = part.prepare(frame(t + 1.2), ctx)
+        // Frame B (0.2 s later after a 10 m pan so `choose()` runs while `firstRow` is STILL in `coming` and `bytes == 0`): must subtract in-flight `sizes` from `room` and NOT launch a second station.
+        let panned = MapCamera(middle: CLLocationCoordinate2D(latitude: zurich.latitude + 0.0001, longitude: zurich.longitude), zoom: 16.0, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        _ = part.prepare(WorldFrame(panned, anchor: anchor, shift: 408, rise: 1, scale: 3, time: t + 1.2), ctx)
         #expect(part.numbers.coming == 1, "must subtract in-flight coming sizes from room so a second station cannot launch and overflow limit (got coming=\(part.numbers.coming))")
 
         // Release `firstRow`: finishes cleanly within `memoryLimit` without hitting `full` or discarding work.
