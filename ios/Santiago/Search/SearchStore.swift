@@ -359,6 +359,8 @@ final class SearchStore {
     func swapEnds() -> TripEnds.Swapped? {
         guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) }) else { return nil }
         if swapped == .sameSpot { flash(Self.sameEnds); return nil }
+        // (the way back goes by the stops on the way the other way round)
+        if swapped == .trip, let journeys = app?.journeys { journeys.via = .chain(journeys.vias.reversed()) }
         return swapped
     }
 
@@ -431,20 +433,16 @@ final class SearchStore {
         return true
     }
 
-    /// Plans the trip there from where you are, for the time that was said beside it (a suggestion of Explore).
-    func planFromHere(to place: AppPlace, at query: JourneyTimeQuery) {
-        guard let app, let ends else { return }
-        ends.startAfresh()
-        let isTrip = ends.choose(place)
-        if isTrip { app.journeys.query = query }
-        showJourneys(isTrip)
-    }
+    /// Plans the trip there from where you are, now or `leaving` then.
+    func planFromHere(to place: AppPlace, leaving: Date? = nil) { planFromHere(to: place, at: leaving.map { .picked(arriveBy: false, $0) }) }
 
-    /// Plans the trip there from where you are, now, whatever was planned before: also where the same trip is on show from earlier.
-    func planFromHere(to place: AppPlace) {
+    /// Plans the trip there from where you are, whatever was planned before: also where the same trip is on show from earlier.
+    /// - Parameter query: the time that was said beside it (a suggestion of Explore, the last way home); nil is now
+    func planFromHere(to place: AppPlace, at query: JourneyTimeQuery?) {
         guard let app else { return }
         ends?.startAfresh()
         plan(to: place)
+        if let query { app.journeys.query = query }
         app.journeys.plan()
         // (a rough start has its own note above the journeys)
         if app.location.location != nil, !app.location.isCurrent { flash(String(localized: "Where you are now is not known yet. Once it is, the trip is planned again.")) }
@@ -470,11 +468,12 @@ final class SearchStore {
     }
 
     /// Says something for a moment, also to VoiceOver; with `undo`, long enough to take it back (`NoticeRules`).
-    func flash(_ text: String, _ kind: SearchNotice.Kind = .info, undo: (() -> Void)? = nil) {
+    /// - Parameter button: what stands on its button in place of "Undo"
+    func flash(_ text: String, _ kind: SearchNotice.Kind = .info, button: String? = nil, undo: (() -> Void)? = nil) {
         let hasUndo = undo != nil, isAssisted = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
         noticeCount += 1
-        notice = SearchNotice(id: noticeCount, text: text, kind: kind, canClose: NoticeRules.canClose(hasUndo: hasUndo, isAssisted: isAssisted), undo: undo)
-        AccessibilityNotification.Announcement(NoticeRules.spoken(text, hasUndo: hasUndo, isAssisted: isAssisted)).post()
+        notice = SearchNotice(id: noticeCount, text: text, kind: kind, canClose: NoticeRules.canClose(hasUndo: hasUndo, isAssisted: isAssisted), button: button, undo: undo)
+        AccessibilityNotification.Announcement(NoticeRules.spoken(text, hasUndo: hasUndo && button == nil, isAssisted: isAssisted)).post()
         if let h = kind.haptic { Haptics.play(h) }
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
@@ -509,6 +508,8 @@ struct SearchNotice: Identifiable {
     var kind: Kind
     /// It stays long, and has a button to put it away.
     var canClose = false
+    /// What stands on its button; nil: "Undo".
+    var button: String?
     var undo: (() -> Void)?
 }
 

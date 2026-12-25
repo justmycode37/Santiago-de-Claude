@@ -26,6 +26,21 @@ It asks only while the page is on show, nothing covering it (`AppModel.isOnShow`
 settings, or when the page is pulled down; never the same card twice within 20 seconds (15 while moving), but for the pull. Leaving the page cancels it, and what was
 cancelled is asked for at once when it is back.
 
+## The last way home
+
+From 17:00 to 04:00, with Home set, a quiet line below the cards says when to leave for the last sensible connection home: "Last way home · Leave by 00:06", in its last half hour
+"Leave in 23 min", then "Time to leave", and "Left at 00:11" once its ride has gone. A tap plans it from here, as much earlier as you have walked on since (`LastWay.departure`).
+
+- `LastConnection` (Journey/Model) finds it, between any two places on the evening of any day: the last whose first ride leaves before 04:00, that goes, and takes at most an hour longer than the quickest. One plan
+  ("arrive by 05:00"), up to three pages before it when that has only cancelled ones or the first trains of the morning.
+- `LastWayStore` asks for it while the app is on screen, whatever page: again after ten minutes or 500 m, each minute from the half hour before it on (delays) or when the server was down (`LastWayAsks`).
+- Nothing is said at home (500 m), on board of something, on the way somewhere, or where home is near enough to walk (the longest walk of Settings). An open journey that arrives in the evening says it for where it goes
+  ([journeys.md](journeys.md)). At home the position is not kept fresh for it either: it looks every ten minutes whether you have gone out.
+- Half an hour before it is time to leave the app says so once, on every page; again when it is more than five minutes sooner than said, or has left already (`LastWayTold`).
+  Who has set the reminder below also hears it before that half hour, where its train is off and it is too late for another reminder, or nothing goes any more.
+- **With the app closed** iOS lets it ask nothing. "Remind me" on the line books a notification for that moment, which says from which stop, and as of when that was known (`LastWayReminder`). It moves with what is
+  heard while the app is open, and goes when you are home or on a journey there, when there is none any more, and when Home is another place. It is not booked by itself: with the app closed nobody would know that you have gone home meanwhile, or that a train is off.
+
 ## Where you are
 
 "Leave in 4 min" is only right from where you are now. `LocationService.goodFix` (`Core/GoodFix.swift`, for every screen that plans from "here") is a fix less than
@@ -45,7 +60,7 @@ switched on for good. Without it the place is asked for at most every five minut
 
 ## Privacy
 
-The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often. The last answers are kept on the device
+The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often; the last way home sends your position and Home, and has its own line there. The last answers are kept on the device
 (`NowKept`, `santiago.now.v1`) until their last connection has gone, twelve hours at most. Clearing the search history or switching off "Remember searches" deletes
 them. "Remove" on a card removes every history entry of that place.
 
@@ -68,10 +83,10 @@ that they all step together, countdowns count to the minute something leaves in,
 
 ## Scenes
 
-`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-rough`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
+`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-rough`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
 is asked for them. The departures below are real.
 
 ## Tests
 
-`NowModelTests` (which cards, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, cancelled, a rough or old fix)
-and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator.
+`NowModelTests` (which cards, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn), `LastConnectionTests` and `LastWayTests` (which one is the last, when it is asked for and told, its reminder) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, cancelled, a rough or old fix)
+, `LastWayStoreTests` (asked, said, booked, moved, opened) and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator.

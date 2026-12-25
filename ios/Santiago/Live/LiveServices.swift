@@ -8,6 +8,8 @@ final class LiveServices {
     let tracking: TrackingStore
     let onboard: OnboardStore
     let reminders: ReminderCenter
+    /// To the last way home, from its notification (`LastWayStore`).
+    var openLastWay: (() -> Void)?
 
     init(app: AppModel, notices: NoticeCenter = SystemNotices(), defaults: UserDefaults? = nil) {
         self.app = app
@@ -69,6 +71,7 @@ final class LiveServices {
     /// A notification was tapped, or one of its buttons: to the journey it is about.
     private func acted(_ a: ReminderCenter.Answer) {
         makeRoom()
+        if a.kind == .home { openLastWay?(); return }
         guard a.kind == .leave || a.kind == .off else {
             // (the app was ended meanwhile: they want it back)
             guard tracking.isTracking else { return tracking.resume(findsAnotherWay: a.action == .replan) }

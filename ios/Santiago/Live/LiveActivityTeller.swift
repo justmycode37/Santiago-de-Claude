@@ -5,7 +5,7 @@ import Foundation
 /// run on between the updates, and it says so where none have come for a while.
 final class TripActivity {
     private var activity: Activity<TripActivityAttributes>?
-    private var pace = ActivityPace()
+    private var pace = ActivityPace(), asks = ActivityAsks()
     private var shift = ClockShift()
     /// The step looked at with "Next", and until when.
     private var ahead: (step: Int, until: ContinuousClock.Instant)?
@@ -28,20 +28,37 @@ final class TripActivity {
         // (its clocks run by the phone's, which may be off)
         state = state.onPhone(ahead: shift.ahead(trip: now, phone: Date().timeIntervalSince1970))
         let clock = ProcessInfo.processInfo.systemUptime
+        // (iOS has ended it, after 8 hours: what it showed is gone, so a new one is due even where nothing has changed)
+        if activity?.activityState == .ended { pace.reset() }
         guard pace.isDue(state, now: clock) else { return }
         // (before the trip nobody tells it anything: it is as old as it should be)
         let content = ActivityContent(state: state, staleDate: Date(timeIntervalSinceNow: max(ActivityPace.staleS, f.trip.start - now - TripFollower.T.liveS + ActivityPace.staleS)))
         if let activity, activity.activityState != .ended {
             Task { await activity.update(content) }
+            pace.told(state, now: clock)
         } else {
-            guard isVisible, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            guard isVisible, let n = asks.ask(now: clock) else { return }
             let words = TripNowWords(destination: f.trip.destination, next: String(localized: "Next"), end: String(localized: "End"), stale: String(localized: "Not updated for a while"),
                                      arrival: String(localized: "Arrival"))
-            activity = try? Activity.request(attributes: TripActivityAttributes(words: words), content: content)
-            guard activity != nil else { return }
+            Task {
+                let new = await Self.request(TripActivityAttributes(words: words), content)
+                guard asks.answered(n, isThere: new != nil, now: ProcessInfo.processInfo.systemUptime) else {
+                    await new?.end(nil, dismissalPolicy: .immediate)
+                    return
+                }
+                guard let new else { return }
+                activity = new
+                pace.told(state, now: clock) // (what has come up meanwhile goes out with the next look)
+            }
         }
-        pace.told(state, now: clock)
     }
+    /// Away from the main thread: iOS may take seconds to refuse one.
+    @concurrent private nonisolated static func request(_ a: TripActivityAttributes, _ content: ActivityContent<TripNow>) async -> Activity<TripActivityAttributes>? {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
+        return try? Activity.request(attributes: a, content: content)
+    }
+    /// The app has come to the front: after a refusal a new one may be asked for at once. (For another journey `end` sees to that.)
+    func mayAskAgain() { asks.reset() }
 
     /// "Next": the step after the one shown; after the last, the present one again.
     func lookAhead(from step: Int, in f: TripFollower) {
@@ -52,6 +69,7 @@ final class TripActivity {
 
     /// It is followed no more. Arrived, it stays until ten minutes after the trip's end (`syncOngoing` of the web), else it goes at once.
     func end(hasArrived: Bool = false, tripEnd: Double = 0, now: Double = 0) {
+        asks.end()
         guard let activity else { return }
         let left = tripEnd + 600 - now, last = pace.shown.map { ActivityContent(state: $0, staleDate: nil) }
         Task { await activity.end(last, dismissalPolicy: hasArrived && left > 0 ? .after(Date(timeIntervalSinceNow: left)) : .immediate) }
