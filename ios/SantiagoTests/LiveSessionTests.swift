@@ -613,7 +613,7 @@ final class LiveSessionTests: XCTestCase {
                 rides = Rides()
                 app = made()
                 app.map.isAway = false
-                app.settings.settings.alightBuzz = isHidden // (in front nothing is played: a simulator has no haptics to play it with)
+                app.settings.settings.tripNotice = isHidden // (in front no Live Activity: the simulator can take 3 s to refuse one, again and again. The alarms are on by the buzz)
                 fromHereToZug()
                 restart(online: { said != .noNetwork }, isDown: said == .noNetwork, knowsNone: said == .unknown)
                 // (half an hour by train, and 200 m on foot)
