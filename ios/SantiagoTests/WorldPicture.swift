@@ -80,8 +80,9 @@ import UniformTypeIdentifiers
                 if !isStill || !isWanted, try isDone() { return true }
             } else {
                 // (what is asked for after the last frame asks for no other)
+                // (a station that came while this slept is there, but has not been drawn: it has asked for a frame)
                 try? await Task.sleep(for: .milliseconds(2))
-                if try isDone() { return true }
+                if !isStill || !isWanted, try isDone() { return true }
             }
         }
         return false
