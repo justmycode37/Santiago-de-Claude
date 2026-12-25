@@ -36,6 +36,21 @@ extension DebugScene {
         "addons": { app, _ in app.openSettings(at: .addons) },
         "addon-detail": { app, id in app.openSettings(at: .addon(Addon(rawValue: id) ?? .events)) },
         "tour": { app, _ in app.wantsOnboarding = true },
+        // tour-page:hello, or with a camera tour-page:hello/46.9483,7.4368,16.6,58,62; tour-page:guide/<second of its journey>
+        "tour-page": { app, text in
+            let parts = text.split(separator: "/").map(String.init), n = (parts.count > 1 ? parts[1] : "").split(separator: ",").compactMap { Double($0) }
+            let page = TourPage.allCases.first { "\($0)" == parts.first } ?? .hello
+            if n.count == 5 { TourStage.station = .init(center: .init(latitude: n[0], longitude: n[1]), zoom: n[2], pitch: n[3], heading: n[4]) }
+            if page == .guide, let t = n.first { TourScreen.moment = t }
+            TourScreen.firstPage = page
+            if page == .guide { app.settings.settings.liveVehicles = false }
+            if page == .search {
+                await DebugScene.plan(app, "Bern>Zermatt")
+                app.journeys.plan()
+                for _ in 0..<60 where app.journeys.journeys.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            }
+            app.wantsOnboarding = true
+        },
         "tour-demo": { app, _ in OnboardingScreen.firstPage = .demo; app.wantsOnboarding = true },
         "tour-speed": { app, _ in OnboardingScreen.firstPage = .speed; app.wantsOnboarding = true },
         "tour-access": { app, _ in OnboardingScreen.firstPage = .access; app.wantsOnboarding = true },
