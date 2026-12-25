@@ -1922,7 +1922,6 @@ import Testing
         try picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
-        picture.fixedBatchLimit = GroundPicture.startBatch
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
@@ -2348,6 +2347,55 @@ import Testing
         try await Task.sleep(for: .milliseconds(80))
         let urlsAfterSwitch = seen.withLock { $0 }
         #expect(!urlsAfterSwitch.contains(where: { $0.contains("/14/8531/5755") }), "stale dark-map pendingScan must be invalidated on look/kind switch (urls=\(urlsAfterSwitch))")
+        feed.rest()
+    }
+
+    /// `TreePart` must wait until terrain height exists (`land.isThere` and `world.height(at: frame.middle) != nil`) before queuing tree tiles,
+    /// so Frame 1 never computes tree visibility at a bogus 0 m elevation or grabs `3d.geo.admin.ch` slow seats ahead of terrain and first buildings.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func treePartWaitsForLandHeightBeforeQueuingTrees() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "tree-wait-land-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let treeReqs = OSAllocatedUnfairLock(initialState: 0)
+        let feed = TileFeed(folder: folder, fetch: { url in
+            if url.path.hasSuffix(".i3dm") { treeReqs.withLock { $0 += 1 } }
+            return (Data(), 404)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        let trees = TreePart()
+        try await land.build(gpu)
+        try await trees.build(gpu)
+        ctx.ground = land
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 16.0, pitch: 60, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
+
+        // Frame 1: before any terrain tile is loaded (`land.isThere == false`, `height == nil`), TreePart must NOT queue any `.i3dm` requests.
+        let cmd1 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd1)
+        _ = trees.prepare(frame, ctx)
+        cmd1.commit(); await cmd1.completed()
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(treeReqs.withLock { $0 } == 0, "TreePart must not queue trees before terrain height exists (got \(treeReqs.withLock { $0 }))")
+
+        // Once Bern's z6 land tile is loaded (`land.isThere == true` and `world.height(at:) != nil`), TreePart queues trees normally.
+        let z6 = LandGrid.key(6, bern)
+        let blob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), z6).blob()
+        let prev = land.version
+        land.store.put(z6, blob, gpu, now: { 1.0 }) {}
+        for _ in 0..<200 where land.version == prev || land.store.slots[z6]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let cmd2 = try #require(queue.makeCommandBuffer())
+        gpu.ring.begin(cmd2)
+        _ = land.prepare(frame, ctx)
+        _ = trees.prepare(frame, ctx)
+        cmd2.commit(); await cmd2.completed()
+        for _ in 0..<100 where treeReqs.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(treeReqs.withLock { $0 } > 0, "TreePart must queue trees once terrain height exists")
         feed.rest()
     }
 }

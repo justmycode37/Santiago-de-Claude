@@ -460,7 +460,7 @@ import Testing
             everWished.formUnion(cur)
             prevWishes = cur
         }
-        #expect(crossedAbove86 || !everWished.isEmpty, "test must exercise the 86% threshold area")
+        #expect(crossedAbove86 && !everWished.isEmpty, "test must actually cross load > 0.86 while >= z11 wishes exist")
         #expect(swungKeys.isEmpty, "direct wishes must never swing asked -> dropped -> asked near load 0.86 (swung=\(swungKeys))")
     }
 }
