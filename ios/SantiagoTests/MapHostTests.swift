@@ -607,6 +607,37 @@ struct MapHostTests {
         #expect(host.showsFlat && host.showsFlatNames && seen() == before.filter { $0.key != way })
     }
 
+    /// Zoomed out in 3D the flat map comes back under the world before its names do: the tiles that come in between have the names all the same.
+    /// (With points of our own, which need no network.)
+    @Test func namesAreInTheTilesThatCameWithoutThem() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        try await inWindow {
+            let style = try #require(host.view.map.style)
+            let source = MLNShapeSource(identifier: "dots", features: (0..<400).map { k in
+                let p = MLNPointFeature()
+                p.coordinate = Self.c(Self.hb.longitude + Double(k % 20 - 10) * 0.004, Self.hb.latitude + Double(k / 20 - 10) * 0.004)
+                return p
+            }, options: nil)
+            style.addSource(source)
+            let dots = MLNCircleStyleLayer(identifier: "dots", source: source), names = MLNSymbolStyleLayer(identifier: "dot-names", source: source)
+            names.iconImageName = NSExpression(forConstantValue: "room|12|12")
+            names.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            style.addLayer(dots)
+            style.addLayer(names)
+            func seen(_ l: MLNStyleLayer) -> Int { host.view.map.visibleFeatures(in: host.view.map.bounds, styleLayerIdentifiers: [l.identifier]).count }
+            func aside() -> Double { ((names.iconTranslation?.constantValue as? NSValue)?.cgVectorValue.dx).map(Double.init) ?? 0 }
+            #expect(await until { seen(dots) > 0 && seen(names) > 0 })
+            let near = seen(dots)
+            host.showsFlatNames = false
+            #expect(aside() > 1e4)
+            model.setCamera(center: Self.hb, zoom: 12, duration: 0)
+            #expect(await until { host.isAtRest && abs(host.frame.zoom - 12) < 0.05 && seen(dots) > near * 4 })
+            host.showsFlatNames = true
+            #expect(aside() == 0)
+            #expect(await until { seen(names) > near * 4 }, "\(seen(names)) names of \(seen(dots)), \(near) from nearby")
+        }
+    }
+
     /// Under the world in 3D the way behind a traveller goes on every second: the flat map gets it when it is seen again.
     @Test func aWayThatMovesOutOfSightIsBroughtLater() async throws {
         #expect(await until { !drawn([]).isEmpty })
