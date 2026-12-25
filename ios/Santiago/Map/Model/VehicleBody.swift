@@ -77,7 +77,8 @@ nonisolated final class VehicleBodies {
         let now = stand ? nil : v.way?.path.flatMap { line($0, from: a == 0 ? start : nil, to: b == 1 ? end : nil) }
         // (a train that turns round stands along the way it came, and leaves with its rear on what lay before its front)
         if let n = next, let l = stand ? behind : now, Self.turnsBack(l, n) { next = nil }
-        if let l = behind, let now, Self.turnsBack(l, now) { behind = nil }
+        // (nor does it lie on the way it came where only a later part of this one is known: that one ended further back)
+        if let l = behind, let now, a > 0 || Self.turnsBack(l, now) { behind = nil }
         guard let h = stand ? next ?? behind : now else { return nil }
         let onBehind = stand && next == nil, total = h.lengthKm, path = stand ? (onBehind ? camePath : nextPath) : v.way?.path
         var onward = !stand && b >= 1 ? next : nil, rear = onBehind ? nil : behind, behindPath = camePath

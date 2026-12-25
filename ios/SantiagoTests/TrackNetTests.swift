@@ -381,6 +381,16 @@ nonisolated struct TrackNetTests {
         #expect(below.ends.map { abs($0 - 60) < 1 } == true)
     }
 
+    /// Of a way the view may show only a later part. The way the train came on ended at the stop, not where that part begins: its rear is not there.
+    @Test func aPartOfAWayDoesNotBeginAtTheStop() throws {
+        let net = try Self.made([Self.line((-3000, 0), (3000, 0))]).net
+        var v = VehicleHop(from: Self.at(0, 0), to: Self.at(2000, 0), dep: 0, arr: 100, nextSeq: 2, way: HopWayData(path: Polyline.encode(Self.usual(400, 2000), precision: Polyline.hopPrecision), start: 0.2), mode: .rail)
+        v.behind = HopWayData(path: Polyline.encode(Self.usual(-1000, 0), precision: Polyline.hopPrecision))
+        v = net.lay(v)
+        let body = try #require(VehicleBodies().body(v, share: 0.21, length: 200, before: nil)), east = body.map { LiveGeo.xy($0, from: Self.at(0, 0)).x }
+        #expect(abs(east[0] - 320) < 2 && abs(east[east.count - 1] - 520) < 2 && abs(LiveGeo.lengthKm(body) - 0.2) < 0.002, "\(east)")
+    }
+
     /// The view shows all of a short way but its first metres: both its ends are led, and what is led of each ends before the other begins.
     @Test(arguments: [0.0, 10, 400]) func bothEndsOfAPartAreLed(before: Double) throws {
         let (net, tracks) = try Self.made([Self.line((-300, 6), (300, 6)), Self.line((300, 6), (380, 0)), Self.line((-300, 0), (380, 0)), Self.line((380, 0), (1300, 0)), Self.line((1300, 0), (1380, 6)),
