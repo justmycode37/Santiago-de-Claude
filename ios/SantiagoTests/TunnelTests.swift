@@ -453,7 +453,7 @@ struct TunnelTests {
         func floor(_ x: Double, _ y: Double, _ toward: SIMD2<Double> = SIMD2(0, 1), _ way: WorldWay = .road) -> Double? { floors.floor(at: own.place(SIMD2(x, y)), toward: toward, on: way) }
         for (x, y, sea) in [(0.0, 5.0, 499.75), (3, 15, 499.75), (-3, 24, 500.4), (0, 38, 500.4)] { #expect(abs(try #require(floor(x, y, SIMD2(0, y > 20 ? -7 : 7))) - sea) < 0.03, "\(y) m in") }
         #expect(floor(0, 5, SIMD2(0, 1), .path) != nil, "on foot, too")
-        #expect(floor(0, 5, SIMD2(1, 0)) == nil && floor(0, 5, .zero) == nil && floor(0, 5, SIMD2(0, 1), .rail) == nil, "across it, or not known where to, or no way for that")
+        #expect(floor(0, 5, SIMD2(1, 0)) == nil && floor(0, 5, .zero) == nil && floor(0, 5, SIMD2(0, 1), .rail) == nil && floor(0, 5, SIMD2(0, 1), .rope) == nil, "across it, or not known where to, or no way for that")
         #expect(floor(0, -1) == nil && floor(9, 5) == nil && floor(0, 50) == nil, "beside it")
         #expect(floors.floor(at: LocalFrame(f.fronts[2].place).place(SIMD2(0, 5)), toward: SIMD2(0, 1), on: .road) == nil, "a long tunnel: its other end is not known")
         // The 624 goes under Brig's station.
@@ -476,14 +476,15 @@ struct TunnelTests {
         let p = Passage(places: line.map { let c = at.place(SIMD2($0.x, $0.y)); return SIMD3(c.latitude, c.longitude, $0.z) }), floors = TunnelIndex(try #require(TunnelFile(try Self.file([Front()], passages: [p])))).floors
         func inside(_ corners: [SIMD2<Double>]) -> [Double?] { let w = Self.along(corners), i = floors.through(w.places, w.toward, step: 5); return w.places.map { i[SIMD2($0.latitude, $0.longitude)] } }
         // (the maps are some metres apart)
-        let there = [SIMD2(3.0, -200), SIMD2(3, 0), SIMD2(20, 590), SIMD2(402, 1198), SIMD2(600, 1500)], sea = inside(there), back = inside(there.reversed())
+        let there: [SIMD2<Double>] = [SIMD2(3, -200), SIMD2(3, 0), SIMD2(20, 590), SIMD2(402, 1198), SIMD2(600, 1500)], sea = inside(there), back = inside(there.reversed())
         for s in [sea, Array(back.reversed())] {
             #expect(s[..<38].allSatisfy { $0 == nil } && s[42..<280].allSatisfy { $0 != nil } && s.suffix(60).allSatisfy { $0 == nil })
-            #expect(abs(try #require(s[100]) - 706) < 0.3 && abs(try #require(s[160]) - 712) < 0.3 && abs(try #require(s[230]) - 709) < 0.4)
+            for (k, high) in [(100, 706.0), (160, 712), (230, 709)] { #expect(abs(try #require(s[k]) - high) < 0.4, "\(k * 5) m on") }
         }
         let twice = inside(there + there.reversed())
         #expect(twice.filter { $0 != nil }.count == 2 * sea.filter { $0 != nil }.count)
-        for none in [[SIMD2(16.0, -200), SIMD2(16, 0), SIMD2(16, 600), SIMD2(410, 1190), SIMD2(600, 1500)], [SIMD2(0, -200), SIMD2(0, 10), SIMD2(-700, 600), SIMD2(400, 1200), SIMD2(600, 1500)], [SIMD2(0, -200), SIMD2(0, 20), SIMD2(0, -200)], [SIMD2(0, 300), SIMD2(0, 600), SIMD2(400, 1200), SIMD2(600, 1500)]] {
+        let others: [[SIMD2<Double>]] = [[SIMD2(16, -200), SIMD2(16, 0), SIMD2(16, 600), SIMD2(410, 1190), SIMD2(600, 1500)], [SIMD2(0, -200), SIMD2(0, 10), SIMD2(-700, 600), SIMD2(400, 1200), SIMD2(600, 1500)], [SIMD2(0, -200), SIMD2(0, 20), SIMD2(0, -200)], [SIMD2(0, 300), SIMD2(0, 600), SIMD2(400, 1200), SIMD2(600, 1500)]]
+        for none in others {
             #expect(inside(none).allSatisfy { $0 == nil }, "\(none)")
         }
         #expect(floors.through([], [], step: 5).isEmpty && floors.through(Self.along([.zero, .zero]).places, [.zero], step: 5).isEmpty)

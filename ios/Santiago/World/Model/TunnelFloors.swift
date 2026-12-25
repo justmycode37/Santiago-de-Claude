@@ -148,6 +148,7 @@ nonisolated extension WorldWay {
         case .rail: t.isRail
         case .road: !t.isRail && t != .path
         case .path: !t.isRail
+        case .rope: false
         }
     }
 }
