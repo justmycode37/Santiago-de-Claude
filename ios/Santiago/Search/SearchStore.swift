@@ -358,6 +358,8 @@ final class SearchStore {
     func swapEnds() -> TripEnds.Swapped? {
         guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) }) else { return nil }
         if swapped == .sameSpot { flash(Self.sameEnds); return nil }
+        // (the way back goes by the stops on the way the other way round)
+        if swapped == .trip, let journeys = app?.journeys { journeys.via = .chain(journeys.vias.reversed()) }
         return swapped
     }
 

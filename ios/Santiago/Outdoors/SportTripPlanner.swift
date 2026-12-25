@@ -8,7 +8,7 @@ import Observation
 @Observable
 final class SportTripPlanner: TripAddon {
     /// Plans journeys on the side; nil: none, or no answer.
-    typealias Plan = (_ from: SportTripPlace, _ to: SportTripPlace, _ q: JourneyTimeQuery, _ via: SportVia?) async -> SportPlans?
+    typealias Plan = (_ from: SportTripPlace, _ to: SportTripPlace, _ q: JourneyTimeQuery, _ vias: [SportVia]) async -> SportPlans?
 
     /// The trip on screen, with its journeys.
     struct Trip {
@@ -16,9 +16,9 @@ final class SportTripPlanner: TripAddon {
         var to: AppPlace
         var query: JourneyTimeQuery
         var plans: SportPlans
-        var via: SportVia?
+        var vias: [SportVia] = []
 
-        func isSame(as o: Trip) -> Bool { from == o.from && to == o.to && query == o.query && via == o.via }
+        func isSame(as o: Trip) -> Bool { from == o.from && to == o.to && query == o.query && vias == o.vias }
     }
 
     private struct Down {
@@ -124,7 +124,7 @@ final class SportTripPlanner: TripAddon {
     private func findDown(_ trip: Trip) async -> Down? {
         await store.ready()
         let from = SportPoint(trip.from.coordinate), to = SportTripPlace(trip.to), near = store.areas(at: from)
-        guard !near.isEmpty, !near.contains(where: { $0.box.contains(to.point, margin: SportGeo.margin) }), !SportTrip.isOnLifts(trip.via, trip.plans),
+        guard !near.isEmpty, !near.contains(where: { $0.box.contains(to.point, margin: SportGeo.margin) }), !trip.vias.contains(where: { SportTrip.isOnLifts($0, trip.plans) }),
               let stop = SportTrip.valleyStop(trip.plans), let valley = SportTripPlace(stop) else { return nil }
         let loaded = await store.load(near)
         // (nearest first, now that their runs are known)
@@ -134,7 +134,7 @@ final class SportTripPlanner: TripAddon {
         let leaving = JourneyTimeQuery(date: SportTrip.downAt(trip.query, now: now(), seconds: seconds))
         var place = valley
         place.id = nil // (from the stop's own spot, not from anywhere in its station)
-        guard !Task.isCancelled, let plans = await plan(place, to, leaving, trip.via) else { return nil }
+        guard !Task.isCancelled, let plans = await plan(place, to, leaving, trip.vias) else { return nil }
         return Down(valley: valley, area: hit.area, ride: hit.seconds, seconds: seconds, plans: plans)
     }
 
@@ -199,14 +199,15 @@ final class SportTripPlanner: TripAddon {
 
     /// The stops near a top that journeys go to, with the way from each.
     private func stops(_ top: SportRouting.Top, _ trip: Trip, _ from: SportTripPlace, _ area: SportArea?, _ routing: SportRouting) async -> [There] {
-        let via = SportTrip.viaToTop(trip.via, top.point), dropped = trip.via != nil && via.via == nil, to = SportPoint(trip.to.coordinate)
-        guard let area, let plans = await plan(from, SportTripPlace(title: "", point: top.point), trip.query, via.via) else { return [] }
+        let last = trip.vias.last, via = SportTrip.viaToTop(last, top.point), dropped = last != nil && via.via == nil, to = SportPoint(trip.to.coordinate)
+        // (the engine leaves a stop on the way out where it is the top itself, but not one of several)
+        guard !dropped || trip.vias.count == 1, let area, let plans = await plan(from, SportTripPlace(title: "", point: top.point), trip.query, dropped ? [] : trip.vias) else { return [] }
         var out: [There] = [], seen: Set<SportPoint> = []
         for j in plans.journeys + (plans.walk.map { [$0] } ?? []) {
             guard let stop = SportTrip.lastStop(j).flatMap(SportTripPlace.init), SportGeo.distM(stop.point, top.point) <= SportGeo.reachM, seen.insert(stop.point).inserted else { continue }
             var through: SportPlans?
-            if SportTrip.goesPast(trip.via, dropped: dropped, stop: stop.point) {
-                through = await plan(from, SportTripPlace(title: "", point: stop.point), trip.query, trip.via)
+            if SportTrip.goesPast(last, dropped: dropped, stop: stop.point) {
+                through = await plan(from, SportTripPlace(title: "", point: stop.point), trip.query, trip.vias)
                 if through == nil { continue }
             }
             guard !Task.isCancelled else { return [] }

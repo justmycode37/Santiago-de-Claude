@@ -34,7 +34,7 @@ final class TrackingStore {
     private(set) var mapFromTraveller: Set<Int> = []
     /// "Looks like you're on the 12 to Bern".
     private(set) var offer: RideOfferText?
-    /// "Have you been to …?", before a new way leaves the via out.
+    /// "Have you been to …?", before a new way leaves a via out.
     private(set) var question: ViaQuestion?
     private(set) var isReplanning = false
     /// The journey that was followed when the app was ended: go on with it?
@@ -658,15 +658,15 @@ final class TrackingStore {
 
     /// "Update route": plans on from the vehicle they are on.
     func takeOffer() {
-        guard let o = ride.take(), let f = follower else { return }
+        guard let o = ride.take(), follower != nil else { return }
         showOffer()
-        ask(f.isViaDone(onBoard: true, now: now)) { [weak self] gone in self?.take(o, isViaDone: gone) }
+        askVias(onBoard: true) { [weak self] been in self?.take(o, been: been) }
     }
-    private func take(_ o: RideWatch.Offer, isViaDone: Bool) {
+    private func take(_ o: RideWatch.Offer, been: Int) {
         guard follower != nil, let own, !ride.isTaking else { return }
         let wasReplanning = isReplanning
         (ride.isTaking, isReplanning) = (true, false)
-        let engine = engine, next = isViaDone ? own.withoutVia : own
+        let engine = engine, next = own.after(been)
         findWay { [weak self] isMine in
             // (the journeys "Replan" has asked for must not come on top of this one)
             if wasReplanning { await self?.app.journeys.settled() }
@@ -691,16 +691,16 @@ final class TrackingStore {
 
     /// "Replan": from where they are, leaving now. The journey followed stays until another one is there.
     func replan() {
-        guard let f = follower, !isReplanning else { return }
-        ask(f.isViaDone(now: now)) { [weak self] gone in self?.replan(isViaDone: gone) }
+        guard follower != nil, !isReplanning else { return }
+        askVias(isHere: true) { [weak self] been in self?.replan(been: been) }
     }
-    private func replan(isViaDone: Bool) {
+    private func replan(been: Int) {
         guard follower != nil, let own, !isReplanning else { return }
         (isReplanning, ride.isTaking) = (true, false)
         findWay { [weak self] isMine in
             guard let self, let f = follower else { return }
             let journeys = app.journeys, at = f.surePlace(now: now)
-            let next = own.ahead(on: f.trip, place: at.place, here: at.here, isViaDone: isViaDone, now: now)
+            let next = own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: now)
             journeys.replan(next, isFromHere: at.here != nil)
             await journeys.settled()
             guard isMine() else { return }
@@ -722,16 +722,22 @@ final class TrackingStore {
     }
 
     static let askS = 10.0
-    /// Asks whether they have been at the via where that may be so; no answer is no.
-    private func ask(_ isNeeded: Bool, then: @escaping (Bool) -> Void) {
+    /// Asks whether they have been at each via where that may be so, from the first up to one they have not been to; `then` gets how many they
+    /// have. No answer is no.
+    /// - Parameters:
+    ///   - isHere: also about one they are at (`TripFollower.isAtVia`)
+    private func askVias(onBoard: Bool = false, isHere: Bool = false, been: Int = 0, then: @escaping (Int) -> Void) {
         // (an earlier question is of a choice they have changed)
         asked += 1
         question = nil
-        guard isNeeded, let via = follower?.trip.via else { return then(false) }
+        guard let f = follower, let vias = f.trip.via?.all, been < vias.count, f.isViaDone(been, onBoard: onBoard, now: now) || (isHere && f.isAtVia(been, now: now)) else { return then(been) }
+        let via = vias[been], next: (Bool) -> Void = { [weak self] yes in
+            if yes { self?.askVias(onBoard: onBoard, isHere: isHere, been: been + 1, then: then) } else { then(been) }
+        }
         let id = asked, answer: (Bool) -> Void = { [weak self] yes in
             guard let self, question?.id == id else { return }
             question = nil
-            then(yes)
+            next(yes)
         }
         question = ViaQuestion(id: id, via: via.place.title, answer: answer)
         AccessibilityNotification.Announcement(String(localized: "Have you been to \(via.place.title)?")).post()

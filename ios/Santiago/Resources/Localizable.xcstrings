@@ -4527,6 +4527,28 @@
         }
       }
     },
+    "A via stop is too close to the start or destination. Remove it, or choose one further away.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Via-Halt liegt zu nah am Start oder am Ziel. Entfernen Sie ihn oder wählen Sie einen weiter entfernten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un arrêt via est trop proche du départ ou de la destination. Retirez-le ou choisissez-en un plus éloigné."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una fermata via è troppo vicina alla partenza o alla destinazione. Rimuoverla o sceglierne una più lontana."
+          }
+        }
+      }
+    },
     "AR": {
       "extractionState": "manual"
     },
@@ -20495,6 +20517,28 @@
         }
       }
     },
+    "Hold a stop and drag it to change the order.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Halten Sie einen Halt gedrückt und ziehen Sie ihn, um die Reihenfolge zu ändern."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenez un arrêt et faites-le glisser pour changer l’ordre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tenere premuta una fermata e trascinarla per cambiare l’ordine."
+          }
+        }
+      }
+    },
     "Hold for Home and Work": {
       "localizations": {
         "de": {
@@ -27040,6 +27084,28 @@
         }
       }
     },
+    "Move down": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach unten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta in basso"
+          }
+        }
+      }
+    },
     "Move the phone more slowly": {
       "localizations": {
         "de": {
@@ -27058,6 +27124,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Muovi l’iPhone più lentamente"
+          }
+        }
+      }
+    },
+    "Move the via stop down": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via-Halt nach unten verschieben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer l’arrêt via vers le bas"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta in basso la fermata via"
+          }
+        }
+      }
+    },
+    "Move the via stop up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via-Halt nach oben verschieben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer l’arrêt via vers le haut"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta in alto la fermata via"
+          }
+        }
+      }
+    },
+    "Move up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach oben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sposta in alto"
           }
         }
       }
@@ -50851,6 +50983,28 @@
         }
       }
     },
+    "Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwei Via-Halte hintereinander liegen in Gehdistanz zueinander. Behalten Sie einen davon, mit einem Aufenthalt, der für beide reicht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deux arrêts via consécutifs sont à distance de marche l’un de l’autre. Gardez-en un seul, avec un temps d’arrêt suffisant pour les deux."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due fermate via consecutive sono raggiungibili a piedi l’una dall’altra. Tenerne una sola, con una sosta sufficiente per entrambe."
+          }
+        }
+      }
+    },
     "Under 1 km": {
       "localizations": {
         "de": {
@@ -51627,6 +51781,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fermata via"
+          }
+        }
+      }
+    },
+    "Via stops": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via-Halte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêts via"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermate via"
           }
         }
       }
@@ -53592,24 +53768,24 @@
         }
       }
     },
-    "When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stop you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.": {
+    "When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stops you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Sie eine Verbindung teilen, bewahrt unser Server sie 400 Tage auf, damit der Link funktioniert: Start und Ziel mit Namen und genauer Position, den Zwischenhalt, den Sie hinzugefügt haben, Zeiten und Fahrten sowie von Ihren Einstellungen das Gehtempo, den längsten Fussweg, die zusätzliche Umsteigezeit und die Verkehrsmittel. Ihre Einstellungen zur Hindernisfreiheit gehören nicht dazu. Wer den Link hat, kann sie sehen."
+            "value": "Wenn Sie eine Verbindung teilen, bewahrt unser Server sie 400 Tage auf, damit der Link funktioniert: Start und Ziel mit Namen und genauer Position, die Zwischenhalte, die Sie hinzugefügt haben, Zeiten und Fahrten sowie von Ihren Einstellungen das Gehtempo, den längsten Fussweg, die zusätzliche Umsteigezeit und die Verkehrsmittel. Ihre Einstellungen zur Hindernisfreiheit gehören nicht dazu. Wer den Link hat, kann sie sehen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quand vous partagez un trajet, notre serveur le conserve 400 jours pour que le lien fonctionne : le départ et l’arrivée avec leur nom et leur position exacte, l’arrêt que vous avez ajouté en route, les heures et les courses, et parmi vos réglages la vitesse de marche, la marche maximale, le temps de correspondance supplémentaire et les moyens de transport. Vos réglages d’accessibilité n’en font pas partie. Toute personne ayant le lien peut le voir."
+            "value": "Quand vous partagez un trajet, notre serveur le conserve 400 jours pour que le lien fonctionne : le départ et l’arrivée avec leur nom et leur position exacte, les arrêts que vous avez ajoutés en route, les heures et les courses, et parmi vos réglages la vitesse de marche, la marche maximale, le temps de correspondance supplémentaire et les moyens de transport. Vos réglages d’accessibilité n’en font pas partie. Toute personne ayant le lien peut le voir."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quando condividi un viaggio, il nostro server lo conserva per 400 giorni perché il link funzioni: partenza e arrivo con nome e posizione esatta, la tappa intermedia che hai aggiunto, orari e corse, e delle tue impostazioni la velocità a piedi, il percorso a piedi più lungo, il tempo di cambio supplementare e i mezzi di trasporto. Le tue impostazioni sull’accessibilità non ne fanno parte. Chiunque abbia il link può vederlo."
+            "value": "Quando condividi un viaggio, il nostro server lo conserva per 400 giorni perché il link funzioni: partenza e arrivo con nome e posizione esatta, le tappe intermedie che hai aggiunto, orari e corse, e delle tue impostazioni la velocità a piedi, il percorso a piedi più lungo, il tempo di cambio supplementare e i mezzi di trasporto. Le tue impostazioni sull’accessibilità non ne fanno parte. Chiunque abbia il link può vederlo."
           }
         }
       }
