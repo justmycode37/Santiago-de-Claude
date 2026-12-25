@@ -792,7 +792,7 @@ final class TrackingStore {
     func goOn(_ id: String, for trip: FollowedTrip? = nil) {
         guard let f = follower, let t = app.journeys.timelines[id] else { return }
         if let trip { own = trip }
-        feel = TripFeel(.success)
+        feel.goOn(from: f.trip, to: t)
         reminders.run(reminders.rules.dropLeave(of: f.trip))
         begin(f.on(t), id: id)
         tick()

@@ -22,10 +22,12 @@ nonisolated extension JourneyTimeline {
 
     /// One from on board is looked for from the stop passed last: early enough to walk to its platform (`ABOARD_LEAD_S`).
     private static let aboardLeadS = 300
+    /// The stop passed last, where a journey from on board starts: wherever the trip was planned from, it is found again from there only.
+    var boarded: JourneyEnd? { rides.first.flatMap { $0.legs[0].onboard && $0.from.quay.hasPos ? JourneyEnd($0.from) : nil } }
     /// The journey on show, to be found again.
     func shown(from: JourneyEnd, to: JourneyEnd, arriveBy: Bool, options: Kante_V1_PlanOptions?) -> SharedJourney {
         let core = journey.coreKey, lead = rides.first?.legs[0].onboard == true ? Self.aboardLeadS : 0
-        return SharedJourney(from: from, to: to, arriveBy: arriveBy, at: arriveBy ? Int(journey.arr) : Int(journey.dep) - lead, rides: journey.ridesKey, options: options,
+        return SharedJourney(from: boarded ?? from, to: to, arriveBy: arriveBy, at: arriveBy ? Int(journey.arr) : Int(journey.dep) - lead, rides: journey.ridesKey, options: options,
                              core: core.isEmpty ? nil : core, via: via)
     }
 

@@ -860,7 +860,10 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.own?.via, rosengarten)
         XCTAssertEqual(tracking.viasAhead().vias, [rosengarten])
         XCTAssertNotEqual(tracking.viasID, before, "a list opened before is of no use any more")
-        XCTAssertEqual(KeptTrip(defaults)?.trip?.via, rosengarten, "and after the app was ended")
+        let kept = try XCTUnwrap(KeptTrip(defaults)), ride = try XCTUnwrap(tracking.trip?.rides.first)
+        XCTAssertEqual(kept.trip?.via, rosengarten, "and after the app was ended")
+        XCTAssertEqual(kept.journey.from, JourneyEnd(ride.from), "found again from the stop passed last, not from where the trip began")
+        XCTAssertEqual(tracking.own?.startsHere, true, "the page still says that")
     }
 
     func testWithoutAWayOnTheJourneyStaysWithItsStops() async throws {

@@ -17,8 +17,10 @@ nonisolated extension TripFollower {
         let t = activeTrack(now: now)
         if t == nil, hasPosition(now: now) { return nil }
         guard let p = progress(now: now), case let st = trip.steps[p.i], st.kind == .ride, trip.gotAt(st) == nil, t?.missed == nil, t?.arrived != true else { return nil }
-        guard t.map({ trip.movedOff(p.i, kmIn: $0.kmIn) }) ?? (now < st.t1 ?? 0) else { return nil }
-        let ride = trip.rides[st.ride!], k = trip.stopKms(p.i).lastIndex { $0 <= p.kmIn + 0.03 } ?? 0
+        let ride = trip.rides[st.ride!]
+        // (a journey planned from on board starts on the vehicle, also while that still stands at its stop)
+        guard t.map({ ride.legs[0].onboard || trip.movedOff(p.i, kmIn: $0.kmIn) }) ?? (now < st.t1 ?? 0) else { return nil }
+        let k = trip.stopKms(p.i).lastIndex { $0 <= p.kmIn + 0.03 } ?? 0
         // (of the line it goes as there)
         let n = ride.seqIndex.lastIndex { ($0.values.min() ?? .max) <= k } ?? 0, calls = ride.seqIndex[n].sorted { $0.key < $1.key }
         guard let next = calls.first(where: { $0.value > k && !ride.stops[$0.value].skipped }), let last = calls.last(where: { $0.value <= k }) else { return nil }

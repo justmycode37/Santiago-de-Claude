@@ -1166,10 +1166,10 @@ final class JourneyStore {
 
     /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed. From where it starts, the walk
     /// to its first stop with it (a saved one, which may be opened anywhere, is from that stop).
-    /// - Parameter followed: the trip it is for: its ends, whatever is on the page
+    /// - Parameter followed: the trip it is for: its ends, whatever is on the page. (On from a vehicle the page still says where the trip began.)
     func keepable(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> SharedJourney {
         var s = shown(t)
-        if let followed { (s.from, s.to) = (followed.from ?? s.from, followed.to) }
+        if let followed { (s.from, s.to) = (t.boarded ?? followed.from ?? s.from, followed.to) }
         s.options = sharedBySender == nil ? nil : s.options
         s.description = t.description
         return s

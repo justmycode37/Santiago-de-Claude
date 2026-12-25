@@ -52,6 +52,7 @@ nonisolated struct Guidance: Sendable, Equatable {
     /// The step it is about.
     var step: Int?
 
+    static func alightKey(_ ride: Int) -> String { "alight|\(ride)" }
     init(kind: Kind, action: Action, key: String, step: Int? = nil) { (self.kind, self.action, self.key, self.step) = (kind, action, key, step) }
 
     // MARK: In words
@@ -278,7 +279,7 @@ nonisolated extension TripFollower {
     /// `ahead`: the stops still to come, without those left out.
     private func onRide(_ i: Int, ahead: [Kante_V1_StopCall], kind: Guidance.Kind, now: Double, edges: Edges) -> Guidance {
         let st = trip.steps[i], r = trip.rides[st.ride!], n = ahead.count, end = n <= 1, from = r.from.stopName, dest = r.to.stopName
-        var g = Guidance(kind: kind, action: end ? .alight : .ride, key: "\(end ? "alight" : "ride")|\(st.ride!)", step: i)
+        var g = Guidance(kind: kind, action: end ? .alight : .ride, key: end ? Guidance.alightKey(st.ride!) : "ride|\(st.ride!)", step: i)
         (g.place, g.line) = (Self.stopLabel(dest, from: from, to: dest), r.line)
         (g.stops, g.arrivesAt, g.late, g.timetable, g.alight) = (n, r.to.live(arrival: true), r.to.lateMinutes(arrival: true), kind == .estimated, end)
         if n > 1 { g.nextStop = Self.stopLabel(ahead[0].stopName, from: from, to: dest) }

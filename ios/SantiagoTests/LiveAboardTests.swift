@@ -39,6 +39,18 @@ final class LiveAboardTests: XCTestCase {
         XCTAssertNil(m.f.gotOff(now: m.now), "there is a position")
     }
 
+    /// They have changed the trip on board, and change it again while the tram still stands at that stop, or has only just left.
+    func testAJourneyFromOnBoardStartsOnTheVehicle() {
+        let q = T.stop(1, "q", "Kornhausplatz", T.at(400, -100), at: dep), r = T.stop(2, "r", "Rosengarten", T.at(400, -800), at: dep + 140),
+            u = T.stop(3, "u", "Ostring", T.at(400, -1600), at: dep + 300)
+        var on = T.ride("11", q, u, via: [r])
+        on.ride.onboard = true
+        var m = Traveller([on, T.walk(.egress, [T.at(400, -1600), T.at(400, -1800)], dep: dep + 300, seconds: 154, from: u)], to: "Home", pin: T.at(400, -1800))
+        m.answer = { _ in .down }
+        for d in stride(from: 0.0, through: 30, by: 10) { m.fix(400, -100 - d, dep + d / 5) }
+        XCTAssertEqual(seqs(m), [1, 2])
+    }
+
     func testWithoutAPositionByTheLiveTimes() {
         var m = board(250)
         m.wait(until: dep + 200)
