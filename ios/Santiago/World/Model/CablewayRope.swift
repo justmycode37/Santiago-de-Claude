@@ -54,6 +54,26 @@ nonisolated struct CablewayRope: Sendable {
         (self.frame, self.spots, half) = (frame, spots, Double(line.gauge) / 2)
     }
 
+    /// One rope drawn taut from a place to another, as low as it can hang and still clear the land: for what runs where no rope is known.
+    /// - Parameter land: metres above the sea of the land; nil: not known yet
+    init?(taut a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D, over land: (CLLocationCoordinate2D) -> Double?) {
+        let frame = LocalFrame(a), way = frame.metres(b), long = simd_length(way)
+        guard long > 20 else { return nil }
+        let n = min(80, max(4, Int(long / 25))), d = way / long
+        var spots: [Spot] = []
+        for i in 0...n {
+            let s = long * Double(i) / Double(n), p = d * s
+            guard let ground = land(frame.place(p)) else { return nil }
+            let new = Spot(p: p, ground: ground, rope: ground + CablewayArm.plain + Self.clear * min(1, min(s, long - s) / 60), kind: i == 0 || i == n ? .station : .bend, foot: ground, right: SIMD2(d.y, -d.x), along: s)
+            // (it touches only what sticks out)
+            while spots.count > 1, case let a = spots[spots.count - 2], case let b = spots[spots.count - 1], (b.rope - a.rope) * (new.along - a.along) <= (new.rope - a.rope) * (b.along - a.along) { spots.removeLast() }
+            spots.append(new)
+        }
+        (self.frame, self.spots, half) = (frame, spots, 0)
+    }
+    /// Metres between the land and a cabin's floor on such a one, away from the stations.
+    private static let clear = 9.0
+
     /// The span a place of the line is in.
     func span(at s: Double) -> Int {
         var (low, up) = (0, spots.count - 1)

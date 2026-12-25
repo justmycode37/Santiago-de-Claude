@@ -25,6 +25,12 @@ nonisolated struct CablewayRide: Sendable {
         (self.rope, self.from, self.to, length) = (rope, from, to, long)
     }
 
+    /// Where no rope is known: straight from station to station, over the land.
+    init?(_ points: [CLLocationCoordinate2D], over land: (CLLocationCoordinate2D) -> Double?) {
+        guard let a = points.first, let b = points.last, let rope = CablewayRope(taut: a, b, over: land) else { return nil }
+        (self.rope, from, to, length) = (rope, 0, rope.length, zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) })
+    }
+
     /// Where the rope is, how high above the sea, and where the ride goes there (one metre, east and north). Before its beginning and beyond its end it goes straight on, level.
     func at(_ metres: Double) -> (place: CLLocationCoordinate2D, sea: Double, toward: SIMD2<Double>) {
         let s = from + (to - from) * min(1, max(0, metres / length)), way = to > from ? 1.0 : -1, beyond = metres < 0 ? metres : max(0, metres - length)
@@ -85,11 +91,20 @@ nonisolated extension CablewayIndex {
 
 /// The rides on ropes that are asked for, by their ways: each is looked for once.
 final class CablewayRides {
-    private var known: [EncodedPath: CablewayRide?] = [:], ways: [RideWay: (heights: RideHeights?, version: Int)] = [:], version = 0
+    private var known: [EncodedPath: CablewayRide?] = [:], ways: [RideWay: (heights: RideHeights?, land: Int?)] = [:], version = 0
 
-    /// nil: it goes on no rope that is known.
-    func heights(of ride: RideWay, _ index: CablewayIndex) -> RideHeights? {
-        if let hit = ways[ride] { return hit.heights }
+    /// - Parameter land: for cabins that go on no rope that is known: they hang on one drawn taut over it, made anew with the land's `version`
+    /// - Returns: nil: it goes on no rope that is known, and nothing can be said of the land yet
+    func heights(of ride: RideWay, _ index: CablewayIndex, over land: (version: Int, height: (CLLocationCoordinate2D) -> Double?)? = nil) -> RideHeights? {
+        if let hit = ways[ride], hit.land == nil || hit.land == land?.version ?? -1 { return hit.heights }
+        var needsLand = false
+        func some(_ path: EncodedPath) -> CablewayRide? {
+            if let known = one(path) { return known }
+            // (a lift stands in a shaft)
+            guard ride.mode == .cableway else { return nil }
+            needsLand = true
+            return land.flatMap { CablewayRide(path.line.points, over: $0.height) }
+        }
         func one(_ path: EncodedPath) -> CablewayRide? {
             if let hit = known[path] { return hit }
             let new = CablewayRide(path.line.points, on: index)
@@ -98,8 +113,8 @@ final class CablewayRides {
         }
         if ways.count > 500 { (ways, known) = ([:], [:]) }
         version += 1
-        let h = one(ride.now).map { RideHeights(on: CablewayWay($0, behind: ride.behind.flatMap(one), next: ride.next.flatMap(one)), ride, version: version) }
-        ways[ride] = (h, version)
+        let h = some(ride.now).map { RideHeights(on: CablewayWay($0, behind: ride.behind.flatMap(some), next: ride.next.flatMap(some)), ride, version: version) }
+        ways[ride] = (h, needsLand ? land?.version ?? -1 : nil)
         return h
     }
 }

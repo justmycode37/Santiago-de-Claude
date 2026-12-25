@@ -207,10 +207,10 @@ final class CablewayRopes {
         index = await task.value
     }
     private let rides = CablewayRides()
-    /// The rope a ride hangs on; nil: none is known, or the file is not read yet.
-    func heights(of ride: RideWay) -> RideHeights? {
+    /// The rope a ride hangs on, or where none is known one over the land; nil: that is not there either, or the file is not read yet.
+    func heights(of ride: RideWay, over ground: (any WorldGround)?) -> RideHeights? {
         guard let index else { return nil }
-        return rides.heights(of: ride, index)
+        return rides.heights(of: ride, index, over: ground.map { g in (g.version, { g.height(at: $0) }) })
     }
     @concurrent private nonisolated static func open(_ file: @Sendable () -> CablewayFile?) async -> CablewayIndex? { file().map(CablewayIndex.init) }
 }

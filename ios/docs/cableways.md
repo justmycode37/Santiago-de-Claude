@@ -17,7 +17,7 @@ Masts, ropes and cabins in the 3D map.
 - *Portal*: two masts and a beam. *Rock*: a low block with saddles. *Bend*: nothing stands there.
 - *Station*: only the wheel the rope goes round and its column, at both ends of what goes round. There is no house but swissBUILDINGS3D's; the rope ends in it.
 
-A mast stands about square to its rope, as real ones do (`lean`: how far its foot is from right under its head), its crossbars level, turned to halve the angle the line makes. It goes 4 m into the ground as that was measured, so nothing has to wait for the land or move when it gets finer.
+A mast stands about square to its rope, as real ones do (`lean`: how far its foot is from right under its head, `foot`: the land there; so the first one of the Säntis is 58 m long, though its rope is 68 m above the land below it), its crossbars level, turned to halve the angle the line makes. It goes 4 m into the ground as that was measured, so nothing has to wait for the land or move when it gets finer.
 
 *Drag lifts and ropeways for goods* are two in three lines, and nobody looks for them from afar: fewer bars, in full from half as far, and masts and ropes to 2.5 km only.
 
@@ -36,7 +36,7 @@ A ride of the timetable's modes cableway and lift looks for its line by its two 
 - **Height**: the rope's, less the cabin's arm (`CablewayArm`: from the floor to the grip, as each model has it; 6.4 m for a plain one). The bar from the roof to the rope is drawn too, so it hangs on something also where the model is a box from afar. It is level, turned as the rope goes, and has no shade under it.
 - **Side**: on the right rope of its direction (`VehicleLayout.Held.rope`). On the flat map it stays on the timetable's way as ever; when the map is tilted it glides over within half a second, as buses do to their decks.
 - **Badge, camera, journey**: the badge stands over the cabin; the camera that follows a cabin goes along at its height (`WorldRenderer.lead`), where before it looked at the ground up to 200 m below; the journey's line of such a ride goes on the rope (`WorldWay.rope`).
-- **No line known**: as before, over the land.
+- **No rope known**: 20 of the timetable's stops, about ten small ropeways of single houses and villages (Oberschan–Hotel Alvier, Tristelen–Hartmanix). No rope or mast is drawn there, but the cabin does not glide along the ground: it goes straight from station to station on a taut line that clears what sticks out of the land, its floor at least 9 m above that away from the stations (`CablewayRope.init(taut:_:over:)`). That height is an assumption. The line of a journey there lies on the land.
 - **Trees** (`CablewayLanes`): the scan has the cut lane nearly everywhere. Of 16 lines through woods crowns reach into the cabins' way at eight, at six of these only one to five, at the two of Kriens–Fräkmüntegg a hundred; how wide a crown is was never measured. Under a cabin's way none is drawn higher than 1.5 m below its floor.
 
 **Cabins that are not in the timetable are not shown.** A gondola lift that runs has cabins all along its rope, and the file knows how many. But the app does not know of a line whether it runs now: the timetable has no such word for most of them, and the lifts' states (`LiftStates`) are asked for only by those who switch that on. A row of cabins over a lift that is closed would be made up.

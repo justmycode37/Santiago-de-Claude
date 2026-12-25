@@ -57,6 +57,33 @@ struct CablewayRideTests {
         #expect(rides.heights(of: other, i) == nil)
     }
 
+    /// Where the file has no rope a cabin goes straight from station to station, over what sticks out of the land, and never on it; anew when the land is another. A lift does not.
+    @Test func whereNoRopeIsKnownItGoesOverTheLand() throws {
+        let i = try Self.index(), path = EncodedPath(Polyline.encode([Self.at(0, 3000), Self.at(800, 3000)], precision: Polyline.hopPrecision)), length = path.line.lengthKm * 1000
+        var ride = RideWay(behind: nil, now: path, next: nil, mode: .cableway, length: length, back: 0)
+        // (a valley, a hill of 60 m in the middle of it, and the other side)
+        func land(_ x: Double) -> Double { 500 + x / 4 - 40 * sin(x / 800 * .pi) + 60 * exp(-pow((x - 400) / 60, 2)) }
+        func height(_ c: CLLocationCoordinate2D) -> Double? { land(Self.frame.metres(c).x) }
+        let rides = CablewayRides()
+        #expect(rides.heights(of: ride, i, over: (1, { _ in nil })) == nil)
+        #expect(rides.heights(of: ride, i, over: (1, height)) == nil)
+        var h = try #require(rides.heights(of: ride, i, over: (2, height)))
+        h.arm = CablewayArm.plain
+        #expect(abs(h.at(0, now: 0).sea - 500) < 0.5 && abs(h.at(length, now: 0).sea - 700) < 0.5)
+        var last = 0.0, slope = Double.infinity
+        for x in stride(from: 0.0, through: length, by: 10) {
+            let sea = h.at(x, now: 0).sea
+            #expect(sea > land(x) - 0.5 && (x < 80 || x > length - 80 || sea > land(x) + 7), "\(x)")
+            // (it bends down over a hill, never up: a taut rope)
+            if x > 0 { #expect(sea - last < slope + 0.01); slope = sea - last }
+            last = sea
+        }
+        #expect(h.at(200, now: 0).sea > land(200) + 25)
+        #expect(rides.heights(of: ride, i, over: (2, height))?.version == h.version && rides.heights(of: ride, i, over: (3, height))?.version != h.version)
+        ride.mode = .lift
+        #expect(rides.heights(of: ride, i, over: (3, height)) == nil)
+    }
+
     /// The timetable has a straight line 10 m beside the stations: in 3D the cabin is under its rope and turned as that goes, on the flat map it stays on its way, and between the two it glides.
     @Test func aCabinIsUnderItsRopeInTheWorldAndOnItsWayOnTheFlatMap() throws {
         let i = try Self.index(), ends = [Self.at(-8, 10), Self.at(706, 70)], rides = CablewayRides(), layout = VehicleLayout()

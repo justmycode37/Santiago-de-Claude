@@ -299,7 +299,7 @@ final class WorldMap: MapWorld {
     /// (made only while somebody sees the world)
     private let rides = WorldRides()
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? {
-        if ride.mode == .cableway || ride.mode == .lift { return renderer.blend > 0 ? CablewayRopes.shared.heights(of: ride) : nil }
+        if ride.mode == .cableway || ride.mode == .lift { return renderer.blend > 0 ? CablewayRopes.shared.heights(of: ride, over: renderer.context.ground) : nil }
         return renderer.blend > 0 ? rides.heights(of: ride, near: metres, renderer.context) : nil
     }
 
