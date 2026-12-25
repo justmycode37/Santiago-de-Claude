@@ -101,6 +101,55 @@ final class StationWayTests: XCTestCase {
         XCTAssertLessThan(OutsideModel.distanceM(end, bern), 3)
     }
 
+    /// The way inside, made up: 30 m and 40 s, up an escalator and then a lift.
+    private func inside(length: Int = 30, seconds: Int = 40) -> StationWalk {
+        let a = south(30), b = south(10)
+        return StationWalk(coordinates: [a, b, bern], levels: [0, 1, 2], length: length, seconds: seconds,
+                           directions: [.init(kind: .stairsUp, text: "Up", coordinates: [a, b], connector: "escalator", from: 0, to: 1),
+                                        .init(kind: .stairsUp, text: "Lift", coordinates: [b, bern], connector: "lift", from: 1, to: 2)],
+                           floors: [], startsAtPlatform: false, endsAtPlatform: false, notice: nil)
+    }
+    /// A street of two points whose every number is `n`.
+    private func street(_ n: UInt32) -> Kante_V1_Walk {
+        .with {
+            $0.durationS = Int32(clamping: n)
+            ($0.distanceM, $0.climbM, $0.descentM) = (n, n, n)
+            ($0.stairsUp, $0.stairsDown, $0.escalators, $0.lifts) = (n, n, n, n)
+            $0.geometry = Polyline.encode([south(300), south(30)])
+            $0.steps = [.with { $0.kind = .walk; $0.from = n; $0.to = n }]
+            $0.covered = [.with { $0.from = n; $0.to = n }]
+            $0.approxEnd = n
+        }
+    }
+
+    func testTheNumbersOfAWalkAddUp() {
+        let old = Kante_V1_Walk.with { $0.kind = .egress; $0.dep = Fx.noon }
+        let w = StationWay(before: street(1), inside: inside(), after: street(1)).walk(for: old)
+        XCTAssertEqual([w.distanceM, w.climbM, w.descentM], [32, 2, 2])
+        XCTAssertEqual([w.stairsUp, w.stairsDown, w.escalators, w.lifts], [2, 2, 3, 3])
+        XCTAssertEqual(w.durationS, 42)
+        XCTAssertEqual([w.dep, w.arr], [Fx.noon, Fx.noon + 42])
+        // (two points of the street before, three inside)
+        XCTAssertEqual(w.steps.map(\.from), [1, 2, 3, 6])
+        XCTAssertEqual(w.steps.map(\.to), [1, 3, 4, 6])
+        XCTAssertEqual(w.covered.map(\.to), [1, 6])
+        XCTAssertEqual(w.approxEnd, 6)
+    }
+
+    /// What is more than a walk can say is the most it can.
+    func testAWalkOfAnyNumbersIsStillAWalk() {
+        let most = UInt32.max, old = Kante_V1_Walk.with { $0.kind = .egress; $0.dep = most - 5 }
+        let w = StationWay(before: street(most), inside: inside(length: .max, seconds: .max), after: street(most)).walk(for: old)
+        XCTAssertEqual([w.distanceM, w.climbM, w.descentM], [most, most, most])
+        XCTAssertEqual([w.stairsUp, w.stairsDown, w.escalators, w.lifts], [most, most, most, most])
+        XCTAssertEqual(w.durationS, Int32.max)
+        XCTAssertEqual([w.dep, w.arr], [most - 5, most])
+        XCTAssertEqual(w.steps.map(\.to), [most, 3, 4, most])
+        XCTAssertEqual(w.covered.map(\.from), [most, most])
+        XCTAssertEqual(w.approxEnd, most)
+        XCTAssertNotNil(WalkParts(w))
+    }
+
     /// In another language the directions are asked for again.
     func testItsWordsBelongToTheQuestion() throws {
         let now = try ask(timeline())

@@ -33,6 +33,12 @@ nonisolated extension JourneyStations {
     }
 }
 
+/// Two numbers of a walk together; where that is more than their type can say, the most it can (or the least).
+private nonisolated func sum<T: FixedWidthInteger>(_ a: T, _ b: T) -> T {
+    let (all, isTooMuch) = a.addingReportingOverflow(b)
+    return !isTooMuch ? all : b > 0 ? .max : .min
+}
+
 /// The answer: the way inside, and the engine's from the start to the station and from there on.
 nonisolated struct StationWay: Sendable {
     var before: Kante_V1_Walk?
@@ -76,20 +82,21 @@ nonisolated struct StationWay: Sendable {
             let at = UInt32(line.count), last = UInt32(line.count + path.count - 1)
             line += path
             out.levels += path.indices.map { $0 < w.levels.count ? w.levels[$0] : Kante_V1_Floor() }
-            out.steps += w.steps.filter { $0.kind != .arrive }.map { s in var s = s; s.from += at; s.to += at; return s }
-            out.covered += w.covered.map { c in var c = c; c.from += at; c.to += at; return c }
+            out.steps += w.steps.filter { $0.kind != .arrive }.map { s in var s = s; (s.from, s.to) = (sum(s.from, at), sum(s.to, at)); return s }
+            out.covered += w.covered.map { c in var c = c; (c.from, c.to) = (sum(c.from, at), sum(c.to, at)); return c }
             // (a part no way is mapped for is a guess at the walk's end, not all of it)
             if isBefore { if w.approximate { out.approxStart = last } else if w.hasApproxStart { out.approxStart = w.approxStart } }
-            else if w.approximate { out.approxEnd = at } else if w.hasApproxEnd { out.approxEnd = at + w.approxEnd }
-            seconds += Int(w.durationS)
-            out.distanceM += w.distanceM; out.climbM += w.climbM; out.descentM += w.descentM
-            out.stairsUp += w.stairsUp; out.stairsDown += w.stairsDown; out.escalators += w.escalators; out.lifts += w.lifts
+            else if w.approximate { out.approxEnd = at } else if w.hasApproxEnd { out.approxEnd = sum(at, w.approxEnd) }
+            seconds = sum(seconds, Int(w.durationS))
+            (out.distanceM, out.climbM, out.descentM) = (sum(out.distanceM, w.distanceM), sum(out.climbM, w.climbM), sum(out.descentM, w.descentM))
+            (out.stairsUp, out.stairsDown) = (sum(out.stairsUp, w.stairsUp), sum(out.stairsDown, w.stairsDown))
+            (out.escalators, out.lifts) = (sum(out.escalators, w.escalators), sum(out.lifts, w.lifts))
             stepFree = stepFree && w.stepFree
         }
 
         if let before { add(before, isBefore: true) }
         addInside(to: &out, &line)
-        seconds += inside.seconds
+        seconds = sum(seconds, inside.seconds)
         if let after { add(after, isBefore: false) }
 
         out.geometry = Polyline.encode(line)
@@ -108,7 +115,7 @@ nonisolated struct StationWay: Sendable {
         let at = line.count, points = inside.coordinates
         line += points
         out.levels += points.indices.map { i in .with { if inside.levels.indices.contains(i) { $0.level = Float(inside.levels[i]) } } }
-        out.distanceM &+= UInt32(clamping: inside.length)
+        out.distanceM = sum(out.distanceM, UInt32(clamping: inside.length))
         var k = 0
         for d in inside.directions {
             // (one follows the other along the line, sharing the point between them)
@@ -117,8 +124,8 @@ nonisolated struct StationWay: Sendable {
             (s.text, s.from, s.to) = (d.text, UInt32(at + k), UInt32(at + end))
             s.kind = Self.kind(d)
             if d.connector != nil, let a = d.from, let b = d.to { (s.level, s.toLevel) = (Float(a), Float(b)) }
-            if s.kind == .escalatorUp || s.kind == .escalatorDown { out.escalators += 1 }
-            if s.kind == .lift { out.lifts += 1 }
+            if s.kind == .escalatorUp || s.kind == .escalatorDown { out.escalators = sum(out.escalators, 1) }
+            if s.kind == .lift { out.lifts = sum(out.lifts, 1) }
             out.steps.append(s)
             k = end
         }
@@ -142,7 +149,7 @@ nonisolated extension Kante_V1_Walk {
         let all = UInt32(max(0, durationS))
         switch old.kind {
         case .access, .fromVia, .direct: (arr, dep) = (old.arr, old.arr >= all ? old.arr - all : 0)
-        default: (dep, arr) = (old.dep, old.dep + all)
+        default: (dep, arr) = (old.dep, sum(old.dep, all))
         }
     }
 }
