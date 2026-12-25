@@ -2424,16 +2424,19 @@ import Testing
         // Release ONE fast land tile: the very first house must start immediately (not after 9 finished land tiles).
         await gate.releaseFast(1)
         for _ in 0..<200 where await gate.activeSlow < 1 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await gate.activeSlow == 1, "first house must start immediately after 1 finished land tile (got \(await gate.activeSlow))")
-        #expect(await gate.startedFast == 16, "no extra fast land tile may start while fast overshoots the trimmed cap (got \(await gate.startedFast))")
+        let slow1 = await gate.activeSlow, fastStarted1 = await gate.startedFast
+        #expect(slow1 == 1, "first house must start immediately after 1 finished land tile (got \(slow1))")
+        #expect(fastStarted1 == 16, "no extra fast land tile may start while fast overshoots the trimmed cap (got \(fastStarted1))")
 
         // Release 1 more fast land tile (14 fast land + 2 slow houses running, filling host3DBareGroundSlowCap), then finish 1 house -> must immediately start a 3rd house.
         await gate.releaseFast(1)
         for _ in 0..<200 where await gate.activeSlow < 2 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await gate.activeFast == 14 && await gate.activeSlow == 2)
+        let fast2 = await gate.activeFast, slow2 = await gate.activeSlow
+        #expect(fast2 == 14 && slow2 == 2)
         await gate.releaseSlow(1)
         for _ in 0..<200 where await gate.startedSlow < 3 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await gate.startedSlow == 3 && await gate.activeSlow == 2, "finished house must be immediately replaced while 14 land + 1 house run (started=\(await gate.startedSlow))")
+        let slowStarted3 = await gate.startedSlow, slow3 = await gate.activeSlow
+        #expect(slowStarted3 == 3 && slow3 == 2, "finished house must be immediately replaced while 14 land + 1 house run (started=\(slowStarted3))")
         feed.rest(); await gate.releaseAll()
 
         // (c): With 16 fast land running, urgent ground active, and NO slow houses queued, finishing 1 fast land tile must NOT start a 17th fast land tile.
@@ -2448,7 +2451,8 @@ import Testing
         await gateC.releaseFast(1)
         for _ in 0..<50 where await gateC.activeFast != 15 { try await Task.sleep(for: .milliseconds(2)) }
         for _ in 0..<10 { await Task.yield() }
-        #expect(await gateC.startedFast == 16 && await gateC.activeFast == 15, "fast land must drain during overshoot when no slow houses are queued (started=\(await gateC.startedFast), active=\(await gateC.activeFast))")
+        let cStarted = await gateC.startedFast, cActive = await gateC.activeFast
+        #expect(cStarted == 16 && cActive == 15, "fast land must drain during overshoot when no slow houses are queued (started=\(cStarted), active=\(cActive))")
         feedC.rest(); await gateC.releaseAll()
     }
 
@@ -2523,12 +2527,14 @@ import Testing
         feed.want(s3D, (0..<20).map { TileQueue.Wish(key: TileKey(12, $0, 0), rank: Float(100 + $0)) })
         for _ in 0..<200 where await gate.active3D < 10 { try await Task.sleep(for: .milliseconds(5)) }
         for _ in 0..<10 { await Task.yield() }
-        #expect(await gate.peak3D == 10, "merging urgent ground onto an in-flight non-ground load must activate bare-ground trim (peak=\(await gate.peak3D))")
+        let mergedPeak = await gate.peak3D
+        #expect(mergedPeak == 10, "merging urgent ground onto an in-flight non-ground load must activate bare-ground trim (peak=\(mergedPeak))")
 
         // 3. Cancel only the urgent ground wish while `sTreeBase` still holds the shared load: all 16 3D seats must reopen immediately.
         feed.want(sGroundBase, [])
         for _ in 0..<200 where await gate.active3D < 16 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await gate.active3D == 16 && await gate.activeShared == 1, "cancelling urgent ground on a shared load must immediately reopen all 16 3D seats while non-ground load continues")
+        let reopen3D = await gate.active3D, stillShared = await gate.activeShared
+        #expect(reopen3D == 16 && stillShared == 1, "cancelling urgent ground on a shared load must immediately reopen all 16 3D seats while non-ground load continues")
         feed.rest(); await gate.releaseAll()
     }
 
@@ -2777,7 +2783,8 @@ import Testing
         for _ in 0..<200 where await townGate.activeGround < 1 { try await Task.sleep(for: .milliseconds(2)) }
         townFeed.want(tLand, [c0, c1, c2, c3].enumerated().map { TileQueue.Wish(key: $0.element, rank: Float(100 + $0.offset)) })
         for _ in 0..<200 where await townGate.requestedLand.count < 5 { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(await townGate.requestedLand.isSuperset(of: [c0, c1, c2, c3]), "flat-town land (4 KB/tile) must not be held back by the bare-ground byte budget")
+        let townReq = await townGate.requestedLand
+        #expect(townReq.isSuperset(of: [c0, c1, c2, c3]), "flat-town land (4 KB/tile) must not be held back by the bare-ground byte budget")
         townFeed.rest(); await townGate.releaseGround()
 
         // (b), (c), (d) Steep Alps (`z9 = 140 KB` > 80 KB budget for 1 urgent ground tile):
@@ -2816,7 +2823,8 @@ import Testing
         // Once urgent ground finishes, every held non-essential Alpine tile starts immediately.
         await alpGate.releaseGround()
         for _ in 0..<200 where !(await alpGate.requestedLand.isSuperset(of: [c1, c2])) { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await alpGate.requestedLand.isSuperset(of: [c1, c2]), "held Alpine land tiles must start immediately once urgent ground finishes")
+        let alpAfter = await alpGate.requestedLand
+        #expect(alpAfter.isSuperset(of: [c1, c2]), "held Alpine land tiles must start immediately once urgent ground finishes")
         alpFeed.rest()
     }
 }
