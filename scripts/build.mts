@@ -132,6 +132,7 @@ export function bundle(
           throw new Error('src/main.ts does not set data-started on <html>: src/inline/start-guard.ts would say the page could not start');
         checkInputs(out.entryPoint, inputs, /^(src\/gen\/kante\/v1\/engine_pb\.js|node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/,
           'imports the engine\'s client as it starts (src/engine-rpc.ts loads it later)');
+        checkInputs(out.entryPoint, inputs, /^src\/station-route\.ts$/, 'imports the station router as it starts (src/station3d.ts loads it later)');
       }
     }
   }
@@ -266,8 +267,17 @@ function checkOfflineMarks(page: string, html: string): void {
       + 'write it as <script src="…"> or <link rel="stylesheet" href="…">, in double quotes, without a query');
   }
 }
+// What stands around a station is drawn from its .solid.js: the pages read neither `shell` nor `shellMesh` of the model beside it.
+const STATION_MODEL = /[\\/]stations3d[\\/][\w-]+\.js$/;
+export const stationModelFile = (text: string) =>
+  text.replace(/,"shell":\[.*?\](?=,"tracks":\[)/, '').replace(/,"shellMesh":\[.*\](?=\};?\s*$)/, '');
 function copy(from: string, to: string): void {
   const a = fs.statSync(from), b = fs.statSync(to, { throwIfNoEntry: false });
+  if (STATION_MODEL.test(from)) {
+    // (ctime: the sizes always differ here, and a file put back from elsewhere may bring an older mtime)
+    if (!b || b.mtimeMs < a.ctimeMs) fs.writeFileSync(to, stationModelFile(fs.readFileSync(from, 'utf8')));
+    return;
+  }
   if (!b || b.size !== a.size || b.mtimeMs < a.mtimeMs) fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
 }
 function copyDir(from: string, to: string): void {
