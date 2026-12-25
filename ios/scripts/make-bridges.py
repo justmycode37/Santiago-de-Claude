@@ -486,7 +486,7 @@ def on(line, e, by):
     return q if e else q[::-1]
 
 
-def led_on(ids, kinds, widths, lines, joined):
+def led_on(ids, kinds, widths, lines, joined, cache):
     """The survey ends a bridge at its abutment, the land's model has a slope there: between them there is a hole of some metres. Ends that hang over the land are led on, as steep as they are, to where the land
     crosses their height; those of roads and rails already when they hang so little that the app would bring them down. When in doubt an end stays as it is: a short gap is better than a deck through a house. So do those the land does not come up to, and those with a word in `bridge-ends.json`.
     - Returns: by piece and end (0, 1), the metres, and the rows of `bridge-ends.json`"""
@@ -524,6 +524,14 @@ def led_on(ids, kinds, widths, lines, joined):
     P, of = np.concatenate(P), np.concatenate(of)
     tree, wide = cKDTree(P[:, :2]), np.array(widths)
 
+    # (what the maps have at a place stays the same from one time to the next)
+    known = pathlib.Path(cache) / "things.json"
+    asked = json.loads(known.read_text()) if known.exists() else {}
+    def there(ring):
+        k = " ".join(f"{v:.1f}" for v in np.ravel(ring))
+        if k not in asked: asked[k] = things(ring)
+        return asked[k]
+
     def why_not(h, u, by):
         i, e = int(h[0]), int(h[1])
         if (ids[i][:8], e) in BY_EYE: return BY_EYE[ids[i][:8], e]
@@ -540,7 +548,7 @@ def led_on(ids, kinds, widths, lines, joined):
         a, by = h[2:4] - h[5:7] * 0.3, by + 0.6
         ring = strip(a, h[5:7], by, widths[i])
         # (what runs across at the deck's own height is the road along the bank)
-        for what, at in crossed(ring, a, a + h[5:7] * by, things(ring)):
+        for what, at in crossed(ring, a, a + h[5:7] * by, there(ring)):
             if what == "house" or what != "water" and -ROOM < np.interp(at - 0.3, t, u) < -2.5: return what
 
     up = np.flatnonzero(last)
@@ -549,8 +557,9 @@ def led_on(ids, kinds, widths, lines, joined):
     a = last[:, None] - 1 + np.arange(21) / 20
     fine = surface((hang[up, None, 2:4] + hang[up, None, 5:7] * a[:, :, None]).reshape(-1, 2)).reshape(a.shape) - hang[up, 4:5] - hang[up, 7:8] * a
     found = [(hang[n], high[n], a[j, max(0, (fine[j] > 0).argmax() - 2)] if (fine[j] > 0).any() else a[j, -1]) for j, n in enumerate(up)]
-    with ThreadPoolExecutor(4) as p:
+    with ThreadPoolExecutor(8) as p:
         words = list(p.map(lambda f: why_not(*f), found))
+    known.write_text(json.dumps(asked))
     grows = collections.defaultdict(list)
     for (h, _, by), w in zip(found, words):
         if not w: grows[int(h[0])].append((by, int(h[1])))
@@ -758,7 +767,7 @@ def make(all_, struct_of, survey, cache):
         grown, rows = {(i, e): by for i, e, by in was["grown"]}, [(tuple(w), r) for w, r in was["rows"]]
         for (i, e), by in grown.items(): flat[i] = on(flat[i], e, by)
     else:
-        grown, rows = led_on(ids, kinds, widths, flat, joined)
+        grown, rows = led_on(ids, kinds, widths, flat, joined, cache)
         kept.write_text(json.dumps({"of": of, "grown": [(i, e, by) for (i, e), by in grown.items()], "rows": rows}))
 
     def longer(i):

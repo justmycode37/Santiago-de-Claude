@@ -7,6 +7,7 @@ A way is looked at wherever the land is far below it: railways and trams all alo
 import collections, pathlib, time, zlib
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
+import bridge_scan
 from swiss_land import heading, land, strip, surface, things
 from swiss_lines import EDITION, Lines, crossings
 
@@ -80,13 +81,14 @@ def painted(all_, road):
     return [PAINTED.get(art.get(int(p[1].strip("{")[:8], 16)), 0.0) if p[2] in (MOTORWAY, ROAD, LANE) else 0.0 for p in all_]
 
 
-def survey(cache):
-    """Rails, roads and waters, with their words."""
+def survey(cache, by_scan=True):
+    """Rails, roads and waters, with their words; the heights of bridges that are off corrected by the laser scan (`bridge_scan.py`)."""
     out = [Lines(cache, n) for n in ("rail", "road", "water")]
     for l in out: l.kinds = {k[:-6]: l.word(k[:-6]) for k in l.t if k.endswith(" words")}
     road = out[1]
     for art, by in APART.items():
         for i in np.flatnonzero((road.kinds["OBJEKTART"] == art) & (road.kinds["RICHTUNGSG"] == "Wahr")): road[i][:, :2] += beside(road[i], by)
+    if by_scan: bridge_scan.apply(out)
     return out
 
 
