@@ -8,18 +8,38 @@ protocol MapWorld: AnyObject {
     var identifier: String { get }
     /// What draws it, made anew for each style: the map puts it over everything of its own.
     func layer() -> MLNStyleLayer
+    /// What looks at the flat map's ground, made anew for each style: the map puts it right above the ground, under its shapes and names. nil: nothing does.
+    func ground() -> MLNStyleLayer?
+    /// It is in the picture, all of it or half faded. (The flat map may go on under it: `MapHost.showsFlat` does not say so.)
+    var isSeen: Bool { get }
+    /// The map has drawn a frame. - Parameter whole: all that belongs to it was there
+    func drawn(whole: Bool)
     /// How high the ground is drawn at a place this moment; 0 on the flat map.
     func height(at c: CLLocationCoordinate2D) -> Double
     /// The same in two steps, for what looks at hundreds of places in each frame: how high above the sea the ground is at a place (nil: not
     /// known), which stays as long as `landVersion` does, and how high that is drawn this moment.
     func land(at c: CLLocationCoordinate2D) -> Double?
     var landVersion: Int { get }
+    /// Another number whenever `stand` may say something else of a place: other land, rails or bridges are drawn.
+    var standVersion: Int { get }
     func up(_ sea: Double) -> Double
     /// How high something that goes along here is drawn this moment, metres above the plane as `height`: on a station's rails, on a bridge, in a tunnel, else on the land.
     /// - Parameters:
     ///   - toward: where it goes, metres east and north, of any length; zero: not known
     ///   - under: it is known to be in a tunnel
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double
+    /// The same in two steps, as `land`: metres above the sea, and how much nearer to the eye than it is it counts as being (`WorldContext.before`); nil: not known.
+    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)?
+    /// How much of the vehicles' bodies the world draws, 0…1: the map draws the rest. Both do while the world comes and goes; of a change it says `MapHost.drivesChanged`.
+    var drives: Double { get }
+    /// It can draw them, and may come at any moment: it is told of them on a tilted map, so that its first picture has them.
+    var takes: Bool { get }
+    /// Where the bodies are from now on. - Parameter now: the map stands still: a frame is wanted for them
+    func drive(_ t: Traffic, now: Bool)
+    /// The heights of a ride's own way, one line from end to end: what a vehicle's parts, its badge and the camera stand by. Asks for them to be made in the background, and gives what there is;
+    /// nil: nothing yet (then `height(at:toward:_:under:)`). To be asked in every frame: what is not asked for any more goes.
+    /// - Parameter metres: where on it the vehicle is: round there it is made on the land there is, and again when finer land has come
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights?
     /// Whether land hides what stands so many metres above the ground at a place.
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
     /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
@@ -47,7 +67,15 @@ protocol MapWorld: AnyObject {
 }
 
 extension MapWorld {
+    func ground() -> MLNStyleLayer? { nil }
+    func drawn(whole: Bool) {}
     func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
     func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
-    func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double { height(at: c) }
+    func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double { stand(at: c, toward: toward, mode, under: under).map { up($0.sea) } ?? 0 }
+    func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? { land(at: c).map { ($0, 1) } }
+    var standVersion: Int { landVersion }
+    var drives: Double { 0 }
+    var takes: Bool { false }
+    func drive(_ t: Traffic, now: Bool) {}
+    func heights(of ride: RideWay, near metres: Double) -> RideHeights? { nil }
 }

@@ -30,6 +30,10 @@ nonisolated struct BridgeFile: Sendable {
         /// What it lies on with others beside it; nil: on its own.
         var body: Int?
         var points: Range<Int>
+        /// No map calls it a bridge: a part of a way that hangs over the land, since the survey has the road below as an underpass (Feldstrasse in Zug).
+        var isCut = false
+        /// What the maps call a tunnel or an underpass goes through below it at the height of the land; a real tunnel is far deeper.
+        var isOpenBelow = false
     }
     /// What several pieces side by side lie on.
     struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int> }
@@ -128,7 +132,7 @@ nonisolated struct BridgeFile: Sendable {
         guard !c.isBroken, on.allSatisfy({ $0 <= m }), widths.allSatisfy({ $0 <= Self.widest }) else { return false }
         for i in 0..<n {
             guard let way = Way(rawValue: ways[i] & 15), let structure = Structure(rawValue: structures[i]) else { return false }
-            pieces.append(Piece(way: way, structure: structure, goesOn: ends(ways[i]), width: Float(widths[i]) / 100, id: ids[i], body: on[i] == 0 ? nil : on[i] - 1, points: ofPieces[i]))
+            pieces.append(Piece(way: way, structure: structure, goesOn: ends(ways[i]), width: Float(widths[i]) / 100, id: ids[i], body: on[i] == 0 ? nil : on[i] - 1, points: ofPieces[i], isCut: ways[i] & 64 != 0, isOpenBelow: ways[i] & 128 != 0))
         }
         points = lines(ofPieces.last!.upperBound, &c)
         c.next()
@@ -167,10 +171,12 @@ nonisolated struct BridgeIndex: Sendable {
         var bodies: [Int32] = [], pieces: [Int32] = []
         /// What they cover of Mercator's square, which may well be more than the square they belong to, and metres above the sea.
         private(set) var rect = MercatorRect(west: 1, north: 1, east: 0, south: 0), low = Double.infinity, high = -Double.infinity
-        fileprivate mutating func cover(_ p: BridgeFile.Point, _ wide: Double) {
-            let q = BridgeFile.place(p), x = LocalFrame.x(q.longitude), y = LocalFrame.y(q.latitude), r = wide / (LocalFrame.equatorM * cos(q.latitude * .pi / 180))
-            rect = MercatorRect(west: min(rect.west, x - r), north: min(rect.north, y - r), east: max(rect.east, x + r), south: max(rect.south, y + r))
-            (low, high) = (min(low, Double(p.z) / 100), max(high, Double(p.z) / 100))
+        /// (from the corners of what lies there: point by point it would take most of the time in which the world is made)
+        fileprivate mutating func cover(_ from: BridgeFile.Point, _ to: BridgeFile.Point, _ wide: Double) {
+            let a = BridgeFile.place(from), b = BridgeFile.place(to), r = wide / (LocalFrame.equatorM * cos(b.latitude * .pi / 180))
+            rect = MercatorRect(west: min(rect.west, LocalFrame.x(a.longitude) - r), north: min(rect.north, LocalFrame.y(b.latitude) - r),
+                                east: max(rect.east, LocalFrame.x(b.longitude) + r), south: max(rect.south, LocalFrame.y(a.latitude) + r))
+            (low, high) = (min(low, Double(from.z) / 100), max(high, Double(to.z) / 100))
         }
     }
     private(set) var cells: [TileKey: Cell] = [:]
@@ -184,19 +190,22 @@ nonisolated struct BridgeIndex: Sendable {
         self.file = file
         let squares = file.bodies.map { Self.key(file.spines[($0.points.lowerBound + $0.points.upperBound) / 2], Self.level) }
         for (i, b) in file.bodies.enumerated() {
+            var from = BridgeFile.Point(repeating: .max), to = BridgeFile.Point(repeating: .min), wide: Int32 = 0
+            for j in b.points { from = simd_min(from, file.spines[j]); to = simd_max(to, file.spines[j]); wide = max(wide, file.sides[j].x, file.sides[j].y) }
             cells[squares[i], default: Cell()].bodies.append(Int32(i))
-            for j in b.points { cells[squares[i]]!.cover(file.spines[j], Double(max(file.sides[j].x, file.sides[j].y)) / 100) }
+            cells[squares[i]]!.cover(from, to, Double(wide) / 100)
         }
         low.reserveCapacity(file.pieces.count)
         high.reserveCapacity(file.pieces.count)
         for (i, p) in file.pieces.enumerated() {
             // (with what it lies on: they come and go together)
             let square = p.body.map { squares[$0] } ?? Self.key(file.points[(p.points.lowerBound + p.points.upperBound) / 2], Self.level)
+            var corner = BridgeFile.Point(repeating: .max), other = BridgeFile.Point(repeating: .min)
+            for j in p.points { corner = simd_min(corner, file.points[j]); other = simd_max(other, file.points[j]) }
             cells[square, default: Cell()].pieces.append(Int32(i))
-            for j in p.points { cells[square]!.cover(file.points[j], Double(p.width) / 2 + 1) }
+            cells[square]!.cover(corner, other, Double(p.width) / 2 + 1)
             ids.append((p.id, square))
-            var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min)
-            for j in p.points { let q = SIMD2(file.points[j].x, file.points[j].y); a = simd_min(a, q); b = simd_max(b, q) }
+            var a = SIMD2(corner.x, corner.y), b = SIMD2(other.x, other.y)
             // (and as far as its edge and a little more, metres in these units: 1 to the north is 2.8 cm, to the east 1.9)
             let room = Double(p.width) / 2 + Self.beside.rails
             a &-= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
@@ -295,6 +304,96 @@ nonisolated struct BridgeIndex: Sendable {
         on(ways, at: p, toward: toward) ?? (toward == .zero ? nil : on(ways, at: p, toward: toward, room: ways == .rails ? Self.beside.rails : Self.beside.others))
     }
     static let beside = (rails: 8.0, others: 4.0)
+
+    /// The decks no map calls a bridge (`Piece.isCut`) that reach into a square, no smaller than some 400 m.
+    func cuts(in k: TileKey) -> [Int] {
+        let up = Self.fine - Int(k.level)
+        guard up >= 0, up < 6 else { return [] }
+        var out: Set<Int32> = []
+        for y in Int(k.y) << up..<(Int(k.y) + 1) << up { for x in Int(k.x) << up..<(Int(k.x) + 1) << up { for i in near[TileKey(Self.fine, x, y)] ?? [] where file.pieces[Int(i)].isCut { out.insert(i) } } }
+        return out.map(Int.init).sorted()
+    }
+
+    /// Whether one of these decks is over a place, or carries what runs there in this direction (not what is still before its end).
+    private func isAt(_ cuts: [Int], _ p: CLLocationCoordinate2D, toward: SIMD2<Double>, on ways: BridgeFile.Ways?) -> Bool {
+        var found = false
+        each(at: p, toward: toward, room: ways == nil ? 0 : 1) { s in if file.pieces[s.piece].isCut, ways.map({ $0.has(file.pieces[s.piece].way) && s.along > 0.8 && s.toLand > 0 }) ?? true { found = true } }
+        return found
+    }
+
+    /// How far a line on the land goes on below the edge of such a deck, metres, so that no gap is seen between its end and the deck's own rails or road.
+    static let under = 2.5
+
+    /// What such decks leave on the land of a line of the flat map's: from where to where, as numbers of its points and parts of the way to the next one. nil: all of it.
+    /// - Parameter at: where its points are
+    func left(_ ways: BridgeFile.Ways, by cuts: [Int], _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> [ClosedRange<Double>]? {
+        guard count > 1, touches(cuts, count, at) else { return nil }
+        var out: [ClosedRange<Double>] = [], from: Double? = 0, any = false, a = at(0)
+        for i in 0..<count - 1 {
+            let b = at(i + 1), d = SIMD2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude) * 111_320, long = simd_length(d), start = a
+            a = b
+            guard long > 0.01 else { continue }
+            func isOn(_ t: Double) -> Bool { isAt(cuts, CLLocationCoordinate2D(latitude: start.latitude + (b.latitude - start.latitude) * t, longitude: start.longitude + (b.longitude - start.longitude) * t), toward: d, on: ways) }
+            let n = min(500, max(1, Int((long / 2).rounded(.up))))
+            for j in 0...n {
+                let t = Double(j) / Double(n), on = isOn(t)
+                guard on == (from != nil) else { continue }
+                // (between the last place and this one: to 10 cm or so)
+                var low = max(0, Double(j - 1) / Double(n)), up = t
+                if j > 0 { for _ in 0..<4 { let m = (low + up) / 2; if isOn(m) == on { up = m } else { low = m } } }
+                if on { if let f = from, Double(i) + up > f { out.append(f...Double(i) + up) }; (from, any) = (nil, true) } else { from = Double(i) + up }
+            }
+        }
+        if let f = from, Double(count - 1) > f { out.append(f...Double(count - 1)) }
+        guard any else { return nil }
+        let m = Metres(count, at)
+        return out.indices.map { k in
+            let r = out[k], a = m.along(r.lowerBound), b = m.along(r.upperBound)
+            // (over a short one a third of it, so that nothing is left to lie on what goes below)
+            let before = k == 0 ? a : a - m.along(out[k - 1].upperBound), after = (k == out.count - 1 ? m.long : m.along(out[k + 1].lowerBound)) - b
+            return (r.lowerBound > 0 ? m.number(a - min(Self.under, before / 3)) : r.lowerBound)...(r.upperBound < Double(count - 1) ? m.number(b + min(Self.under, after / 3)) : r.upperBound)
+        }
+    }
+
+    /// The points of a line as metres along it, and back.
+    private struct Metres {
+        private var at = [0.0]
+        var long: Double { at[at.count - 1] }
+        init(_ count: Int, _ place: (Int) -> CLLocationCoordinate2D) {
+            var a = place(0)
+            for i in 1..<count { let b = place(i); at.append(at[i - 1] + simd_length(SIMD2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude)) * 111_320); a = b }
+        }
+        func along(_ v: Double) -> Double { let i = min(at.count - 2, Int(v)); return at[i] + (at[i + 1] - at[i]) * (v - Double(i)) }
+        func number(_ m: Double) -> Double { let i = min(at.count - 2, max(0, (at.firstIndex { $0 > m } ?? at.count) - 1)), l = at[i + 1] - at[i]; return Double(i) + (l > 0 ? min(1, max(0, (m - at[i]) / l)) : 0) }
+    }
+
+    /// Metres of an underpass between two decks, or between one and its portal, that are open, too: the land is as low there.
+    static let between = 12.0
+
+    /// The parts of a tunnel or an underpass of the flat map's that are none, as such a deck is over them and the land below it is where they are (`Piece.isOpenBelow`): as numbers of its points, as `left` has them.
+    /// The rest of it stays a tunnel: the one of the motorway at Seelisberg is 2 km long in one tile.
+    func open(below cuts: [Int], _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> [ClosedRange<Double>] {
+        let cuts = cuts.filter { file.pieces[$0].isOpenBelow }
+        guard count > 1, touches(cuts, count, at) else { return [] }
+        let m = Metres(count, at), n = min(5000, max(1, Int(m.long.rounded(.up))))
+        guard m.long > 0.01 else { return [] }
+        var out: [ClosedRange<Double>] = []
+        for j in 0...n {
+            let s = m.long * Double(j) / Double(n), v = m.number(s), i = min(count - 2, Int(v)), a = at(i), b = at(i + 1), t = v - Double(i)
+            var isBelow = false
+            each(at: CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t), toward: .zero, room: 0) { isBelow = isBelow || file.pieces[$0.piece].isOpenBelow }
+            guard isBelow else { continue }
+            if let l = out.last, s - l.upperBound <= Self.between { out[out.count - 1] = l.lowerBound...s } else { out.append(s...s) }
+        }
+        return out.map { r in m.number(r.lowerBound <= Self.between ? 0 : r.lowerBound - Self.under)...(r.upperBound >= m.long - Self.between ? Double(count - 1) : m.number(r.upperBound + Self.under)) }
+    }
+
+    private func touches(_ cuts: [Int], _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> Bool {
+        guard !cuts.isEmpty else { return false }
+        var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min)
+        for i in 0..<count { let p = at(i), q = SIMD2(Int32(p.longitude * 4e6), Int32(p.latitude * 4e6)); a = simd_min(a, q); b = simd_max(b, q) }
+        return cuts.contains { low[$0].x <= b.x && low[$0].y <= b.y && high[$0].x >= a.x && high[$0].y >= a.y }
+    }
 
     /// The parts of a line of the flat map's that no deck of this kind carries, as ranges of its points: some bridges are not in the file (no readable shape, or beyond the border).
     /// - Parameter count: how many points it has, two or more; at: where they are

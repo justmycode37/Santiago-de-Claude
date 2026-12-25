@@ -4,30 +4,34 @@ import UIKit
 
 /// The map following the traveller (src/app/follow-cam.ts): them low in the free part, looking ahead, tilted, turned the way they face, as
 /// close as their pace asks. A pinch keeps following, nearer or further; two fingers up or down choose flat or tilted for good; a pan or
-/// a turn of the map stops it until "Back to where you are".
+/// a turn of the map stops it until "Back to where you are". Before the first position of the trip it shows where the trip goes on.
 @Observable
 final class FollowCamera {
     enum State { case off, on, paused }
-    /// Where the traveller is, and what they are on.
-    struct Here {
-        var position: CLLocationCoordinate2D
-        var onRide = false
-        /// Which way the trip goes there.
-        var bearing: Double?
-        /// The ride under way: from boarding to getting off (m), and its stops.
-        var span: (metres: Double, stops: Int)?
-    }
+    typealias Here = FollowCam.Here
 
     private(set) var state = State.off
+    /// The map is where they are, not on its way to a position that has yet to come.
+    private(set) var isHere = false
 
     @ObservationIgnored private let app: AppModel
     /// nil: there is no position to follow now.
     @ObservationIgnored var here: () -> Here? = { nil }
+    /// Where the trip goes on, for as long as nobody knows where they are.
+    @ObservationIgnored var place: () -> Here? = { nil }
     @ObservationIgnored var course: () -> LiveCourse? = { nil }
+    /// It may draw but in the background. (On its way back from there the map counts as seen a moment before. Under a question of the system, as the first
+    /// Start brings them, the app is not active, but the map is seen beside it and goes to them.)
+    @ObservationIgnored var appState: () -> UIApplication.State = { UIApplication.shared.applicationState }
+    /// Nobody has seen where the map was: it goes to them at once, as soon as it may.
+    @ObservationIgnored private var wasUnseen = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var aim: FollowCam.Aim?
     @ObservationIgnored private var bearing: Double?
     @ObservationIgnored private var zoomBias = 0.0
+    @ObservationIgnored private var trustsCompass = true
+    /// Started, and no position has come since.
+    @ObservationIgnored private var isWaiting = false
     /// Fingers are zooming, or (true) tilting: the map is theirs until it rests.
     @ObservationIgnored private var held: Bool?
     @ObservationIgnored private var movedAt = 0.0
@@ -42,16 +46,24 @@ final class FollowCamera {
     }
 
     func start() {
-        if state == .off { (bearing, zoomBias) = (nil, 0) }
+        if state == .off { (bearing, zoomBias, isWaiting) = (nil, 0, true) }
         state = .on
-        (aim, held) = (nil, nil)
+        (aim, held, wasUnseen) = (nil, nil, false)
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.pause() }
         app.map.onTilt = { [weak self] in self?.tilted($0) ?? false }
         loop?.cancel()
         step(first: true)
         loop = Task { [weak self] in
             while !Task.isCancelled {
+                guard let map = self?.app.map else { return }
+                if !map.isSeen {
+                    self?.wasUnseen = true
+                    await map.comesInSight()
+                    if Task.isCancelled { return }
+                    self?.step()
+                }
                 try? await Task.sleep(for: .seconds(FollowCam.everyS))
+                if Task.isCancelled { return }
                 self?.step()
             }
         }
@@ -60,6 +72,7 @@ final class FollowCamera {
     /// The map is the traveller's until "Back to where you are".
     func pause() {
         if state == .on { state = .paused }
+        isHere = false
         loop?.cancel()
         loop = nil
     }
@@ -96,14 +109,24 @@ final class FollowCamera {
     }
 
     private func step(first: Bool = false) {
-        guard state == .on, UIApplication.shared.applicationState == .active, let here = here(), let view = app.map.viewport else { return }
+        guard state == .on, app.map.isSeen, appState() != .background, let view = app.map.viewport else { return }
+        var now = here()
+        // (one from before Start may be of another place)
+        if isWaiting, now?.isOld == true { now = nil }
+        // (they are found: as quickly there as if they had been known at once)
+        let first = first || wasUnseen || (isWaiting && now != nil)
+        guard let here = now ?? (isWaiting ? place() : nil) else { return }
+        if now != nil { isWaiting = false }
+        if isHere != (now != nil) { isHere = now != nil }
         let zoom = FollowCam.zoom(onRide: here.onRide, spanM: here.span?.metres, stops: here.span?.stops ?? .max, width: view.size.width)
         if let held {
             guard !app.map.isTouched, CACurrentMediaTime() - movedAt > Self.restS else { return }
             release(tilted: held, zoom)
         }
-        let facing = app.location.heading.map { FollowCam.Heading(deg: $0, spread: app.location.headingSpread) }
-        let way = FollowCam.heading(onRide: here.onRide, course: course(), compass: facing)
+        trustsCompass = FollowCam.trusts(spread: app.location.headingSpread, before: trustsCompass)
+        let facing = app.location.heading.map { FollowCam.Heading(deg: $0, spread: app.location.headingSpread) }.flatMap { trustsCompass || (here.bearing == nil && !here.isOld) ? $0 : nil }
+        // (where they are not yet, it does not matter how they hold the phone)
+        let way = now == nil ? nil : FollowCam.heading(onRide: here.onRide, course: course(), compass: facing)
         var turn = aim?.bearing ?? view.heading
         if let to = FollowCam.target(onRide: here.onRide, lineBearing: here.bearing, heading: way) {
             bearing = to.deg
@@ -115,6 +138,7 @@ final class FollowCamera {
         let to = FollowCam.Aim(center: center, zoom: z, bearing: turn, pitch: pitch)
         guard first || FollowCam.shouldMove(from: aim, to: to) else { return }
         aim = to
-        app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self)
+        app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: wasUnseen ? 0 : first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self)
+        wasUnseen = false
     }
 }

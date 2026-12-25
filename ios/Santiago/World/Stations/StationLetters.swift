@@ -58,3 +58,25 @@ nonisolated struct StationLetters {
         return t
     }
 }
+
+/// The same for all that is drawn with them: the stations and the stops have one picture between them, made by whoever is built first.
+final class StationAlphabet {
+    private(set) var letters: [Character: StationLetter] = [:], picture: (any MTLTexture)?
+    /// How often it was made, for the tests.
+    private(set) var made = 0
+    private var making: Task<Void, Never>?
+
+    func make(_ device: any MTLDevice) async {
+        if let making { return await making.value }
+        let task = Task {
+            made += 1
+            guard let l = await Self.draw() else { return }
+            picture = await Self.picture(l, device)
+            letters = l.letters
+        }
+        making = task
+        await task.value
+    }
+    @concurrent nonisolated private static func draw() async -> StationLetters? { StationLetters() }
+    @concurrent nonisolated private static func picture(_ l: StationLetters, _ device: any MTLDevice) async -> sending (any MTLTexture)? { l.texture(device) }
+}

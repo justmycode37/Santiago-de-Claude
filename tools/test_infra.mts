@@ -333,7 +333,7 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
     server.close();
     fs.rmSync(parent, { recursive: true, force: true });
   }
-  const names = (ml: string) => bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', platforms: 'p.js', ppocr: 'o.js' }, {}, ml, new Set())
+  const names = (ml: string) => bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', platforms: 'p.js', ppocr: 'o.js', yolox: 'y.js' }, {}, ml, new Set())
     .filter((m) => m.file.endsWith('.js')).map((m) => ({
       file: m.file, ml: (typeof m.content === 'string' ? m.content : Buffer.from(m.content).toString('utf8')).includes(`${ml}/maplibre-gl.mjs`),
     }));
