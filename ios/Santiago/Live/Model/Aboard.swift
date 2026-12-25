@@ -1,0 +1,40 @@
+import CoreLocation
+import Foundation
+
+/// The vehicle the traveller is on, to plan on from it (`aboardNow` of src/app/tracking.ts).
+nonisolated struct Aboard: Sendable {
+    var leg: Kante_V1_RideLeg
+    /// The stop it passed last, and by their numbers in its trip that one and the next.
+    var last: Kante_V1_StopCall
+    var lastSeq: Int
+    var nextSeq: Int
+}
+
+nonisolated extension TripFollower {
+    /// The vehicle they are on: by GPS past the platform they boarded at and not yet where they get off, or, without a position good enough to
+    /// tell (a tunnel), by the live times. nil between vehicles, off the way, and past the last stop before the one they get off at.
+    func aboard(now: Double) -> Aboard? {
+        let t = activeTrack(now: now)
+        if t == nil, hasPosition(now: now) { return nil }
+        guard let p = progress(now: now), case let st = trip.steps[p.i], st.kind == .ride, trip.gotAt(st) == nil, t?.missed == nil, t?.arrived != true else { return nil }
+        guard t.map({ trip.movedOff(p.i, kmIn: $0.kmIn) }) ?? (now < st.t1 ?? 0) else { return nil }
+        let ride = trip.rides[st.ride!], k = trip.stopKms(p.i).lastIndex { $0 <= p.kmIn + 0.03 } ?? 0
+        // (of the line it goes as there)
+        let n = ride.seqIndex.lastIndex { ($0.values.min() ?? .max) <= k } ?? 0, calls = ride.seqIndex[n].sorted { $0.key < $1.key }
+        guard let next = calls.first(where: { $0.value > k && !ride.stops[$0.value].skipped }), let last = calls.last(where: { $0.value <= k }) else { return nil }
+        return Aboard(leg: ride.legs[n], last: ride.stops[k], lastSeq: Int(last.key), nextSeq: Int(next.key))
+    }
+
+    /// Without a position, and on no vehicle: the stop where they got off last by the live times, or are about to (`gotOffAt`).
+    func gotOff(now: Double) -> Kante_V1_StopCall? {
+        guard !hasPosition(now: now) else { return nil }
+        return trip.steps.last { $0.kind == .ride && $0.t0.map { $0 <= now } == true }.map { trip.rides[$0.ride!].to }
+    }
+
+    /// So many vias, from the first, look done with.
+    func viasBehind(onBoard: Bool = false, now: Double) -> Int {
+        var n = 0
+        while isViaDone(n, onBoard: onBoard, now: now) { n += 1 }
+        return n
+    }
+}
