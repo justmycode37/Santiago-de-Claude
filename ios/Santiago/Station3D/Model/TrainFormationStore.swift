@@ -123,7 +123,7 @@ nonisolated final class TrainFormationStore: Sendable {
     /// Bytes of an answer of transport.opendata.ch, far above a board of 40 trains with all their stops.
     static let maxBytes = 16 << 20
     static let fetch: @Sendable (URL) async throws -> (Data, Int) = { url in
-        let (data, response) = try await session.data(for: URLRequest(url: url), upTo: maxBytes)
+        let (data, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: session.configuration.timeoutIntervalForRequest), upTo: maxBytes)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
