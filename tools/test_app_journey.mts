@@ -744,13 +744,13 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       ['live-vehicles.ts', { cap: (s: string) => s, platformOf: (c: { plat: string }) => c.plat, platformWord: () => 'Platform' }],
       ['journey-steps.ts', { movedOff: (_: object, km: number) => km > 0.1,
         dayLabel: () => 'Today', fmtTime: fmtHm, journeyStart: () => T, journeyEnd: () => T + 3600_000,
-        lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: () => '', isRide: () => false, planMs: () => null, viaStep: () => null,
+        lineLabel: (l: { name: string }) => l.name, stopName: (c: { name: string }) => c.name, stopUic: (c: { uic?: string }) => c.uic ?? '', isRide: () => false, planMs: () => null, viaStep: () => null,
       }],
       ['state.ts', { journey: journeyJc, searchState: {}, sheet: {}, tracking: {} }],
       ['map.ts', stub(['map'])], ['toast.ts', stub(['showToast']), SRC_URL], ['location.ts', stub(['askForCompass', 'gpsOn', 'onPosition', 'onPositionError'])],
       ['trip-ends.ts', stub(['setFollowing'])], ['journey-map.ts', stub(['jBody', 'jFoot', 'jHandle', 'jHead', 'journeyEl', 'refreshRouteHighlight'])],
       ['tracking.ts', stub(['journeyProgress'])], ['follow-cam.ts', stub(['followCam', 'pauseFollowCam'])], ['vehicle-follow.ts', stub(['stopFollowing'])],
-      ['sheet.ts', stub(['h', 'kIcon', 'setDetent', 'sheetDetent'])], ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
+      ['sheet.ts', { ...stub(['kIcon', 'setDetent', 'sheetDetent']), h: () => ({ setAttribute: nothing }) }], ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
       ['pill.ts', stub(['fitCoords', 'fitJourney', 'goToStep', 'mapPadding'])], ['geo.ts', stub(['lengthKm']), SRC_URL],
       ['shared-journey.ts', stub(['linkPage', 'namedForAll', 'shareRecord', 'sharedJourneyUrl', 'shortShareUrl']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
       ['pricing-history.ts', stub(['PRICING_HISTORY']), SRC_URL], ['extensions/slots.ts', stub(['SLOTS']), SRC_URL],
@@ -792,6 +792,13 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
       journeyJc.steps = [ride('3')];
       setVis('hidden');
       assert(!!stored && JC.copyFor('Thun') === null, 'fresh trip not shown');
+      // The ticket: a single ride is SBB's first connection from then on; with changes SBB's connections by the same way
+      const leg = (from: [string, string], to: [string, string], mode = 1) => ({ type: 'ride', s: { legs: [{ line: { mode } }], from: { name: from[0], uic: from[1], dep: 1798448000 }, to: { name: to[0], uic: to[1] } } });
+      const O: [string, string] = ['Oberdiessbach', '8508255'], K: [string, string] = ['Konolfingen', '8508202'], B: [string, string] = ['Bern', '8507000'];
+      const ticket = (...steps: object[]) => (journeyJc.steps = steps, decodeURIComponent(JC.ticketLink().href.replace('https://www.sbb.ch', '').replace(/&day=.*moment=dep/, '')));
+      eq(ticket(leg(O, K)), '/en/offer?stops=Oberdiessbach_I8508255~Konolfingen_I8508202&trip=0_0');
+      eq(ticket(leg(O, K), leg(K, B)), '/en?stops=Oberdiessbach_I8508255~Konolfingen_I8508202~Bern_I8507000&via=true');
+      eq(ticket(leg(O, K, 3), leg(K, B)), '/en?stops=Oberdiessbach_I8508255~Bern_I8507000');
     }),
   );
 

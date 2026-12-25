@@ -4063,6 +4063,28 @@
         }
       }
     },
+    "2nd class · %@ with Half Fare": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Klasse · %@ mit Halbtax"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2e classe · %@ avec demi-tarif"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2a classe · %@ con metà-prezzo"
+          }
+        }
+      }
+    },
     "2nd: %@": {
       "localizations": {
         "de": {
