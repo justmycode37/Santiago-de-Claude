@@ -4019,6 +4019,28 @@
         }
       }
     },
+    "2nd class · %@ with Half Fare": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Klasse · %@ mit Halbtax"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2e classe · %@ avec demi-tarif"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2a classe · %@ con metà-prezzo"
+          }
+        }
+      }
+    },
     "2nd class, with wheelchair spaces.": {
       "localizations": {
         "de": {
@@ -4059,28 +4081,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "2a classe."
-          }
-        }
-      }
-    },
-    "2nd class · %@ with Half Fare": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "2. Klasse · %@ mit Halbtax"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "2e classe · %@ avec demi-tarif"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "2a classe · %@ con metà-prezzo"
           }
         }
       }
@@ -20899,6 +20899,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tra %lld m"
+          }
+        }
+      }
+    },
+    "In 3D, how wide bridges are and where their piers stand, in the cantons whose cadastral survey is open.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In 3D, wie breit Brücken sind und wo ihre Pfeiler stehen, in den Kantonen mit offener amtlicher Vermessung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En 3D, la largeur des ponts et l’emplacement de leurs piles, dans les cantons dont la mensuration officielle est ouverte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In 3D, la larghezza dei ponti e la posizione dei loro piloni, nei Cantoni la cui misurazione ufficiale è aperta."
           }
         }
       }
