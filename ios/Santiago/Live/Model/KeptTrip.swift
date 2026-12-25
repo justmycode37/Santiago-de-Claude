@@ -25,6 +25,7 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     func keep(_ defaults: UserDefaults) { Self.keep(defaults) { self } }
     /// Makes and writes it away from the main thread: with a long journey that takes some milliseconds, and it happens all along the way.
     static func keep(_ defaults: UserDefaults, _ make: @escaping @Sendable () -> KeptTrip) {
+        nonisolated(unsafe) let defaults = defaults // (safe from any thread, only not marked so)
         line.async { defaults.set(try? JSONEncoder().encode(make()), forKey: key) }
     }
     static func forget(_ defaults: UserDefaults) { line.sync { defaults.removeObject(forKey: key) } }

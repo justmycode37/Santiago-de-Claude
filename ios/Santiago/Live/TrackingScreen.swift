@@ -34,7 +34,7 @@ struct TrackingScreen: View {
                             VStack(alignment: .leading, spacing: 28) {
                                 VStack(alignment: .leading, spacing: 14) {
                                     TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
-                                    steps(trip)
+                                    steps(trip, list)
                                 }
                                 if !hasHintAtHead { placeHint(isShort: false) }
                                 noticeHint
@@ -45,6 +45,7 @@ struct TrackingScreen: View {
                         .padding(.horizontal, 24)
                         .padding(.top, isPinned && !isWhole ? 12 : 6)
                         .padding(.bottom, 24)
+                        .coordinateSpace(.named(JourneyStepsView.space))
                         .id(TripList.Place.top)
                     }
                     // (there is nothing to scroll at the lowest height: a finger on it pulls the sheet, and with it the journey, up)
@@ -53,6 +54,7 @@ struct TrackingScreen: View {
                     .softEdges()
                     .mask { UnderHead() }
                     .onScrollPhaseChange { _, phase in keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating }
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { keeper.seen = $1 }
                     .task(id: ask) { await go(list) }
                 }
                 .safeAreaBar(edge: .top, spacing: 0) {
@@ -119,11 +121,7 @@ struct TrackingScreen: View {
     /// The list goes to its step, once nobody has it in their hand.
     private func go(_ list: ScrollViewProxy) async {
         let ask = ask, isNew = keeper.done == nil, isResting = keeper.done?.height == ask.height
-        func go(animated: Bool) {
-            withAnimation(animated && !still ? .snappy : nil) {
-                if case .step(let n) = ask.place { list.scrollTo(StepAnchor(step: n), anchor: .top) } else { list.scrollTo(ask.place, anchor: .top) }
-            }
-        }
+        func go(animated: Bool) { withAnimation(animated && !still ? .snappy : nil) { show(ask.place, list) } }
         // (it counts from the first: who takes the list right after that has it)
         if isNew {
             go(animated: false)
@@ -137,12 +135,19 @@ struct TrackingScreen: View {
         keeper.went(to: ask)
     }
 
-    private func steps(_ trip: JourneyTimeline) -> some View {
+    private func show(_ place: TripList.Place, _ list: ScrollViewProxy) {
+        if case .step(let n) = place { list.scrollTo(StepAnchor(step: n), anchor: UnitPoint(x: 0, y: TripList.top(seen: keeper.seen))) } else { list.scrollTo(place, anchor: .top) }
+    }
+
+    private func steps(_ trip: JourneyTimeline, _ list: ScrollViewProxy) -> some View {
         var c = SheetContext(app: app, store: app.journeys, journey: trip.journey, now: Date(timeIntervalSince1970: tracking.now))
         (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
         // (what is behind them is folded where the list begins with what to do now: the step under way comes right after it)
         return JourneyStepsView(timeline: trip, context: c, focus: Binding { tracking.focus } set: { tracking.look(at: $0) }, current: tracking.isArrived ? trip.steps.count : tracking.currentStep,
-                                showsPassed: !ask.folds(folds))
+                                showsPassed: !ask.folds(folds)) { step, _ in
+            // (a delay that comes in, or another text size, makes the rows over it higher: its first line would go under what to do now)
+            if ask.place == .step(step), keeper.stands(at: ask) { show(ask.place, list) }
+        }
     }
 
     /// What keeps the app from saying where to go, and the way to change it; the first one that is so.
@@ -197,7 +202,7 @@ private struct UnderNow: ViewModifier {
 }
 
 /// What is seen of the list: nothing of it behind what to do now, whose large words the system's soft edge alone would leave standing in others, nor
-/// under the grabber.
+/// under the grabber. (A step the list goes to begins below the fade: `TripList.room`.)
 private struct UnderHead: View {
     var body: some View {
         VStack(spacing: 0) {

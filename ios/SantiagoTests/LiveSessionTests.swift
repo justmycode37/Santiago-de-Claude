@@ -1458,12 +1458,15 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.camera.state, .paused, "the map is still theirs")
     }
 
-    /// The sheet of a journey of seven trains, in a window of its own: they are on the sixth, from Dietikon.
-    private func sheetUnderWay() async throws -> (window: UIWindow, live: LiveServices) {
-        let names = ["Olten", "Aarau", "Lenzburg", "Baden", "Wettingen", "Dietikon", "Altstetten", "Zug"]
-        // (ten minutes each, they are on the sixth)
-        let stops = names.indices.map { Town.stop(UInt32($0 + 1), names[$0], names[$0], Town.at(Double($0) * 5000, 0), at: now + (Double($0) - 5.5) * 600) }
-        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", (0..<7).map { Town.ride("r\($0)", stops[$0], stops[$0 + 1]) })), via: nil))
+    /// The sheet of a journey, in a window of its own.
+    /// - Parameters:
+    ///   - ride: the one they are on: the sixth of seven, from Dietikon
+    ///   - left: seconds until it is over
+    private func sheetUnderWay(rides: Int = 7, on ride: Int = 5, left: Double = 300) async throws -> (window: UIWindow, live: LiveServices) {
+        let towns = ["Olten", "Aarau", "Lenzburg", "Baden", "Wettingen", "Dietikon", "Altstetten"], names = (0..<rides).map { towns[$0 % 7] + ($0 < 7 ? "" : " \($0)") } + ["Zug"]
+        // (ten minutes each)
+        let stops = names.indices.map { Town.stop(UInt32($0 + 1), names[$0], names[$0], Town.at(Double($0) * 5000, 0), at: now + Double($0 - ride - 1) * 600 + left) }
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("a", (0..<rides).map { Town.ride("r\($0)", stops[$0], stops[$0 + 1]) })), via: nil))
         app.page = .map
         app.open(.tracking("a"))
         app.sheetHeight = 460 // (there is no sheet around it here, and the steps come up with its height)
@@ -1513,6 +1516,69 @@ final class LiveSessionTests: XCTestCase {
         app.journeys.focusedPart = 1
         window.rootViewController = UIViewController()
         await until("and after the guide") { app.journeys.focusedPart == nil }
+    }
+
+    /// At rest the step under way is seen from its first line on: the ring and the time in it begin under what to do now, and under the list's fading edge.
+    /// The rows over it become higher and lower with the text here, as they do when a delay comes in.
+    func testTheStepUnderWayIsSeenFromItsFirstLine() async throws { try await firstLines() }
+    func testTheStepUnderWayIsSeenFromItsFirstLineOnASmallIPhone() async throws { try await firstLines(CGRect(x: 0, y: 0, width: 375, height: 667)) }
+
+    private func firstLines(_ screen: CGRect? = nil) async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let (window, live) = try await sheetUnderWay(rides: 14, on: 4)
+        defer { live.tracking.stop(); window.isHidden = true }
+        if let screen { window.frame = screen }
+        app.detent = .half
+        await stands("Wettingen", in: window, "at half height")
+        window.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge
+        await stands("Wettingen", in: window, "at half height with large text")
+        live.tracking.look(at: StepFocus(step: 12))
+        await stands("Altstetten", in: window, "the one that was tapped")
+        live.tracking.look(at: nil)
+        window.traitOverrides.preferredContentSizeCategory = .large
+        await stands("Wettingen", in: window, "with the text as it was")
+        app.detent = .large
+        await stands("Wettingen", in: window, "as far up as it goes")
+        for size in [UIContentSizeCategory.accessibilityLarge, .large] {
+            window.traitOverrides.preferredContentSizeCategory = size
+            await stands("Wettingen", in: window, "\(size.rawValue)")
+        }
+        app.detent = .half
+        await stands("Wettingen", in: window, "at half height again")
+    }
+
+    /// The next one too, once the trip has come to it.
+    func testAStepReachedOnTheWayIsSeenFromItsFirstLine() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let (window, live) = try await sheetUnderWay(rides: 14, on: 4, left: 15)
+        defer { live.tracking.stop(); window.isHidden = true }
+        app.detent = .half
+        await until("the list is at the one before") { scrolled(in: window) > 200 }
+        for _ in 0..<300 where live.tracking.currentStep != 10 { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(live.tracking.currentStep, 10, "the next train is under way")
+        await stands("Dietikon", in: window, "after")
+    }
+
+    /// The ring of the ride from `station` comes to stand right under the list's fading edge, and stays there.
+    private func stands(_ station: String, in window: UIWindow, _ what: String, line: UInt = #line) async {
+        /// From the lower edge of what stands over the list.
+        func gap() -> CGFloat? {
+            guard let list = lists(in: window).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return nil }
+            let edge = list.convert(list.bounds, to: nil).minY + list.adjustedContentInset.top, all = VoiceOverTree.frames(in: window)
+            guard let row = all.first(where: { $0.name == station || $0.name.hasPrefix(station + ",") })?.frame else { return nil }
+            return all.filter { $0.name == "Bus" }.map(\.frame.minY).min { abs($0 - row.minY) < abs($1 - row.minY) }.map { $0 - edge }
+        }
+        var last: CGFloat?, same = 0
+        for _ in 0..<100 where same < 6 {
+            try? await Task.sleep(for: .milliseconds(200))
+            let now = gap()
+            same = now != nil && now == last && (10...24).contains(now!) ? same + 1 : 0
+            last = now
+        }
+        XCTAssertGreaterThanOrEqual(last ?? -1000, 10, "\(what): under the edge", line: line)
+        XCTAssertLessThanOrEqual(last ?? 1000, 24, "\(what): too far down", line: line)
     }
 
     /// With the location off that is told with what to do now at the lowest height, which has room for both; at half height all of it after the journey.
