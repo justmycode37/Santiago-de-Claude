@@ -40,6 +40,11 @@ nonisolated final class VehicleLayout {
         var ride: RideWay?, along: [(Double, Double)] = []
         /// The parts to be seen: of a long train that would lie in another one some are left out at an end.
         var seen = 0..<0
+        /// The middle of it as it is drawn: that may be elsewhere than its times say (`VehicleBodies.place`).
+        var middle: CLLocationCoordinate2D {
+            guard let cars, !cars.isEmpty, case let (a, b) = (cars[(cars.count - 1) / 2].0, cars[cars.count / 2].1) else { return shown.coordinate }
+            return CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+        }
         /// Which parts are in a tunnel.
         var tunnel: [Bool] = []
         /// Metres a second.
@@ -117,8 +122,7 @@ nonisolated final class VehicleLayout {
     func middle(of id: String, clock: Double) -> CLLocationCoordinate2D? {
         guard let s = shown[id] else { return nil }
         var at = s.coordinate
-        if let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 || abs(h.aside) > 0.01 || bodies.isShort(s.hop, length: h.len),
-           let m = bodies.middle(s.hop, share: s.f, length: h.len, before: s.before, back: h.back) { at = Self.aside(m.at, toward: m.toward, h.aside) }
+        if let h = held[id], let placedAt, clock - placedAt < 1, let m = bodies.middle(s.hop, share: s.f, length: h.len, before: s.before, back: h.back) { at = Self.aside(m.at, toward: m.toward, h.aside) }
         guard s.change != nil, case let v = LiveGeo.xy(s.eye, from: s.coordinate) else { return at }
         return LiveGeo.offset(at, east: v.x, north: v.y)
     }
@@ -134,7 +138,7 @@ nonisolated final class VehicleLayout {
         items.reserveCapacity(list.count)
         for v in list {
             guard let s = shown[v.id] else { continue }
-            let len = v.make.length, d = seen(s.coordinate, (bodies.isShort(s.hop, length: len) ? len : len / 2) + 10)
+            let len = v.make.length, d = seen(s.coordinate, (bodies.isShort(s.hop, length: len, before: s.before) ? len : len / 2) + 10)
             if d == .no { continue }
             items.append(Item(v: v, s: s, len: len, inset: bodies.inset(s.hop, share: s.f, length: len), near: d == .near))
         }

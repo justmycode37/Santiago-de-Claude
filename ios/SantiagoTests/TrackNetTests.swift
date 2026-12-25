@@ -322,7 +322,7 @@ nonisolated struct TrackNetTests {
             return (e.min()!, e.max()!)
         }
         let stands = try lies(there, 0)
-        #expect(stands.to <= left + 0.1 && stands.to > min(left, 75) - 5, "\(stands)")
+        #expect(stands.to <= left + 0.1 && stands.to > min(left, 75) - 0.5, "\(stands)")
         var last = -Double.infinity, first = Double.infinity
         for i in 0...500 {
             let share = Double(i) / 500, a = try lies(comes, share), b = try lies(goes, share)
@@ -335,6 +335,103 @@ nonisolated struct TrackNetTests {
         }
         let m = try #require(bodies.middle(there, share: 0, length: length, before: nil, back: 0))
         #expect(abs(LiveGeo.xy(m.at, from: Self.at(0, 0)).x - (stands.from + stands.to) / 2) < 0.1, "the camera that goes with it looks at its middle")
+    }
+
+    /// A train at a buffer, `length` metres long, on a way of `total` metres from there to the west: where its easternmost metre is after `gone` metres, kept back by some.
+    private static func atABuffer(_ net: TrackNet, total: Double, length: Double, arrives: Bool = false) throws -> (_ gone: Double, _ back: Double) throws -> (from: Double, to: Double) {
+        let (a, b) = arrives ? (-total, 0.0) : (0, -total), bodies = VehicleBodies()
+        let v = net.lay(VehicleHop(from: at(a, 0), to: at(b, 0), dep: 0, arr: 100, nextSeq: 2, way: HopWayData(path: Polyline.encode([at(a, 0), at(b, 0)], precision: Polyline.hopPrecision)), mode: .rail))
+        return { gone, back in
+            let x = try #require(bodies.body(v, share: gone / total, length: length, before: nil, back: back)).map { LiveGeo.xy($0, from: at(0, 0)).x }
+            return (x.min()!, x.max()!)
+        }
+    }
+
+    /// Kept behind another one it stands still, and does not go back through the buffer it leaves or away from the one it comes to.
+    @Test func atABufferNoTrainIsKeptBackBeyondIt() throws {
+        let net = try Self.made([Self.line((-3000, 0), (0, 0))]).net
+        let goes = try Self.atABuffer(net, total: 2500, length: 150), comes = try Self.atABuffer(net, total: 2500, length: 150, arrives: true)
+        for d in stride(from: 0.0, through: 50, by: 5) {
+            let first = try goes(d, d).to, later = try goes(100 + d, d).to - goes(100, 0).to, last = try comes(2450 + d, d).to - comes(2450, 0).to
+            #expect(abs(first) < 0.1 && abs(later) < 0.1 && abs(last) < 0.1, "\(d): \(first) \(later) \(last)")
+        }
+    }
+
+    /// The same as the map does it, frame by frame: on time, 15 s late (it catches up, and is kept back as it speeds up more slowly than its times), or behind another one that stands at the buffer.
+    @Test(arguments: ["on time", "late", "behind"], [false, true]) func atABufferATrainIsDrawnOnItsTrackAndNeverBack(how: String, isLong: Bool) throws {
+        let net = try Self.made([Self.line((-3000, 0), (0, 0))]).net, layout = VehicleLayout()
+        let make = VehicleMake.of(mode: .rail, category: isLong ? "IC" : "S", operator: "SBB", name: "1")
+        func way(_ a: Double, _ b: Double) -> HopWayData { HopWayData(path: Polyline.encode([Self.at(a, 0), Self.at(b, 0)], precision: Polyline.hopPrecision)) }
+        func hop(_ a: Double, _ b: Double, _ dep: Double, _ arr: Double, _ seq: Int) -> VehicleHop { net.lay(VehicleHop(from: Self.at(a, 0), to: Self.at(b, 0), dep: dep, arr: arr, nextSeq: seq, way: way(a, b), mode: .rail)) }
+        func train(_ id: String, _ hop: VehicleHop) -> MapVehicle { MapVehicle(id: id, hop: hop, make: make, line: ShownLine(category: "S", number: id), headsign: "") }
+        // (with its front to the east as it came, or to the west as it leaves)
+        func stands(_ dep: Double, _ leaves: Bool) -> VehicleHop {
+            var v = VehicleHop(from: Self.at(0, 0), to: Self.at(0, 0), dep: dep, arr: 0, nextSeq: 2, point: Self.at(0, 0), mode: .rail)
+            if leaves { v.onward = OnwardHop(nextSeq: 3, to: Self.at(-2500, 0), dep: dep, arr: dep + 120, way: way(0, -2500)) } else { v.behind = way(-2500, 0) }
+            return net.lay(v)
+        }
+        let goes = hop(0, -2500, 10, 130, 3), comes = hop(-2500, 0, 0, 120, 2)
+        var last: Double?
+        for k in 0..<800 {
+            let t = (how == "behind" ? 80 : 5) + Double(k) / 10
+            let list = how == "behind" ? [train("first", stands(1000, false)), train("it", comes)] : [train("it", t < (how == "late" ? 25 : 10) ? stands(1000, true) : goes)]
+            layout.step(list, at: t, clock: t)
+            let p = try #require(layout.place(list, clock: t) { _, _ in .yes }.first { $0.vehicle.id == "it" }), cars = try #require(p.cars)
+            let ends = [cars[0].0, cars[cars.count - 1].1].map { LiveGeo.xy($0, from: Self.at(0, 0)).x }, m = LiveGeo.xy(try #require(layout.middle(of: "it", clock: t)), from: Self.at(0, 0)).x
+            let on = how == "behind" ? m - (last ?? m) : (last ?? m) - m
+            #expect(ends.max()! < 0.1 && on > -0.01 && on < 5, "\(t): \(ends) \(on)")
+            #expect(abs(m - (ends[0] + ends[1]) / 2) < 0.2 && LiveGeo.distM(p.middle, Self.at(m, 0)) < make.length / 10, "\(t)")
+            last = m
+        }
+        let ended = try #require(last)
+        #expect(how == "behind" ? ended < -1.5 * make.length && ended > -1.5 * make.length - 20 : ended < -1000, "\(ended)")
+    }
+
+    /// It is seen to go when it leaves and to halt when it arrives, however long it is: at half its pace at first.
+    @Test(arguments: [50.0, 150, 310]) func aTrainLeavesABufferAndHaltsBeforeItOnTime(length: Double) throws {
+        let net = try Self.made([Self.line((-3000, 0), (0, 0))]).net
+        let goes = try Self.atABuffer(net, total: 2500, length: length), comes = try Self.atABuffer(net, total: 2500, length: length, arrives: true)
+        for d in [2.0, 5, 20, 60] {
+            let gone = try -goes(d, 0).to, left = try -comes(2500 - d, 0).to
+            #expect(gone > 0.45 * d && left > 0.45 * d, "\(d): \(gone) \(left)")
+        }
+    }
+
+    /// The next stop is nearer than the train is long: it still stands before the buffer, and between two of them within both, as long as there is that much track.
+    @Test func onAShortWayATrainStandsBeforeTheBufferToo() throws {
+        let one = try Self.atABuffer(Self.made([Self.line((-3000, 0), (0, 0))]).net, total: 200, length: 310)
+        let two = try Self.atABuffer(Self.made([Self.line((-250, 0), (0, 0))]).net, total: 250, length: 200), long = try Self.atABuffer(Self.made([Self.line((-250, 0), (0, 0))]).net, total: 250, length: 300)
+        var last = [0.0, 0]
+        for d in stride(from: 0.0, through: 200, by: 2) {
+            let a = try one(d, 0), b = try two(d * 1.25, 0), c = try long(d * 1.25, 0)
+            #expect(a.to < 0.1 && b.to < 0.1 && b.from > -250.1, "\(d): \(a) \(b)")
+            #expect(a.to < last[0] + 0.1 && b.to < last[1] + 0.1, "never back")
+            #expect(abs(c.to - 25) < 0.5 && abs(c.from + 275) < 0.5, "too long for all there is: as far beyond one end as the other")
+            last = [a.to, b.to]
+        }
+        let (a, b, c, d) = (try one(0, 0).to, try one(200, 0).to, try two(0, 0).to, try two(250, 0).from)
+        #expect(abs(a) < 0.1 && abs(b + 45) < 0.5 && abs(c) < 0.1 && abs(d + 250) < 0.1, "from the buffer to where it halts, or to the other one")
+    }
+
+    /// It has come to its last stop, at a buffer, and the answers say no more of the way it came: the camera still looks at its middle, and it is drawn as far as it reaches.
+    @Test func atItsLastStopTheCameraIsAtTheTrainsMiddle() throws {
+        let net = try Self.made([Self.line((-3000, 0), (0, 0))]).net, make = VehicleMake.of(mode: .rail, category: "IC", operator: "SBB", name: "IC 1"), layout = VehicleLayout()
+        let way = HopWayData(path: Polyline.encode([Self.at(-1000, 0), Self.at(0, 0)], precision: Polyline.hopPrecision))
+        let comes = net.lay(VehicleHop(from: Self.at(-1000, 0), to: Self.at(0, 0), dep: 0, arr: 60, nextSeq: 2, way: way, mode: .rail))
+        let there = VehicleHop(from: Self.at(0, 0), to: Self.at(0, 0), dep: 0, arr: 60, nextSeq: 2, point: Self.at(0, 0), mode: .rail)
+        var reach = 0.0, last: Double?
+        for t in stride(from: 40.0, through: 90, by: 0.1) {
+            let v = MapVehicle(id: "a", hop: t < 65 ? comes : there, make: make, line: ShownLine(category: "IC", number: "1"), headsign: "")
+            layout.step([v], at: t, clock: t)
+            let p = try #require(layout.place([v], clock: t) { _, r in reach = r; return .yes }.first), cars = try #require(p.cars)
+            let ends = [cars[0].0, cars[cars.count - 1].1].map { LiveGeo.xy($0, from: Self.at(0, 0)).x }, m = LiveGeo.xy(try #require(layout.middle(of: "a", clock: t)), from: Self.at(0, 0)).x
+            #expect(ends[1] < 0.1 && abs(m - (ends[0] + ends[1]) / 2) < 0.2, "\(t): \(ends) \(m)")
+            #expect(last.map { m >= $0 - 0.01 && m - $0 < 5 } ?? true, "\(t)")
+            let said = try #require(layout.shown["a"]).coordinate
+            #expect(LiveGeo.distM(said, cars[0].0) < reach, "\(t)")
+            last = m
+        }
+        #expect(layout.shown["a"]?.hop.standing == true && layout.shown["a"]?.hop.behind == nil && layout.shown["a"]?.before != nil)
     }
 
     /// Bern's S7 and S9 begin at the buffers of their own station: until version 8 half of each train stood in the rock beyond them.
@@ -359,8 +456,8 @@ nonisolated struct TrackNetTests {
         #expect(try Self.made([Self.line((-300, 30), (50, 30))]).net.beyond(line).ends == nil, "on no track")
     }
 
-    /// The survey ends at the border, the tracks do not: a train in Chiasso or Iselle does not halt early. In Luzern there is a buffer.
-    @Test(arguments: [(45.83083, 9.03452, nil), (46.20632, 8.20974, nil), (47.05018, 8.31022, 50)] as [(Double, Double, Double?)]) func atTheBorderTheTracksGoOn(at: (latitude: Double, longitude: Double, left: Double?)) throws {
+    /// The survey ends at the border, the tracks do not: a train in Chiasso or Iselle does not halt early. In Luzern there is a buffer, and in Chiasso too, 170 m from the border.
+    @Test(arguments: [(45.83083, 9.03452, nil), (46.20632, 8.20974, nil), (47.05018, 8.31022, 50), (45.83169, 9.03264, 50)] as [(Double, Double, Double?)]) func atTheBorderTheTracksGoOn(at: (latitude: Double, longitude: Double, left: Double?)) throws {
         let w = try #require(Self.world), end = CLLocationCoordinate2D(latitude: at.latitude, longitude: at.longitude), p = try #require(w.tracks.places(near: end, room: 1).first)
         var line = w.tracks.points(of: p.line).map { CLLocationCoordinate2D(latitude: Double($0.y) / 1e6, longitude: Double($0.x) / 1e6) }
         if p.point == 0 { line.reverse() }
@@ -379,6 +476,10 @@ nonisolated struct TrackNetTests {
         // (one that came along the other, which ends there)
         let below = try Self.made([own.map { $0.x < -500 ? SIMD3(-200, $0.y, $0.z) : $0 }, [SIMD3(-600, 1, 980 - sea), SIMD3(60, 1, 980 - sea)]]).net.beyond(way.map { LiveGeo.offset($0, east: 0, north: -0.6) })
         #expect(below.ends.map { abs($0 - 60) < 1 } == true)
+        // (the way lies further from the tracks for some metres before its end, and nearer to the other one at its end)
+        let astray = net.beyond(way.map { let x = LiveGeo.xy($0, from: Self.at(0, 0)).x; return x < -17 && x > -63 ? LiveGeo.offset($0, east: 0, north: 10) : $0 })
+        let far = LiveGeo.xy(try #require(astray.line.last), from: Self.at(0, 0)).x
+        #expect(astray.ends == nil && abs(far - 210) < 1, "\(far)")
     }
 
     /// Of a way the view may show only a later part. The way the train came on ended at the stop, not where that part begins: its rear is not there.
