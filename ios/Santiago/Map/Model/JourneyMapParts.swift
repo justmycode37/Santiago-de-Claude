@@ -136,9 +136,28 @@ nonisolated struct JourneyMapParts: Sendable {
                 if let way = rerouted[i], way.count > 1 { add(Way(way), .walk, step: i, from: 0) } else { walk(w, step: i, way: ways.walk(w, step: i)) }
             }
         }
-        go(to: progress)
         if case .walk? = journey.parts.first { start = lines.first?.coordinates.first }
         end = lines.last?.coordinates.last
+        link(journey, fromTraveller: Set(rerouted.keys))
+        go(to: progress)
+    }
+
+    /// Further apart than this a ride and a walk are not linked: a line there would lead over other tracks.
+    static let linkM = 6.0
+
+    /// The step from the train to the platform and onto the next one: the journey is one line. (A walk ends at the platform's edge, a train's line on its track.)
+    /// - Parameter fromTraveller: the walks that start where the traveller is, not at a ride
+    private mutating func link(_ journey: Journey, fromTraveller: Set<Int>) {
+        for i in journey.parts.indices where journey.parts[i].walk != nil {
+            let own = lines.filter { $0.step == i && $0.kind != .covered }
+            guard let first = own.first, let last = own.last, let a = first.coordinates.first, let b = last.coordinates.last else { continue }
+            func add(_ name: String, _ line: [CLLocationCoordinate2D], like l: Line, from: Double) {
+                guard case let m = OutsideModel.distanceM(line[0], line[1]), m > 0.3, m <= Self.linkM else { return }
+                lines.append(Line(id: "\(i).\(name)", kind: l.kind, step: i, coordinates: line, from: from, measure: Measure(line)))
+            }
+            if !fromTraveller.contains(i), let off = lines.last(where: { $0.step == i - 1 && $0.kind == .ride })?.coordinates.last { add("off", [off, a], like: first, from: 0) }
+            if let on = lines.first(where: { $0.step == i + 1 && $0.kind == .ride })?.coordinates.first { add("on", [b, on], like: last, from: last.from + (last.measure.cum.last ?? 0)) }
+        }
     }
 
     // MARK: - The traveller goes along it
