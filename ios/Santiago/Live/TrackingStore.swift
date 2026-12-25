@@ -352,7 +352,7 @@ final class TrackingStore {
         follower!.options = walking // (step-free, say, chosen on the way counts at once)
         if let ask = follower!.follow(now: now) { walk(ask) }
         // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
-        let t = ContinuousClock.now
+        let t = EngineClock.instant
         network.look(isOnline: online(), at: t)
         if network.isDue(at: t) || nextPoll.map({ t >= $0 }) ?? true { poll() }
         update()
@@ -407,7 +407,7 @@ final class TrackingStore {
     /// (while they are asked for the page waits with saying so, but what it says stays until they have come)
     private func staleTimes(_ f: TripFollower, now: Double) -> StaleTimes? {
         guard f.track?.arrived != true else { return nil }
-        let isOffline = network.isOffline(at: .now)
+        let isOffline = network.isOffline(at: EngineClock.instant)
         return f.trip.stale(now: Date(timeIntervalSince1970: now), offline: isOffline, asking: stale == nil && tasks.isRunning("trips")).map { StaleTimes(text: $0, isOffline: isOffline) }
     }
     private func set<V: Equatable>(_ key: ReferenceWritableKeyPath<TrackingStore, V>, _ v: V) { if self[keyPath: key] != v { self[keyPath: key] = v } }
