@@ -34,6 +34,8 @@ nonisolated protocol TileSource: Sendable {
     func refused(_ key: TileKey)
     /// Fast O(1) check whether `inside(_:)` has this tile without decompressing it.
     func hasInside(_ key: TileKey) -> Bool
+    /// Whether tiles returned by `inside(_:)` are written into the disk `TileShelf` (false for fallback overviews that must never overwrite/shadow disk).
+    var cachesInside: Bool { get }
     /// What the service would send, from the app itself: then nothing is asked of the network.
     func inside(_ key: TileKey) -> Data?
     /// nil: there is no such tile.
@@ -56,6 +58,7 @@ nonisolated extension TileSource {
     func proof(_ key: TileKey) -> URL? { nil }
     func refused(_ key: TileKey) {}
     func hasInside(_ key: TileKey) -> Bool { false }
+    var cachesInside: Bool { true }
     func inside(_ key: TileKey) -> Data? { nil }
 }
 
@@ -747,6 +750,9 @@ final class TileFeed {
         do {
             if let data = source.inside(key) {
                 let blob = try await decodePool.run(rank: rank, isSlow: source.isSlow) { try source.decode(data, key) }
+                if !source.cachesInside {
+                    return blob.map { .tile($0, decoded: false, fromNetwork: false, rawBytes: data.count) } ?? .empty(fromNetwork: false)
+                }
                 return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: false, rawBytes: data.count)
             }
             guard let url = try await source.url(key) else { return .empty(fromNetwork: false) }

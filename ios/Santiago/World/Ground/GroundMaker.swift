@@ -607,7 +607,14 @@ nonisolated struct VectorSource: TileSource {
     var countsTowardUpload: Bool { false }
     /// `vectortiles.geo.admin.ch` serves `.pbf` with `Content-Encoding: gzip` (~2:1).
     var isCompressedOnWire: Bool { true }
-    init(name: String, isGround: Bool = false) { (self.name, self.isGround) = (name, isGround) }
+    /// Bundled coarse `z6..z8` overview only bridges cold starts and never writes into `TileShelf` or replaces a newer tile on disk.
+    var cachesInside: Bool { false }
+    let overview: GroundOverview?
+    init(name: String, isGround: Bool = false, overview: GroundOverview? = GroundOverview.app) {
+        (self.name, self.isGround, self.overview) = (name, isGround, (isGround && name == "base") ? overview : nil)
+    }
+    func hasInside(_ key: TileKey) -> Bool { isGround && name == "base" && overview?.contains(key) == true }
+    func inside(_ key: TileKey) -> Data? { (isGround && name == "base") ? overview?.tile(key) : nil }
     private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
                                               "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
     func proof(_ key: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json") }

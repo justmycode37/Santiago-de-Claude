@@ -148,7 +148,7 @@ import Testing
     @Test func whatTakesItsPlaceComesOnAStillMap() async throws {
         let s = try await shelf { $0.camera(46.948, 7.449, 16, 55, 80) }
         let lost = try #require(Self.middle(s.wanted)), stead = GroundPages.parent(lost, up: GroundPages.stead), tile = GroundPages.parent(lost, up: Int(lost.level) - 14)
-        let hangs = try #require(s.wanted.first { !Self.isUnder(lost, $0) && !Self.isUnder($0, tile) }), isOpen = OSAllocatedUnfairLock(initialState: false)
+        let hangs = try #require(s.wanted.first { $0.level >= 14 && !Self.isUnder(lost, $0) && !Self.isUnder($0, tile) }), isOpen = OSAllocatedUnfairLock(initialState: false)
         let folder = try s.folder(s.wanted.filter { !Self.isIn($0, theWayOf: lost) && $0 != hangs } + [stead])
         defer { try? FileManager.default.removeItem(at: folder) }
         let (p, land) = try await visit(folder) { url in

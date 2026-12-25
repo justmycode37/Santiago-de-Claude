@@ -4015,6 +4015,59 @@ import Testing
         let wishes = WorldPrefetch.wishes(for: tight)
         #expect((wishes.land + wishes.vector + wishes.buildings).allSatisfy { $0.rank >= TileQueue.offscreenRank })
     }
+
+    /// Bundled `ground-overview.bin` (`z6..z8` swisstopo `base.vt`) bridges cold starts offline, validates corrupt headers safely, and never replaces or overwrites a newer tile on disk.
+    @Test @MainActor func groundOverviewBridgesColdStartWithoutReplacingDiskTiles() async throws {
+        // 1. Bounds/corruption checks reject bad magic, truncated table, out-of-range offsets.
+        #expect(GroundOverview(Data()) == nil)
+        #expect(GroundOverview(Data("XXXX\u{01}\0\0\0".utf8)) == nil)
+        var bad = Data("SNGO".utf8)
+        func put32(_ v: UInt32) { var x = v.littleEndian; withUnsafeBytes(of: &x) { bad.append(contentsOf: $0) } }
+        put32(1); put32(6); put32(33); put32(22); put32(28); put32(9999)
+        #expect(GroundOverview(bad) == nil)
+
+        // 2. Real bundled `ground-overview.bin` loads `z6 (6,33,22)` offline with 0 network calls and does not write into `TileShelf`.
+        let file = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/ground-overview.bin")
+        let overview = try #require(GroundOverview(try Data(contentsOf: file, options: .alwaysMapped)))
+        let z6 = TileKey(6, 33, 22)
+        #expect(overview.contains(z6))
+        let z6Data = try #require(overview.tile(z6))
+        #expect(!z6Data.isEmpty)
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-ov-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let netCount = OSAllocatedUnfairLock(initialState: 0)
+        let feed = TileFeed(folder: folder, fetch: { _ in netCount.withLock { $0 += 1 }; throw URLError(.notConnectedToInternet) })
+        var got: TileBlob?
+        let src = feed.add(VectorSource(name: "base", isGround: true, overview: overview)) { _, blob in got = blob }
+        feed.want(src, [TileQueue.Wish(key: z6, rank: 1)])
+        for _ in 0..<200 where got == nil {
+            feed.deliver()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(got != nil && netCount.withLock { $0 } == 0, "bundled z6 base tile must serve offline with 0 network requests")
+        feed.flushShelves()
+        // Bundled fallback must NOT write into the disk shelf.
+        let diskShelf = TileShelf(folder: folder, name: "base", version: 3, limit: 40_000_000)
+        #expect(diskShelf.read(z6) == nil, "bundled overview must never write itself into TileShelf")
+
+        // 3. A newer tile already on disk MUST take precedence over the bundled overview!
+        var w = TileBlob.Writer()
+        let sentinel: [UInt8] = [0xDE, 0xAD, 0xBE, 0xEF]
+        w.add(sentinel)
+        diskShelf.write(z6, try w.blob())
+        var gotDisk: TileBlob?
+        let feed2 = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        let src2 = feed2.add(VectorSource(name: "base", isGround: true, overview: overview)) { _, blob in gotDisk = blob }
+        feed2.want(src2, [TileQueue.Wish(key: z6, rank: 1)])
+        for _ in 0..<200 where gotDisk == nil {
+            feed2.deliver()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let diskBytes = try #require(gotDisk).read(0, as: UInt8.self) { Array($0) }
+        #expect(diskBytes == sentinel, "newer tile on disk must always win over bundled ground-overview.bin")
+        feed.rest(); feed2.rest()
+    }
 }
 
 private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {
