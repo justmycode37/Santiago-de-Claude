@@ -920,6 +920,19 @@ struct BridgeTests {
         #expect(try Self.index([Piece(way: 0, line: deck.line)]).cuts(in: square) == [])
     }
 
+    /// A place outside of the world, or none at all, is on no bridge, and a line that goes there is on none: a tile of the map may name such points.
+    @Test(arguments: [600, -600, 1e300, .infinity, -.infinity, .nan] as [Double]) func aPlaceOutsideOfTheWorldIsOnNoBridge(_ far: Double) throws {
+        let i = try Self.index([Piece(way: 0, width: 3, isCut: true, isOpenBelow: true, line: [SIMD3(-10, 0, 424.5), SIMD3(10, 0, 424.5)])]), here = Self.middle, cuts = i.cuts(in: BridgeIndex.key(here, 14))
+        func pieces(_ p: CLLocationCoordinate2D) -> Int { var n = 0; i.each(at: p) { _ in n += 1 }; return n }
+        #expect(cuts == [0] && pieces(here) == 1)
+        for p in [CLLocationCoordinate2D(latitude: here.latitude, longitude: far), CLLocationCoordinate2D(latitude: far, longitude: here.longitude)] {
+            #expect(pieces(p) == 0)
+            #expect(i.left(.rails, by: cuts, 2) { $0 == 0 ? here : p } == nil && i.open(below: cuts, 2) { $0 == 0 ? here : p } == [])
+            // (no deck carries it: all of it is bare, but one whose length is no number)
+            #expect(i.bare(.rails, 2) { $0 == 0 ? here : p } == (far.isNaN ? [] : [0..<2]))
+        }
+    }
+
     /// The end of a deck that hangs a little over the land comes down to it, but a funicular's: its cars stay on the track, and would float 2 m over a deck that dives.
     @Test func aFunicularsDeckStaysUp() throws {
         for isFunicular in [false, true] {

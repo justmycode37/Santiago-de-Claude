@@ -51,6 +51,18 @@ final class SearchParsingTests: XCTestCase {
         XCTAssertEqual(rows[0].origin, .gg25)
     }
 
+    func testSwisstopoDropsRowsNowhereOnEarth() throws {
+        let rows = try swiss("""
+        {"results":[
+         {"attrs":{"label":"<b>Bern (BE)</b>","origin":"gg25","lon":999,"lat":999}},
+         {"attrs":{"label":"<b>Thun (BE)</b>","origin":"gg25","lon":7.6,"lat":-1e300}},
+         {"attrs":{"label":"<b>Bern (BE)</b>","origin":"gg25","lon":7.4,"lat":46.9}}
+        ]}
+        """)
+        XCTAssertEqual(rows.map(\.title), ["Bern"])
+        XCTAssertEqual(rows.first?.position, LatLon(lat: 46.9, lon: 7.4))
+    }
+
     func testGazetteerKinds() {
         func kind(_ t: String, _ oc: String = "") -> SearchKind { SwisstopoSearch.gazetteerKind(type: t, objectclass: oc).kind }
         XCTAssertEqual(kind("Local name"), .nature)
@@ -92,6 +104,15 @@ final class SearchParsingTests: XCTestCase {
         XCTAssertEqual(deduped.count, 2)
         XCTAssertFalse(deduped[0].building)
         XCTAssertEqual(PlaceSearch.subtitle(found[2]).hasPrefix("Fast food · "), true)
+    }
+
+    func testPhotonDropsPlacesNowhereOnEarth() throws {
+        func found(_ at: String) throws -> [String] {
+            let json = #"{"features":[{"geometry":{"coordinates":\#(at)},"properties":{"osm_key":"shop","osm_value":"bakery","name":"Bread","countrycode":"CH"}}]}"#
+            return (try JSONDecoder().decode(PhotonSearch.Answer.self, from: Data(json.utf8)).features ?? []).compactMap { PhotonSearch.place($0, origin: nil)?.title }
+        }
+        for at in ["[999,999]", "[7.4,1e300]", "[180.1,47]", "[7.4]"] { XCTAssertEqual(try found(at), [], at) }
+        XCTAssertEqual(try found("[7.4,46.9]"), ["Bread"])
     }
 
     func testPhotonReverseTitle() throws {

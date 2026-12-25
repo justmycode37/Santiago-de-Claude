@@ -14,7 +14,7 @@ the answer is in memory), asks the engine ahead while the letters come in (at on
 | Kante engine (`KanteSearch`, `PlaceSearch`) | always first; stops, addresses, places |
 | The map's places (`BundledPlaces`, tiles of `PlacesStore`) | always; also without a connection once they are on the device |
 | swisstopo (`SwisstopoSearch`) | only while the engine lacks `search-register` and `search-names`, or did not answer |
-| Photon (`PhotonSearch`) | places, only while the engine lacks `search-tags` or did not answer; a point's name likewise |
+| Photon (`PhotonSearch`) | places, only while the engine lacks `search-tags` or did not answer; a point's name likewise. As of swisstopo, a result nowhere on earth is left out |
 | The stops that come with the app (`PlatformStore`) | the platform's row of "Bern Gleis 7" |
 | OpenStreetMap API, Wikidata (`PlaceEnrichment`) | hours and photos the engine did not bring |
 
@@ -34,6 +34,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 | `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
 | `StopCardBoard` | On a stop's card: the stops beside it and its next departures (`DeparturesModel`) |
 | `SearchNoticeBar`, `SearchWords` | "Home saved", "Undo" (`.searchNotices()` on a screen of its own; page and map sheet: `.notices()` in App/Shell/Notices.swift, those of the journeys above); words known only while the app runs |
+| `Model/PictureSize` | A photo is decoded only if its file says how large it is, up to 100 million pixels; a larger one is not fetched again while the app runs, or until the search history is cleared |
 | `Model/PhotoCredit` | Whose photo the card shows: its page on Wikimedia Commons (author, licence), else its website |
 | `Model/PlaceLinks` | The link a place is shared with |
 | `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |

@@ -40,7 +40,7 @@ nonisolated struct BuildingMesh: Sendable {
     }
     struct Span: BitwiseCopyable, Sendable {
         var start: UInt32 = 0, count: UInt32 = 0
-        var range: Range<Int> { Int(start)..<Int(start + count) }
+        var range: Range<Int> { Int(start)..<Int(start) + Int(count) }
         init() {}
         init(_ r: Range<Int>) { (start, count) = (UInt32(r.lowerBound), UInt32(r.count)) }
     }

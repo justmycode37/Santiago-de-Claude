@@ -63,14 +63,16 @@ struct OutdoorFacts: View {
     }
     let facts: [Fact]
     @ScaledMetric(relativeTo: .title3) private var width = 74.0
+    @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        // (the figures of a row stay level where one of its labels takes two lines)
+        // (the figures of a row stay level where one of its labels takes two lines, in the largest text)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: width), spacing: 12, alignment: .bottomLeading)], alignment: .leading, spacing: 12) {
             ForEach(facts) { f in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(f.label).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(size.isAccessibilitySize ? 1 : 0.75)
                     Text(verbatim: f.value).font(.headline).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .redacted(reason: f.isLoading ? .placeholder : [])
