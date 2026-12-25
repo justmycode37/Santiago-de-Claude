@@ -25,10 +25,42 @@ struct TripListTests {
         #expect(Ask(height: .half, current: 3, isPinned: false).place == .top)
         #expect(Ask(height: .half, focus: 5, current: 3, isPinned: false).place == .step(5))
         #expect(Ask(height: .whole, current: 3, isPinned: false).place == .step(3))
+        #expect(Ask(height: .low, focus: 5, current: 3, isPinned: false).place == .top, "at the lowest height there is nothing else")
+        #expect(Ask(height: .low, focus: 5, current: 3).place == .step(5))
         #expect(TripList.pins(head: 120, sheet: 440))
-        #expect(!TripList.pins(head: 190, sheet: 440))
+        #expect(!TripList.pins(head: 230, sheet: 440))
+        #expect(TripList.pins(head: 230, sheet: 440, was: true), "a line more does not unpin it while they read")
+        #expect(!TripList.pins(head: 300, sheet: 440, was: true), "but it does where no list would be left")
+        #expect(!TripList.pins(head: 120, sheet: 440, was: false))
         #expect(TripList.fits(head: 110, hint: 110, lowest: 260))
         #expect(!TripList.fits(head: 110, hint: 150, lowest: 260), "nothing scrolls there: what does not fit comes after the journey")
+    }
+
+    @Test func unfoldsWhatIsBehindThemForAStepOfIt() {
+        #expect(Ask(height: .half, current: 3).folds(true))
+        #expect(Ask(height: .half, focus: 4, current: 3).folds(true))
+        #expect(!Ask(height: .half, focus: 1, current: 3).folds(true), "the one that was tapped is behind them")
+        #expect(!Ask(height: .whole, current: 3).folds(true))
+        #expect(!Ask(height: .half, current: 3).folds(false))
+    }
+
+    /// The smallest half height there is over the lowest: 44 points less the 18 that a sheet is taller than asked.
+    @Test func comesUpWithTheSheet() {
+        #expect(TripList.share(above: 0) == 0)
+        #expect(TripList.share(above: 26) > 0.7)
+        #expect(TripList.share(above: 36) == 1)
+    }
+
+    /// Opened and swiped up at once: the list was where it belongs from the first, and who takes it then has it.
+    @Test func isTheirsRightAfterItWasOpened() {
+        let list = TripListKeeper { 0 }
+        var ask = Ask(height: .low, current: 2)
+        list.went(to: ask)
+        ask.height = .half
+        list.isHeld = true
+        #expect(list.wait(for: ask) == nil)
+        list.isHeld = false
+        #expect(list.wait(for: ask) == nil)
     }
 
     @Test func followsTheTripButNotOutOfAHand() {
@@ -54,8 +86,8 @@ struct TripListTests {
         list.went(to: ask)
     }
 
-    /// Pulled up or down, the sheet has the list where they were reading.
-    @Test func keepsWhatTheyReadWhenTheSheetChangesItsHeight() {
+    /// Pulled up or down, the sheet has the list where they were reading, however long ago they scrolled there.
+    @Test(arguments: [2.0, 40, 4000]) func keepsWhatTheyReadWhenTheSheetChangesItsHeight(after seconds: Double) {
         var now = 0.0
         let list = TripListKeeper { now }
         var ask = Ask(height: .half, current: 2)
@@ -64,19 +96,48 @@ struct TripListTests {
         #expect(list.wait(for: ask) == 0, "nobody has moved it")
         list.went(to: ask)
 
-        (list.isHeld, now) = (true, 1)
-        (list.isHeld, now) = (false, 2)
+        list.isHeld = true
+        list.isHeld = false
+        now += seconds
         ask.height = .half
         #expect(list.wait(for: ask) == nil)
+        list.stays(at: ask)
+        now += 100
+        ask.height = .whole
+        #expect(list.wait(for: ask) == nil, "and not the next time either")
+        list.stays(at: ask)
         ask.current = 3
-        #expect(list.wait(for: ask).map { $0 > 0 } == true, "the trip has gone on meanwhile")
+        #expect(list.wait(for: ask) == 0, "the trip has gone on, and nobody has touched it for long")
+        list.went(to: ask)
+        ask.height = .half
+        #expect(list.wait(for: ask) == 0, "it is where it went by itself")
+        list.went(to: ask)
 
         // (at the lowest height the list is not seen: from there it opens where they are)
+        list.isHeld = true
+        list.isHeld = false
         ask.height = .low
         #expect(list.wait(for: ask) == 0)
         list.went(to: ask)
         ask.height = .half
         #expect(list.wait(for: ask) == 0)
+    }
+
+    /// Where what to do now is not pinned the list has another place at each height: that is no reason to go there either.
+    @Test func keepsWhatTheyReadWhereNothingIsPinned() {
+        var now = 0.0
+        let list = TripListKeeper { now }
+        var ask = Ask(height: .half, current: 2, isPinned: false)
+        list.went(to: ask)
+        list.isHeld = true
+        list.isHeld = false
+        now = 5
+        ask.height = .whole
+        #expect(list.wait(for: ask) == nil)
+        list.stays(at: ask)
+        now = 60
+        ask.isPinned = true
+        #expect(list.wait(for: ask) == nil)
     }
 
     @Test func goesAtOnceWhereItIsCalled() {
