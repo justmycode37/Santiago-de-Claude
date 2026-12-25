@@ -18,6 +18,8 @@ final class ReminderCenter: NSObject {
     }
 
     var rules: TripReminders { didSet { if rules.leave != oldValue.leave || rules.snoozed != oldValue.snoozed || rules.stops != oldValue.stops { keep() } } }
+    /// The reminder of tonight's last way home; also once it has come, until its ride leaves.
+    private(set) var lastWay: LastWayReminder? { didSet { defaults.set(lastWay.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.lastWayKey) } }
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
     @ObservationIgnored var acted: ((Answer) -> Void)?
@@ -27,7 +29,7 @@ final class ReminderCenter: NSObject {
     @ObservationIgnored private let center: NoticeCenter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Double
-    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops"
+    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops", lastWayKey = "santiago.lastway"
 
     /// - Parameter now: the clock the notices' times go by
     init(center: NoticeCenter = SystemNotices(), defaults: UserDefaults = .standard, now: @escaping () -> Double) {
@@ -36,6 +38,7 @@ final class ReminderCenter: NSObject {
         func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { max($0.at, $0.ends) > now() ? $0 : nil } }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
                               stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
+        lastWay = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isOver(now: now()) ? nil : $0 }
         super.init()
         center.attach(self, categories: Self.categories)
         Task { await readPermission() }
@@ -99,7 +102,10 @@ final class ReminderCenter: NSObject {
     }
 
     /// The app's language was changed.
-    func relabel() { center.name(Self.categories) }
+    func relabel() {
+        center.name(Self.categories)
+        if let l = lastWay, l.comes > now() { run([.book(l.notice)]) }
+    }
     /// The words on the buttons as they are now: a change says that `relabel()` is due (a language's words may come one by one).
     static var words: [String] { categories.sorted { $0.identifier < $1.identifier }.flatMap { $0.actions.map(\.title) } }
 
@@ -108,7 +114,30 @@ final class ReminderCenter: NSObject {
         let replan = button(.replan, String(localized: "Find another way"), opens: true)
         func category(_ k: TripNotice.Kind, _ actions: [UNNotificationAction]) -> UNNotificationCategory { .init(identifier: k.rawValue, actions: actions, intentIdentifiers: []) }
         return [category(.leave, [button(.start, String(localized: "Start"), opens: true), button(.snooze, String(localized: "5 more minutes"), opens: false)]),
-                category(.off, []), category(.stop, []), category(.change, [replan]), category(.missed, [replan])]
+                category(.off, []), category(.stop, []), category(.change, [replan]), category(.missed, [replan]), category(.home, [])]
+    }
+
+    // MARK: The last way home
+
+    /// "Remind me" of it. False where notifications may not be shown.
+    func remind(of l: LastWay) async -> Bool {
+        guard await allow() else { return false }
+        let r = LastWayReminder(way: l)
+        lastWay = r
+        run([.book(r.notice)])
+        return true
+    }
+    /// It was asked for again.
+    func heard(of l: LastWay) {
+        guard let was = lastWay, case let (new, orders) = was.moved(to: l, now: now()), new != was else { return }
+        lastWay = new
+        run(orders)
+    }
+    /// Taken back, or they are home.
+    func dropLastWay() {
+        guard lastWay != nil else { return }
+        lastWay = nil
+        run([.cancel(LastWayReminder.id)])
     }
 
     // MARK: Time to leave
@@ -150,10 +179,10 @@ final class ReminderCenter: NSObject {
     }
 
     /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, that its
-    /// trip cannot be made as well, and so does the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
+    /// trip cannot be made and the last way home as well, and so does the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
     func shown(_ id: String, _ category: String) -> UNNotificationPresentationOptions {
         switch TripNotice.Kind(rawValue: category) {
-        case .leave, .off: return [.banner, .sound, .list]
+        case .leave, .off, .home: return [.banner, .sound, .list]
         case .stop where rules.isHeardOnScreen(id):
             heard?()
             return [.banner, .sound]

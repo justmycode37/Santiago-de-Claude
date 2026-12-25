@@ -127,6 +127,63 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertTrue(pace.isDue(a, now: 1))
     }
 
+    /// iOS refuses a Live Activity: it is asked again after a pause, longer each time, and at once with the app back in front or on another journey.
+    func testAfterARefusalItWaitsBeforeItAsksAgain() throws {
+        var asks = ActivityAsks(), at = 1000.0, pauses: [Double] = []
+        for _ in 0..<9 {
+            let n = try XCTUnwrap(asks.ask(now: at))
+            XCTAssertNil(asks.ask(now: at + 1), "one at a time")
+            at += 3 // (so long it takes)
+            XCTAssertTrue(asks.answered(n, isThere: false, now: at))
+            var pause = 1.0
+            while pause < 3600 {
+                var later = asks
+                if later.ask(now: at + pause) != nil { break }
+                pause += 1
+            }
+            pauses.append(pause)
+            at += pause
+        }
+        XCTAssertEqual(pauses, [10, 20, 40, 80, 160, 320, 600, 600, 600])
+
+        // back in front
+        let n = try XCTUnwrap(asks.ask(now: at))
+        XCTAssertTrue(asks.answered(n, isThere: false, now: at))
+        XCTAssertNil(asks.ask(now: at))
+        asks.reset()
+        let again = try XCTUnwrap(asks.ask(now: at))
+        asks.reset()
+        XCTAssertNil(asks.ask(now: at), "it is still being asked")
+        XCTAssertTrue(asks.answered(again, isThere: false, now: at))
+        XCTAssertNil(asks.ask(now: at + 9))
+        // one that was there and has ended is no refusal
+        let third = try XCTUnwrap(asks.ask(now: at + 10))
+        XCTAssertTrue(asks.answered(third, isThere: true, now: at + 10))
+        XCTAssertNotNil(asks.ask(now: at + 10))
+    }
+
+    /// The trip has ended before iOS has answered: what comes of it is not theirs, nor the next trip's.
+    func testAnActivityThatComesAfterTheTripIsNotWanted() throws {
+        var asks = ActivityAsks()
+        let old = try XCTUnwrap(asks.ask(now: 0))
+        asks.end()
+        let new = try XCTUnwrap(asks.ask(now: 1), "the next trip does not wait for it")
+        XCTAssertFalse(asks.answered(old, isThere: true, now: 2))
+        XCTAssertNil(asks.ask(now: 2))
+        XCTAssertTrue(asks.answered(new, isThere: true, now: 3))
+        let late = try XCTUnwrap(asks.ask(now: 4))
+        asks.end()
+        XCTAssertFalse(asks.answered(late, isThere: false, now: 5))
+        XCTAssertNotNil(asks.ask(now: 5), "its refusal is none of the next trip's")
+    }
+
+    func testEveryTimeHasItsWords() {
+        XCTAssertEqual(Guidance.clock(1_796_569_200), SwissTime.clock(1_796_569_200))
+        XCTAssertEqual(Guidance.clock(1_796_569_259.9), SwissTime.clock(1_796_569_200), "the minute it is in")
+        for none in [0, -0.5, -1e300, .nan, -.infinity] as [Double] { XCTAssertEqual(Guidance.clock(none), "", "\(none)") }
+        for late in [Double(UInt32.max), 1e300, .infinity] { XCTAssertEqual(Guidance.clock(late), SwissTime.clock(.max), "\(late)") }
+    }
+
     /// The Live Activity's clocks run by the phone's, which may be wrong.
     func testTheTimesAreGivenInThePhonesClock() throws {
         var shift = ClockShift()

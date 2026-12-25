@@ -69,6 +69,8 @@ final class WorldRides {
     /// How many parts it keeps.
     var count: Int { ways.values.reduce(0) { $0 + $1.parts.count } }
     var hasFiles: Bool { files != nil }
+    /// Something is being made or told, or will be in a moment: tests wait for the end of it, not for a time.
+    var isAtWork: Bool { isReading || isStarting || isTelling || busy > 0 }
 
     func heights(of ride: RideWay, near metres: Double, _ world: any RideWorld) -> RideHeights? {
         guard RideProfile.isOnGround(ride.mode), metres.isFinite, ride.length.isFinite, ride.back.isFinite else { return nil }

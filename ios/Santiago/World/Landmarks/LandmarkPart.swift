@@ -106,7 +106,7 @@ final class LandmarkPart: WorldPart {
             if !stands {
                 // At once, not in a fade: it takes the plain one's place in this very frame.
                 s.fade = BuildingFade(at: Self.name(l))
-                world.replace(s.entry.replaces, by: model.place)
+                world.replace(s.entry.replaces, by: s.entry.covers(model.place))
             } else { s.fade.go(to: Self.name(l), at: now) }
             let changes = s.fade.isMoving(now)
             if !changes, best == model.meshes.count - 1, l == best { keep(s, world) { $0 == best } }

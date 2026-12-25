@@ -51,6 +51,12 @@ enum JourneyScenes {
         "journeys-none": { app, trip in await pretend(app, trip, .noRoute) },
         "journeys-busy": { app, trip in await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
         "journeys-time": { app, trip in sheet = .time; await list(app, trip) },
+        "journeys-vias": { app, trip in
+            await all["journeys-via"]!(app, trip)
+            let more = [("Aarau", 47.3914, 8.0513, 0), ("Baden", 47.4764, 8.3077, 1800)].map { JourneyVia(place: JourneyEnd(title: $0.0, latitude: $0.1, longitude: $0.2), stayS: $0.3) }
+            app.journeys.via = .chain(app.journeys.vias + more)
+            app.planTripAgain()
+        },
         "journeys-options": { app, trip in sheet = .options; await all["journeys-via"]!(app, trip) },
         "journeys-pick": { app, text in sheet = .pick(.to, text); await list(app, "") },
         "journeys-pick-from": { app, text in sheet = .pick(.from, text); await list(app, "") },
@@ -90,8 +96,10 @@ enum JourneyScenes {
         "timetable-none": { app, trip in app.page = .now; await pretend(app, trip, .noRoute) },
         "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
         "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },
+        "timetable-vias": { app, trip in app.page = .now; await all["journeys-vias"]!(app, trip) },
+        "timetable-vias-options": { app, trip in app.page = .now; sheet = .options; await all["journeys-vias"]!(app, trip) },
         "timetable-via": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip) },
-        "timetable-pick-on-map": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },
+        "timetable-pick-on-map": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via(0))) },
         // a cancelled train, one with an operator's notice that is translated, and a list of four minutes ago: always the same (`SceneTrip`).
         // timetable-disrupted:off and :notice open the cancelled one and the one with the notice
         "timetable-disrupted": { app, which in

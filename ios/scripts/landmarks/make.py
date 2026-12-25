@@ -3,14 +3,15 @@
 
   make.py <id> [<id> …] [--quick]   --quick: only the near level, no shade and no checks, for a first look (not for the app)
 A model's script has build(b), called for each level of detail (b.lod 0, 1, 2) in the building's own frame (`axis` in landmarks.json)."""
-import argparse, importlib.util, json, sys, time
+import argparse, functools, importlib.util, json, sys, time
 import numpy as np
 from kit import build, frame as fr, slm
 from kit.materials import MATERIALS
-from kit.ray import Scene
+from kit.ray import Eyes, Scene
 from kit.truth import Truth
 
 GREAT, BUDGET = (40000, 6000, 600), (20000, 3000, 500)  # triangles by level: for those marked "great" in landmarks.json, and for the others
+BRIDGE = (12000, 4000, 1200)  # for bridges: hundreds of metres long, and the app goes to a farther level by distance, not by size
 
 
 def module(id):
@@ -49,21 +50,46 @@ def floating(b, ground):
     return [(Q[t[0]], len(t), np.round(T[t].reshape(-1, 3).min(0), 1).tolist(), np.round(T[t].reshape(-1, 3).max(0), 1).tolist()) for t in lost.values()]
 
 
-def inside_out(L, foot, own=lambda p: p, step=0.2):
+def encased(T, n, scene, soil, P, share=0.4, most=8):
+    """Which places lie in one of a model's bodies, also in one that is open below, or where another goes into it. Either that is what they see of its faces from behind, taken all round (1: closed on all sides, 0: outside);
+    or on two opposite sides more faces are met from behind than from before; or on one, and on all others that or a hill (a wall in a slope ends where its land begins)."""
+    if not len(P): return np.zeros(0, bool)
+
+    def out(v):
+        o, k, i = np.array(P, float), np.zeros(len(P), int), np.arange(len(P)); d = np.array(v, float)
+        for _ in range(most):
+            if not len(i): break
+            p, t, _, _ = scene.hit(o[i], np.tile(d, (len(i), 1))); i, p, t = i[p >= 0], p[p >= 0], t[p >= 0]; k[i] += np.sign(n[p] @ d).astype(int); o[i] += d * (t + 1e-3)[:, None]
+        return k > 0
+    sides = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]; a = np.array([out(v) for v in sides]); hill = np.array([soil.hit(P, np.tile(np.array(v, float), (len(P), 1)))[0] >= 0 for v in sides])
+    within = a[0] & a[1] | a[2] & a[3] | (a | hill).all(0) & a.any(0); left = np.flatnonzero(~within)  # (the costly look all round only for the others)
+    for i in range(0, len(left), 100):
+        a, b, c = (T[None, :, k] - P[left[i:i + 100], None] for k in range(3)); la, lb, lc = (np.sqrt((v * v).sum(2)) for v in (a, b, c)); dot = lambda u, v: (u * v).sum(2)
+        within[left[i:i + 100]] = np.arctan2(dot(a, np.cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb).sum(1) / (2 * np.pi) > share
+    return within
+
+
+def inside_out(L, foot, own=lambda p: p, step=0.2, land=None):
     """Faces whose back can be seen from outside (a gap, a missing face, or one wound the wrong way round): square metres, seen from 90
-    sides. Returns the sum and the worst places [(m², part:material, where the face looks, where it is, from where it was seen)]."""
+    sides; `land`: triangles of the ground nobody looks through (of a bridge, whose feet stand at many heights): from below one looks from 1.7 m over it, wherever that is. Returns the sum and the worst places [(m², part:material, where the face looks, where it is, from where it was seen, m² from the side that sees most of it)]."""
     from kit.ray import sphere
-    T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n /= np.maximum(1e-12, np.linalg.norm(n, axis=1))[:, None]; s = Scene(T); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(90); D = D[D[:, 2] > -0.45]; found = {}
-    for d in D:
+    T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n /= np.maximum(1e-12, np.linalg.norm(n, axis=1))[:, None]; s = Scene(T if land is None else np.concatenate([T, land])); body, soil, eyes = (Scene(T), Scene(land), Eyes(land)) if land is not None else (None, None, None); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(90); D = D[D[:, 2] > -0.45]; found = {}
+    for j, d in enumerate(D):
         x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); A, B = np.meshgrid(np.arange(u.min() + k / 2, u.max(), k), np.arange(v.min() + k / 2, v.max(), k))
         o = c + A.ravel()[:, None] * x + B.ravel()[:, None] * y + d * (w.max() + 1)
-        if d[2] < -0.02:  # (from below: from somebody's eyes on the ground outside, not through the ground)
+        if d[2] < -0.02 and eyes:
+            o = eyes.along(o, d, float(np.ptp(w)) + 2)
+            if not len(o): continue
+        elif d[2] < -0.02:  # (from below: from somebody's eyes on the ground outside, not through the ground)
             o = o - d * ((o[:, 2] - foot - 1.7) / d[2])[:, None]; o = o[s.hit(o, np.tile([0, 0, 1.0], (len(o), 1)))[0] < 0]
             if not len(o): continue
-        p, t, _, _ = s.hit(o, np.broadcast_to(-d, o.shape)); q = np.nonzero((p >= 0) & (o[:, 2] - d[2] * t > foot + 0.3))[0]; q = q[n[p[q]] @ d < -1e-6]
-        for i in q: at = o[i] - d * t[i]; m = n[p[i]]; e = found.setdefault((L['part'][p[i]], int(L['mat'][p[i]]), *np.round(m * 2).astype(int), *np.round(at / 6).astype(int)), [0, m, at, d]); e[0] += k * k / len(D)
+        p, t, _, _ = s.hit(o, np.broadcast_to(-d, o.shape)); q = np.nonzero((p >= 0) & (p < len(T)) & (o[:, 2] - d[2] * t > foot + 0.3))[0]; q = q[n[p[q]] @ d < -1e-6]
+        if land is not None:
+            q = q[soil.hit(o[q] - d * t[q][:, None], np.tile([0, 0, 1.0], (len(q), 1)))[0] < 0]  # (what lies in the ground, seen from beyond the ground's edge)
+            q = q[~encased(T, n, body, soil, o[q])]                      # (nobody stands in a pier)
+        for i in q: at = o[i] - d * t[i]; m = n[p[i]]; e = found.setdefault((L['part'][p[i]], int(L['mat'][p[i]]), *np.round(m * 2).astype(int), *np.round(at / 6).astype(int)), [0, m, at, d, {}]); e[0] += k * k / len(D); e[4][j] = e[4].get(j, 0) + k * k
     rows = sorted(((e[0], f'{k[0]}:{MATERIALS[k[1]].name}', *e[1:]) for k, e in found.items()), key=lambda r: -r[0]); side = lambda v: ('up' if v[2] > 0.7 else 'down' if v[2] < -0.7 else 'N NE E SE S SW W NW'.split()[int(round(np.degrees(np.arctan2(v[0], v[1])) / 45)) % 8])
-    return sum(r[0] for r in rows), [(a, b_, side(own(m) - own([0, 0, 0])), np.round(own(at), 1).tolist(), side(own(d) - own([0, 0, 0]))) for a, b_, m, at, d in rows]
+    return sum(r[0] for r in rows), [(a, b_, side(own(m) - own([0, 0, 0])), np.round(own(at), 1).tolist(), side(own(d) - own([0, 0, 0])), max(q.values())) for a, b_, m, at, d, q in rows]
 
 
 def ground(l):
@@ -74,35 +100,46 @@ def ground(l):
     return {'ground': [{**{k: g[k] for k in ('max', 'min') if k in g}, 'polygon': np.round(np.stack([lon, lat], 1), 8).tolist()}]}
 
 
+def spans(l):
+    """Whether it stands for bridges: the app leaves the houses under those where they are."""
+    return 'bridge' in l or bool(l.get('replaces')) and all(i[3:11] in known() for i in l['replaces'])
+
+
+@functools.lru_cache(1)
+def known():
+    from kit.bridge import survey
+    return {f'{int(i):08X}' for i in survey()['id']}
+
+
 def index():
     """The list the app reads: where each model stands, what it replaces, and the materials. Only what passed check.py as it lies there is in it."""
     rows = []
     for l in fr.landmarks():
         p = fr.OUT / f"{l['id']}.slm"
         if not fr.passed(l['id']): continue
-        d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', []), **ground(l)})
+        d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', []), **({'rails': l['rails']} if 'rails' in l else {}), **ground(l), **({'bridge': True} if spans(l) else {})})
     mats = [{'name': m.name, 'light': m.light, 'dark': m.dark, 'satellite': m.satellite, 'gloss': m.gloss, 'course': m.course} for m in MATERIALS]
     (fr.OUT / 'landmarks.json').write_text('{"version": 1,\n"materials": [\n' + ',\n'.join(json.dumps(m) for m in mats) + '\n],\n"landmarks": [\n' + ',\n'.join(json.dumps(r, ensure_ascii=False) for r in rows) + '\n]}\n')
 
 
 def make(id, quick=False, parts=False):
-    t0 = time.time(); l = fr.landmark(id); t = Truth(id); land = t.land() if t.ground else None; levels, near = [], None; most = GREAT if l.get('great') else BUDGET
+    t0 = time.time(); l = fr.landmark(id); t = Truth(id); land = t.land() if t.ground else None; levels, near = [], None; most = BRIDGE if 'bridge' in l else GREAT if l.get('great') else BUDGET
     for lod in ((0,) if quick else (0, 1, 2)):
         b = builder(id, lod); near = near or b; foot = float(np.nanmin(t.height(*near.M[:2, 3]))) if t.ground else None
         if quick: T, N, M, S, Q = b.triangles(); L = dict(tris=T, normals=N, mat=M, tone=S, part=Q, shade=np.ones((len(T), 3)))
-        else: L = slm.level(b, land, cull=True, foot=foot)
+        else: L = slm.level(b, land, cull=True, foot=foot, stand=land if 'bridge' in l else None)
         if parts: n, c = np.unique([q.split('/')[0] for q in L['part']], return_counts=True); print('  ' + ', '.join(f'{a or "-"} {k}' for a, k in sorted(zip(n, c), key=lambda x: -x[1])))
         levels.append(L); made = sum(len(p[1]) for p in b.parts); print(f"  level {lod}: {len(L['tris']):6d} triangles ({made} before hidden ones went){'   OVER THE BUDGET of ' + str(most[lod]) if len(L['tris']) > most[lod] * 1.05 else ''}")
     ax = l.get('axis') or [0, 0, 0]; c_, s_ = np.cos(np.radians(ax[2])), np.sin(np.radians(ax[2])); mine = lambda p: np.array([(p[0] - ax[0]) * c_ + (p[1] - ax[1]) * s_, -(p[0] - ax[0]) * s_ + (p[1] - ax[1]) * c_, p[2]])
     if foot is None: foot = float(levels[0]['tris'][..., 2].min())
     if quick: return levels[0]
     n, size = slm.write(fr.OUT / f'{id}.slm', l, levels, foot); index(); print(f'  {size / 1000:.0f} kB ({", ".join(f"{z / 1000:.0f}" for _, _, z in n)}), {time.time() - t0:.0f} s')
-    bad = dict(budget=list(most), behind=[], flicker=[], triangles=[len(L['tris']) for L in levels])
+    bad = dict(budget=list(most), behind=[], hole=[], flicker=[], triangles=[len(L['tris']) for L in levels])
     for lod, L in enumerate(levels):
         f = flicker(L) if lod < 2 else {}  # (from far nothing flickers that much)
         for (a, c), (m2, at) in list(f.items())[:12]: print(f'  FLICKER level {lod}: {a} | {c}: {m2:.2f} m² near {np.round(mine(at), 1).tolist()}')
-        m2, rows = inside_out(L, foot, mine); print(f'  seen from behind, level {lod}: {m2:.2f} m²'); bad['behind'].append(round(m2, 2)); bad['flicker'].append(round(sum(v[0] for v in f.values()), 2))
-        for a, what, looks, at, d in rows[:10]: print(f'    INSIDE OUT {a:.2f} m²: {what}, a face that looks {looks}, near {at}, seen from {d}')
+        m2, rows = inside_out(L, foot, mine, land=land, step=0.1) if l.get('bridge') else inside_out(L, foot, mine); hole = max([r[5] for r in rows], default=0.0); bad['hole'].append(round(hole, 3)); print(f'  seen from behind, level {lod}: {m2:.2f} m²'); bad['behind'].append(round(m2, 2)); bad['flicker'].append(round(sum(v[0] for v in f.values()), 2))
+        for a, what, looks, at, d, one in sorted(rows, key=lambda r: -r[5])[:12]: print(f'    INSIDE OUT {a:.2f} m² ({one:.2f} m² from one side): {what}, a face that looks {looks}, near {at}, seen from {d}')
     loose = floating(near, land); bad['floats'] = len(loose)
     for q in loose[:12]: print('  FLOATS: %s, %d triangles, %s – %s' % (q[0], q[1], np.round(mine(q[2]), 1).tolist(), np.round(mine(q[3]), 1).tolist()))
     bad['file'] = fr.digest(id); (t.d / 'make.json').write_text(json.dumps(bad))

@@ -42,6 +42,8 @@ final class StationPart: WorldPart, WorldRails {
         let file: StationFile
         /// Buildings a landmark may stand for.
         let apart: Set<UInt64>
+        /// Landmarks' bridges that have their rails themselves.
+        let carriers: [LandmarkIndex.Entry]
         /// The surveyed buildings each station draws itself.
         let keys: [Int: [UInt64]]
     }
@@ -80,7 +82,7 @@ final class StationPart: WorldPart, WorldRails {
         (source, landmarks, self.onLand, self.alphabet) = (file, apart, onLand, alphabet)
     }
     @concurrent nonisolated private static func open(_ file: @Sendable () -> StationFile?, _ apart: @Sendable () -> Set<UInt64>) async -> Read? {
-        file().map { f in Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }) }
+        file().map { f in Read(file: f, apart: apart(), carriers: (LandmarkPart.app?.landmarks ?? []).filter { $0.rails != nil }, keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }) }
     }
 
     /// The stops of trams, buses and boats.
@@ -90,6 +92,15 @@ final class StationPart: WorldPart, WorldRails {
     nonisolated static func landmarks() -> Set<UInt64> {
         guard let list = LandmarkPart.app else { return [] }
         return Set(list.landmarks.flatMap(\.replaces).map { BuildingMesh.key($0) }).subtracting([0])
+    }
+
+    /// Those of the landmarks' bridges with rails that are as near as a station reaches, in its metres.
+    nonisolated static func carriers(_ all: [LandmarkIndex.Entry], _ r: StationFile.Row) -> [WorldStationMesh.Carrier] {
+        all.compactMap { e in
+            guard let rails = e.rails, let id = e.replaces.first else { return nil }
+            let m = r.frame.metres(e.origin)
+            return simd_length(m) < r.reach + Double(rails) ? .init(key: BuildingMesh.key(id), middle: SIMD2<Float>(m), reach: rails) : nil
+        }
     }
 
     func build(_ gpu: WorldGPU) async throws {
@@ -276,7 +287,7 @@ final class StationPart: WorldPart, WorldRails {
     private func bring(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ land: [LandSheet]?, _ version: Int) async {
         let file = read.file
         if let hook = beforeMake { await hook(row) }
-        guard let made = await Self.make(row, file, alphabet.letters, read.apart, land) else { broken.insert(row); return }
+        guard let made = await Self.make(row, file, alphabet.letters, read.apart, read.carriers, land) else { broken.insert(row); return }
         guard let mesh = made.mesh else { early[row] = version; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
         sizes[row] = head.bytes
@@ -323,7 +334,7 @@ final class StationPart: WorldPart, WorldRails {
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?, rails: StationRails?)? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ carriers: [LandmarkIndex.Entry], _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?, rails: StationRails?)? {
         guard var plan = try? file.plan(row) else { return nil }
         let r = file.rows[row]
         var level = r.level
@@ -337,7 +348,7 @@ final class StationPart: WorldPart, WorldRails {
             func at(_ i: Int) -> SIMD2<Double> { let p = b.points[Int(b.corners[i])]; return SIMD2(Double(p.x), Double(p.y)) }
             return (at(k), at(k + 1), at(k + 2))
         } })
-        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart), level, place, land == nil ? StationRails(plan.tracks, frame: r.frame, level: level) : nil)
+        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart, carriers: Self.carriers(carriers, r)), level, place, land == nil ? StationRails(plan.tracks, frame: r.frame, level: level) : nil)
     }
 
     @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {

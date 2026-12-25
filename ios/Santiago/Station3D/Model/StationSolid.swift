@@ -66,6 +66,54 @@ nonisolated extension Station3D {
     }
 }
 
+nonisolated extension Station3D.Solid {
+    /// Its numbers are those of a station. Asked once, when the file is read.
+    var isPlausible: Bool {
+        typealias B = Station3D.Bounds
+        guard B.areLevels(levels), trackBedDepths.values.allSatisfy({ B.isHeight($0) }) else { return false }
+        // (counted once its places are known to be near)
+        var cells = 0.0
+        for s in slabs {
+            guard B.isLevel(s.level), B.isHeight(s.z), s.rings.allSatisfy({ B.areNear($0) }) else { return false }
+            cells += s.rings.reduce(0) { $0 + B.cells(of: $1, closed: true) }
+        }
+        for w in walls {
+            guard B.isLevel(w.level), B.isHeight(w.z), B.areNear(w.line) else { return false }
+            cells += B.cells(of: w.line)
+        }
+        for r in rooms {
+            guard B.isLevel(r.level), B.isHeight(r.z), B.isHeight(r.height), B.areNear(r.ring) else { return false }
+            cells += B.cells(of: r.ring, closed: true)
+        }
+        for p in pins { guard B.isLevel(p.level), B.isHeight(p.z), B.isNear(Station3D.XY(p.x, p.y)) else { return false } }
+        for c in connectors {
+            guard B.isWidth(c.width), B.isNear(c.xy ?? .zero), (0...B.steps).contains(c.steps ?? 0) else { return false }
+            guard c.pts.allSatisfy({ B.isNear(Station3D.XY($0.x, $0.y)) && B.isHeight($0.z) }) else { return false }
+            guard c.levels.allSatisfy({ B.isLevel($0) }), c.zs.allSatisfy({ B.isHeight($0) }) else { return false }
+            cells += B.cells(of: c.pts.map { Station3D.XY($0.x, $0.y) })
+        }
+        for t in tracks {
+            guard B.isHeight(t.z), B.areNear(t.line) else { return false }
+            cells += B.cells(of: t.line)
+        }
+        for l in labels { guard B.isHeight(l.z), B.isNear(Station3D.XY(l.x, l.y)) else { return false } }
+        for s in shell {
+            guard B.isHeight(s.base), B.isHeight(s.top), B.areNear(s.ring), s.holes.allSatisfy({ B.areNear($0) }) else { return false }
+            cells += B.cells(of: s.ring, closed: true) + s.holes.reduce(0) { $0 + B.cells(of: $1, closed: true) }
+        }
+        guard let inside else { return cells <= B.cells }
+        for w in inside.walls {
+            guard B.isLevel(w.level), B.areNear(w.line) else { return false }
+            cells += B.cells(of: w.line)
+        }
+        for b in inside.fills + inside.pillars + inside.canopies {
+            guard B.isLevel(b.level), B.isHeight(b.top ?? 0), B.areNear(b.ring) else { return false }
+            cells += B.cells(of: b.ring, closed: true)
+        }
+        return cells <= B.cells
+    }
+}
+
 // MARK: - Decoding
 
 private nonisolated extension KeyedDecodingContainer {

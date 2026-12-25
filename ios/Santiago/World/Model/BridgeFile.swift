@@ -303,6 +303,8 @@ nonisolated struct BridgeIndex: Sendable {
 
     /// Calls `body` with every piece over or under a place, no further than `room` metres beside its edge.
     func each(at p: CLLocationCoordinate2D, toward: SIMD2<Double> = .zero, room: Double = 0, _ body: (Spot) -> Void) {
+        // (a tile may name points far outside of the world: they have no place in these numbers)
+        guard abs(p.longitude) <= 180, abs(p.latitude) <= 90 else { return }
         let q = SIMD2(p.longitude * 4e6, p.latitude * 4e6), at = SIMD2(Int32(q.x), Int32(q.y)), list = near.at(at)
         guard !list.isEmpty else { return }
         // (metres of one of the points' units here)
@@ -470,7 +472,11 @@ nonisolated struct BridgeIndex: Sendable {
     private func touches(_ cuts: [Int], _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> Bool {
         guard !cuts.isEmpty else { return false }
         var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min)
-        for i in 0..<count { let p = at(i), q = SIMD2(Int32(p.longitude * 4e6), Int32(p.latitude * 4e6)); a = simd_min(a, q); b = simd_max(b, q) }
+        for i in 0..<count {
+            let p = at(i)
+            guard abs(p.longitude) <= 180, abs(p.latitude) <= 90 else { return false }
+            let q = SIMD2(Int32(p.longitude * 4e6), Int32(p.latitude * 4e6)); a = simd_min(a, q); b = simd_max(b, q)
+        }
         return cuts.contains { low[$0].x <= b.x && low[$0].y <= b.y && high[$0].x >= a.x && high[$0].y >= a.y }
     }
 
@@ -485,7 +491,7 @@ nonisolated struct BridgeIndex: Sendable {
             defer { a = b }
             guard long > 0.01 else { continue }
             // (two maps, drawn by different people: some metres beside each other)
-            let n = min(64, max(1, Int(long / 8))), there = (0..<n).count { j in
+            let n = Int(min(64, max(1, long / 8))), there = (0..<n).count { j in
                 let t = (Double(j) + 0.5) / Double(n)
                 return on(ways, at: CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t), toward: d, room: 5) != nil
             }
