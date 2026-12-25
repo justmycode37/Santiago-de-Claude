@@ -33,6 +33,7 @@ final class LastWayStore {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored private let place: () -> Place
+    @ObservationIgnored private let goal: () -> LatLon?
     @ObservationIgnored private let say: (String) -> Void
     @ObservationIgnored private var asks = (here: LastWayAsks(), there: LastWayAsks())
     @ObservationIgnored private var told = LastWayTold()
@@ -48,7 +49,8 @@ final class LastWayStore {
     #endif
 
     init(app: AppModel, search: SearchStore, live: LiveServices, engine: JourneyEngine? = nil, shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled,
-         now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil, place: (() -> Place)? = nil, say: ((String) -> Void)? = nil) {
+         now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil, place: (() -> Place)? = nil,
+         goal: (() -> LatLon?)? = nil, say: ((String) -> Void)? = nil) {
         (self.app, self.search, self.shelter, self.now, reminders) = (app, search, shelter, now, live.reminders)
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
@@ -59,6 +61,8 @@ final class LastWayStore {
             return Place(here: app.location.goodFix.map { LatLon($0.coordinate) }, destination: to.map(LatLon.init), isUnderWay: tracking.isTracking && !tracking.isArrived,
                          fixes: app.location.recentFixes.compactMap(LiveFix.init))
         }
+        // (where the journeys on show go)
+        self.goal = goal ?? { [weak app] in app?.journeys.plannedTo.map { LatLon($0.coordinate) } }
         // (it opens what it says)
         self.say = say ?? { [weak search, weak live] text in
             search?.flash(text, .hint, button: String(localized: "Show")) { live?.openLastWay?() }
@@ -150,7 +154,7 @@ final class LastWayStore {
 
     func lookThere(_ journey: String, end: Double?) {
         var way: LastWay?
-        if let home, let end, let from = app.journeys.plannedTo.map({ LatLon($0.coordinate) }), let date = LastConnection.evening(of: Date(timeIntervalSince1970: end)),
+        if let home, let end, let from = goal(), let date = LastConnection.evening(of: Date(timeIntervalSince1970: end)),
            from.metres(to: home.p.at) >= LastWay.nearM {
             ask(\.asks.there, from: from, home: home, date: date, now: now().timeIntervalSince1970) { [weak self] in
                 if let self, watched == journey { show(asks.there.last(from: from), of: journey) }
