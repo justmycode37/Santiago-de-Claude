@@ -57,9 +57,10 @@ struct JourneyChainView: View {
 
     @ViewBuilder private func legs(_ gap: CGFloat, quiet: Set<Int> = []) -> some View {
         ForEach(Array(chain.items.enumerated()), id: \.offset) { n, item in
+            // (the arrow belongs to what is before it: a new line begins with a badge or a name)
             HStack(spacing: gap) {
-                if n > 0 { Image(systemName: "chevron.compact.forward").font(.caption).foregroundStyle(.tertiary) }
                 part(item, isQuiet: quiet.contains(n))
+                if n < chain.items.count - 1 { Image(systemName: "chevron.compact.forward").font(.caption).foregroundStyle(.tertiary) }
             }
         }
         if chain.more > 0 { Text(verbatim: SwissTime.shortDelay(chain.more)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }

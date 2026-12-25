@@ -171,12 +171,12 @@ nonisolated struct JourneyStations: Sendable {
             let ride = t.rides[n], to = end(ride.from, rideStep(st.nextRide)?.depAt), here = startIsChosen || planned || st.via != nil ? nil : user
             guard let key = Self.key(ride.from), let start = here ?? st.lines.first?.first else { return nil }
             let far = to.coordinate.map { km(start, $0) > Self.nearKm } ?? false
-            let label = far ? String(localized: "the way in") : here != nil ? nil : st.via != nil ? t.via?.place.title ?? String(localized: "Via") : String(localized: "the start")
+            let label = far ? String(localized: "the way in") : here != nil ? nil : st.via != nil ? t.vias(at: st).first?.place.title ?? String(localized: "Via") : String(localized: "the start")
             return Core(key: key, from: at(start, label), to: to)
         }
         if st.kind == .walk {
             guard let n = st.from, let key = Self.key(t.rides[n].to),
-                  let goal = (st.via == .to ? t.via.map { CLLocationCoordinate2D(latitude: $0.place.latitude, longitude: $0.place.longitude) } ?? st.end : destination) ?? st.lines.last?.last else { return nil }
+                  let goal = (st.via == .to ? t.vias(at: st).first.map { CLLocationCoordinate2D(latitude: $0.place.latitude, longitude: $0.place.longitude) } ?? st.end : destination) ?? st.lines.last?.last else { return nil }
             return Core(key: key, from: end(t.rides[n].to, rideStep(st.prevRide)?.arrAt), to: at(goal, st.toName))
         }
         guard st.kind == .change, let p = st.from, let n = st.next else { return nil }

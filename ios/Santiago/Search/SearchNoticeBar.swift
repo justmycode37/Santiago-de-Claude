@@ -37,7 +37,7 @@ struct SearchNoticeBar: View {
             Text(verbatim: SearchWords.string(notice.text)).multilineTextAlignment(.leading)
             if notice.undo != nil {
                 Spacer(minLength: 8)
-                Button("Undo") { Haptics.play(.select); withAnimation { search.undo() } }
+                Button { Haptics.play(.select); withAnimation { search.undo() } } label: { notice.button.map { Text(verbatim: $0) } ?? Text("Undo") }
                     .fontWeight(.bold)
                     .buttonStyle(.feltPlain)
                     .frame(minWidth: 44, minHeight: 44)

@@ -747,7 +747,7 @@ def apart(some):
             if x > most: g["wings"] = [w for w in g["wings"] if ((w[0][:2] - p[k]) @ r[k] > (own[0] + own[1]) / 2) != bool(side)]
     for i, g in enumerate(some):
         t = [reach(i, i)] if len(g["holes"]) == 1 else []
-        g["wings"] = [w for w in g["wings"] if not any(a + 0.3 < (w[0][:2] - p[i]) @ r[i] < b - 0.3 for a, b in t)]
+        g["wings"] = [w for w in g["wings"] if not any(a + 0.25 < (w[0][:2] - p[i]) @ r[i] < b - 0.25 for a, b in t)]
     return [g for i, g in enumerate(some) if i not in gone]
 
 

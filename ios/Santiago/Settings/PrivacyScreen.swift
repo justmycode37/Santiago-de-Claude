@@ -35,6 +35,7 @@ struct PrivacyScreen: View {
                 paragraph("What you type in the search, with your position or the middle of the map so that places near you come first. This happens without planning a journey.")
                 paragraph("The start and end of every journey and walk, exactly. When the start is your location, that is your GPS position.")
                 paragraph("While the Now page is open: your exact position together with where you go, which is Home, Work and the places you saved a journey to or search for most, four at most. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.")
+                paragraph("Between 17:00 and 4:00, while the app is open and Home is set: your exact position together with Home, about every ten minutes, and every minute when the last way home is near. On the page of a journey that arrives in the evening, also the place it goes to together with Home.")
                 paragraph("With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.")
                 paragraph("While you follow a journey: your exact position again when you leave the walking route.")
                 paragraph("While Explore is open: where you are, to about 100 m, or the middle of the map, and the places it suggests, to say how long it takes to get there.")
@@ -47,7 +48,7 @@ struct PrivacyScreen: View {
                 paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: { Text("The server stores none of these requests. Cloudflare may keep its own records.") }
             Section {
-                paragraph("When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stop you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.")
+                paragraph("When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stops you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.")
                 paragraph("If you shared from your location, the start is where you stood. Tapping Share saves it, also when you then cancel.")
                 paragraph("To limit misuse, the server remembers for an hour, in memory only, which IP addresses shared a journey.")
                 if AppContact.ours.isReachable { paragraph("Send us the link and we delete the journey.") }

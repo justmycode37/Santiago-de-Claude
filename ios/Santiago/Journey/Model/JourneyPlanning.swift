@@ -223,11 +223,11 @@ nonisolated extension JourneyPlanning {
             r.time = time.kanteSeconds
             r.arriveBy = arriveBy
         }
-        if let via {
+        r.via = (via?.all ?? []).map { via in
             var v = Kante_V1_Via()
             v.stayS = UInt32(clamping: via.stayS)
             if viaByPlace { v.place = via.place.ref } else { v.station = via.place.kanteID ?? "" }
-            r.via = [v]
+            return v
         }
         return r
     }
@@ -317,16 +317,23 @@ nonisolated struct JourneyPlanner: Sendable {
     /// What the engine says where the via is too close to an end to route through it.
     static func isViaAtEnd(_ e: Error) -> Bool { (e as? KanteError)?.message?.contains("a via station or place is an end of the journey") == true }
 
+    /// Why the engine plans nothing through several vias, in words; nil for anything else. (A single one too close to an end is left out instead.)
+    static func viaRefusal(_ e: Error) -> String? {
+        if isViaAtEnd(e) { return String(localized: "A via stop is too close to the start or destination. Remove it, or choose one further away.") }
+        guard (e as? KanteError)?.message?.contains("two via places in a row") == true else { return nil }
+        return String(localized: "Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both.")
+    }
+
     /// The engine's answer, and whether the via was left out for it; nil when it has no way (it refuses). Throws when it
-    /// is off or down, or has no timetable for that day.
+    /// is off or down, has no timetable for that day, or does not take the vias as they are (`viaRefusal`).
     func ask(_ request: Kante_V1_PlanRequest) async throws -> (answer: Kante_V1_PlanResponse, leftOut: Bool)? {
         do { return (try await plan(request), false) } catch let e as KanteError {
-            if !request.via.isEmpty, Self.isViaAtEnd(e) {
+            if request.via.count == 1, Self.isViaAtEnd(e) {
                 var bare = request
                 bare.via = []
                 return try await ask(bare).map { ($0.answer, true) }
             }
-            if e.reason == .refused, !e.isOutsideTimetable { return nil }
+            if e.reason == .refused, !e.isOutsideTimetable, Self.viaRefusal(e) == nil { return nil }
             throw e
         }
     }

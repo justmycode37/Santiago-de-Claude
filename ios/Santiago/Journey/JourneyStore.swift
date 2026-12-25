@@ -60,6 +60,7 @@ final class JourneyStore {
     private(set) var phase: Phase = .idle
     var query = TimeQuery()
     /// A stop on the way, with the time to spend there; `plan()` after changing it.
+    /// The first stop on the way, with those after it (JourneyStore+Vias.swift).
     var via: JourneyVia?
     /// A part of the chosen journey the traveller is looking at (its index in `Journey.parts`); the map keeps its
     /// colour and fades the rest. nil: the whole journey.
@@ -447,6 +448,8 @@ final class JourneyStore {
         vagueStart = detour?.from == nil && app.from == nil && !app.location.isCurrent ? app.location.location : nil
         if vagueStart != nil { app.location.renew() }
         if app.from != nil || detour?.from != nil, start.isSame(as: end) {
+            // (they got off where the trip goes: it stays as it is)
+            if let back, back.isFollowed { return goBack(to: back) }
             if detour != nil { return take(nil, isAutomatic: isAutomatic) }
             show(nil)
             fail(JourneyTrip.Message.sameEnds)
@@ -461,7 +464,7 @@ final class JourneyStore {
         phase = .loading
         // (the same way at another time: the map shows it already)
         let isSameWay = plannedFrom.map { JourneyEnd($0).isSame(as: start) } == true && plannedTo.map { JourneyEnd($0).isSame(as: end) } == true && plannedVia == trip.via
-        if !keepSelection, !isAutomatic, !isSameWay { asked = [start, trip.via?.place, end].compactMap { $0?.coordinate } }
+        if !keepSelection, !isAutomatic, !isSameWay { asked = ([start] + (trip.via?.all.map(\.place) ?? []) + [end]).map(\.coordinate) }
         let planned = Planned(from: from, to: to, own: (app.origin ?? from, own, trip.via), detour: detour)
         task = Task { [weak self] in await self?.run(trip, planned, keep: keep, back: back, extraMin: settings.extraChangeMin) }
     }
@@ -476,6 +479,8 @@ final class JourneyStore {
         var detourKey: TripKey?
         /// Nobody asked for the plan: nothing is said where it comes to nothing.
         var isQuiet = false
+        /// Of a trip that is followed: gone back to as well where the answer is that there is no way.
+        var isFollowed = false
     }
     private var kept: Kept? { phase == .loaded ? pageNow : nil }
     /// The page as it is, whatever is on it.
@@ -483,7 +488,7 @@ final class JourneyStore {
         Kept(from: app.from, to: app.to, phase: phase, query: query, via: via, onboard: onboardJourney, planKey: planKey, linkKey: linkKey,
              shared: shared, isSharedMissing: isSharedMissing, sharedBySender: sharedBySender, join: join, detourKey: detourKey)
     }
-    private func goBack(to k: Kept) {
+    private func goBack(to k: Kept, because: String? = nil) {
         if app.from != k.from { app.from = k.from }
         if app.to != k.to { app.to = k.to }
         (query, via, onboardJourney, planKey, linkKey) = (k.query, k.via, k.onboard, k.planKey, k.linkKey)
@@ -491,7 +496,7 @@ final class JourneyStore {
         // (what was being planned there is asked for again)
         if k.phase == .loading { plan() } else { phase = k.phase }
         wentBack = true
-        if !k.isQuiet { say(JourneyTrip.Message.stays, felt(.warning)) }
+        if !k.isQuiet { say(because ?? JourneyTrip.Message.stays, felt(.warning)) }
     }
 
     /// The last plan got no answer, and what was on show before is again.
@@ -530,18 +535,21 @@ final class JourneyStore {
 
     /// Plans the followed trip on ("Replan" while following it), leaving now and with the settings as they are, whatever is
     /// on the page: it comes back to this trip.
-    /// Without an answer all stays as it was (`wentBack`).
+    /// Without an answer, or where there is no way, all stays as it was (`wentBack`).
     /// - Parameters:
     ///   - trip: from where they are, by what is still ahead (`FollowedTrip.ahead`)
     ///   - isFromHere: they are on the way, at a place GPS has told
-    func replan(_ trip: FollowedTrip, isFromHere: Bool) {
-        let back = pageNow
+    ///   - leaving: the journey has not begun, and leaves then: the time that was asked for stays, or is this where that was "now" or the page is on another trip
+    func replan(_ trip: FollowedTrip, isFromHere: Bool, leaving: Double? = nil) {
+        var back = pageNow
+        back.isFollowed = true
+        let wanted = leaving.map { isOnPage(trip) && !query.isNow ? query : TimeQuery(date: Date(timeIntervalSince1970: $0)) }
         put(trip)
         // (neither their position nor the trip's start is known: there is nothing to plan from)
         if app.origin == nil, detour?.from == nil { return goBack(to: back) }
         // (another way for them, not the link's journey or onto their friend's trip again)
         forgetLink()
-        query = TimeQuery()
+        query = wanted ?? TimeQuery()
         // (the way down to the valley is behind them, or they never took it)
         if isFromHere, detour?.from != nil { detourKey = nil }
         plan(keepSelection: false, back: back)
@@ -617,6 +625,7 @@ final class JourneyStore {
             guard started == generation, !Task.isCancelled else { return }
             // (what is known live of a journey the engine has no more is not to be had again)
             if let k = kept, !known.contains(where: { $0.id == k.id }), let t = timelines[k.id] { lines[k.id] = t }
+            if out.result == nil, let back, back.isFollowed { return goBack(to: back) }
             detour = planned.detour
             if out.result == nil, isBackFromDetour(noRoute: true) { return }
             (plannedFrom, plannedTo, plannedOwn) = (planned.from, planned.to, planned.own)
@@ -655,11 +664,13 @@ final class JourneyStore {
         } catch {
             if Task.isCancelled || started != generation { return }
             let isOutside = (error as? KanteError)?.isOutsideTimetable == true
-            if let back, !isOutside { return goBack(to: back) }
+            // (the vias as they are: nothing to try again)
+            let refusal = JourneyPlanner.viaRefusal(error)
+            if let back, !isOutside { return goBack(to: back, because: refusal) }
             detour = planned.detour
             if isBackFromDetour(noRoute: false) { return }
-            let text = await failure(error)
-            if started == generation { fail(text, canRetry: !isOutside && (error as? KanteError)?.reason != .off) }
+            let text = if let refusal { refusal } else { await failure(error) }
+            if started == generation { fail(text, canRetry: !isOutside && refusal == nil && (error as? KanteError)?.reason != .off) }
         }
     }
 
@@ -1174,10 +1185,10 @@ final class JourneyStore {
 
     /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed. From where it starts, the walk
     /// to its first stop with it (a saved one, which may be opened anywhere, is from that stop).
-    /// - Parameter followed: the trip it is for: its ends, whatever is on the page
+    /// - Parameter followed: the trip it is for: its ends, whatever is on the page. (On from a vehicle the page still says where the trip began.)
     func keepable(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> SharedJourney {
         var s = shown(t)
-        if let followed { (s.from, s.to) = (followed.from ?? s.from, followed.to) }
+        if let followed { (s.from, s.to) = (t.boarded ?? followed.from ?? s.from, followed.to) }
         s.options = sharedBySender == nil ? nil : s.options
         s.description = t.description
         return s

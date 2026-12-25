@@ -7,8 +7,8 @@ import Foundation
 
 /// A local notification.
 nonisolated struct TripNotice: Sendable, Equatable {
-    /// `off`: the trip a time to leave is set for cannot be made.
-    enum Kind: String, Sendable { case leave, off, stop, change, missed }
+    /// `off`: the trip a time to leave is set for cannot be made. `home`: the last way home is near (`LastWayReminder`).
+    enum Kind: String, Sendable { case leave, off, stop, change, missed, home }
     var id: String
     var kind: Kind
     var title: String
@@ -241,7 +241,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     private static func stopID(_ key: String) -> String { stopPrefix + key }
     /// The notifications for getting off that are this trip's.
     var stopIDs: Set<String> { Set(stops.filter { !$0.value.isOff }.keys.map(Self.stopID)) }
-    private static func stopKey(_ r: JourneyRide) -> String { "\(rideKey(r))>\(r.to.stopName)" }
+    static func stopKey(_ r: JourneyRide) -> String { "\(rideKey(r))>\(r.to.stopName)" }
 
     /// Books, moves and takes back the alarms for getting off, for the rides from the one they are on. `wanted`: a setting for it is on;
     /// `isAnew`: those to come are booked once more (in another language); `isBlind`: without a position the app hears nothing out of sight, and

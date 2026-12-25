@@ -263,6 +263,7 @@ private struct TripButtons: View {
     @Environment(\.openURL) private var openURL
     @State private var shareSheet: ShareItems?
     @State private var shareFailed = false
+    @State private var changing: TrackingStore.ViasAhead?
 
     var body: some View {
         FootBar(title: title, isBusy: tracking.isReplanning, action: main) {
@@ -279,6 +280,12 @@ private struct TripButtons: View {
         .animation(.snappy(duration: 0.3), value: tracking.camera.state)
         .animation(.snappy(duration: 0.3), value: tracking.wantsReplan)
         .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
+        #if DEBUG
+        .task { if LiveScenes.opensVias, (try? await Task.sleep(for: .seconds(8))) != nil { changing = tracking.viasAhead() } }
+        #endif
+        .sheet(item: $changing) { ahead in TripViasSheet(ahead: ahead) { tracking.changeVias($0, behind: ahead.behind) } }
+        // (another way was found meanwhile)
+        .onChange(of: tracking.viasID) { _, id in if let c = changing, c.id != id { changing = nil } }
         .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
         } message: { Text("There is no link to the journey right now. Try again in a moment.") }
@@ -300,6 +307,9 @@ private struct TripButtons: View {
     private var more: some View {
         Menu {
             if !tracking.isArrived { Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }.disabled(tracking.isReplanning) }
+            if !tracking.isArrived, app.journeys.features.contains("via") {
+                Button(trip.via == nil || tracking.viasAhead().vias.isEmpty ? "Add a via stop" : "Change the via stops", systemImage: "mappin.and.ellipse") { changing = tracking.viasAhead() }.disabled(tracking.isReplanning)
+            }
             Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
             if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
             if addons.isEnabled(.ar), !tracking.isArrived {
