@@ -209,7 +209,7 @@ nonisolated struct TrackNetTests {
                 late.to = stop
                 // (what lies beyond a way is known of each that is shown)
                 let usual = way.path!.line.points
-                late.way?.beyond = .init(start: EncodedPath("<", laid: LiveLine(w.net.beyond(usual.reversed()).reversed())), end: EncodedPath(">", laid: LiveLine(w.net.beyond(usual))))
+                late.way?.beyond = .init(start: EncodedPath("<", laid: LiveLine(w.net.beyond(usual.reversed()).line.reversed())), end: EncodedPath(">", laid: LiveLine(w.net.beyond(usual).line)))
                 let e = try drive(late, then: b, at: metres, name + ", known late")
                 #expect(LiveGeo.distM(e.stood, other) < 0.5, "\(name)")
             }
@@ -282,21 +282,103 @@ nonisolated struct TrackNetTests {
     /// Beyond a way's end: straight on at points, however alike both ways begin, over to the next line, and no further than the track goes.
     @Test func beyondItsEndAWayGoesOnOnItsTrack() throws {
         let (net, tracks) = try Self.made([Self.line((-300, 0), (50, 0)), Self.line((50, 0), (60, 0.1), (90, 3), (300, 40)), Self.line((50, 0), (60, 0), (120, 0)), [SIMD3(120, 0, 500), SIMD3(160, 1, 501), SIMD3(190, 4, 503)]])
-        let l = net.beyond(Self.usual(-300, 0).map { LiveGeo.offset($0, east: 0, north: 1) }), end = LiveGeo.xy(try #require(l.last), from: Self.at(0, 0))
+        let l = net.beyond(Self.usual(-300, 0).map { LiveGeo.offset($0, east: 0, north: 1) }).line, end = LiveGeo.xy(try #require(l.last), from: Self.at(0, 0))
         #expect(LiveGeo.distM(l[0], Self.at(0, 1)) < 0.1, "from where the way ends")
         #expect(abs(end.x - 190) < 0.5 && abs(end.y - 4) < 0.2, "\(end)")
         #expect(Self.off(Array(l.dropFirst(5)), metres: 200, tracks) == 0)
-        let none = net.beyond(Self.usual(-300, 0).map { LiveGeo.offset($0, east: 0, north: 30) })
+        let none = net.beyond(Self.usual(-300, 0).map { LiveGeo.offset($0, east: 0, north: 30) }).line
         #expect(none.count == 2 && abs(LiveGeo.xy(none[1], from: none[0]).x - 10) < 0.1 && abs(LiveGeo.xy(none[1], from: none[0]).y) < 0.1, "on no track: straight on")
-        // A train there goes on straight where the track ends: it does not carry its last curve on.
+        // Longer than its track, or where nothing is known of a buffer, a train goes on straight where the track ends: it does not carry its last curve on.
         var v = VehicleHop(from: Self.at(160, 1), to: Self.at(160, 1), dep: 0, arr: 0, nextSeq: 2, mode: .rail)
         v.behind = HopWayData(path: Polyline.encode([Self.at(-300, 0), Self.at(0, 0), Self.at(60, 0), Self.at(120, 0), Self.at(160, 1)], precision: Polyline.hopPrecision))
         v = net.lay(v)
+        #expect(v.behind?.beyond?.after.map { abs($0 - 30) < 1 } == true)
+        let known = try #require(v.behind?.beyond)
+        v.behind?.beyond = .init(start: known.start, end: known.end)
         let body = try #require(VehicleBodies().body(v, share: 0, length: 300, before: nil)), front = LiveGeo.xy(try #require(body.last), from: Self.at(160, 1))
         #expect(abs(atan2(front.y - 3, front.x - 30) - atan2(3, 30)) < 0.02, "\(front)")
         // Its heights are asked by that track as well, which climbs there.
         let ride = try #require(VehicleBodies().lie(v, share: 0, length: 300, before: nil)?.ride), on = try #require(ride.next.flatMap { RideTrack($0, .rail, tracks) })
         #expect(abs(try #require(on.sea.last) - 503) < 0.3)
+    }
+
+    /// Some boarding points lie at the buffers, not in the middle of the platform: a train comes to stand before them, with all of it on its track, and leaves from there.
+    @Test(arguments: [0.0, 40, 74, 80]) func noTrainStandsBeyondTheEndOfItsTrack(left: Double) throws {
+        let (net, tracks) = try Self.made([Self.line((-3000, 0), (left, 0))]), length = 150.0, bodies = VehicleBodies()
+        func way(_ a: Double, _ b: Double) -> HopWayData { HopWayData(path: Polyline.encode([Self.at(a, 0), Self.at(b, 0)], precision: Polyline.hopPrecision)) }
+        func hop(_ a: Double, _ b: Double, _ seq: Int) -> VehicleHop { VehicleHop(from: Self.at(a, 0), to: Self.at(b, 0), dep: 0, arr: 100, nextSeq: seq, way: way(a, b), mode: .rail) }
+        let comes = net.lay(hop(-2500, 0, 2))
+        #expect(comes.way?.beyond?.after.map { abs($0 - left) < 1 } == true && comes.way?.beyond?.before == nil, "\(String(describing: comes.way?.beyond?.after))")
+        var there = VehicleHop(from: Self.at(0, 0), to: Self.at(0, 0), dep: 0, arr: 0, nextSeq: 2, mode: .rail)
+        there.behind = way(-2500, 0)
+        there.onward = OnwardHop(nextSeq: 3, to: Self.at(-2500, 0), dep: 0, arr: 100, way: way(0, -2500))
+        var goes = hop(0, -2500, 3)
+        goes.behind = there.behind
+        (there, goes) = (net.lay(there), net.lay(goes))
+        /// Its westernmost and easternmost metre.
+        func lies(_ v: VehicleHop, _ share: Double) throws -> (from: Double, to: Double) {
+            let b = try #require(bodies.body(v, share: share, length: length, before: nil)), e = [b[0], b[b.count - 1]].map { LiveGeo.xy($0, from: Self.at(0, 0)).x }
+            #expect(abs(abs(e[1] - e[0]) - length) < 0.5 && Self.off(b, metres: length, tracks) == 0, "\(share)")
+            return (e.min()!, e.max()!)
+        }
+        let stands = try lies(there, 0)
+        #expect(stands.to <= left + 0.1 && stands.to > min(left, 75) - 5, "\(stands)")
+        var last = -Double.infinity, first = Double.infinity
+        for i in 0...500 {
+            let share = Double(i) / 500, a = try lies(comes, share), b = try lies(goes, share)
+            // (never back, and no faster than it goes)
+            #expect(i == 0 || a.to > last - 0.01 && a.to - last < 5.1 && b.to < first + 0.01 && first - b.to < 5.1, "\(share)")
+            (last, first) = (a.to, b.to)
+            if i == 0 { #expect(abs(b.to - stands.to) < 0.5, "it leaves from where it stood") }
+            if i == 500 { #expect(abs(a.to - stands.to) < 0.5, "it stands where it came to") }
+            if i == 250 { #expect(abs(a.to + 1250 - 75) < 0.5 && abs(b.to + 1250 - 75) < 0.5, "where its times say, away from the stop") }
+        }
+        let m = try #require(bodies.middle(there, share: 0, length: length, before: nil, back: 0))
+        #expect(abs(LiveGeo.xy(m.at, from: Self.at(0, 0)).x - (stands.from + stands.to) / 2) < 0.1, "the camera that goes with it looks at its middle")
+    }
+
+    /// Bern's S7 and S9 begin at the buffers of their own station: until version 8 half of each train stood in the rock beyond them.
+    @Test(arguments: ["_yp}G{all@}BnD{BlCYVUPm@Vo@RiAPgA@iCOaQmA{HaAyEs@oA_@oAe@oBgBo@u@qBoBs@e@}As@}Bo@mBu@sBoAaFmDqBcA", "yyp}Gcbll@kBxCi@p@u@rAW\\e@`@eAl@]LiAPgA@iCOaQmA{HaAyEs@oA_@oAe@oBgBo@u@qBoBs@e@}As@}Bo@mBu@sBoAaFmDqBcA"])
+    func theTrainsOfBernsOwnStationStandInIt(path: String) throws {
+        let w = try #require(Self.world), line = EncodedPath(path).line.points, stop = line[0]
+        var v = VehicleHop(from: stop, to: stop, dep: 0, arr: 0, nextSeq: 2, mode: .rail)
+        v.onward = OnwardHop(nextSeq: 3, to: try #require(line.last), dep: 0, arr: 200, way: HopWayData(path: path))
+        v = w.net.lay(v)
+        #expect(try #require(v.onward?.way.beyond?.before) < 20)
+        let body = try #require(VehicleBodies().body(v, share: 0, length: 151, before: nil))
+        #expect(Self.off(body, metres: 151, w.tracks) == 0)
+    }
+
+    /// Where the survey only has a gap, or the way ends on no track, nothing is known of a buffer.
+    @Test func notEachEndOfALineIsABuffer() throws {
+        let line = Self.usual(-300, 0)
+        #expect(try Self.made([Self.line((-300, 0), (50, 0))]).net.beyond(line).ends.map { abs($0 - 50) < 0.5 } == true)
+        #expect(try Self.made([Self.line((-300, 0), (50, 0)), Self.line((51, 0), (400, 0))]).net.beyond(line).ends == nil, "a gap")
+        #expect(try Self.made([Self.line((-300, 0), (50, 0)), Self.line((50, 0), (90, 40))]).net.beyond(line).ends == nil, "a corner")
+        #expect(try Self.made([Self.line((-300, 0), (400, 0))]).net.beyond(line).ends == nil, "far away")
+        #expect(try Self.made([Self.line((-300, 30), (50, 30))]).net.beyond(line).ends == nil, "on no track")
+    }
+
+    /// The survey ends at the border, the tracks do not: a train in Chiasso or Iselle does not halt early. In Luzern there is a buffer.
+    @Test(arguments: [(45.83083, 9.03452, nil), (46.20632, 8.20974, nil), (47.05018, 8.31022, 50)] as [(Double, Double, Double?)]) func atTheBorderTheTracksGoOn(at: (latitude: Double, longitude: Double, left: Double?)) throws {
+        let w = try #require(Self.world), end = CLLocationCoordinate2D(latitude: at.latitude, longitude: at.longitude), p = try #require(w.tracks.places(near: end, room: 1).first)
+        var line = w.tracks.points(of: p.line).map { CLLocationCoordinate2D(latitude: Double($0.y) / 1e6, longitude: Double($0.x) / 1e6) }
+        if p.point == 0 { line.reverse() }
+        let l = LiveLine(line), whole = l.lengthKm, way = stride(from: 0, through: 1, by: 0.05).compactMap { l.point(atKm: (whole - 0.05) * $0) }
+        try #require(whole > 0.08 && LiveGeo.distM(line[line.count - 1], end) < 2)
+        let ends = w.net.beyond(way).ends
+        #expect(at.left == nil ? ends == nil : abs(try #require(ends) - at.left!) < 2, "\(String(describing: ends))")
+    }
+
+    /// Under Bern's platform 2 lies a tunnel, and there it is nearer to the engine's way than the train's own track: what lies beyond a way is on the level it came along on.
+    @Test(arguments: [500.0, 480]) func beyondAWayIsTheTrackOfItsLevel(sea: Double) throws {
+        let own = Self.line((-600, 0), (400, 0)).map { SIMD3($0.x, $0.y, sea) }, other = [SIMD3(-200, 1, 980 - sea), SIMD3(60, 1, 980 - sea)]
+        let net = try Self.made([own, other]).net, way = Self.usual(-500, 0).map { LiveGeo.offset($0, east: 0, north: 0.8) }, l = net.beyond(way)
+        let end = LiveGeo.xy(try #require(l.line.last), from: Self.at(0, 0))
+        #expect(l.ends == nil && abs(end.x - 210) < 1 && abs(end.y) < 0.1, "\(end)")
+        // (one that came along the other, which ends there)
+        let below = try Self.made([own.map { $0.x < -500 ? SIMD3(-200, $0.y, $0.z) : $0 }, [SIMD3(-600, 1, 980 - sea), SIMD3(60, 1, 980 - sea)]]).net.beyond(way.map { LiveGeo.offset($0, east: 0, north: -0.6) })
+        #expect(below.ends.map { abs($0 - 60) < 1 } == true)
     }
 
     /// The view shows all of a short way but its first metres: both its ends are led, and what is led of each ends before the other begins.

@@ -32,7 +32,8 @@ nonisolated extension TrackNet {
             guard var w, let own = w.path, case let line = own.line.points, line.count > 1 else { return w }
             // (a way's name and which of its ends say which track it is)
             func path(_ end: String, _ line: [CLLocationCoordinate2D]) -> EncodedPath { EncodedPath(end + own.text, side: own.side, laid: LiveLine(line)) }
-            w.beyond = HopWayData.Beyond(start: path("<", beyond(line.reversed()).reversed()), end: path(">", beyond(line)))
+            let start = beyond(line.reversed()), end = beyond(line)
+            w.beyond = HopWayData.Beyond(start: path("<", start.line.reversed()), end: path(">", end.line), before: start.ends, after: end.ends)
             return w
         }
         out.behind = reaching(out.behind)

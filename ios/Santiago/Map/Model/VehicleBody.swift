@@ -89,8 +89,20 @@ nonisolated final class VehicleBodies {
         var c = km - inset(v, share: f, length: length) / 1000
         if !rail, rear == nil, !onBehind { c = half + Self.ease(c - half, half) }
         if !rail, onward == nil, !v.goesOn { let last = max(half, total - half); c = last - Self.ease(last - c, half) }
+        // A train stands before the end of its track, with its front or its rear at the buffer: some stations' boarding points are there, not in the middle of the platform.
+        if v.mode == .rail {
+            if rear == nil || behindPath == on?.beyond?.start, let short = Self.missing(on?.beyond?.before, half, total) { c = short + Self.ease(c - short, short) }
+            if onward == nil || nextPath == on?.beyond?.end, let short = Self.missing(on?.beyond?.after, half, total) { let last = total - short; c = last - Self.ease(last - c, short) }
+        }
         let ride = path.map { RideWay(behind: rear == nil ? nil : behindPath, now: $0, next: onward == nil ? nil : nextPath, mode: v.mode, length: total * 1000, back: (rear?.lengthKm ?? 0) * 1000) }
         return Place(line: h, middle: c - back / 1000, half: half, next: onward, behind: rear, rail: rail, ride: ride)
+    }
+
+    /// Kilometres of half a train for which there is no track beyond its way.
+    private static func missing(_ track: Double?, _ half: Double, _ total: Double) -> Double? { track.map { min(half - $0 / 1000, total / 2) }.flatMap { $0 > 0.0001 ? $0 : nil } }
+    /// Whether it may stand elsewhere than its times say, as the track ends there.
+    func isShort(_ v: VehicleHop, length: Double) -> Bool {
+        v.mode == .rail && [v.way, v.behind, v.onward?.way].contains { w in w?.beyond.map { min($0.before ?? .infinity, $0.after ?? .infinity) < length / 2 } ?? false }
     }
 
     /// One way ends where the next begins, back the way it came.
@@ -170,6 +182,12 @@ nonisolated final class VehicleBodies {
         place(v, share: f, length: length, before: before, back: back).map { p in
             Lie(points: Self.stretch(p.line, p.middle - p.half, p.middle + p.half + ahead / 1000, next: p.next, behind: p.behind, rail: p.rail), ride: p.ride, rear: (p.middle - p.half) * 1000)
         }
+    }
+    /// Its middle, and a place on its way 5 m further on.
+    func middle(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double) -> (at: CLLocationCoordinate2D, toward: CLLocationCoordinate2D)? {
+        guard let p = place(v, share: f, length: length, before: before, back: back) else { return nil }
+        let l = Self.stretch(p.line, p.middle, p.middle + 0.005, next: p.next, behind: p.behind, rail: p.rail)
+        return l.first.flatMap { a in l.last.map { (a, $0) } }
     }
     struct Lie { var points: [CLLocationCoordinate2D], ride: RideWay?, rear: Double }
 }

@@ -141,36 +141,63 @@ nonisolated struct TrackNet: Sendable {
     /// Metres of track found beyond a way's end: half of the longest train and a little.
     private static let half = 210.0
 
+    /// Where the survey ends but the tracks go on: at the border in Chiasso and in Iselle. Of the 354 ends of tracks within 210 m of a railway stop's edge these are the only ones that are no end for its trains
+    /// (all looked up in OpenStreetMap, December 2026).
+    private static let abroad = [(at: CLLocationCoordinate2D(latitude: 45.8305, longitude: 9.0325), metres: 500.0), (at: CLLocationCoordinate2D(latitude: 46.2063, longitude: 8.2097), metres: 100.0)]
+
+    /// The track a way ends on. Where tracks lie under others it is the one it comes along on, further back, where there is only one level: none climbs from one to the other in so few metres.
+    private func under(_ line: [CLLocationCoordinate2D]) -> RailTracks.Place? {
+        let plane = Plane(line[line.count - 1])
+        var last: [SIMD2<Double>] = [], metres = 0.0
+        for c in line.reversed() { let q = plane(c); if let l = last.last { metres += simd_distance(l, q) }; last.append(q); if metres > 850 { break } }
+        let way = Way(last)
+        func here(_ d: Double) -> [RailTracks.Place] {
+            let to = way.toward(d)
+            return tracks.places(near: plane.back(way.at(d)), room: 3).filter { !tracks.kind(of: $0.line).contains(.funicular) && abs(simd_dot($0.toward, to)) > 0.97 }
+        }
+        let step = 40.0
+        var all = [here(0)], high: Double?
+        while let last = all.last, last.contains(where: { abs(sea($0) - sea(last[0])) > 4 }), Double(all.count) * step < min(way.length, 800) { all.append(here(Double(all.count) * step)) }
+        for some in all.reversed() { if let p = high.flatMap({ h in some.min { abs(sea($0) - h) < abs(sea($1) - h) } }) ?? some.first { high = sea(p) } }
+        // (of one level it is the nearest)
+        return all[0].first { p in high.map { abs(sea(p) - $0) < 4 } ?? true }
+    }
+
     /// The track a way ends on, further on from its end (`line`'s last point): what stands there with half its length beyond the stop lies on it. Straight on at points. As far as it goes: a line
-    /// goes straight on from its end, at a buffer as well as where the way ends on no track.
-    func beyond(_ line: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+    /// goes straight on from its end, at a buffer as well as where the way ends on no track. `ends`: how many metres of track there are, if it is a track that ends there.
+    func beyond(_ line: [CLLocationCoordinate2D]) -> (line: [CLLocationCoordinate2D], ends: Double?) {
         // (its last metres tell which way it goes)
         var tail: [CLLocationCoordinate2D] = [], metres = 0.0
         for c in line.reversed() { if let last = tail.last { metres += LiveGeo.distM(last, c) }; tail.append(c); if metres > 30 { break } }
-        guard let zero = tail.first, metres > 1 else { return line }
+        guard let zero = tail.first, metres > 1 else { return (line, nil) }
         let plane = Plane(zero), into = -Way(tail.map { plane($0) }).toward(0), straight = [zero, plane.back(into * 10)]
-        guard let p = tracks.places(near: zero, room: 3).first(where: { !tracks.kind(of: $0.line).contains(.funicular) && abs(simd_dot($0.toward, into)) > 0.97 }) else { return straight }
+        guard let p = under(line) else { return (straight, nil) }
         var step = Step(line: p.line, isBack: simd_dot(p.toward, into) < 0), own = shape(step, plane)
         let k = step.isBack ? own.count - 1 - p.point : p.point + 1, beside = -plane(place(p))
-        var out = [plane(place(p))] + own[k...], seen: Set<Int32> = [p.line]
+        var out = [plane(place(p))] + own[k...], seen: Set<Int32> = [p.line], isEnd = false
         func length() -> Double { zip(out, out.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
         while length() < Self.half {
             // (both ways from points begin alike: which is the straight one shows further on)
             let end = own[own.count - 1], toward = simd_normalize(end - Way(own).at(max(0, Way(own).length - 20)))
             func turn(_ s: [SIMD2<Double>]) -> Double { simd_dot(toward, simd_normalize(Way(s).at(40) - s[0])) }
-            guard let next = after(step, plane).filter({ !seen.contains($0.step.line) }).max(by: { turn($0.shape) < turn($1.shape) }) else { break }
+            guard let next = after(step, plane).filter({ !seen.contains($0.step.line) }).max(by: { turn($0.shape) < turn($1.shape) }) else {
+                // (at a buffer there is no other line: where there is one the survey only has a gap or a sharper corner)
+                let own = tracks.points(of: step.line), high = Double(own[step.isBack ? own.startIndex : own.endIndex - 1].z) / 20
+                isEnd = !tracks.places(near: plane.back(end), room: 2).contains { !seen.contains($0.line) && abs(sea($0) - high) < 5 } && !Self.abroad.contains { LiveGeo.distM($0.at, plane.back(end)) < $0.metres }
+                break
+            }
             (step, own) = (next.step, next.shape)
             seen.insert(step.line)
             out += own.dropFirst()
         }
-        let way = Way(out)
-        guard way.length > 1 else { return straight }
+        let way = Way(out), ends = isEnd && way.length < Self.half ? way.length : nil
+        guard way.length > 1 else { return (straight, ends) }
         // (from the way's own end, which may lie a little beside the track, softly over to it)
         let n = Int((min(way.length, Self.half) / 10).rounded(.up)), to = min(way.length, Self.half)
-        return (0...n).map { i in
+        return ((0...n).map { i in
             let d = to * Double(i) / Double(n), x = max(0, 1 - d / 40)
             return plane.back(way.at(d) + beside * (x * x * (3 - 2 * x)))
-        }
+        }, ends)
     }
 
     // MARK: A platform's track

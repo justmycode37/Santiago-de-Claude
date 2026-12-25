@@ -55,7 +55,7 @@ nonisolated final class VehicleLayout {
     var tunnels: RailTunnels?
     private(set) var shown: [String: VehicleMotion.Shown] = [:]
 
-    private struct Held { var back: Double; var speed: Double; var inset: Double; var aside: Double }
+    private struct Held { var back: Double; var speed: Double; var inset: Double; var aside: Double; var len: Double }
     private struct Item {
         var v: MapVehicle, s: VehicleMotion.Shown, len: Double, inset: Double, near: Bool
     }
@@ -113,12 +113,12 @@ nonisolated final class VehicleLayout {
         stepped[v.id] = clock
     }
 
-    /// The middle of a vehicle as it is drawn: before the platform's end, or behind the one ahead, not where its times alone would have it.
+    /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it.
     func middle(of id: String, clock: Double) -> CLLocationCoordinate2D? {
         guard let s = shown[id] else { return nil }
         var at = s.coordinate
-        if let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 || abs(h.aside) > 0.01,
-           let l = bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: h.inset + h.back, ahead: 5), let p = l.first, let q = l.last { at = Self.aside(p, toward: q, h.aside) }
+        if let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 || abs(h.aside) > 0.01 || bodies.isShort(s.hop, length: h.len),
+           let m = bodies.middle(s.hop, share: s.f, length: h.len, before: s.before, back: h.back) { at = Self.aside(m.at, toward: m.toward, h.aside) }
         guard s.change != nil, case let v = LiveGeo.xy(s.eye, from: s.coordinate) else { return at }
         return LiveGeo.offset(at, east: v.x, north: v.y)
     }
@@ -134,7 +134,7 @@ nonisolated final class VehicleLayout {
         items.reserveCapacity(list.count)
         for v in list {
             guard let s = shown[v.id] else { continue }
-            let len = v.make.length, d = seen(s.coordinate, len / 2 + 10)
+            let len = v.make.length, d = seen(s.coordinate, (bodies.isShort(s.hop, length: len) ? len : len / 2) + 10)
             if d == .no { continue }
             items.append(Item(v: v, s: s, len: len, inset: bodies.inset(s.hop, share: s.f, length: len), near: d == .near))
         }
@@ -158,7 +158,7 @@ nonisolated final class VehicleLayout {
                 waits[id]?.room += (ahead - u) * dt
             }
             let want = asides[id] ?? 0, before = was[id]?.aside ?? want, aside = before + min(max(want - before, -Self.giveWay * dt), Self.giveWay * dt)
-            let now = Held(back: back, speed: u, inset: P.inset, aside: aside)
+            let now = Held(back: back, speed: u, inset: P.inset, aside: aside, len: P.len)
             held[id] = now
             if P.near { return nil }
             if let l = laid[id], lies(l, P, now, slack: id == exact ? 0 : slack) {
