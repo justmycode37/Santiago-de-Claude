@@ -35,6 +35,7 @@ struct PrivacyScreen: View {
                 paragraph("What you type in the search, with your position or the middle of the map so that places near you come first. This happens without planning a journey.")
                 paragraph("The start and end of every journey and walk, exactly. When the start is your location, that is your GPS position.")
                 paragraph("While the Now page is open: your exact position together with where you go, which is Home, Work and the places you saved a journey to or search for most, four at most. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.")
+                paragraph("Between 17:00 and 4:00, while the app is open and Home is set: your exact position together with Home, about every ten minutes, and every minute when the last way home is near. On the page of a journey that arrives in the evening, also the place it goes to together with Home.")
                 paragraph("With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.")
                 paragraph("While you follow a journey: your exact position again when you leave the walking route.")
                 paragraph("While Explore is open: where you are, to about 100 m, or the middle of the map, and the places it suggests, to say how long it takes to get there.")
