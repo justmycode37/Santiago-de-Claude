@@ -436,7 +436,7 @@ final class LandStore {
               }) else { return nil }
         let startsCount = squares * squares + 1
         let touchingCount = blob.size(5) / 4
-        guard blob.size(4) == startsCount * 4, blob.size(5) == touchingCount * 4, touchingCount <= 4_000_000 else { return nil }
+        guard blob.size(4) == startsCount * 4, blob.size(5) == touchingCount * 4, touchingCount <= LandSheet.most else { return nil }
         let surfaceTris = surfaceCorners / 3
         var valid = true
         blob.read(4, as: UInt32.self) { st in

@@ -76,6 +76,12 @@ private nonisolated final class DracoMemory {
         bad.deallocate()
     }
 
+    /// Counts what is held in arrays of their own beside this; less than nothing gives back what was counted before it was known how much comes.
+    func count(_ bytes: Int) throws {
+        totalUsed += bytes
+        guard totalUsed <= 400_000_000 else { throw DracoMesh.Failure.damaged }
+    }
+
     private func allocBytes(_ bytes: Int) throws -> UnsafeMutableRawPointer {
         let aligned = (max(1, bytes) + 15) & ~15
         totalUsed += aligned
@@ -449,7 +455,7 @@ private nonisolated final class DracoDecoder {
     let memory: DracoMemory
     private(set) var positions: [Float] = [], corners: [Int32] = [], batches: [Int32] = []
     private(set) var splitWalkSteps = 0
-    /// Cumulative decoded/skipped attribute symbols across all decoders in this mesh (MESH-5 work cap).
+    /// At most fifty million decoded or skipped attribute symbols per mesh.
     private var symbolWork = 0
     static let maxSymbolWork = 50_000_000
     private var bytes: DracoBytes
@@ -739,6 +745,9 @@ private nonisolated final class DracoDecoder {
 
         seams = Array(repeating: [], count: attributes)
         guard attributes > 0 else { return }
+        // (every corner may lie at an edge of every attribute: there has to be room for that before any of it is made)
+        let room = attributes * faces * 3 * MemoryLayout<Int32>.stride
+        try memory.count(room)
         // Fast path: iterate face by face so `o / 3 < c / 3` becomes `o < baseC` with ZERO divisions.
         if attributes == 1 {
             var e0 = edges[0]
@@ -777,6 +786,7 @@ private nonisolated final class DracoDecoder {
                 }
             }
         }
+        try memory.count(seams.reduce(0) { $0 + $1.count } * MemoryLayout<Int32>.stride - room)
     }
 
     /// The mesh with its points parted where an attribute has edges.

@@ -1,6 +1,7 @@
 import Compression
 import CoreGraphics
 import Foundation
+import ImageIO
 import Metal
 import os
 import simd
@@ -603,8 +604,23 @@ nonisolated struct PhotoSource: TileSource {
     let empty: Set<Int> = [204, 400, 403, 404]
     func proof(_ key: TileKey) -> URL? { url(TileKey(7, 66, 45)) }
     func url(_ k: TileKey) -> URL? { URL(string: "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/\(k.level)/\(k.x)/\(k.y).jpeg") }
+    /// Pixels a side: unpacked it is as large as its head says, however small the file.
+    static let sides = 1...2048
+
+    /// Opens a JPEG header and checks that its pixel dimensions lie within `sides` before any pixel decode.
+    static func imageSource(_ data: Data) -> CGImageSource? {
+        guard data.starts(with: [0xff, 0xd8]),
+              let picture = CGImageSourceCreateWithData(data as CFData, nil),
+              let head = CGImageSourceCopyPropertiesAtIndex(picture, 0, nil) as? [CFString: Any],
+              let width = head[kCGImagePropertyPixelWidth] as? Int,
+              let height = head[kCGImagePropertyPixelHeight] as? Int,
+              sides.contains(width), sides.contains(height) else { return nil }
+        return picture
+    }
+
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
-        guard data.starts(with: [0xff, 0xd8]) else { throw TileBlob.Failure.damaged }
+        // (only the head is read here)
+        guard Self.imageSource(data) != nil else { throw TileBlob.Failure.damaged }
         var w = TileBlob.Writer()
         w.add([UInt8](data))
         return try w.blob()

@@ -3611,16 +3611,16 @@ import Testing
         feed.rest()
     }
 
-    /// TILE-4: streaming byte-ceiling delegate cancels oversized/infinite responses immediately during transfer,
+    /// Streaming byte-ceiling delegate cancels oversized responses immediately during transfer,
     /// rejects large `Content-Length` up front, and enforces per-source & list ceilings across `TileFeed`, `DatedSet`, `BuildingSets`, and `TileProofs`.
-    @Test @MainActor func tile4StreamingByteCeilingCancelsOversizedAndEnforcesPerSourceLimits() async throws {
+    @Test @MainActor func streamingByteCeilingCancelsOversizedAndEnforcesPerSourceLimits() async throws {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.protocolClasses = [Tile4StreamingStubProtocol.self]
+        cfg.protocolClasses = [StreamingStubProtocol.self]
         let pair = TileFeed.makeSession(configuration: cfg)
         defer { pair.session.invalidateAndCancel() }
 
-        // 1. Streaming infinite body above ceiling throws `TooLarge`, cancels task (`stopLoading`), and never reads the full stream.
-        Tile4StreamingStubProtocol.stats.withLock { $0 = .init() }
+        // 1. Streaming body above ceiling throws `TooLarge`, cancels task (`stopLoading`), and never reads the full stream.
+        StreamingStubProtocol.stats.withLock { $0 = .init() }
         do {
             _ = try await TileFeed.download(URL(string: "https://example.invalid/stream")!, maxBytes: 512 * 1024, using: pair)
             Issue.record("expected TileFeed.TooLarge for streaming body above 512 KB ceiling")
@@ -3628,10 +3628,10 @@ import Testing
         }
         // Give URLSession a tiny window to deliver stopLoading to the protocol.
         for _ in 0..<50 {
-            if Tile4StreamingStubProtocol.stats.withLock({ $0.stopped }) { break }
+            if StreamingStubProtocol.stats.withLock({ $0.stopped }) { break }
             try await Task.sleep(for: .milliseconds(5))
         }
-        let stats = Tile4StreamingStubProtocol.stats.withLock { ($0.stopped, $0.sent) }
+        let stats = StreamingStubProtocol.stats.withLock { ($0.stopped, $0.sent) }
         #expect(stats.0, "URLProtocol must see stopLoading() when streaming body crosses ceiling")
         #expect(stats.1 < 4 * 1024 * 1024, "must abort immediately instead of buffering 25 MB (sent \(stats.1))")
 
@@ -3657,7 +3657,7 @@ import Testing
                 var w = TileBlob.Writer(); w.add([UInt8](data)); return try w.blob()
             }
         }
-        let tmp = FileManager.default.temporaryDirectory.appending(path: "tile4-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let tmp = FileManager.default.temporaryDirectory.appending(path: "bytecap-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: tmp) }
         let seenLimit = OSAllocatedUnfairLock(initialState: 0)
         let feed = TileFeed(folder: tmp, fetch: { _ in
@@ -3685,9 +3685,9 @@ import Testing
         feed.rest()
     }
 
-    /// TILE-6a: cache filenames with integers beyond `Int32` (e.g. `99999999999-0-0`) must not trap during shelf scan or `tidy`.
-    @Test func tile6OverflowFilenameInCacheFolderDoesNotTrap() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appending(path: "tile6-\(UUID().uuidString)", directoryHint: .isDirectory)
+    /// Cache filenames with integers beyond `Int32` (e.g. `99999999999-0-0`) must not trap during shelf scan or `tidy`.
+    @Test func cacheOverflowFilenameDoesNotTrap() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appending(path: "overflow-name-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: tmp) }
         let dir = tmp.appending(path: "overflow-1", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -4488,7 +4488,7 @@ import Testing
     /// and `TileQueue.hasVisibleWork` does not count a running job that is no longer in `wishes`.
     @Test func boundedSessionDelegateZeroLeakAndTileQueueHasVisibleWork() async throws {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.protocolClasses = [Tile4StreamingStubProtocol.self]
+        cfg.protocolClasses = [StreamingStubProtocol.self]
         let pair = TileFeed.makeSession(configuration: cfg)
         defer { pair.session.invalidateAndCancel() }
 
@@ -4564,7 +4564,7 @@ import Testing
     }
 }
 
-private nonisolated final class Tile4StreamingStubProtocol: URLProtocol, @unchecked Sendable {
+private nonisolated final class StreamingStubProtocol: URLProtocol, @unchecked Sendable {
     struct State { var stopped = false, sent = 0 }
     static let stats = OSAllocatedUnfairLock(initialState: State())
     private let cancelled = OSAllocatedUnfairLock(initialState: false)

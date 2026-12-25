@@ -2,6 +2,7 @@
 import CryptoKit
 import CoreLocation
 import Foundation
+import ImageIO
 import simd
 import Testing
 @testable import Santiago
@@ -243,6 +244,73 @@ import Testing
         _ = await GroundDrawing.photos([], mem)
         let px = raw.bindMemory(to: UInt32.self, capacity: GroundPages.full * GroundPages.full)
         #expect((px[0] & 0xff00_0000) == 0)
+    }
+
+    /// Lines and areas that go far beyond their tile, near by, where the decks of bridges are looked up under each of them: drawn, and nothing is found out there.
+    @Test func farOffCoordinatesAreLookedUpSafely() async throws {
+        let decks = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        // (one a bridge itself, one a road that may lie under a deck, one a bridge's area; all from a point on the page)
+        let start = varint((1 << 3) | 1) + zig(2000) + zig(2000)
+        let line = start + varint((1 << 3) | 2) + zig(120_000_000) + zig(0)
+        let area = start + varint((2 << 3) | 2) + zig(1_000_000_000) + zig(0) + zig(0) + zig(100) + varint(15)
+        for extent: UInt64 in [4096, 1] {
+            var layer = lenField(1, Array("transportation".utf8))
+            layer += lenField(2, lenField(2, [0, 0, 1, 1]) + [0x18, 2] + lenField(4, line))
+            layer += lenField(2, lenField(2, [1, 1]) + [0x18, 2] + lenField(4, line))
+            layer += lenField(2, lenField(2, [0, 0, 1, 1]) + [0x18, 3] + lenField(4, area))
+            for key in ["brunnel", "class"] { layer += lenField(3, Array(key.utf8)) }
+            for value in ["bridge", "motorway"] { layer += lenField(4, lenField(1, Array(value.utf8))) }
+            layer += [5 << 3] + varint(extent)
+            let decoded = try VectorSource(name: "base").decode(wrapLayer(layer), TileKey(14, 8551, 5789)), blob = try #require(decoded)
+            let size = GroundPages.full * GroundPages.full * 4, raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+            defer { raw.deallocate() }
+            let drawer = GroundDrawing([false: try Self.realStyle(false)])
+            _ = await drawer.map(TileKey(17, 8551 * 8 + 3, 5789 * 8 + 3), dark: false, decks: decks, base: blob, relief: nil, GroundMaker.Memory(to: raw))
+        }
+    }
+
+    /// An aerial picture is kept as it came, unless its head states a size no tile has: it would be unpacked to that.
+    @Test func aPictureOfAnAbsurdSizeIsRefused() async throws {
+        func picture(_ side: Int) throws -> Data {
+            let c = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            c.setFillColor(CGColor(red: 0.3, green: 0.5, blue: 0.2, alpha: 1))
+            c.fill(CGRect(x: 0, y: 0, width: side, height: side / 2))
+            let image = try #require(c.makeImage()), out = NSMutableData(), to = try #require(CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil))
+            CGImageDestinationAddImage(to, image, nil)
+            #expect(CGImageDestinationFinalize(to))
+            return out as Data
+        }
+        let key = TileKey(14, 8530, 5774), good = try picture(256)
+        for data in [good, try picture(2048)] {
+            let decoded = try PhotoSource().decode(data, key), blob = try #require(decoded)
+            #expect(blob.array(0, as: UInt8.self) == [UInt8](data))
+        }
+        // (the head of a frame: its mark, a length, bits, height, width)
+        let at = try #require(good.range(of: Data([0xff, 0xc0]))?.upperBound) + 3
+        for (height, width) in [(65_500, 65_500), (256, 65_500), (65_500, 256), (2049, 256), (0, 256)] {
+            var bad = good
+            bad.replaceSubrange(at..<at + 4, with: [UInt8(height >> 8), UInt8(height & 255), UInt8(width >> 8), UInt8(width & 255)])
+            #expect(throws: TileBlob.Failure.damaged, "\(width) × \(height)") { _ = try PhotoSource().decode(bad, key) }
+        }
+        #expect(throws: TileBlob.Failure.damaged) { _ = try PhotoSource().decode(Data([0xff, 0xd8]), key) }
+
+        // A cached photo blob read from disk (from before the side limit existed) must also be refused before pixel decode.
+        var bad = good
+        bad.replaceSubrange(at..<at + 4, with: [UInt8(65_500 >> 8), UInt8(65_500 & 255), UInt8(65_500 >> 8), UInt8(65_500 & 255)])
+        var wBad = TileBlob.Writer(); wBad.add([UInt8](bad))
+        let badBlob = try wBad.blob()
+        let size = GroundPages.full * GroundPages.full * 4
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+        defer { raw.deallocate() }
+        let mem = GroundMaker.Memory(to: raw)
+        _ = await GroundDrawing.photos([(badBlob, 0, 0)], mem)
+        let px = raw.bindMemory(to: UInt32.self, capacity: GroundPages.full * GroundPages.full)
+        let center = (GroundPages.margin + 64) * GroundPages.full + (GroundPages.margin + 64)
+        #expect(px[center] == 0x00f4_f4f4, "cached oversized photo blob must not be decoded or drawn")
+        // Confirm a valid 256×256 cached photo blob draws normally into the same slot.
+        let goodBlob = try #require(try PhotoSource().decode(good, key))
+        _ = await GroundDrawing.photos([(goodBlob, 0, 0)], mem)
+        #expect(px[center] != 0x00f4_f4f4, "valid 256×256 cached photo blob must draw normally")
     }
 
     /// `VectorTile` must still decode completely even when called from a cancelled Task (`TileFeed` `always: true`).

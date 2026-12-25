@@ -40,7 +40,7 @@ nonisolated struct BuildingMesh: Sendable {
     }
     struct Span: BitwiseCopyable, Sendable {
         var start: UInt32 = 0, count: UInt32 = 0
-        var range: Range<Int> { Int(start)..<Int(start + count) }
+        var range: Range<Int> { Int(start)..<Int(start) + Int(count) }
         init() {}
         init(_ r: Range<Int>) { (start, count) = (UInt32(r.lowerBound), UInt32(r.count)) }
     }
@@ -418,7 +418,7 @@ private nonisolated struct Builder {
         var invD: Double
     }
     private var wfAcross: [AcrossTri] = []
-    /// Cumulative flat×across triangle pair checks across all buildings in a tile (MESH-5 work cap).
+    /// At most fifty million flat-against-wall checks across all buildings in a tile.
     private var wallFeetWork = 0
     static let maxWallFeetWork = 50_000_000
 

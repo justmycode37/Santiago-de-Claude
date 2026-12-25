@@ -520,7 +520,7 @@ actor GroundDrawing {
         c.setBlendMode(.copy)
         func draw(_ p: (blob: TileBlob, x: Int, y: Int)) {
             let data = p.blob.read(0, as: UInt8.self) { Data($0) }
-            guard let s = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return }
+            guard let s = PhotoSource.imageSource(data), let image = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return }
             c.draw(image, in: CGRect(x: m + p.x * side, y: n - m - (p.y + 1) * side, width: side, height: side))
         }
         for p in parts where (0...1).contains(p.x) && (0...1).contains(p.y) { draw(p) }

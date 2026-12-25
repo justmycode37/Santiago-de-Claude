@@ -875,6 +875,27 @@ import Testing
         }
     }
 
+    /// Lists of tens of thousands of entries, of next to nothing each, are no building tile; what a real one has a thousand times over is read.
+    @Test func endlessListsInAFileAreRefused() throws {
+        let tri1Raw: [UInt8] = [0, 0, 0, 10, 0, 0, 0, 10, 0].flatMap { le32(UInt32($0)) }
+        let draco = makeWalk0Draco(written: 3, faces: 1, steps: [7], posCoding: 0, posType: 5, posPayload: tri1Raw)
+        let lists = [
+            ("scenes", #"{"nodes":[0]}"#), ("nodes", #"{"mesh":0}"#), ("bufferViews", #"{"byteOffset":0,"byteLength":\#(draco.count)}"#),
+            ("meshes", #"{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}"#),
+        ]
+        for long in lists.map(\.0) {
+            func file(_ more: Int) -> Data {
+                let text = lists.map { name, entry in
+                    let rest = name == long ? String(repeating: ",0", count: more) : ""
+                    return #""\#(name)":[\#(entry)\#(rest)]"#
+                }
+                return wrapB3DM(gltf: "{\(text.joined(separator: ","))}", bin: draco)
+            }
+            #expect(try BuildingFile(file(3000)).meshes.count == 1, "\(long)")
+            #expect(throws: BuildingFile.Failure.damaged, "\(long)") { _ = try BuildingFile(file(70_000)) }
+        }
+    }
+
     /// `TileFeed` runs building decoders with `always: true` so a downloaded tile is decoded and kept even if the map moves on.
     @Test func cancelledTaskStillDecodesCompleteTile() async throws {
         let data = try Self.b3dmFixture()
@@ -904,8 +925,8 @@ import Testing
         #expect(result.meshes == 2 && result.vertices == 616 && result.indices == 2883 && result.denseMeshes == 300)
     }
 
-    /// MESH-5: decode time work caps bound hostile Draco skipped attributes, repeated full-grid roof rasterization, and quadratic wall-feet checks.
-    @Test func mesh5DecodeTimeWorkCaps() throws {
+    /// Decode work caps bound skipped attributes, repeated roof rasterization, and quadratic wall-feet checks.
+    @Test func decodeTimeWorkCaps() throws {
         // 1. Draco: 200 decoders × 16 skipped attributes × 4 parts over 5,002 vertices = 64,025,600 > 50,000,000 cap -> throws `.damaged` fast.
         let faces = 5_000, written = faces + 2
         let steps = [7] + [Int](repeating: 5, count: faces - 1)
@@ -941,7 +962,7 @@ import Testing
         for _ in 0..<(decoders * 16) { draco += mode0ZeroTag }
         do {
             try draco.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
-            Issue.record("expected DracoMesh.Failure.damaged on MESH-5 symbol work cap")
+            Issue.record("expected DracoMesh.Failure.damaged on symbol work cap")
         } catch DracoMesh.Failure.damaged {
         }
 
@@ -1026,5 +1047,72 @@ import Testing
         #expect(throws: BuildingFile.Failure.damaged) {
             _ = try BuildingMesh(wfFile, origin: origin)
         }
+    }
+
+    /// Number arrays inside glTF scenes, nodes, and feature tables enforce length and finite value bounds before use.
+    @Test func gltfNumberArraysCheckLengthAndRange() throws {
+        func wrapB3DM(ft: String = #"{"RTC_CENTER":[4300000,600000,4600000]}"#, gltf: String) -> Data {
+            func pad4(_ s: String) -> [UInt8] {
+                var b = [UInt8](s.utf8)
+                while b.count % 4 != 0 { b.append(0x20) }
+                return b
+            }
+            func words(_ v: [UInt32]) -> [UInt8] {
+                var out: [UInt8] = []
+                for n in v { withUnsafeBytes(of: n.littleEndian) { out.append(contentsOf: $0) } }
+                return out
+            }
+            let ftB = pad4(ft), btB = pad4("{}"), jB = pad4(gltf)
+            let glbLen = UInt32(20 + jB.count + 8)
+            let totalLen = UInt32(28 + ftB.count + btB.count) + glbLen
+            var out: [UInt8] = []
+            out.append(contentsOf: "b3dm".utf8)
+            out.append(contentsOf: words([1, totalLen, UInt32(ftB.count), 0, UInt32(btB.count), 0]))
+            out.append(contentsOf: ftB); out.append(contentsOf: btB)
+            out.append(contentsOf: "glTF".utf8)
+            out.append(contentsOf: words([2, glbLen, UInt32(jB.count), 0x4e4f_534a]))
+            out.append(contentsOf: jB)
+            out.append(contentsOf: words([0, 0x004e_4942]))
+            return Data(out)
+        }
+        let manyNodes = Array(repeating: "0", count: 4097).joined(separator: ",")
+        let tooLongMatrix = Array(repeating: "1", count: 17).joined(separator: ",")
+        let badGLTFs = [
+            #"{"scenes":[{"nodes":[\#(manyNodes)]}],"nodes":[{}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"children":[\#(manyNodes)]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"matrix":[\#(tooLongMatrix)]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"matrix":[1e308,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"rotation":[0,0,0,0]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"translation":[1e12,0,0]}]}"#,
+            #"{"scenes":[{"nodes":[0]}],"nodes":[{"scale":[1,2,3,4]}]}"#,
+        ]
+        for gltf in badGLTFs {
+            #expect(throws: BuildingFile.Failure.damaged) { _ = try BuildingFile(wrapB3DM(gltf: gltf)) }
+        }
+        #expect(throws: BuildingFile.Failure.notAFile) {
+            _ = try BuildingFile(wrapB3DM(ft: #"{"RTC_CENTER":[1e300,0,0]}"#, gltf: "{}"))
+        }
+        #expect(throws: BuildingFile.Failure.damaged) {
+            _ = try BuildingFile(wrapB3DM(ft: #"{"RTC_CENTER":[1,2,3,4]}"#, gltf: "{}"))
+        }
+    }
+
+    /// `LandMesh.calm` stops cleanly at its grid-cell work cap even at `QuantizedMesh.most` (500,000) full-tile overlapping triangles.
+    @Test func landMeshCalmBoundsWorkAtMaxTriangles() {
+        var points = [
+            LandMesh.Point(x: 0, y: 0, h: 0, lean: SIMD2(10, 20)),
+            LandMesh.Point(x: 32767, y: 0, h: 65535, lean: SIMD2(10, 20)),
+            LandMesh.Point(x: 0, y: 32767, h: 32767, lean: SIMD2(10, 20)),
+            LandMesh.Point(x: 16384, y: 16384, h: 32767, lean: SIMD2(15, 25)),
+        ]
+        var triangles = [UInt32]()
+        triangles.reserveCapacity(QuantizedMesh.most * 3)
+        for _ in 0..<QuantizedMesh.most {
+            triangles.append(0); triangles.append(1); triangles.append(2)
+        }
+        let before = points[3].lean
+        LandMesh.calm(&points, triangles, range: 1000, wide: 500, tall: 500)
+        // Bailing out at `maxCalmWork` preserves measured normals instead of rasterizing 4.7 billion cells.
+        #expect(points[3].lean == before)
     }
 }

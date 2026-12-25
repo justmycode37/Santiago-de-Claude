@@ -8,7 +8,7 @@ nonisolated struct BuildingRoofs {
     private let wide: Int, deep: Int
     private var tops: [Float]
 
-    /// Cumulative rasterized grid-cell bounding-box budget per tile (MESH-5: bounds decode time on hostile repeated full-grid roof triangles).
+    /// At most one hundred million rasterized grid-cell checks per tile.
     static let maxRasterWork = 100_000_000
 
     /// Zero-copy initializer directly from `BuildingMesh`'s vertex and corner arrays.
