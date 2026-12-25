@@ -87,14 +87,20 @@ nonisolated final class VehicleBodies {
         if onward == nil { nextPath = on?.beyond?.end; onward = nextPath.flatMap { line($0) } }
         if rear == nil { behindPath = on?.beyond?.start; rear = behindPath.flatMap { line($0) } }
         let km = stand ? (onBehind ? total : 0) : (b > a ? (VehicleMotion.onRope(VehicleMotion.clamp01(f), v.way, h) - a) / (b - a) : 0) * total
-        // (what keeps it back does so on its way: taken off afterwards it would push it back where it goes slower than its times say. Two that begin at one stop stand in a row before it)
+        // (what keeps it back does so on its way: taken off afterwards it would push it back where it goes slower than its times say. Two buses that begin at one stop stand in a row before it; two trains do not, for which there is no track there)
         var c = km - (inset(v, share: f, length: length) + back) / 1000
         if !rail, rear == nil, !onBehind { c = half + Self.ease(max(0, c) - half, half) + min(0, c) }
         if !rail, onward == nil, !v.goesOn { let last = max(half, total - half); c = last - Self.ease(last - c, half) }
         // A train stands before the end of its track, with its front or its rear at the buffer: some stations' boarding points are there, not in the middle of the platform.
         if v.mode == .rail {
-            c = Self.within(c, total, before: rear == nil || behindPath == on?.beyond?.start ? Self.missing(on?.beyond?.before, half) : 0,
-                            after: onward == nil || nextPath == on?.beyond?.end ? Self.missing(on?.beyond?.after, half) : 0)
+            // (between two stops near each other the buffer may be beyond the way before this one, or the next: so it lies at the end of one as at the start of the other)
+            func beyond(_ own: Double?, _ way: HopWayData?, _ line: LiveLine?, _ isOther: Bool, _ further: Double?) -> Double {
+                guard isOther, let line else { return Self.missing(own, half) }
+                guard let way, way.start <= 0, way.end >= 1 else { return 0 }
+                return Self.missing(further.map { $0 + line.lengthKm * 1000 }, half)
+            }
+            c = Self.within(c, total, before: beyond(on?.beyond?.before, came, rear, rear != nil && behindPath != on?.beyond?.start, came?.beyond?.before),
+                            after: beyond(on?.beyond?.after, v.onward?.way, onward, onward != nil && nextPath != on?.beyond?.end, v.onward?.way.beyond?.after))
         }
         let ride = path.map { RideWay(behind: rear == nil ? nil : behindPath, now: $0, next: onward == nil ? nil : nextPath, mode: v.mode, length: total * 1000, back: (rear?.lengthKm ?? 0) * 1000) }
         return Place(line: h, middle: c, half: half, next: onward, behind: rear, rail: rail, ride: ride)
@@ -107,8 +113,8 @@ nonisolated final class VehicleBodies {
     private static func within(_ c: Double, _ total: Double, before: Double, after: Double) -> Double {
         let short = before + after
         guard short > 0 else { return c }
-        // (longer than all the track there is: as much of it is beyond one end as beyond the other)
-        guard short < total else { return (before + total - after) / 2 }
+        // (longer than all the track there is: as much of it is beyond one end as beyond the other. Of a way shorter than what is missing at one end it stands beyond the other, until it has track enough)
+        guard short < total else { return before > 0 && after > 0 ? (before + total - after) / 2 : before > 0 ? before : total - after }
         let far = min(3, total / short), mean = 1 - 1 / far, least = 0.75 * mean, n = 4 / mean - 4
         func led(_ x: Double, _ s: Double) -> Double {
             let x = max(0, x), long = far * s

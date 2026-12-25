@@ -234,7 +234,8 @@ in each other:
   from them too. Straight on at points, and straight on where the track ends.
   At a buffer (the survey's track ends and no other lies there) it also says how many metres are left. Some boarding points are at the buffers, as in the RBS station of Bern: a train comes to stand
   before them and leaves from there (`VehicleBodies.within`), so that none stands beyond its track. It goes at half the pace of its times at first and comes to all of it within three times the metres
-  that are missing, or on a shorter way as far as there is room: seen to leave and to halt on time (1.7 s off at most in the first 5 m). What it is kept back by is taken off before that: afterwards it would
+  that are missing, or on a shorter way as far as there is room: seen to leave and to halt on time (1.7 s off at most in the first 5 m). Of a way shorter than that it stands beyond the other end, and the
+  next way, which knows of the same buffer, goes on from there. What it is kept back by is taken off before that: afterwards it would
   go back through the buffer. The camera that goes with a vehicle, and the flat map while it is dragged, go by its middle as it is drawn.
   Where tracks lie under others it is the one of the level the way came along on (`TrackNet.under`): under Bern's platform 2 lies a tunnel.
   At the border in Chiasso and Iselle the survey ends, not the track (`TrackNet.abroad`): of the 354 ends of tracks near a railway stop these are the only ones that are no end for its trains.
