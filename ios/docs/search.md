@@ -14,7 +14,7 @@ the answer is in memory), asks the engine ahead while the letters come in (at on
 | Kante engine (`KanteSearch`, `PlaceSearch`) | always first; stops, addresses, places |
 | The map's places (`BundledPlaces`, tiles of `PlacesStore`) | always; also without a connection once they are on the device |
 | swisstopo (`SwisstopoSearch`) | only while the engine lacks `search-register` and `search-names`, or did not answer |
-| Photon (`PhotonSearch`) | places, only while the engine lacks `search-tags` or did not answer; a point's name likewise |
+| Photon (`PhotonSearch`) | places, only while the engine lacks `search-tags` or did not answer; a point's name likewise. As of swisstopo, a result nowhere on earth is left out |
 | The stops that come with the app (`PlatformStore`) | the platform's row of "Bern Gleis 7" |
 | OpenStreetMap API, Wikidata (`PlaceEnrichment`) | hours and photos the engine did not bring |
 
