@@ -1274,16 +1274,19 @@ import Testing
             if pageFile == nil { try await Task.sleep(for: .milliseconds(10)) }
         }
         let cachedFile = try #require(pageFile)
+        let pageDir = cachedFile.deletingLastPathComponent()
         seedMaker.clear()
+        seedFeed.flushShelves()
         seedFeed.rest()
 
         // 3. Offline `GroundMaker` with `kind = .map(dark: false, decks: true)` and `decks == nil` (as while `world.awaitsDecks` holds):
         //    must immediately serve coarse level 14 from `ground-page-2-*` WITHOUT opening a `ground-page-4-*` shelf for level 17!
-        for sub in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-            where sub.lastPathComponent.hasPrefix("base-") || sub.lastPathComponent.hasPrefix("relief-") {
-            try? FileManager.default.removeItem(at: sub)
-        }
-        let deckFeed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        //    Copy only `ground-page-2-*` into an isolated folder so neither disk files nor `ShelfJournal` entries from `seedFeed`'s `base`/`relief` shelves leak into Step 3.
+        let deckFolder = FileManager.default.temporaryDirectory.appending(path: "ground-busy-decks-step3-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: deckFolder) }
+        try FileManager.default.createDirectory(at: deckFolder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: pageDir, to: deckFolder.appending(path: pageDir.lastPathComponent))
+        let deckFeed = TileFeed(folder: deckFolder, fetch: { _ in throw URLError(.notConnectedToInternet) })
         let deckCtx = WorldContext(gpu: gpu, feed: deckFeed)
         let deckMaker = GroundMaker()
         deckMaker.styleHashes = precomputed
@@ -1305,12 +1308,19 @@ import Testing
 
         // 4. Corrupt LZ4 payload inside a valid `TileBlob` header must be deleted from disk on unpack failure,
         //    re-rendered from vector tiles, and `cacheMissed` must clear once `packPage` saves the repaired page.
+        //    Use a fresh folder so `ShelfJournal` cannot serve Step 2's staged entry before `journal.complete`.
+        let repairFolder = FileManager.default.temporaryDirectory.appending(path: "ground-busy-decks-step4-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: repairFolder) }
+        try FileManager.default.createDirectory(at: repairFolder, withIntermediateDirectories: true)
+        let repairPageDir = repairFolder.appending(path: pageDir.lastPathComponent)
+        try FileManager.default.copyItem(at: pageDir, to: repairPageDir)
+        let repairFile = repairPageDir.appending(path: cachedFile.lastPathComponent)
         var badWriter = TileBlob.Writer()
         badWriter.add([UInt8]([0xde, 0xad, 0xbe, 0xef, 0x00, 0x01, 0x02, 0x03]))
-        try badWriter.blob().data.write(to: cachedFile, options: .atomic)
-        let corruptSize = (try FileManager.default.attributesOfItem(atPath: cachedFile.path)[.size] as? Int) ?? 0
+        try badWriter.blob().data.write(to: repairFile, options: .atomic)
+        let corruptSize = (try FileManager.default.attributesOfItem(atPath: repairFile.path)[.size] as? Int) ?? 0
 
-        let repairFeed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let repairFeed = TileFeed(folder: repairFolder, fetch: { _ in (minimalPbf, 200) })
         let repairCtx = WorldContext(gpu: gpu, feed: repairFeed)
         let repairMaker = GroundMaker()
         repairMaker.styleHashes = precomputed
@@ -1326,13 +1336,14 @@ import Testing
         // Wait for `packPage` to clear `cacheMissed` and flush the repaired LZ4 file to disk.
         var repairedSize = 0
         for _ in 0..<200 {
-            repairedSize = (try? FileManager.default.attributesOfItem(atPath: cachedFile.path)[.size] as? Int) ?? 0
+            repairedSize = (try? FileManager.default.attributesOfItem(atPath: repairFile.path)[.size] as? Int) ?? 0
             if !repairMaker.isCacheMissed(coarseKey), repairedSize > corruptSize { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(!repairMaker.isCacheMissed(coarseKey), "cacheMissed must clear once packPage writes the repaired page")
         #expect(repairedSize > corruptSize, "corrupt LZ4 file must be deleted and replaced by valid packed page")
         repairMaker.clear()
+        repairFeed.flushShelves()
         repairFeed.rest()
     }
 
@@ -1354,7 +1365,7 @@ import Testing
         shelf.writeAsync(k1, blobA)
         shelf.remove(k1)
         #expect(shelf.read(k1) == nil && shelf.isOnDisk(k1) != true, "remove() must immediately clear pending journal entry")
-        try await Task.sleep(for: .milliseconds(80))
+        shelf.flush()
         #expect(shelf.read(k1) == nil && shelf.isOnDisk(k1) != true, "pending writeAsync must never resurrect a removed tile")
 
         // 2. Overlapping `writeAsync` calls on the same key must land with the latest value (`blobB`), never out of order.
@@ -1363,9 +1374,7 @@ import Testing
             shelf.writeAsync(k2, blobA)
             shelf.writeAsync(k2, blobB)
         }
-        let targetFile = folder.appending(path: "order-1/10-2-2")
-        for _ in 0..<200 where !FileManager.default.fileExists(atPath: targetFile.path) { try await Task.sleep(for: .milliseconds(5)) }
-        try await Task.sleep(for: .milliseconds(50))
+        shelf.flush()
         try FileManager.default.copyItem(at: folder, to: copied)
         let fresh = TileShelf(folder: copied, name: "order", version: 1, limit: 10_000_000)
         guard case let .tile(onDisk) = fresh.read(k2) else { Issue.record("expected tile on disk"); return }

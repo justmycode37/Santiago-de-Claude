@@ -308,6 +308,9 @@ final class TileFeed {
     /// Whether the disk shelf for `source` is still completing its initial background scan (exposed for tests).
     func isShelfScanning(_ source: Int) -> Bool { sources[source].shelf.isScanning }
 
+    /// Waits for all queued asynchronous disk writes across registered shelves to finish writing and clear `pending`.
+    func flushShelves() { for s in sources { s.shelf.flush() } }
+
     /// It was asked for in vain and has not come since, or its service wants no questions and it is not on the disk. (It is asked for again.)
     func hasFailed(_ job: TileQueue.Job) -> Bool { queue.hasFailed(job) || queue.isPaused(job) && !isLocalJob(job) }
     /// There may be such tiles: else nobody has to look for them.
@@ -1012,6 +1015,9 @@ nonisolated final class TileShelf: Sendable {
             self.journal.complete(k, gen: gen)
         }
     }
+
+    /// Waits for all queued `writeAsync` operations on this shelf's serial queue to finish writing and clear `pending`.
+    func flush() { journal.syncIO {} }
 
     private func writeNow(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool, gen: UInt64) {
         guard journal.isCurrent(k, gen: gen) else { return }
