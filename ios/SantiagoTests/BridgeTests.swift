@@ -1010,9 +1010,17 @@ struct BridgeTests {
     @Test func noDeckStopsBeforeTheNext() throws {
         let i = try #require(Self.whole)
         for (one, next) in [(0x340C8293, 0x2E038DC7), (0x2E038DC7, 0x7A955730), (0x9BF335EB, 0x7DE1CD48)] as [(UInt32, UInt32)] {
-            func ends(_ id: UInt32) -> [CLLocationCoordinate2D] { i.file.pieces.filter { $0.id == id }.flatMap { [$0.points.lowerBound, $0.points.upperBound - 1] }.map { BridgeFile.place(i.file.points[$0]) } }
-            let apart = ends(one).flatMap { a in ends(next).map { hypot((a.latitude - $0.latitude) * 111_200, (a.longitude - $0.longitude) * 75_700) } }.min()
-            #expect(try #require(apart) < 0.3, "\(one)")
+            // (one may also lie on the other for a metre or two: from its end to the other's line)
+            func apart(_ one: UInt32, _ other: UInt32) -> Double {
+                i.file.pieces.filter { $0.id == one }.flatMap { [$0.points.lowerBound, $0.points.upperBound - 1] }.flatMap { end in
+                    let frame = LocalFrame(BridgeFile.place(i.file.points[end]))
+                    return i.file.pieces.filter { $0.id == other }.flatMap { p in p.points.dropFirst().map { k in
+                        let a = frame.metres(BridgeFile.place(i.file.points[k - 1])), u = frame.metres(BridgeFile.place(i.file.points[k])) - a
+                        return simd_length(a + u * min(1, max(0, -simd_dot(a, u) / max(1e-9, simd_length_squared(u)))))
+                    } }
+                }.min() ?? .infinity
+            }
+            #expect(min(apart(one, next), apart(next, one)) < 0.3, "\(one)")
         }
         // (the land is 2.5 m below the switch and comes up to the rails 2 m behind it)
         let p = CLLocationCoordinate2D(latitude: 47.172802, longitude: 8.510896), s = try #require(i.on(.rails, at: p, toward: SIMD2(1, -0.1)))
@@ -1309,6 +1317,23 @@ struct BridgeTests {
         // Every funicular is known as one, also Sierre–Montana's, which has the gauge of the railway; and a railway is none.
         for id in [0x55A7E568, 0x574BE3B4, 0x0AEC0CF9, 0x9C8D57BE] as [UInt32] { #expect(f.pieces.contains { $0.id == id } && f.pieces.allSatisfy { $0.id != id || $0.isFunicular }, "\(id)") }
         #expect(f.pieces.allSatisfy { !$0.isFunicular || [.rail, .narrow, .tram].contains($0.way) } && f.bodies.contains { $0.isFunicular } && f.pieces.count { $0.isFunicular } < 500)
+    }
+
+    /// What holds the bridges is in the app's file: each support along its own deck, also at Bern's Lorrainebrücke, whose great arch has its feet in the data; one that spans from end to end says so by having none. And what leads from a bridge to the land is marked as that: on its own, and no bridge.
+    @Test func theAppsFileKnowsWhatHoldsThem() throws {
+        let f = try #require(Self.whole).file
+        func long(_ points: ArraySlice<SIMD3<Int32>>) -> Double {
+            let p = points.map { BridgeFile.place($0) }
+            return zip(p, p.dropFirst()).reduce(0) { $0 + hypot(($1.1.longitude - $1.0.longitude) * cos($1.0.latitude * .pi / 180), $1.1.latitude - $1.0.latitude) * 111_320 }
+        }
+        let held = f.pieces.compactMap { p in p.build.map { ($0, f.points[p.points]) } } + f.bodies.compactMap { b in b.build.map { ($0, f.spines[b.points]) } }
+        #expect(held.count == f.builds.count && held.count > 10_000 && f.builds.count { $0.isMeasured } > 2000 && f.builds.contains { $0.supports.isEmpty })
+        let past = held.count { build, line in let r = long(line) * 1.002 + 1; return f.supports[f.builds[build].supports].contains { Double($0.at) > r } }
+        #expect(past == 0)
+        #expect([.pier, .foot, .pylon].allSatisfy { k in f.supports.contains { $0.kind == k } })
+        let ramps = f.pieces.filter { $0.structure == .ramp }
+        // (those of parallel tracks lie on one body)
+        #expect(ramps.count > 1000 && ramps.allSatisfy { p in p.isCut && p.build == nil && p.body.map { f.bodies[$0].structure == .ramp && f.bodies[$0].build == nil } ?? true })
     }
 
     /// What the towns with the most bridges cost: all within 1,500 m and the long ones within 6 km, which is as far as they are drawn. That is all round, more than any picture has. (The world draws 700,000 triangles at most.)
