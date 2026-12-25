@@ -742,6 +742,23 @@ struct WorldNamesTests {
         #expect(await p.rest(low) { Self.letters(p, at: 0) < 0.1 } && r.blend == 1)
     }
 
+    /// Left behind another page it goes at once. The next time the flat map was under it all along: nothing is waited for.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aWorldThatHidNothingGoesAtOnce() async throws {
+        let made = await WorldPicture(feed: Self.feed([])) { $0.add(GridPart(Self.valley, height: 800)) }
+        let p = try #require(made), r = p.renderer
+        (r.fades, r.flatReturns) = (true, 1e6)
+        var told: [Bool] = []
+        r.covering = { told.append($0) }
+        func camera(_ pitch: Double) -> MapCamera { p.camera(Self.valley.latitude, Self.valley.longitude, 15, pitch) }
+        #expect(await p.rest(camera(50)) { told == [true] })
+        r.isBehind = true
+        #expect(await p.rest(camera(0)) { r.blend == 0 && told == [true, false] })
+        r.isBehind = false
+        #expect(await p.rest(camera(5)) { r.blend == 1 })
+        #expect(await p.rest(camera(0)) { r.blend == 0 })
+        #expect(told == [true, false])
+    }
+
     /// Names that are there are those of one place in one map's colours: in another one the flat map's stay until the new ones stand.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: ["dark", "elsewhere", "back"]) func oldNamesDoNotStandForNewOnes(change: String) async throws {
         let part = NamePart(), made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
