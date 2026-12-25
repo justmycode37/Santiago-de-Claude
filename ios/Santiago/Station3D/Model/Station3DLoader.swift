@@ -95,7 +95,7 @@ nonisolated final class Station3DLoader: Sendable {
         return try await layouts.value(key) { [self] in
             try await load(StationLayout.pack(ofUic: uic), key) { data in
                 let (model, solid) = try StationLayout.decode(data, uic: uic)
-                return Layout(model: model, solid: solid)
+                return model.isPlausible && solid.isPlausible ? Layout(model: model, solid: solid) : nil
             }
         }
     }

@@ -198,6 +198,34 @@ final class Station3DLoaderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), bern)
     }
 
+    /// A pack with one made-up layout: two levels and the stairs between them.
+    private func pack(levels: String = "0,1", stairs: String = "0,1", label: String = "0,5") -> Data {
+        Data(#"{"built":"2026-12-09","stations":{"8500016":{"name":"Test","origin":[7.5,47],"bbox":[-50,-20,50,20],"levels":[\#(levels)],"slabs":[],"tracks":[],"rooms":[],"walls":[],"stairs":[[\#(stairs),[[0,0],[10,0]],"stairs"]],"lifts":[],"labels":[[\#(label),0,"1",""]],"evidence":[]}}}"#.utf8)
+    }
+
+    func testALayoutWithLevelsNoStationHasIsNone() throws {
+        let (model, solid) = try StationLayout.decode(pack(), uic: "8500016")
+        XCTAssertEqual(model.levels.map(\.z), [0, 4.5])
+        XCTAssertEqual(solid.connectors.map(\.steps), [26])
+        XCTAssertTrue(model.isPlausible && solid.isPlausible)
+        XCTAssertThrowsError(try StationLayout.decode(pack(stairs: "0,1e300"), uic: "8500016"))
+        XCTAssertThrowsError(try StationLayout.decode(pack(stairs: "-1e19,0"), uic: "8500016"))
+        XCTAssertThrowsError(try StationLayout.decode(pack(levels: "0,1e300"), uic: "8500016"))
+    }
+
+    func testALayoutWithNumbersNoStationHasIsNotKept() async throws {
+        let file = dir.appendingPathComponent("layouts-85000.json").path
+        for bad in [pack(stairs: "0,1e300"), pack(label: "0,1e12"), pack(levels: "0,0")] {
+            Stub.body = bad
+            do { _ = try await loader.model("rail-8500016"); XCTFail("no such station") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+        }
+        Stub.body = pack()
+        let m = try await loader.model("rail-8500016")
+        XCTAssertEqual(m.name, "Test")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file))
+    }
+
     func testAnotherStationsFileIsNotKept() async {
         Stub.body = Data(Station3DFixture.script.utf8)   // key "_fixture", asked for "bern"
         do { _ = try await loader.model("bern"); XCTFail("the wrong station") } catch {}
