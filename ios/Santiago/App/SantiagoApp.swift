@@ -21,10 +21,10 @@ struct SantiagoApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { StartView(start: start) { content($0.app, $0.live, $0.search) } }
+        WindowGroup { StartView(start: start) { content($0.app, $0.live, $0.search, $0.lastWay) } }
     }
 
-    private func content(_ app: AppModel, _ live: LiveServices, _ search: SearchStore) -> some View {
+    private func content(_ app: AppModel, _ live: LiveServices, _ search: SearchStore, _ lastWay: LastWayStore) -> some View {
         RootView()
             #if DEBUG
             .frame(maxWidth: Self.width)
@@ -37,6 +37,7 @@ struct SantiagoApp: App {
             .environment(search) // (after the add-ons: they ask it for Home)
             .addonStores(app)
             .liveStores(live)
+            .lastWay(lastWay)
             .modifier(AppLanguageRoot(settings: app.settings))
             .onChange(of: app.settings.settings.haptics, initial: true) { Haptics.isOn = $1 }
             .background { WindowLook(appearance: app.settings.settings.appearance) }
