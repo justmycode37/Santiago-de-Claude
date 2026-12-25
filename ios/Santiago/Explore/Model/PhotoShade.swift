@@ -14,8 +14,9 @@ nonisolated struct PhotoShade: Equatable, Sendable {
     static let words = 4.5, strong = 7.0
     /// The clock and the signs beside it, large and bold.
     static let signs = 3.0
-    /// The brightest specks left out, and a little more than asked for, as the screen rounds.
-    static let share = 0.99, margin = 1.06
+    /// The brightest specks left out, and a little more than asked for: the few pixels it is worked out on are means, and a lit wall has
+    /// lighter stones than its mean.
+    static let share = 0.99, margin = 1.1
 
     // MARK: Light
 
@@ -29,13 +30,8 @@ nonisolated struct PhotoShade: Equatable, Sendable {
     /// The colour goes from none over a clear one to a dark one of this hue, `t` 0…1.
     static func step(_ t: Double, hue: Double) -> PhotoShade {
         // (yellow and green turn to mustard where they are as strong as blue can be)
-        let most = 0.5 + 0.32 * max(0, cos((hue - 0.58) * 2 * .pi))
-        let s = min(most, t * 1.7), v = 1 - 0.86 * t, h = (hue - hue.rounded(.down)) * 6
-        func part(_ n: Double) -> Double {
-            let k = (n + h).truncatingRemainder(dividingBy: 6)
-            return v - v * s * max(0, min(k, 4 - k, 1))
-        }
-        return PhotoShade(red: part(5), green: part(3), blue: part(1))
+        let most = 0.5 + 0.32 * max(0, cos((hue - 0.58) * 2 * .pi)), p = PhotoGround.Pixel(hue: hue, saturation: min(most, t * 1.7), value: 1 - 0.86 * t)
+        return PhotoShade(red: p.red, green: p.green, blue: p.blue)
     }
 
     /// The least that gives white its contrast on all of `ground`.
@@ -95,7 +91,7 @@ nonisolated struct PhotoGround: Equatable, Sendable {
 
     /// The mean of the hues, each by how much colour it has; without any, the blue of a shadow. (A grey sky often leans to violet: as a
     /// shade that would be a colour nobody sees in the photo.)
-    private static func hue(_ pixels: [Pixel]) -> Double {
+    static func hue(_ pixels: [Pixel]) -> Double {
         var x = 0.0, y = 0.0, sum = 0.0
         for p in pixels {
             let most = max(p.red, p.green, p.blue), c = most - min(p.red, p.green, p.blue)
@@ -106,7 +102,7 @@ nonisolated struct PhotoGround: Equatable, Sendable {
         guard sum > 0.02 * Double(max(1, pixels.count)), hypot(x, y) > 0.1 * sum else { return 0.58 }
         let h = atan2(y, x) / (2 * .pi)
         let hue = h < 0 ? h + 1 : h
-        return (0.62...0.86).contains(hue) ? 0.6 : hue
+        return (0.585...0.86).contains(hue) ? 0.58 : hue
     }
 }
 
@@ -158,5 +154,16 @@ nonisolated enum PhotoCrop {
         c.interpolationQuality = .high
         c.draw(image, in: CGRect(x: r.minX, y: out.height - r.maxY, width: r.width, height: r.height))
         return c.makeImage()
+    }
+}
+
+nonisolated extension PhotoGround.Pixel {
+    init(hue: Double, saturation s: Double, value v: Double) {
+        let h = (hue - hue.rounded(.down)) * 6
+        func part(_ n: Double) -> Double {
+            let k = (n + h).truncatingRemainder(dividingBy: 6)
+            return v - v * s * max(0, min(k, 4 - k, 1))
+        }
+        self.init(red: part(5), green: part(3), blue: part(1))
     }
 }
