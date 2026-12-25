@@ -192,7 +192,7 @@ nonisolated struct RideHeightsTests {
 
     /// The buses 61 and 759 up the ramp from the south and round the ring: for 35 m no deck is in reach of the street their way follows.
     @Test func aBusStaysOnItsRampAtGlatt() throws {
-        let bridges = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let bridges = BridgeIndex(try #require(BridgeFile.whole))
         let way = [(47.406303, 8.591530), (47.407197, 8.592159), (47.407513, 8.592411), (47.407662, 8.592560), (47.407701, 8.592592), (47.408376, 8.593123), (47.408528, 8.593266), (47.408563, 8.593306), (47.408724, 8.593538), (47.408751, 8.593591), (47.408882, 8.593861), (47.408906, 8.593917), (47.408928, 8.593976), (47.409055, 8.594327), (47.409087, 8.594374)]
         let t = try #require(RideTrack(LiveLine(way.map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }), .bus, nil)), land = 429.0
         let g = RideGround(land: { _ in (land, 0.4) }, rails: { _ in nil }, decks: { p, toward, mode, add in WorldRides.decks(bridges, p, toward, mode, land: { _ in land }, add) })
