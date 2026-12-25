@@ -45,10 +45,21 @@ nonisolated struct CablewayMesh: Sendable {
         static let goesOn: UInt32 = 1 << 31
         /// Of a drag lift or a ropeway for goods.
         static let slim: UInt32 = 1 << 30
+        /// Not a rope but the line a map has for one: what a cableway is from afar.
+        static let mark: UInt32 = 1 << 29
     }
     /// So many pieces, one after the other, are chosen and drawn together.
     static let chunk = 8
-    struct Chunk: Sendable { var x: Float, y: Float, z: Float, reach: Float, isSlim: Bool }
+    struct Chunk: Sendable { var x: Float, y: Float, z: Float, reach: Float }
+
+    /// One cableway: all of it lies between two corners, and what of the lists is its own.
+    struct Line: Sendable {
+        var low: SIMD3<Float>, high: SIMD3<Float>
+        var masts: Range<Int>, ropes: Range<Int>
+        /// Chunks of the one line it is from afar, in the middle between its ropes.
+        var mark: Range<Int>
+        var isSlim: Bool
+    }
     /// How far drag lifts and ropeways for goods are seen, as a share of the others: two in three lines are such, and nobody looks for them from afar.
     static let slim = 0.36
     /// In full a lattice tower is seen from so much further than a mast, and a thin mast from so much nearer.
@@ -58,22 +69,35 @@ nonisolated struct CablewayMesh: Sendable {
     let frame: LocalFrame
     /// Metres above the sea.
     let base: Double
-    private(set) var beams: [Beam] = [], masts: [Mast] = [], corners: [Corner] = [], chunks: [Chunk] = []
+    private(set) var beams: [Beam] = [], masts: [Mast] = [], corners: [Corner] = [], chunks: [Chunk] = [], lines: [Line] = []
 
     /// Metres every foot goes into the ground as it was measured: the drawn land is off by less than that wherever one can see it.
     static let deep = 4.0
 
-    /// - Parameter lines: those of the index, by their numbers
-    init(_ index: CablewayIndex, _ lines: [Int], round frame: LocalFrame) {
+    /// - Parameters:
+    ///   - lines: those of the index, by their numbers
+    ///   - far: others, of which only the line is needed that they are from afar
+    init(_ index: CablewayIndex, _ lines: [Int], far: [Int] = [], round frame: LocalFrame) {
         self.frame = frame
-        base = lines.compactMap { index.ropes[$0]?.spots.first?.ground }.min() ?? 0
-        for i in lines {
+        base = (lines + far).compactMap { index.ropes[$0]?.spots.first?.ground }.min() ?? 0
+        for (n, i) in (lines + far).enumerated() {
             guard let rope = index.ropes[i] else { continue }
-            let line = index.file.lines[i], isRound = Self.goesRound(line.kind)
-            for n in rope.spots.indices { stand(rope, n, line) }
-            for s in Self.strands(line) {
-                for side in rope.half > 0.1 ? [1.0, -1] : [1] { lay(rope, side, s, isRound: isRound, isSlim: Self.isSlim(line.kind)) }
+            let line = index.file.lines[i], isRound = Self.goesRound(line.kind), isSlim = Self.isSlim(line.kind), from = (masts.count, chunks.count)
+            if n < lines.count {
+                for n in rope.spots.indices { stand(rope, n, line) }
+                for s in Self.strands(line) {
+                    for side in rope.half > 0.1 ? [1.0, -1] : [1] { lay(rope, side, s, isRound: isRound, isSlim: isSlim) }
+                }
             }
+            let mark = chunks.count
+            // (no map marks a ropeway for goods or a drag lift)
+            if !isSlim { add(Self.points(rope, across: 0) { min(8, max(1, Int(($0.sag / 2).squareRoot().rounded(.up)))) }, rope, up: 0, Corner.mark) }
+            var low = SIMD3<Float>(repeating: .infinity), high = -low
+            for s in rope.spots {
+                let p = SIMD3<Float>(SIMD3(place(s.p, rope), s.rope - base)), room = SIMD3<Float>(repeating: Float(rope.half + 6 + abs(s.lean)))
+                (low, high) = (simd_min(low, p - room - SIMD3(0, 0, Float(max(s.sag, s.rope - min(s.ground, s.foot))))), simd_max(high, p + room))
+            }
+            self.lines.append(Line(low: low, high: high, masts: from.0..<masts.count, ropes: from.1..<mark, mark: mark..<chunks.count, isSlim: isSlim))
         }
         // (a piece looks at the corner after it, also the last one)
         corners.append(Corner(x: 0, y: 0, z: 0, look: 0))
@@ -97,26 +121,35 @@ nonisolated struct CablewayMesh: Sendable {
     // MARK: The ropes
 
     private mutating func lay(_ r: CablewayRope, _ side: Double, _ s: (across: Double, up: Double, thick: Double), isRound: Bool, isSlim: Bool) {
-        var points: [SIMD3<Double>] = []
-        let across = r.half * side + s.across
-        for (i, a) in r.spots.enumerated().dropLast() {
-            for k in 0..<a.pieces { points.append(r.at(a.along + (r.spots[i + 1].along - a.along) * Double(k) / Double(a.pieces), across: across)) }
-        }
-        points.append(r.at(r.length, across: across))
+        var points = Self.points(r, across: r.half * side + s.across) { $0.pieces }
         if isRound, r.half > 0.1 {
             // (each direction has the half of the way round the wheel it comes to: up on the right, down on the left)
             func round(_ end: CablewayRope.Spot, _ out: SIMD2<Double>) -> [SIMD3<Double>] {
                 (0...6).map { k in
                     let a = Double(k) / 6 * .pi, v = simd_normalize(end.right) * (side * cos(a)) + out * sin(a)
-                    return SIMD3(end.p + v * r.half, end.rope + s.up)
+                    return SIMD3(end.p + v * r.half, end.rope)
                 }
             }
             points = side > 0 ? points + round(r.spots.last!, r.toward(r.length)).dropFirst() : round(r.spots[0], -r.toward(0)).reversed().dropLast() + points
         }
-        let look = UInt32(s.thick * 10_000) | (isSlim ? Corner.slim : 0), first = corners.count
+        add(points, r, up: s.up, UInt32(s.thick * 10_000) | (isSlim ? Corner.slim : 0))
+    }
+
+    /// The corners of a rope, with so many pieces in each span.
+    private static func points(_ r: CablewayRope, across: Double, _ pieces: (CablewayRope.Spot) -> Int) -> [SIMD3<Double>] {
+        var out: [SIMD3<Double>] = []
+        for (i, a) in r.spots.enumerated().dropLast() {
+            let n = pieces(a)
+            for k in 0..<n { out.append(r.at(a.along + (r.spots[i + 1].along - a.along) * Double(k) / Double(n), across: across)) }
+        }
+        return out + [r.at(r.length, across: across)]
+    }
+
+    private mutating func add(_ points: [SIMD3<Double>], _ r: CablewayRope, up: Double, _ look: UInt32) {
+        let first = corners.count
         for (k, p) in points.enumerated() {
-            let q = place(p.xy, r) , z = Float(p.z + s.up - base)
-            corners.append(Corner(x: Float(q.x), y: Float(q.y), z: z, look: k < points.count - 1 ? look | Corner.goesOn : look))
+            let q = place(p.xy, r)
+            corners.append(Corner(x: Float(q.x), y: Float(q.y), z: Float(p.z + up - base), look: k < points.count - 1 ? look | Corner.goesOn : look))
         }
         while corners.count % Self.chunk != 0 { corners.append(corners.last!) }
         for c in stride(from: first, to: corners.count, by: Self.chunk) {
@@ -124,7 +157,7 @@ nonisolated struct CablewayMesh: Sendable {
             guard corners[c].look & Corner.goesOn != 0 else { corners.removeLast(corners.count - c); break }
             let own = corners[c...min(c + Self.chunk, corners.count - 1)].map { SIMD3($0.x, $0.y, $0.z) }
             let low = own.reduce(own[0], simd_min), high = own.reduce(own[0], simd_max), m = (low + high) / 2
-            chunks.append(Chunk(x: m.x, y: m.y, z: m.z, reach: simd_distance(low, high) / 2, isSlim: isSlim))
+            chunks.append(Chunk(x: m.x, y: m.y, z: m.z, reach: simd_distance(low, high) / 2))
         }
     }
 

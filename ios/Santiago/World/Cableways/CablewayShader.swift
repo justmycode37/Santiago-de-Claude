@@ -101,13 +101,16 @@ enum CablewayShader {
         float3 side = cross(to - from, from);
         side = length(side) > 1e-4 ? normalize(side) : float3(0, 0, 1);
         float away = length(p), thick = (a.look & 0xffff) * 1e-4, pixel = max(clipOf(w, p).w, 0.2) / w.focal;
-        float wide = max(thick, 0.5 * pixel);
+        bool isMark = a.look & \(CablewayMesh.Corner.mark)u;
+        float wide = isMark ? pixel : max(thick, 0.5 * pixel);
         o.p = p + side * (q.y * (wide + 0.75 * pixel));
         o.at = clipOf(w, o.p);
         o.across = q.y * (wide / pixel + 0.75);
         o.half1 = wide / pixel;
         // Thinner than a pixel it is paler, but by less than it is thinner: against the sky or the snow one sees a rope from far away.
-        o.share = pow(thick / wide, 0.6) * (1 - smoothstep(0.5, 1.0, away / (place.b * (a.look & \(CablewayMesh.Corner.slim)u ? \(Float(CablewayMesh.slim)) : 1))));
+        // A mark comes as the ropes go, and is gone where the ground's picture has one.
+        o.share = isMark ? 0.6 * smoothstep(\(Float(CablewayPart.marked)), 4500.0, away) * (1 - smoothstep(0.88, 1.0, away / place.a))
+            : pow(thick / wide, 0.6) * (1 - smoothstep(0.5, 1.0, away / (place.b * (a.look & \(CablewayMesh.Corner.slim)u ? \(Float(CablewayMesh.slim)) : 1))));
         return o;
     }
     fragment float4 ropeFragment(Rope in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {

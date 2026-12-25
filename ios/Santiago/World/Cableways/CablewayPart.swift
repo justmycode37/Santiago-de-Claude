@@ -20,13 +20,15 @@ final class CablewayPart: WorldPart {
     private var shown = 0.0, detail = 1.0
     /// The beams and the pieces of rope in the picture: square ones, round ones, square ones that fade with the distance, ropes.
     private var chosen: [[UInt32]] = Array(repeating: [], count: 4), places: [Int?] = Array(repeating: nil, count: 4)
-    private var ring: (any MTLBuffer)?, place = WorldPlace(offset: .zero, scale: 1, rise: 1)
+    private var ring: (any MTLBuffer)?, place = WorldPlace(offset: .zero, scale: 1, rise: 1), marks: Float = 0
     private weak var world: WorldContext?
     /// For the tests: how many neighbourhoods were made.
     private(set) var builds = 0
 
     /// Metres from the eye they are seen to, and those of lighter land; and the smallest parts of a mast (`CablewayMesh.near`: some from further, some from nearer).
     static let far = (all: 7000.0, light: 4000.0), near = (all: 900.0, light: 500.0)
+    /// Metres from which on a cableway is also the line a map has for it, more and more; that goes on until the ground's picture has one (`GroundPages.painted`), some 14 km on most phones and never further than this.
+    static let marked = 1500.0, most3D = 15_000.0
     nonisolated static let sides = 8
     /// Metres the camera goes on before it is made anew.
     static let hop = 1200.0
@@ -51,15 +53,16 @@ final class CablewayPart: WorldPart {
         guard let index = ropes.index, !solid.isEmpty else { return false }
         let far = world.quality.isLight ? Self.far.light : Self.far.all, k = frame.anchor.metre, eye = SIMD2(frame.anchor.x + frame.eye.x * k, frame.anchor.y - frame.eye.y * k)
         // (the land in the middle of the map is as high as the plane: good enough to say how high the camera is)
-        guard frame.rise > 0, frame.eye.z < far + 500 else { return false }
+        let marks = min(Self.most3D, GroundPages.painted(frame, sharp: (world.ground as? LandPart)?.picture.sharp ?? 2))
+        guard frame.rise > 0, frame.eye.z < marks + 500 else { return false }
         let gone = standing.map { simd_distance(SIMD2($0.mesh.frame.x, $0.mesh.frame.y), eye) / k } ?? .infinity
         if gone > Self.hop, !isMaking, frame.time - triedAt > 0.5 { make(index, frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y)), frame.time, world) }
         // (what is still there of another neighbourhood is out of sight; so is what lies on the flat map)
-        let goal = gone < far + Self.hop ? 1.0 : 0, step = min(frame.step, 0.05) / Self.fade
+        let goal = gone < marks + Self.hop ? 1.0 : 0, step = min(frame.step, 0.05) / Self.fade
         let isMoving = shown != goal
         shown = goal > shown ? min(goal, shown + step) : max(goal, shown - step)
         guard shown > 0, let s = standing else { return isMoving || isMaking }
-        choose(s.mesh, frame, far: far, near: (world.quality.isLight ? Self.near.light : Self.near.all) * detail)
+        choose(s.mesh, frame, far: far, marks: marks, near: (world.quality.isLight ? Self.near.light : Self.near.all) * detail)
         var triangles = 0
         for i in chosen.indices where !chosen[i].isEmpty {
             guard let r = world.gpu.ring.room(chosen[i].count, of: UInt32.self) else { continue }
@@ -78,35 +81,48 @@ final class CablewayPart: WorldPart {
     }
     private static let triangles = [12, sides * 3, 12, CablewayMesh.chunk * 2]
 
-    private func choose(_ m: CablewayMesh, _ frame: WorldFrame, far: Double, near: Double) {
+    private func choose(_ m: CablewayMesh, _ frame: WorldFrame, far: Double, marks: Double, near: Double) {
         place = frame.place(m.frame, height: m.base)
-        (place.a, place.b) = (Float(near), Float(far))
-        let k = Double(place.scale), at = SIMD3<Double>(place.offset), rise = Double(place.rise), eye = frame.eye, isFading = shown < 1
-        for t in m.masts {
-            let p = SIMD3(Double(t.x) * k + at.x, Double(t.y) * k + at.y, 0), low = Double(t.low) * rise + at.z, high = Double(t.high) * rise + at.z, wide = Double(t.wide) * k
-            let up = max(0, low, -high), away = (p.x * p.x + p.y * p.y + up * up).squareRoot()
-            guard away < min(far, Double(t.reach)), frame.sees(low: eye + SIMD3(p.x - wide, p.y - wide, low), high: eye + SIMD3(p.x + wide, p.y + wide, high)) else { continue }
-            if away < near * t.near {
-                chosen[0].append(contentsOf: UInt32(t.boxes.lowerBound)..<UInt32(t.boxes.upperBound))
-                chosen[1].append(contentsOf: UInt32(t.rounds.lowerBound)..<UInt32(t.rounds.upperBound))
-            } else {
-                chosen[!isFading && away < far * 0.7 ? 0 : 2].append(contentsOf: UInt32(t.plain.lowerBound)..<UInt32(t.plain.upperBound))
+        (place.a, place.b, self.marks) = (Float(near), Float(far), Float(marks))
+        let k = Double(place.scale), at = SIMD3<Double>(place.offset), rise = Double(place.rise), eye = frame.eye
+        for l in m.lines {
+            // (a line that is out of the picture is one question, however long it is)
+            let low = SIMD3(Double(l.low.x) * k, Double(l.low.y) * k, Double(l.low.z) * rise) + at, high = SIMD3(Double(l.high.x) * k, Double(l.high.y) * k, Double(l.high.z) * rise) + at
+            let away = simd_length(simd_max(simd_max(low, -high), .zero)), most = l.isSlim ? far * CablewayMesh.slim : far
+            guard away < (l.mark.isEmpty ? most : marks), frame.sees(low: eye + low, high: eye + high) else { continue }
+            if away < most {
+                for t in m.masts[l.masts] { choose(t, k, at, rise, frame, far: most, near: near) }
+                for i in l.ropes { choose(m, i, k, at, rise, frame, from: 0, to: most) }
             }
+            for i in l.mark { choose(m, i, k, at, rise, frame, from: Self.marked, to: marks) }
         }
-        for (i, c) in m.chunks.enumerated() {
-            let p = SIMD3(Double(c.x) * k + at.x, Double(c.y) * k + at.y, Double(c.z) * rise + at.z), r = Double(c.reach) * k
-            guard case let far = c.isSlim ? far * CablewayMesh.slim : far, simd_length_squared(p) < (far + r) * (far + r), frame.sees(low: eye + p - r, high: eye + p + r) else { continue }
-            chosen[3].append(UInt32(i))
+    }
+    @inline(__always) private func choose(_ t: CablewayMesh.Mast, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, far: Double, near: Double) {
+        let p = SIMD3(Double(t.x) * k + at.x, Double(t.y) * k + at.y, 0), low = Double(t.low) * rise + at.z, high = Double(t.high) * rise + at.z, wide = Double(t.wide) * k, eye = frame.eye
+        let up = max(0, low, -high), away = (p.x * p.x + p.y * p.y + up * up).squareRoot()
+        guard away < min(far, Double(t.reach)), frame.sees(low: eye + SIMD3(p.x - wide, p.y - wide, low), high: eye + SIMD3(p.x + wide, p.y + wide, high)) else { return }
+        if away < near * t.near {
+            chosen[0].append(contentsOf: UInt32(t.boxes.lowerBound)..<UInt32(t.boxes.upperBound))
+            chosen[1].append(contentsOf: UInt32(t.rounds.lowerBound)..<UInt32(t.rounds.upperBound))
+        } else {
+            chosen[shown == 1 && away < far * 0.7 ? 0 : 2].append(contentsOf: UInt32(t.plain.lowerBound)..<UInt32(t.plain.upperBound))
         }
+    }
+    @inline(__always) private func choose(_ m: CablewayMesh, _ i: Int, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, from: Double, to: Double) {
+        let c = m.chunks[i], p = SIMD3(Double(c.x) * k + at.x, Double(c.y) * k + at.y, Double(c.z) * rise + at.z), r = Double(c.reach) * k, away = simd_length(p)
+        guard away + r > from, away - r < to, frame.sees(low: frame.eye + p - r, high: frame.eye + p + r) else { return }
+        chosen[3].append(UInt32(i))
     }
 
     /// Makes what is round the camera, away from the main thread.
     private func make(_ index: CablewayIndex, _ eye: CLLocationCoordinate2D, _ now: Double, _ world: WorldContext) {
         (isMaking, triedAt) = (true, now)
         builds += 1
-        let gpu = world.gpu, feed = world.feed, middle = LocalFrame(eye), reach = Self.far.all + 2 * Self.hop
+        let gpu = world.gpu, feed = world.feed, middle = LocalFrame(eye)
+        // (as far as the camera may go before it is made anew, and as long as that may take)
+        let near = Self.far.all + 2 * Self.hop, far = Self.most3D + 2 * Self.hop
         Task { [weak self, era] in
-            let m = await Self.mesh(index, index.near(eye, reach), middle)
+            let m = await Self.made(index, eye, near, far)
             guard let self else { return }
             isMaking = false
             guard era == self.era else { return }
@@ -114,14 +130,20 @@ final class CablewayPart: WorldPart {
                 if let old = standing {
                     gpu.arena.give(old.slice, after: gpu.ring.frame)
                     // (what comes instead of something else is not there at once)
-                    if simd_distance(SIMD2(old.mesh.frame.x, old.mesh.frame.y), SIMD2(middle.x, middle.y)) / middle.metre > Self.far.all { shown = 0 }
+                    if simd_distance(SIMD2(old.mesh.frame.x, old.mesh.frame.y), SIMD2(middle.x, middle.y)) / middle.metre > Self.most3D { shown = 0 }
                 }
                 standing = new
             }
             feed.arrived()
         }
     }
-    @concurrent private nonisolated static func mesh(_ index: CablewayIndex, _ lines: [Int], _ middle: LocalFrame) async -> CablewayMesh { CablewayMesh(index, lines, round: middle) }
+    @concurrent private nonisolated static func made(_ index: CablewayIndex, _ eye: CLLocationCoordinate2D, _ near: Double, _ far: Double) async -> CablewayMesh { mesh(index, eye, near: near, far: far) }
+    /// All of what is near, and the marks of what is far.
+    nonisolated static func mesh(_ index: CablewayIndex, _ eye: CLLocationCoordinate2D, near: Double = 9_400, far: Double = 17_400) -> CablewayMesh {
+        let all = index.near(eye, far), own = Set(index.near(eye, near)), thin = Set(index.near(eye, near * CablewayMesh.slim + 1_600))
+        func isSlim(_ i: Int) -> Bool { CablewayMesh.isSlim(index.file.lines[i].kind) }
+        return CablewayMesh(index, all.filter { own.contains($0) && (!isSlim($0) || thin.contains($0)) }, far: all.filter { !own.contains($0) && !isSlim($0) }, round: LocalFrame(eye))
+    }
     /// - Returns: nil when there is no room: then what was there stays, and it is tried again
     private static func write(_ m: CablewayMesh, _ gpu: WorldGPU) -> Standing? {
         let beams = m.beams.count * MemoryLayout<CablewayMesh.Beam>.stride, corners = m.corners.count * MemoryLayout<CablewayMesh.Corner>.stride
@@ -143,6 +165,8 @@ final class CablewayPart: WorldPart {
         func draw(_ list: Int, _ pipeline: any MTLRenderPipelineState, from: Int, _ vertices: Int) {
             guard let at = places[list] else { return }
             var place = place, shown = Float(shown)
+            // (ropes have no smallest parts, but marks)
+            if list == 3 { place.a = marks }
             e.setRenderPipelineState(pipeline)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset + from, index: 3)

@@ -25,7 +25,9 @@ A mast stands about square to its rope, as real ones do (`lean`: how far its foo
 
 **Ropes** are lines of their true width that always face the eye. Thinner than a pixel they stay a pixel wide and get paler instead, by less than they are thinner (to the power of 0.6), and fade between 3.5 and 7 km: no flicker, no gap, and not fat from afar.
 
-**One neighbourhood instead of squares.** Bridges are drawn in squares, one draw each; that would have cost cableways 30 draws and more in a ski area. Here all lines within 9.4 km are one piece of memory, made in the background and anew when the camera has gone on by 1.2 km. In each frame the masts and the pieces of rope in the picture are chosen, and that is **four draws**, however many lines there are.
+**The map's own line.** The flat map paints cableways on the land as dark lines (`l2_public_transport_aerialway`: cable cars, gondolas, chairlifts). In 3D the ground's near pages leave out each that one of our ropes goes along (at least three of five places within 25 m of it, `GroundDrawing.roped`); what the file does not have, such as lifts beyond the border, stays painted. From level 13 on up (`GroundPages.cableways`), some 13 km away and more, the pages have them as ever. Between the ropes' end and there a cableway is one thin line at the height of its ropes (`CablewayMesh.Corner.mark`): it comes from 1.5 to 4.5 km as the ropes go, and goes where the coarse pages begin. So on the way out ropes become a line in the air and that one on the land, one fading into the other. Over the photos it is the same line, and nothing takes its place beyond.
+
+**One neighbourhood instead of squares.** Bridges are drawn in squares, one draw each; that would have cost cableways 30 draws and more in a ski area. Here all lines within 9.4 km, and of those up to 17.4 km the one line they are from there, are one piece of memory, made in the background and anew when the camera has gone on by 1.2 km. In each frame the masts and the pieces of rope in the picture are chosen, and that is **four draws**, however many lines there are.
 
 ## What hangs on them (`CablewayRide`, `CablewayWay`, `RideHeights`)
 

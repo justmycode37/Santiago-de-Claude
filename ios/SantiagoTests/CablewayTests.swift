@@ -11,7 +11,10 @@ struct CablewayTests {
     static let middle = CLLocationCoordinate2D(latitude: 46.8210, longitude: 8.4015), frame = LocalFrame(middle)
 
     struct Spot { var x: Double, y: Double, ground: Double, rope: Double, kind = CablewayFile.SpotKind.tube, sag = 0.0 }
-    struct Made { var kind = CablewayFile.Kind.gondola, gauge: Float = 5, ropes: UInt8 = 1, spots: [Spot] }
+    struct Made {
+        var kind: CablewayFile.Kind, gauge: Float, ropes: UInt8, spots: [Spot]
+        init(kind: CablewayFile.Kind = .gondola, gauge: Float = 5, ropes: UInt8 = 1, spots: [Spot]) { (self.kind, self.gauge, self.ropes, self.spots) = (kind, gauge, ropes, spots) }
+    }
 
     /// Lines in metres round `middle` and above the sea, as `make-cableways.py` writes them.
     static func file(_ lines: [Made]) throws -> CablewayFile {
@@ -113,6 +116,60 @@ struct CablewayTests {
         #expect(on)
     }
 
+    /// From afar a cableway is the one line a map has for it, in the middle between its ropes; a drag lift is none.
+    @Test func fromAfarACablewayIsALine() throws {
+        var drag = Self.slope
+        drag.kind = .drag
+        let index = CablewayIndex(try Self.file([Self.slope, drag, Self.tram])), m = CablewayMesh(index, [0, 1], far: [2], round: Self.frame)
+        #expect(m.lines.count == 3 && !m.lines[0].mark.isEmpty && m.lines[1].mark.isEmpty && !m.lines[2].mark.isEmpty)
+        #expect(m.lines[2].masts.isEmpty && m.lines[2].ropes.isEmpty)
+        for (line, k) in [(0, 0), (2, 2)] {
+            let r = try #require(index.ropes[k]), look = m.lines[line].mark.flatMap { i in m.corners[i * CablewayMesh.chunk..<(i + 1) * CablewayMesh.chunk] }.filter { $0.look & CablewayMesh.Corner.goesOn != 0 }
+            #expect(!look.isEmpty && look.allSatisfy { $0.look & CablewayMesh.Corner.mark != 0 })
+            for c in look {
+                let there = r.project(Self.frame.place(SIMD2(Double(c.x), Double(c.y))))
+                #expect(there.away < 0.5 && abs(Double(c.z) + m.base - r.at(there.along).z) < 0.5)
+            }
+        }
+        // (what is round the camera and what is only seen from it)
+        let there = CablewayPart.mesh(index, Self.frame.place(SIMD2(0, -12_000)))
+        #expect(there.masts.isEmpty && there.lines.count == 2)
+    }
+
+    /// The near pages of the ground leave out what hangs in the air; from afar it stays in the picture, and always what no rope of the app goes along.
+    @Test func paintedCablewaysLeaveTheNearPages() async throws {
+        let json = ##"{"layers":[{"id":"l2_public_transport_aerialway","type":"line","source":"base","source-layer":"transportation","filter":["==",["geometry-type"],"LineString"],"paint":{"line-width":9,"line-color":"#ff0000"}}]}"##
+        let s = try GroundStyle(Data(json.utf8)), size = GroundPages.full * GroundPages.full * 4, key = TileKey(14, 8500, 5766), r = GroundPages.rect(key)
+        /// A gondola along the line of the tile, or so many metres beside it.
+        func ropes(_ beside: Double) throws -> CablewayIndex {
+            let at = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * (r.north + r.width * 20 / 4096)))) * 180 / .pi, longitude: (r.west + r.width * 12 / 4096) * 360 - 180), m = Self.frame.metres(at)
+            return CablewayIndex(try Self.file([Made(spots: [-100.0, 100].map { Spot(x: m.x + $0, y: m.y + beside, ground: 500, rope: 510, kind: .station) })]))
+        }
+        func isDrawn(_ value: String, _ page: TileKey, _ ropes: CablewayIndex?) async throws -> Bool {
+            let blob = try #require(try VectorSource(name: "base").decode(GroundStyleTests.tile("class", value), key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+            defer { m.to.deallocate() }
+            memset(m.to, 0, size)
+            _ = await GroundDrawing([false: s]).map(page, dark: false, ropes: ropes, base: blob, relief: nil, m)
+            let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
+            return (0..<size / 4).contains { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
+        }
+        let near = TileKey(16, 8500 * 4, 5766 * 4), far = GroundPages.parent(key), there = try ropes(0), elsewhere = try ropes(400)
+        for kind in ["gondola", "cable_car", "chair_lift"] {
+            #expect(try await isDrawn(kind, near, there) == false)
+            #expect(try await isDrawn(kind, key, there) == false)
+            #expect(try await isDrawn(kind, far, there))
+            #expect(try await isDrawn(kind, near, elsewhere))
+            #expect(try await isDrawn(kind, near, nil))
+        }
+        // (a railway of the same layer of the style stays, whatever hangs over it)
+        #expect(try await isDrawn("rail", near, there))
+        // (both styles of the app have the layer under this name)
+        for name in ["ground-light", "ground-dark"] {
+            let style = try GroundStyle(Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/\(name).json"))).world(dark: name == "ground-dark")
+            #expect(style.layers.contains { $0.from == "transportation" && $0.name.contains("aerialway") })
+        }
+    }
+
     /// Four draws, however many lines there are, no error of the graphics chip, and what was made is given back.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func theyAreDrawn() async throws {
         let ropes = CablewayRopes(file: { try? Self.file([Self.slope, Self.tram]) }), part = CablewayPart(ropes)
@@ -167,7 +224,7 @@ struct CablewayTests {
     /// As many as there are in the densest ski areas: what is made of them, and how long that takes.
     @Test(arguments: [("Zermatt", 46.0, 7.735), ("Verbier", 46.09, 7.25), ("Laax", 46.84, 9.21)]) func aWholeSkiAreaIsSmall(_ name: String, _ lat: Double, _ lon: Double) throws {
         let index = CablewayIndex(try #require(CablewayFile.whole)), at = CLLocationCoordinate2D(latitude: lat, longitude: lon), lines = index.near(at, 9400)
-        let clock = ContinuousClock(), began = clock.now, m = CablewayMesh(index, lines, round: LocalFrame(at)), took = began.duration(to: clock.now)
+        let clock = ContinuousClock(), began = clock.now, m = CablewayPart.mesh(index, at), took = began.duration(to: clock.now)
         let bytes = m.beams.count * 32 + m.corners.count * 16
         print("CABLEWAYS \(name): \(lines.count) lines, \(m.masts.count) masts, \(m.beams.count) beams, \(m.chunks.count) chunks, \(bytes / 1024) KB, \(took)")
         #expect(lines.count > 20 && bytes < 1 << 20)

@@ -299,7 +299,7 @@ What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it s
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
 
 ### Cableways
-Masts, ropes, and cabins that hang on them: [cableways.md](cableways.md). Four draws, whatever is there.
+Masts, ropes, and cabins that hang on them: [cableways.md](cableways.md). Four draws, whatever is there. The ground's pages of level 14 and finer leave out the painted lines of those that are drawn.
 
 ### Vehicles
 **In 3D the world draws their bodies** (`World/Traffic/`), with its depth: houses, roofs, bridges, land and trees hide them pixel by pixel. Badges, signs, rings and taps stay the map's (`VehicleLayer`), which also says in each
