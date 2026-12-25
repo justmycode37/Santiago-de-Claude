@@ -15,8 +15,11 @@ final class GroundPicture {
     private(set) var pages: GroundPages
     private var texture: (any MTLTexture)?
     private var views: [any MTLTexture] = []
+    /// Four rotating Ground uniform buffers (avoids copying 57 KB into `WorldRing` every frame) and four matching `r32Uint` table textures.
+    private var groundBuffers: [any MTLBuffer] = []
+    private var tableTextures: [any MTLTexture] = []
+    private var slotGen: [UInt64] = [0, 0, 0, 0], tableGen: UInt64 = 1, lastTurn = -1, currentTurn = 0
     private let maker = GroundMaker()
-    private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
     /// The pages this frame copies, and their layers.
@@ -61,7 +64,16 @@ final class GroundPicture {
         guard let t = gpu.device.makeTexture(descriptor: d) else { throw CocoaError(.featureUnsupported) }
         t.label = "Ground"
         views = (0..<d.arrayLength).compactMap { t.makeTextureView(pixelFormat: d.pixelFormat, textureType: .type2D, levels: 0..<4, slices: $0..<$0 + 1) }
-        guard views.count == d.arrayLength, maker.build(gpu) else { throw CocoaError(.featureUnsupported) }
+        let groundBytes = MemoryLayout<GroundShader.Head>.stride + GroundPages.levels * (MemoryLayout<GroundShader.Level>.stride + GroundPages.window * GroundPages.window * 4)
+        groundBuffers = (0..<4).compactMap { _ in gpu.device.makeBuffer(length: groundBytes, options: .storageModeShared) }
+        let td = MTLTextureDescriptor()
+        td.textureType = .type2DArray
+        td.pixelFormat = .r32Uint
+        (td.width, td.height, td.arrayLength, td.mipmapLevelCount) = (GroundPages.window, GroundPages.window, GroundPages.levels, 1)
+        td.usage = .shaderRead
+        td.storageMode = .shared
+        tableTextures = (0..<4).compactMap { _ in gpu.device.makeTexture(descriptor: td) }
+        guard views.count == d.arrayLength, groundBuffers.count == 4, tableTextures.count == 4, maker.build(gpu) else { throw CocoaError(.featureUnsupported) }
         texture = t
     }
 
@@ -222,10 +234,11 @@ final class GroundPicture {
     static func plain(_ l: WorldLook) -> SIMD3<Float> { WorldLook.rgb(l.satellite ? 0x5A6A54 : l.isDark ? 0x151515 : 0xF8F8F8) }
 
     private func write(_ frame: WorldFrame, _ world: WorldContext) {
+        guard groundBuffers.count == 4, tableTextures.count == 4 else { return }
         let head = MemoryLayout<GroundShader.Head>.stride, levels = GroundPages.levels * MemoryLayout<GroundShader.Level>.stride, table = pages.table.count * 4
-        guard let room = world.gpu.ring.room(head + levels + table, of: UInt8.self) else { return }
-        offset = room.offset
-        let to = UnsafeMutableRawPointer(room.values)
+        let turn = world.gpu.ring.frame % 4
+        currentTurn = turn
+        let to = groundBuffers[turn].contents()
         var h = GroundShader.Head()
         h.plain = SIMD4(Self.plain(world.look), 1)
         h.near = Float(pages.near / Double(1 << GroundPages.first))
@@ -243,17 +256,36 @@ final class GroundPicture {
             let n = Double(1 << (GroundPages.first + i)), c = pages.corners[i]
             l[i] = GroundShader.Level(corner: c, eye: SIMD2(Float(x * n - Double(c.x)), Float(y * n - Double(c.y))), scale: Float(frame.anchor.metre * n))
         }
-        pages.table.withUnsafeBytes { (to + head + levels).copyMemory(from: $0.baseAddress!, byteCount: table) }
+        // Only copy the 57 KB page table and refresh the r32Uint table texture when `pages.table` actually changed (~1.5 µs memcmp vs 57 KB copy every frame).
+        let changed = lastTurn < 0 || pages.table.withUnsafeBytes { memcmp(groundBuffers[lastTurn].contents() + head + levels, $0.baseAddress!, table) != 0 }
+        if changed { tableGen &+= 1 }
+        if slotGen[turn] != tableGen {
+            let side = GroundPages.window, rowBytes = side * 4, sliceBytes = side * rowBytes
+            pages.table.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                (to + head + levels).copyMemory(from: base, byteCount: table)
+                let tex = tableTextures[turn]
+                let region = MTLRegionMake2D(0, 0, side, side)
+                for s in 0..<GroundPages.levels {
+                    tex.replace(region: region, mipmapLevel: 0, slice: s, withBytes: base + s * sliceBytes, bytesPerRow: rowBytes, bytesPerImage: sliceBytes)
+                }
+            }
+            slotGen[turn] = tableGen
+        }
+        lastTurn = turn
     }
 
     func bind(_ e: any MTLRenderCommandEncoder, _ world: WorldContext) {
-        let gpu = world.gpu, sight = world.sight.texture
+        guard groundBuffers.count == 4, tableTextures.count == 4 else { return }
+        let sight = world.sight.texture, turn = currentTurn
         e.setFragmentTexture(texture, index: 0)
         e.setVertexTexture(texture, index: 0)
         e.setFragmentTexture(sight, index: 1)
         e.setVertexTexture(sight, index: 1)
-        e.setVertexBuffer(gpu.ring.buffer, offset: offset, index: 1)
-        e.setFragmentBuffer(gpu.ring.buffer, offset: offset, index: 1)
+        e.setFragmentTexture(tableTextures[turn], index: 2)
+        e.setVertexTexture(tableTextures[turn], index: 2)
+        e.setVertexBuffer(groundBuffers[turn], offset: 0, index: 1)
+        e.setFragmentBuffer(groundBuffers[turn], offset: 0, index: 1)
     }
 
     /// The pages stay as they are (their memory is fixed); what is only on its way goes.

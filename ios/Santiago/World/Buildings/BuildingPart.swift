@@ -5,7 +5,9 @@ import simd
 /// swisstopo's buildings: real walls and roofs, at their true height, to scale.
 final class BuildingPart: WorldPart {
     let store: BuildingStore
-    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, cover: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
+    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?
+    private var solidSat: (any MTLRenderPipelineState)?, fadingSat: (any MTLRenderPipelineState)?
+    private var canopy: (any MTLRenderPipelineState)?, cover: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private weak var world: WorldContext?
     private var source: Int?, gpu: WorldGPU?, replacings = 0, asked = -Double.infinity
 
@@ -27,10 +29,11 @@ final class BuildingPart: WorldPart {
     func build(_ gpu: WorldGPU) async throws {
         async let had = Self.read(stations)
         let l = try await gpu.library(GroundShader.source + BuildingShader.source)
-        async let solid = gpu.pipeline(l, "buildingVertex", "buildingFragment"), fading = gpu.pipeline(l, "buildingVertex", "buildingFading")
+        async let solid = gpu.pipeline(l, "buildingLitVertex", "buildingLitFragment"), fading = gpu.pipeline(l, "buildingLitVertex", "buildingLitFading")
+        async let solidSat = gpu.pipeline(l, "buildingVertex", "buildingFragment"), fadingSat = gpu.pipeline(l, "buildingVertex", "buildingFading")
         async let canopy = gpu.pipeline(l, "canopyVertex", "canopyFragment"), shadow = gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
         async let cover = gpu.pipeline(l, "canopyVertex", "canopyCover", blend: .unseen)
-        (self.solid, self.fading, self.canopy, self.cover, self.shadow) = try await (solid, fading, canopy, cover, shadow)
+        (self.solid, self.fading, self.solidSat, self.fadingSat, self.canopy, self.cover, self.shadow) = try await (solid, fading, solidSat, fadingSat, canopy, cover, shadow)
         store.stations = await had
         self.gpu = gpu
     }
@@ -250,10 +253,11 @@ final class BuildingPart: WorldPart {
     // MARK: Drawn
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
+        let isSat = world.look.satellite
         switch pass {
-        case .solid: if let solid { faces(e, frame, solid, fading: false) }
+        case .solid: if let p = isSat ? solidSat : solid { faces(e, frame, p, fading: false) }
         case .fading:
-            if let fading { faces(e, frame, fading, fading: true) }
+            if let p = isSat ? fadingSat : fading { faces(e, frame, p, fading: true) }
             if let canopy { canopies(e, frame, canopy, copies: 1) }
         case .decal: if let shadow { canopies(e, frame, shadow, copies: 4) }
         case .moving: if let cover, world.vehicles > 0 { e.setDepthStencilState(world.gpu.nearest); canopies(e, frame, cover, copies: 1) }

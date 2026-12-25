@@ -308,6 +308,7 @@ final class TreePart: WorldPart {
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid || pass == .decal, let near, let far, let shade, let shapes, let corners, !draws.isEmpty else { return }
+        e.setFrontFacing(.counterClockwise)
         e.setVertexBuffer(shapes, offset: 0, index: 2)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: 0, index: 3)
         var now = -1

@@ -448,7 +448,11 @@ func waitForDiskFlush(folder: URL) async throws {
     // Pre-warm all keyframes into GPU memory so we measure steady-state rendering + dynamic camera movement.
     for cam in warmup { try await h.settle(at: cam, maxSeconds: 12.0) }
     // Position cleanly at frame 0 before measuring.
-    if let first = cameras.first, first.pitch > 0 { try await h.settle(at: first, maxSeconds: 6.0) }
+    if let first = cameras.first, first.pitch > 0 {
+        try await h.settle(at: first, maxSeconds: 6.0)
+        try await Task.sleep(for: .milliseconds(150))
+        for _ in 0..<3 { _ = await h.drawOnce(first) }
+    }
     h.renderer.benchResetParts()
 
     var cpus: [Double] = [], walls: [Double] = [], gpus: [Double] = []

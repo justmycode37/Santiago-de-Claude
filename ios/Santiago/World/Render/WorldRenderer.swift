@@ -330,6 +330,7 @@ final class WorldRenderer {
         e.label = "World"
         e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(used.x), height: Double(used.y), znear: 0, zfar: 1))
         e.setScissorRect(MTLScissorRect(x: 0, y: 0, width: Int(used.x), height: Int(used.y)))
+        e.setFrontFacing(.counterClockwise)
         e.setVertexBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         e.setFragmentBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         context.ground?.bind(e)

@@ -235,17 +235,19 @@ final class WorldMap: MapWorld {
 
     /// The one place for it. (None in the background: iOS ends an app whose graphics chip works there. What came meanwhile is drawn once it is in front again.)
     /// While the camera follows something at 60 Hz on a 120 Hz screen, world-driven asks wait past the mid-frame vsync (`FramePace`) so they coalesce with the camera's next 60 Hz frame.
-    /// - Parameter always: the map asks, not the world: also while it is covered
-    private func asksForFrame(always: Bool = false) {
+    /// - Parameters:
+    ///   - always: the map asks, not the world: also while it is covered
+    ///   - immediate: bypass 60 Hz follow pacing (for discrete visibility or theme changes)
+    private func asksForFrame(always: Bool = false, immediate: Bool = false) {
         guard let host, !host.model.isBehind, always || !isCovered || renderer.isBehind else { return }
-        if let wait = framePace.delay(at: CACurrentMediaTime(), pace: host.beat, always: always) {
+        if let wait = framePace.delay(at: CACurrentMediaTime(), pace: host.beat, always: immediate) {
             guard wait > 0 else { return }
             pacedFrame?.cancel()
             pacedFrame = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled, let self, self.framePace.fire() else { return }
                 self.pacedFrame = nil
-                guard let host = self.host, !host.model.isBehind, !self.isCovered || self.renderer.isBehind else { return }
+                guard let host = self.host, !host.model.isBehind, always || !self.isCovered || self.renderer.isBehind else { return }
                 self.asks += 1
                 self.layerNow?.setNeedsDisplay()
             }
@@ -355,7 +357,7 @@ final class WorldMap: MapWorld {
 
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
     func asleep(_ now: Bool) {
-        guard now else { asksForFrame(always: true); return }
+        guard now else { asksForFrame(always: true, immediate: true); return }
         cancelPacedFrame()
         renderer.isBehind = false
         renderer.sleep()
@@ -365,7 +367,7 @@ final class WorldMap: MapWorld {
         renderer.isBehind = now
         if !now { renderer.hurry() }
         mayFetch()
-        asksForFrame(always: true)
+        asksForFrame(always: true, immediate: true)
     }
     var isWhole: Bool { renderer.isDone(alone: isOffline || !door.isOpen) }
     var isBare: Bool { renderer.isBare }

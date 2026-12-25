@@ -139,7 +139,7 @@ final class BuildingBatcher {
         guard let u = unmergeable[key], u.replacings == replacings, u.keys.count == members.count else { return false }
         tempKeys.removeAll(keepingCapacity: true)
         for c in members { tempKeys.append(c.key) }
-        tempKeys.sort()
+        tempKeys.sort(by: BuildingBatch.less)
         return tempKeys == u.keys
     }
 
@@ -148,7 +148,7 @@ final class BuildingBatcher {
         tempKeys.removeAll(keepingCapacity: true)
         for c in members where !ready.skippedKeys.contains(c.key) { tempKeys.append(c.key) }
         guard tempKeys.count == ready.memberKeys.count else { return false }
-        tempKeys.sort()
+        tempKeys.sort(by: BuildingBatch.less)
         return tempKeys == ready.memberKeys
     }
 
@@ -178,7 +178,7 @@ final class BuildingBatcher {
                 parts: c.parts, verticesData: vData, infosData: oData, indicesData: iData
             ))
         }
-        sortedKeys.sort()
+        sortedKeys.sort(by: BuildingBatch.less)
         Task { [weak self] in
             let built = await Self.buildOffMain(key: key, lod: lod, inputs: inputs)
             guard let self else { return }

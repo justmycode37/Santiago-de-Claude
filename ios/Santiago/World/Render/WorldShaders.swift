@@ -108,11 +108,19 @@ enum WorldShaders {
     /// (1 stays as sharp as it is drawn: the ground, tracks, letters, whatever does not ask for it).
     constant float kSoft = \(soft);
     inline float4 softly(float3 colour, float share) { return float4(colour, 1 - saturate(kSoft * share)); }
+    inline half4 softlyHalf(half3 colour, half share) { return half4(colour, 1.0h - saturate(half(kSoft) * share)); }
 
     /// Far things take the colour of the air.
     inline float3 hazed(constant World& w, float3 colour, float3 p) {
         float d = length(p) / w.haze.w;
         return mix(colour, w.haze.rgb, 1 - exp(-d * d));
+    }
+    inline half hazeFactor(constant World& w, float away) {
+        float d = away / w.haze.w;
+        return half(1.0f - exp(-d * d));
+    }
+    inline half3 hazedHalf(constant World& w, half3 colour, float away) {
+        return mix(colour, half3(w.haze.rgb), hazeFactor(w, away));
     }
 
     /// For what comes and goes: drops a share of the pixels, in an even pattern that stands still on the screen.
@@ -128,11 +136,11 @@ enum WorldShaders {
     constant float kRoofPetrol = 0;
 
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
-    struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
+    struct Sheet { half4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
         // (over the aerial pictures as grey as such roofs are there)
-        float3 c = (w.satellite > 0 ? float3(0.60, 0.60, 0.59) : w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
-        return { softly(hazed(w, c, p), 0.6), n.z > 0.25 ? 0b0111u : 0b1111u };
+        half3 c = (w.satellite > 0 ? half3(0.60h, 0.60h, 0.59h) : w.dark > 0 ? half3(0.235h, 0.24h, 0.245h) : half3(0.875h, 0.885h, 0.89h)) * half(1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
+        return { softlyHalf(hazedHalf(w, c, length(p)), 0.6h), n.z > 0.25 ? 0b0111u : 0b1111u };
     }
 
     """
@@ -151,38 +159,59 @@ enum WorldShaders {
     // place of a pixel, is what a rounded edge would show. It takes no triangles, and all parts of the world have it in the same way. What lies
     // behind is outside of the ball: an outline stays where it is, and as sharp.
     constexpr sampler even(filter::linear, address::clamp_to_edge), one(filter::nearest, address::clamp_to_edge);
-    // (a sunflower's seeds: evenly over a disc, no two in a row)
-    inline float2 seed(int i, float of, float turn) { float a = 2.39996 * i + turn; return float2(cos(a), sin(a)) * sqrt((i + 0.6) / of); }
+    // Precomputed 6-direction probe ring (`i * pi/3 + 0.2`, scaled by 0.9) and 20 sunflower disc offsets (`cos/sin(2.39996*i + 0.6) * sqrt(i + 0.6)`),
+    // eliminating 26 cos/sin/sqrt evaluations per edge pixel with identical tap coordinates.
+    constant float2 kProbe[6] = {
+        float2( 0.8820599f,  0.1788024f), float2( 0.2861229f,  0.8533075f), float2(-0.5959370f,  0.6745051f),
+        float2(-0.8820599f, -0.1788024f), float2(-0.2861229f, -0.8533075f), float2( 0.5959370f, -0.6745051f),
+    };
+    constant float2 kSun[20] = {
+        float2( 0.6393215f,  0.4373420f), float2(-1.2522563f,  0.1784781f), float2( 1.0772018f, -1.1998483f), float2(-0.0725787f,  1.8959781f),
+        float2(-1.3189624f, -1.6912535f), float2( 2.3404853f,  0.3494695f), float2(-2.2266810f,  1.2813634f), float2( 0.9462332f, -2.5893326f),
+        float2( 1.1583194f,  2.6941226f), float2(-2.9906833f, -1.2867841f), float2( 3.2494390f, -0.2028408f), float2(-1.8256861f,  2.8752166f),
+        float2(-0.8165224f, -3.4544596f), float2( 3.3106954f,  1.6245848f), float2(-3.8054107f,  0.3446194f), float2( 2.5210612f, -3.0404358f),
+        float2( 0.3635547f,  4.0580572f), float2(-3.5504694f, -2.2347635f), float2( 4.2435036f, -0.7698562f), float2(-3.1656565f,  3.0949343f),
+    };
 
-    fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], depth2d<float> depth [[texture(1)]], constant Soft& s [[buffer(0)]], constant float2& last [[buffer(1)]]) {
+    fragment half4 composeFragment(Out in [[stage_in]], texture2d<half> picture [[texture(0)]], depth2d<float> depth [[texture(1)]], constant Soft& s [[buffer(0)]], constant float2& last [[buffer(1)]]) {
         // (what lies beyond the share that is drawn into is an older frame's: nothing is read there)
         float2 uv = min(in.uv, last);
-        float4 c = picture.sample(even, uv);
-        float ball = 1 - c.a, z = ball > 0.02 ? depth.sample(one, uv) : 0;
-        if (z <= 0) return float4(c.rgb, 1) * s.blend;
-        float2 pixel = 1 / s.size;
-        float away = s.near / z, metre = away / s.focal, wide = clamp(ball / metre, 1.2, 24.0);
+        half4 c = picture.sample(even, uv);
+        half blend = half(s.blend);
+        half ball = 1.0h - c.a;
+        if (ball <= 0.02h) return half4(c.rgb, 1.0h) * blend;
+        float z = depth.sample(one, uv);
+        if (z <= 0.0f) return half4(c.rgb, 1.0h) * blend;
+        float2 pixel = 1.0f / s.size;
+        float away = s.near / z, metre = away / s.focal, wide = clamp(float(ball) / metre, 1.2f, 24.0f);
+        float2 widePx = wide * pixel;
         // In the middle of a face there is nothing to do: that is most of the picture.
-        float most = 0;
-        for (int i = 0; i < 6; i++) { float t = i * M_PI_F / 3 + 0.2; float3 d = abs(picture.sample(even, min(uv + float2(cos(t), sin(t)) * wide * 0.9 * pixel, last)).rgb - c.rgb); most = max(most, max3(d.x, d.y, d.z)); }
-        if (most < 0.006) return float4(c.rgb, 1) * s.blend;
-        // On an outline the pixel is part this, part what is behind: it is left as it is, or the outline would fray.
-        float2 bend = abs(float2(depth.sample(one, min(uv + float2(pixel.x, 0), last)) + depth.sample(one, uv - float2(pixel.x, 0)),
-                                 depth.sample(one, min(uv + float2(0, pixel.y), last)) + depth.sample(one, uv - float2(0, pixel.y))) - 2 * z) / z * away;
-        if (max(bend.x, bend.y) > 0.4 + 10 * metre) return float4(c.rgb, 1) * s.blend;
-        float3 p = (s.from + uv.x * s.right + uv.y * s.down).xyz * away;
-        float reach = 1 / (wide * metre);
-        float4 sum = float4(c.rgb, 1);
-        int taps = min(s.taps, int(6 + wide * 2));
-        for (int i = 0; i < taps; i++) {
-            float2 at = min(uv + seed(i, taps, 0.6) * wide * pixel, last);
-            float4 o = picture.sample(even, at);
-            float3 q = (s.from + at.x * s.right + at.y * s.down).xyz * (s.near / max(depth.sample(one, at), 1e-9)) - p;
-            // (less and less to the rim: no steps)
-            float d = length(q) * reach, w = saturate(1.15 - d * d) * saturate((1 - o.a) / ball);
-            sum += float4(o.rgb, 1) * w;
+        half most = 0.0h;
+        for (int i = 0; i < 6; i++) {
+            half3 d = abs(picture.sample(even, min(uv + kProbe[i] * widePx, last)).rgb - c.rgb);
+            most = max(most, max3(d.x, d.y, d.z));
         }
-        return float4(sum.rgb / sum.w, 1) * s.blend;
+        if (most < 0.006h) return half4(c.rgb, 1.0h) * blend;
+        // On an outline the pixel is part this, part what is behind: it is left as it is, or the outline would fray.
+        float2 bend = abs(float2(depth.sample(one, min(uv + float2(pixel.x, 0.0f), last)) + depth.sample(one, uv - float2(pixel.x, 0.0f)),
+                                 depth.sample(one, min(uv + float2(0.0f, pixel.y), last)) + depth.sample(one, uv - float2(0.0f, pixel.y))) - 2.0f * z) / z * away;
+        if (max(bend.x, bend.y) > 0.4f + 10.0f * metre) return half4(c.rgb, 1.0h) * blend;
+        float3 p = (s.from + uv.x * s.right + uv.y * s.down).xyz * away;
+        float reach = 1.0f / (wide * metre);
+        half invBall = 1.0h / ball;
+        half4 sum = half4(c.rgb, 1.0h);
+        int taps = min(s.taps, int(6.0f + wide * 2.0f));
+        float2 stepPx = widePx * rsqrt(float(taps));
+        for (int i = 0; i < taps; i++) {
+            float2 at = min(uv + kSun[i] * stepPx, last);
+            half4 o = picture.sample(even, at);
+            float3 q = (s.from + at.x * s.right + at.y * s.down).xyz * (s.near / max(depth.sample(one, at), 1e-9f)) - p;
+            // (less and less to the rim: no steps)
+            float d = length(q) * reach;
+            half w = saturate(half(1.15f - d * d)) * saturate((1.0h - o.a) * invBall);
+            sum += half4(o.rgb, 1.0h) * w;
+        }
+        return half4(sum.rgb / sum.w, 1.0h) * blend;
     }
     """
 }

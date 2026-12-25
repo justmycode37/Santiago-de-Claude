@@ -103,19 +103,19 @@ enum StationShader {
     /// Roofs and walls as the houses, platforms and furniture half of it; what is painted on the ground, signs and letters stay sharp.
     inline float softness(int tone) { return tone == 6 || tone == 7 ? 1 : tone == kTrack || tone == kKerb || tone == kStreet || tone == kSign || tone == kInk || tone == kFace || tone == 4 ? 0 : 0.5; }
 
-    fragment float4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
-        return softly(stationColour(in, w, g, pages, sight), softness(in.tone));
+    fragment half4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+        return softlyHalf(half3(stationColour(in, w, g, pages, sight)), half(softness(in.tone)));
     }
 
-    fragment float4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment half4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
-        return softly(stationColour(in, w, g, pages, sight), softness(in.tone));
+        return softlyHalf(half3(stationColour(in, w, g, pages, sight)), half(softness(in.tone)));
     }
 
     /// The end of a track: thinner and thinner, over the lines of the ground.
-    fragment float4 stationTail(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
-        float a = smoothstep(0, 1, in.share) * abs(shown);
-        return float4(stationColour(in, w, g, pages, sight), 1) * a;
+    fragment half4 stationTail(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+        half a = smoothstep(0.0h, 1.0h, half(in.share)) * half(abs(shown));
+        return half4(half3(stationColour(in, w, g, pages, sight)), 1.0h) * a;
     }
 
     // A flight under the ground, seen through its mouth. The land has no hole there: so each corner gets the depth its ray has in the mouth's
@@ -163,10 +163,11 @@ enum StationShader {
         return float4(hazed(w, float3(w.dark > 0.5 ? 0.94 : 1.0), in.p), 1) * a;
     }
 
-    fragment float4 glassFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
-        float3 n = normalize(in.n), e = normalize(in.p);
-        float a = mix(0.20, 0.55, pow(1 - abs(dot(n, e)), 3.0)) * abs(shown);
-        return float4(hazed(w, tones[w.dark > 0.5][kGlass], in.p), 1) * a;
+    fragment half4 glassFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
+        half3 n = half3(normalize(in.n)), e = half3(normalize(in.p));
+        half f = 1.0h - abs(dot(n, e));
+        half a = mix(0.20h, 0.55h, f * f * f) * half(abs(shown));
+        return half4(hazedHalf(w, half3(tones[w.dark > 0.5][kGlass]), length(in.p)), 1.0h) * a;
     }
 
     fragment Sheet sheetFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) {

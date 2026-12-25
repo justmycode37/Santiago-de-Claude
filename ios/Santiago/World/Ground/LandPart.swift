@@ -147,6 +147,7 @@ final class LandPart: WorldPart, WorldGround {
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid, let pipeline, let cutPipeline, !tree.runs.isEmpty else { return }
+        e.setFrontFacing(.counterClockwise)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
         var lastBuf: ObjectIdentifier?
         func drawRuns(_ wantCut: Bool, _ wantSkirt: Bool, _ pso: any MTLRenderPipelineState, _ cull: MTLCullMode) {

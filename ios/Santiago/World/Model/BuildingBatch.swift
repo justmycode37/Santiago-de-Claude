@@ -10,10 +10,14 @@ nonisolated enum BuildingBatch {
     static let shift = 2
 
     struct Key: Hashable, Sendable {
-        var gridLevel: UInt8
+        var gridLevel: Int32
         var x: Int32
         var y: Int32
         var lod: UInt8
+    }
+
+    @inline(__always) static func less(_ a: TileKey, _ b: TileKey) -> Bool {
+        a.level != b.level ? a.level < b.level : a.x != b.x ? a.x < b.x : a.y < b.y
     }
 
     @inline(__always) static func isBatchable(_ lod: BuildingLevel) -> Bool {
@@ -21,7 +25,7 @@ nonisolated enum BuildingBatch {
     }
 
     @inline(__always) static func key(for cellKey: TileKey, lod: BuildingLevel) -> Key {
-        Key(gridLevel: cellKey.level, x: Int32(cellKey.x) >> shift, y: Int32(cellKey.y) >> shift, lod: UInt8(lod.rawValue))
+        Key(gridLevel: Int32(cellKey.level), x: Int32(cellKey.x) >> shift, y: Int32(cellKey.y) >> shift, lod: UInt8(lod.rawValue))
     }
 
     /// Snapshot of one cell's raw bytes for a single LOD, safe to pass off the main thread.
@@ -219,7 +223,7 @@ nonisolated enum BuildingBatch {
         }
 
         guard mergedKeys.count >= 2, !outIdx.isEmpty else { return nil }
-        mergedKeys.sort()
+        mergedKeys.sort(by: Self.less)
         let narrow = outVerts.count <= Int(UInt16.max)
         let idx16: [UInt16] = narrow ? outIdx.map { UInt16($0) } : []
         let idx32: [UInt32] = narrow ? [] : outIdx
