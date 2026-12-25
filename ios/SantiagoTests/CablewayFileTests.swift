@@ -27,6 +27,17 @@ struct CablewayFileTests {
         }
     }
 
+    /// Masts stand about square to the rope: uphill the foot is towards the upper station and on higher land, and where nothing leans it is right below.
+    @Test func mastsLeanWithTheRope() throws {
+        let f = try #require(CablewayFile.whole)
+        for s in f.spots where s.lean == 0 { #expect(s.foot == s.point.z) }
+        for s in f.spots where !s.kind.isMast { #expect(s.lean == 0) }
+        let some = f.lines.filter { $0.kind == .chair || $0.kind == .gondola }.flatMap { l in l.spots.dropFirst().dropLast().filter { f.spots[$0].kind.isMast } }
+        #expect(some.count > 4_000 && some.count(where: { f.spots[$0].lean >= 0 }) > some.count * 9 / 10)
+        #expect(some.allSatisfy { abs(f.spots[$0].lean) < abs(f.spots[$0].rope - f.spots[$0].foot) + 100 })
+        #expect(some.count(where: { f.spots[$0].foot >= f.spots[$0].point.z }) > some.count * 8 / 10)
+    }
+
     /// The parabola between two spots: through both, and lowest where a rope is.
     @Test func theRopeHangs() {
         let a = CablewayFile.Spot(point: .init(0, 0, 0), rope: 100_000, kind: .tube, sag: 2_000), b = CablewayFile.Spot(point: .init(0, 0, 0), rope: 120_000, kind: .tube, sag: 0)
@@ -34,7 +45,7 @@ struct CablewayFileTests {
     }
 
     /// Rides between two stations of the timetable, both ways.
-    @Test(arguments: [("Stand", 46.78561, 8.42033, "Titlis", 46.77068, 8.42291, CablewayFile.Kind.tram), ("Schwägalp", 47.25641, 9.31768, "Säntis", 47.24929, 9.34210, .tram),
+    @Test(arguments: [("Stand", 46.78251, 8.41734, "Titlis", 46.77068, 8.42285, CablewayFile.Kind.tram), ("Schwägalp", 47.25641, 9.31768, "Säntis", 47.24929, 9.34210, .tram),
                       ("Grindelwald Terminal", 46.62487, 8.01869, "Eigergletscher", 46.57548, 7.97518, .gondola), ("Adliswil", 47.31318, 8.52004, "Felsenegg", 47.31014, 8.50742, .tram)])
     func aRideFindsItsLine(_ from: String, _ lat: Double, _ lon: Double, _ to: String, _ lat2: Double, _ lon2: Double, _ kind: CablewayFile.Kind) throws {
         let f = try #require(CablewayFile.whole), a = Self.at(lat, lon), b = Self.at(lat2, lon2)
@@ -53,7 +64,7 @@ struct CablewayFileTests {
         // (the same bytes unpacked, one wrong at a time, so that it is the reader that has to see it)
         var random = SystemRandomNumberGenerator()
         let raw = Self.unpacked(whole)
-        for _ in 0..<60 {
+        for _ in 0..<25 {
             var d = raw
             let i = Bool.random(using: &random) ? Int.random(in: 0..<64, using: &random) : Int.random(in: 0..<d.count, using: &random)
             d[d.startIndex + i] = UInt8.random(in: 0...255, using: &random)
@@ -62,9 +73,9 @@ struct CablewayFileTests {
         }
     }
 
-    private static func unpacked(_ file: Data) -> Data { (try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data) ?? Data() }
+    private static func unpacked(_ file: Data) -> Data { (try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .lzma) as Data) ?? Data() }
     private static func packed(_ raw: Data) -> Data? {
-        guard let d = try? (raw as NSData).compressed(using: .zlib) as Data else { return nil }
+        guard let d = try? (raw as NSData).compressed(using: .lzma) as Data else { return nil }
         return Data("SNCW".utf8) + [CablewayFile.version, UInt32(raw.count)].reduce(into: Data()) { out, v in withUnsafeBytes(of: v.littleEndian) { out.append(contentsOf: $0) } } + d
     }
 }

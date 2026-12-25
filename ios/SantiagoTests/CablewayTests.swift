@@ -10,25 +10,25 @@ import Testing
 struct CablewayTests {
     static let middle = CLLocationCoordinate2D(latitude: 46.8210, longitude: 8.4015), frame = LocalFrame(middle)
 
-    struct Spot { var x: Double, y: Double, ground: Double, rope: Double, kind = CablewayFile.SpotKind.tube, sag = 0.0 }
+    struct Spot { var x: Double, y: Double, ground: Double, rope: Double, kind = CablewayFile.SpotKind.tube, sag = 0.0, lean = 0.0, foot: Double? }
     struct Made {
         var kind: CablewayFile.Kind, gauge: Float, ropes: UInt8, spots: [Spot]
         init(kind: CablewayFile.Kind = .gondola, gauge: Float = 5, ropes: UInt8 = 1, spots: [Spot]) { (self.kind, self.gauge, self.ropes, self.spots) = (kind, gauge, ropes, spots) }
     }
 
-    /// Lines in metres round `middle` and above the sea, as `make-cableways.py` writes them.
+    /// Lines in metres round `middle` and above the sea. (How the file is packed is `CablewayFileTests`' matter.)
     static func file(_ lines: [Made]) throws -> CablewayFile {
-        func number(_ v: Int) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 127) | (v > 127 ? 128 : 0)); v >>= 7 } while v > 0; return out }
-        func word(_ v: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(v).littleEndian) { Array($0) } }
-        func signed(_ v: [Int]) -> [UInt8] { v.flatMap { number($0 << 1 ^ $0 >> 63) } }
-        func steps(_ v: [Int]) -> [UInt8] { signed(zip(v, [0] + v).map { $0 - $1 }) }
-        let spots = lines.flatMap(\.spots), places = spots.map { frame.place(SIMD2($0.x, $0.y)) }
-        let columns: [[UInt8]] = [lines.flatMap { number($0.spots.count) }, lines.map { $0.kind.rawValue | 128 }, lines.indices.flatMap { word($0 + 1) }, lines.flatMap { _ in number(0) }, lines.flatMap { _ in number(0) },
-                                  lines.flatMap { number(Int(($0.gauge * 100).rounded())) }, lines.map(\.ropes), lines.flatMap { _ in number(20) }, lines.flatMap { _ in number(8) }, Array(lines.indices.map { "Line \($0)" }.joined(separator: "\n").utf8),
-                                  spots.map(\.kind.rawValue), steps(places.map { Int(($0.longitude * 5e5).rounded()) }), steps(places.map { Int(($0.latitude * 5e5).rounded()) }), steps(spots.map { Int(($0.ground * 10).rounded()) }),
-                                  signed(spots.map { Int((($0.rope - $0.ground) * 10).rounded()) }), spots.flatMap { number(Int(($0.sag * 10).rounded())) }]
-        let raw = Data(word(lines.count) + word(spots.count) + columns.flatMap { word($0.count) + $0 })
-        return try #require(CablewayFile(Data("SNCW".utf8) + Data(word(Int(CablewayFile.version)) + word(raw.count)) + ((raw as NSData).compressed(using: .zlib) as Data)))
+        func centimetres(_ v: Double) -> Int32 { Int32((v * 100).rounded()) }
+        let spots = lines.flatMap(\.spots).map { s in
+            let c = frame.place(SIMD2(s.x, s.y))
+            return CablewayFile.Spot(point: .init(Int32((c.longitude * 4e6).rounded()), Int32((c.latitude * 4e6).rounded()), centimetres(s.ground)), rope: centimetres(s.rope), kind: s.kind, sag: centimetres(s.sag),
+                                     lean: centimetres(s.lean), foot: centimetres(s.foot ?? s.ground))
+        }
+        var from = 0
+        return CablewayFile(lines: lines.enumerated().map { i, l in
+            defer { from += l.spots.count }
+            return CablewayFile.Line(kind: l.kind, id: UInt32(i + 1), name: "Line \(i)", stops: (0, 0), gauge: l.gauge, ropes: l.ropes, cabins: 20, seats: 8, spots: from..<from + l.spots.count, isMeasured: true)
+        }, spots: spots)
     }
     /// Up to the east over two masts, the second one where the line turns a little to the left.
     static let slope = Made(spots: [Spot(x: 0, y: 0, ground: 500, rope: 505, kind: .station, sag: 2), Spot(x: 200, y: 0, ground: 520, rope: 535, sag: 8), Spot(x: 500, y: 0, ground: 600, rope: 620, sag: 1), Spot(x: 700, y: 60, ground: 640, rope: 645, kind: .station)])
@@ -90,6 +90,24 @@ struct CablewayTests {
         for a in arms { #expect(abs(abs(simd_dot(simd_normalize(a.b.xy - a.a.xy), across)) - 1) < 0.002) }
         // (taller ones are stouter)
         #expect(m.beams[Int(mast.rounds.lowerBound)].wideA > m.beams[Int(m.masts[1].rounds.lowerBound)].wideA)
+    }
+
+    /// A mast that leans has its foot up the line, on the land there, and its head where the rope is; its crossbars stay level.
+    @Test func aMastLeansWithItsRope() throws {
+        var line = Self.slope
+        (line.spots[2].lean, line.spots[2].foot) = (4, 602)
+        let m = CablewayMesh(CablewayIndex(try Self.file([line])), [0], round: Self.frame), mast = m.masts[2], shaft = Self.ends(m.beams[Int(mast.rounds.lowerBound)]), turn = atan2(60.0, 200) / 2, up = SIMD2(cos(turn), sin(turn))
+        func along(_ p: SIMD3<Double>) -> Double { simd_dot(p.xy - SIMD2(500, 0), up) }
+        let deep = (along(shaft.a) - along(shaft.b)) / (shaft.b.z - shaft.a.z)
+        #expect(abs(deep - 4 / 18.0) < 0.01 && abs(along(shaft.b)) < 0.4 && shaft.a.z + m.base < 602 && shaft.a.z + m.base > 600)
+        for a in m.beams[Int(mast.boxes.lowerBound)..<Int(mast.boxes.upperBound)].map(Self.ends) where simd_distance(a.a.xy, a.b.xy) > 3 && abs(along(a.a) - along(a.b)) < 0.2 { #expect(abs(a.a.z - a.b.z) < 0.05) }
+    }
+
+    /// The first support of Schwägalp–Säntis is 55 m long, though its rope is 69 m above the land right below it.
+    @Test func theMastsOfTheSaentisAreAsLongAsTheyAre() throws {
+        let file = try #require(CablewayFile.whole), line = try #require(file.line(near: CLLocationCoordinate2D(latitude: 47.25641, longitude: 9.31768), CLLocationCoordinate2D(latitude: 47.24929, longitude: 9.34210)))
+        let r = try #require(CablewayIndex(file).ropes[line]), first = try #require(r.spots.first { $0.kind.isMast }), long = hypot(first.rope - first.foot, first.lean)
+        #expect(abs(long - 55) < 6 && first.lean > 5, "\(long) \(first.lean) \(first.rope - first.ground)")
     }
 
     @Test func fromFarAwayAMastIsAFewBeams() throws {

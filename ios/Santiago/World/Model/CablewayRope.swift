@@ -31,7 +31,7 @@ nonisolated struct CablewayRope: Sendable {
         var spots: [Spot] = []
         for s in all {
             let p = frame.metres(BridgeFile.place(s.point))
-            var new = Spot(p: p, ground: Double(s.point.z) / 100, rope: Double(s.rope) / 100, kind: s.kind, sag: Double(max(0, s.sag)) / 100)
+            var new = Spot(p: p, ground: Double(s.point.z) / 100, rope: Double(s.rope) / 100, kind: s.kind, lean: Double(s.lean) / 100, foot: Double(s.foot) / 100, sag: Double(max(0, s.sag)) / 100)
             if let last = spots.last {
                 let l = simd_distance(last.p, p)
                 // (twice the same place has no direction)
@@ -50,9 +50,6 @@ nonisolated struct CablewayRope: Sendable {
             let came = simd_normalize(spots[max(1, i)].p - spots[max(1, i) - 1].p), goes = simd_normalize(spots[min(spots.count - 1, i + 1)].p - spots[min(spots.count - 1, i + 1) - 1].p)
             let sum = came + goes, d = simd_length(sum) > 0.2 ? simd_normalize(sum) : goes
             spots[i].right = SIMD2(d.y, -d.x) / max(0.7, simd_dot(d, goes))
-            // (the land under the foot is not in the file: it climbs there as it does from the support before to the one after, about)
-            let a = spots[max(0, i - 1)], b = spots[min(spots.count - 1, i + 1)], climbs = min(1, max(-1, (b.ground - a.ground) / (b.along - a.along)))
-            spots[i].foot = spots[i].ground + climbs * spots[i].lean
         }
         (self.frame, self.spots, half) = (frame, spots, Double(line.gauge) / 2)
     }
@@ -130,7 +127,7 @@ nonisolated struct CablewayIndex: Sendable {
             for s in r.spots {
                 let x = r.frame.x + s.p.x * r.frame.metre, y = r.frame.y - s.p.y * r.frame.metre, wide = (r.half + 6) * r.frame.metre
                 box = MercatorRect(west: min(box.west, x - wide), north: min(box.north, y - wide), east: max(box.east, x + wide), south: max(box.south, y + wide))
-                (low, high) = (min(low, s.ground - 5, s.rope - s.sag), max(high, s.rope + 5))
+                (low, high) = (min(low, s.ground - 5, s.foot - 5, s.rope - s.sag), max(high, s.rope + 5))
             }
             return (box, low, high)
         }

@@ -8682,6 +8682,28 @@
         }
       }
     },
+    "Cableways with a federal licence in 3D: their stations and supports.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seilbahnen mit Bundeskonzession in 3D: ihre Stationen und Stützen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installations à câbles avec concession fédérale en 3D : leurs stations et pylônes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impianti a fune con concessione federale in 3D: stazioni e piloni."
+          }
+        }
+      }
+    },
     "Café": {
       "localizations": {
         "de": {
@@ -45544,24 +45566,24 @@
         }
       }
     },
-    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, trees, and the platforms and tracks of stations.": {
+    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, cableways, trees, and the platforms and tracks of stations.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Brücken, Bäume sowie Perrons und Gleise der Bahnhöfe."
+            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Brücken, Seilbahnen, Bäume sowie Perrons und Gleise der Bahnhöfe."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les ponts, les arbres ainsi que les quais et les voies des gares."
+            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les ponts, les remontées mécaniques, les arbres ainsi que les quais et les voies des gares."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, gli alberi, nonché i marciapiedi e i binari delle stazioni."
+            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, gli impianti a fune, gli alberi, nonché i marciapiedi e i binari delle stazioni."
           }
         }
       }
