@@ -22,7 +22,7 @@ from kit.truth import Truth
 from make import index, module
 
 
-LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), flicker=(0.5, 1.0, 9.0), out=0.3)  # metres, and m² by level
+LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3)  # metres, and m² by level
 BESIDE = 4.0  # metres: what stands so near a bridge's support belongs to it (the foot of its arch, the other leg)
 SEEN = 0.8  # share of an open part's top that must lie within `top` metres of scan points
 
@@ -120,6 +120,8 @@ def verdict(res, mod, l, d):
     if m:
         for k in range(len(m['behind'])):
             say(m['behind'][k] <= L['behind'][k], f"level {k}: {m['behind'][k]} m² of faces seen from behind, at most {L['behind'][k]}"); say(m['flicker'][k] <= L['flicker'][k], f"level {k}: {m['flicker'][k]} m² of flicker, at most {L['flicker'][k]}")
+        if l.get('bridge'):                                        # (thin things in the open sky: the mean of all sides says little of a hole)
+            for k, most in enumerate(L['hole']): v = m.get('hole', [9, 9, 9])[k]; say(v <= most, f'level {k}: one place with {v} m² of faces seen from behind from one side, at most {most} on a bridge')
         for k, (n, most) in enumerate(zip(m['triangles'], m['budget'])): say(n <= most * 1.05, f'level {k}: {n} triangles, at most {most}')
         say(not m['floats'], f"{m['floats']} loose pieces")
     return bad
@@ -148,18 +150,21 @@ def overhead(m, P, clear=(1.5, 3.5), high=(4.3, 10.8)):
     return out
 
 
-def deck(m, tris, off=()):
-    """How far the model's deck lies over or under the survey's lines, on which trains, buses and walkers go: every metre along each of them, straight down from half a metre above. Beyond an end where another piece goes on, it has to be there to the last centimetre, too."""
-    S, out = Scene(tris), []
-    for i, (kind, _, _, line) in zip(m.l['bridge']['pieces'], m.ways):
+def deck(m, tris, off=(), high=2.5):
+    """How far the model's deck lies over or under the survey's lines, on which trains, buses and walkers go: every metre along each of them, the first face that looks up on the way down from where a roof would be. At an end where another piece goes on it has to reach a centimetre further."""
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]); up = n[:, 2] > 0.5 * np.maximum(1e-12, np.linalg.norm(n, axis=1)); S, out = Scene(tris), []
+    for i, (_, _, on, line) in zip(m.l['bridge']['pieces'], m.ways):
         if i in off: continue
-        ss = np.unique(np.r_[0.1, np.arange(1, line.length - 0.1, 1.0), line.s[1:-1], line.length - 0.1]); P = np.array([line.P(s, 0, line.z(s)) for s in ss]); p, d, _, _ = S.hit(P + [0, 0, 0.5], np.tile([0, 0, -1.0], (len(P), 1))); out.append(np.where(p >= 0, 0.5 - d, -99.0))
+        ss = np.unique(np.r_[-0.01 if on[0] else 0.1, np.arange(1, line.length - 0.1, 1.0), line.s[1:-1], line.length + 0.01 if on[1] else line.length - 0.1]); P = np.array([line.P(s, 0, line.z(s)) for s in ss]); e, left, z = np.full(len(P), -99.0), np.arange(len(P)), np.full(len(P), high)
+        while len(left):                                       # (through what looks down or aside: the underside of a deck that lies too high)
+            p, d, _, _ = S.hit(P[left] + np.c_[0 * z[left], 0 * z[left], z[left]], np.tile([0, 0, -1.0], (len(left), 1))); left, p, d = left[p >= 0], p[p >= 0], d[p >= 0]; z[left] -= d; e[left[up[p]]] = z[left[up[p]]]; left = left[~up[p]]; z[left] -= 1e-4
+        out.append(e)
     e = np.concatenate(out); return dict(most=float(np.abs(e).max()), median=float(np.median(np.abs(e))), places=len(e))
 
 
-def supports(m, tris, given=(), high=3.0, step=0.25):
+def supports(m, tris, given=(), high=3.0, step=0.25, low=0.2, reach=2.5):
     """Where the model stands on the land: from – to along its axis, `high` metres above the land; around the places `given` finer and lower, for a thin wall on a slope close under the deck.
-    From inside a pier a level ray across the bridge meets the back of a face, to the left and to the right."""
+    From inside a pier a level ray across the bridge meets the back of a face, to the left and to the right. What does not go down to the land is no support: there, too, something solid has to be within `reach` metres along the bridge (an arch leans)."""
     n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]); S = Scene(tris); w = max(abs(o) for q in m.ways for o in m.line.to(*q[3].p[:, :2].T)[1]) + 6; oo = np.arange(-w, w + 0.1, step)
     def inside(ss, high):
         P = np.array([m.line.P(s, o, 0) for s in ss for o in oo]); P[:, 2] = m.land(P[:, 0], P[:, 1]) + high; r = np.repeat([[*m.line.at(s)[1], 0.0] for s in ss], len(oo), axis=0); ok = np.repeat([m.z(s) for s in ss], len(oo)) - P[:, 2] > 2 * high / 3
@@ -171,9 +176,9 @@ def supports(m, tris, given=(), high=3.0, step=0.25):
             if out and s - out[-1][1] < most: out[-1][1] = s
             else: out.append([s, s])
         return out
-    found = [q for q in rows(inside(np.arange(m.s0, m.s1, step), high), 0.6) if q[1] - q[0] > 0.2]
+    found = [q for q in rows(inside(np.arange(m.s0, m.s1, step), high), 0.6) if q[1] - q[0] > 0.2 and len(inside(np.arange(q[0] - reach, q[1] + reach, step), low))]
     for x in given:
-        if not any(a <= x <= b for a, b in found): found += rows(inside(x + np.arange(-0.75, 0.76, 0.05), high / 3), 0.6)
+        if not any(a <= x <= b for a, b in found): near = x + np.arange(-0.75, 0.76, 0.05); found += rows(inside(near, high / 3), 0.6) if len(inside(near, low)) else []
     return sorted(found)
 
 
@@ -235,17 +240,17 @@ def main():
         for y, x in zip(*np.nonzero(peak)):
             round_ = Z[max(0, y - 8):y + 9, max(0, x - 8):x + 9]; low = np.percentile(round_[round_ > 0], 30)
             if Z[y, x] - low < 2.0: continue
-            i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]]; near = np.hypot(V[:, 0] - q[0], V[:, 1] - q[1]) < 1.3
+            i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]];  near = np.hypot(V[:, 0] - q[0], V[:, 1] - q[1]) < 1.3
             zz = max([highest(zt, gx[0, 0], gy[0, 0], step, q[0], q[1])] + ([V[near, 2].max()] if near.any() else []))
             if 'bridge' in t.l and abs(zz - q[2]) > LIMITS['top']:
-                k = np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < 0.9; thin = (k & (P[:, 2] > q[2] - 0.6 * (q[2] - low))).sum() < 8
+                k = np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < 0.9; high = max(0.8, q[2] - max(low, bridge.z(float(bridge.line.to(q[:1], q[1:2])[0][0])) + 1.0)); thin = (k & (P[:, 2] > q[2] - 0.6 * high)).sum() < 8  # (it begins at the parapet)
                 why = 'on its stays, and not further than that from the model\'s' if stays is not None and stays.query(q)[0] < LIMITS['top'] else passing(bridge, q, P, hasattr(mod, 'WIRES')) or (
                     'on a building, which the app draws by itself' if zz < q[2] and pt['cls'][np.argmin(np.abs(pt['xyz'] - q).sum(1))] == 6 else 'on something thin that fewer than eight points show (a lamp, a post)' if thin else None)
                 if why: others[why] = others.get(why, 0) + 1; continue
             u, v = own(q[None]); tops.append(dict(x=round(float(u[0]), 1), y=round(float(v[0]), 1), scan=round(float(q[2]), 2), model=round(float(zz), 2), error=round(float(zz - q[2]), 2)))
         res['tops'] = sorted(tops, key=lambda x: -x['scan'])
         for why, n in others.items(): print(f'  left out of the tops: {n} {why}')
-    sv, _ = t.survey(); leave = open_parts(t.l)[0]
+    sv = [] if 'bridge' in t.l else t.survey()[0]; leave = open_parts(t.l)[0]  # (a chapel on a bridge is not its outline)
     if leave and pt:  # (the parts' names are in the script, not in the file)
         from make import builder
         B, _, _, _, Q = builder(a.id, 0).triangles(); B = np.asarray(B, np.float64); Q = np.array([str(q).split('/')[0] for q in Q]); res['open'] = {}; tree = cKDTree(pt['xyz']); stands = lambda z: np.isfinite(z) & (z > land + 1.5)

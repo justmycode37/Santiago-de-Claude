@@ -27,7 +27,9 @@ def get(url, first=None, last=None, tries=4):
     if first is not None: h['Range'] = f'bytes={first}-{last}'
     for i in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=45) as r: return r.read()
+            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=45) as r:
+                if first is not None and r.status != 206: raise OSError(f'{url}: {r.status}, the whole file instead of a piece')
+                return r.read()
         except urllib.error.HTTPError as e:
             if e.code in (403, 404): raise
             if i == tries - 1: raise
@@ -41,7 +43,7 @@ class Remote(io.RawIOBase):
 
     def __init__(self, url, block=1 << 18):
         self.url, self.block, self.at, self.blocks = url, block, 0, {}
-        with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT, method='HEAD'), timeout=60) as r: self.size = int(r.headers['Content-Length'])
+        self.size = length(url)
 
     def readable(self): return True
     def seekable(self): return True
@@ -93,11 +95,23 @@ def items(collection, l, wanted):
 
 # --- the laser scan
 
+def length(url, tries=4):
+    """How many bytes a file has."""
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, method='HEAD', headers=AGENT), timeout=30) as r: return int(r.headers['Content-Length'])
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404) or i == tries - 1: raise
+        except (TypeError, OSError):
+            if i == tries - 1: raise
+        time.sleep(2 ** i)
+
+
 def ranges(url, piece=1 << 23, at_once=4):
     """A big file in order, piece by piece, some of them under way at the same time: one that gets stuck is asked for again by itself, not the whole file."""
     from collections import deque
     from concurrent.futures import ThreadPoolExecutor
-    with urllib.request.urlopen(urllib.request.Request(url, method='HEAD', headers=AGENT), timeout=30) as r: size = int(r.headers['Content-Length'])
+    size = length(url)
     ask, under_way = iter(range(0, size, piece)), deque()
     with ThreadPoolExecutor(at_once) as pool:
         try:

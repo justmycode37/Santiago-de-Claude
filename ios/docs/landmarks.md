@@ -108,17 +108,19 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
   easing at an end where no other piece goes on. `check.py` allows 5 cm. Only the first 32 bits of an id count there; the other digits are zero where the whole number is not known.
 - `from kit.bridge import Bridge`; `m = Bridge(id)`. Places are (s, o, z): metres along the bridge, metres to its right, metres above sea. `deck`, `arcade` (walls over a row of arches), `rib` (a bent band: an
   arch, a haunch), `pier`, `tower`, `shaft` (a leg that leans), `beam`, `stick`, `rail`, `mast`. `AXIS = [0, 1]` in the model measures along the middle of two tracks.
-- `SUPPORTS = (24.5, 71.0, …)` in the model: where the bridge stands on the land, in metres along it. `check.py` looks for what really stands on the land in the model: every one of these within 0.75 m, and nothing else between the first and the last of them. (Before and behind them the bridge comes to the land.)
+- `SUPPORTS = (24.5, 71.0, …)` in the model: where the bridge stands on the land, in metres along it. `check.py` looks for what really stands on the land in the model: every one of these within 0.75 m, and nothing else between the first and the last of them. A support goes all the way down: 20 cm over the land there has to be something solid, too. (Before and behind them the bridge comes to the land.)
 - `OFF_LINE = {"9FC3B7C5": "the reason"}`: a way of the survey that is measurably wrong is left out of the deck's check, with its reason.
 - What is no part of the bridge is left out of its tops and counted in what `check.py` prints: a vehicle on the road or the track, wires over tracks, what lies on a stay and within 0.5 m of the model's, a building beside it
   (class 6 in the scan) and what fewer than eight points show (a lamp, a post). Where trolleybus or tram wires hang over the road, `WIRES = "the reason"` leaves them out of the distance to the scan, too.
 - `m.flat = {1: 0}`: way 1 is drawn at the height of way 0 (tram tracks that lie in the road). `AXIS = '0+1'`: two pieces that go on into each other are one line.
 - Many bridges are best made on GitHub's Linux machines, eight at once: a workflow that runs `fetch.py`, `make.py --parts` and `check.py` for each id and keeps `<id>.slm`
   and `passed/<id>.txt` as its result is enough, since all of the data is public.
-- Piers go 2.5 m into the drawn land. The land counts when faces seen from behind are looked for: nobody sees a pier's open foot through the ground.
+- Piers go 2.5 m into the drawn land. The land counts when faces seen from behind are looked for: nobody sees a pier's open foot through the ground, and from below one looks from 1.7 m over the land,
+  as high as that lies there. A thin thing's hole is lost in the mean of all sides, so the largest single place seen from one side counts, too. `make.py` names each place.
+- The houses under a bridge stay: `make.py` writes `"bridge": true` into the app's list for what stands for bridges, and the app then hides no building by its place, only by its number (`LandmarkIndex.Entry.covers`).
 - Look with `look_bridge.py <id>`: the scan unrolled along the bridge from the side, `--plan` from above, `--cross 165,172` a slice of it, `--piers --at 20` what stands 20 m under the deck, `--arch` the back of an arch
   as a curve, `--model` with the model's edges over it.
-- `bash scripts/prove-bridges.py` fails when the deck of another bridge runs through a landmark's model that does not stand for it.
+- `python3 scripts/prove-bridges.py` fails when the deck of another bridge runs through a landmark's model that does not stand for it.
 
 ## The limits
 
@@ -130,9 +132,10 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
 | Each top (spire, cross, corner tower) | 0.5 m |
 | How far level 1 and 2 reach beyond level 0 | 0.3 m |
 | Faces seen from behind | 0.5 m² near, 1.0 m² middle, the mean of 90 directions |
+| … of a bridge, the largest single place from one side | 0.1 m² near, 0.3 m² middle, 2 m² far |
 | Flicker (different tones in one plane) | 0.5 m² near, 1.0 m² middle |
 | Loose pieces, exclusions without a reason | none |
-| A bridge's deck against the line everything runs on | 0.05 m |
+| A bridge's deck against the line everything runs on | 0.05 m: the first face that looks up, from 2.5 m over the line downwards, and 1 cm beyond each end where another piece goes on |
 | A bridge's supports | each one given within 0.75 m, and no other between them |
 | Triangles, near / middle / far | 20,000 / 3,000 / 500; the three marked ★ 40,000 / 6,000 / 600; bridges 12,000 / 4,000 / 1,200 (they are long, and the app changes the level by distance, not by size) |
 
@@ -379,9 +382,9 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `sunnibergbruecke` | 0.16 / 0.43 m (scan of 2020) | 3 cm | 6 | 4,911 / 1,996 / 517 | 58 kB | passed; the road leans into the bend by up to 9 % in reality and is level across here, as is what runs on it; the cables’ places are measured at the two middle pylons and taken for the others |
 | `salginatobelbruecke` | 0.05 / 0.19 m (scan of 2020) | 1 cm | 7 | 1,441 / 451 / 289 | 13 kB | passed; the girder’s depth and the cross-walls’ edges are from photos |
 | `sitterviadukt` | 0.14 / 0.31 m (scan of 2024) | 2 cm | 9 | 5,904 / 2,391 / 958 | 50 kB | passed; the members’ thickness is read from the scan, to 5 cm |
-| `sitterviadukt-sbb` | 0.07 / 0.24 m (scan of 2024) | 2 cm | 6 | 3,447 / 973 / 487 | 20 kB | passed; the walk lies where the scan of 2024 has it, 0.9 m over the survey’s line (1C110C85), which is older; the arch inside the abutment is left out |
+| `sitterviadukt-sbb` | 0.07 / 0.24 m (scan of 2024) | 2 cm | 6 | 3,447 / 973 / 487 | 20 kB | passed; the walk lies where the scan of 2024 has it, 0.2 – 0.4 m over the survey’s line (1C110C85), which is older |
 | `kreisviadukt-brusio` | 0.15 / 0.32 m (scan of 2020) | 1 cm | 8 | 4,504 / 1,628 / 658 | 42 kB | passed; the consoles under the trough are left out; the masts’ brackets are from photos |
-| `grandfey-viadukt` | 0.15 / 0.33 m (scan of 2024) | 1 cm | 8 | 7,864 / 3,020 / 600 | 37 kB | passed; the walk lies where the scan has it, 1.2 m over the survey’s line (9FC3B7C5); the columns’ heads and the walk’s underside are from photos |
+| `grandfey-viadukt` | 0.15 / 0.33 m (scan of 2024) | 1 cm | 8 | 7,864 / 3,020 / 600 | 37 kB | passed; the walk lies where the scan has it, 1.2 m over the survey’s line (9FC3B7C5); the stairs to it go up inside the end piers, their steps and doors have usual sizes; the columns’ heads and the walk’s underside are from photos |
 | `nydeggbruecke` | 0.13 / 0.40 m (scan of 2023) | 1 cm | 4 | 1,130 / 630 / 388 | 14 kB | passed; the consoles under the cornice and the stairs to the bear park are left out |
 | `untertorbruecke` | 0.09 / 0.27 m (scan of 2023) | 1 cm | 2 | 1,063 / 398 / 252 | 12 kB | passed; the noses’ form and the railing are from photos |
 | `eglisau-viadukt` | 0.20 / 0.41 m (scan of 2024) | 1 cm | 20 | 6,716 / 2,946 / 1,055 | 45 kB | passed; the twelfth arch on the right bank is buried in the dam and left out |

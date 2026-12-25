@@ -13,6 +13,7 @@ KINDS = ('rail', 'narrow', 'motorway', 'road', 'lane', 'path', 'stairs', 'tram')
 MARGIN = dict(rail=0.8, narrow=0.6, motorway=0.5, road=0.45, lane=0.35, path=0.15, stairs=0.1, tram=0.3)   # as BridgeMesh: a deck is drawn this much wider than it was measured
 GAUGE = dict(rail=0.7175, narrow=0.5, tram=0.5)
 PAINT = 51                                                       # the tone of 'road' and 'motorway': with it they have in the drawn map's light the colour of the ground's picture
+PAST = 0.02                                                      # metres a deck goes on beyond an end where another piece begins: no hair's breadth between them
 EASE, MOST = 9.0, 2.5                                            # as BridgeMesh: an end where no other piece goes on comes to the land over these metres, if it is not further off
 
 
@@ -44,13 +45,13 @@ class Line:
         p = np.asarray(pts, float); keep = [0]
         for i in range(1, len(p)):
             if math.dist(p[i][:2], p[keep[-1]][:2]) > 0.05: keep.append(i)
-        m.p = p[keep]; d = np.diff(m.p[:, :2], axis=0); l = np.hypot(*d.T); m.s = np.r_[0, np.cumsum(l)]; m.d = d / l[:, None]; m.length = float(m.s[-1])
+        m.p = p[keep]; d = np.diff(m.p[:, :2], axis=0); l = np.hypot(*d.T); m.s = np.r_[0, np.cumsum(l)]; m.d = d / l[:, None]; m.k = np.ones(len(l)); m.length = float(m.s[-1])  # (k: how many metres one of `s` is, if it counts another line's: Bridge.aside)
 
     def z(m, s): return float(np.interp(s, m.s, m.p[:, 2]))
 
     def at(m, s):
         """x, y, and the direction across: to the right, a little longer in a bend so that what runs beside keeps its distance."""
-        i = int(np.clip(np.searchsorted(m.s, s, 'right') - 1, 0, len(m.d) - 1)); q = m.p[i, :2] + m.d[i] * (s - m.s[i]); d = m.d[i]
+        i = int(np.clip(np.searchsorted(m.s, s, 'right') - 1, 0, len(m.d) - 1)); q = m.p[i, :2] + m.d[i] * (s - m.s[i]) * m.k[i]; d = m.d[i]
         for k in (i, i + 1):
             if 0 < k < len(m.d) and abs(m.s[k] - s) < 0.02: e = m.d[k - 1] + m.d[k]; e /= np.hypot(*e); d = e / max(0.5, float(e @ m.d[k]))
         return q, np.array([d[1], -d[0]])
@@ -86,7 +87,7 @@ class Line:
         """(s, o) of places: arrays of metres along and to the right of the line."""
         P = np.stack([np.ravel(x), np.ravel(y)], 1); far, S, O = np.full(len(P), np.inf), np.zeros(len(P)), np.zeros(len(P))
         for i in range(len(m.d)):
-            v = P - m.p[i, :2]; t = v @ m.d[i]; o = v @ np.array([m.d[i][1], -m.d[i][0]]); lo = -np.inf if i == 0 else 0; hi = np.inf if i == len(m.d) - 1 else m.s[i + 1] - m.s[i]; c = np.clip(t, lo, hi); d = np.hypot(t - c, o); k = d < far; far[k], S[k], O[k] = d[k], m.s[i] + c[k], np.where(o[k] < 0, -d[k], d[k])
+            v = P - m.p[i, :2]; t = v @ m.d[i]; o = v @ np.array([m.d[i][1], -m.d[i][0]]); lo = -np.inf if i == 0 else 0; hi = np.inf if i == len(m.d) - 1 else (m.s[i + 1] - m.s[i]) * m.k[i]; c = np.clip(t, lo, hi); d = np.hypot(t - c, o); k = d < far; far[k], S[k], O[k] = d[k], m.s[i] + c[k] / m.k[i], np.where(o[k] < 0, -d[k], d[k])
         return S, O
 
 
@@ -114,7 +115,7 @@ class Bridge:
             for s in m.line.corners(0.02):
                 q, r = m.line.at(s); c = [m.ways[k][3].cross(q, r) for k in a]; rows.append((*(q + r * np.mean([o for o, _ in c])), np.mean([z for _, z in c])))
             m.line = Line(rows)
-        ends = np.concatenate([m.line.to(*w[3].p[[0, -1], :2].T)[0] for w in m.ways]); m.s0, m.s1 = float(ends.min()), float(ends.max())
+        ends = sorted((float(s), j) for w in m.ways for s, j in zip(m.line.to(*w[3].p[[0, -1], :2].T)[0], w[2])); m.s0, m.s1 = ends[0][0] - PAST * ends[0][1], ends[-1][0] + PAST * ends[-1][1]
 
     # -- the land
 
@@ -136,9 +137,9 @@ class Bridge:
         q.s0, q.s1 = float(q.line.s[0]), float(q.line.s[-1]); return q
 
     def aside(m, o, s0=None, s1=None):
-        """The same bridge measured along a line o(s) metres to the right of its own, for a body that does not lie quite as the survey's line does. (Its lengths stay the same to a few millimetres.)"""
+        """The same bridge measured along a line o(s) metres to the right of its own, for a body that does not lie quite as the survey's line does. Its places are still counted along the bridge's own line."""
         import copy
-        q = copy.copy(m); ss = sorted({m.s0, m.s1, *(s for s in m.line.corners(0.02) if m.s0 < s < m.s1)}); q.line = Line([m.line.P(s, o(s), m.z(s)) for s in ss]); q.line.s = np.array(ss, float); return q
+        q = copy.copy(m); ss = np.array([m.s0, *(s for s in m.line.corners(0.02) if m.s0 + 0.1 < s < m.s1 - 0.1), m.s1]); q.line = l = Line([m.line.P(s, o(s), m.z(s)) for s in ss]); l.k = np.diff(l.s) / np.diff(ss); l.s = ss; return q
 
     # -- along the line
 
@@ -157,7 +158,7 @@ class Bridge:
         """Where the other ways on the deck bend or change their slope, measured along this line."""
         out = []
         for i, (_, _, _, l) in enumerate(m.ways):
-            if l is m.line or i in m.flat or (only is not None and i not in only): continue
+            if l is m.line or i in m.flat or (only is not None and i not in {m.flat.get(k, k) for k in only}): continue
             out += [float(s) for s in m.line.to(*np.array([l.P(s, 0, 0) for s in l.corners(b.pick(0.03, 0.15, 0.6))])[:, :2].T)[0] if s0 + 0.3 < s < s1 - 0.3]
         return out
 
@@ -178,8 +179,8 @@ class Bridge:
 
     def top(m, b, only=None, between='concrete'):
         """What is painted on the deck (flat = {way: another one}: it lies at that one's height): (points(s) from left to right, a material for each strip between two of them). `between`: what lies between the ways."""
-        ways = [w for i, w in enumerate(m.ways) if only is None or i in only]; mid = (m.s0 + m.s1) / 2; at = lambda i, s: ways[i][3].cross(*m.line.at(s)); marks = []; strips = []
-        for i, (k, w, _, _) in enumerate(ways):
+        ways = {i: w for i, w in enumerate(m.ways) if only is None or i in only}; mid = (m.s0 + m.s1) / 2; at = lambda i, s: m.ways[i][3].cross(*m.line.at(s)); marks = []; strips = []
+        for i, (k, w, _, _) in ways.items():
             c = at(i, mid)[0]; add = lambda d0, d1, q, p: (strips.append((c + d0, c + d1, q, p)), marks.extend([(c + d0, i, d0), (c + d1, i, d1)]))
             if k in ('rail', 'narrow'): add(-w / 2 - 0.25, w / 2 + 0.25, 'ballast', 2)
             elif k in ('road', 'lane', 'motorway'):
@@ -192,7 +193,7 @@ class Bridge:
         for (a, *_), (c, *_) in zip(marks, marks[1:]):
             on = [q for q in strips if q[0] <= (a + c) / 2 <= q[1]]; mats.append(max(on, key=lambda q: q[3])[2] if on else between)
         def points(s):
-            here = [at(i, s) for i in range(len(ways))]; high = [here[m.flat.get(i, i)][1] for i in range(len(ways))]; o = np.maximum.accumulate([here[i][0] + d for _, i, d in marks]); return [(float(q), high[i]) for q, (_, i, _) in zip(o, marks)]
+            here = {i: at(i, s) for i in {*ways, *(m.flat.get(i, i) for i in ways)}}; high = {i: here[m.flat.get(i, i)][1] for i in ways}; o = np.maximum.accumulate([here[i][0] + d for _, i, d in marks]); return [(float(q), high[i]) for q, (_, i, _) in zip(o, marks)]
         return points, mats
 
     def deck(m, b, left, right, thick, mat='concrete', kerb=(0.0, 0.0), rim=0.3, s0=None, s1=None, step=None, soffit=None, more=(), only=None, between=None, edge=None):
@@ -229,8 +230,9 @@ class Bridge:
 
     def dam(m, b, s0, s1, left, right, top, mat, lean=(0.0, 0.0), step=3.0, deep=1.5):
         """The solid end of a bridge, between its last arch and where its line comes to the land: a wall on both sides, down into the land. top(s): its upper edge; lean: how much further out for each metre down, left and right."""
+        near = b.pick(step / 2, step, s1 - s0); low = lambda s, o: float(np.min(m.land(*np.array([m.line.P(u, o, 0)[:2] for u in np.linspace(max(s0, s - near), min(s1, s + near), 3 + int(near))]).T)))  # (the land may dip between two cross-sections)
         def section(s):
-            t = top(s); g = [min(t - 0.5, m.land(*m.line.P(s, o, 0)[:2]) - deep) for o in (-left, right)]; return [(-left - lean[0] * (t - g[0]), g[0]), (right + lean[1] * (t - g[1]), g[1]), (right, t), (-left, t)]
+            t = top(s); g = [min(t - 0.5, low(s, o) - deep) for o in (-left, right)]; return [(-left - lean[0] * (t - g[0]), g[0]), (right + lean[1] * (t - g[1]), g[1]), (right, t), (-left, t)]
         m.run(b, m.stations(b, s0, s1, b.pick(step, 2 * step, None)), section, [None, mat, mat, mat])
 
     @staticmethod
@@ -273,9 +275,9 @@ class Bridge:
         if ends: b.face(R[0], mat); b.face(R[-1][::-1], mat)
 
     def stick(m, b, p, q, w, out, d=0.1, mat='steel', caps=False):
-        """A flat bar from p to q (s, o, z) as one sees it from the side `out` (along, right, up): w wide, its back a ridge (six triangles)."""
+        """A flat bar from p to q (s, o, z) as one sees it from the side `out` (along, right, up): w wide, its back a ridge (six triangles). caps: True, or 'q' for the end at q alone."""
         s = (p[0] + q[0]) / 2; e = m.line.way(s); r = np.array([e[1], -e[0]]); o = np.array([*(e * out[0] + r * out[1]), out[2]]); p, q = np.array(m.line.P(*p)), np.array(m.line.P(*q)); t = q - p; o = o - t * (o @ t) / (t @ t); o /= np.linalg.norm(o); k = np.cross(t, o); k *= w / 2 / np.linalg.norm(k)
-        b.add([p - k, p + k, p - o * d, q - k, q + k, q - o * d], [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5)] + ([(0, 2, 1), (3, 4, 5)] if caps else []), mat)
+        b.add([p - k, p + k, p - o * d, q - k, q + k, q - o * d], [(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5)] + ([(0, 2, 1)] if caps is True else []) + ([(3, 4, 5)] if caps else []), mat)
 
     def beam(m, b, p, q, w, h, mat, caps=True): b.beam(m.line.P(*p), m.line.P(*q), w, h, mat, caps=caps)
 
@@ -287,11 +289,11 @@ class Bridge:
             e = w / 2 if b.lod == 0 else 0.07; m.run(b, ss, lambda s: [(f(s) - e, z(s) + base + h * r - 2 * e), (f(s) + e, z(s) + base + h * r - 2 * e), (f(s), z(s) + base + h * r)], mat, ends=False, crease=0)
         if b.lod == 0:
             n = max(1, round((s1 - s0) / step))
-            for i in range(n + 1): s = s0 + (s1 - s0) * i / n; k = 1 if f(s) > 0 else -1; m.stick(b, (s, f(s) + k * 0.03, z(s) + base - 0.05), (s, f(s) + k * 0.03, z(s) + base + h), w, (0, k, 0), w, mat)
+            for i in range(n + 1): s = s0 + (s1 - s0) * i / n; k = 1 if f(s) > 0 else -1; m.stick(b, (s, f(s) + k * 0.03, z(s) + base - 0.05), (s, f(s) + k * 0.03, z(s) + base + h), w, (0, k, 0), w, mat, caps='q')
 
     def mast(m, b, s, o, h, to=0.0, mat='steel', wire=5.6, r=0.11, base=-0.3):
         """A mast of the overhead line, h metres over the rails, with its arm to the track at `to` (None: a bare pole)."""
         if b.lod == 2: return
         x, y, z = m.line.P(s, o, m.z(s)); b.lathe(x, y, [(r, z + base), (r * 0.8, z + h), (0, z + h + 0.02)], mat, b.pick(6, 12), 60)
         if base < -0.35: k = 1 if o > 0 else -1; m.beam(b, (s, o + k * 0.1, z + base + 0.12), (s, o - k * 1.1, z + base + 0.12), 0.2, 0.24, mat)  # (it stands beside the deck, on a bracket)
-        if b.lod == 0 and to is not None: m.beam(b, (s, o, z + wire + 0.9), (s, to, z + wire + 0.75), 0.07, 0.07, mat, caps=False); m.beam(b, (s, o, z + wire), (s, o + (to - o) * 0.75, z + wire + 0.75), 0.05, 0.05, mat, caps=False)
+        if b.lod == 0 and to is not None: m.beam(b, (s, o, z + wire + 0.9), (s, to, z + wire + 0.75), 0.07, 0.07, mat); m.beam(b, (s, o, z + wire), (s, o + (to - o) * 0.75, z + wire + 0.75), 0.05, 0.05, mat)

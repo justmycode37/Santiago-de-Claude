@@ -1,7 +1,7 @@
 """From triangles to a landmark's file: hidden faces out, shade baked, welded, quantised, packed. The format is in ios/docs/landmarks.md."""
 import json, math, struct, uuid, zlib
 import numpy as np
-from .ray import Scene, sphere, grid_mesh
+from .ray import Eyes, Scene, sphere, grid_mesh
 
 MAGIC, VERSION = b'SLM1', 1
 HEAD = struct.Struct('<4sHHdd ff f 3f f 3f 3f HH')  # magic, version, levels, lon, lat, foot, top, reach, middle, step, box, how many ids, 0
@@ -9,7 +9,7 @@ LEVEL = struct.Struct('<IIfIIII')  # vertices, indices, error, offset, packed, r
 ERRORS = (0.03, 0.35, 1.5)
 
 
-def visible(T, tick=None, foot=None):
+def visible(T, tick=None, foot=None, stand=None):
     """Which triangles can be seen from anywhere above or level with them; with the foot also by somebody standing in a court."""
     s = Scene(T); n = len(T); nr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); area = np.linalg.norm(nr, axis=1); nr /= area[:, None]; out = np.zeros(n, bool); rng = np.random.default_rng(3)
     D = sphere(200); D = D[D[:, 2] > -0.8]
@@ -21,17 +21,20 @@ def visible(T, tick=None, foot=None):
         d = D[rng.integers(0, len(D), (len(left), k, dirs))]; dot = np.einsum('ikjc,ic->ikj', d, nr[left]); ok = dot > 0.05
         o = np.broadcast_to(P[:, :, None], d.shape)[ok]; free = ~s.blocked(o, d[ok]); own = np.broadcast_to(np.arange(len(left))[:, None, None], ok.shape)[ok]
         out[left[np.unique(own[free])]] = True
-    return out | seen(T, s, foot=foot)
+    return out | seen(T, s, foot=foot, stand=stand)
 
 
-def seen(T, s, directions=90, step=0.16, foot=None):
+def seen(T, s, directions=90, step=0.16, foot=None, stand=None):
     """Which triangles the first ray meets, looking at the whole from all round: the big ones of which only a corner shows. With the foot, what is
-    seen from below is seen from the eyes of somebody on the ground under the open sky (as make.inside_out looks), so that roofs over a court keep their undersides."""
+    seen from below is seen from the eyes of somebody on the ground under the open sky (as make.inside_out looks), so that roofs over a court keep their undersides; with `stand`, triangles of the land, from wherever
+    one can stand on that."""
+    eyes = None if stand is None else Eyes(stand)
     out = np.zeros(len(T), bool); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(directions); D = D[D[:, 2] > -0.45]; n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
     for d in D:
         x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, math.sqrt((np.ptp(u) * np.ptp(v)) / 1e6)); U, W = np.meshgrid(np.arange(u.min(), u.max(), k), np.arange(v.min(), v.max(), k))
         o = c + U.ravel()[:, None] * x + W.ravel()[:, None] * y + d * (w.max() + 1); starts = [o]
-        if foot is not None and d[2] < -0.02: e = o - d * ((o[:, 2] - foot - 1.7) / d[2])[:, None]; starts.append(e[s.hit(e, np.tile([0, 0, 1.0], (len(e), 1)))[0] < 0])
+        if eyes and d[2] < -0.02: starts.append(eyes.along(o, d, float(np.ptp(w)) + 2))
+        elif foot is not None and d[2] < -0.02: e = o - d * ((o[:, 2] - foot - 1.7) / d[2])[:, None]; starts.append(e[s.hit(e, np.tile([0, 0, 1.0], (len(e), 1)))[0] < 0])
         for o in starts:
             if len(o): p = s.hit(o, np.broadcast_to(-d, o.shape))[0]; p = np.unique(p[p >= 0]); out[p[n[p] @ d > 0]] = True
     return out
@@ -93,10 +96,10 @@ def shade(T, N, ground=None, rays=64):
     return np.clip(v / 0.86, 0, 1)  # (what misses only a little of the sky is as light as an ordinary building)
 
 
-def level(b, ground=None, cull=True, foot=None):
-    """What a Builder made, ready to pack: corners, normals, materials, shade, tones, parts. foot: the height people stand at."""
+def level(b, ground=None, cull=True, foot=None, stand=None):
+    """What a Builder made, ready to pack: corners, normals, materials, shade, tones, parts. foot: the height people stand at; stand: the land they stand on, of a bridge."""
     T, N, M, S, Q = b.triangles()
-    if cull: k = visible(T, foot=foot); T, N, M, S, Q = T[k], N[k], M[k], S[k], Q[k]
+    if cull: k = visible(T, foot=foot, stand=stand); T, N, M, S, Q = T[k], N[k], M[k], S[k], Q[k]
     return dict(tris=T, normals=N, mat=M, tone=S, part=Q, shade=shade(T, N, ground))
 
 
