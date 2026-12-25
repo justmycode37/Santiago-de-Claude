@@ -15,7 +15,7 @@ nonisolated final class StartBench: @unchecked Sendable {
 
     static let isEnabled: Bool = {
         let args = ProcessInfo.processInfo.arguments
-        if args.contains("-santiago.start-bench") || args.contains("-santiago.start-bench-seed") { return true }
+        if args.contains("-santiago.start-bench") || args.contains("-santiago.start-bench-seed") || args.contains("-santiago.start-bench-warmup") { return true }
         #if DEBUG
         if let s = ProcessInfo.processInfo.environment["SANTIAGO_SCENE"], s == "start-bench" || s.hasPrefix("start-bench:") { return true }
         #endif
@@ -23,6 +23,7 @@ nonisolated final class StartBench: @unchecked Sendable {
     }()
 
     static let isSeedMode: Bool = ProcessInfo.processInfo.arguments.contains("-santiago.start-bench-seed")
+    static let isWarmupMode: Bool = ProcessInfo.processInfo.arguments.contains("-santiago.start-bench-warmup")
 
     static let wantsMap: Bool = {
         let args = ProcessInfo.processInfo.arguments
@@ -78,6 +79,7 @@ nonisolated final class StartBench: @unchecked Sendable {
         var map_open_had_content_frame1: Bool?
         var map_open_flat_whole_ms: Double?
         var map_open_3d_seen_ms: Double?
+        var map_open_3d_whole_ms: Double?
         var proc_cpu_first_frame_ms: Double
         var proc_cpu_3s_ms: Double
         var rss_first_frame_mb: Double
@@ -108,6 +110,7 @@ nonisolated final class StartBench: @unchecked Sendable {
         var mapOpenHadContentFrame1: Bool?
         var mapOpenFlatWholeMs: Double?
         var mapOpen3DSeenMs: Double?
+        var mapOpen3DWholeMs: Double?
         var mapBlocks: [BlockRecord] = []
     }
 
@@ -289,7 +292,18 @@ nonisolated final class StartBench: @unchecked Sendable {
 
     static func noteWorldWhole() {
         guard isEnabled else { return }
-        mark("world_3d_whole")
+        let now = ContinuousClock.now
+        let isNew = shared.lock.withLock { s -> Bool in
+            guard s.started else { return false }
+            let ms = durationMs(s.t0.duration(to: now))
+            let first = s.marks["world_3d_whole"] == nil
+            if first { s.marks["world_3d_whole"] = ms }
+            if let tap = s.mapTapMs, s.mapOpen3DWholeMs == nil {
+                s.mapOpen3DWholeMs = max(0, ms - tap)
+            }
+            return first
+        }
+        if isNew { signposter.emitEvent("world_3d_whole") }
     }
 
     fileprivate static func recordFirstFrameCommit() {
@@ -342,7 +356,7 @@ nonisolated final class StartBench: @unchecked Sendable {
         }
     }
 
-    fileprivate static func noteMapTap(alreadyWhole: Bool, already3DSeen: Bool) {
+    fileprivate static func noteMapTap(alreadyWhole: Bool, already3DSeen: Bool, already3DWhole: Bool) {
         let now = ContinuousClock.now
         shared.lock.withLock { s in
             guard s.started else { return }
@@ -351,6 +365,7 @@ nonisolated final class StartBench: @unchecked Sendable {
             s.marks["map_tap"] = ms
             if alreadyWhole { s.mapOpenFlatWholeMs = 0 }
             if already3DSeen { s.mapOpen3DSeenMs = 0 }
+            if already3DWhole { s.mapOpen3DWholeMs = 0 }
         }
     }
 
@@ -411,6 +426,7 @@ nonisolated final class StartBench: @unchecked Sendable {
                 map_open_had_content_frame1: s.mapOpenHadContentFrame1,
                 map_open_flat_whole_ms: s.mapOpenFlatWholeMs.map(round3),
                 map_open_3d_seen_ms: s.mapOpen3DSeenMs.map(round3),
+                map_open_3d_whole_ms: s.mapOpen3DWholeMs.map(round3),
                 proc_cpu_first_frame_ms: round3(s.procCpuFirstFrameMs),
                 proc_cpu_3s_ms: round3(cpu3s),
                 rss_first_frame_mb: round3(s.rssFirstFrameMb),
@@ -476,6 +492,12 @@ struct StartBenchHost: View {
         while !monitor.didCommitFirstFrame && ContinuousClock.now < waitCommit {
             try? await Task.sleep(for: .milliseconds(5))
         }
+        if StartBench.isWarmupMode {
+            try? await Task.sleep(for: .milliseconds(100))
+            let ok = URL.temporaryDirectory.appending(path: "start-bench-warmup.ok")
+            try? Data("ok\n".utf8).write(to: ok, options: .atomic)
+            return
+        }
         if StartBench.wantsEarlyMap {
             try? await Task.sleep(for: .milliseconds(150))
             await measureMapOpen()
@@ -493,17 +515,18 @@ struct StartBenchHost: View {
     private func measureMapOpen() async {
         let alreadyWhole = app.map.benchIsFlatWhole
         let already3D = app.map.benchIs3DSeen
-        StartBench.noteMapTap(alreadyWhole: alreadyWhole, already3DSeen: already3D)
+        let already3DWhole = app.map.benchIs3DWhole
+        StartBench.noteMapTap(alreadyWhole: alreadyWhole, already3DSeen: already3D, already3DWhole: already3DWhole)
         monitor.awaitNextCommit {
             let content = app.map.benchHasVisibleContent
             StartBench.noteMapFirstFrameCommit(hasContent: content)
         }
         app.show(.map)
-        // Wait up to 4 s for flat whole + 3D seen (and at least 1.5 s to capture map-open blocks).
+        // Wait up to 6 s for flat whole + 3D seen & complete (and at least 1.6 s to capture map-open blocks).
         let minEnd = ContinuousClock.now + .milliseconds(1600)
-        let maxEnd = ContinuousClock.now + .seconds(5)
+        let maxEnd = ContinuousClock.now + .seconds(6)
         while ContinuousClock.now < maxEnd {
-            let done = app.map.benchIsFlatWhole && (!app.map.in3D || app.map.benchIs3DSeen)
+            let done = app.map.benchIsFlatWhole && (!app.map.in3D || (app.map.benchIs3DSeen && app.map.benchIs3DWhole))
             if done && ContinuousClock.now >= minEnd { break }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -533,20 +556,20 @@ struct StartBenchHost: View {
                StartBench.shared.hasNowDepartures { break }
             try? await Task.sleep(for: .milliseconds(300))
         }
-        // Open Map briefly so MapLibre ambient cache, WorldAhead, and any snapshot populate.
+        // Open Map briefly so MapLibre ambient cache, WorldAhead, 3D tiles, and any snapshot populate.
         app.show(.map)
         let mapEnd = ContinuousClock.now + .seconds(8)
         while ContinuousClock.now < mapEnd {
-            if app.map.benchIsFlatWhole && (!app.map.in3D || app.map.benchIs3DSeen) { break }
+            if app.map.benchIsFlatWhole && (!app.map.in3D || (app.map.benchIs3DSeen && app.map.benchIs3DWhole)) { break }
             try? await Task.sleep(for: .milliseconds(200))
         }
         try? await Task.sleep(for: .seconds(1))
         app.show(.now)
-        let sleepEnd = ContinuousClock.now + .seconds(4)
+        let sleepEnd = ContinuousClock.now + .seconds(6)
         while ContinuousClock.now < sleepEnd && !app.map.isAsleep {
             try? await Task.sleep(for: .milliseconds(150))
         }
-        try? await Task.sleep(for: .milliseconds(400))
+        try? await Task.sleep(for: .milliseconds(500))
         let ok = URL.temporaryDirectory.appending(path: "start-bench-seeded.ok")
         try? Data("ok\n".utf8).write(to: ok, options: .atomic)
     }

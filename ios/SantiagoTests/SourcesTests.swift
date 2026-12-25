@@ -140,8 +140,16 @@ struct SourcesTests {
     @Test func startBenchIsNotShippedInRelease() throws {
         let bench = try #require(Self.app.first { $0.name == "StartBench.swift" })
         #expect(bench.lines.first?.trimmingCharacters(in: .whitespaces) == "#if DEBUG || SANTIAGO_START_BENCH")
-        let elseIdx = try #require(bench.lines.firstIndex { $0.trimmingCharacters(in: .whitespaces) == "#else" })
+        var depth = 0, releaseStart: Int?
+        for (i, line) in bench.lines.enumerated() {
+            let code = line.trimmingCharacters(in: .whitespaces)
+            if code.hasPrefix("#if ") { depth += 1 }
+            else if code.hasPrefix("#else"), depth == 1 { releaseStart = i; break }
+            else if code.hasPrefix("#endif") { depth -= 1 }
+        }
+        let elseIdx = try #require(releaseStart)
         let releaseStub = bench.lines[elseIdx...].joined(separator: "\n")
+        #expect(releaseStub.contains("nonisolated enum StartBench"))
         #expect(!releaseStub.contains("start-bench-seed") && !releaseStub.contains("StartBenchHost") && !releaseStub.contains("UserDefaults"))
     }
 

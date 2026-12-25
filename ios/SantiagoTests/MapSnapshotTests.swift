@@ -29,14 +29,17 @@ struct MapSnapshotTests {
 
         // Exact match and 1e-4° (~8 m) rounding match.
         #expect(matches())
-        #expect(matches(center: .init(latitude: bern.latitude + 0.00005, longitude: bern.longitude + 0.00005)))
+        let rounded = matches(center: CLLocationCoordinate2D(latitude: bern.latitude + 0.00005, longitude: bern.longitude + 0.00005))
+        #expect(rounded)
         #expect(matches(heading: 359.4), "wrapped heading within 1° matches")
 
         // Every mismatch must reject so the snapshot never jumps or shows an old city.
         #expect(!matches(style: "dark"), "different style")
         #expect(!matches(in3D: false), "2D vs 3D mismatch")
-        #expect(!matches(center: .init(latitude: bern.latitude + 0.0005, longitude: bern.longitude)), "~55 m away must reject")
-        #expect(!matches(center: .init(latitude: 47.3779, longitude: 8.5403)), "different city must reject")
+        let fiftyFiveMetresAway = matches(center: CLLocationCoordinate2D(latitude: bern.latitude + 0.0005, longitude: bern.longitude))
+        #expect(!fiftyFiveMetresAway, "~55 m away must reject")
+        let otherCity = matches(center: CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5403))
+        #expect(!otherCity, "different city must reject")
         #expect(!matches(zoom: 15.2), "zoom drift > 0.05 must reject")
         #expect(!matches(heading: 5.0), "heading drift > 1° must reject")
         #expect(!matches(pitch: 40.0), "pitch drift > 1° must reject")

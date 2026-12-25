@@ -70,15 +70,18 @@ check_disk_space() {
 
 find_source_packages() {
   local candidate
-  for candidate in \
-    "${SANTIAGO_DERIVED:-}/SourcePackages" \
-    "$OUT_DIR/SourcePackages" \
-    "$HOME/Library/Developer/Xcode/DerivedData"/Santiago-*/SourcePackages; do
-    if [[ -d "$candidate/checkouts" ]]; then
+  for candidate in "${SANTIAGO_DERIVED:-}/SourcePackages" "$OUT_DIR/SourcePackages"; do
+    if [[ -n "$candidate" && -d "$candidate/checkouts" ]]; then
       echo "$candidate"
       return 0
     fi
   done
+  while IFS= read -r candidate; do
+    if [[ -n "$candidate" && -d "$candidate/checkouts" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done < <(ls -td "$HOME/Library/Developer/Xcode/DerivedData"/Santiago-*/SourcePackages 2>/dev/null || true)
   return 1
 }
 
@@ -87,6 +90,8 @@ build_one() {
   echo "=== Building Release ($label) ==="
   rm -rf "$dd/Build"
   mkdir -p "$dd" "$(dirname "$dst_app")"
+  local locks="${TMPDIR:-/tmp}/santiago-ios-locks"
+  mkdir -p "$locks"
   local sp_arg=()
   if sp=$(find_source_packages); then
     sp_arg=(-clonedSourcePackagesDirPath "$sp")
@@ -96,14 +101,14 @@ build_one() {
     sp_arg=(-clonedSourcePackagesDirPath "$OUT_DIR/SourcePackages")
   fi
   set -o pipefail
-  xcodebuild -project "$project" -scheme Santiago -configuration Release \
-    -derivedDataPath "$dd" "${sp_arg[@]}" \
+  lockf -k "$locks/build" xcodebuild -project "$project" -scheme Santiago -configuration Release \
+    -derivedDataPath "$dd" "${sp_arg[@]}" -jobs 8 \
     -destination 'generic/platform=iOS Simulator' \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES \
     COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf \
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SANTIAGO_START_BENCH' build > "$log_file" 2>&1 \
-    || { grep -E "error:" "$log_file" | sort -u | head -60 >&2; exit 1; }
-  grep -E "\.swift.*warning:" "$log_file" | sort -u | head -20 || true
+    || { { grep -E "error:" "$log_file" || true; } | sort -u | sed -n '1,60p' >&2; exit 1; }
+  { grep -E "\.swift.*warning:" "$log_file" || true; } | sort -u | sed -n '1,20p'
   rm -rf "$dst_app"
   cp -R "$dd/Build/Products/Release-iphonesimulator/Santiago.app" "$dst_app"
   echo "Built $label -> $dst_app"
@@ -160,12 +165,23 @@ if (( DO_MEASURE == 1 )); then
     --json-out "$OUT_DIR/bench-audit.json" --report-out "$OUT_DIR/bench-audit.md"
 
   echo "=== Booting clean iPhone 15 simulator ==="
-  DEVICE=$(xcrun simctl list devicetypes | grep -Eo 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-15\b' | head -1 || true)
-  [[ -n "$DEVICE" ]] || DEVICE=$(xcrun simctl list devicetypes | grep -Eo 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9]+(-Pro)?\b' | tail -1)
+  DEVICE=$(xcrun simctl list devicetypes | awk '
+    match($0, /com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-15\)/) {
+      if (!exact) exact = substr($0, RSTART, RLENGTH - 1)
+    }
+    match($0, /com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9]+(-Pro)?\)/) {
+      fallback = substr($0, RSTART, RLENGTH - 1)
+    }
+    END { print (exact ? exact : fallback) }
+  ')
+  [[ -n "$DEVICE" ]] || { echo "ERROR: No iPhone simulator devicetype found" >&2; exit 1; }
   echo "Using simulator device type: $DEVICE"
   SIM_ID=$(xcrun simctl create "Santiago Local Bench" "$DEVICE")
   xcrun simctl boot "$SIM_ID"
   xcrun simctl bootstatus "$SIM_ID" >/dev/null
+  xcrun simctl ui "$SIM_ID" appearance light >/dev/null 2>&1 || true
+  xcrun simctl ui "$SIM_ID" content_size large >/dev/null 2>&1 || true
+  xcrun simctl ui "$SIM_ID" increase_contrast disabled >/dev/null 2>&1 || true
 
   echo "=== Seeding warm state ==="
   rm -rf "$STATE_DIR" && mkdir -p "$STATE_DIR"

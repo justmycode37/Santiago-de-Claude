@@ -67,7 +67,7 @@ def install_app(sim, app_path):
 
 
 def clear_caches(data_dir):
-    for sub in ("Library/Caches", "tmp"):
+    for sub in ("Library/Caches", "Library/Application Support", "tmp"):
         p = os.path.join(data_dir, sub)
         if os.path.isdir(p):
             for name in os.listdir(p):
@@ -82,21 +82,26 @@ def clear_caches(data_dir):
 
 
 def copy_caches(src_data, dst_cache_dir):
-    src = os.path.join(src_data, "Library/Caches")
     if os.path.isdir(dst_cache_dir):
         shutil.rmtree(dst_cache_dir, ignore_errors=True)
-    if os.path.isdir(src):
-        shutil.copytree(src, dst_cache_dir, symlinks=True)
+    os.makedirs(dst_cache_dir, exist_ok=True)
+    for key, rel in (("caches", "Library/Caches"), ("app_support", "Library/Application Support")):
+        src = os.path.join(src_data, rel)
+        dst = os.path.join(dst_cache_dir, key)
+        if os.path.isdir(src):
+            shutil.copytree(src, dst, symlinks=True)
 
 
 def restore_caches(src_cache_dir, dst_data):
-    dst = os.path.join(dst_data, "Library/Caches")
-    if os.path.isdir(dst):
-        shutil.rmtree(dst, ignore_errors=True)
-    if os.path.isdir(src_cache_dir):
-        shutil.copytree(src_cache_dir, dst, symlinks=True)
-    else:
-        os.makedirs(dst, exist_ok=True)
+    for key, rel in (("caches", "Library/Caches"), ("app_support", "Library/Application Support")):
+        dst = os.path.join(dst_data, rel)
+        if os.path.isdir(dst):
+            shutil.rmtree(dst, ignore_errors=True)
+        src = os.path.join(src_cache_dir, key)
+        if os.path.isdir(src):
+            shutil.copytree(src, dst, symlinks=True)
+        else:
+            os.makedirs(dst, exist_ok=True)
 
 
 def export_defaults(sim, plist_path):
@@ -113,7 +118,25 @@ def delete_defaults_keys(sim, keys):
         sh(["xcrun", "simctl", "spawn", sim, "defaults", "delete", BUNDLE_ID, key], check=False)
 
 
+def warmup_launch(sim, timeout_s=15):
+    """Unmeasured post-install warmup launch so Warm runs never measure first-launch-after-install overhead."""
+    sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
+    data = container_dir(sim)
+    ok_file = os.path.join(data, "tmp", "start-bench-warmup.ok")
+    if os.path.exists(ok_file):
+        os.unlink(ok_file)
+    sh(["xcrun", "simctl", "launch", sim, BUNDLE_ID, "-santiago.start-bench-warmup"], check=True)
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if os.path.exists(ok_file):
+            break
+        time.sleep(0.05)
+    sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
+    time.sleep(0.2)
+
+
 def seed_warm_state(sim, app_path, cache_backup_dir, defaults_backup_path, timeout_s=45):
+    sh(["xcrun", "simctl", "uninstall", sim, BUNDLE_ID], check=False)
     install_app(sim, app_path)
     sh(["xcrun", "simctl", "spawn", sim, "defaults", "write", BUNDLE_ID, "santiago.onboarded", "-bool", "YES"], check=False)
     data = container_dir(sim)
@@ -129,15 +152,32 @@ def seed_warm_state(sim, app_path, cache_backup_dir, defaults_backup_path, timeo
     sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
     time.sleep(0.4)
     # Run one extra warm pass so MapWarmUp / Metal shader cache & snapshots are fully flushed.
-    run_once(sim, app_path, extra_args=["-santiago.start-bench-map"], install=False, timeout_s=25)
-    copy_caches(container_dir(sim), cache_backup_dir)
+    run_once(sim, app_path, extra_args=["-santiago.start-bench-map"], install=False, cold=False, timeout_s=25)
+    data = container_dir(sim)
+    copy_caches(data, cache_backup_dir)
     export_defaults(sim, defaults_backup_path)
+    # Log seeded artifacts so missing caches/snapshots are visible immediately.
+    snap_dir = os.path.join(data, "Library/Caches/map-snapshots")
+    world_dir = os.path.join(data, "Library/Caches/World")
+    has_now = sh(["xcrun", "simctl", "spawn", sim, "defaults", "read", BUNDLE_ID, "santiago.now.v1"], check=False).returncode == 0
+    has_nearby = sh(["xcrun", "simctl", "spawn", sim, "defaults", "read", BUNDLE_ID, "santiago.nearby.v1"], check=False).returncode == 0
+    has_snap = os.path.isdir(snap_dir) and bool(os.listdir(snap_dir))
+    world_files = sum(len(fs) for _, _, fs in os.walk(world_dir)) if os.path.isdir(world_dir) else 0
+    mb_db = os.path.join(data, "Library/Application Support", BUNDLE_ID, ".mapbox", "cache.db")
+    mb_kb = round(os.path.getsize(mb_db) / 1024, 1) if os.path.exists(mb_db) else 0
+    print(f"  seeded: now={has_now} nearby={has_nearby} snapshot={has_snap} world_files={world_files} maplibre_db={mb_kb}KB", flush=True)
 
 
-def run_once(sim, app_path, extra_args=None, install=True, cold=False, warm_cache_dir=None, warm_defaults_path=None, timeout_s=30):
+def run_once(sim, app_path, extra_args=None, install=True, warmup_after_install=False, cold=False, warm_cache_dir=None, warm_defaults_path=None, timeout_s=30):
     sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
     if install:
-        sh(["xcrun", "simctl", "install", sim, app_path], check=True)
+        install_app(sim, app_path)
+        if warmup_after_install:
+            if warm_defaults_path is not None:
+                import_defaults(sim, warm_defaults_path)
+            if warm_cache_dir is not None:
+                restore_caches(warm_cache_dir, container_dir(sim))
+            warmup_launch(sim)
     data = container_dir(sim)
     if warm_defaults_path is not None:
         import_defaults(sim, warm_defaults_path)
@@ -246,6 +286,7 @@ CORE_METRICS = [
     ("Now cards on frame 1 (rate)", "now_cards_on_frame1", "", 2),
     ("Now departures on frame 1 (rate)", "now_departures_on_frame1", "", 2),
     ("Now cards first shown", "mark:now_cards_first", " ms", 1),
+    ("Now departures first shown", "mark:now_departures_first", " ms", 1),
     ("Now departures cached shown", "mark:now_departures_cached", " ms", 1),
     ("Now departures live shown", "mark:now_departures_live", " ms", 1),
     ("Main-thread blocks > 16 ms (first 3 s)", "mt_blocks_over_16ms", "", 1),
@@ -256,6 +297,7 @@ CORE_METRICS = [
     ("Map open max main block (1.5 s)", "map_open_max_block_ms", " ms", 1),
     ("Map open → flat whole", "map_open_flat_whole_ms", " ms", 1),
     ("Map open → 3D seen", "map_open_3d_seen_ms", " ms", 1),
+    ("Map open → 3D complete", "map_open_3d_whole_ms", " ms", 1),
     ("Process CPU at frame 1", "proc_cpu_first_frame_ms", " ms", 1),
     ("Process CPU at 3 s", "proc_cpu_3s_ms", " ms", 1),
     ("RSS at frame 1", "rss_first_frame_mb", " MB", 1),
@@ -263,18 +305,26 @@ CORE_METRICS = [
 ]
 
 
+def fmt_spread(vals, unit="", dec=1):
+    if not vals:
+        return "—"
+    p10 = percentile(vals, 0.1)
+    p90 = percentile(vals, 0.9)
+    lo, hi = min(vals), max(vals)
+    return f"{fmt(p10, '', dec)}–{fmt(p90, unit, dec)} ({fmt(lo, '', dec)}–{fmt(hi, unit, dec)})"
+
+
 def emit_single_table(title, runs, lines):
     lines.append(f"### {title} (n={len(runs)})")
     lines.append("")
-    lines.append("| Metric | Median | p90 |")
+    lines.append("| Metric | Median | p10–p90 (min–max) |")
     lines.append("|---|---:|---:|")
     for label, key, unit, dec in CORE_METRICS:
         vals = [v for v in (extract_metric(r, key) for r in runs) if v is not None]
         if not vals:
             continue
         med = percentile(vals, 0.5)
-        p90 = percentile(vals, 0.9)
-        lines.append(f"| {label} | {fmt(med, unit, dec)} | {fmt(p90, unit, dec)} |")
+        lines.append(f"| {label} | {fmt(med, unit, dec)} | {fmt_spread(vals, unit, dec)} |")
     lines.append("")
 
 
@@ -320,21 +370,21 @@ def emit_span_breakdown(title, runs, lines):
 def emit_ab_table(title, runs_a, runs_b, label_a, label_b, lines):
     lines.append(f"### {title} ({label_a} vs {label_b}, n={len(runs_a)}/{len(runs_b)})")
     lines.append("")
-    lines.append(f"| Metric | {label_a} med | {label_b} med | {label_a} p90 | {label_b} p90 | Speedup (med) |")
+    lines.append(f"| Metric | {label_a} med | {label_a} p10–p90 (min–max) | {label_b} med | {label_b} p10–p90 (min–max) | Speedup / Δ |")
     lines.append("|---|---:|---:|---:|---:|---:|")
     for label, key, unit, dec in CORE_METRICS:
         va = [v for v in (extract_metric(r, key) for r in runs_a) if v is not None]
         vb = [v for v in (extract_metric(r, key) for r in runs_b) if v is not None]
         if not va and not vb:
             continue
-        ma, p90a = percentile(va, 0.5), percentile(va, 0.9)
-        mb, p90b = percentile(vb, 0.5), percentile(vb, 0.9)
+        ma = percentile(va, 0.5)
+        mb = percentile(vb, 0.5)
         sp = "—"
         if ma is not None and mb is not None and mb > 0.01 and ma > 0.01 and unit != "":
             sp = f"{ma / mb:.2f}×"
         elif ma is not None and mb is not None and unit == "":
             sp = f"{mb - ma:+.2f}"
-        lines.append(f"| {label} | {fmt(ma, unit, dec)} | {fmt(mb, unit, dec)} | {fmt(p90a, unit, dec)} | {fmt(p90b, unit, dec)} | {sp} |")
+        lines.append(f"| {label} | {fmt(ma, unit, dec)} | {fmt_spread(va, unit, dec)} | {fmt(mb, unit, dec)} | {fmt_spread(vb, unit, dec)} | {sp} |")
     lines.append("")
 
 
@@ -369,46 +419,50 @@ def state_paths(state_dir, is_ab):
 
 def run_ab_warm(sim, app_a, app_b, sp, rounds):
     warm_a, warm_b = [], []
-    print(f"Running {rounds} alternating A/B Warm rounds...", flush=True)
+    installed = None
+    print(f"Running {rounds} alternating A/B Warm rounds (ABBA; 1 unmeasured warmup launch after each install)...", flush=True)
     for i in range(rounds):
         order = [("A", app_a, sp["cache_a"], sp["defs_a"], warm_a), ("B", app_b, sp["cache_b"], sp["defs_b"], warm_b)]
         if i % 2 == 1:
             order.reverse()
         for tag, path, cdir, dpath, bucket in order:
-            r = run_once(sim, path, extra_args=["-santiago.start-bench-map"], install=True, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
+            need_install = installed != path
+            r = run_once(sim, path, extra_args=["-santiago.start-bench-map"], install=need_install, warmup_after_install=need_install, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
+            installed = path
             if r:
                 bucket.append(r)
-                print(f"  [warm r={i+1}/{rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')}", flush=True)
+                print(f"  [warm r={i+1}/{rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms map_c={r.get('map_open_had_content_frame1')} 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
     return warm_a, warm_b
 
 
 def run_ab_cold(sim, app_a, app_b, sp, rounds):
     cold_a, cold_b = [], []
-    print(f"Running {rounds} alternating A/B Cold rounds...", flush=True)
+    print(f"Running {rounds} alternating A/B Cold rounds (ABAB; fresh install + wiped Caches/Application Support)...", flush=True)
     for i in range(rounds):
         order = [("A", app_a, sp["defs_a"], cold_a), ("B", app_b, sp["defs_b"], cold_b)]
-        if i % 2 == 1:
-            order.reverse()
         for tag, path, dpath, bucket in order:
-            r = run_once(sim, path, extra_args=["-santiago.start-bench-map"], install=True, cold=True, warm_defaults_path=dpath)
+            r = run_once(sim, path, extra_args=["-santiago.start-bench-map"], install=True, warmup_after_install=False, cold=True, warm_defaults_path=dpath)
             if r:
                 bucket.append(r)
-                print(f"  [cold r={i+1}/{rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms", flush=True)
+                print(f"  [cold r={i+1}/{rounds} {tag}] pre={r['pre_main_ms']:.1f}ms ff={r['marks_ms'].get('first_frame_commit', -1):.1f}ms inter={r['marks_ms'].get('first_interactive', -1):.1f}ms blk16={r['mt_blocks_over_16ms']} max={r['mt_max_block_ms']:.1f}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
     return cold_a, cold_b
 
 
 def run_ab_early_map(sim, app_a, app_b, sp, early_n):
     early_a, early_b = [], []
+    installed = None
     print(f"Running {early_n} alternating A/B Early-Map-Tap (+150 ms) rounds...", flush=True)
     for i in range(early_n):
         order = [("A", app_a, sp["cache_a"], sp["defs_a"], early_a), ("B", app_b, sp["cache_b"], sp["defs_b"], early_b)]
         if i % 2 == 1:
             order.reverse()
         for tag, path, cdir, dpath, bucket in order:
-            r = run_once(sim, path, extra_args=["-santiago.start-bench-map-early"], install=True, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
+            need_install = installed != path
+            r = run_once(sim, path, extra_args=["-santiago.start-bench-map-early"], install=need_install, warmup_after_install=need_install, cold=False, warm_cache_dir=cdir, warm_defaults_path=dpath)
+            installed = path
             if r:
                 bucket.append(r)
-                print(f"  [early-map r={i+1}/{early_n} {tag}] map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}ms", flush=True)
+                print(f"  [early-map r={i+1}/{early_n} {tag}] map_commit={r.get('map_open_commit_ms', -1)}ms content={r.get('map_open_had_content_frame1')} flat={r.get('map_open_flat_whole_ms', -1)}ms 3d={r.get('map_open_3d_seen_ms', -1)}/{r.get('map_open_3d_whole_ms', -1)}ms", flush=True)
     return early_a, early_b
 
 

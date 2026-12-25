@@ -520,6 +520,7 @@ final class MapModel {
     /// Read-only state probes for `StartBench` (compiled only into Debug and benchmark builds).
     var benchIsFlatWhole: Bool { host?.isDrawn ?? false }
     var benchIs3DSeen: Bool { host?.world?.isSeen ?? false }
+    var benchIs3DWhole: Bool { host?.world?.isWhole ?? false }
     var benchHasVisibleContent: Bool { host?.benchHasVisibleContent ?? false }
     #endif
 

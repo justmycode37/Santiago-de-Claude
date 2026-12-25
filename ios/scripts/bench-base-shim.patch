@@ -1,5 +1,5 @@
 diff --git a/ios/Santiago/Addons/AddonStores.swift b/ios/Santiago/Addons/AddonStores.swift
-index 6025f2839..e44a52a0a 100644
+index 6025f28..e44a52a 100644
 --- a/ios/Santiago/Addons/AddonStores.swift
 +++ b/ios/Santiago/Addons/AddonStores.swift
 @@ -5,11 +5,11 @@ import SwiftUI
@@ -27,10 +27,10 @@ index 6025f2839..e44a52a0a 100644
                  #if DEBUG
                  DebugScene.stores = (fares, pace)
 diff --git a/ios/Santiago/App/AppModel.swift b/ios/Santiago/App/AppModel.swift
-index 6e7682d57..4423d87ca 100644
+index 2035de1..90b5ebf 100644
 --- a/ios/Santiago/App/AppModel.swift
 +++ b/ios/Santiago/App/AppModel.swift
-@@ -63,11 +63,11 @@ final class AppModel {
+@@ -65,11 +65,11 @@ final class AppModel {
      let kante: KanteClient
  
      /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
@@ -44,7 +44,7 @@ index 6e7682d57..4423d87ca 100644
  
      /// The page on show.
      var page = AppPage.now
-@@ -142,15 +142,16 @@ final class AppModel {
+@@ -146,15 +146,16 @@ final class AppModel {
      var from: AppPlace?
      var to: AppPlace?
  
@@ -68,7 +68,7 @@ index 6e7682d57..4423d87ca 100644
  
      /// Where searches and plans count as "here": the traveller's position, else the map's centre.
 diff --git a/ios/Santiago/App/BeforeUnlock.swift b/ios/Santiago/App/BeforeUnlock.swift
-index e3dfd6007..4d01743f9 100644
+index e3dfd60..87309ca 100644
 --- a/ios/Santiago/App/BeforeUnlock.swift
 +++ b/ios/Santiago/App/BeforeUnlock.swift
 @@ -7,13 +7,15 @@ final class AppParts {
@@ -92,7 +92,7 @@ index e3dfd6007..4d01743f9 100644
  }
  
 diff --git a/ios/Santiago/App/DebugScene.swift b/ios/Santiago/App/DebugScene.swift
-index 506417f0b..4e6833143 100644
+index 506417f..4e68331 100644
 --- a/ios/Santiago/App/DebugScene.swift
 +++ b/ios/Santiago/App/DebugScene.swift
 @@ -15,6 +15,7 @@ enum DebugScene {
@@ -113,7 +113,7 @@ index 506417f0b..4e6833143 100644
          // (the sheet at its lowest, whatever is in it: `-- -santiago.low YES`)
          guard UserDefaults.standard.bool(forKey: "santiago.low") else { return }
 diff --git a/ios/Santiago/App/SantiagoApp.swift b/ios/Santiago/App/SantiagoApp.swift
-index fefa81e85..f64a22b82 100644
+index fefa81e..f64a22b 100644
 --- a/ios/Santiago/App/SantiagoApp.swift
 +++ b/ios/Santiago/App/SantiagoApp.swift
 @@ -8,16 +8,19 @@ struct SantiagoApp: App {
@@ -141,7 +141,7 @@ index fefa81e85..f64a22b82 100644
  
      var body: some Scene {
 diff --git a/ios/Santiago/App/Shell/MenuBackdrop.swift b/ios/Santiago/App/Shell/MenuBackdrop.swift
-index 1ee63d19c..91a05fdfc 100644
+index 1ee63d1..91a05fd 100644
 --- a/ios/Santiago/App/Shell/MenuBackdrop.swift
 +++ b/ios/Santiago/App/Shell/MenuBackdrop.swift
 @@ -76,13 +76,15 @@ final class MenuBlurView: UIView {
@@ -168,7 +168,7 @@ index 1ee63d19c..91a05fdfc 100644
  
      private static func image(_ bytes: [UInt8], _ width: Int, _ height: Int) -> CGImage? {
 diff --git a/ios/Santiago/App/Shell/RootView.swift b/ios/Santiago/App/Shell/RootView.swift
-index b4696cbac..41ea53c5e 100644
+index 3938ef4..2a35c40 100644
 --- a/ios/Santiago/App/Shell/RootView.swift
 +++ b/ios/Santiago/App/Shell/RootView.swift
 @@ -10,6 +10,7 @@ struct RootView: View {
@@ -199,7 +199,7 @@ index b4696cbac..41ea53c5e 100644
          .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
          .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
 diff --git a/ios/Santiago/App/Shell/SideMenu.swift b/ios/Santiago/App/Shell/SideMenu.swift
-index d6fe1bbae..0feafc79a 100644
+index d6fe1bb..0feafc7 100644
 --- a/ios/Santiago/App/Shell/SideMenu.swift
 +++ b/ios/Santiago/App/Shell/SideMenu.swift
 @@ -11,6 +11,7 @@ struct SideMenu: View {
@@ -212,10 +212,11 @@ index d6fe1bbae..0feafc79a 100644
                  Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
 diff --git a/ios/Santiago/App/StartBench.swift b/ios/Santiago/App/StartBench.swift
 new file mode 100644
-index 000000000..a2e69717c
+index 0000000..d8e8a38
 --- /dev/null
 +++ b/ios/Santiago/App/StartBench.swift
-@@ -0,0 +1,652 @@
+@@ -0,0 +1,695 @@
++#if DEBUG || SANTIAGO_START_BENCH
 +import CoreLocation
 +import Darwin
 +import Foundation
@@ -225,14 +226,14 @@ index 000000000..a2e69717c
 +import UIKit
 +
 +/// Launch and map-open timing harness: signposts and `ContinuousClock` stamps from process start through first frame,
-+/// 3 s main-thread quietness window, and opening the Map page. Active only when launched with `-santiago.start-bench`
-+/// (Release or Debug) or `SANTIAGO_SCENE=start-bench` (Debug). Reads no `UserDefaults` or protected files before unlock.
++/// 3 s main-thread quietness window, and opening the Map page. Compiled ONLY into Debug and `SANTIAGO_START_BENCH`
++/// measurement builds — shipping Release builds compile a zero-overhead no-op stub with none of this code.
 +nonisolated final class StartBench: @unchecked Sendable {
 +    static let shared = StartBench()
 +
 +    static let isEnabled: Bool = {
 +        let args = ProcessInfo.processInfo.arguments
-+        if args.contains("-santiago.start-bench") || args.contains("-santiago.start-bench-seed") { return true }
++        if args.contains("-santiago.start-bench") || args.contains("-santiago.start-bench-seed") || args.contains("-santiago.start-bench-warmup") { return true }
 +        #if DEBUG
 +        if let s = ProcessInfo.processInfo.environment["SANTIAGO_SCENE"], s == "start-bench" || s.hasPrefix("start-bench:") { return true }
 +        #endif
@@ -240,6 +241,7 @@ index 000000000..a2e69717c
 +    }()
 +
 +    static let isSeedMode: Bool = ProcessInfo.processInfo.arguments.contains("-santiago.start-bench-seed")
++    static let isWarmupMode: Bool = ProcessInfo.processInfo.arguments.contains("-santiago.start-bench-warmup")
 +
 +    static let wantsMap: Bool = {
 +        let args = ProcessInfo.processInfo.arguments
@@ -295,6 +297,7 @@ index 000000000..a2e69717c
 +        var map_open_had_content_frame1: Bool?
 +        var map_open_flat_whole_ms: Double?
 +        var map_open_3d_seen_ms: Double?
++        var map_open_3d_whole_ms: Double?
 +        var proc_cpu_first_frame_ms: Double
 +        var proc_cpu_3s_ms: Double
 +        var rss_first_frame_mb: Double
@@ -325,6 +328,7 @@ index 000000000..a2e69717c
 +        var mapOpenHadContentFrame1: Bool?
 +        var mapOpenFlatWholeMs: Double?
 +        var mapOpen3DSeenMs: Double?
++        var mapOpen3DWholeMs: Double?
 +        var mapBlocks: [BlockRecord] = []
 +    }
 +
@@ -506,7 +510,18 @@ index 000000000..a2e69717c
 +
 +    static func noteWorldWhole() {
 +        guard isEnabled else { return }
-+        mark("world_3d_whole")
++        let now = ContinuousClock.now
++        let isNew = shared.lock.withLock { s -> Bool in
++            guard s.started else { return false }
++            let ms = durationMs(s.t0.duration(to: now))
++            let first = s.marks["world_3d_whole"] == nil
++            if first { s.marks["world_3d_whole"] = ms }
++            if let tap = s.mapTapMs, s.mapOpen3DWholeMs == nil {
++                s.mapOpen3DWholeMs = max(0, ms - tap)
++            }
++            return first
++        }
++        if isNew { signposter.emitEvent("world_3d_whole") }
 +    }
 +
 +    fileprivate static func recordFirstFrameCommit() {
@@ -559,7 +574,7 @@ index 000000000..a2e69717c
 +        }
 +    }
 +
-+    fileprivate static func noteMapTap(alreadyWhole: Bool, already3DSeen: Bool) {
++    fileprivate static func noteMapTap(alreadyWhole: Bool, already3DSeen: Bool, already3DWhole: Bool) {
 +        let now = ContinuousClock.now
 +        shared.lock.withLock { s in
 +            guard s.started else { return }
@@ -568,6 +583,7 @@ index 000000000..a2e69717c
 +            s.marks["map_tap"] = ms
 +            if alreadyWhole { s.mapOpenFlatWholeMs = 0 }
 +            if already3DSeen { s.mapOpen3DSeenMs = 0 }
++            if already3DWhole { s.mapOpen3DWholeMs = 0 }
 +        }
 +    }
 +
@@ -628,6 +644,7 @@ index 000000000..a2e69717c
 +                map_open_had_content_frame1: s.mapOpenHadContentFrame1,
 +                map_open_flat_whole_ms: s.mapOpenFlatWholeMs.map(round3),
 +                map_open_3d_seen_ms: s.mapOpen3DSeenMs.map(round3),
++                map_open_3d_whole_ms: s.mapOpen3DWholeMs.map(round3),
 +                proc_cpu_first_frame_ms: round3(s.procCpuFirstFrameMs),
 +                proc_cpu_3s_ms: round3(cpu3s),
 +                rss_first_frame_mb: round3(s.rssFirstFrameMb),
@@ -693,6 +710,12 @@ index 000000000..a2e69717c
 +        while !monitor.didCommitFirstFrame && ContinuousClock.now < waitCommit {
 +            try? await Task.sleep(for: .milliseconds(5))
 +        }
++        if StartBench.isWarmupMode {
++            try? await Task.sleep(for: .milliseconds(100))
++            let ok = URL.temporaryDirectory.appending(path: "start-bench-warmup.ok")
++            try? Data("ok\n".utf8).write(to: ok, options: .atomic)
++            return
++        }
 +        if StartBench.wantsEarlyMap {
 +            try? await Task.sleep(for: .milliseconds(150))
 +            await measureMapOpen()
@@ -710,17 +733,18 @@ index 000000000..a2e69717c
 +    private func measureMapOpen() async {
 +        let alreadyWhole = app.map.benchIsFlatWhole
 +        let already3D = app.map.benchIs3DSeen
-+        StartBench.noteMapTap(alreadyWhole: alreadyWhole, already3DSeen: already3D)
++        let already3DWhole = app.map.benchIs3DWhole
++        StartBench.noteMapTap(alreadyWhole: alreadyWhole, already3DSeen: already3D, already3DWhole: already3DWhole)
 +        monitor.awaitNextCommit {
 +            let content = app.map.benchHasVisibleContent
 +            StartBench.noteMapFirstFrameCommit(hasContent: content)
 +        }
 +        app.show(.map)
-+        // Wait up to 4 s for flat whole + 3D seen (and at least 1.5 s to capture map-open blocks).
++        // Wait up to 6 s for flat whole + 3D seen & complete (and at least 1.6 s to capture map-open blocks).
 +        let minEnd = ContinuousClock.now + .milliseconds(1600)
-+        let maxEnd = ContinuousClock.now + .seconds(5)
++        let maxEnd = ContinuousClock.now + .seconds(6)
 +        while ContinuousClock.now < maxEnd {
-+            let done = app.map.benchIsFlatWhole && (!app.map.in3D || app.map.benchIs3DSeen)
++            let done = app.map.benchIsFlatWhole && (!app.map.in3D || (app.map.benchIs3DSeen && app.map.benchIs3DWhole))
 +            if done && ContinuousClock.now >= minEnd { break }
 +            try? await Task.sleep(for: .milliseconds(50))
 +        }
@@ -750,15 +774,19 @@ index 000000000..a2e69717c
 +               StartBench.shared.hasNowDepartures { break }
 +            try? await Task.sleep(for: .milliseconds(300))
 +        }
-+        // Open Map briefly so MapLibre ambient cache, WorldAhead, and any snapshot populate.
++        // Open Map briefly so MapLibre ambient cache, WorldAhead, 3D tiles, and any snapshot populate.
 +        app.show(.map)
 +        let mapEnd = ContinuousClock.now + .seconds(8)
 +        while ContinuousClock.now < mapEnd {
-+            if app.map.benchIsFlatWhole && (!app.map.in3D || app.map.benchIs3DSeen) { break }
++            if app.map.benchIsFlatWhole && (!app.map.in3D || (app.map.benchIs3DSeen && app.map.benchIs3DWhole)) { break }
 +            try? await Task.sleep(for: .milliseconds(200))
 +        }
 +        try? await Task.sleep(for: .seconds(1))
 +        app.show(.now)
++        let sleepEnd = ContinuousClock.now + .seconds(6)
++        while ContinuousClock.now < sleepEnd && !app.map.isAsleep {
++            try? await Task.sleep(for: .milliseconds(150))
++        }
 +        try? await Task.sleep(for: .milliseconds(500))
 +        let ok = URL.temporaryDirectory.appending(path: "start-bench-seeded.ok")
 +        try? Data("ok\n".utf8).write(to: ok, options: .atomic)
@@ -868,8 +896,23 @@ index 000000000..a2e69717c
 +        }
 +    }
 +}
++#else
++/// Zero-overhead no-op stub compiled into shipping Release builds (no benchmark flags, no seeding, no observers).
++nonisolated enum StartBench {
++    static let isEnabled = false
++    @inline(__always) static func begin() {}
++    @inline(__always) static func mark(_ name: String) {}
++    @inline(__always) static func span<T>(_ name: String, _ body: () throws -> T) rethrows -> T { try body() }
++    @inline(__always) static func spanAsync<T>(_ name: String, _ body: () async throws -> T) async rethrows -> T { try await body() }
++    @inline(__always) static func noteNowCards(count: Int, hasAnswers: Bool) {}
++    @inline(__always) static func noteNowDepartures(stops: Int, services: Int, isOld: Bool) {}
++    @inline(__always) static func noteMapFlatWhole() {}
++    @inline(__always) static func noteWorldSeen() {}
++    @inline(__always) static func noteWorldWhole() {}
++}
++#endif
 diff --git a/ios/Santiago/Live/LiveServices.swift b/ios/Santiago/Live/LiveServices.swift
-index eb7aea825..d77706fb4 100644
+index eb7aea8..b594235 100644
 --- a/ios/Santiago/Live/LiveServices.swift
 +++ b/ios/Santiago/Live/LiveServices.swift
 @@ -14,9 +14,12 @@ final class LiveServices {
@@ -889,7 +932,7 @@ index eb7aea825..d77706fb4 100644
          app.journeys.isOffNotified = { [reminders] in reminders.saysOff($0) }
          reminders.acted = { [weak self] in self?.acted($0) }
 diff --git a/ios/Santiago/Map/MapHost.swift b/ios/Santiago/Map/MapHost.swift
-index c9838a978..08ce54f6c 100644
+index a6e8293..09342e0 100644
 --- a/ios/Santiago/Map/MapHost.swift
 +++ b/ios/Santiago/Map/MapHost.swift
 @@ -42,9 +42,9 @@ final class MapHost: NSObject {
@@ -957,7 +1000,7 @@ index c9838a978..08ce54f6c 100644
      }
  
      /// The sheet goes up or down. What the map goes along with, or was just sent to, comes to the middle of what is free now, as softly as the
-@@ -512,7 +514,7 @@ final class MapHost: NSObject {
+@@ -581,7 +583,7 @@ final class MapHost: NSObject {
      private func makeWorld() {
          ahead?.cancel()
          ahead = nil
@@ -966,7 +1009,7 @@ index c9838a978..08ce54f6c 100644
      }
      /// (the tests have one that draws nothing)
      var makes: (MapHost) -> (any MapWorld)? = { WorldMap($0, device: MTLCreateSystemDefaultDevice()) }
-@@ -1668,10 +1670,20 @@ private final class LinkTarget: NSObject {
+@@ -1745,10 +1747,20 @@ private final class LinkTarget: NSObject {
  }
  
  extension MapHost: MLNMapViewDelegate {
@@ -988,7 +1031,7 @@ index c9838a978..08ce54f6c 100644
          // (not all of it: the first trains come long before the last tile. Without its style yet it has drawn nothing)
          if !model.hasDrawn, mapView.style != nil { model.hasDrawn = true }
          // (under a world that hides it the flat map is whole at once, wherever it is: the world's ground has to be there as well. When that comes
-@@ -1682,6 +1694,7 @@ extension MapHost: MLNMapViewDelegate {
+@@ -1759,6 +1771,7 @@ extension MapHost: MLNMapViewDelegate {
          }
          guard fullyRendered else { return }
          isDrawn = true
@@ -997,23 +1040,26 @@ index c9838a978..08ce54f6c 100644
          if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
      }
 diff --git a/ios/Santiago/Map/MapModel.swift b/ios/Santiago/Map/MapModel.swift
-index bb0ea7041..f9f32c289 100644
+index ccaf38d..6ebbd09 100644
 --- a/ios/Santiago/Map/MapModel.swift
 +++ b/ios/Santiago/Map/MapModel.swift
-@@ -505,6 +505,11 @@ final class MapModel {
+@@ -509,6 +509,14 @@ final class MapModel {
      func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? { host?.projection()?.point(c) }
      #endif
  
-+    /// Read-only state probes for `StartBench` (active only when `-santiago.start-bench` is passed).
++    #if DEBUG || SANTIAGO_START_BENCH
++    /// Read-only state probes for `StartBench` (compiled only into Debug and benchmark builds).
 +    var benchIsFlatWhole: Bool { host?.isDrawn ?? false }
 +    var benchIs3DSeen: Bool { host?.world?.isSeen ?? false }
++    var benchIs3DWhole: Bool { host?.world?.isWhole ?? false }
 +    var benchHasVisibleContent: Bool { host?.benchHasVisibleContent ?? false }
++    #endif
 +
      func settled(_ v: MapViewport) { viewport = v }
      func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }
  
 diff --git a/ios/Santiago/Map/MapPage.swift b/ios/Santiago/Map/MapPage.swift
-index 2b48e2480..8197e59c7 100644
+index 2b48e24..8197e59 100644
 --- a/ios/Santiago/Map/MapPage.swift
 +++ b/ios/Santiago/Map/MapPage.swift
 @@ -17,6 +17,7 @@ struct MapPage: View {
@@ -1061,7 +1107,7 @@ index 2b48e2480..8197e59c7 100644
          }
      }
 diff --git a/ios/Santiago/Map/StopStore.swift b/ios/Santiago/Map/StopStore.swift
-index 6de5c69b1..2dbba8f46 100644
+index 6de5c69..2dbba8f 100644
 --- a/ios/Santiago/Map/StopStore.swift
 +++ b/ios/Santiago/Map/StopStore.swift
 @@ -14,8 +14,8 @@ final class StopStore: StopDirectory {
@@ -1076,7 +1122,7 @@ index 6de5c69b1..2dbba8f46 100644
          loading = task
          let read = await task.value
 diff --git a/ios/Santiago/Now/NearbyDepartures.swift b/ios/Santiago/Now/NearbyDepartures.swift
-index 53ad2aaa6..32d0666e8 100644
+index 53ad2aa..32d0666 100644
 --- a/ios/Santiago/Now/NearbyDepartures.swift
 +++ b/ios/Santiago/Now/NearbyDepartures.swift
 @@ -299,6 +299,7 @@ private struct NearbyStopSection: View {
@@ -1088,7 +1134,7 @@ index 53ad2aaa6..32d0666e8 100644
                      ThinLine()
                      NearbyDepartureRow(departure: d, now: now, stale: asOf != nil) {
 diff --git a/ios/Santiago/Now/NowPage.swift b/ios/Santiago/Now/NowPage.swift
-index b256ba2ff..1d3f54092 100644
+index b256ba2..1d3f540 100644
 --- a/ios/Santiago/Now/NowPage.swift
 +++ b/ios/Santiago/Now/NowPage.swift
 @@ -21,6 +21,7 @@ struct NowPage: View {
@@ -1108,7 +1154,7 @@ index b256ba2ff..1d3f54092 100644
              LeaveReminders(now: now)
              LastWayRow(now: now)
 diff --git a/ios/Santiago/Outdoors/OutdoorStores.swift b/ios/Santiago/Outdoors/OutdoorStores.swift
-index 0d245df36..9b6998611 100644
+index 0d245df..9b69986 100644
 --- a/ios/Santiago/Outdoors/OutdoorStores.swift
 +++ b/ios/Santiago/Outdoors/OutdoorStores.swift
 @@ -5,7 +5,7 @@ import SwiftUI
@@ -1144,7 +1190,7 @@ index 0d245df36..9b6998611 100644
  
      private struct Trip: Equatable {
 diff --git a/ios/Santiago/Outside/OutsideRoot.swift b/ios/Santiago/Outside/OutsideRoot.swift
-index 7c2161e65..42fc418d2 100644
+index 7c2161e..42fc418 100644
 --- a/ios/Santiago/Outside/OutsideRoot.swift
 +++ b/ios/Santiago/Outside/OutsideRoot.swift
 @@ -73,12 +73,12 @@ private struct OutsideTeller: View {
@@ -1164,10 +1210,10 @@ index 7c2161e65..42fc418d2 100644
              .onChange(of: app.path.last) { _, route in
                  guard case .departures(let place) = route, let stop = OutsideStop(place), OutsideStore.shared.lastStop != stop else { return }
 diff --git a/ios/Santiago/Search/SearchStore.swift b/ios/Santiago/Search/SearchStore.swift
-index 3558f4211..1c943380a 100644
+index 8fe53eb..97acea9 100644
 --- a/ios/Santiago/Search/SearchStore.swift
 +++ b/ios/Santiago/Search/SearchStore.swift
-@@ -80,14 +80,14 @@ final class SearchStore {
+@@ -80,9 +80,9 @@ final class SearchStore {
      /// The place search the tests put in place of the app's.
      @ObservationIgnored private let given: PlaceSearch?
  
@@ -1180,11 +1226,6 @@ index 3558f4211..1c943380a 100644
          #if DEBUG
          let given = given ?? SearchScenes.standIn
          #endif
-         self.given = given
-         let places = given ?? Self.placeSearch(engine)
-         self.places = places
-         session = SearchSession(env: .init(places: places, context: { SearchContext.bern }))
-     }
 @@ -103,39 +103,41 @@ final class SearchStore {
          #if DEBUG
          SearchScenes.store = self
@@ -1258,7 +1299,7 @@ index 3558f4211..1c943380a 100644
          Task { [weak self] in
              if let pack = await PlatformStore.shared.pack() { self?.platforms = KanteSearch.finder(pack) }
 diff --git a/ios/Santiago/Settings/Language/LanguageStore.swift b/ios/Santiago/Settings/Language/LanguageStore.swift
-index 0ba663f23..fdeda5920 100644
+index 0ba663f..fdeda59 100644
 --- a/ios/Santiago/Settings/Language/LanguageStore.swift
 +++ b/ios/Santiago/Settings/Language/LanguageStore.swift
 @@ -208,7 +208,7 @@ private actor LanguageShelf {
@@ -1286,7 +1327,7 @@ index 0ba663f23..fdeda5920 100644
              .onChange(of: scenePhase) { _, phase in if phase == .active { store.woke() } }
              .onChange(of: language.isRightToLeft, initial: true) { _, rtl in
 diff --git a/ios/Santiago/Station3D/Station3DEntry.swift b/ios/Santiago/Station3D/Station3DEntry.swift
-index f7a26315e..71b040011 100644
+index f7a2631..71b0400 100644
 --- a/ios/Santiago/Station3D/Station3DEntry.swift
 +++ b/ios/Santiago/Station3D/Station3DEntry.swift
 @@ -81,8 +81,8 @@ private struct StationsAhead: ViewModifier {
