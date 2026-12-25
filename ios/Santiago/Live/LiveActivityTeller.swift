@@ -28,6 +28,8 @@ final class TripActivity {
         // (its clocks run by the phone's, which may be off)
         state = state.onPhone(ahead: shift.ahead(trip: now, phone: Date().timeIntervalSince1970))
         let clock = ProcessInfo.processInfo.systemUptime
+        // (iOS has ended it, after 8 hours: what it showed is gone, so a new one is due even where nothing has changed)
+        if activity?.activityState == .ended { pace.reset() }
         guard pace.isDue(state, now: clock) else { return }
         // (before the trip nobody tells it anything: it is as old as it should be)
         let content = ActivityContent(state: state, staleDate: Date(timeIntervalSinceNow: max(ActivityPace.staleS, f.trip.start - now - TripFollower.T.liveS + ActivityPace.staleS)))
