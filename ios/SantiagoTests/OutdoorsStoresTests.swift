@@ -898,6 +898,34 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(s.mine.count, 2)
     }
 
+    /// A file that was opened with the add-on off, and that nobody came back for.
+    func testWhatWaitedInOurInboxForADayGoesAtTheNextStart() async throws {
+        let inbox = folder.appendingPathComponent("Documents/Inbox"), files = FileManager.default, day = 86_400.0
+        func start(_ later: Double, inbox: URL?) -> HikeStore { HikeStore(folder: folder, inbox: inbox, start: Date(timeIntervalSinceNow: later)) { _ in throw URLError(.notConnectedToInternet) } }
+        XCTAssertTrue(start(0, inbox: inbox).mine.isEmpty, "there need be no such folder")
+        XCTAssertFalse(files.fileExists(atPath: inbox.path))
+        try files.createDirectory(at: inbox.appendingPathComponent("folder"), withIntermediateDirectories: true)
+        let file = inbox.appendingPathComponent("Tour.gpx"), own = try gpx("Own.gpx", Self.track)
+        try Data(Self.track.utf8).write(to: file)
+        // (it was recorded long before it was sent)
+        try files.setAttributes([.creationDate: Date(timeIntervalSinceNow: -90 * day), .modificationDate: Date(timeIntervalSinceNow: -90 * day)], ofItemAtPath: file.path)
+        func names() throws -> [String] { try files.contentsOfDirectory(atPath: inbox.path).sorted() }
+        let s = start(0, inbox: inbox)
+        XCTAssertEqual(try names(), ["Tour.gpx", "folder"], "it has only just come")
+        await s.receive(file, isOn: false)
+        _ = start(day - 60, inbox: inbox)
+        _ = start(2 * day, inbox: nil)
+        XCTAssertEqual(try names(), ["Tour.gpx", "folder"])
+        // it is still there for who switches the add-on on
+        await s.readWaiting()
+        XCTAssertEqual(s.mine.count, 1)
+        XCTAssertEqual(try names(), ["folder"])
+        try Data(Self.track.utf8).write(to: file)
+        XCTAssertEqual(start(day + 60, inbox: inbox).mine.count, 1)
+        XCTAssertEqual(try names(), ["folder"])
+        XCTAssertTrue(files.fileExists(atPath: own.path), "only what is in there")
+    }
+
     func testDamagedHikesAreSetAside() async throws {
         let file = folder.appendingPathComponent("hikes.json")
         func aside() throws -> [Data] {

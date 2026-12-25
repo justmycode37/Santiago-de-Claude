@@ -142,7 +142,7 @@ shared with the trip's own ends. "Replan" from where you are ends a way down tha
 its distance, height and place, for a chart that moves a point on the map), `reverse`, `delete`, `importFile`. Yours are in
 `Application Support/outdoors/hikes.json`. The app opens `.gpx` files ("Open in"); with the add-on off the file waits, and the
 Add-ons screen opens. A file opened where it is stays; only the copies the system puts into the app's own `Documents/Inbox` are
-deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged-….json` before anything is written.
+deleted once read, or at the first start a day after they came. A `hikes.json` that is damaged is set aside as `hikes-damaged-….json` before anything is written.
 
 **On the way** (`Model/HikeProgress.swift`, after the web's `progress.ts`; the rules and their numbers are in the website's docs/hiking.md, "On the way"):
 `HikeWalk.follow` keeps every place on the trail a fix may mean, for each way of walking, with a cost; `HikeNow` is what the page

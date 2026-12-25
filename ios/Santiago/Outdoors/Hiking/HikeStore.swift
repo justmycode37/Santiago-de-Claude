@@ -90,14 +90,36 @@ final class HikeStore {
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), defaults: UserDefaults = .standard,
+    /// - Parameters:
+    ///   - inbox: nil: the app's own, which is tidied only where the hikes are the app's own too
+    ///   - start: when the app starts, by the phone's clock as the files' dates are
+    init(folder: URL = OutdoorFiles.folder, inbox: URL? = nil, start: Date = Date(), defaults: UserDefaults = .standard,
          fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
         self.defaults = defaults
         showsNetwork = !defaults.bool(forKey: Self.hiddenKey)
         file = folder.appendingPathComponent("hikes.json")
-        self.inbox = inbox
+        self.inbox = inbox ?? Self.appInbox
         self.fetch = ServiceCall(ask: fetch)
         readMine()
+        if folder == OutdoorFiles.folder { _ = Self.tidied } else { Self.tidy(inbox: inbox, now: start) }
+    }
+
+    private nonisolated static var appInbox: URL { .documentsDirectory.appending(path: "Inbox") }
+    /// The app's own folders, once as it starts: this store is made anew whenever its view is, and by then a file may wait to be read.
+    private nonisolated static let tidied: Void = tidy(inbox: appInbox, now: Date())
+
+    /// What nobody comes back for. A file that waited for the add-on is known only until the app ends.
+    private nonisolated static func tidy(inbox: URL?, now: Date) {
+        if let inbox { remove(in: inbox, after: 86_400, now: now) }
+    }
+
+    /// Removes the files that came into `folder` longer than `s` seconds ago. (Their other dates are those of what they are copies of.)
+    private nonisolated static func remove(in folder: URL, after s: Double, now: Date) {
+        let files = FileManager.default, keys: Set<URLResourceKey> = [.isRegularFileKey, .addedToDirectoryDateKey]
+        for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [] {
+            guard let v = try? file.resourceValues(forKeys: keys), v.isRegularFile == true, let came = v.addedToDirectoryDate, now.timeIntervalSince(came) > s else { continue }
+            try? files.removeItem(at: file)
+        }
     }
 
     /// A damaged file is set aside before anything is written, so what is in it is not lost.
