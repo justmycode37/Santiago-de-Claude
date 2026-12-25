@@ -53,6 +53,18 @@ nonisolated struct StopIndex: Sendable {
         }
     }
 
+    /// The zoom a layer's limits are held against: it goes in with the map, and out only once that is clearly further away (`Detail`), or at another place.
+    struct Steady {
+        private var was: (zoom: Double, box: GeoBox)?
+        mutating func zoom(_ zoom: Double, in box: GeoBox) -> Double {
+            let z = was.map { zoom < $0.zoom && zoom >= $0.zoom - Detail.slack && $0.box.intersects(box) ? $0.zoom : zoom } ?? zoom
+            was = (z, box)
+            return z
+        }
+        /// Nothing is drawn.
+        mutating func clear() { was = nil }
+    }
+
     /// What was drawn last, and where. It counts only as long as the map goes on from there: at another place nothing is there yet that could stay.
     struct Last {
         private var was: (detail: Detail, box: GeoBox)?
