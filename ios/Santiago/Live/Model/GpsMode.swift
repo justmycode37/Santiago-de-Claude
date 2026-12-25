@@ -24,12 +24,14 @@ nonisolated enum GpsMode: Sendable, Equatable {
 nonisolated extension TripFollower {
     /// `isPrecise`: the traveller lets the app know where exactly they are. Without that a fix says nothing of the way: asking for
     /// rough ones keeps the app running, the timetable does the rest.
-    func gpsMode(isHidden: Bool, isPrecise: Bool = true, now: Double) -> GpsMode {
+    /// - Parameter askedAt: when its live times were last asked for (`isLongOver`): out of sight the app is kept running until they have been once more
+    func gpsMode(isHidden: Bool, isPrecise: Bool = true, askedAt: Double = .infinity, now: Double) -> GpsMode {
+        if arrivedForGood || isLongOver(askedAt: askedAt, now: now) { return .off }
+        if now > trip.end + T.liveS { return isHidden ? .coarse : .off }
         let mode = gpsMode(isHidden: isHidden, now: now)
         return isPrecise || mode == .off ? mode : .coarse
     }
     private func gpsMode(isHidden: Bool, now: Double) -> GpsMode {
-        if arrivedForGood || now > trip.end + T.liveS { return .off }
         guard isLive(now: now) else { return trip.start - now <= GpsMode.coarseAheadS ? isHidden ? .coarse : .precise : .off }
         return isHidden && activeTrack(now: now).map { hasLongToRide($0, now: now) } == true ? .ride : .precise
     }
@@ -51,7 +53,12 @@ nonisolated extension TripFollower {
     /// - Parameter askedAt: when its live times were last asked for, with or without an answer. Before that the clock alone does not end it: the train may
     ///   have become later while the app was closed or asleep.
     func isOver(arrivedAt: Double?, askedAt: Double = .infinity, now: Double) -> Bool {
-        min(now, askedAt) > trip.end + T.liveS || arrivedAt.map { now - $0 > Self.arrivedS } == true
+        isLongOver(askedAt: askedAt, now: now) || arrivedAt.map { now - $0 > Self.arrivedS } == true
+    }
+    /// The trip should have ended half an hour ago, by live times that were asked for until then.
+    func isLongOver(askedAt: Double, now: Double) -> Bool {
+        let by = trip.end + T.liveS
+        return now > by && askedAt > by - 2 * JourneyTimeline.pollS
     }
     /// The screen stays on from five minutes before the start, while they walk, wait, change and are soon to get off, until they are there, or shortly
     /// after the trip should have ended. On a ride with a while to go the phone locks as it always does: it is in a pocket or on the table, and the
