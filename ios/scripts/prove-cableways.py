@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Checks `Resources/Data/Map/cableways.bin`, as `make-cableways.py` has written it: that it reads back whole; that every rope clears the land and the houses on its whole way with what hangs on it; that no support is lower or
-higher than there are; that lengths, heights and numbers of supports are the BAV's; that every ride of a cableway in the timetable finds its line; and that known ones are as published (`cableway-facts.json`, with the sources).
+higher than there are; that no hall of `make-cableway-halls.py` stands where swissBUILDINGS3D has a house by now; that lengths, heights and numbers of supports are the BAV's; that every ride of a cableway in the timetable finds its line; and that known ones are as published (`cableway-facts.json`, with the sources).
 
-Usage: ~/Library/Caches/santiago-landmarks/venv/bin/python ios/scripts/prove-cableways.py [--all]      (--all: every line that is off, not only the worst)"""
-import argparse, collections, json, math, sys
+Usage: ~/Library/Caches/santiago-stations/venv/bin/python ios/scripts/prove-cableways.py [--all]      (--all: every line that is off, not only the worst; that Python also reads the houses)"""
+import argparse, collections, importlib, json, math, sys
 import numpy as np
 from scipy.spatial import cKDTree
 import cableway_fit, cableway_scan
@@ -181,6 +181,10 @@ def main():
             if abs(k["tallest"] - tall[l["id"]].max()) > 6: wrong.append(f"{k['name']}: tallest mast {k['tallest']} | {tall[l['id']].max():.1f}")
         print(f"  {k['name']}: " + "; ".join(text))
     check(n >= 25 and not wrong, f"{n} known ones; off: {wrong}")
+    # The halls the survey does not have. (Their script needs a few modules more.)
+    try: halls, wrong = importlib.import_module("make-cableway-halls").problems()
+    except ModuleNotFoundError as e: halls, wrong = 0, [f"not looked at: {e}"]
+    check(halls and not wrong, f"{halls} halls of our own stand where swissBUILDINGS3D has no house; wrong: {wrong}")
     print(f"\n{len(bad)} checks failed" if bad else "\nAll is well")
     sys.exit(len(bad) > 0)
 

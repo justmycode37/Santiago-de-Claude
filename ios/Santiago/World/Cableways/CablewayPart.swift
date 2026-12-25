@@ -165,7 +165,8 @@ final class CablewayPart: WorldPart {
     nonisolated static func mesh(_ index: CablewayIndex, _ eye: CLLocationCoordinate2D, near: Double = 9_400, far: Double = 17_400) -> CablewayMesh {
         let all = index.near(eye, far), own = Set(index.near(eye, near)), thin = Set(index.near(eye, near * CablewayMesh.slim + 1_600))
         func isSlim(_ i: Int) -> Bool { CablewayMesh.isSlim(index.file.lines[i].kind) }
-        return CablewayMesh(index, all.filter { own.contains($0) && (!isSlim($0) || thin.contains($0)) }, far: all.filter { !own.contains($0) && !isSlim($0) }, round: LocalFrame(eye))
+        return CablewayMesh(index, all.filter { own.contains($0) && (!isSlim($0) || thin.contains($0)) }, far: all.filter { !own.contains($0) && !isSlim($0) },
+                            halls: index.halls.filter { simd_length(LocalFrame(eye).metres($0.middle)) < near }, round: LocalFrame(eye))
     }
     /// - Returns: nil when there is no room: then what was there stays, and it is tried again
     private static func write(_ m: CablewayMesh, _ gpu: WorldGPU) -> Standing? {
@@ -226,14 +227,14 @@ final class CablewayRopes {
     var lifts: [Int: Bool] = [:] { didSet { if lifts != oldValue { version += 1 } } }
     private(set) var version = 0
     private var reading: Task<CablewayIndex?, Never>?
-    private let file: @Sendable () -> CablewayFile?
+    private let file: @Sendable () -> CablewayFile?, halls: @Sendable () -> [CablewayHall]
 
-    init(file: @escaping @Sendable () -> CablewayFile? = { CablewayFile.app() }) { self.file = file }
+    init(file: @escaping @Sendable () -> CablewayFile? = { CablewayFile.app() }, halls: @escaping @Sendable () -> [CablewayHall] = { CablewayHall.app() }) { (self.file, self.halls) = (file, halls) }
 
     func load() async {
-        let task = reading ?? Task { await Self.open(file) }
+        let task = reading ?? Task { await Self.open(file, halls) }
         reading = task
         index = await task.value
     }
-    @concurrent private nonisolated static func open(_ file: @Sendable () -> CablewayFile?) async -> CablewayIndex? { file().map(CablewayIndex.init) }
+    @concurrent private nonisolated static func open(_ file: @Sendable () -> CablewayFile?, _ halls: @Sendable () -> [CablewayHall]) async -> CablewayIndex? { file().map { CablewayIndex($0, halls: halls()) } }
 }

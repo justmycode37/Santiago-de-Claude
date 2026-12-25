@@ -82,7 +82,8 @@ nonisolated struct CablewayMesh: Sendable {
     /// - Parameters:
     ///   - lines: those of the index, by their numbers
     ///   - far: others, of which only the line is needed that they are from afar
-    init(_ index: CablewayIndex, _ lines: [Int], far: [Int] = [], round frame: LocalFrame) {
+    ///   - halls: those of the index that stand here
+    init(_ index: CablewayIndex, _ lines: [Int], far: [Int] = [], halls: [CablewayHall] = [], round frame: LocalFrame) {
         self.frame = frame
         base = (lines + far).compactMap { index.ropes[$0]?.spots.first?.ground }.min() ?? 0
         for (n, i) in (lines + far).enumerated() {
@@ -104,8 +105,25 @@ nonisolated struct CablewayMesh: Sendable {
             }
             self.lines.append(Line(low: low, high: high, number: i, masts: from.0..<masts.count, ropes: from.1..<mark, mark: mark..<chunks.count, isSlim: isSlim))
         }
+        for h in halls { build(h) }
         // (a piece looks at the corner after it, also the last one)
         corners.append(Corner(x: 0, y: 0, z: 0, look: 0))
+    }
+
+    /// A hall is one support more, on a line without ropes.
+    private mutating func build(_ h: CablewayHall) {
+        let there = LocalFrame(h.middle), at = SIMD2(there.x - frame.x, frame.y - there.y) / frame.metre, k = there.metre / frame.metre, first = Int32(beams.count)
+        for b in h.bars {
+            let way = b.b.xy - b.a.xy, m = Maker(middle: at, right: simd_length(way) > 0.01 ? simd_normalize(SIMD2(way.y, -way.x)) : SIMD2(1, 0), base: base - h.floor)
+            // (in the bar's own measure: to the right of its way, and along it)
+            func own(_ p: SIMD3<Double>) -> SIMD3<Double> { SIMD3(simd_dot(p.xy, m.right) * k, simd_dot(p.xy, SIMD2(-m.right.y, m.right.x)) * k, p.z) }
+            var beam = m.beam(own(b.a), own(b.b), b.half, b.half, .across, b.tone, 0)
+            beam.reach = UInt16(CablewayHall.reach)
+            beams.append(beam)
+        }
+        let low = Float(h.floor - base), high = Float(h.floor + h.high + 1 - base), wide = Float(h.wide * k), x = Float(at.x), y = Float(at.y), all = first..<Int32(beams.count)
+        masts.append(Mast(x: x, y: y, low: low, high: high, wide: wide, reach: Float(CablewayHall.reach), boxes: all, rounds: all.upperBound..<all.upperBound, plain: all, near: 1))
+        lines.append(Line(low: SIMD3(x - wide, y - wide, low), high: SIMD3(x + wide, y + wide, high), number: -1, masts: masts.count - 1..<masts.count, ropes: 0..<0, mark: 0..<0, isSlim: false))
     }
 
     /// Whether its rope goes round a wheel at both ends, with all that hangs on it.

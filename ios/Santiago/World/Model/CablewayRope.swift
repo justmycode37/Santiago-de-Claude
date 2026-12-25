@@ -142,11 +142,13 @@ nonisolated struct CablewayIndex: Sendable {
     let boxes: [(rect: MercatorRect, low: Double, high: Double)]
     /// Which lines go over a square, or right beside it.
     let cells: [SIMD2<Int32>: [Int32]]
+    /// What stands over some of their ends.
+    let halls: [CablewayHall]
     /// (some 600 m)
     static func key(_ x: Double, _ y: Double) -> SIMD2<Int32> { SIMD2(Int32(x * 45_000), Int32(y * 45_000)) }
 
-    init(_ file: CablewayFile) {
-        self.file = file
+    init(_ file: CablewayFile, halls: [CablewayHall] = []) {
+        (self.file, self.halls) = (file, halls)
         ropes = file.lines.map { CablewayRope($0, of: file) }
         boxes = ropes.map { r in
             guard let r else { return (MercatorRect(west: 2, north: 2, east: 2, south: 2), 0, 0) }

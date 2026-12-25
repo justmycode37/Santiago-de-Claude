@@ -407,6 +407,67 @@ struct CablewayTests {
         }
     }
 
+    private static let halls = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/cableway-halls.txt")).map { CablewayHall.read(String(decoding: $0, as: UTF8.self)) } ?? []
+
+    /// Each hall of the file stands over the end of a rope, its roof is over it, and the ropes go in and out where it is open.
+    @Test func theHallsStandOverTheEndsOfTheirRopes() throws {
+        let index = CablewayIndex(try #require(CablewayFile.whole)), halls = Self.halls
+        #expect(halls.count > 8 && halls.allSatisfy { !$0.bars.isEmpty && $0.high > 5 }, "\(halls.count)")
+        for h in halls {
+            var ends = 0
+            for i in index.near(h.middle, h.wide + 10) {
+                guard let r = index.ropes[i], [.tram, .gondola, .mixed, .funitel].contains(index.file.lines[i].kind) else { continue }
+                let f = LocalFrame(h.middle)
+                for s in [r.spots.first, r.spots.last].compactMap(\.self) where s.kind == .station && simd_length(f.metres(r.frame.place(s.p))) < h.wide {
+                    ends += 1
+                    #expect(h.floor + h.high > s.rope + 1 && h.floor < s.ground, "\(h.name)")
+                    for away in stride(from: 0.0, through: min(80, r.length), by: 0.25) {
+                        for side in [-r.half, r.half] {
+                            let at = r.at(s.along == 0 ? away : r.length - away, across: side), p = f.metres(r.frame.place(at.xy)), z = at.z - h.floor
+                            for b in h.bars where abs(z - (b.a.z + b.b.z) / 2) < b.half.y && simd_distance(b.a, b.b) > 1 {
+                                let way = b.b.xy - b.a.xy, t = min(1, max(0, simd_dot(p - b.a.xy, way) / simd_length_squared(way)))
+                                #expect(simd_distance(p, b.a.xy + way * t) > b.half.x, "\(h.name): \(index.file.lines[i].name), \(away) m from its end")
+                            }
+                        }
+                    }
+                }
+            }
+            #expect(ends > 0, "\(h.name)")
+        }
+    }
+
+    /// In the mesh a hall is where it is, as high as it is, and seen from near and far; a damaged line of the file is none.
+    @Test func aHallIsBuiltWhereItStands() throws {
+        let text = "# x\nhall 7.9 46.5 800 20 10 Some Place\n-10 -5 4 -10 5 4 0.2 4 1\n1 2 3\n0 0 nan 0 0 0 1 1 1\n-10 0 9 10 0 9 5 0.25 1\nhall x 46.5 800 20 10 Bad\n0 0 0 1 1 1 1 1 1"
+        let halls = CablewayHall.read(text), hall = try #require(halls.first)
+        #expect(halls.count == 1 && hall.bars.count == 2 && hall.name == "Some Place" && CablewayHall.read("1 2 3").isEmpty)
+        let eye = LocalFrame(hall.middle).place(SIMD2(300, -400)), m = CablewayPart.mesh(CablewayIndex(try Self.file([]), halls: halls), eye), mast = try #require(m.masts.first)
+        #expect(m.masts.count == 1 && m.lines.count == 1 && mast.boxes == mast.plain && mast.boxes.count == 2 && mast.rounds.isEmpty)
+        let wall = Self.ends(m.beams[0]), roof = Self.ends(m.beams[1])
+        #expect(simd_distance(wall.a, SIMD3(-310, 395, 804 - m.base)) < 0.1 && simd_distance(wall.b, SIMD3(-310, 405, 804 - m.base)) < 0.1 && simd_distance(roof.b, SIMD3(-290, 400, 809 - m.base)) < 0.1)
+        // (the wall goes north and is thin to the east; the roof goes east and is wide to the north)
+        #expect((m.beams[0].turn == 0 || m.beams[0].turn == 255) && m.beams[1].turn == 128 && m.beams[1].wideA == 250)
+        #expect(CablewayPart.mesh(CablewayIndex(try Self.file([]), halls: halls), LocalFrame(hall.middle).place(SIMD2(20_000, 0))).masts.isEmpty)
+    }
+
+    /// The new valley station of Stechelberg from both sides, to be looked at.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [false, true]) func aHallIsDrawn(_ isDark: Bool) async throws {
+        let hall = try #require(Self.halls.first { $0.name.contains("Stechelberg") }), part = CablewayPart(CablewayRopes(file: { CablewayFile.whole }, halls: { Self.halls }))
+        let made = await WorldPicture(size: CGSize(width: 800, height: 500), scale: 2, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(hall.middle, height: 861)); $0.add(part) }
+        let p = try #require(made)
+        p.renderer.context.look = isDark ? .dark : .light
+        for turn in [120.0, 300] {
+            let camera = p.camera(hall.middle.latitude, hall.middle.longitude, 18, 60, turn)
+            #expect(await p.rest(camera, within: 60, isStill: true) { part.numbers.draws > 0 })
+            #expect(await p.draw(camera).error == nil && part.numbers.draws <= 4)
+            // (its roof is there: another tone than the land)
+            let f = try #require(p.renderer.frame), roof = try #require(f.point(f.metres(hall.middle, height: hall.floor + hall.high))), land = try #require(f.point(f.metres(LocalFrame(hall.middle).place(SIMD2(-25, 70)), height: 861)))
+            let tones = p.colours([roof, land])
+            #expect(simd_distance(tones[0], tones[1]) > 0.02, "\(tones)")
+            if let to = ProcessInfo.processInfo.environment["PICTURES"] { p.write("\(to)/hall-\(Int(turn))-\(isDark).png") }
+        }
+    }
+
     /// The densest ski areas, looked at from near, from halfway and from afar to all four sides: at most 40,000 triangles, and next to nothing of the main thread.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [("Zermatt", 46.0, 7.735, 1900.0), ("Verbier", 46.09, 7.25, 1900), ("Laax", 46.84, 9.21, 1500)])
     func theDensestSkiAreasStayLight(_ name: String, _ lat: Double, _ lon: Double, _ height: Double) async throws {
