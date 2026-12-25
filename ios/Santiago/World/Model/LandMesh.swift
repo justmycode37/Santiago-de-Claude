@@ -28,8 +28,10 @@ nonisolated struct LandMesh: Sendable {
     var low: Float, range: Float
     var points: [Point]
     var triangles: [UInt32]
-    /// Row by row from the north-west, and after them the skirt.
+    /// Row by row from the north-west, and after them the skirt. (Between the two, in no part, what of the surface is not drawn: `LandCut.mouth`.)
     var parts: [Part]
+    /// Indices of the surface that are drawn.
+    var drawn: Int { Int(parts[15].first + parts[15].count) }
 
     init(_ mesh: QuantizedMesh, _ key: TileKey) {
         let n = mesh.u.count, rect = LandGrid.rect(key)
@@ -68,13 +70,13 @@ nonisolated struct LandMesh: Sendable {
         self.init(low: low, range: range, points, mesh.triangles)
     }
 
-    /// Of the surface's points and triangles: sorts them into parts and hangs the skirt round it.
-    init(low: Float, range: Float, _ surface: [Point], _ corners: [UInt32]) {
+    /// Of the surface's points and triangles: sorts them into parts and hangs the skirt round it. The last `hidden` triangles are not drawn.
+    init(low: Float, range: Float, _ surface: [Point], _ corners: [UInt32], hidden: Int = 0) {
         var points = surface
         let n = points.count
         (self.low, self.range) = (low, range)
         // Each triangle goes to the part its middle is in, the parts one after the other.
-        let t = corners.count / 3, cell = 3 * 32768 / Self.side
+        let t = corners.count / 3 - hidden, cell = 3 * 32768 / Self.side
         var home = [UInt8](repeating: 0, count: t), sizes = [Int](repeating: 0, count: 16)
         for i in 0..<t {
             let (a, b, c) = (points[Int(corners[i * 3])], points[Int(corners[i * 3 + 1])], points[Int(corners[i * 3 + 2])])
@@ -85,6 +87,7 @@ nonisolated struct LandMesh: Sendable {
         var at = [Int](repeating: 0, count: 16), parts = [Part](repeating: Part(), count: 17)
         for p in 0..<16 { at[p] = p == 0 ? 0 : at[p - 1] + sizes[p - 1]; parts[p] = Part(first: UInt32(at[p] * 3), count: UInt32(sizes[p] * 3), west: 32767, north: 32767, east: 0, south: 0, low: .infinity, high: -.infinity) }
         var triangles = [UInt32](repeating: 0, count: t * 3)
+        triangles += corners[(t * 3)...]
         let toMetres = range / 65535
         for i in 0..<t {
             let p = Int(home[i]), o = at[p] * 3

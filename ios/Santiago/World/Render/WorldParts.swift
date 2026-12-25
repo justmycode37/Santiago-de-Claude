@@ -5,6 +5,7 @@ enum WorldParts {
         // (before the buildings: what a landmark takes the place of is left out in the same frame)
         r.add(LandmarkPart())
         r.add(BridgePart())
+        r.add(TunnelPart())
         let alphabet = StationAlphabet()
         r.add(StationPart(alphabet: alphabet))
         r.add(StationPart.stops(alphabet))

@@ -52,8 +52,8 @@ final class LandStore {
         return nextSerial
     }
 
-    /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon so any change invalidates stale GPU-layout tiles.
-    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut]) -> Int {
+    /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon and the tunnels' file so any change invalidates stale GPU-layout tiles.
+    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut], tunnels: UInt64 = 0) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
         @inline(__always) func mixString(_ s: String) { for b in s.utf8 { mix(UInt64(b)) }; mix(0xff) }
@@ -68,6 +68,7 @@ final class LandStore {
             for p in c.inner { mix(p.x.bitPattern); mix(p.y.bitPattern) }
             for p in c.outer { mix(p.x.bitPattern); mix(p.y.bitPattern) }
         }
+        mix(tunnels)
         let folded = Int((h ^ (h >> 32)) & 0x7fff_ffff)
         return folded == 0 ? 1 : folded
     }
@@ -82,7 +83,7 @@ final class LandStore {
     /// Computes and caches the `land-gpu` version (including `landmarks.json` cuts) off the main thread once per app start.
     @concurrent nonisolated static func resolvedGPUVersion() async -> Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelIndex.app?.file.fingerprint ?? 0)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -92,7 +93,7 @@ final class LandStore {
 
     private nonisolated static var gpuVersion: Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelIndex.app?.file.fingerprint ?? 0)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -354,9 +355,10 @@ final class LandStore {
     }
     /// Where the landmarks in the app want the land lower or higher. (Made once, by the first tile, away from the main thread.)
     private nonisolated static let cuts = LandmarkPart.app?.cuts ?? []
-    /// - Returns: the tile, and the bytes it keeps in memory: its file is mapped from the disk, unless a landmark has changed it.
+    /// - Returns: the tile, and the bytes it keeps in memory: its file is mapped from the disk, unless a landmark or a tunnel's mouth has changed it.
     @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> (sheet: LandSheet, own: Int)? {
-        let new = LandCut.apply(cuts, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
+        let tunnels = key.level < LandCut.first ? [] : TunnelIndex.app?.cuts(in: LandGrid.rect(key), level: Int(key.level)) ?? []
+        let new = LandCut.apply(cuts + tunnels, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
         return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
     }
     @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf.Kept? { shelf.read(key, isMapped: true) }

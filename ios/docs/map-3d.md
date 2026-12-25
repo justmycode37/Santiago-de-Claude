@@ -78,6 +78,7 @@ The whole world has one look: every shape, height and place is true, and every e
 | Land | swisstopo terrain, `3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1`, quantized mesh with normals, EPSG:4326 TMS, z 0–18 | heights above sea (LN02): Jungfrau 4158.4 m, Bundesplatz 539.5 m. Triangles where the land bends: 1–6 k in towns, up to 71 k in the high Alps (Matterhorn); 5–560 kB |
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
+| Tunnels' mouths, galleries | swissTLM3D and swisstopo's terrain tiles, read once by `scripts/make-tunnels.py` | in the app, `tunnels.bin` (0.2 MB) |
 | Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
@@ -105,6 +106,7 @@ World/
   Ground/      land and what lies on it
   Buildings/   swissBUILDINGS3D, landmarks
   Bridges/     decks from swissTLM3D, and their height for what runs on them
+  Tunnels/     the fronts of tunnels, and the first metres one looks into
   Nature/      trees, water, sky and haze
   Traffic/     vehicles, the journey's lines and signs
   Names/       the names of the flat map
@@ -288,11 +290,26 @@ known bridges, at the height of each piece over its body (148,947 places) and as
 - **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along; Wiesen's middle arch is 55 m wide, not 20; Langwies stands on piers and not on its one great arch. The best known bridges can get models of their own, as the landmarks have.
 - A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body; `prove-bridges.py` fails when one lies in a landmark's model that does not stand for it. The footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. The Kirchenfeldbrücke's model stands for its three; what runs over it still takes its height from them. swisstopo's tiles hold
   each piece twice, once under its UUID and once under a "kml_…" name.
-- **Tunnels** need nothing: the land is closed over them, and the picture of the ground dashes them.
 - **Open**: 49 ends of roads and rails in the air where the survey's way just ends. Under the Polybahn's tracks the station file draws a bridge body of its own (`WorldStationMesh.ribbon`, where `onBridge`), a grey band where the landmark has its bridge already. By the Negrellisteg in Zürich the land's grid of 2 m
   smears the retaining wall into the tracks' space: 1.7 m beside the rail the land is up to 0.9 m above it. The first belongs to the stations, the second to the land.
 
 Retaining walls come later, from the same data.
+
+### Tunnels
+Over a tunnel the land is closed. At its mouth there is a front one looks into: `scripts/make-tunnels.py` finds where a railway or a road of swissTLM3D goes from the open into a tunnel or a gallery (4,942 ways on 4,226 fronts; tracks and tubes side by side
+share one), and fits each front into the land. swisstopo's terrain tiles have a step there, from the road to the top of the front, sharp to a metre: that says where the front stands, how far it is askew, how high and how wide it is and where walls hold the slope beside the way in. 3,866 fit (rail 1,531 of 1,585, road
+2,335 of 2,641); the others have no step in the land (galleries it leaves open, tunnels newer than it as the Eppenberg's) and stay as they were. Where the land is open over the first of a tunnel and steps up further in, the front stands there (20, as the Gubrist's and the Vue-des-Alpes').
+`Data/Map/tunnels.bin` (243 kB; `write` in the script tells how) has 3,600 fronts with 3,649 openings: without those of galleries, but with one where a gallery ends in the mountain. `scripts/prove-tunnels.py` reads it back, looks for known mouths, and with `--osm` compares it with OpenStreetMap's: of its mouths of tunnels longer than 40 m
+78 % (rail) and 71 % (road) have a front or a gallery's end within 30 m, 2 and 3 m off in the median, and of its avalanche galleries' 93 % and 96 %; most of the others are underpasses and stations below the ground.
+- **Measured** are place, height, direction, the front's outline, the way in and the way on inside. **Usual** and not measured is how wide and high the opening is, by what goes in: a track 5.4 m wide and 5.9 m high (narrow gauge 4.4 and 5.0), a motorway's tube 10.0 and 5.6, a road 8.4 and 5.0, a small one 5.0 and 4.4. Railways and roads deep
+  in the mountain have round openings, what was dug from above has a box; no map says it.
+- **The land opens** (`TunnelCuts`, `LandCut`): when a tile is read the way in is lowered to its floor up to the front, and behind the front the land is raised to its top where the step is too soft; coarser tiles a little further. The step itself, 0.25 m inside the front's wall, stays in the tile for whoever asks how high the land is, but its triangles are left out of the picture:
+  so one looks into the tube. The mesh stays closed at every level from 13 on, and two tiles are cut alike. A tile without a mouth is not touched.
+- **What is drawn** (`TunnelMesh`, `TunnelPart`): the wall with its coping, the walls beside the way in, the tube with its road or rails up to 36 m deep, darker the further in, down to a grey of the style. A tube that stands before its slope (74, as the Gotthard base tunnel's at Erstfeld and Bodio) has an outside too, for up to 220 m. Short tunnels are open to the other end.
+- **The ground's picture** (`TunnelGround`): OpenStreetMap has a mouth up to some 30 m before or behind the step. Before the front there is a road or a track, and no road goes up the slope over the tunnel. The dashes begin 60 m behind the front, and are the fainter the closer one is: they say where a tunnel goes, and do not cross out houses and meadows.
+- **Galleries** (`scripts/tunnel_galleries.py`, `TunnelMesh.roof`): swissTLM3D has 89 km of them as lines. The terrain tiles have their roofs as land, closed down to the open edge, sharp to a metre: from that come the back wall, the edge, the roof's height and which side is open, every 4 m. 65 km have one (some 520 galleries, in 755 pieces);
+  12 km have a roof but no open side and stay tunnels, over 4 km the land is open to both sides and nothing says what stands there. The roof goes out of the land from tile level 15 on, and the same roof is drawn as a slab with the way, the back wall and pillars below it. **Usual**, not measured: the ceiling (5.0 m over a road, 5.9 m over a railway, up to 2 m more
+  under a high roof) and the pillars, one every 5 m. What of a gallery the land has open and the survey says is one (some 8 km) has a roof of usual width.
 
 What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it stands, never the land itself: a station's rails (`WorldRails`), else a deck
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.

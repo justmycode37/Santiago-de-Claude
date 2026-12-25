@@ -90,6 +90,8 @@ nonisolated struct GroundStyle: Sendable {
         s.layers.removeAll { $0.name == "hachure" || $0.name == "building_casing" }
         for i in s.layers.indices where s.layers[i].name == "building" { s.layers[i].opacity = curve([(13, 0), (13.5, 1), (14.2, 1), (14.8, 0.35)]) }
         for i in s.layers.indices where s.layers[i].name.hasPrefix("boundary") { s.layers[i].width = .value(.number(1.4)) }
+        // Where a tunnel goes is a hint, not a line across meadows and houses: the closer, the fainter, as its front is seen then.
+        for i in s.layers.indices where s.layers[i].name.hasPrefix("tunnel") { s.layers[i].opacity = curve(s.layers[i].name.hasSuffix("pedestrian") ? [(14, 0), (15, 0.35), (16.5, 0.2)] : [(11, 0.7), (13, 0.5), (15, 0.3), (16.5, 0.2)]) }
         // (a width of so many points is a road's when one stands on it: paths, trails and the dashes of tunnels stay as narrow as a path is)
         for i in s.layers.indices where s.layers[i].from == "transportation" && !s.layers[i].isArea && (s.layers[i].dash != nil || s.layers[i].name.hasSuffix("pedestrian")) { s.layers[i].widest = 1.5 }
         s.soften(dark, curve, grey)
