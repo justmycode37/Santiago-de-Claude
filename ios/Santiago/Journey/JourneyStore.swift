@@ -537,14 +537,15 @@ final class JourneyStore {
     /// - Parameters:
     ///   - trip: from where they are, by what is still ahead (`FollowedTrip.ahead`)
     ///   - isFromHere: they are on the way, at a place GPS has told
-    func replan(_ trip: FollowedTrip, isFromHere: Bool) {
-        let back = pageNow
+    ///   - leaving: the journey has not begun, and leaves then: the time that was asked for stays, or is this where the page is on another trip
+    func replan(_ trip: FollowedTrip, isFromHere: Bool, leaving: Double? = nil) {
+        let back = pageNow, wanted = leaving.map { isOnPage(trip) ? query : TimeQuery(date: Date(timeIntervalSince1970: $0)) }
         put(trip)
         // (neither their position nor the trip's start is known: there is nothing to plan from)
         if app.origin == nil, detour?.from == nil { return goBack(to: back) }
         // (another way for them, not the link's journey or onto their friend's trip again)
         forgetLink()
-        query = TimeQuery()
+        query = wanted ?? TimeQuery()
         // (the way down to the valley is behind them, or they never took it)
         if isFromHere, detour?.from != nil { detourKey = nil }
         plan(keepSelection: false, back: back)
