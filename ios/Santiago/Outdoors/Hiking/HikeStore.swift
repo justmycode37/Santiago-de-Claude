@@ -108,8 +108,10 @@ final class HikeStore {
     /// The app's own folders, once as it starts: this store is made anew whenever its view is, and by then a file may wait to be read, or be with the
     /// share sheet.
     private nonisolated static let tidied: Void = {
+        #if os(iOS) // (on a Mac only the tests run, and these would be the folders of whoever runs them)
         tidy(OutdoorFiles.folder, inbox: appInbox, now: Date())
         dropExports()
+        #endif
     }()
 
     /// What nobody comes back for. A file that waited for the add-on is known only until the app ends; a list that was set aside is there for a
