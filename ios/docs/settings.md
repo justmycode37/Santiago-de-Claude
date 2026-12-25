@@ -57,6 +57,7 @@ are fetched when chosen. A change shows at once, without a restart.
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.
   What does not come is asked for after ever longer pauses (20 s, doubling to an hour), and never offline or out of sight. A text whose answer is
   empty (Google sends some when it is asked much) likewise, but five times at most: then it stays English until the next start.
+  So does a text whose answer has a link the text has not.
   Without a connection it says so and stays with the last language. A set of strings files is written elsewhere and moved into place whole; where that fails (a full
   disk) the one before stays in use, and it is tried again like an answer that did not come. The list of texts is read only when such a language is loaded.
 - Google sees each text on its own and may take it for something else: "Bay" was the sea's, "Coaches" a team's trainers, "Board 18:02" a

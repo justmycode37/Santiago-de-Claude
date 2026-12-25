@@ -59,6 +59,20 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertNil(F.coaches(Kante_V1_Formation(), at: bern))
     }
 
+    func testSeatsAreAddedHoweverManyThereAre() throws {
+        func kind(_ first: UInt32, _ second: UInt32, restaurant: UInt32) throws -> TrainCoach.Kind {
+            var f = Kante_V1_Formation()
+            f.vehicles = [vehicle(1, [(bern, "A")]) { $0.seatsFirst = first; $0.seatsSecond = second; $0.restaurantPlaces = restaurant }]
+            return try XCTUnwrap(F.coaches(f, at: bern)?.first).kind
+        }
+        XCTAssertEqual(try kind(.max, 1, restaurant: 0), .coach)
+        XCTAssertEqual(try kind(.max, .max, restaurant: .max), .coach, "more seats than places to eat")
+        XCTAssertEqual(try kind(.max, 0, restaurant: .max), .restaurant)
+        XCTAssertEqual(try kind(10, 30, restaurant: 40), .restaurant, "as many places to eat as seats")
+        XCTAssertEqual(try kind(10, 31, restaurant: 40), .coach)
+        XCTAssertEqual(try kind(0, 0, restaurant: 0), .other)
+    }
+
     func testATrainThatTurnsAndOneThatIsPutTogether() throws {
         func v(_ p: UInt32, _ evn: String, _ s: String, _ from: String, _ to: String) -> Kante_V1_FormationVehicle {
             vehicle(p, [(bern, s)], evn: evn) { $0.seatsSecond = 100; $0.fromUic = from; $0.toUic = to }

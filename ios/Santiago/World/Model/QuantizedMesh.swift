@@ -16,6 +16,8 @@ nonisolated struct QuantizedMesh: Sendable {
     var sky = SIMD3<Float>(0, 0, 1)
 
     static let full: Float = 32767
+    /// Triangles at most: seven times as many as the largest tile has.
+    static let most = 500_000
 
     init(_ data: Data) throws {
         // (the head: the middle of the tile, low, high, a sphere round it, a point for the horizon)
@@ -52,7 +54,7 @@ nonisolated struct QuantizedMesh: Sendable {
             let wide = n > 65536
             if wide { at = (at + 3) & ~3 }
             let count = try u32() * 3, size = wide ? 4 : 2
-            guard count >= 3, at + count * size <= bytes else { throw Failure.damaged }
+            guard count >= 3, count <= Self.most * 3, at + count * size <= bytes else { throw Failure.damaged }
             // (each index is counted back from the highest so far: "high water mark")
             var next = 0, bad = false
             let from = at
