@@ -385,7 +385,7 @@ final class WorldMap: MapWorld {
                 return [line(WorldLine(ways: [s.on == .rope ? ropes.flatMap { hangs.way(EncodedPath(Polyline.encode(all, precision: Polyline.hopPrecision)), $0) } ?? all : all], trim: s.trim, tunnels: s.tunnels, on: s.on))]
             }
             let ways = p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings
-            guard s.on == .rope, let ropes else { return [line(WorldLine(ways: ways))] }
+            guard s.on == .rope, ropes != nil else { return [line(WorldLine(ways: ways))] }
             return Dictionary(grouping: ways) { way in
                 guard let ends = Self.ends(way) else { return Lift.land }
                 if lifts[ends] == nil { unknown.append(way) }
