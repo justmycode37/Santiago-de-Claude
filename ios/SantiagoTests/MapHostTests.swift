@@ -1296,16 +1296,19 @@ struct MapHostTests {
             model.takeCamera(follower) {}
             model.goAlong(zoom: 14.6, by: follower) { Self.hb }
             #expect(await until { host.leads && abs(host.frame.zoom - 12.6) < 0.01 && abs(host.frame.pitch - 45) < 0.1 })
-            host.debugHeld = true
-            #expect(await until { !host.leads })
-            host.debugLean()
-            #expect(abs(host.view.map.camera.pitch - 45) < 0.5, "a pinch begins")
-            host.debugTilted()
-            #expect(model.in3D)
-            host.debugHeld = false
-            #expect(await until { host.leads })
-            try? await Task.sleep(for: .milliseconds(300))
-            #expect(abs(host.frame.pitch - 45) < 0.5 && abs(host.frame.zoom - 12.6) < 0.05)
+            // (at once, while it is still on its way out of there, and again once it is there)
+            for when in ["at once", "later"] {
+                host.debugHeld = true
+                #expect(await until { !host.leads })
+                host.debugLean()
+                #expect(abs(host.view.map.camera.pitch - 45) < 0.5, "a pinch begins, \(when)")
+                host.debugTilted()
+                #expect(model.in3D)
+                host.debugHeld = false
+                #expect(await until { host.leads })
+                try? await Task.sleep(for: .seconds(2.5))
+                #expect(abs(host.frame.pitch - 45) < 0.5 && abs(host.frame.zoom - 12.6) < 0.05, "\(when): \(host.frame.pitch)°, zoom \(host.frame.zoom)")
+            }
             // where it is let go it is a map like any other: it may lie down as its zoom has it
             model.releaseCamera(follower)
             #expect(await until { host.frame.pitch < 40 })
