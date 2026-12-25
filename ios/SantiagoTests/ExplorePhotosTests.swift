@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import ImageIO
+import os
 import XCTest
 @testable import Santiago
 
@@ -59,6 +60,9 @@ final class ExplorePhotosTests: XCTestCase {
         let next = p.picks(for: [list[2], suggestion("ski:9", .lifts(open: nil, all: 4))], now: winter, before: p.picks(for: Array(list.prefix(3)), now: winter))
         XCTAssertEqual(next["ski:3"]?.photo.file, "c.jpg")
         XCTAssertEqual(next["ski:9"]?.photo.file, "a.jpg")
+        // the photo of a place on the page does not stand for another one there
+        let towns = try photos(activities: ["town": [photo("zug.jpg"), photo("other.jpg")]], places: ["trips/zug": photo("zug.jpg")]), both = [suggestion("trip:baar", .sight(kind: "town")), suggestion("trip:zug", .sight(kind: "town"))]
+        XCTAssertEqual(both.compactMap { towns.picks(for: both, now: winter)[$0.id]?.photo.file }, ["other.jpg", "zug.jpg"])
     }
 
     /// Offline: what cannot be loaded gives way to the next best, last to a photo of the kind, which is said to be one.
@@ -185,6 +189,30 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(PhotoGround(large)).pixels(in: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)).map(\.red).min() ?? 0, 0.9, "its left end")
     }
 
+    /// One is decoded at a time, and those nobody waits for any more not at all.
+    func testOneAfterTheOther() async {
+        let line = PhotoLine(), now = OSAllocatedUnfairLock(initialState: (running: 0, most: 0, done: 0))
+        await withTaskGroup(of: Int?.self) { group in
+            for i in 0..<12 {
+                group.addTask {
+                    await line.turn {
+                        now.withLock { $0.running += 1; $0.most = max($0.most, $0.running) }
+                        Thread.sleep(forTimeInterval: 0.005)
+                        now.withLock { $0.running -= 1; $0.done += 1 }
+                        return i
+                    }
+                }
+            }
+            var got = Set<Int>()
+            for await i in group { if let i { got.insert(i) } }
+            XCTAssertEqual(got, Set(0..<12))
+        }
+        XCTAssertEqual(now.withLock { $0.most }, 1)
+        let gone = Task { withUnsafeCurrentTask { $0?.cancel() }; return await line.turn { XCTFail("nobody waits for it"); return 1 } }
+        let none = await gone.value
+        XCTAssertNil(none)
+    }
+
     /// Every photo of the app, made ready for each place on the page, on a small and a large iPhone, on a white and a dark page: white is read
     /// on it wherever words stand, and its soft end is the page's own colour.
     func testWhiteIsReadOnEveryPhotoOfTheApp() throws {
@@ -195,27 +223,30 @@ final class ExplorePhotosTests: XCTestCase {
             ("weekend", CGSize(width: 300, height: 400), 200, false, 0), ("wide", CGSize(width: 362, height: 236), 62, true, 0),
             ("tile", CGSize(width: 175, height: 210), 62, true, 0), ("row", CGSize(width: 362, height: 204), 80, false, 0),
         ]
-        var seen = Set<String>(), looked = 0
-        for photo in p.activities.values.flatMap(\.self) + p.places.values.flatMap(\.self) where photo.isBundled && seen.insert(photo.file).inserted {
-            let source = try XCTUnwrap(CGImageSourceCreateWithURL(folder.appending(path: photo.file) as CFURL, nil), photo.file)
-            for place in places {
-                let f = 180 / place.size.height, cut = try XCTUnwrap(PhotoCrop.cut(source, focus: photo.focus, to: CGSize(width: place.size.width * f, height: 180)), photo.file)
-                let size = CGSize(width: cut.width, height: cut.height), ground = try XCTUnwrap(PhotoGround(cut))
-                for (page, contrast) in place.end > 0 || place.isFromTop ? [(1.0, PhotoShade.words), (0.08, PhotoShade.strong)] : [(1.0, PhotoShade.words)] {
-                    let end = place.end > 0 ? PhotoFinish.End(length: place.end, page: .init(red: page, green: page, blue: page)) : nil
-                    let finish = PhotoFinish.of(ground, image: size, in: place.size, words: place.words, isFromTop: place.isFromTop, clock: place.end > 0 ? 62 : 0, contrast: contrast, end: end)
-                    let made = try XCTUnwrap(finish.made(of: cut, in: place.size)), seen = try XCTUnwrap(PhotoGround(made, side: 180))
-                    let h = place.size.height, words = place.isFromTop ? CGRect(x: 0, y: 0, width: 1, height: place.words / h) : CGRect(x: 0, y: 1 - place.words / h, width: 1, height: (place.words - place.end) / h)
-                    let light = seen.pixels(in: words).map { PhotoShade.luminance($0.red, $0.green, $0.blue) }.sorted()
-                    XCTAssertGreaterThanOrEqual(PhotoShade.contrast(light[Int(Double(light.count - 1) * 0.98)]), contrast, "\(photo.file), \(place.name)")
-                    if end != nil {
-                        for q in seen.pixels(in: CGRect(x: 0, y: 0.998, width: 1, height: 0.002)) { XCTAssertEqual(q.green, page, accuracy: 0.02, "\(photo.file), \(place.name): a line at its foot") }
+        var names = Set<String>()
+        let all = (p.activities.values.flatMap(\.self) + p.places.values.flatMap(\.self)).filter { $0.isBundled && names.insert($0.file).inserted }
+        XCTAssertFalse(all.isEmpty)
+        // (hundreds of pictures: four at a time)
+        let wrong = OSAllocatedUnfairLock(initialState: [String]())
+        DispatchQueue.concurrentPerform(iterations: 4) { part in
+            for (i, photo) in all.enumerated() where i % 4 == part {
+                guard let source = CGImageSourceCreateWithURL(folder.appending(path: photo.file) as CFURL, nil) else { wrong.withLock { $0.append("\(photo.file) cannot be read") }; continue }
+                for place in places {
+                    let f = 180 / place.size.height, h = place.size.height
+                    guard let cut = PhotoCrop.cut(source, focus: photo.focus, to: CGSize(width: place.size.width * f, height: 180)), let ground = PhotoGround(cut) else { wrong.withLock { $0.append("\(photo.file), \(place.name): no picture") }; continue }
+                    for (page, contrast) in place.end > 0 || place.isFromTop ? [(1.0, PhotoShade.words), (0.08, PhotoShade.strong)] : [(1.0, PhotoShade.words)] {
+                        let end = place.end > 0 ? PhotoFinish.End(length: place.end, page: .init(red: page, green: page, blue: page)) : nil
+                        let finish = PhotoFinish.of(ground, image: CGSize(width: cut.width, height: cut.height), in: place.size, words: place.words, isFromTop: place.isFromTop, clock: place.end > 0 ? 62 : 0, contrast: contrast, end: end)
+                        guard let made = finish.made(of: cut, in: place.size), let seen = PhotoGround(made, side: 180) else { wrong.withLock { $0.append("\(photo.file), \(place.name): not made") }; continue }
+                        let words = place.isFromTop ? CGRect(x: 0, y: 0, width: 1, height: place.words / h) : CGRect(x: 0, y: 1 - place.words / h, width: 1, height: (place.words - place.end) / h)
+                        let light = seen.pixels(in: words).map { PhotoShade.luminance($0.red, $0.green, $0.blue) }.sorted(), got = PhotoShade.contrast(light[Int(Double(light.count - 1) * 0.98)])
+                        if got < contrast { wrong.withLock { $0.append("\(photo.file), \(place.name): \(got), not \(contrast)") } }
+                        if end != nil, seen.pixels(in: CGRect(x: 0, y: 0.998, width: 1, height: 0.002)).contains(where: { abs($0.green - page) > 0.02 }) { wrong.withLock { $0.append("\(photo.file), \(place.name): a line at its foot") } }
                     }
-                    looked += 1
                 }
             }
         }
-        XCTAssertGreaterThan(looked, 0)
+        XCTAssertEqual(wrong.withLock { $0 }.sorted(), [])
     }
 
     /// The end of a dark photo on a white page: light grows all the way down, no step in it, nothing grey between; blur only where it may be.

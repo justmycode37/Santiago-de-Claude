@@ -16,7 +16,7 @@ nonisolated struct PhotoShade: Equatable, Sendable {
     static let signs = 3.0
     /// The brightest specks left out, and a little more than asked for: the few pixels it is worked out on are means, and a lit wall has
     /// lighter stones than its mean.
-    static let share = 0.99, margin = 1.1
+    static let share = 0.99, margin = 1.06
 
     // MARK: Light
 
@@ -24,6 +24,9 @@ nonisolated struct PhotoShade: Equatable, Sendable {
     static func luminance(_ r: Double, _ g: Double, _ b: Double) -> Double { 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) }
     /// White on that.
     static func contrast(_ luminance: Double) -> Double { 1.05 / (luminance + 0.05) }
+
+    /// `linear` in steps, for thousands of pixels again and again.
+    private static let lights = (0..<4096).map { linear(Double($0) / 4095) }
 
     // MARK: How deep
 
@@ -37,9 +40,16 @@ nonisolated struct PhotoShade: Equatable, Sendable {
     /// The least that gives white its contrast on all of `ground`.
     static func needed(_ ground: some Collection<PhotoGround.Pixel>, hue: Double, contrast: Double = words) -> PhotoShade {
         guard !ground.isEmpty else { return none }
+        // (so light may a pixel be, and so many may be lighter)
+        let most = 1.05 / (contrast * margin) - 0.05, specks = ground.count - 1 - min(ground.count - 1, Int(Double(ground.count) * share))
         func holds(_ s: PhotoShade) -> Bool {
-            let all = ground.map { luminance($0.red * s.red, $0.green * s.green, $0.blue * s.blue) }.sorted()
-            return Self.contrast(all[min(all.count - 1, Int(Double(all.count) * share))]) >= contrast * margin
+            func light(_ v: Double) -> Double { lights[Int(min(1, max(0, v)) * 4095 + 0.5)] }
+            var over = 0
+            for p in ground where 0.2126 * light(p.red * s.red) + 0.7152 * light(p.green * s.green) + 0.0722 * light(p.blue * s.blue) > most {
+                over += 1
+                if over > specks { return false }
+            }
+            return true
         }
         if holds(none) { return none }
         var low = 0.0, high = 1.0
@@ -65,8 +75,8 @@ nonisolated struct PhotoGround: Equatable, Sendable {
         hue = Self.hue(pixels)
     }
 
-    /// Pixels of its longer side as the page uses it: fine enough for a patch of snow between two trees.
-    static let shown = 64
+    /// Pixels of its longer side as the page uses it: fine enough for the lamps of a Ferris wheel under a tile's name.
+    static let shown = 128
 
     init?(_ image: CGImage, side: Int = shown) {
         let f = Double(side) / Double(max(image.width, image.height, 1)), w = max(1, Int(Double(image.width) * f)), h = max(1, Int(Double(image.height) * f))

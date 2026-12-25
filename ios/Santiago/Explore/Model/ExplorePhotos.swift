@@ -170,10 +170,12 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
     /// - Parameter before: the last ones: a photo of a kind stays with its suggestion when others come and go
     func picks(for list: [Suggestion], now: Date, before: [String: Pick] = [:], without: Set<String> = [], missing: Set<String> = []) -> [String: Pick] {
         let stay = Dictionary(list.compactMap { s in before[s.id].flatMap { $0.isOfPlace || missing.contains($0.photo.file) ? nil : (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
-        var used = without.union(stay.values.map(\.photo.file)), out: [String: Pick] = [:]
+        // (their own first, so that none of them stands for another place at the same time)
+        let own = Dictionary(list.compactMap { s in s.isAsked ? nil : ofPlace(s.photoKeys, s.day ?? now, missing: missing).map { (s.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        var used = without.union(stay.values.map(\.photo.file)).union(own.values.map(\.file)), out: [String: Pick] = [:]
         for s in list {
             let day = s.day ?? now
-            if !s.isAsked, let own = ofPlace(s.photoKeys, day, missing: missing) {
+            if let own = own[s.id] {
                 out[s.id] = Pick(photo: own, isOfPlace: true)
             } else if let same = stay[s.id] {
                 out[s.id] = same
