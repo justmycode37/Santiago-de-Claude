@@ -35865,6 +35865,28 @@
         }
       }
     },
+    "Remind me of the last way home": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An den letzten Heimweg erinnern"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Me rappeler le dernier retour"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricordami l’ultimo rientro"
+          }
+        }
+      }
+    },
     "Remind me when to leave": {
       "localizations": {
         "de": {
@@ -35905,6 +35927,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Promemoria attivo"
+          }
+        }
+      }
+    },
+    "Reminder set for the last way home: cancel it": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erinnerung gesetzt für den letzten Heimweg: abschalten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappel activé pour le dernier retour : l’annuler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Promemoria attivo per l’ultimo rientro: annullalo"
           }
         }
       }

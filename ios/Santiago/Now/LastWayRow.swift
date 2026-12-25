@@ -29,7 +29,7 @@ struct LastWayRow: View {
         Button { toggle(l) } label: { Text(isSet ? "Reminder set" : "Remind me") }
             .buttonStyle(.chip(on: isSet, haptic: nil))
             .fixedSize()
-            .accessibilityLabel(isSet ? "Reminder set: cancel it" : "Remind me when to leave")
+            .accessibilityLabel(isSet ? "Reminder set for the last way home: cancel it" : "Remind me of the last way home")
     }
 
     private func toggle(_ l: LastWay) {
