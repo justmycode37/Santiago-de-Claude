@@ -333,6 +333,11 @@ final class WorldMap: MapWorld {
     var isWhole: Bool { renderer.isDone(alone: isOffline || !door.isOpen) }
     var isBare: Bool { renderer.isBare }
     func stop() { renderer.stop() }
+    func goAlong(with lead: WorldLead) { renderer.follow(lead) }
+    func away(from shot: MapShot, pace: SIMD2<Double>) -> Double {
+        guard renderer.blend > 0, let host else { return 0 }
+        return WorldAnchor.back(shot, height: Double(host.view.bounds.height), view: renderer.camera?.fieldOfView ?? MapCamera.view, plane: renderer.plane, pace: pace) { renderer.context.height(at: $0) }
+    }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
 

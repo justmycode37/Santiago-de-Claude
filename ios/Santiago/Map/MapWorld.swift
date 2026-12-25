@@ -52,7 +52,7 @@ protocol MapWorld: AnyObject {
     /// The map stands still: where its middle has to be, and its zoom, for the middle of the screen to lie on the land. The picture
     /// is the same from there, so the map goes there at once. nil: it is right as it is.
     func rest() -> (center: CLLocationCoordinate2D, zoom: Double)?
-    /// The camera is on its way there, for so many seconds (0: it is there), evenly where it follows something.
+    /// The camera is on its way there, for so many seconds (0: it is there), evenly where it follows something: then this is where that stands.
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool)
     /// The map sleeps behind another page (`MapModel.isAsleep`), or is seen again.
     func asleep(_ now: Bool)
@@ -62,6 +62,10 @@ protocol MapWorld: AnyObject {
     var isWhole: Bool { get }
     /// It lies over the map, and somewhere its ground has nothing yet, neither a picture of its own nor the flat map's.
     var isBare: Bool { get }
+    /// The camera goes along with something that stands so high: said in every frame, and `.none` when it does so no more. What it goes along with stays in the middle of the screen, on a climb too.
+    func goAlong(with lead: WorldLead)
+    /// How much further away than this, in steps of zoom, a camera that follows something has to be to be above the land. - Parameter pace: where that goes, metres a second east and north
+    func away(from shot: MapShot, pace: SIMD2<Double>) -> Double
     /// A finger has stopped the camera on its way.
     func stop()
     /// The most the map may tilt now: with more, the camera would be inside a mountain.
@@ -85,6 +89,8 @@ extension MapWorld {
     var standVersion: Int { landVersion }
     var drives: Double { 0 }
     var takes: Bool { false }
+    func goAlong(with lead: WorldLead) {}
+    func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { 0 }
     func drive(_ t: Traffic, now: Bool) {}
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? { nil }
 }

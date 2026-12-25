@@ -47,11 +47,16 @@ nonisolated struct MapDolly: Sendable {
     private var easing: Easing<Point>
     /// top, left, bottom, right
     private var room: SIMD4<Double>, roomEasing: Easing<SIMD4<Double>>
+    /// How much further away it is to be than its zoom says, in steps of zoom: out of the way of a mountain (`WorldAnchor.back`).
+    private var out = 0.0, outEasing = Easing<SIMD2<Double>>(takes: 0.5)
     private var t: Double
 
-    /// A camera that rests.
-    init(_ shot: MapShot, insets: SIMD4<Double>, at t: Double) {
-        rail = .still(Self.point(shot))
+    /// A camera that rests. - Parameter lift: how much of its zoom is `lift`
+    init(_ shot: MapShot, insets: SIMD4<Double>, lift: Double = 0, at t: Double) {
+        var p = Self.point(shot)
+        p[2] += lift
+        out = lift
+        rail = .still(p)
         easing = Easing(takes: 0.5)
         (room, roomEasing) = (insets, Easing(takes: 0.5))
         self.t = t
@@ -77,22 +82,31 @@ nonisolated struct MapDolly: Sendable {
 
     var shot: MapShot {
         let p = goal.at + easing.left, heading = p[3].truncatingRemainder(dividingBy: 360)
-        return MapShot(center: .init(latitude: MapFit.latitude(mercatorY: p[1]), longitude: p[0] * 360 - 180), zoom: p[2],
+        return MapShot(center: .init(latitude: MapFit.latitude(mercatorY: p[1]), longitude: p[0] * 360 - 180), zoom: p[2] - lift,
                        heading: heading < 0 ? heading + 360 : heading, pitch: max(0, p[4]))
     }
     var insets: SIMD4<Double> { room + roomEasing.left }
+    /// How much further away it is now than its own zoom has it.
+    var lift: Double { out + outEasing.left.x }
+    /// Metres a second to the east and to the north, of what it goes along with or on its even way; else zero.
+    var pace: SIMD2<Double> {
+        let g = goal, metre = MapZoom.equatorM * cos(MapFit.latitude(mercatorY: g.at[1]) * .pi / 180)
+        return SIMD2(g.pace[0], -g.pace[1]) * metre
+    }
 
     var goesAlong: Bool { if case .along = rail { true } else { false } }
 
     /// It has come to where it was sent: less than a fifth of a point is missing.
-    var isThere: Bool {
+    var isThere: Bool { isBeside && abs(outEasing.left.x) < 0.0004 }
+    /// The same, but it may still go out of the way of a mountain, or come back from there.
+    var isBeside: Bool {
         if case .line(_, _, _, let end) = rail, t < end { return false }
         let p = easing.left, points = MapZoom.tile * pow(2, goal.at[2])
         return hypot(p[0], p[1]) * points < 0.2 && abs(p[2]) < 0.0004 && abs(p[3]) < 0.02 && abs(p[4]) < 0.02 && roomEasing.left.max() < 0.2 && roomEasing.left.min() > -0.2
     }
 
     /// The last fifth of a point.
-    mutating func arrive() { (easing.left, easing.pace, roomEasing.left, roomEasing.pace) = (.zero, .zero, .zero, .zero) }
+    mutating func arrive() { (easing.left, easing.pace, roomEasing.left, roomEasing.pace, outEasing.left, outEasing.pace) = (.zero, .zero, .zero, .zero, .zero, .zero) }
 
     // MARK: Where it goes
 
@@ -135,8 +149,10 @@ nonisolated struct MapDolly: Sendable {
 
     /// Softly to a stand, the way it goes: along with nothing any more.
     mutating func halt() {
-        let was = goal, at = was.at + easing.left, pace = was.pace + easing.pace
-        var to = was.at
+        // (as far away as it is: that is its zoom now)
+        let was = goal, further = Point(0, 0, lift, 0, 0, 0, 0, 0), at = was.at + easing.left - further, pace = was.pace + easing.pace
+        var to = was.at - further
+        (out, outEasing.left, outEasing.pace) = (0, .zero, .zero)
         easing = Easing(takes: 0.9)
         easing.pace = pace
         let run = easing.run
@@ -152,6 +168,13 @@ nonisolated struct MapDolly: Sendable {
         room = insets
     }
 
+    /// So much further away, to be out of a mountain. - Parameter takes: 0: at once
+    mutating func set(lift: Double, takes: Double) {
+        outEasing.set(takes: takes)
+        if takes > 0 { outEasing.left.x += out - lift } else { (outEasing.left, outEasing.pace) = (.zero, .zero) }
+        out = lift
+    }
+
     // MARK: On
 
     /// To the next frame. `place`: where that is which it goes along with, nil while nobody knows.
@@ -160,7 +183,7 @@ nonisolated struct MapDolly: Sendable {
         t = now
         // (after a pause everything is where it belongs)
         guard dt < 1 else {
-            (easing.left, easing.pace, roomEasing.left, roomEasing.pace) = (.zero, .zero, .zero, .zero)
+            arrive()
             if case .along(let view, let at, let isSeen, _) = rail { rail = .along(view: view, at: place.map(Self.at) ?? at, isSeen: isSeen || place != nil, pace: nil) }
             return
         }
@@ -168,6 +191,7 @@ nonisolated struct MapDolly: Sendable {
         let glides = min(dt, Self.longest)
         easing.step(glides)
         roomEasing.step(glides)
+        outEasing.step(glides)
         guard case .along(let view, let was, let isSeen, let pace) = rail, let place else { return }
         let p = Self.at(place)
         guard isSeen else {

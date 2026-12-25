@@ -156,6 +156,12 @@ nonisolated final class VehicleLayout {
         stepped[v.id] = clock
     }
 
+    /// Whether one that is drawn as a mark is in a tunnel, as OpenStreetMap says.
+    func isUnder(_ v: MapVehicle) -> Bool {
+        guard let tunnels, let s = shown[v.id] else { return false }
+        return tunnels.isUnder(s.coordinate, s.coordinate, v.hop.mode)
+    }
+
     /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it. Of a mark that is where they have it.
     func middle(of v: MapVehicle) -> CLLocationCoordinate2D? {
         guard let s = shown[v.id] else { return nil }
