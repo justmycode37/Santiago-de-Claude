@@ -57,10 +57,9 @@ final class LastWayStore {
             return Place(here: app.location.goodFix.map { LatLon($0.coordinate) }, destination: to.map(LatLon.init), isUnderWay: tracking.isTracking && !tracking.isArrived,
                          fixes: app.location.recentFixes.compactMap(LiveFix.init))
         }
-        self.say = say ?? { _ in }
-        if say == nil {
-            // (it opens what it says)
-            self.say = { [weak search] text in search?.flash(text, .hint, button: String(localized: "Show")) { [weak live] in live?.openLastWay?() } }
+        // (it opens what it says)
+        self.say = say ?? { [weak search, weak live] text in
+            search?.flash(text, .hint, button: String(localized: "Show")) { live?.openLastWay?() }
         }
         live.openLastWay = { [weak self] in self?.open() }
         #if DEBUG
