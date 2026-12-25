@@ -173,12 +173,6 @@ def rides():
     return json.loads(_kept("rides-2027.json", _rides).read_text())
 
 
-def funiculars():
-    """Places on the tracks and at the ends of all funiculars, which the timetable has as cableways too: `funiculars.txt`, and the BAV's."""
-    db = sqlite3.connect(f"file:{_kept('bav.gpkg', lambda: _get(BAV))}?mode=ro", uri=True)
-    return np.array([_shape(g) for g, in db.execute("select t.geom from Station t join Anlage a on t.rAnlage = a.xtf_id where Bahntyp = 'Standseilbahn'")])
-
-
 if __name__ == "__main__":
     ropes, lines = surveyed(), federal()
     print(len(lines), "lines of the BAV,", sum(len(l["supports"]) for l in lines), "supports;", len(ropes), "ropes of swissTLM3D;", *(len(x) for x in mapped()), "lines and pylons of OpenStreetMap;", len(stops()), "stops")
