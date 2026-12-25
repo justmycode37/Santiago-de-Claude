@@ -281,9 +281,9 @@ final class TileFeed {
         }
         // 2. Network lane: seats counted per host so one host (e.g. 3d.geo.admin.ch) never occupies global seats while
         // another host (vectortiles.geo.admin.ch) sits idle, and a quarter of shared hosts is reserved for slow (house) tiles.
-        // While visible ground is bare and urgent `isGround` tiles (`rank < 200`) are fetching or runnable on the network, briefly trim
-        // `3d.geo.admin.ch` concurrency (for at most `groundPriorityTimeout` s after the last ground tile arrived) so base/relief finish first on 4G;
-        // failed, empty, paused, cancelled, covered (`isGroundBare == false`), or stalled ground requests reopen all 16 seats automatically.
+        // While visible ground is bare and urgent `isGround` covers/roots (`rank < 50`) are fetching or runnable on the network, briefly trim
+        // `3d.geo.admin.ch` concurrency to 8 (4 fast terrain + 4 slow near buildings, for at most `groundPriorityTimeout` s after the last ground tile arrived)
+        // so base/relief finish first on 4G without starving Wave-1 terrain or first houses; failed, empty, paused, cancelled, covered, or stalled ground reopens all 16 seats automatically.
         let rawUrgentGround = !isConstrained && isGroundBare && (
             groundLoads.contains { what in
                 loads[what].map { load in
@@ -324,7 +324,7 @@ final class TileFeed {
             let globalFree = max(0, netCap - netRunning)
             guard globalFree > 0 else { break }
             let hostCap: Int
-            if host == "3d.geo.admin.ch" { hostCap = min(netCap, isConstrained ? 4 : hasUrgentGround ? 6 : 16) }
+            if host == "3d.geo.admin.ch" { hostCap = min(netCap, isConstrained ? 4 : hasUrgentGround ? 8 : 16) }
             else if host.isEmpty { hostCap = netCap }
             else { hostCap = min(netCap, isConstrained ? 3 : 8) }
             let hRunning = hostRunning[host] ?? 0
