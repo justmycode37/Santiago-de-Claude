@@ -206,6 +206,24 @@ final class AddonsTests: XCTestCase {
         XCTAssertFalse(Addons(defaults: d).isInstalled(.events))
     }
 
+    func testAChoicePutAsideStaysForAMonth() {
+        let d = defaults(), bad = Data("nonsense".utf8), aside = Stored.damaged(Addons.key)
+        d.set(bad, forKey: Addons.key)
+        let a = Addons(defaults: d, existingDevice: true)
+        a.remove(.events)
+        let saved = d.data(forKey: Addons.key)
+        func start(after days: Double) -> [String: Bool] {
+            d.set(Date().timeIntervalSince1970 - days * 86_400, forKey: aside + ".since")
+            return Addons(defaults: d, existingDevice: false).on
+        }
+        XCTAssertEqual(start(after: 29), a.on)
+        XCTAssertEqual(d.data(forKey: aside), bad)
+        XCTAssertEqual(start(after: 31), a.on)
+        XCTAssertNil(d.object(forKey: aside))
+        XCTAssertNil(d.object(forKey: aside + ".since"))
+        XCTAssertEqual(d.data(forKey: Addons.key), saved, "the choice is as it was")
+    }
+
     func testGetSwitchRemove() {
         let d = defaults()
         let a = Addons(defaults: d, existingDevice: false)

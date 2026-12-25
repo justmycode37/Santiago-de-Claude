@@ -14,9 +14,10 @@ final class Addons {
     /// - Parameter existingDevice: the first start on a device that had been used before the add-ons (the introduction
     ///   was done) gets all of them, so nobody loses a feature; a new device gets none until it picks them.
     ///
-    /// Nothing is written here: that nothing was found is no reason to write over it. (`keepNone` does it for a new device.)
+    /// No choice is written here: that nothing was found is no reason to write over it. (`keepNone` does it for a new device.)
     init(defaults: UserDefaults = .standard, existingDevice: Bool? = nil) {
         self.defaults = defaults
+        Stored.dropOldCopy(defaults, Self.key)
         if let data = defaults.data(forKey: Self.key), let saved = Self.parse(data) {
             on = saved
         } else {
@@ -61,7 +62,7 @@ final class Addons {
 
     private func save() {
         // (one that could not be read)
-        if let old = defaults.data(forKey: Self.key), Self.parse(old) == nil { defaults.set(old, forKey: Stored.damaged(Self.key)) }
+        if let old = defaults.data(forKey: Self.key), Self.parse(old) == nil { Stored.putAside(old, defaults, Self.key) }
         if let data = Self.data(on) { defaults.set(data, forKey: Self.key) }
     }
     private static func data(_ on: [String: Bool]) -> Data? {
