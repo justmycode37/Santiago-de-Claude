@@ -137,6 +137,21 @@ enum JourneyScenes {
                 app.detent = .half
             }
         },
+        // the way through a station between two trains: "Oberdiessbach>Zug@Luzern", tilted: "…@Luzern/3d"
+        "journey-change": { app, text in
+            let parts = text.split(separator: "@").map(String.init), at = (parts.last ?? "").split(separator: "/").map(String.init)
+            await list(app, parts.first ?? "")
+            func change(_ t: JourneyTimeline?) -> JourneyStep? { t?.steps.first { s in s.kind == .change && s.from.map { t!.rides[$0].to.stopName == at.first } ?? false } }
+            guard let j = app.journeys.journeys.first(where: { change(app.journeys.timelines[$0.id]) != nil }) else { return }
+            app.journeys.select(j)
+            app.open(.journeyDetail(j.id))
+            app.detent = .half
+            for _ in 0..<60 where change(app.journeys.timelines[j.id])?.isStations != true { try? await Task.sleep(for: .milliseconds(250)) }
+            guard let st = change(app.journeys.timelines[j.id]), let a = st.off, let b = st.on else { return }
+            // (its middle in the free part of the map, above the sheet)
+            let tilt = at.last == "3d" ? 50.0 : 0
+            app.map.setCamera(center: .init(latitude: (a.latitude + b.latitude) / 2 - 0.0008, longitude: (a.longitude + b.longitude) / 2), zoom: 16.6, heading: 0, pitch: tilt, duration: 0)
+        },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash
         "board": { app, stop in
