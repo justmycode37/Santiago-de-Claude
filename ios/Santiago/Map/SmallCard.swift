@@ -72,7 +72,7 @@ struct SmallSheetCard: View {
         case .addons: SmallCard(Text("Add-ons"), onClose: close)
         case .stations3D: SmallCard(Text("Stations in 3D"), onClose: close)
         case .explore(let list): SmallCard(Text(list.title), onClose: close)
-        case .tracking, .station3D, .station3DWalk: EmptyView() // (the guide's lowest height is a layout of its own; the others are not in the sheet)
+        case .tracking, .station3D, .station3DWalk, .suggestion: EmptyView() // (the guide's lowest height is a layout of its own; the others are not in the sheet)
         }
     }
 

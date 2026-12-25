@@ -113,6 +113,7 @@ final class SearchStore {
         history.whenCleared = { [weak self] in
             self?.closeNotice() // (its "Undo" may be of what is erased now)
             PlaceImages.forget()
+            ExploreGallery.shared.forget()
             NowKept.forget()
             OutsideMemory.clear()
         }
@@ -428,6 +429,15 @@ final class SearchStore {
             planFromHere(to: Self.pin(at, title: known).appPlace)
         }
         return true
+    }
+
+    /// Plans the trip there from where you are, for the time that was said beside it (a suggestion of Explore).
+    func planFromHere(to place: AppPlace, at query: JourneyTimeQuery) {
+        guard let app, let ends else { return }
+        ends.startAfresh()
+        let isTrip = ends.choose(place)
+        if isTrip { app.journeys.query = query }
+        showJourneys(isTrip)
     }
 
     /// Plans the trip there from where you are, now, whatever was planned before: also where the same trip is on show from earlier.

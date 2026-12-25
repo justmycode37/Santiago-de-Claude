@@ -1,7 +1,30 @@
 # Explore
 
-The third page ([layout.md](layout.md)): what one can do today and at the weekend, each with why, when to leave and how long the way is, and below it large tiles, each opening a list. No map; what
+The third page ([layout.md](layout.md)): what one can do today and at the weekend, each on a large photo, with when to leave and how long the way is, and between them large tiles, each opening a list. No map; what
 needs one opens it.
+
+## The page
+
+- **The cover** (`ExploreCover`): what is good for today, one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
+  one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
+  Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised.
+- It is as high as leaves the first tile, over the whole width, its name above the strip: at rest the strip lies over one photo only, on every iPhone. With very large text the cover has all of that room, and its line and its note go before the rest.
+- **Before the choice is made**, and where there is nothing more for today, it shows what the season is best for. A card that still waits for its answer has a photo of the kind and grey words, and cannot be tapped.
+- "Explore" is not written on it; VoiceOver has it as the page's heading.
+- **The clock and the menu's button** are white as long as a photo lies under the clock (`UnderClock`, `AppModel.isTopOnPhoto`).
+
+## The photos
+
+`Resources/Data/Explore/photos.json` says which there are (`ExplorePhotos`): of activities and kinds, and of places by the file and id of the data ("ski/murren-schilthorn"), each with author, licence, page, the point every crop keeps in
+sight, its tone, its season and, where checked, one line in each of the app's languages.
+
+- **Which one**: the place's own, of the season; else one of its kind, no photo twice as long as there are others. A photo of another place never stands for this one: VoiceOver says "The photo is an example.", and the card's credit "Example photo". Events
+  always have one of the kind, never the organiser's.
+- **Where from**: the activities and the places most likely suggested are in the app, the others come from Wikimedia Commons when they are shown, at most 40 MB of them stay in the caches (erased with the search history). Not in Low Data Mode; there and offline, what is not kept gives way to a photo of the kind.
+- **Memory**: only the part that is shown is decoded, at its size (`PhotoCrop.cut`), beside the main thread; what is on no card any more is held up to 32 MB. The first one is made before the page is opened.
+- **White on it** (`PhotoShade`): behind the words, and only there, the photo is multiplied by a deep colour of its own hue, as deep as white needs on the pixels that lie there: 4.5 : 1, with Increase Contrast 7 : 1. No grey, no blur. `ExplorePhotosTests` works
+  it out for every photo in the app at every crop.
+- **Whose**: "Photo: author, licence" on the opened suggestion, a link to its page; all of them in Settings › Acknowledgements › Wikimedia Commons.
 
 ## Where the suggestions come from
 
@@ -71,5 +94,7 @@ Settings › Privacy says all of this.
 - **Castles and sights without opening hours**: many are somebody's home, and nothing says which.
 - **Events on certain weekdays** ("Thursdays"): their dates are in words, holidays not said. They are in the list.
 - **Weather and snow**: the app has no source for them, so skiing is suggested by season, hours and lifts, and never as "with snow".
+
+For pictures with other photos: `-santiago.explore-photos <folder>` with a `photos.json` of its own; `-santiago.explore-turns YES` lets the cover turn by itself.
 
 Scenes: `explore`, `explore:2027-07-15T09:00`, `explore-first` (no add-ons), `explore-waiting` (the grey rows, held), `explore-list:hikes` (`ski`, `mtb`, `trips`).

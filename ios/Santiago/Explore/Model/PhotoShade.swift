@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 
 /// The shade under white words on a photo: the photo multiplied by a deep colour of its own, blue over snow, green over a lake, so that it
 /// goes on to its edge with all it shows. Only as deep as the words need on this very photo.
@@ -11,6 +12,8 @@ nonisolated struct PhotoShade: Equatable, Sendable {
 
     /// White words have to have this much contrast (WCAG AA), and with Increase Contrast that (AAA).
     static let words = 4.5, strong = 7.0
+    /// The clock and the signs beside it, large and bold.
+    static let signs = 3.0
     /// The brightest specks left out, and a little more than asked for, as the screen rounds.
     static let share = 0.99, margin = 1.06
 
@@ -90,7 +93,8 @@ nonisolated struct PhotoGround: Equatable, Sendable {
         return (y0..<y1).flatMap { pixels[($0 * width + x0)..<($0 * width + x1)] }
     }
 
-    /// The mean of the hues, each by how much colour it has; without any, the blue of a shadow.
+    /// The mean of the hues, each by how much colour it has; without any, the blue of a shadow. (A grey sky often leans to violet: as a
+    /// shade that would be a colour nobody sees in the photo.)
     private static func hue(_ pixels: [Pixel]) -> Double {
         var x = 0.0, y = 0.0, sum = 0.0
         for p in pixels {
@@ -101,7 +105,16 @@ nonisolated struct PhotoGround: Equatable, Sendable {
         }
         guard sum > 0.02 * Double(max(1, pixels.count)), hypot(x, y) > 0.1 * sum else { return 0.58 }
         let h = atan2(y, x) / (2 * .pi)
-        return h < 0 ? h + 1 : h
+        let hue = h < 0 ? h + 1 : h
+        return (0.62...0.86).contains(hue) ? 0.6 : hue
+    }
+}
+
+nonisolated extension ExplorePhoto {
+    /// Its tone in numbers.
+    var pixel: PhotoGround.Pixel {
+        let v = Int(tone.dropFirst(), radix: 16) ?? 0x6B7780
+        return PhotoGround.Pixel(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
     }
 }
 
@@ -126,5 +139,24 @@ nonisolated enum PhotoCrop {
     static func pixels(of image: CGSize, in place: CGSize, scale: CGFloat) -> Int {
         let f = frame(of: image, focus: CGPoint(x: 0.5, y: 0.5), in: place)
         return Int((max(f.width, f.height) * scale).rounded(.up))
+    }
+
+    /// The part that fills a place of so many pixels, and no more of the photo: a wide one behind a tall card would take three times the
+    /// memory. Smaller where the photo has less.
+    static func cut(_ source: CGImageSource, focus: CGPoint, to place: CGSize) -> CGImage? {
+        guard place.width >= 1, place.height >= 1, let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = about[kCGImagePropertyPixelWidth] as? CGFloat, let h = about[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
+        let lies = (about[kCGImagePropertyOrientation] as? Int ?? 1) > 4, asked = pixels(of: lies ? CGSize(width: h, height: w) : CGSize(width: w, height: h), in: place, scale: 1)
+        let side = min(asked, Int(max(w, h)))
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side,
+        ] as CFDictionary) else { return nil }
+        let f = CGFloat(side) / CGFloat(asked), out = CGSize(width: max(1, (place.width * f).rounded()), height: max(1, (place.height * f).rounded()))
+        guard let c = CGContext(data: nil, width: Int(out.width), height: Int(out.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        let r = frame(of: CGSize(width: image.width, height: image.height), focus: focus, in: out)
+        c.interpolationQuality = .high
+        c.draw(image, in: CGRect(x: r.minX, y: out.height - r.maxY, width: r.width, height: r.height))
+        return c.makeImage()
     }
 }

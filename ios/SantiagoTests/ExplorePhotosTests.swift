@@ -57,7 +57,33 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertNotNil(got["ski:4"], "then one again")
     }
 
+    /// Offline: what cannot be loaded gives way to the next best, last to a photo of the kind, which is said to be one.
+    func testWhatCannotBeLoaded() throws {
+        let p = try photos(activities: ["ski": [photo("a.jpg"), photo("b.jpg")]], places: ["ski/1": ["winter": photo("w.jpg"), "summer": photo("s.jpg")]])
+        let ski = suggestion("ski:1", .lifts(open: nil, all: 4))
+        func file(_ missing: Set<String>) -> [String]? { p.picks(for: [ski], now: winter, missing: missing)[ski.id].map { [$0.photo.file, "\($0.isOfPlace)"] } }
+        XCTAssertEqual(file([]), ["w.jpg", "true"])
+        XCTAssertEqual(file(["w.jpg"]), ["s.jpg", "true"])
+        XCTAssertEqual(file(["w.jpg", "s.jpg"]), ["a.jpg", "false"])
+        XCTAssertEqual(file(["w.jpg", "s.jpg", "a.jpg"]), ["b.jpg", "false"])
+        XCTAssertNil(file(["w.jpg", "s.jpg", "a.jpg", "b.jpg"]))
+    }
+
+    /// One that may still go again has no photo of its own yet.
+    func testOneThatIsStillAskedAbout() throws {
+        let p = try photos(activities: ["ski": [photo("kind.jpg")]], places: ["ski/1": photo("own.jpg")])
+        var ski = suggestion("ski:1", .lifts(open: nil, all: 4))
+        ski.isAsked = true
+        XCTAssertEqual(p.picks(for: [ski], now: winter)[ski.id]?.photo.file, "kind.jpg")
+    }
+
     // MARK: Whose, and where from
+
+    func testEveryPhotoIsNamedOnce() throws {
+        let p = try photos(activities: ["ski": [photo("b_c.jpg"), photo("a.jpg")]], places: ["ski/1": photo("a.jpg"), "ski/2": photo("d.jpg", ["source": ""])])
+        XCTAssertEqual(p.credits.map(\.title), ["a", "b c"])
+        XCTAssertEqual(p.credits.first?.credit, "Ann, CC BY 4.0")
+    }
 
     func testCreditAndAddress() throws {
         let p = try XCTUnwrap(photos(activities: ["ski": photo("x.jpg", ["commons": "File:Mürren & Eiger (1).jpg"])]).activities["ski"]?.first)
@@ -121,6 +147,23 @@ final class ExplorePhotosTests: XCTestCase {
         let part = PhotoCrop.part(of: wide, focus: CGPoint(x: 0.5, y: 0.5), in: tall, under: CGRect(x: 0, y: 400, width: 400, height: 200))
         XCTAssertEqual(part.minY, 2.0 / 3, accuracy: 0.001)
         XCTAssertEqual(part.width, 400.0 / 900, accuracy: 0.001)
+    }
+
+    /// A wide photo behind a tall card: only that part is kept, around its focus, never larger than the photo is.
+    func testOnlyWhatIsShownIsKept() throws {
+        let c = try XCTUnwrap(CGContext(data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        c.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+        c.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)); c.fill(CGRect(x: 200, y: 0, width: 100, height: 200))
+        let data = NSMutableData(), to = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(to, try XCTUnwrap(c.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(to))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data, nil))
+        let small = try XCTUnwrap(PhotoCrop.cut(source, focus: CGPoint(x: 0.9, y: 0.5), to: CGSize(width: 50, height: 100)))
+        XCTAssertEqual([small.width, small.height], [50, 100])
+        XCTAssertGreaterThan(try XCTUnwrap(PhotoGround(small)).pixels(in: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)).map(\.blue).min() ?? 0, 0.9, "its right end")
+        let large = try XCTUnwrap(PhotoCrop.cut(source, focus: CGPoint(x: 0.1, y: 0.5), to: CGSize(width: 500, height: 1000)))
+        XCTAssertEqual([large.width, large.height], [100, 200])
+        XCTAssertGreaterThan(try XCTUnwrap(PhotoGround(large)).pixels(in: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)).map(\.red).min() ?? 0, 0.9, "its left end")
     }
 
     /// Every photo of the app, as each place on the page crops it, on a small and a large iPhone: worked out on the coarse picture as the

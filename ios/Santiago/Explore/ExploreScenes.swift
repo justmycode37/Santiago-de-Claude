@@ -11,6 +11,8 @@ enum ExploreScenes {
         "explore-nowhere": { app, at in isNowhere = true; show(app, at, Addon.allCases) },
         // the grey rows, as long as one looks: the engine never answers
         "explore-waiting": { app, at in isWaiting = true; show(app, at, Addon.allCases) },
+        // explore-open:0, the first of today's opened, once it is known how long the way is
+        "explore-open": { app, i in opens = Int(i) ?? 0; show(app, "", Addon.allCases) },
         // explore-list:hikes (ski, mtb, trips, events), opened from the page as one does
         "explore-list": { app, list in
             show(app, "", Addon.allCases)
@@ -20,6 +22,7 @@ enum ExploreScenes {
     ]
 
     private(set) static var isNowhere = false, isWaiting = false
+    static var opens: Int?
 
     /// In the scene "timetable-stand-in" (for SantiagoUITests) every list on Explore has these rows, and nothing is suggested over the tiles.
     static let standIn: [ExploreRow]? = DebugScene.requested?.name == "timetable-stand-in" ? (1...40).map { ExploreRow(id: "\($0)", title: "Place \($0)", line: "") } : nil

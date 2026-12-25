@@ -14,7 +14,7 @@ struct RootView: View {
 
     /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
     private var hasWhiteClock: Bool {
-        scheme == .light && contrast != .increased && !isOpaque && app.isOnPhoto && !app.hasCover(search)
+        scheme == .light && contrast != .increased && !isOpaque && app.isTopOnPhoto && !app.hasCover(search)
     }
 
     var body: some View {
@@ -28,7 +28,7 @@ struct RootView: View {
                 .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
                 .zIndex(2)
         }
-        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto()).ignoresSafeArea(.keyboard) } }
+        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto(isTop: true)).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
         .modifier(ShellNotices(isOn: !sheetIsUp))

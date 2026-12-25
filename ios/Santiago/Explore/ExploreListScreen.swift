@@ -14,9 +14,14 @@ struct ExploreListScreen: View {
     @State private var isBarrierFree: Bool?
     @State private var rows: [ExploreRow] = []
     @State private var isReady = false
+    private let gallery = ExploreGallery.shared
 
     var body: some View {
         List {
+            // (while one searches the results are what counts)
+            if query.isEmpty, let photo = gallery.photos.ofKind([list.photoKind], AppClock.now, turn: 1, missing: gallery.missing) {
+                PhotoPoster(photo: photo) { EmptyView() }.aspectRatio(16 / 9, contentMode: .fit).clipShape(.rect(cornerRadius: 26, style: .continuous)).plain()
+            }
             if list == .hikes || list == .trips {
                 Button { isBarrierFree = !free } label: { Text("Barrier-free") }
                     .buttonStyle(.chip(on: free))
@@ -53,6 +58,7 @@ struct ExploreListScreen: View {
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(list.prompt))
+        .task { await gallery.load(); gallery.retry() }
         .task(id: Question(query: query, isBarrierFree: free)) { await fill() }
         .onChange(of: isOn) { _, isOn in if !isOn { dismiss() } } // (its add-on was switched off meanwhile)
     }
@@ -93,10 +99,45 @@ struct ExploreListScreen: View {
         .plain()
     }
 
-    private func row(_ r: ExploreRow) -> some View {
+    @ViewBuilder private func row(_ r: ExploreRow) -> some View {
+        let photo = gallery.photos.ofPlace(r.photoKeys(list), AppClock.now, missing: gallery.missing)
+        if let photo, query.isEmpty { picture(r, photo) } else { line(r, photo) }
+    }
+
+    /// A place with a photo of its own.
+    private func picture(_ r: ExploreRow, _ photo: ExplorePhoto) -> some View {
+        Button { open(r) } label: {
+            PhotoPoster(photo: photo) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: r.title).font(.title3.bold()).lineLimit(3)
+                    let about = [r.line, r.km.map(ExploreText.distance) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !about.isEmpty { PartsText(NumberUnit.tied(about)).font(.subheadline).monospacedDigit() }
+                }
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(.white)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+            .frame(height: typeSize.isAccessibilitySize ? 300 : 200)
+            .clipShape(.rect(cornerRadius: 26, style: .continuous))
+            .contentShape(.rect(cornerRadius: 26, style: .continuous))
+        }
+        .buttonStyle(PressFade())
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(Text(verbatim: [r.title, r.line, r.km.map(ExploreText.away) ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityAction { open(r) }
+        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private func line(_ r: ExploreRow, _ photo: ExplorePhoto?) -> some View {
         Button { open(r) } label: {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
+                if let photo, !typeSize.isAccessibilitySize { PhotoPoster(photo: photo) { EmptyView() }.frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 12, style: .continuous)) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: r.title).foregroundStyle(.primary)
                     if !r.line.isEmpty { PartsText(NumberUnit.tied(r.line)).font(.subheadline).foregroundStyle(.secondary) }
@@ -139,6 +180,15 @@ extension ExploreList {
         case .mtb: "Mountain biking"
         case .hikes: "Hiking"
         case .trips: "Day trips"
+        }
+    }
+
+    var photoKind: String {
+        switch self {
+        case .ski: "ski"
+        case .mtb: "mtb"
+        case .hikes: "hike"
+        case .trips: "trip"
         }
     }
 

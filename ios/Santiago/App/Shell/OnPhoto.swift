@@ -4,13 +4,15 @@ import UIKit
 /// What stands over the aerial photos wears the dark look, white on the blurred photo (`EdgeBlur`), whatever the app looks like: a page's
 /// pale colour there would be a fog. With Increase Contrast or Reduce Transparency the edges are solid, and it all looks as on every page.
 struct OnPhoto: ViewModifier {
+    /// At the top of the screen, where also the photos of Explore are.
+    var isTop = false
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     func body(content: Content) -> some View {
-        let isOn = app.isOnPhoto && contrast != .increased && !isOpaque
+        let isOn = (isTop ? app.isTopOnPhoto : app.isOnPhoto) && contrast != .increased && !isOpaque
         content
             .environment(\.colorScheme, isOn ? .dark : scheme)
             .animation(.smooth(duration: 0.3), value: isOn)
@@ -77,9 +79,16 @@ struct WhiteClock: UIViewRepresentable {
 extension AppModel {
     /// The map is on show with its aerial photos.
     var isOnPhoto: Bool {
-        #if DEBUG
-        if page == .explore, ExploreDraft.shown == .film { return !searching }
-        #endif
-        return page == .map && map.style == .satellite && !searching
+        page == .map && map.style == .satellite && !searching
+    }
+
+    /// A photo lies under the clock: an aerial one, or one of Explore.
+    var isTopOnPhoto: Bool {
+        guard page == .explore, !searching else { return isOnPhoto }
+        if case .suggestion? = path.last { return photoTop.card }
+        return path.isEmpty && photoTop.page
     }
 }
+
+/// What lies under the clock on Explore: on the page itself, and on the card of a suggestion.
+struct PhotoTop { var page = false, card = false }

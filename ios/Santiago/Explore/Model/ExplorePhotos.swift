@@ -100,6 +100,25 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
 
     static func read(_ data: Data?) -> ExplorePhotos { data.flatMap { try? JSONDecoder().decode(ExplorePhotos.self, from: $0) } ?? ExplorePhotos() }
 
+    // MARK: Whose they are
+
+    /// A photo by its name, with its author and licence, and the page that says so.
+    struct Credit: Identifiable, Hashable, Sendable {
+        var title: String, credit: String, page: URL
+        var id: URL { page }
+    }
+
+    /// All of them, each once, by name.
+    var credits: [Credit] {
+        var seen = Set<URL>()
+        return (activities.values.flatMap(\.self) + places.values.flatMap(\.self)).compactMap { p in
+            guard let page = p.page, seen.insert(page).inserted else { return nil }
+            let name = p.commons.map { ($0.dropFirst(5) as Substring).replacingOccurrences(of: "_", with: " ") } ?? p.file
+            return Credit(title: (name as NSString).deletingPathExtension, credit: p.credit, page: page)
+        }
+        .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     // MARK: The choice
 
     /// Snow lies in the mountains from December to April; a green meadow then would promise what is not there.
@@ -113,16 +132,17 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
     }
 
     /// The photo of the very place; nil: there is none.
-    func ofPlace(_ keys: [String], _ day: Date) -> ExplorePhoto? {
-        keys.lazy.compactMap { places[$0] }.first.flatMap { Self.sorted($0, Self.season(day)).first }
+    /// - Parameter missing: those that could not be loaded
+    func ofPlace(_ keys: [String], _ day: Date, missing: Set<String> = []) -> ExplorePhoto? {
+        keys.lazy.compactMap { places[$0] }.first.flatMap { Self.sorted($0, Self.season(day)).first { !missing.contains($0.file) } }
     }
 
     /// A photo for a kind, by the first of these names that has any; `turn` takes another one of the season's. One that is on the screen
     /// already is not taken again while there are others.
-    func ofKind(_ kinds: [String], _ day: Date, turn: Int = 0, without used: Set<String> = []) -> ExplorePhoto? {
+    func ofKind(_ kinds: [String], _ day: Date, turn: Int = 0, without used: Set<String> = [], missing: Set<String> = []) -> ExplorePhoto? {
         let season = Self.season(day)
         for kind in kinds {
-            guard let all = activities[kind], !all.isEmpty else { continue }
+            guard let all = activities[kind]?.filter({ !missing.contains($0.file) }), !all.isEmpty else { continue }
             let right = all.filter { $0.season == nil || $0.season == season }, pool = right.isEmpty ? all : right, free = pool.filter { !used.contains($0.file) }
             let from = free.isEmpty ? pool : free
             return from[turn % from.count]
@@ -130,12 +150,15 @@ nonisolated struct ExplorePhotos: Decodable, Sendable {
         return nil
     }
 
-    /// Of everything on the page in turn, each its own as far as there are enough.
-    func picks(for list: [Suggestion], now: Date, without: Set<String> = []) -> [String: Pick] {
+    /// Of everything on the page in turn, each its own as far as there are enough. One that is still being asked about may go again: it has
+    /// a photo of its kind until then.
+    func picks(for list: [Suggestion], now: Date, without: Set<String> = [], missing: Set<String> = []) -> [String: Pick] {
         var used = without, out: [String: Pick] = [:]
         for s in list {
             let day = s.day ?? now
-            if let own = ofPlace(s.photoKeys, day) { out[s.id] = Pick(photo: own, isOfPlace: true) } else if let any = ofKind(s.photoKinds, day, without: used) {
+            if !s.isAsked, let own = ofPlace(s.photoKeys, day, missing: missing) {
+                out[s.id] = Pick(photo: own, isOfPlace: true)
+            } else if let any = ofKind(s.photoKinds, day, without: used, missing: missing) {
                 out[s.id] = Pick(photo: any, isOfPlace: false)
             }
             if let file = out[s.id]?.photo.file { used.insert(file) }

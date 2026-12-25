@@ -1,0 +1,216 @@
+import SwiftUI
+
+/// The head of Explore: what is good for today, each on a photo from edge to edge, one beside the other. While nothing is chosen, or where
+/// there is nothing more, one photo of what the season is best for.
+struct ExploreCover: View {
+    let list: [Suggestion]
+    let picks: [String: ExplorePhotos.Pick]
+    /// Behind everything while there is nothing else.
+    let opening: ExplorePhoto?
+    let data: ExploreData
+    /// The choice is made: what is not there is not to come.
+    let isReady: Bool
+    let size: CGSize
+    /// What the system keeps for the clock.
+    let clock: CGFloat
+    /// The page is looked at.
+    let isShown: Bool
+    let open: (Suggestion) -> Void
+
+    @Environment(\.photoZoom) private var zoom
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityVoiceOverEnabled) private var isSpoken
+    @Environment(\.accessibilitySwitchControlEnabled) private var isSwitched
+    @State private var page: String?
+    @State private var isTouched = false
+
+    var body: some View {
+        Group {
+            if list.isEmpty { empty } else { pages }
+        }
+        .frame(width: size.width, height: size.height)
+        // (VoiceOver's name for the page: nobody else needs it over the photo)
+        .overlay(alignment: .topLeading) {
+            Text("Explore").font(.largeTitle).foregroundStyle(.clear).padding(.top, clock).padding(.leading, 80).allowsHitTesting(false).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var empty: some View {
+        PhotoPoster(photo: opening, clock: clock) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Today").font(.system(size: 46, weight: .bold)).tracking(-0.6)
+                if isReady { Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText() }
+            }
+            .foregroundStyle(.white)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20).padding(.bottom, 32)
+        }
+    }
+
+    private var pages: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(list) { s in
+                    ExploreCard(suggestion: s, pick: picks[s.id], fallback: opening, data: data, isLarge: true, room: size.height - clock - 40, clock: clock,
+                                margins: EdgeInsets(top: 0, leading: 20, bottom: list.count > 1 ? 40 : 28, trailing: 20), open: open)
+                    .frame(width: size.width, height: size.height)
+                    .modifier(ZoomSource(id: s.id, zoom: zoom, corner: 0))
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: $page)
+        .onScrollPhaseChange { _, phase in if phase == .tracking || phase == .interacting { isTouched = true } }
+        .haptic(.select, trigger: page) { old, _ in old != nil }
+        .overlay(alignment: .bottom) { if list.count > 1 { dots.padding(.bottom, 18) } }
+        .onChange(of: list.map(\.id)) { _, ids in if let page, !ids.contains(page) { self.page = ids.first } }
+        .task(id: Turn(isShown: isShown, isTouched: isTouched, next: next)) { await turn() }
+    }
+
+    private var dots: some View {
+        HStack(spacing: 7) {
+            ForEach(list) { s in Circle().fill(.white.opacity(s.id == (page ?? list.first?.id) ? 1 : 0.5)).frame(width: 6, height: 6) }
+        }
+        .accessibilityHidden(true)
+    }
+
+    // MARK: The first change by itself
+
+    /// Shows once that there is more: not after a touch, and not where moving things are in the way.
+    private struct Turn: Equatable { var isShown: Bool, isTouched: Bool, next: String? }
+    private static var hasTurned = false
+    private static let pause = Duration.seconds(6)
+
+    /// Nothing while a card still waits for its answer.
+    private var next: String? { list.count > 1 && (page ?? list[0].id) == list[0].id && !list[0].isAsked && !list[1].isAsked ? list[1].id : nil }
+
+    private func turn() async {
+        #if DEBUG
+        // (a picture shows the first one, unless it asks for the change)
+        if DebugScene.requested != nil, !UserDefaults.standard.bool(forKey: "santiago.explore-turns") { return }
+        #endif
+        guard isShown, !isTouched, !Self.hasTurned, !still, !isSpoken, !isSwitched, let next else { return }
+        try? await Task.sleep(for: Self.pause)
+        guard !Task.isCancelled else { return }
+        Self.hasTurned = true
+        withAnimation(.smooth(duration: 0.9)) { page = next }
+    }
+}
+
+/// Where the photo of a card grows from.
+struct ZoomSource: ViewModifier {
+    let id: String
+    let zoom: Namespace.ID?
+    let corner: CGFloat
+
+    func body(content: Content) -> some View {
+        if let zoom {
+            content.matchedTransitionSource(id: id, in: zoom) { $0.clipShape(.rect(cornerRadius: corner, style: .continuous)) }
+        } else { content }
+    }
+}
+
+/// A suggestion on its photo, and a tap opens it: what it is and when, its name, a line that makes one look forward, and when to leave.
+struct ExploreCard: View {
+    let suggestion: Suggestion
+    let pick: ExplorePhotos.Pick?
+    /// Where there is no photo even of its kind.
+    var fallback: ExplorePhoto?
+    let data: ExploreData
+    var isLarge = false
+    /// So high the words may be.
+    let room: CGFloat
+    /// So much of it lies under the clock.
+    var clock: CGFloat = 0
+    let margins: EdgeInsets
+    let open: (Suggestion) -> Void
+
+    var body: some View {
+        if suggestion.isAsked {
+            poster.accessibilityElement(children: .ignore).accessibilityLabel("Loading…")
+        } else {
+            Button { open(suggestion) } label: { poster.contentShape(Rectangle()) }
+                .buttonStyle(.feltPlain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(Text(verbatim: spoken))
+                .accessibilityInputLabels([ExploreText.name(suggestion)])
+                .accessibilityAction { open(suggestion) }
+        }
+    }
+
+    private var poster: some View {
+        PhotoPoster(photo: pick?.photo ?? fallback, isParallax: isLarge, clock: clock) {
+            SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now), size: isLarge ? 46 : 28, room: room)
+                .redacted(reason: suggestion.isAsked ? .placeholder : [])
+                .padding(margins)
+        }
+    }
+
+    private var spoken: String {
+        let now = AppClock.now, isExample = pick.map { !$0.isOfPlace } ?? false
+        return [ExploreText.kicker(suggestion, now: now), ExploreText.spoken(suggestion, now: now), isExample ? String(localized: "The photo is an example.") : ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// The words on it. Where they have no room, the line goes first, then the note: what it is, its name and when to leave stay.
+struct SuggestionWords: View {
+    let suggestion: Suggestion
+    let line: String
+    /// Of the name.
+    var size: CGFloat = 46
+    var room: CGFloat = .infinity
+    var hasPromise = true
+    @ScaledMetric(relativeTo: .largeTitle) private var scale = 1.0
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            words(line: true, note: true)
+            words(line: false, note: true)
+            words(line: false, note: false)
+            words(line: false, note: false, isSmall: true)
+        }
+        .frame(maxHeight: room, alignment: .bottom)
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.leading)
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    }
+
+    private func words(line hasLine: Bool, note hasNote: Bool, isSmall: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(line: ExploreText.kicker(suggestion, now: AppClock.now)).font(size > 40 ? .headline : .subheadline.weight(.semibold)).lineLimit(2)
+            Text(verbatim: ExploreText.name(suggestion)).font(.system(size: size * (isSmall ? 0.8 : min(scale, 1.3)), weight: .bold)).tracking(-0.6)
+                .lineLimit(isSmall ? 2 : 3).minimumScaleFactor(0.55).accessibilityAddTraits(.isHeader)
+            if hasLine, !line.isEmpty { Text(line: line).font(size > 40 ? .title3 : .body).lineLimit(3) }
+            if hasNote, let note = ExploreText.note(suggestion) { Text(verbatim: note).font(.subheadline) }
+            if hasPromise { SuggestionPromise(suggestion: suggestion).padding(.top, 8) }
+        }
+    }
+}
+
+/// When to leave, and how long it takes, on glass.
+private struct SuggestionPromise: View {
+    let suggestion: Suggestion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if let promise = ExploreText.promise(suggestion) {
+            let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+            layout {
+                if let leave = promise.leave { Text(verbatim: leave).fontWeight(.semibold) }
+                Text(verbatim: NumberUnit.tied(promise.there)).fontWeight(promise.leave == nil ? .semibold : .regular)
+            }
+            .font(.body).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            .contentTransition(.opacity)
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .environment(\.colorScheme, .dark)
+        }
+    }
+}

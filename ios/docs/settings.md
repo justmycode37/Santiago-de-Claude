@@ -100,7 +100,7 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 | api3.geo.admin.ch | Hiking on; or a search our server does not answer | the search, the view, a hike's path for its height profile |
 | transport.opendata.ch | a journey is opened | `connections` and `fare`: first and last station, day, time, then that connection |
 | | a train's coaches or how full it is are looked at, and ours does not know | `formation`: trip and day. `stationboard`: boarding station and time |
-| commons.wikimedia.org, upload.wikimedia.org, a place's own website | a place's photo; the camera's | which picture |
+| commons.wikimedia.org, upload.wikimedia.org, a place's own website | a place's photo; the camera's; Explore's that are not in the app, as they are shown (not in Low Data Mode) | which picture; Explore's tell what is suggested near you |
 | photon.komoot.io | our server does not answer | the search and the map's middle to about 100 m; a tapped point to about 1 m |
 | api.openstreetmap.org, www.wikidata.org | places found without our server | which places |
 | liftradar.eu | Lift busyness on | which ski areas |
