@@ -72,7 +72,7 @@ struct SmallSheetCard: View {
         case .addons: SmallCard(Text("Add-ons"), onClose: close)
         case .stations3D: SmallCard(Text("Stations in 3D"), onClose: close)
         case .explore(let list): SmallCard(Text(list.title), onClose: close)
-        case .tracking, .station3D, .station3DWalk: EmptyView() // (the guide's lowest height is a layout of its own; the others are not in the sheet)
+        case .tracking, .station3D, .station3DWalk, .suggestion: EmptyView() // (the guide's lowest height is a layout of its own; the others are not in the sheet)
         }
     }
 
@@ -178,6 +178,7 @@ private struct SmallOutdoorCard: View {
             let store = outdoors.store(sport), end = store.place(i, in: area)
             card(end?.title ?? "", main: end.map { store.wayThere($0, sport == .ski ? "Ski here" : "Ride here", app, search) })
         case .way(let sport): card(outdoors.store(sport).way?.to.title ?? sport.routeTitle)
+        case .skiDay: SmallCard(Text("Ski day"), onClose: { app.close(route) })
         case .hikes: SmallCard(Text("Hikes"), onClose: { app.close(route) })
         case .hike(let id):
             let hike = hikes.shown?.id == id ? hikes.shown : nil

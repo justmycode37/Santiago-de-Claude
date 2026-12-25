@@ -1,6 +1,7 @@
 import Compression
 import CoreGraphics
 import Foundation
+import ImageIO
 import Metal
 import os
 import simd
@@ -66,7 +67,7 @@ final class GroundMaker {
 
     nonisolated struct StyleHashes: Equatable, Sendable { let light: UInt64, dark: UInt64 }
 
-    private nonisolated static let pageCacheFormat = 2
+    private nonisolated static let pageCacheFormat = 3
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
     private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(folder: URL?, hashes: StyleHashes)?>(initialState: nil)
 
@@ -408,7 +409,10 @@ final class GroundMaker {
         } else { needed = (0..<count(kind, key)).map { tiles[need(kind, key, $0)]?.blob } }
         let cacheShelf = (pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
         making[key] = Task {
-            let (seconds, rawCopy) = await Self.renderPage(kind, key, drawing: drawing, bridges: bridges, photos: photos, needed: needed, to: to, shouldCopy: cacheShelf != nil)
+            // (which cableways hang in the air is read once, in a few hundredths of a second)
+            var ropes: CablewayIndex?
+            if kind != .photo, key.level > GroundPages.cableways { await CablewayRopes.shared.load(); ropes = CablewayRopes.shared.index }
+            let (seconds, rawCopy) = await Self.renderPage(kind, key, drawing: drawing, bridges: bridges, ropes: ropes, photos: photos, needed: needed, to: to, shouldCopy: cacheShelf != nil)
             let isWhole = !Task.isCancelled
             if isWhole, took.count < 1000 { took.append(seconds) }
             if turn == self.turn {
@@ -438,14 +442,14 @@ final class GroundMaker {
     }
 
     @concurrent private nonisolated static func renderPage(
-        _ kind: Kind, _ key: TileKey, drawing: GroundDrawing, bridges: BridgeIndex?,
+        _ kind: Kind, _ key: TileKey, drawing: GroundDrawing, bridges: BridgeIndex?, ropes: CablewayIndex?,
         photos: [(blob: TileBlob, x: Int, y: Int)], needed: [TileBlob?],
         to: Memory, shouldCopy: Bool
     ) async -> (Double, Data?) {
         let seconds: Double
         switch kind {
         case .photo: seconds = await GroundDrawing.photos(photos, to)
-        case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+        case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, ropes: ropes, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
         }
         let copy = (shouldCopy && !Task.isCancelled) ? Data(bytes: to.to, count: Self.rawPageBytes) : nil
         return (seconds, copy)
@@ -496,8 +500,12 @@ nonisolated struct PhotoSource: TileSource {
     let empty: Set<Int> = [204, 400, 403, 404]
     func proof(_ key: TileKey) -> URL? { url(TileKey(7, 66, 45)) }
     func url(_ k: TileKey) -> URL? { URL(string: "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/\(k.level)/\(k.x)/\(k.y).jpeg") }
+    /// Pixels a side: unpacked it is as large as its head says, however small the file.
+    private static let sides = 1...2048
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
-        guard data.starts(with: [0xff, 0xd8]) else { throw TileBlob.Failure.damaged }
+        // (only the head is read here)
+        guard data.starts(with: [0xff, 0xd8]), let picture = CGImageSourceCreateWithData(data as CFData, nil), let head = CGImageSourceCopyPropertiesAtIndex(picture, 0, nil) as? [CFString: Any],
+              let width = head[kCGImagePropertyPixelWidth] as? Int, let height = head[kCGImagePropertyPixelHeight] as? Int, Self.sides.contains(width), Self.sides.contains(height) else { throw TileBlob.Failure.damaged }
         var w = TileBlob.Writer()
         w.add([UInt8](data))
         return try w.blob()

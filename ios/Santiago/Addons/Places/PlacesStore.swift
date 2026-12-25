@@ -194,6 +194,9 @@ final class PlacesStore {
 
     // MARK: Network and disk (off the main actor)
 
+    /// Bytes of the index or of a tile (the largest tile has 0.3 MB).
+    nonisolated private static let maxBytes = 16 << 20
+
     /// The index: asked for each launch (an unchanged file costs a revalidation), the saved copy when offline.
     @concurrent
     static func fetchIndex(base: URL, directory: URL) async -> PlaceIndex? {
@@ -201,7 +204,7 @@ final class PlacesStore {
         var request = URLRequest(url: base.appendingPathComponent("index.json"))
         request.cachePolicy = .reloadRevalidatingCacheData
         request.timeoutInterval = 20
-        if let (data, response) = try? await URLSession.shared.data(for: request),
+        if let (data, response) = try? await URLSession.shared.data(for: request, upTo: maxBytes),
            (response as? HTTPURLResponse)?.statusCode == 200, let index = try? PlaceParsing.index(data) {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? data.write(to: saved, options: .atomic)
@@ -223,7 +226,7 @@ final class PlacesStore {
         var request = URLRequest(url: base.appendingPathComponent(name))
         request.timeoutInterval = 30
         request.cachePolicy = .reloadRevalidatingCacheData // (a tile keeps its name from build to build)
-        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return (nil, .failed) }
+        guard let (data, response) = try? await URLSession.shared.data(for: request, upTo: maxBytes) else { return (nil, .failed) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { return (nil, .updated) }
         guard status == 200 else { return (nil, .failed) }

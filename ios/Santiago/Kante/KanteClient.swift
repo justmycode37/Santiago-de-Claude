@@ -103,7 +103,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func meta() async throws -> Kante_V1_Meta { try await unary("GetMeta", Kante_V1_MetaRequest(), timeout: 4) }
     func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse { try await unary("Search", r, timeout: 3) }
     func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await unary("Reverse", r, timeout: 3) }
-    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: 15) }
+    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: Self.planPause(r)) }
+    /// How long a plan may take to begin to answer: twice as long through several vias.
+    static func planPause(_ r: Kante_V1_PlanRequest) -> TimeInterval { r.via.count > 1 ? 30 : 15 }
     func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk { try await unary("PlanWalk", r) }
     func reach(_ r: Kante_V1_ReachRequest) async throws -> Kante_V1_ReachResponse { try await unary("Reach", r) }
     func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse { try await unary("Departures", r) }
@@ -255,10 +257,10 @@ nonisolated extension URLSession {
     /// (`bytes(for:)` hands over one byte at a time)
     /// - Parameter within: the request ends after this long, however much still comes; nil for a stream, which has no end. (`timeoutInterval` counts
     ///   anew with every byte, and `timeoutIntervalForResource` is for the whole session.)
-    func parts(for request: URLRequest, within: Duration? = nil) -> AsyncThrowingStream<AnswerPart, Error> {
+    func parts(for request: URLRequest, within: Duration? = nil, follows: (@Sendable (URL) -> Bool)? = nil) -> AsyncThrowingStream<AnswerPart, Error> {
         AsyncThrowingStream { continuation in
             let task = dataTask(with: request)
-            task.delegate = PartsReader(continuation)
+            task.delegate = PartsReader(continuation, follows)
             let timer = within.map { limit in
                 Task { if (try? await Task.sleep(for: limit, clock: .suspending)) != nil { continuation.finish(throwing: URLError(.timedOut)) } }
             }
@@ -273,7 +275,13 @@ nonisolated extension URLSession {
 
 private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, Sendable {
     private let continuation: AsyncThrowingStream<AnswerPart, Error>.Continuation
-    init(_ continuation: AsyncThrowingStream<AnswerPart, Error>.Continuation) { self.continuation = continuation }
+    private let follows: (@Sendable (URL) -> Bool)?
+    init(_ continuation: AsyncThrowingStream<AnswerPart, Error>.Continuation, _ follows: (@Sendable (URL) -> Bool)?) { (self.continuation, self.follows) = (continuation, follows) }
+
+    /// (One that is not followed is itself the answer: 301, 302 … With a handler, as Swift 6.3's compiler ends on the `async` form.)
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(follows.map { may in request.url.map(may) == true } ?? true ? request : nil)
+    }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
         continuation.yield(.response(response))

@@ -203,7 +203,7 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual([l.steps[1].t0, l.steps[1].t1], [t(21), t(24)])
         XCTAssertNil(l.steps[0].nextRide)
         XCTAssertEqual(l.viaSpot, .init(i: 0, walk: .to))
-        XCTAssertEqual(l.viaMark?.after, true)
+        XCTAssertEqual(l.viaMarks.first?.after, true)
         XCTAssertEqual(l.viaArrival(now: past)?.t, t(6))
         XCTAssertEqual(l.viaSpare(at: 1, now: past)?.seconds, 120)
         XCTAssertEqual(l.viaOnward(1), 0)

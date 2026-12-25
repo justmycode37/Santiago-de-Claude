@@ -10,7 +10,7 @@ nonisolated struct SiteFiles: Sendable {
     static let freshS = 24 * 3600.0
 
     static let live = SiteFiles.site(folder: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("outdoors", isDirectory: true)) { request in
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(for: request, upTo: SportParsing.maxBytes)
         guard response.isOK else { throw URLError(.badServerResponse) }
         return data
     }

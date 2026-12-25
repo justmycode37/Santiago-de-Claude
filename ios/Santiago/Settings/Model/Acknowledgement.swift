@@ -24,6 +24,9 @@ struct Acknowledgement: Identifiable {
     var exception: String?
     let pages: [Page]
     var id: String { name }
+
+    /// Where the photos of Explore are listed.
+    static let photos = "Wikimedia Commons"
 }
 
 /// A licence whose text the app has with it, as its publisher wrote it.
@@ -58,7 +61,7 @@ extension Acknowledgement {
 
     static let data: [Acknowledgement] = [
         .init(name: "OpenStreetMap",
-              use: "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, stations in 3D, shelter at stops, and part of the stop positions and line colours.",
+              use: "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, and two new lines), stations in 3D, shelter at stops, and part of the stop positions and line colours.",
               change: "Merged with other sources, shortened and converted. What was made from OpenStreetMap is available under the same licence.",
               notice: "© OpenStreetMap contributors", licence: "Open Database License (ODbL) 1.0", text: .odbl,
               pages: [page("openstreetmap.org/copyright", "https://www.openstreetmap.org/copyright")]),
@@ -67,10 +70,15 @@ extension Acknowledgement {
               notice: "Source: opentransportdata.swiss",
               pages: [page("opentransportdata.swiss", "https://opentransportdata.swiss/en/terms-of-use/")]),
         .init(name: "swisstopo",
-              use: "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, trees, and the platforms and tracks of stations.",
+              use: "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, cableways, trees, and the platforms and tracks of stations.",
               notice: "© swisstopo",
               pages: [page("swisstopo.admin.ch", "https://www.swisstopo.admin.ch/"),
                       page("geo.admin.ch", "https://www.geo.admin.ch/en/general-terms-of-use-fsdi")]),
+        .init(name: "Bundesamt für Verkehr BAV",
+              use: "Cableways with a federal licence in 3D: their stations and supports.",
+              change: "Merged with other sources, shortened and converted.",
+              notice: "© Bundesamt für Verkehr BAV",
+              pages: [page("geocat.ch", "https://www.geocat.ch/datahub/dataset/43a660c0-baa2-4366-ad04-a458afe1ec2c"), page("bav.admin.ch", "https://www.bav.admin.ch/de/seilbahnen")]),
         .init(name: "SchweizMobil",
               use: "The hiking routes and their map.",
               notice: "© ASTRA, Kantone, SchweizMobil, swisstopo",
@@ -94,8 +102,9 @@ extension Acknowledgement {
               use: "Whether ski lifts are open.",
               notice: "infosnow via LiftRadar", licence: "Creative Commons Attribution 4.0",
               pages: [page("liftradar.eu", "https://liftradar.eu/"), page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")]),
-        .init(name: "Wikimedia Commons",
-              use: "Photos of places and stops. The page of each photo there names its author and licence.",
+        .init(name: photos,
+              use: "Photos of places and stops. The page of each photo there names its author and licence. Those of Explore are listed below.",
+              change: "Cut to size and made smaller, darker where words stand on them, and some blurred towards their lower edge.",
               notice: "Wikimedia Commons",
               pages: [page("commons.wikimedia.org", "https://commons.wikimedia.org/")]),
         .init(name: "Panoramax",

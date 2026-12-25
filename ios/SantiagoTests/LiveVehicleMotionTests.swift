@@ -152,4 +152,35 @@ final class LiveVehicleMotionTests: XCTestCase {
         let wider = VehicleMotion.pad(b, 0.15)
         XCTAssertTrue(wider.contains(point: .init(latitude: 47.01, longitude: 7.45)), "a little around the map is kept")
     }
+
+    /// The way of a ride is text: one that is none may lie anywhere, and is short enough to be asked for.
+    func testABoxNowhereOnEarthCanBeAskedFor() {
+        let box = LiveBox(south: 300, west: 300, north: 300.01, east: 300.01)
+        XCTAssertTrue(box.isAskable)
+        XCTAssertEqual(box.proto.southWest.latE7, .max)
+        XCTAssertEqual(box.proto.northEast.lonE7, .max)
+    }
+
+    func testAPlaceNowhereOnEarthIsTheLastTheEngineKnows() {
+        func e7(_ lat: Double, _ lon: Double) -> [Int32] {
+            let c = Kante_V1_Coord(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            return [c.latE7, c.lonE7]
+        }
+        XCTAssertEqual(e7(1e300, -300), [.max, .min])
+        XCTAssertEqual(e7(.infinity, -.infinity), [.max, .min])
+        XCTAssertEqual(e7(.nan, 7.44), [0, 74_400_000])
+        // every place on earth as it is
+        XCTAssertEqual(e7(46.9480123, 7.4400001), [469_480_123, 74_400_001])
+        XCTAssertEqual(e7(-90, 180), [-900_000_000, 1_800_000_000])
+        XCTAssertEqual(e7(90, -180), [900_000_000, -1_800_000_000])
+    }
+
+    func testAPathNowhereOnEarthIsWritten() {
+        let out: [Double] = [1e300, -1e300, .infinity, -.infinity, .nan, 9.3e11]
+        let far: [CLLocationCoordinate2D] = out.map { CLLocationCoordinate2D(latitude: $0, longitude: -$0) } + [a]
+        let back = Polyline.decode(Polyline.encode(far))
+        XCTAssertEqual(back.count, far.count)
+        XCTAssertEqual(back.last?.latitude ?? 0, a.latitude, accuracy: 1e-7)
+        XCTAssertEqual(back.last?.longitude ?? 0, a.longitude, accuracy: 1e-7)
+    }
 }
