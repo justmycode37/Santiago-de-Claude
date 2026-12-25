@@ -15,7 +15,7 @@ needs one opens it.
 - **Before the choice is made**, and where there is nothing more for today, it shows what the season is best for. A card that still waits for its answer has a photo of the kind and grey words, and cannot be tapped.
 - **A tile opens its list at once.** Where its add-on is off, the tap turns it on: it is free and in the app.
 - "Explore" is not written on it; VoiceOver has it as the page's heading.
-- **The clock and the menu's button** are white as long as a photo lies under the clock (`UnderClock`, `AppModel.isTopOnPhoto`).
+- **The clock and the menu's button** are white as long as a photo lies under the clock (`UnderClock`, `AppModel.isTopOnPhoto`). From photo to photo they stay white: the gap between two is not counted, and they go dark only when none has lain there for a moment.
 
 ## The photos
 
@@ -107,4 +107,4 @@ Settings › Privacy says all of this.
 For pictures with other photos: `-santiago.explore-photos <folder>` with a `photos.json` of its own; `-santiago.explore-turns YES` lets the cover turn by itself.
 
 Scenes: `explore`, `explore:2027-07-15T09:00`, `explore-first` (no add-ons), `explore-waiting` (the grey rows, held), `explore-list:hikes` (`ski`, `mtb`, `trips`), `explore-open:0` (a suggestion opened),
-`explore-scrolled:180` (the page so far down; `0,150`: between two photos of the cover), `explore-meter` (late frames and memory).
+`explore-in:ar` (in another language, here from right to left), `explore-scrolled:180` (the page so far down; `0,150`: between two photos of the cover), `explore-meter` (late frames and memory).
