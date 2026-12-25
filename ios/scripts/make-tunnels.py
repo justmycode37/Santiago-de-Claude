@@ -132,6 +132,32 @@ class Net:
             _, i, end = best
             seen.add(i)
 
+    def through(self, i, end):
+        """The points from an end of a covered line to where it comes out again, the straightest way that does: others may end in the mountain. None: none does."""
+        todo, came = [(i, end, None)], {}
+        while todo:
+            i, end, last = todo.pop()
+            if i in came: continue
+            came[i] = end, last
+            q = self.lines[i][::1 - 2 * end]
+            d, best, others = q[-1, :2] - q[max(0, len(q) - 3), :2], [], False
+            for j, e in self.at[self.ends[i][1 - end]]:
+                if j == i: continue
+                if not self.covered[j]: others = True; continue
+                r = self.lines[j][::1 - 2 * e]
+                v = r[min(len(r) - 1, 2), :2] - r[0, :2]
+                c = float(d @ v) / max(1e-9, math.hypot(*d) * math.hypot(*v))
+                if c > 0.5: best.append((c, j, e))
+            todo += [(j, e, i) for _, j, e in sorted(best)]
+            if best or not others: continue
+            out = []
+            while i is not None:
+                end, last = came[i]
+                out.append(self.lines[i][::1 - 2 * end])
+                i = last
+            return np.concatenate([out[-1][:1]] + [q[1:] for q in out[::-1]])
+        return None
+
     def mouths(self):
         """Where a way goes from the open under something: the way in and the way out from there."""
         out = []
@@ -759,17 +785,21 @@ def passages(net, some):
     """The roads' tunnels that are longer than one looks in from both ends: each as one line from mouth to mouth, for whoever goes through. As high as the survey says, and at its ends as the land there."""
     place = lambda p: tuple(np.round(p[:2], 1))
     lift, out, seen = {place(m["way"][0]): f["lift"] for f in some for m in f["mouths"] if "moved" not in m}, [], set()
+    none = []
     for f in some:
         for m in f["mouths"]:
             if m["sort"] not in (MOTORWAY, ROAD, LANE) or m["start"][0] in net.gone: continue
-            q, end = net.way(*m["start"], 1e9, True)
+            q = net.through(*m["start"])
+            if q is None: none.append(m); continue
             a, b, r = place(q[0]), place(q[-1]), run_of(q)
-            if end != "open" or r[-1] < 2 * INSIDE or a == b or frozenset((a, b)) in seen: continue
+            if r[-1] < 2 * INSIDE or a == b or frozenset((a, b)) in seen: continue
             seen.add(frozenset((a, b)))
-            q = q.copy()
-            q[:, 2] += np.interp(r, [0, r[-1]], [lift.get(a, 0.0), lift.get(b, 0.0)])
-            out.append((m["sort"], simple(q[np.concatenate([[True], np.diff(r) > 0.05])], 0.4)))
-    print("  through", len(out), "tunnels,", round(sum(run_of(q)[-1] for _, q in out) / 1000), "km", flush=True)
+            q = along(q, np.linspace(0, r[-1], int(r[-1] / 10) + 2))
+            q[:, 2] += np.linspace(lift.get(a, 0.0), lift.get(b, 0.0), len(q))
+            # (what counts is how high it is so many metres in: to 0.3 m, and 5 m to the side)
+            out.append((m["sort"], simple(q * [0.06, 0.06, 1], 0.3) / [0.06, 0.06, 1]))
+    print("  through", len(out), "tunnels,", round(sum(run_of(q)[-1] for _, q in out) / 1000), "km;", len(none), "mouths lead to no other:",
+          *[f"{y:.4f},{x:.4f} ({run_of(m['way'])[-1]:.0f} m, {m['end']})" for m in none[:40] for x, y in [degrees(*m["way"][0][:2])]], flush=True)
     return out
 
 

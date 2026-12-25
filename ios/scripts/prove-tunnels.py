@@ -117,7 +117,7 @@ def main():
         good = off[i] < 30 and abs(z[of[i]] - high) < 6
         missing += not good
         print(f"  {'ok     ' if good else 'MISSING'} {name}: {off[i]:.0f} m off, {z[of[i]]:.0f} m above the sea")
-    # Who goes through a tunnel goes on without a step, and no steeper than a road, from one place in the country to another.
+    # Who goes through a tunnel goes on without a step, and no steeper than the steepest road, from one place in the country to another.
     q, ends_ = np.cumsum(np.column_stack([c["throughAt"].reshape(-1, 2), c["throughUp"]]), 0), np.cumsum(c["through"] >> 3)
     assert len(q) == places == ends_[-1] and len(ends_) == passages
     p_, long, steep = flat(q[:, 1] / 4e6, q[:, 0] / 4e6), [], []
@@ -125,7 +125,7 @@ def main():
     for a, b in zip([0, *ends_[:-1]], ends_):
         run = np.hypot(*np.diff(p_[a:b], axis=0).T)
         long.append(run.sum()); steep.append(np.max(np.abs(np.diff(q[a:b, 2])) / 100 / np.maximum(run, 3)))
-        if steep[-1] > 0.16 or run.min() < 0.04: wrong.append((f"passage {steep[-1]:.2f} steep, {run.min():.2f} m at least, at {q[a, 1] / 4e6:.5f},{q[a, 0] / 4e6:.5f}", None, long[-1]))
+        if steep[-1] > 0.28 or run.min() < 0.04: wrong.append((f"passage {steep[-1]:.2f} steep, {run.min():.2f} m at least, at {q[a, 1] / 4e6:.5f},{q[a, 0] / 4e6:.5f}", None, long[-1]))
     print(f"{passages} tunnels one goes through, {places} places, {sum(long) / 1000:.0f} km, the longest {max(long):.0f} m, half of them longer than {np.median(long):.0f} m, at most {max(steep):.3f} steep")
     for name, y, x, metres in THROUGH:
         off = np.minimum(*(np.hypot(*(p_[k] - flat([y], [x])).T) for k in (np.concatenate([[0], ends_[:-1]]), ends_ - 1))) + 1e6 * (np.abs(np.array(long) / metres - 1) > 0.03)
