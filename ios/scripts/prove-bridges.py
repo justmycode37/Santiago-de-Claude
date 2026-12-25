@@ -363,6 +363,20 @@ if __name__ == "__main__":
         for m in json.loads(MARKS.read_text())["landmarks"]:
             there = [u for u in m.get("replaces", []) if int(u.removeprefix("ID_").strip("{}")[:8], 16) in ids]
             if there: print(f"  {m['id']} stands for {len(there)} of them")
+        # (their models lie on these lines)
+        of = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "ios/scripts/bridge-marks.json").read_text()).items()}
+        def as_it_is(i, l):
+            """Whether a piece of that number passes every point of a line, to 5 cm."""
+            q = np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]])
+            for a, b in zip(f["first"][:-1][f["id"] == i], f["first"][1:][f["id"] == i]):
+                p = np.column_stack([*metres(f["line"][a:b, 0], f["line"][a:b, 1]), f["line"][a:b, 2]])
+                d = np.diff(p, axis=0)
+                t = np.clip(((q[:, None] - p[:-1])[:, :, :2] * d[:, :2]).sum(2) / np.maximum((d[:, :2] ** 2).sum(1), 1e-9), 0, 1)
+                if (np.abs(q[:, None] - p[:-1] - d * t[:, :, None]).max(2).min(1) < 0.05).all(): return True
+            return False
+        off = [f"{i:08X}" for i, l in of.items() if not as_it_is(i, l)]
+        print(f"  {len(of) - len(off)} of {len(of)} pieces are as the model of their landmark has them")
+        if off: bad.append("not as their landmark has them: " + ", ".join(off))
         twice = in_landmarks(f, json.loads(MARKS.read_text())["landmarks"])
         for w in twice[:20]: print("   ", w)
         if twice: bad.append(f"{len(twice)} decks in a landmark's model")

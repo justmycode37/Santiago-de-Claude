@@ -48,6 +48,9 @@ ROOM = 4.5
 BY_EYE = {("67F56A09", 0): "motorway", ("B7E8B95D", 0): "ramp", ("BDC97270", 0): "bend", ("CC3E829B", 1): "house", ("BEF355FC", 0): "roundabout", ("DFCAEC1E", 1): "bend"}
 # Ways without a marked bridge that are a part of a landmark: its model has them.
 IN_A_MODEL = dict.fromkeys((0xC1A208F5, 0x2A2E1D0B, 0x15E98ED1, 0x6445EA93, 0xD3EF0EF5), "Stadelhofen's promenade")
+# The bridges a landmark's model stands for keep the very line that model was laid on (`landmarks/kit/bridge.py` read it from the app's file of 25 December 2026), else its trains would run some decimetres over or beside its deck.
+# (Not the walks of Grandfey and of the SBB's viaduct over the Sitter: the models have them as high as the laser scan.) Whoever makes a model anew on the lines of today takes its pieces out of the table.
+MODELLED = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "ios/scripts/bridge-marks.json").read_text()).items()}
 # What became of each hanging end the land comes up to: piece, end, its place in the survey (LV95), metres it is led on (0: left), and its kind or the word why not. `prove-bridges.py` reads it.
 ENDS, KIND_NAMES = ROOT / "ios/scripts/bridge-ends.json", ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"]
 # The ways that hang over the land without a deck, and the word why: what they are, id, place (LV95), metres long and high at the most. `prove-bridges.py --gaps` reads it.
@@ -235,7 +238,7 @@ def with_lines(found, rail, road):
     lacking = bridge_gaps.marked(rail, road, there)
     new = [(NEW + n, f"{{{i:08X}", k, w, None, q) for n, ((i, k, w, _), q) in enumerate(zip(lacking, lonlat(l[3] for l in lacking)))]
     print(f"{len(own)} of {len(out)} have the survey's own line; {len(new)} the tiles lack: " + ", ".join(f"{n} {KIND_NAMES[k]}" for k, n in sorted(collections.Counter(p[2] for p in new).items())))
-    return out + new
+    return [(*p[:5], MODELLED.get(int(p[1].strip("{")[:8], 16), p[5])) for p in out + new]
 
 
 def of_osm(all_, known, cache):
@@ -707,6 +710,7 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
 def behind(all_, flat, kinds, widths, joined, struct_of, survey, cache):
     """What lies between a bridge and the land (`bridge_ends.py`): deck under the land is taken away, and where the way behind the abutment is over the land it gets a ramp. All lists are changed.
     - Returns: the numbers of the ramps, and {(piece, end): metres taken away}"""
+    joined = fixed([p[1].strip("{") for p in all_], joined)
     away = bridge_ends.trimmed(kinds, flat, joined)
     cut = sorted({i for i, _ in away})
     for i, q in zip(cut, lonlat(flat[i] for i in cut)): all_[i] = (*all_[i][:5], q)
@@ -783,6 +787,11 @@ def wide_as(all_, flat, body, bods, banks, cache):
     return all_, margins, c
 
 
+def fixed(ids, joined):
+    """`joined`, as if other pieces went on at both ends of those that keep their line (`MODELLED`)."""
+    return [j | 3 * (int(i[:8], 16) in MODELLED) for i, j in zip(ids, joined)]
+
+
 def make(all_, struct_of, survey, cache):
     # (those of one place together: the steps between them are small)
     tile = lambda l: (int((l[0, 0] - 5.9) / 0.05), int((l[0, 1] - 45.8) / 0.035))
@@ -798,7 +807,7 @@ def make(all_, struct_of, survey, cache):
         grown, rows = {(i, e): by for i, e, by in was["grown"]}, [(tuple(w), r) for w, r in was["rows"]]
         for (i, e), by in grown.items(): flat[i] = on(flat[i], e, by)
     else:
-        grown, rows = led_on(ids, kinds, widths, flat, joined, survey, cache)
+        grown, rows = led_on(ids, kinds, widths, flat, fixed(ids, joined), survey, cache)
         kept.write_text(json.dumps({"of": of, "grown": [(i, e, by) for (i, e), by in grown.items()], "rows": rows}))
 
     def longer(i):
