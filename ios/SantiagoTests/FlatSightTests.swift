@@ -242,7 +242,9 @@ import UniformTypeIdentifiers
         #expect(shows, "it is asked for")
         if comesBack {
             (isThere, p.flatIsWhole) = (true, true)
-            #expect(await p.rest(flat, within: Self.long) { #expect(barest(p).share > 0.42); return r.blend == 0 })
+            var least = 1.0
+            let isGone = await p.rest(flat, within: Self.long) { least = min(least, barest(p).share); return r.blend == 0 }
+            #expect(isGone && least > 0.42, "\(least)")
         } else {
             // (the app was away: the time counts from its return)
             r.isBack(at: CACurrentMediaTime() + 1e6)
