@@ -1461,6 +1461,7 @@ final class MapHost: NSObject {
     func touched(_ phase: MapHand.Phase, _ all: [MapHand.Finger], at t: Double) {
         guard isReady else { return }
         down = all.count
+        Logger(subsystem: "app.omniroute.santiago", category: "Meter").notice("TOUCH \(String(describing: phase), privacy: .public) t \(t * 1000 - 1e6 * (t / 1000).rounded(.down)) n \(all.count) x \(all.first?.at.x ?? -1) y \(all.first?.at.y ?? -1)")
         if phase == .start {
             takeOver()
             // What was on its way somewhere stops where it is, whatever comes of the touch. What goes along with something goes on until the finger moves the map.
