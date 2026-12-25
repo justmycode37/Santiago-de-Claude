@@ -594,7 +594,8 @@ final class MapHost: NSObject {
 
     private func readTheme() -> MapTheme {
         let scale = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: view.traitCollection) / 100
-        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.shownStyle == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: MapModel.has3D && view.traitCollection.accessibilityContrast == .high)
+        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.shownStyle == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: MapModel.has3D && view.traitCollection.accessibilityContrast == .high,
+                        hasHouses: model.hasHouses)
     }
 
     private func refreshTheme(comingBack: Bool = false) {
@@ -608,6 +609,7 @@ final class MapHost: NSObject {
         if MapStyle(now) != ground {
             ground = MapStyle(now)
             isDrawn = false
+            model.awaitsPictures = ground == .satellite
             pictures.withLock { $0 = PictureWatch() }
             view.cover(nil)
             style = nil
@@ -1570,6 +1572,7 @@ extension MapHost: MLNMapViewDelegate {
         world?.drawn(whole: fullyRendered)
         guard fullyRendered else { return }
         isDrawn = true
+        if model.awaitsPictures { model.awaitsPictures = false }
         WorldStages.reach("map whole")
         view.lift()
         keepStart()
@@ -1611,7 +1614,7 @@ extension MapHost: MLNMapViewDelegate {
             let isSeen = !model.isAsleep && UIApplication.shared.applicationState != .background, screen = isSeen ? placesSeen() : []
             switch pictures.withLock({ $0.look(at: CACurrentMediaTime(), isSeen: isSeen, screen: screen) }) {
             case .nothing: break
-            case .say: model.picturesMissed += 1
+            case .say: (model.picturesMissed, model.awaitsPictures) = (model.picturesMissed + 1, false)
             case .lookAgain(let s): lookForPictures(after: s)
             }
         }

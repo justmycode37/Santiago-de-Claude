@@ -71,7 +71,7 @@ nonisolated enum DepartureBoard {
                 let line = ShownLine(category: cat, number: number, operator: operators.of(d.line), to: d.headsign)
                 let quay = quays[d.quayID]
                 var platform: String?
-                if let q = quay, !q.label.isEmpty, q.precision != .station { platform = q.label + (q.hasSectors ? q.sectors : "") }
+                if let q = quay, !q.label.isEmpty, q.precision != .station { platform = q.label }
                 let kind: QuayText.Kind
                 switch d.line.mode {
                 case .boat: kind = .pier

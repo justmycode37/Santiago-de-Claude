@@ -8,16 +8,16 @@ final class GroundMaker {
     enum Kind: Equatable {
         case photo
         /// `decks`: bridges are drawn for themselves.
-        case map(dark: Bool, decks: Bool)
+        case map(GroundDrawing.Look, decks: Bool)
         /// Where there is something, and the finest level of pages of it.
         var bounds: MercatorRect {
             self == .photo ? MercatorRect(west: LocalFrame.x(4.75), north: LocalFrame.y(48.74), east: LocalFrame.x(11.60), south: LocalFrame.y(45.22)) // (PHOTOS in scripts/build-map-style.mjs)
                 : MercatorRect(west: LocalFrame.x(4.6), north: LocalFrame.y(48.5), east: LocalFrame.x(12.2), south: LocalFrame.y(45.0))
         }
         var last: Int { GroundPages.last }
-        var look: Int { switch self { case .photo: 1; case let .map(dark, decks): 2 + (dark ? 1 : 0) + (decks ? 2 : 0) } }
+        var look: Int { switch self { case .photo: 1; case let .map(look, decks): 2 + look.number + (decks ? 4 : 0) } }
         /// That of the pages above the level from which on bridges are left out.
-        var coarse: Int { switch self { case .photo: 1; case let .map(dark, _): 2 + (dark ? 1 : 0) } }
+        var coarse: Int { switch self { case .photo: 1; case let .map(look, _): 2 + look.number } }
     }
 
     private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) { (self.blob, self.used) = (blob, used) } }
@@ -158,7 +158,7 @@ final class GroundMaker {
             let seconds: Double
             switch kind {
             case .photo: seconds = await GroundDrawing.photos(photos, to)
-            case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+            case let .map(look, decks): seconds = await drawing.map(key, look, decks: decks ? bridges : nil, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
             }
             let isWhole = !Task.isCancelled
             if isWhole, took.count < 1000 { took.append(seconds) }

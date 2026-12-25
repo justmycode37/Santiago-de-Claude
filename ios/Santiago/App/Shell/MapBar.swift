@@ -10,7 +10,7 @@ struct MapBar: View {
 
     enum Tab: Int, CaseIterable { case satellite, map, settings }
     /// A row of the layers.
-    enum Topic: Hashable { case addons, all, live, group(MapGroup) }
+    enum Topic: Hashable { case addons, all, live, route3D, buildings, group(MapGroup) }
 
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
@@ -39,6 +39,7 @@ struct MapBar: View {
     private var current: Tab { app.showSettings ? .settings : app.map.style == .satellite ? .satellite : .map }
     private var selected: Tab { drag.map { $0.axis == .across ? Tab(rawValue: Int($0.at.rounded())) ?? .map : $0.axis == .up ? .map : $0.tab } ?? current }
     private var isAcross: Bool { drag?.axis == .across }
+    private var awaitsPictures: Bool { app.map.awaitsPictures && selected == .satellite }
     private var isPulling: Bool { drag.map { $0.isHeld || $0.axis == .up } ?? false }
 
     var body: some View {
@@ -59,6 +60,7 @@ struct MapBar: View {
                     .accessibilityHidden(!isOpen)
                     .padding(.bottom, Self.height + 10)
             }
+            .overlay(alignment: .top) { if awaitsPictures { SatelliteStatus().alignmentGuide(.top) { $0.height + 32 } } }
             .coordinateSpace(.named(Self.area))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(.horizontal, 12)
@@ -93,7 +95,7 @@ struct MapBar: View {
                     .surface(Palette.barText, in: RoundedRectangle(cornerRadius: 20, style: .circular))
                     .alignmentGuide(.top) { $0.height + 6 }
                     .offset(y: isAcross || isTouched ? 0 : 4)
-                    .opacity(isAcross || isTouched ? 1 : 0)
+                    .opacity(!awaitsPictures && (isAcross || isTouched) ? 1 : 0)
                     .animation(.easeOut(duration: 0.12).delay(isTouched ? 0.32 : 0), value: isAcross || isTouched)
             }
             .frame(width: width / 3)
@@ -231,6 +233,8 @@ struct MapBar: View {
         case .addons: return app.openSettings(at: .addons)
         case .all: addons.toggleOverlays(app, search)
         case .live: app.settings.settings.liveVehicles.toggle()
+        case .route3D: app.settings.settings.stations3dMap.toggle()
+        case .buildings: app.settings.settings.buildings3d.toggle()
         case .group(let g): app.settings.settings.show(g, !app.settings.settings.shows(g))
         }
     }
@@ -281,6 +285,8 @@ private struct MapTopics: View {
                 VStack(spacing: 0) {
                     if let all = addons.overlays { row(.all, icon: WebIcon.Bar.events, tile: Palette.rose, "\(all.name)", isOn: app.overlaysOn) }
                     row(.live, icon: WebIcon.Settings.liveVehicles, tile: Palette.navy, "Live vehicles", isOn: app.settings.settings.liveVehicles)
+                    row(.route3D, icon: WebIcon.Settings.yourRouteIn3DWhenTilted, tile: Palette.navy, "Your route in 3D when tilted", isOn: app.settings.settings.stations3dMap)
+                    row(.buildings, icon: WebIcon.Settings.buildingsIn3D, tile: Palette.navy, "Buildings in 3D", isOn: app.settings.settings.buildings3d)
                     ForEach(groups) { g in
                         row(.group(g), icon: WebIcon.Glyph.named[g.glyph] ?? WebIcon.Kind.other, tile: g.color, LocalizedStringKey(g.label), isOn: app.settings.settings.shows(g))
                     }

@@ -270,6 +270,12 @@ struct SettingsScreen: View {
                       choices: [("system", Text("Like your device")), ("light", Text("Off")), ("dark", Text("On"))])
             SetSwitch(WebIcon.Settings.liveVehicles, Text("Live vehicles"),
                       note: Text(s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : "Show nearby vehicles when zoomed in."), isOn: s.liveVehicles)
+            SetSwitch(WebIcon.Settings.yourRouteIn3DWhenTilted, Text("Your route in 3D when tilted"),
+                      note: Text("Your walk through stations at its floors' heights, and rides through tunnels under the land. Off: the tilted map shows the route as the flat map does."),
+                      isOn: s.stations3dMap)
+            SetSwitch(WebIcon.Settings.buildingsIn3D, Text("Buildings in 3D"),
+                      note: Text("Every building with its real roof when the map is tilted (swisstopo). Loads less with the data saver on, and while the map follows a ride: about 1.5 MB a km in a city."),
+                      isOn: s.buildings3d)
             SetSwitch(WebIcon.Settings.turnTheMapWithTwoFingers, Text("Turn the map with two fingers"),
                       note: Text("Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it."), isOn: s.twoFingerTurn)
             SetSwitch(WebIcon.Settings.experimentalAlternativeSettings, Text("Experimental alternative settings"),

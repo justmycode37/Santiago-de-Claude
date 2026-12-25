@@ -14,7 +14,8 @@ struct PlaceListView: View {
                         .padding(.horizontal, 16).padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(list.places) { r in
-                    ListedPlaceRow(place: r).overlay(alignment: .top) { if r.id != list.places.first?.id { Palette.line.frame(height: 1) } }
+                    if r.id != list.places.first?.id { Palette.line.frame(height: 1) }
+                    ListedPlaceRow(place: r)
                 }
                 choices
                 PlaceAttribution().foregroundStyle(Palette.ink3).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 18)

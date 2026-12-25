@@ -72,13 +72,13 @@ import Testing
                 #"{"id":"\#($0.name)","type":"\#($0.kind)","source":"base","source-layer":"transportation","filter":["==",["get","class"],"\#($0.name)"],"paint":{"\#($0.kind)-color":"\#($0.colour)"\#($0.kind == "line" ? #","line-width":4"# : "")}}"#
             }.joined(separator: ",") + "]}").utf8))
         }
-        let styles = [false: try style([("line", "motorway", "#ff0000"), ("fill", "path", "#00ff00")]), true: try style([("fill", "path", "#0000ff"), ("line", "motorway", "#ffff00")])]
+        let styles: [GroundDrawing.Look: GroundStyle] = [.init(): try style([("line", "motorway", "#ff0000"), ("fill", "path", "#00ff00")]), .init(isDark: true): try style([("fill", "path", "#0000ff"), ("line", "motorway", "#ffff00")])]
         let page = TileKey(18, 0, 0), blob = try #require(try VectorSource(name: "base").decode(Self.tile(), page)), size = GroundPages.full * GroundPages.full * 4
         func draw(_ d: GroundDrawing, _ dark: Bool) async -> Data {
             let m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
             defer { m.to.deallocate() }
             memset(m.to, 0, size)
-            _ = await d.map(page, dark: dark, base: blob, relief: nil, m)
+            _ = await d.map(page, .init(isDark: dark), base: blob, relief: nil, m)
             return Data(bytes: m.to, count: size)
         }
         let light = await draw(GroundDrawing(styles), false), dark = await draw(GroundDrawing(styles), true), both = GroundDrawing(styles)
@@ -107,7 +107,7 @@ import Testing
             let blob = try #require(try VectorSource(name: "base").decode(Self.tile("brunnel", value), key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
             defer { m.to.deallocate() }
             memset(m.to, 0, size)
-            _ = await GroundDrawing([false: s]).map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), dark: false, decks: decks, base: blob, relief: nil, m)
+            _ = await GroundDrawing([.init(): s]).map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), .init(), decks: decks, base: blob, relief: nil, m)
             let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
             return (0..<size / 4).contains { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
         }

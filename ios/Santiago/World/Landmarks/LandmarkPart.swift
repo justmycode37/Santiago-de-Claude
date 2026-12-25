@@ -88,7 +88,7 @@ final class LandmarkPart: WorldPart {
             let low = SIMD3(at.x - reach, at.y - reach, frame.up(Double(s.entry.foot) - 15)), high = SIMD3(at.x + reach, at.y + reach, frame.up(Double(s.entry.top)))
             s.away = max(1, simd_distance(simd_clamp(frame.eye, low, high), frame.eye))
             let tall = Double(s.entry.top - s.entry.foot) * frame.focal / s.away, stands = s.fade.level != nil
-            guard !s.isBroken, tall >= Self.smallest * (stands ? 0.85 : 1) else {
+            guard world.look.hasHouses, !s.isBroken, tall >= Self.smallest * (stands ? 0.85 : 1) else {
                 // (too small to be missed: it goes, and the plain one is back in the same frame)
                 if stands { leave(s, world) }
                 continue

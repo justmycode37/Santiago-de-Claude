@@ -55,9 +55,9 @@ nonisolated enum SearchWords {
 /// "Open · Closes 18:30": the state in its colour, the rest as the line it stands in.
 enum OpenText {
     static func text(_ text: String, isOpen: Bool?, stacked: Bool = false) -> Text {
-        let parts = SearchWords.parts(text)
-        let state = Text(verbatim: parts[0]).fontWeight(.semibold)
-            .foregroundStyle(isOpen.map { $0 ? Palette.open : Palette.alarm } ?? Palette.ink)
+        let parts = SearchWords.parts(text).flatMap { $0.components(separatedBy: " · ") }, word = Text(verbatim: parts[0])
+        // (nobody knows on a public holiday: the word is strong in the line's own colour)
+        let state = isOpen.map { word.fontWeight(.semibold).foregroundStyle($0 ? Palette.open : Palette.alarm) } ?? word.fontWeight(.bold)
         return parts.count == 1 ? state : Text("\(state)\(Text(verbatim: SearchWords.join([""] + parts.dropFirst(), stacked: stacked)))")
     }
 }

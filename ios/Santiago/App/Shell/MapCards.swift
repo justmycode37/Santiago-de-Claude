@@ -29,9 +29,7 @@ private struct MapCard<Content: View>: View {
     }
 
     var body: some View {
-        content
-            .frame(maxHeight: max(200, free.height), alignment: .top)
-            .fixedSize(horizontal: true, vertical: false)
+        NoHigher(than: max(200, free.height)) { content }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { place.size = $0 }
             .modifier(StandsOnMap(place: place, corner: corner))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -53,6 +51,20 @@ private struct MapCard<Content: View>: View {
     private func corner(_ card: CGSize, _ at: CGPoint) -> CGPoint { MapCardSpot.corner(of: card, at: at, gap: gap, in: app.screen.size) }
 
     private struct Wish: Equatable { var size: CGSize, free: CGRect, rests: Int }
+}
+
+/// As large as what is in it, and no higher than that: the rest of a long card scrolls.
+private struct NoHigher: Layout {
+    let than: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews[0].sizeThatFits(.unspecified)
+        return size.height <= than ? size : subviews[0].sizeThatFits(ProposedViewSize(width: nil, height: than))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
 }
 
 /// (alone: only this is made again in the frames in which the map moves)

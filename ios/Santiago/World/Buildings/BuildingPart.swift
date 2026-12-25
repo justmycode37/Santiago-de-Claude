@@ -39,7 +39,7 @@ final class BuildingPart: WorldPart {
 
     /// The camera the choice was last made for, and when. New tiles: it is made again.
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
-    private var quality = Budget.Quality(), moved: Int?
+    private var quality = Budget.Quality(), hasHouses = true, moved: Int?
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
@@ -66,7 +66,7 @@ final class BuildingPart: WorldPart {
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
         // (no room a while ago: now there may be some)
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
-        let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality || reserve != reserve(world)
+        let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality || hasHouses != world.look.hasHouses || reserve != reserve(world)
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
         if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
@@ -120,8 +120,8 @@ final class BuildingPart: WorldPart {
         let now = frame.time
         chosen = (frame.eye, frame.look, now)
         isStale = false
-        (quality, reserve) = (world.quality, reserve(world))
-        let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
+        (quality, hasHouses, reserve) = (world.quality, world.look.hasHouses, reserve(world))
+        let isOn = hasHouses && frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
         let isLoading = world.feed.isBusy
         var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
@@ -156,7 +156,7 @@ final class BuildingPart: WorldPart {
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
         misses = false
-        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { world.feed.want(source, []); return }
+        guard hasHouses, frame.zoom >= BuildingChoice.zoom, full == -.infinity else { world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let list = BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown)
         // (from where one stands to a little beyond the middle of the picture)

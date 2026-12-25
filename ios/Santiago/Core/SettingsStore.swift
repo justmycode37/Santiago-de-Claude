@@ -49,6 +49,9 @@ struct Settings: Codable, Equatable, Sendable {
     /// Events and places: the map groups switched off (all but events, toilets and drinking water at first).
     var mapHidden: [String] = MapGroup.defaultHidden
     var liveVehicles = false
+    /// "Your route in 3D when tilted": through tunnels and over the floors of stations.
+    var stations3dMap = true
+    var buildings3d = true
     /// Two fingers turn the map (else they only zoom and tilt it).
     var twoFingerTurn = true
     /// "Experimental alternative settings": the bar at the foot of the map in place of the round menu (App/Shell/MapBar.swift).
@@ -98,6 +101,7 @@ struct Settings: Codable, Equatable, Sendable {
             mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
         }
         liveVehicles = v(.liveVehicles, d.liveVehicles)
+        stations3dMap = v(.stations3dMap, d.stations3dMap); buildings3d = v(.buildings3d, d.buildings3d)
         twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn); alternativeSettings = v(.alternativeSettings, d.alternativeSettings)
         alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         haptics = v(.haptics, d.haptics)

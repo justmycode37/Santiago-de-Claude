@@ -127,7 +127,7 @@ final class LinePart: WorldPart {
                 let starts = k.starts || isGap || z[i] == nil
                 isGap = z[i] == nil
                 to[i] = LineShader.Corner(x: Float((k.at.x - m.x) / m.metre), y: Float((m.y - k.at.y) / m.metre), z: Float(z[i] ?? 0), along: Float(k.along), before: c.found[i]?.before ?? 1,
-                                          look: UInt32(k.line) | (starts ? LineShader.Corner.starts : 0) | (k.tunnel == nil ? 0 : LineShader.Corner.under))
+                                          look: UInt32(k.line) | (starts ? LineShader.Corner.starts : 0) | (c.lines.isUnder(i) ? LineShader.Corner.under : 0))
             }
             drawn = Drawn(slice: slice, count: all.count, middle: m, version: c.version, lines: c.on.count)
         }

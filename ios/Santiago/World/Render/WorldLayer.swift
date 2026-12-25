@@ -37,7 +37,7 @@ extension MapCamera {
 extension WorldLook {
     init(_ t: MapTheme) {
         self = t.dark ? .dark : .light
-        (satellite, strong) = (t.satellite, t.strong)
+        (satellite, strong, hasHouses) = (t.satellite, t.strong, t.hasHouses)
     }
 }
 
@@ -308,7 +308,7 @@ final class WorldMap: MapWorld {
             let s = p.shape
             guard let c = s.stroke?.resolvedColor(with: t.traits) else { return nil }
             // (the way itself, not its drawn part: the dots stay where they are as one goes along it)
-            let way = if case .line(let all) = s.geometry { WorldLine(ways: [all], trim: s.trim, tunnels: s.tunnels, on: s.on) } else {
+            let way = if case .line(let all) = s.geometry { WorldLine(ways: [all], trim: s.trim, tunnels: s.tunnels, floors: s.floors, on: s.on) } else {
                 WorldLine(ways: p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings)
             }
             var (r, g, b, a) = (CGFloat(), CGFloat(), CGFloat(), CGFloat())

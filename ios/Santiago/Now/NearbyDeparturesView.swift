@@ -134,7 +134,7 @@ struct NearbyDepartureRow: View {
                 }
                 if isLarge { boarding }
             }
-            .padding(.vertical, 9)
+            .padding(EdgeInsets(top: 10, leading: 0, bottom: 9, trailing: 0)) // (the line over it takes room)
             .frame(minHeight: 62)
         }
         .buttonStyle(.row(bleed: 0, pressed: Palette.tonal))
@@ -148,10 +148,10 @@ struct NearbyDepartureRow: View {
             Text(verbatim: departure.towards).type(16, 600, line: 20).foregroundStyle(Palette.ink)
             if let p = departure.platform {
                 if let planned = departure.plannedPlatform {
-                    Text(line: "\(departure.noun) \(planned) → \(p)").type(13, 700).foregroundStyle(Palette.warn)
+                    Text(line: "\(departure.noun) \(planned) → \(p)").type(13, 700, line: 17.3).foregroundStyle(Palette.warn)
                         .accessibilityLabel(Text(verbatim: "\(departure.noun) \(p), \(String(localized: "not \(planned)"))"))
                 } else {
-                    Text(verbatim: "\(departure.noun) \(p)").type(13).foregroundStyle(Palette.ink2)
+                    Text(verbatim: "\(departure.noun) \(p)").type(13, line: 17.3).foregroundStyle(Palette.ink2)
                 }
             }
         }
