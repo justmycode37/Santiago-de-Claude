@@ -14,6 +14,8 @@ final class LandPart: WorldPart, WorldGround {
     private var wanted: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1
     private var groundDeferred = false
+    /// Cached `(key, rect)` pairs for `tree.wishes` in the current frame, populated lazily on first `isSettled` call.
+    private var wishRects: [(key: TileKey, rect: MercatorRect)]?
     /// Cached `WorldRenderer.isClear` terrain column under `frame.middle` (updated only when the column leaf key changes).
     private var clearColumnLeaf: TileKey?
     private var essentialLand: Set<TileKey> = []
@@ -30,6 +32,21 @@ final class LandPart: WorldPart, WorldGround {
     var hasPrecomputedCacheVersions: Bool { landGPUVersion != nil && picture.hasPrecomputedStyleHashes }
     /// Wishes chosen in the latest `prepare` frame (exposed for tests).
     var lastWishes: [TileQueue.Wish] { tree.wishes }
+    /// Whether all land tiles currently wanted over `rect` have finished arriving and attaching their height sheets.
+    func isSettled(in rect: MercatorRect, feed: TileFeed) -> Bool {
+        if store.hasPendingSheet(in: rect) { return false }
+        guard let source else { return !store.isBusy }
+        if tree.wishes.isEmpty { return true }
+        let rects = wishRects ?? {
+            let built = tree.wishes.map { ($0.key, LandGrid.rect($0.key)) }
+            wishRects = built
+            return built
+        }()
+        for item in rects where item.rect.meets(rect) {
+            if !feed.hasFailed(TileQueue.Job(source: source, key: item.key)) { return false }
+        }
+        return true
+    }
     /// How far the land that is drawn may be from the finest that is there: metres for each metre from the eye.
     private(set) var slack = 0.0
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
@@ -82,6 +99,7 @@ final class LandPart: WorldPart, WorldGround {
         let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand)
+        wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         let isFirstAsk = seen == -1

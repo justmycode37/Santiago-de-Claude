@@ -38,7 +38,7 @@ final class BuildingPart: WorldPart {
     // MARK: Which
 
     /// The camera the choice was last made for, and when. New tiles: it is made again.
-    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
+    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, anchor: SIMD2<Double>, at: Double)?, isStale = true
     private var quality = Budget.Quality(), moved: Int?
     private var landVersion = -1, lastPlane = SIMD2<Double>(.nan, .nan)
     private var tight = 1.0, full = -Double.infinity
@@ -46,7 +46,9 @@ final class BuildingPart: WorldPart {
     private var crowd = Double.infinity, isWishing = false
     /// Houses in the picture are still on their way.
     private var misses = true
-    var isReady: Bool { !misses && !isWishing }
+    /// The view moved, or all cells were cleared: `misses` is not known for this view until the next `wish`.
+    private var needsWish = true
+    var isReady: Bool { !misses && !needsWish }
     /// Wishes chosen in the latest `wish` frame (exposed for tests).
     private(set) var lastWishes: [TileQueue.Wish] = []
     /// `low`: how much of their height the houses still lack.
@@ -76,7 +78,10 @@ final class BuildingPart: WorldPart {
         }
         // (no room a while ago: now there may be some)
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
-        let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality || reserve != after(world)
+        let anchor = SIMD2(frame.anchor.x, frame.anchor.y)
+        let cameraMoved = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || $0.anchor != anchor } ?? true
+        if cameraMoved { needsWish = true }
+        let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
         if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
@@ -118,7 +123,7 @@ final class BuildingPart: WorldPart {
         asked = now
         guard let new = await BuildingSets.ask(fetch), new != store.sets, let gpu else { return }
         if let source { moved = source }
-        (source, isStale) = (nil, true)
+        (source, isStale, misses, needsWish) = (nil, true, true, true)
         store.move(to: new, gpu)
     }
 
@@ -132,7 +137,7 @@ final class BuildingPart: WorldPart {
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
-        chosen = (frame.eye, frame.look, now)
+        chosen = (frame.eye, frame.look, SIMD2(frame.anchor.x, frame.anchor.y), now)
         isStale = false
         (quality, reserve) = (world.quality, after(world))
         let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
@@ -166,7 +171,7 @@ final class BuildingPart: WorldPart {
 
     /// In the frame after `choose`: over a town nobody has been to, there is much to ask for.
     private func wish(_ frame: WorldFrame, _ world: WorldContext) {
-        isWishing = false
+        (isWishing, needsWish) = (false, false)
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
         misses = false
@@ -249,7 +254,7 @@ final class BuildingPart: WorldPart {
 
     func shrink() {
         guard let gpu else { return }
-        if world?.isSeen == false { draws = []; store.clear(gpu) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
+        if world?.isSeen == false { draws = []; store.clear(gpu); (misses, needsWish) = (true, true) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
         // (what was on its way may have been given up with it: `TileFeed.rest`)
         isStale = true
     }
