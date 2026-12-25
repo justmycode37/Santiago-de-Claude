@@ -79,7 +79,15 @@ def measured(carriers, pillars, supports, land=surface):
         # (a point of OpenStreetMap's has no size)
         long, wide, turn = turned(d, ax, ay, a, b) if a else (0.0, 0.0, 0.0)
         out[n].append(Support(PYLON if all_[x][7] == "pylon" else PIER, s, beside, long, wide, 0.0 if is_round else turn, 0.0, bool(is_round)))
-    return {n: sorted(v, key=lambda s: (s.at, s.beside)) for n, v in out.items()}
+    return {n: _once(sorted(v, key=lambda s: (s.at, s.beside))) for n, v in out.items()}
+
+
+def _once(mine, near=0.6):
+    """Without those that are measured twice, by two surveys or in two parts of one: the larger one stays."""
+    out = []
+    for p in sorted(mine, key=lambda p: -p.long * p.wide):
+        if not any(abs(p.at - q.at) < near and abs(p.beside - q.beside) < near for q in out): out.append(p)
+    return sorted(out, key=lambda p: (p.at, p.beside))
 
 
 def turned(d, ax, ay, a, b):
@@ -168,7 +176,7 @@ def usual(kind, structure, high):
 def builds(c, kinds, structure, survey, pillars, supports, known, name):
     """What holds each carrier: measured, published, or worked out.
     - Parameters: kinds: of each carrier what runs on it, of a body most of it; structure: words; survey: rails, roads, waters; known: `bridges-known.json`; name: a file for heights
-    - Returns: {carrier: Build}, and the structures the table knows and nothing else does: {carrier: word}"""
+    - Returns: {carrier: Build}, the structures the table knows and nothing else does: {carrier: word}, and those that are one with the next ones, `_wholes`: {carrier: [(carrier, whether it runs the other way)]}; the build of such a one is along all of them"""
     banks = {n for n, s in enumerate(structure) if s in ("dam", "ramp")}
     chains = Chains(c, banks)
     has, given, out, named = measured(c, pillars, supports), published(c, chains, structure, known), {}, {}
@@ -185,7 +193,7 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
         at_ += m
     # (also where the land is nearer than that: beside a bank a path may run deeper)
     under = Under(c, survey, np.concatenate([spots[k][0][over[k] > LOW / 4] for k in some if (over[k] > LOW / 4).any()]))
-    count = collections.Counter()
+    count, whole = collections.Counter(), {}
     for k in some:
         chain, (idx, s, long), o = chains.all[k], spots[k], over[k]
         mine, before = [], 0.0
@@ -205,6 +213,7 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
             # (what is published as its longest span, or as high a valley as this one, may well be crossed without a pier)
             mine, is_measured = _filled(sorted(mine, key=lambda p: p.at), long, blocked, unwanted, span, word, max(60.0, 1.6 * high, 1.1 * fact.get("span", 0) if fact else 0))
             if word == "arch" and fact and fact.get("span", 0) > 40: mine = _with_feet(mine, fact, long, s, o)
+            if word == "cable-stayed": mine = _with_pylons(mine, long)
             count["measured" if is_measured else "measured in part"] += 1
         elif fact and (fact.get("span") or fact.get("openings", 0) > 1):
             mine = _laid_out(fact, word, long, o, blocked, unwanted, span)
@@ -218,13 +227,32 @@ def builds(c, kinds, structure, survey, pillars, supports, known, name):
         mine = [p for p in mine if p.kind != PIER or np.interp(p.at, s, o) > LOW and ABUTMENT < p.at < long - ABUTMENT]
         mine = [p if p.wide or p.turn or p.kind != PIER else p._replace(turn=slant(p.at)) for p in mine]
         before = 0.0
-        for i, back in chain:
-            l = c.long[i]
-            own = [p._replace(at=min(l, max(0.0, l - (p.at - before) if back else p.at - before)), beside=-p.beside if back else p.beside) for p in mine if before <= p.at < before + l]
+        for part in _wholes(chain, c.long, [structure[j] or named.get(j) for j, _ in chain], [p.at for p in mine if p.kind == FOOT]):
+            l, (i, back) = sum(c.long[j] for j, _ in part), part[0]
+            if len(part) > 1: whole[i], back = part, False
+            own = [p._replace(at=min(l, max(0.0, l - (p.at - before) if back else p.at - before)), beside=-p.beside if back else p.beside) for p in mine if before <= p.at < before + l or p.at >= long and before + l > long - 0.01]
             out[i] = Build(is_measured, bool(fact and fact.get("above")), min(15.0, fact.get("depth", 0)) if fact else 0.0, tuple(sorted(own, key=lambda p: (p.at, p.beside))))
             before += l
+    # (one that hangs from ropes is one also where nothing is known of its pylons)
+    for chain in chains.all:
+        for part in _wholes(chain, c.long, [structure[j] or named.get(j) for j, _ in chain]) if len(chain) > 1 else ():
+            if len(part) > 1 and not any(j in whole for j, _ in part): whole[part[0][0]] = part
+    print(f"{len(whole)} bridges with a great arch or ropes are one, though the survey has them in {sum(map(len, whole.values()))} parts")
     print(f"what holds {sum(count.values())} bridges: " + ", ".join(f"{n} {w}" for w, n in count.most_common()) + f"; {sum(len(b.supports) for b in out.values())} supports; {len(given)} of the {len(known)} published ones are found")
-    return out, named
+    return out, named, whole
+
+
+def _wholes(chain, long, words, feet=()):
+    """A chain's carriers in groups: together are those under one great arch, and those side by side that hang from the same ropes; every other one is by itself.
+    - Parameters: words: the structure of each; feet: metres along the chain, two for each arch"""
+    ends = np.cumsum([0.0] + [long[i] for i, _ in chain])
+    one = {n for n in range(1, len(chain)) if words[n] == words[n - 1] and words[n] in ("suspension", "cable-stayed")}
+    for a, b in zip(feet[::2], feet[1::2]): one |= {n for n in range(1, len(chain)) if a < ends[n] < b}
+    out = []
+    for n, it in enumerate(chain):
+        if n in one: out[-1].append(it)
+        else: out.append([it])
+    return out
 
 
 def _with_feet(mine, fact, long, s, over):
@@ -233,8 +261,21 @@ def _with_feet(mine, fact, long, s, over):
     pairs = [(a, b) for i, a in enumerate(at_) for b in at_[i + 1:] if abs(b - a - fact["span"]) < 4 + 0.1 * fact["span"]]
     if not pairs: return mine
     a, b = max(pairs, key=lambda p: np.interp(np.linspace(*p, 9), s, over).mean() - abs(p[1] - p[0] - fact["span"]) / 2)
-    out = [p._replace(kind=FOOT, high=_foot(fact)) if min(abs(p.at - a), abs(p.at - b)) < 0.1 else p for p in mine]
-    return out + [Support(FOOT, x, high=_foot(fact)) for x in (a, b) if not any(abs(p.at - x) < 0.1 for p in mine)]
+    # (one foot on either side, also where two columns stand there next to each other)
+    return sorted([p for p in mine if min(abs(p.at - a), abs(p.at - b)) > 1.5] + [Support(FOOT, x, high=_foot(fact)) for x in (a, b)], key=lambda p: p.at)
+
+
+def _with_pylons(mine, long):
+    """The pylons of a cable-stayed bridge whose piers are measured: those on both sides of the one span that is far wider than every other, or the only one or two it has. Where neither is so nobody knows, and there is none."""
+    at_ = [0.0]
+    for p in mine:
+        if p.at - at_[-1] > 3: at_.append(p.at)
+    gaps = np.diff(at_ + [long])
+    if any(p.kind == PYLON for p in mine) or len(at_) < 2: return mine
+    k, few = int(gaps.argmax()), len(at_) <= 3
+    if not few and gaps[k] < 1.5 * np.delete(gaps, k).max(): return mine
+    places = at_[1:] if few else [a for a in (at_ + [long])[k:k + 2] if 0 < a < long]
+    return [p._replace(kind=PYLON, high=0.2 * gaps[k] if len(places) > 1 else 0.0) if min(abs(p.at - a) for a in places) < 3 else p for p in mine]
 
 
 def _filled(mine, long, blocked, unwanted, span, word, most):

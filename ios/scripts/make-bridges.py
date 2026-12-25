@@ -638,19 +638,44 @@ def write(all_, body, joined, bods, struct_of, opens=(), climbs=(), margins=(), 
     return bridge_file.pack(len(all_), len(bods), cols + bridge_file.held(margins, painted, builds))
 
 
-def held(all_, body, bods, struct_of, carriers, survey, cache):
+def held(all_, body, joined, bods, struct_of, carriers, survey, cache):
     """What holds them: {("body" | "piece", number): `Build`}. (`struct_of` gets what the table of known bridges says.)"""
     of = lambda p: struct_of.get(-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0], 0)
     structure = [STRUCTURES[(bods[i][1] & 15) if what == "body" else of(all_[i])] for what, i in carriers.keys]
     on = collections.defaultdict(collections.Counter)
     for p, b in zip(all_, body): on[b][p[2]] += 1
     kinds = [on[i].most_common(1)[0][0] if what == "body" else all_[i][2] for what, i in carriers.keys]
-    found, named = bridge_build.builds(carriers, kinds, structure, survey, bridge_sources.pillars(cache), bridge_sources.osm(cache)["supports"], json.loads(KNOWN.read_text()), pathlib.Path(cache) / "carriers-land.npz")
+    found, named, whole = bridge_build.builds(carriers, kinds, structure, survey, bridge_sources.pillars(cache), bridge_sources.osm(cache)["supports"], json.loads(KNOWN.read_text()), pathlib.Path(cache) / "carriers-land.npz")
     for n, s in named.items():
         what, i = carriers.keys[n]
         if what == "body": bods[i] = bods[i][0], bods[i][1] & ~15 | STRUCTURES.index(s)
         else: struct_of[-all_[i][0] if all_[i][2] in (RAIL, NARROW, TRAM) else all_[i][0]] = STRUCTURES.index(s)
-    return {carriers.keys[n]: b for n, b in found.items()}
+    return as_one(all_, body, joined, bods, carriers, whole, [named.get(n) or s for n, s in enumerate(structure)], {carriers.keys[n]: b for n, b in found.items()})
+
+
+def as_one(all_, body, joined, bods, carriers, whole, words, builds):
+    """One body for the parts the survey cuts a bridge into that has one great arch or hangs from ropes, so that it is built as the one it is. `body` and `bods` are changed.
+    - Parameters: whole: {carrier: the parts one after the other, and whether each runs the other way}; words: the structure of each carrier; builds: what holds them, that of such a one under its first part's key
+    - Returns: `builds`, by the new numbers of the bodies"""
+    for n, parts in whole.items():
+        lines, bits, word = [], [], next(words[m] for m, _ in parts if words[m])
+        for m, back in parts:
+            what, i = carriers.keys[m]
+            u = carriers.first[m]
+            if what == "body": line, bit, on = bods[i][0], bods[i][1] >> 4 & 3, [j for j, b in enumerate(body) if b == i]
+            else: line, bit, on = np.column_stack([all_[i][5], np.full(len(all_[i][5]), carriers.left[u]), np.full(len(all_[i][5]), carriers.right[u])]), joined[i], [i]
+            if back: line, bit = line[::-1][:, [0, 1, 2, 4, 3]], bit >> 1 | (bit & 1) << 1
+            # (they meet in one point)
+            lines.append(line if not lines or bridge_gaps.run(np.column_stack(metres(*np.array([lines[-1][-1], line[0]])[:, :2].T)))[-1] > 0.3 else line[1:])
+            bits.append(bit)
+            for j in on: body[j] = len(bods)
+        build = builds.pop(carriers.keys[parts[0][0]], None)
+        if build: builds["body", len(bods)] = build
+        bods.append((np.concatenate(lines), STRUCTURES.index(word) | (bits[0] & 1 | bits[-1] & 2) << 4))
+    used = sorted({b for b in body if b >= 0})
+    to = {b: n for n, b in enumerate(used)}
+    body[:], bods[:] = [to.get(b, -1) for b in body], [bods[b] for b in used]
+    return {(w, to[i] if w == "body" else i): b for (w, i), b in builds.items() if w == "piece" or i in to}
 
 
 def without_deck(ids, kinds, widths, lines, survey, cache):
@@ -917,7 +942,7 @@ if __name__ == "__main__":
     found = with_lines(found, *survey[:2])
     built = of_stone(found, of_osm(found, structures(), a.cache), a.cache)
     all_, body, joined, bods, opens, climbs, margins, carriers = make(found, built, survey, a.cache)
-    builds = held(all_, body, bods, built, carriers, survey, a.cache)
+    builds = held(all_, body, joined, bods, built, carriers, survey, a.cache)
     data = write(all_, body, joined, bods, built, opens, climbs, margins, bridge_gaps.painted(all_, survey[1]), builds)
     OUT.write_bytes(data)
     print(f"{len(all_)} pieces, {sum(b >= 0 for b in body)} of them on {len(bods)} bodies, {len(data) / 1e6:.2f} MB, {time.time() - t:.0f} s: {OUT}")

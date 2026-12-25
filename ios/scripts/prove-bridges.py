@@ -166,6 +166,25 @@ def led_right(f, free, rows):
     return bad
 
 
+def odd_builds(f):
+    """What holds a bridge, where nobody could build it like that: one foot of an arch without the other one, or both at one place; a support that is there twice, or beyond the ends.
+    - Returns: one line each"""
+    out, great, ropes = [], 0, 0
+    starts = np.concatenate([[0], np.cumsum(f["bodies"])])
+    for (what, i), b in f["builds"].items():
+        a, z = (starts[i], starts[i + 1]) if what == "body" else (f["first"][i], f["first"][i + 1])
+        l = f["spine" if what == "body" else "line"][a:z]
+        long = bridge_gaps.run(np.column_stack(metres(l[:, 0], l[:, 1])))[-1]
+        name = f"{f['id'][np.flatnonzero(f['body'] == i)[0] if what == 'body' else i]:08X}"
+        feet = [s.at for s in b.supports if s.kind == bridge_file.FOOT]
+        if len(feet) % 2 or any(v - u < 8 for u, v in zip(feet, feet[1:])): out.append(f"{name}: an arch with its feet at {', '.join(f'{x:.1f}' for x in feet)} m")
+        if any(abs(s.at - r.at) < 0.3 and abs(s.beside - r.beside) < 0.3 for s, r in zip(b.supports, b.supports[1:])): out.append(f"{name}: a support that is there twice")
+        if b.supports and (min(s.at for s in b.supports) < 0 or max(s.at for s in b.supports) > long + 0.5): out.append(f"{name}: a support beyond its end")
+        great, ropes = great + len(feet) // 2, ropes + any(s.kind == bridge_file.PYLON for s in b.supports)
+    print(f"  of {len(f['builds'])} bridges it is known or worked out what holds them; {great} great arches with both feet, {ropes} bridges with pylons")
+    return out
+
+
 def in_landmarks(f, marks):
     """Decks that lie in a landmark's model, by half of their length or more, and are drawn all the same: two of one thing, not more than 0.6 m higher or lower (a staircase leaves the walk it begins on).
     - Returns: one line each"""
@@ -343,6 +362,9 @@ if __name__ == "__main__":
     print(f"  of {len(above)} places on a body {hidden} lie more than 0.3 m under its top (lowest {above.min():.2f} m), {hangs} more than 1.34 m over it (highest {above.max():.2f} m)")
     # (one place is a kink of the survey's own, in a ramp by Bellinzona)
     if hidden > 3 or above.min() < -0.6 or hangs: bad.append("bodies higher or lower than what they carry")
+    odd = odd_builds(f)
+    for w in odd[:20]: print("   ", w)
+    if odd: bad.append(f"{len(odd)} supports nobody could build")
     of = np.repeat(np.arange(len(f["way"])), f["counts"])
     # (between two points a piece is straight: the nearest point of a line, not of its corners)
     for name, x, y, ways, structure, height, off in KNOWN:
