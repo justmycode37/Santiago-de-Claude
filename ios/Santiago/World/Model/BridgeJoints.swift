@@ -12,16 +12,18 @@ nonisolated struct BridgeJoints {
         case on(SIMD3<Double>, out: SIMD2<Double>, sides: SIMD2<Double>, over: Double)
         case mouth(Mouth)
     }
-    /// The last part of a deck: its two edges, from where the deck is still as wide as ever to the other one's edge, and a line a little further in, over that one's own edge.
+    /// The last part of a deck: its two edges, from where the deck is still as wide as ever to the other one's edge, and a strip over that one's own edge, from a little before it to a little further in.
     struct Mouth {
         /// Metres from the end at which it begins.
-        var from: Double, left: [SIMD3<Double>], right: [SIMD3<Double>], lip: [SIMD3<Double>]
+        var from: Double, left: [SIMD3<Double>], right: [SIMD3<Double>], edge: [SIMD3<Double>], lip: [SIMD3<Double>]
     }
 
     /// Metres from the middle of the edge to the end of the round, where they meet at a right angle.
     static let round = 4.0
     /// As far as this beyond its end a deck still reaches one it is to join.
     static let reach = 4.0
+    /// Metres two of them may lie on each other where they go on: those no map has reach 3 m onto the next.
+    static let onto = 6.5
     /// Metres it goes in over the other one: past the line that is painted along that one's edge.
     static let lip = 1.3
     /// Metres the decks that end at one place lie below the survey's height there.
@@ -29,8 +31,26 @@ nonisolated struct BridgeJoints {
     /// Metres it lies above the other one there: at one height they would flicker.
     static let above = 0.04
 
-    let index: BridgeIndex, deck: (Int) -> Deck
+    /// The decks asked for and their two ends: each is asked for by all of its neighbours, a dozen times. (Used by the one thread that makes the mesh.)
+    private final class Known {
+        var decks: [Int: (deck: Deck, ends: [(at: SIMD2<Double>, d: SIMD2<Double>)])] = [:]
+    }
+    private let index: BridgeIndex, make: (Int) -> Deck, known = Known()
     private var file: BridgeFile { index.file }
+
+    init(index: BridgeIndex, deck: @escaping (Int) -> Deck) { (self.index, make) = (index, deck) }
+
+    private func look(_ i: Int) -> (deck: Deck, ends: [(at: SIMD2<Double>, d: SIMD2<Double>)]) {
+        if let k = known.decks[i] { return k }
+        let deck = make(i), l = deck.line
+        let ends = [0, 1].map { e in
+            let a = e == 0 ? l.points.first! : l.points.last!, b = l.at(e == 0 ? min(5, l.length) : max(0, l.length - 5)).p, d = SIMD2(b.x - a.x, b.y - a.y)
+            return (at: SIMD2(a.x, a.y), d: simd_length(d) > 0.01 ? simd_normalize(d) : SIMD2(1, 0))
+        }
+        known.decks[i] = (deck, ends)
+        return (deck, ends)
+    }
+    private func deck(_ i: Int) -> Deck { look(i).deck }
 
     static func has(_ w: BridgeFile.Way) -> Bool { w == .motorway || w == .road || w == .lane }
     private func isOn(_ i: Int, _ e: Int) -> Bool { e == 0 ? file.pieces[i].goesOn.first : file.pieces[i].goesOn.last }
@@ -44,10 +64,7 @@ nonisolated struct BridgeJoints {
         return out
     }
     /// Which way a deck goes from its end, and that end's place.
-    private func inward(_ i: Int, _ e: Int) -> (at: SIMD2<Double>, d: SIMD2<Double>) {
-        let l = deck(i).line, a = e == 0 ? l.points.first! : l.points.last!, b = l.at(e == 0 ? min(5, l.length) : max(0, l.length - 5)).p, d = SIMD2(b.x - a.x, b.y - a.y)
-        return (SIMD2(a.x, a.y), simd_length(d) > 0.01 ? simd_normalize(d) : SIMD2(1, 0))
-    }
+    private func inward(_ i: Int, _ e: Int) -> (at: SIMD2<Double>, d: SIMD2<Double>) { look(i).ends[e] }
     /// The end that goes on from this one most nearly straight.
     private func next(_ i: Int, _ e: Int, _ limit: Double) -> (piece: Int, end: Int)? {
         let me = inward(i, e)
@@ -77,7 +94,9 @@ nonisolated struct BridgeJoints {
         let me = inward(i, e), it = inward(j, f), h = deck(i).half, w = deck(j).half
         guard isOn(j, f), simd_dot(it.d, me.d) < -0.7, w > h + 0.05 || abs(w - h) <= 0.05 && j < i else { return nil }
         let v = me.at - it.at, m = simd_dot(v, SIMD2(-it.d.y, it.d.x))
-        return abs(simd_dot(v, it.d)) < Self.reach && simd_dot(v, it.d) < deck(i).line.length / 2 && min(w, m + h) - max(-w, m - h) > min(1.5, h) ? m : nil
+        // (metres it reaches onto the other one; less than none: short of it)
+        let onto = simd_dot(v, it.d)
+        return onto > -Self.reach && onto < min(Self.onto, deck(i).line.length - 1) && min(w, m + h) - max(-w, m - h) > min(1.5, h) ? m : nil
     }
     /// The end of a wider deck in which this one goes on, though its middle is not that one's: a carriageway of a road, a lane that begins.
     private func wider(_ i: Int, _ e: Int) -> (piece: Int, end: Int)? {
@@ -181,12 +200,15 @@ nonisolated struct BridgeJoints {
         }
         for k in 1...n { left[k] = fit(left[k], k); right[k] = fit(right[k], k) }
         let steps = max(2, min(12, Int((simd_distance(left[n], right[n]) / 3).rounded(.up))))
-        let lip = (0...steps).map { k -> SIMD3<Double> in
-            let p = left[n] + (right[n] - left[n]) * Double(k) / Double(steps)
-            var q = SIMD2(p.x, p.y)
-            for _ in 0..<2 { let i = Self.inside(q, others); q += i.to * (Self.lip - i.deep) }
-            return SIMD3(q.x, q.y, Self.inside(q, others).top + Self.above)
+        /// Along the other one's edge, so many metres inside it. (A ring's bulges out between the two corners.)
+        func strip(_ deep: (Double) -> Double) -> [SIMD3<Double>] {
+            (0...steps).map { k in
+                let t = Double(k) / Double(steps), p = left[n] + (right[n] - left[n]) * t
+                var q = SIMD2(p.x, p.y)
+                for _ in 0..<2 { let i = Self.inside(q, others); q += i.to * (deep(t) - i.deep) }
+                return SIMD3(q.x, q.y, Self.inside(q, others).top + Self.above)
+            }
         }
-        return Mouth(from: from, left: left, right: right, lip: lip)
+        return Mouth(from: from, left: left, right: right, edge: strip { -0.5 * sin($0 * .pi) }, lip: strip { _ in Self.lip })
     }
 }

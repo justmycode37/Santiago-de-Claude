@@ -120,13 +120,16 @@ nonisolated struct BridgeMesh {
         }
 
         /// The line without its first or last so many metres.
-        mutating func cut(_ s: Double, atEnd: Bool) {
-            guard s > 0.01, s < length - 0.1 else { return }
+        /// - Returns: false when it is not that long
+        mutating func cut(_ s: Double, atEnd: Bool) -> Bool {
+            guard s > 0.01 else { return true }
+            guard s < length - 0.5 else { return false }
             let to = atEnd ? length - s : s, new = at(to), keep = points.indices.filter { atEnd ? along[$0] < to - 0.05 : along[$0] > to + 0.05 }
             points = atEnd ? keep.map { points[$0] } + [new.p] : [new.p] + keep.map { points[$0] }
             sides = atEnd ? keep.map { sides[$0] } + [new.sides] : [new.sides] + keep.map { sides[$0] }
             along = [0]
             for i in points.indices.dropFirst() { along.append(along.last! + simd_distance(SIMD2(points[i].x, points[i].y), SIMD2(points[i - 1].x, points[i - 1].y))) }
+            return true
         }
         /// As wide as this at its first or last point, and as before a little further on.
         mutating func widen(_ to: SIMD2<Double>, over: Double, atEnd: Bool) {
@@ -159,15 +162,16 @@ nonisolated struct BridgeMesh {
 
     private mutating func deck(_ given: Line, _ goesOn: BridgeFile.Ends, tone: UInt8, width: Double, thick: Double, under: Bool, sink: Double, stays: Bool, ends: [BridgeJoints.End?] = [nil, nil]) {
         guard given.points.count > 1 else { return }
-        var line = given
-        // (up to where it opens into another one; and as wide as the next one where that goes on)
+        var line = given, ends = ends
+        // (up to where it opens into another one; and as wide as the next one where that goes on; some centimetres into it, or the land would shine through in single points)
+        let into = 0.04
         for (e, end) in ends.enumerated() { switch end {
-        case .mouth(let m): line.cut(m.from, atEnd: e == 1)
+        case .mouth(let m): if !line.cut(m.from - into, atEnd: e == 1) { ends[e] = nil }
         case .on(let at, let out, let sides, let over):
             let end = e == 0 ? line.points.first! : line.points.last!
-            line.cut(simd_dot(SIMD2(end.x - at.x, end.y - at.y), out), atEnd: e == 1)
+            guard line.cut(simd_dot(SIMD2(end.x - at.x, end.y - at.y), out), atEnd: e == 1) else { ends[e] = nil; continue }
             line.widen(sides, over: over, atEnd: e == 1)
-            line.points[e == 0 ? 0 : line.points.count - 1] = at + SIMD3(0, 0, sink)
+            line.points[e == 0 ? 0 : line.points.count - 1] = at + SIMD3(out.x * into, out.y * into, sink)
         case nil: break
         } }
         let whole = line.length, ease = min(BridgeIndex.ease, whole / 2), wide = width > 3
@@ -249,8 +253,7 @@ nonisolated struct BridgeMesh {
         // (over the other one's edge, and what is painted along that)
         let last = corners.count, steps = m.lip.count - 1
         for k in 0...steps {
-            let p = m.left[n - 1] + (m.right[n - 1] - m.left[n - 1]) * Double(k) / Double(steps)
-            for q in [p, m.lip[k]] { corners.append((q, up, tone, 0, width / 2, clear(q))) }
+            for q in [m.edge[k], m.lip[k]] { corners.append((q, up, tone, 0, width / 2, clear(q))) }
         }
         for k in 0..<steps { quad(last + k * 2, last + k * 2 + 1, last + k * 2 + 2, last + k * 2 + 3) }
     }
