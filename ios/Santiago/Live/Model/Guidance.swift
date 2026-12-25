@@ -105,7 +105,7 @@ nonisolated struct Guidance: Sendable, Equatable {
     /// All of it, for VoiceOver.
     var spoken: String { SignedNumber.spoken(([title] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · ")) }
 
-    static func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
+    static func clock(_ t: Double) -> String { SwissTime.clock(t >= 0 ? UInt32(min(t, Double(UInt32.max))) : 0) }
     /// "Platform 7", "Bay B", "Pier 2".
     static func sign(_ kind: QuayText.Kind, _ label: String) -> String {
         switch kind {

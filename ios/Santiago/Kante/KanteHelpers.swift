@@ -9,8 +9,14 @@ import Synchronization
 nonisolated extension Kante_V1_Coord {
     init(_ c: CLLocationCoordinate2D) {
         self.init()
-        latE7 = Int32((c.latitude * 1e7).rounded())
-        lonE7 = Int32((c.longitude * 1e7).rounded())
+        latE7 = Self.e7(c.latitude)
+        lonE7 = Self.e7(c.longitude)
+    }
+
+    /// Degrees as the API says them; what is further out than it can say (no place on earth is) becomes its first or last, what is no number 0.
+    private static func e7(_ degrees: Double) -> Int32 {
+        let v = (degrees * 1e7).rounded()
+        return v.isNaN ? 0 : Int32(min(max(v, Double(Int32.min)), Double(Int32.max)))
     }
 
     var coordinate: CLLocationCoordinate2D {
@@ -65,8 +71,10 @@ nonisolated enum Polyline {
             }
             out.unicodeScalars.append(UnicodeScalar(UInt8(r + 63)))
         }
+        // (so far out only for a path that is not one; the step between two, doubled, still fits)
+        func whole(_ v: Double) -> Int64 { v.isNaN ? 0 : Int64(min(max(v.rounded(), -1e18), 1e18)) }
         for p in points {
-            let lat = Int64((p.latitude * f).rounded()), lon = Int64((p.longitude * f).rounded())
+            let lat = whole(p.latitude * f), lon = whole(p.longitude * f)
             put(lat - plat)
             put(lon - plon)
             plat = lat

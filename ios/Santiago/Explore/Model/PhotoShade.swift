@@ -152,16 +152,16 @@ nonisolated enum PhotoCrop {
         return Int((max(f.width, f.height) * scale).rounded(.up))
     }
 
-    /// So many pixels a photo may have: a small file can say it is as large as a wall, and to decode it would take all the memory.
-    static let most: CGFloat = 40_000_000
+    /// So many pixels a photo may have (`PictureSize`): fewer than elsewhere, as the page has many of them.
+    static let most = 40_000_000
 
     static func canBeMade(_ source: CGImageSource) -> Bool { size(source) != nil }
 
     /// Upright, in pixels, as the file says; nil where that is none or too much.
     private static func size(_ source: CGImageSource) -> CGSize? {
-        guard let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let w = about[kCGImagePropertyPixelWidth] as? CGFloat, let h = about[kCGImagePropertyPixelHeight] as? CGFloat, w >= 1, h >= 1, w * h <= most else { return nil }
-        return (about[kCGImagePropertyOrientation] as? Int ?? 1) > 4 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+        guard let (w, h) = PictureSize.stated(source), PictureSize.isSane(width: w, height: h, most: most) else { return nil }
+        let turned = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])?[kCGImagePropertyOrientation] as? Int ?? 1
+        return turned > 4 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
     }
 
     /// The part that fills a place of so many pixels, and no more of the photo: a wide one behind a tall card would take three times the

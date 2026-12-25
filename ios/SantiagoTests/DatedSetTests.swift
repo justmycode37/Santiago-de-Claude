@@ -51,6 +51,23 @@ import Testing
         }
     }
 
+    /// What was kept counts only if a list could have named it: a day of eight digits, and a version where there is one. Else the app starts where it was built.
+    @Test func onlyAPlaceThatCanBeIsTakenUp() throws {
+        for (name, make, version) in [("land", DatedSet.land, "2.5.0"), ("trees", DatedSet.trees, "")] as [(String, (@escaping @Sendable () -> UserDefaults) -> DatedSet, String)] {
+            func start(_ day: Int, _ version: String) -> DatedSet.Place {
+                let d = Self.defaults()
+                d().set(Data(#"{"place":{"day":\#(day),"version":"\#(version)"},"asked":0}"#.utf8), forKey: "santiago.world.\(name)")
+                return make(d).start
+            }
+            let built = make(Self.defaults()).start
+            #expect(start(2027_01_01, version) == DatedSet.Place(day: 2027_01_01, version: version) && start(built.day, version).version == version && start(9999_12_31, version).day == 9999_12_31)
+            for day in [.max, .min, 100_000_000, built.day - 1, 0, -1] { #expect(start(day, version) == built, "\(name) \(day)") }
+            for other in ["2.5.0&x=/../", "a", " ", version.isEmpty ? "2.5.0" : ""] { #expect(start(2027_01_01, other) == built, "\(name) \(other)") }
+        }
+        // (the numbers made of the day have room)
+        #expect(LandSource(dated: .land(Self.defaults())).version > 0 && TreeSource(dated: .trees(Self.defaults())).version > 0)
+    }
+
     /// The old folder is gone: the new one counts at once, and the version with it. The tiles on the disk stay those of the start.
     @Test func anOldDayThatIsGoneIsLeftAtOnce() async throws {
         let set = DatedSet.land(Self.defaults()), service = Service(days: [2027_01_01], names: 2027_01_01), source = LandSource(dated: set), version = source.version

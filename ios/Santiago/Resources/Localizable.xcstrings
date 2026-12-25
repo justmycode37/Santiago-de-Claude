@@ -7606,7 +7606,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meilleure station de départ"
+            "value": "Meilleure station de vallée"
           }
         },
         "it": {
@@ -8986,6 +8986,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Funivia"
+          }
+        }
+      }
+    },
+    "Cableways with a federal licence in 3D: their stations and supports.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seilbahnen mit Bundeskonzession in 3D: ihre Stationen und Stützen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installations à câbles avec concession fédérale en 3D : leurs stations et pylônes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impianti a fune con concessione federale in 3D: stazioni e piloni."
           }
         }
       }
@@ -29878,7 +29900,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucune station de départ n’est connue ici."
+            "value": "Aucune station de vallée n’est connue ici."
           }
         },
         "it": {
@@ -34419,24 +34441,24 @@
         }
       }
     },
-    "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
+    "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, and two new lines), stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Bauweise der Brücken, Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
+            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Bauweise der Brücken, Seilbahnen in 3D (wie viele Personen sie fassen, welche nicht mehr fahren, und zwei neue Linien), Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, construction des ponts, gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
+            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, construction des ponts, remontées mécaniques en 3D (combien de personnes elles transportent, lesquelles ne circulent plus, et deux nouvelles lignes), gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, struttura dei ponti, stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
+            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, struttura dei ponti, impianti a fune in 3D (quante persone trasportano, quali non sono più in servizio e due nuove linee), stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
           }
         }
       }
@@ -46887,24 +46909,24 @@
         }
       }
     },
-    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, trees, and the platforms and tracks of stations.": {
+    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, bridges, cableways, trees, and the platforms and tracks of stations.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Brücken, Bäume sowie Perrons und Gleise der Bahnhöfe."
+            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Brücken, Seilbahnen, Bäume sowie Perrons und Gleise der Bahnhöfe."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les ponts, les arbres ainsi que les quais et les voies des gares."
+            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les ponts, les remontées mécaniques, les arbres ainsi que les quais et les voies des gares."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, gli alberi, nonché i marciapiedi e i binari delle stazioni."
+            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, i ponti, gli impianti a fune, gli alberi, nonché i marciapiedi e i binari delle stazioni."
           }
         }
       }

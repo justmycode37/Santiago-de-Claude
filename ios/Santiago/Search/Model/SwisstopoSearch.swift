@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// Addresses, towns, postcodes, mountains, lakes: swisstopo's SearchServer (api3.geo.admin.ch), as the web's
@@ -92,16 +93,17 @@ nonisolated enum SwisstopoSearch {
         }
     }
 
-    /// The rows of an answer: titled, without repeats.
+    /// The rows of an answer: titled, somewhere on earth, without repeats.
     static func results(_ answer: Answer) -> [SearchResult] {
         var seen = Set<String>()
         return (answer.results ?? []).compactMap { entry -> SearchResult? in
-            let a = entry.attrs
+            let a = entry.attrs, pos = LatLon(lat: a.lat, lon: a.lon)
+            guard CLLocationCoordinate2DIsValid(pos.coordinate) else { return nil }
             let p = parse(a)
             let key = (p.title + "|" + p.subtitle).lowercased()
             guard !p.title.isEmpty, seen.insert(key).inserted else { return nil }
             return SearchResult(title: p.title, subtitle: p.subtitle, kind: p.kind, origin: SearchOrigin(rawValue: a.origin) ?? .gazetteer,
-                                position: LatLon(lat: a.lat, lon: a.lon))
+                                position: pos)
         }
     }
 

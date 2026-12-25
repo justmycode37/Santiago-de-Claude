@@ -10,6 +10,7 @@ Everything ends up in the landmark's local frame (kit/frame.py):
   ground.npz     bare ground (swissALTI3D), the same way
   above.jpg/json SWISSIMAGE 10 cm from above, north up, 0.1 m a pixel; the JSON has x and y of its upper left corner
   buildings.npz  swissBUILDINGS3D: tris (n, 3, 3), of (which building each belongs to); buildings.json has their ids and heights
+Of a bridge (`bridge` in landmarks.json) only the scan within `room` metres of its lines and the bare ground are fetched, the ground on a grid of 1 m where it is long.
 Each file keeps the origin and radius it was cropped for; what no longer fits landmarks.json is fetched anew, and the other tools stop until it is.
 Nothing big is written to disk: the archives are read as a stream or in ranges and only what lies in the radius is kept."""
 import argparse, io, json, math, re, struct, sys, time, urllib.error, urllib.request, zlib
@@ -26,7 +27,9 @@ def get(url, first=None, last=None, tries=4):
     if first is not None: h['Range'] = f'bytes={first}-{last}'
     for i in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=90) as r: return r.read()
+            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=45) as r:
+                if first is not None and r.status != 206: raise OSError(f'{url}: {r.status}, the whole file instead of a piece')
+                return r.read()
         except urllib.error.HTTPError as e:
             if e.code in (403, 404): raise
             if i == tries - 1: raise
@@ -40,7 +43,7 @@ class Remote(io.RawIOBase):
 
     def __init__(self, url, block=1 << 18):
         self.url, self.block, self.at, self.blocks = url, block, 0, {}
-        with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT, method='HEAD'), timeout=60) as r: self.size = int(r.headers['Content-Length'])
+        self.size = length(url)
 
     def readable(self): return True
     def seekable(self): return True
@@ -92,31 +95,57 @@ def items(collection, l, wanted):
 
 # --- the laser scan
 
+def length(url, tries=4):
+    """How many bytes a file has."""
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, method='HEAD', headers=AGENT), timeout=30) as r: return int(r.headers['Content-Length'])
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404) or i == tries - 1: raise
+        except (TypeError, OSError):
+            if i == tries - 1: raise
+        time.sleep(2 ** i)
+
+
+def ranges(url, piece=1 << 23, at_once=4):
+    """A big file in order, piece by piece, some of them under way at the same time: one that gets stuck is asked for again by itself, not the whole file."""
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+    size = length(url)
+    ask, under_way = iter(range(0, size, piece)), deque()
+    with ThreadPoolExecutor(at_once) as pool:
+        try:
+            while True:
+                while len(under_way) < at_once and (a := next(ask, None)) is not None: under_way.append((a, pool.submit(get, url, a, min(size, a + piece) - 1)))
+                if not under_way: return
+                a, f = under_way.popleft(); d = f.result()
+                if len(d) != min(size, a + piece) - a: raise OSError(f'{url}: {len(d)} bytes instead of a piece')
+                yield d
+        finally:
+            for _, f in under_way: f.cancel()
+
+
 def las_stream(url):
     """The points of a zipped LAS file as they come over the wire: (x, y, z, class) in chunks."""
-    with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120) as r:
-        head = r.read(30)
-        assert head[:4] == b'PK\3\4'
-        r.read(sum(struct.unpack('<HH', head[26:30])))
-        z, buf, hdr = zlib.decompressobj(-15), b'', None
-        while not z.eof:
-            raw = r.read(1 << 20)
-            if not raw: break
-            buf += z.decompress(raw)
-            if hdr is None:
-                if len(buf) < 400: continue
-                offset, fmt, size = struct.unpack('<I', buf[96:100])[0], buf[104] & 63, struct.unpack('<H', buf[105:107])[0]
-                scale, shift = struct.unpack('<3d', buf[131:155]), struct.unpack('<3d', buf[155:179])
-                hdr = True; skip = offset
-            if skip:
-                k = min(skip, len(buf)); buf = buf[k:]; skip -= k
-                if skip: continue
-            n = len(buf) // size
-            if n < 50000 and not z.eof: continue
-            a = np.frombuffer(buf[:n * size], np.uint8).reshape(n, size); buf = buf[n * size:]
-            xyz = np.ascontiguousarray(a[:, :12]).view('<i4')
-            cls = a[:, 16] if fmt >= 6 else a[:, 15] & 31
-            yield xyz[:, 0] * scale[0] + shift[0], xyz[:, 1] * scale[1] + shift[1], xyz[:, 2] * scale[2] + shift[2], cls
+    z, buf, hdr, first = zlib.decompressobj(-15), b'', None, True
+    for raw in ranges(url):
+        if first: assert raw[:4] == b'PK\3\4'; raw = raw[30 + sum(struct.unpack('<HH', raw[26:30])):]; first = False
+        buf += z.decompress(raw)
+        if hdr is None:
+            if len(buf) < 400: continue
+            offset, fmt, size = struct.unpack('<I', buf[96:100])[0], buf[104] & 63, struct.unpack('<H', buf[105:107])[0]
+            scale, shift = struct.unpack('<3d', buf[131:155]), struct.unpack('<3d', buf[155:179])
+            hdr = True; skip = offset
+        if skip:
+            k = min(skip, len(buf)); buf = buf[k:]; skip -= k
+            if skip: continue
+        n = len(buf) // size
+        if n < 50000 and not z.eof: continue
+        a = np.frombuffer(buf[:n * size], np.uint8).reshape(n, size); buf = buf[n * size:]
+        xyz = np.ascontiguousarray(a[:, :12]).view('<i4')
+        cls = a[:, 16] if fmt >= 6 else a[:, 15] & 31
+        yield xyz[:, 0] * scale[0] + shift[0], xyz[:, 1] * scale[1] + shift[1], xyz[:, 2] * scale[2] + shift[2], cls
+        if z.eof: return
 
 
 def las_copc(url, boxes):
@@ -128,11 +157,18 @@ def las_copc(url, boxes):
             yield np.asarray(p.x), np.asarray(p.y), np.asarray(p.z), np.asarray(p.classification)
 
 
+def touched(l, key):
+    """Whether a square kilometre has anything of a bridge: each is some 300 MB, and those before 2024 can only be read whole."""
+    from kit.bridge import beside
+    e, n = (int(v) * 1000 for v in key.split('-')); gx, gy = np.meshgrid(np.linspace(e, e + 1000, 251), np.linspace(n, n + 1000, 251)); return bool(beside(l, *fr.frame(l).from_lv95(gx.ravel(), gy.ravel())).any())
+
+
 def points(ls):
     """Several landmarks at once, so that each square kilometre is only asked for once."""
     tiles, got = {}, {l['id']: ([], [], set()) for l in ls}
     for l in ls:
         for key, (year, url) in items('ch.swisstopo.swisssurface3d', l, r'\.(las\.zip|copc\.laz|laz)$').items():
+            if 'bridge' in l and not touched(l, key): continue
             tiles.setdefault((year, url), []).append(l)
     for (year, url), here in tiles.items():
         print(f'  scan {url.rsplit("/", 1)[-1]} for {", ".join(l["id"] for l in here)}', flush=True)
@@ -145,6 +181,7 @@ def points(ls):
                 k = (x > b[0]) & (x < b[2]) & (y > b[1]) & (y < b[3])
                 if not k.any(): continue
                 u, v = f.from_lv95(x[k], y[k]); near = u * u + v * v < l['radius'] ** 2
+                if 'bridge' in l: from kit.bridge import beside; near[near] = beside(l, u[near], v[near])
                 got[l['id']][0].append(np.stack([u, v, z[k]], 1)[near].astype(np.float32)); got[l['id']][1].append(c[k][near].astype(np.uint8)); got[l['id']][2].add(year)
     for l in ls:
         p, c, y = got[l['id']]
@@ -206,9 +243,9 @@ def raster(l, collection, wanted, step):
 
 
 def heights(l, name, collection):
-    out, o, years = raster(l, collection, r'_0\.5_2056.*\.tif$', 0.5)
+    step = 1.0 if 'bridge' in l and l['radius'] > 250 else 0.5; out, o, years = raster(l, collection, r'_0\.5_2056.*\.tif$', step)
     if out is None: print(f'  {l["id"]}: no {name}'); return
-    np.savez_compressed(fr.folder(l['id']) / f'{name}.npz', z=np.round(out, 2).astype(np.float32), x0=o, y0=o, step=0.5, year=max(years), origin=fr.origin(l))
+    np.savez_compressed(fr.folder(l['id']) / f'{name}.npz', z=np.round(out, 2).astype(np.float32), x0=o, y0=o, step=step, year=max(years), origin=fr.origin(l))
     print(f'  {l["id"]}: {name} {out.shape[1]}×{out.shape[0]}, {np.nanmin(out):.1f}–{np.nanmax(out):.1f} m, {sorted(years)}')
 
 
@@ -309,7 +346,7 @@ def main():
     a.add_argument('--again', action='store_true', help='also what is there already'); a.add_argument('--only', default='buildings,surface,ground,above,points')
     a = a.parse_args(); ls = [l for l in fr.landmarks() if a.all or l['id'] in a.ids or (a.group is not None and l['group'] == a.group)]
     if not ls: sys.exit('Which landmark? See landmarks.json')
-    old = {l['id']: fr.stale(l, missing=True) for l in ls}; need = lambda l, k: k in a.only.split(',') and (a.again or k in old[l['id']])
+    old = {l['id']: fr.stale(l, missing=True) for l in ls}; need = lambda l, k: k in a.only.split(',') and ('bridge' not in l or k in ('ground', 'points')) and (a.again or k in old[l['id']])
     for l in ls:
         if need(l, 'buildings'): buildings(l)
         if need(l, 'surface'): heights(l, 'surface', 'ch.swisstopo.swisssurface3d-raster')

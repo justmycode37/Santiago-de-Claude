@@ -10,6 +10,11 @@ final class SavedJourneyStore {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         log = SavedJourneyLog.read(defaults)
+        // (what is over goes from the device now, not only with the next change; here it stays as it was read. A day later than from the list: the
+        // phone's clock may be wrong, and no answer has corrected it yet)
+        let sure = kept(AppClock.now).addingTimeInterval(-24 * 3600)
+        let left = SavedJourneyLog(items: log.items.filter { !SavedJourneyLog.isOver(arr: $0.arr, now: sure) })
+        if left.items.count < log.items.count { save(left) }
     }
 
     /// What is written goes by the earlier of the app's clock and the phone's: a simulated later day hides journeys, but drops none.
@@ -52,7 +57,8 @@ final class SavedJourneyStore {
         save()
     }
 
-    private func save() {
+    private func save() { save(log) }
+    private func save(_ log: SavedJourneyLog) {
         if log.items.isEmpty { defaults.removeObject(forKey: SavedJourneyLog.key) } else if let data = log.data { defaults.set(data, forKey: SavedJourneyLog.key) }
     }
 }
