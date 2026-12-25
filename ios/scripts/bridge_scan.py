@@ -20,8 +20,8 @@ TILE = "https://data.geo.admin.ch/ch.swisstopo.swisssurface3d-raster/{0}/{0}_0.5
 STEP, MOVES, LONG, FARTHEST, TAPER = 2.0, 0.5, 8.0, 2.1, 30.0
 # Metres an end may be from the land to lie on it, and how steep a stair is, which takes all of it: its foot stays.
 ON_LAND, STEEP = 0.3, 0.3
-# A narrow walk's railing is all the raster has of it.
-RAILING = 1.1
+# A walk's railing, and how much the difference may change with each metre along a rail, a motorway, a road, a lane, a path, stairs (`bridge_gaps`: its kinds): the old stone bridges of paths are bent, the survey has two points of them.
+RAILING, SLOPES = 1.1, collections.defaultdict(lambda: 0.05, {2: 0.08, 3: 0.08, 4: 0.12, 5: 0.35, 6: 0.5})
 # Metres the places across may differ, and what is left when the difference is smoothed: half of it, and four fifths.
 ACROSS, CALM, ROUGH = 0.45, 0.12, 0.3
 # The scan's points under a railway bridge, where the raster has the railway: the walk's height there.
@@ -116,6 +116,24 @@ def smooth(d, within=3):
     return np.interp(np.arange(len(d)), k, out[k]) if len(k) else out
 
 
+def one_line(s, c, slope, loose=0.15):
+    """The most of these places that one deck can have, of which the difference changes by `slope` a metre at most: a tree over an end or a parapet at one place is left out, and what is between is as those beside it.
+    - Returns: the difference everywhere, and the share of the places it is from"""
+    k = np.flatnonzero(np.isfinite(c))
+    best, before = np.ones(len(k), int), np.full(len(k), -1)
+    for j in range(1, len(k)):
+        i = np.arange(max(0, j - 40), j)
+        fits = np.abs(c[k[i]] - c[k[j]]) <= slope * (s[k[j]] - s[k[i]]) + loose
+        if fits.any():
+            m = i[fits][np.argmax(best[i[fits]])]
+            best[j], before[j] = best[m] + 1, m
+    if not len(k): return c, 0.0
+    j, keep = int(best.argmax()), []
+    while j >= 0: keep.append(k[j]); j = before[j]
+    keep = np.array(keep[::-1])
+    return np.interp(s, s[keep], c[keep]), len(keep) / len(c)
+
+
 def compared(lines, some, kinds, cache, name):
     """Each of these lines beside the scan. - Returns: {line: (metres along it, what is to be added there)} for those that are measured, and {word: number} of the others"""
     from scipy.spatial import cKDTree
@@ -159,7 +177,11 @@ def compared(lines, some, kinds, cache, name):
         c = smooth(e)
         rest = np.abs(e - c)[np.isfinite(e)]
         if np.median(rest) > CALM or np.percentile(rest, 80) > ROUGH: words["not calm"] += 1; continue
-        if kinds[j][1] < 2 and (np.abs(c - RAILING) < 0.25).mean() > 0.5: words["only the railing"] += 1; continue
+        if np.abs(c).max() > MOVES:
+            c, share = one_line(S[j], np.where(np.isfinite(e), c, np.nan), SLOPES[kinds[j][0]])
+            if share < 0.6: words["not one line"] += 1; continue
+            # (a narrow walk's railing is all the raster has of it: one that is as high at both ends, where the walk is on the land)
+            if kinds[j][1] < 2 and min(np.median(c[:4]), np.median(c[-4:])) > RAILING - 0.4: c = np.maximum(0, c - RAILING); words["with a railing"] += 1
         out[j] = c
         far = np.abs(c) > MOVES
         need = min(len(c), int(LONG / STEP))
