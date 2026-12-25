@@ -138,7 +138,7 @@ nonisolated struct LandMesh: Sendable {
     /// Where some rings lie over an edge of the tile (north, south, west, east), in order along it.
     private static func gaps(_ rings: [[SIMD2<Double>]], _ edge: Int) -> [ClosedRange<Double>] {
         let at = edge % 2 == 0 ? 0 : Double(full), (along, across) = edge < 2 ? (0, 1) : (1, 0)
-        return TunnelGround.joined(rings.flatMap { ring in
+        return TunnelGround.joined(rings.flatMap { ring -> [ClosedRange<Double>] in
             let hits = ring.indices.compactMap { i -> Double? in
                 let a = ring[i], b = ring[(i + 1) % ring.count]
                 return (a[across] > at) == (b[across] > at) ? nil : a[along] + (b[along] - a[along]) * (at - a[across]) / (b[across] - a[across])
