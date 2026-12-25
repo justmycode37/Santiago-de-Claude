@@ -249,7 +249,10 @@ final class WorldRenderer {
 
         gpu.ring.begin(commands)
         gpu.arena.sweep(finished: gpu.ring.finished)
-        var again = context.feed.deliver()
+        var again = context.feed.deliver(
+            context.isSeen ? TileFeed.uploads : nil,
+            budget: context.isSeen ? TileFeed.seenDeliverBudget : TileFeed.defaultDeliverBudget
+        )
         let scale = Double(pixels.x) / Double(camera.size.width)
         // How many points the land in the middle may still be off: what is drawn there would move that much.
         let points = MapCamera.pointsPerMetre(camera.middle.latitude, camera.zoom)

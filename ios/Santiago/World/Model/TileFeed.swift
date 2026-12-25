@@ -70,6 +70,11 @@ final class TileFeed {
     struct Counts { var disk = 0, network = 0, decoded = 0, empty = 0, failed = 0, bytes = 0 }
 
     static let uploads = 1_000_000
+    /// Main-thread time ceiling (seconds) for handing over ready tiles before 3D is visible (checked between items; always delivers at least one).
+    static let defaultDeliverBudget = 0.0008
+    /// Stricter main-thread time ceiling (seconds) while 3D is visible so bursts of off-main tiles (e.g. cached land during a pan) stay within the 0.3 ms prepare budget.
+    static let seenDeliverBudget = 0.00025
+    var deliverBudget = TileFeed.defaultDeliverBudget
     /// No tile is nearly as large, bytes: what is comes from somebody else.
     private nonisolated static let largest = 40_000_000
     /// Local lane (disk + bundled) never waits behind network transfers; network lane multiplexes HTTP/2 and tightens in Low Data Mode.
@@ -278,23 +283,30 @@ final class TileFeed {
 
     /// How many tiles the last frame was handed.
     private(set) var delivered = 0
-    /// Hands over what is ready, in a frame, highest priority first, bin-packing up to `most` GPU upload bytes.
+    /// Hands over what is ready, in a frame, highest priority first, bounded by `budget` wall time (checked between items, always letting at least one through).
+    /// When `most` is non-nil (e.g. `TileFeed.uploads` while 3D is visible), items with `countsTowardUpload` also respect that byte cap without blocking off-main/non-uploading sources behind them.
     /// - Returns: whether there is more
-    @discardableResult func deliver(_ most: Int = TileFeed.uploads) -> Bool {
+    @discardableResult func deliver(_ most: Int? = nil, budget: Double? = nil) -> Bool {
         guard !ready.isEmpty else { delivered = 0; return false }
         var batch = ready
         ready = []
         if batch.count > 1 { batch.sort { $0.rank < $1.rank } }
+        let limit = budget ?? deliverBudget, started = clock()
         var bytes = 0, count = 0, kept: [(job: TileQueue.Job, blob: TileBlob?, rank: Float)] = []
-        for item in batch {
+        for i in batch.indices {
+            let item = batch[i]
+            if count > 0, clock() - started >= limit {
+                kept.append(contentsOf: batch[i...])
+                break
+            }
             let src = sources[item.job.source]
             let cost = src.source.countsTowardUpload ? (item.blob?.bytes ?? 0) : 0
-            if cost == 0 || bytes == 0 || bytes + cost <= most {
+            if most.map({ cost > 0 && bytes > 0 && bytes + cost > $0 }) ?? false {
+                kept.append(item)
+            } else {
                 bytes += cost
                 count += 1
                 src.take(item.job.key, item.blob)
-            } else {
-                kept.append(item)
             }
         }
         if !kept.isEmpty { ready = kept + ready }

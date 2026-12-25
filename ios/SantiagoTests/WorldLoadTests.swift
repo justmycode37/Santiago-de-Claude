@@ -3123,4 +3123,112 @@ import Testing
         #expect(feed.essentialLand.contains(expectedLeaf), "essential column must reach z\(expectedLevel) (\(expectedLeaf)) matching WorldRenderer.isClear even when eye is raised 600 m (got max level \(feed.essentialLand.map(\.level).max() ?? 0))")
         feed.rest()
     }
+
+    /// `LandSource` uploads off-main in `LandStore.put`, so it does not consume the synchronous main-thread upload budget.
+    @Test func landSourceDoesNotCountTowardUploadBudget() {
+        #expect(LandSource().countsTowardUpload == false)
+    }
+
+    /// `TileFeed.deliver()` budgets by wall time (checked between items, always passing >= 1 item) without a 1 MB cap before 3D is seen,
+    /// while enforcing both `TileFeed.uploads` (1 MB) and `seenDeliverBudget` (0.25 ms, even for `countsTowardUpload == false` land bursts) when visible.
+    @Test @MainActor func deliverUsesPreShowTimeBudgetAndVisibleUploadAndTimeCaps() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "load-deliver-time-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bigData = Data(repeating: 9, count: 600_000)
+        var fakeNow = 100.0
+        var costPerItem = 0.0001
+        let feed = TileFeed(folder: folder, clock: { fakeNow }, fetch: { _ in (bigData, 200) })
+        var gotBig = 0, gotLand = 0
+        let bigSrc = feed.add(NetSource(name: "big-time", countsTowardUpload: true)) { _, b in
+            if b != nil { gotBig += 1; fakeNow += costPerItem }
+        }
+        let landSrc = feed.add(NetSource(name: "land-time", countsTowardUpload: false)) { _, b in
+            if b != nil { gotLand += 1; fakeNow += costPerItem }
+        }
+
+        // 1. Pre-show (`most == nil`, default 0.8 ms budget): 4 x 600 KB = 2.4 MB (> 1 MB old fixed cap), taking 0.4 ms < 0.8 ms -> all 4 deliver in one frame.
+        feed.want(bigSrc, (0..<4).map { TileQueue.Wish(key: TileKey(11, $0, 1), rank: Float($0)) })
+        for _ in 0..<400 where feed.counts.decoded < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        let more1 = feed.deliver()
+        #expect(gotBig == 4 && !more1, "pre-show deliver within 0.8 ms budget must pass 2.4 MB in one frame (got=\(gotBig), more=\(more1))")
+
+        // 2. Time ceiling between items: 0.5 ms per item against 0.8 ms budget delivers 2 (0.0 -> #1, 0.5 < 0.8 -> #2, 1.0 >= 0.8 stops before #3).
+        gotBig = 0
+        costPerItem = 0.0005
+        feed.want(bigSrc, (4..<8).map { TileQueue.Wish(key: TileKey(11, $0, 1), rank: Float($0)) })
+        for _ in 0..<400 where feed.counts.decoded < 8 { try await Task.sleep(for: .milliseconds(5)) }
+        let more2 = feed.deliver()
+        #expect(gotBig == 2 && more2, "must stop between items once time budget is exceeded (got=\(gotBig), more=\(more2))")
+
+        // 3. Zero budget never livelocks: always delivers 1 item per call.
+        gotBig = 0
+        let more3 = feed.deliver(budget: 0)
+        #expect(gotBig == 1 && more3, "zero budget must still deliver 1 item (got=\(gotBig), more=\(more3))")
+        let more4 = feed.deliver(budget: 0)
+        #expect(gotBig == 2 && !more4)
+
+        // 4. Visible mode (`most = TileFeed.uploads`, `budget = TileFeed.seenDeliverBudget` = 0.25 ms):
+        //    Enforces 1 MB byte cap on uploading sources while still letting non-uploading land through up to 0.25 ms.
+        gotBig = 0; gotLand = 0
+        costPerItem = 0.00006 // 0.06 ms each: 1 big (0.06) + 4 land (0.12, 0.18, 0.24, 0.30 >= 0.25 -> stops before 5th land).
+        feed.want(bigSrc, (10..<13).map { TileQueue.Wish(key: TileKey(11, $0, 1), rank: Float($0)) })
+        feed.want(landSrc, (20..<28).map { TileQueue.Wish(key: TileKey(11, $0, 1), rank: Float($0)) })
+        for _ in 0..<400 where feed.counts.decoded < 19 { try await Task.sleep(for: .milliseconds(5)) }
+        let more5 = feed.deliver(TileFeed.uploads, budget: TileFeed.seenDeliverBudget)
+        #expect(gotBig == 1 && gotLand == 4 && more5, "visible deliver must enforce 1 MB upload cap AND 0.25 ms wall-time cap on land bursts (big=\(gotBig), land=\(gotLand), more=\(more5))")
+        feed.rest()
+    }
+
+    /// `WorldRenderer.draw` uses the uncapped 0.8 ms pre-show delivery while `!isSeen` (`blend == 0`) and switches back to the 1 MB + 0.25 ms visible limits once `isSeen` (`blend > 0`).
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func worldRendererSwitchesDeliverLimitsWhenVisible() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "load-renderer-deliver-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bigData = Data(repeating: 7, count: 600_000)
+        var fakeNow = 100.0
+        var costPerItem = 0.00005
+        let feed = TileFeed(folder: folder, clock: { fakeNow }, fetch: { _ in (bigData, 200) })
+        var gotBig = 0, gotLand = 0
+        let bigSrc = feed.add(NetSource(name: "r-big", countsTowardUpload: true)) { _, b in
+            if b != nil { gotBig += 1; fakeNow += costPerItem }
+        }
+        let landSrc = feed.add(NetSource(name: "r-land", countsTowardUpload: false)) { _, b in
+            if b != nil { gotLand += 1; fakeNow += costPerItem }
+        }
+
+        final class StubGround: WorldPart, WorldGround {
+            var isThere: Bool { false }
+            var pictures: GroundPictures { .few }
+            var slack: Double { 0 }
+            var version: Int { 0 }
+            var heights: WorldHeights { WorldHeights { _ in nil } }
+            func height(at p: CLLocationCoordinate2D) -> Double? { nil }
+            func bind(_ encoder: any MTLRenderCommandEncoder) {}
+            func build(_ gpu: WorldGPU) async throws {}
+            func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        let pic = try #require(await WorldPicture(size: CGSize(width: 64, height: 64), scale: 1, feed: feed) { $0.add(StubGround()) })
+        let cam = pic.camera(47.3779, 8.5402, 15.5, 55, 15)
+
+        // 1. Pre-show (`blend == 0`, `!isSeen`): 3 x 600 KB = 1.8 MB (> 1 MB) all deliver in one draw call within 0.8 ms.
+        #expect(pic.renderer.blend == 0 && !pic.renderer.context.isSeen)
+        feed.want(bigSrc, (0..<3).map { TileQueue.Wish(key: TileKey(12, $0, 1), rank: Float($0)) })
+        for _ in 0..<400 where feed.counts.decoded < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        _ = await pic.draw(cam)
+        #expect(gotBig == 3, "hidden WorldRenderer draw must flush > 1 MB within 0.8 ms pre-show budget (got=\(gotBig))")
+
+        // 2. Visible (`blend == 1`, `isSeen == true`): must revert to 1 MB cap on big uploads AND 0.25 ms cap on off-main land bursts.
+        pic.renderer.blend = 1
+        #expect(pic.renderer.context.isSeen)
+        gotBig = 0; gotLand = 0
+        costPerItem = 0.0001 // 0.1 ms each: 1 big (0.1 ms) + 2 land (0.2 -> 0.3 ms >= 0.25 ms) stops before 3rd land!
+        feed.want(bigSrc, (10..<13).map { TileQueue.Wish(key: TileKey(12, $0, 1), rank: Float($0)) })
+        feed.want(landSrc, (20..<26).map { TileQueue.Wish(key: TileKey(12, $0, 1), rank: Float($0)) })
+        for _ in 0..<400 where feed.counts.decoded < 12 { try await Task.sleep(for: .milliseconds(5)) }
+        _ = await pic.draw(cam)
+        #expect(gotBig == 1 && gotLand == 2, "visible WorldRenderer draw must enforce 1 MB upload cap and 0.25 ms seenDeliverBudget (big=\(gotBig), land=\(gotLand))")
+        feed.rest()
+    }
 }

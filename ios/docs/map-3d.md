@@ -124,6 +124,7 @@ World/
   remembered with coalesced 403 proof checks. A bundled availability index (`world-index.bin`, 0.5 MB, `ios/scripts/make-world-index.py`) skips absent building, tree and terrain tiles
   without asking the network, and steps aside automatically whenever swisstopo moves to a new release day or terrain version. Each tile is decoded **once** and written asynchronously
   to disk in our own format (immediately visible via an in-memory journal), read in the background and copied to the GPU the next time. Parts only give it an address, a decoder and a size.
+  Ready tiles are handed to the main thread in `TileFeed.deliver`: before 3D is visible (`!isSeen`), up to a 0.8 ms wall-time budget with no 1 MB byte cap (always at least one item); while 3D is visible (`isSeen`), both the 1 MB synchronous upload byte cap (`TileFeed.uploads`) and a 0.25 ms wall-time budget (`seenDeliverBudget`) apply so bursts of cached off-main tiles (including `LandSource`, which uploads off-main with `countsTowardUpload = false`) stay within the 0.3 ms prepare budget during pans.
 - **`Budget`** (Model): what a frame may cost, see below.
 
 ### How a part hangs in
