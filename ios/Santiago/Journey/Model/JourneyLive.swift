@@ -46,13 +46,21 @@ nonisolated extension JourneyTimeline {
     struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
     typealias LiveAnswer = (ask: LiveAsk, trip: Kante_V1_Trip?)
     /// The trips to ask for again: of the rides that are not over for two minutes yet.
-    /// - Parameter isEarly: also long before the start
-    func toAsk(now: Double, isEarly: Bool = false) -> [LiveAsk] {
-        guard isLiveTime(now: now) || (isEarly && now < start) else { return [] }
-        return rides.enumerated().filter { ($0.element.to.live(arrival: true) ?? 0) > now - 120 }.flatMap { i, r in
-            r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }
+    /// - Parameters:
+    ///   - isEarly: also long before the start
+    ///   - isFollowed: they are on it: also those that should be over by what was heard last, but before that. They may have become later since,
+    ///     in a tunnel or while the app was closed. For some hours: later no train is still on its way.
+    ///   - unknown: of these the engine has said that it knows nothing
+    func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false, except unknown: Set<LiveAsk> = []) -> [LiveAsk] {
+        guard isLiveTime(now: now) || (isEarly && now < start) || (isFollowed && now >= end) else { return [] }
+        return rides.enumerated().flatMap { i, r in
+            let there = r.to.live(arrival: true) ?? 0, isAhead = there > now - 120
+            guard isAhead || (isFollowed && now - there < Self.stillS && r.live.contains { $0.at.timeIntervalSince1970 < there }) else { return [LiveAsk]() }
+            return r.legs.enumerated().map { LiveAsk(ride: i, leg: $0.offset, trip: $0.element.tripID, date: $0.element.serviceDate) }.filter { isAhead || !unknown.contains($0) }
         }
     }
+    /// So long after it should be there a ride may still be under way, for all that is known.
+    static let stillS = 6 * 3600.0
 
     /// Puts what the engine has answered on it (nil: nothing came).
     mutating func take(_ answers: [LiveAnswer], at: Date) {
@@ -78,6 +86,13 @@ nonisolated extension JourneyTimeline {
     }
 
     // MARK: Walks
+
+    /// A platform at one end of walk `i` is another one than planned.
+    func hasMovedPlatform(_ i: Int) -> Bool {
+        func hasMoved(_ now: Kante_V1_Quay, _ was: Kante_V1_Quay?) -> Bool { now.label != was?.label || now.pos != was?.pos }
+        return steps[i].prevRide.map { hasMoved(rides[$0].to.quay, rides[$0].legs.last?.to.quay) } == true
+            || steps[i].nextRide.map { hasMoved(rides[$0].from.quay, rides[$0].legs.first?.from.quay) } == true
+    }
 
     /// The request that routes a walk again between the platforms as they are now: `limitS` keeps a change within its time.
     func walkRequest(_ i: Int, options: Kante_V1_PlanOptions, time: UInt32? = nil) -> Kante_V1_WalkRequest? {
