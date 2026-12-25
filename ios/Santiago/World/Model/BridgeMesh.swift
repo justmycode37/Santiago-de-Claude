@@ -127,9 +127,17 @@ nonisolated struct BridgeMesh {
             let to = atEnd ? length - s : s, new = at(to), keep = points.indices.filter { atEnd ? along[$0] < to - 0.05 : along[$0] > to + 0.05 }
             points = atEnd ? keep.map { points[$0] } + [new.p] : [new.p] + keep.map { points[$0] }
             sides = atEnd ? keep.map { sides[$0] } + [new.sides] : [new.sides] + keep.map { sides[$0] }
+            measure()
+            return true
+        }
+        /// Its first or last point is there now.
+        mutating func move(_ p: SIMD3<Double>, atEnd: Bool) {
+            points[atEnd ? points.count - 1 : 0] = p
+            measure()
+        }
+        private mutating func measure() {
             along = [0]
             for i in points.indices.dropFirst() { along.append(along.last! + simd_distance(SIMD2(points[i].x, points[i].y), SIMD2(points[i - 1].x, points[i - 1].y))) }
-            return true
         }
         /// As wide as this at its first or last point, and as before a little further on.
         mutating func widen(_ to: SIMD2<Double>, over: Double, atEnd: Bool) {
@@ -167,11 +175,11 @@ nonisolated struct BridgeMesh {
         let into = 0.04
         for (e, end) in ends.enumerated() { switch end {
         case .mouth(let m): if !line.cut(m.from - into, atEnd: e == 1) { ends[e] = nil }
-        case .on(let at, let out, let sides, let over):
+        case .on(let at, let out, let sides, _, let over):
             let end = e == 0 ? line.points.first! : line.points.last!
             guard line.cut(simd_dot(SIMD2(end.x - at.x, end.y - at.y), out), atEnd: e == 1) else { ends[e] = nil; continue }
             line.widen(sides, over: over, atEnd: e == 1)
-            line.points[e == 0 ? 0 : line.points.count - 1] = at + SIMD3(out.x * into, out.y * into, sink)
+            line.move(at + SIMD3(out.x * into, out.y * into, sink), atEnd: e == 1)
         case nil: break
         } }
         let whole = line.length, ease = min(BridgeIndex.ease, whole / 2), wide = width > 3
@@ -187,18 +195,19 @@ nonisolated struct BridgeMesh {
             line.points[i].z += gaps.x * (1 - Self.eased(line.along[i], whole)) + gaps.y * (1 - Self.eased(whole - line.along[i], whole)) - sink
         }
         // Across: its underside, its side, its upper edge, and its top a little further in; the light goes round the edge.
-        let rows = under && wide ? 8 : 6, first = corners.count
+        let rows = under && wide ? 8 : 6, first = corners.count, rim = (given.sides[0].x + given.sides[0].y - width) / 2
         for i in 0..<n {
             let p = line.points[i], a = line.points[max(0, i - 1)], b = line.points[min(n - 1, i + 1)]
             let da = simd_normalize(SIMD2(p.x - a.x, p.y - a.y)), db = simd_normalize(SIMD2(b.x - p.x, b.y - p.y))
             var d = i == 0 ? db : i == n - 1 ? da : simd_length(da + db) > 0.2 ? simd_normalize(da + db) : db, bent = i == 0 || i == n - 1 ? 1 : min(1.5, 1 / max(0.3, simd_dot(d, db)))
             // (cut as the one that goes on there is)
-            if i == 0 || i == n - 1, case .on(_, let out, _, _) = ends[i == 0 ? 0 : 1] { let own = d; d = i == 0 ? -out : out; bent = min(1.5, 1 / max(0.3, simd_dot(d, own))) }
+            if i == 0 || i == n - 1, case .on(_, let out, _, let far, _) = ends[i == 0 ? 0 : 1] { (d, bent) = (i == 0 ? -out : out, far) }
             // (as wide in a bend as before it)
             let out = SIMD2(d.y, -d.x) * bent, side = SIMD3(d.y, -d.x, 0), high = clear(p)
             let left = line.sides[i].x, right = line.sides[i].y, round = min(0.3, (left + right) / 6)
             func add(_ x: Double, _ down: Double, _ n: SIMD3<Double>) {
-                corners.append((SIMD3(p.x + out.x * x, p.y + out.y * x, p.z - down), n, tone, x, width / 2, high - down))
+                // (what is painted along its edge stays there also where it gets wider)
+                corners.append((SIMD3(p.x + out.x * x, p.y + out.y * x, p.z - down), n, tone, x, max(0.1, (x < 0 ? left : right) - rim), high - down))
             }
             if rows == 8 { add(-left + min(1, (left + right) / 6), thick, SIMD3(0, 0, -1)) }
             add(-left, rows == 8 ? thick * 0.6 : thick, simd_normalize(-side - SIMD3(0, 0, 0.35)))
