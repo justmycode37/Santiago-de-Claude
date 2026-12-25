@@ -1549,13 +1549,9 @@ struct BridgeTests {
         for (k, c) in i.cells {
             let dx = max(0, max(c.rect.west - at.x, at.x - c.rect.east)) / at.metre, dy = max(0, max(c.rect.north - at.y, at.y - c.rect.south)) / at.metre, away = (dx * dx + dy * dy).squareRoot()
             guard away < 6000 else { continue }
-            // (the land comes up to each end, as it does)
-            let box = 12 * at.metre
-            var ends: [SIMD2<Int32>: Double] = [:]
-            func end(_ p: BridgeFile.Point) { let q = BridgeFile.place(p), b = SIMD2(LocalFrame.x(q.longitude), LocalFrame.y(q.latitude)) / box; for x in -1...1 { for y in -1...1 { ends[SIMD2(Int32(b.x) + Int32(x), Int32(b.y) + Int32(y))] = Double(p.z) / 100 } } }
-            for j in c.pieces { let p = i.file.pieces[Int(j)]; if !p.goesOn.first { end(i.file.points[p.points.lowerBound]) }; if !p.goesOn.last { end(i.file.points[p.points.upperBound - 1]) } }
             for isLong in [true, false] where away < (isLong ? 6000 : 1500) {
-                let m = BridgeMesh(i, k, isLong: isLong) { x, y in ends[SIMD2(Int32(x / box), Int32(y / box))] ?? c.low - 6 }
+                // (flat land below all of them: so every one has all of its piers, more than on the real land)
+                let m = BridgeMesh(i, k, isLong: isLong) { _, _ in c.low - 6 }
                 bytes += m.vertices.count * MemoryLayout<BridgeMesh.Vertex>.stride + m.indices.count * 4
                 for l in BridgeMesh.Layer.allCases where away < (l == .solid ? 6000 : l == .laid ? BridgePart.laid : l == .veil ? BridgePart.veil : BridgePart.near) { n[l.rawValue] += m.part(l).count / 3 }
             }
