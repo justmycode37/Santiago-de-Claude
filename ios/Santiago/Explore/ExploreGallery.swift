@@ -25,7 +25,7 @@ final class ExploreGallery {
     /// Not to be had just now (offline, Low Data Mode): a photo of the kind stands in.
     private(set) var missing: Set<String> = []
 
-    @ObservationIgnored private let pictures: NSCache<NSString, PhotoPicture> = {
+    @ObservationIgnored nonisolated(unsafe) private let pictures: NSCache<NSString, PhotoPicture> = { // (safe from any thread)
         let c = NSCache<NSString, PhotoPicture>()
         c.totalCostLimit = 32_000_000 // (what is on the screen is held by its card besides)
         return c
@@ -43,8 +43,9 @@ final class ExploreGallery {
     /// Which photo each suggestion had last: it opens with that one, and keeps it when others come and go.
     @ObservationIgnored private var picked: [String: ExplorePhotos.Pick] = [:]
 
-    func picks(for list: [Suggestion], now: Date) -> [String: ExplorePhotos.Pick] {
-        let picks = photos.picks(for: list, now: now, before: picked, missing: missing)
+    /// - Parameter without: files that are on the page already
+    func picks(for list: [Suggestion], now: Date, without: Set<String> = []) -> [String: ExplorePhotos.Pick] {
+        let picks = photos.picks(for: list, now: now, before: picked, without: without, missing: missing)
         picked.merge(picks) { $1 }
         return picks
     }
@@ -86,17 +87,25 @@ final class ExploreGallery {
     func picture(_ photo: ExplorePhoto, in place: CGSize, scale: CGFloat, height: CGFloat = 0.5) async -> PhotoPicture? {
         let pixels = Self.pixels(place, scale), key = Self.key(photo, pixels, height)
         if let kept = pictures.object(forKey: key) { return kept }
-        let made = await Self.make(photo, pixels, height)
+        let made = await make(photo, pixels, height, key as String)
         if let made {
-            pictures.setObject(made, forKey: key, cost: made.bytes)
             latest.setObject(made, forKey: photo.file as NSString)
         } else if !Task.isCancelled { missing.insert(photo.file) }
         return made
     }
 
-    @concurrent private static func make(_ photo: ExplorePhoto, _ pixels: CGSize, _ height: CGFloat) async -> PhotoPicture? {
-        guard let file = await file(photo, pixels), !Task.isCancelled, let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
-        return PhotoPicture(source, focus: photo.focus, height: height, pixels: pixels)
+    nonisolated private static let line = PhotoLine()
+
+    @concurrent nonisolated private func make(_ photo: ExplorePhoto, _ pixels: CGSize, _ height: CGFloat, _ key: String) async -> PhotoPicture? {
+        guard let file = await Self.file(photo, pixels), !Task.isCancelled else { return nil }
+        return await Self.line.turn { [self] in
+            // (two places may have asked for the same one)
+            if let kept = pictures.object(forKey: key as NSString) { return kept }
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  let made = PhotoPicture(source, focus: photo.focus, height: height, pixels: pixels) else { return nil }
+            pictures.setObject(made, forKey: key as NSString, cost: made.bytes)
+            return made
+        }
     }
 
     // MARK: Files
