@@ -184,6 +184,8 @@ nonisolated struct WorldPlace {
     var offset: SIMD3<Float>, scale: Float, rise: Float
     /// For the part's own use.
     var a: Float = 0, b: Float = 0, c: Float = 0
+    /// Explicit tail padding so `size == stride == sizeof(Place)` in Metal (48 B).
+    var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
 }
 
 /// What stays from frame to frame: the anchor, and how high above the sea the map's plane is.

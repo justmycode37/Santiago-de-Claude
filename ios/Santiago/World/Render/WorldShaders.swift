@@ -20,6 +20,8 @@ struct WorldUniforms {
     var shade: Float = 0
     /// How far the heights have grown, 0…1.
     var rise: Float = 0
+    /// Explicit tail padding so `size == stride == sizeof(World)` in Metal (208 B).
+    var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
 }
 
 /// What the picture is put into the map with (`WorldShaders.compose`): `Soft` there.
@@ -31,6 +33,8 @@ struct WorldSoftness {
     var near: Float = 0, focal: Float = 0, blend: Float = 0
     /// How many places round a pixel are looked at.
     var taps: Int32 = 0
+    /// Explicit tail padding so `size == stride == sizeof(Soft)` in Metal (80 B).
+    var pad0: Int32 = 0, pad1: Int32 = 0
 
     init() {}
     /// - Parameter part: the share of the picture that is drawn into
@@ -67,6 +71,8 @@ enum WorldShaders {
         float scale, rise, a, b, c;
         float3 at(float3 local) const constant { return float3(local.xy * scale, local.z * rise) + offset; }
     };
+    static_assert(sizeof(World) == \(MemoryLayout<WorldUniforms>.size) && sizeof(World) == \(MemoryLayout<WorldUniforms>.stride), "WorldUniforms layout");
+    static_assert(sizeof(Place) == \(MemoryLayout<WorldPlace>.size) && sizeof(Place) == \(MemoryLayout<WorldPlace>.stride), "WorldPlace layout");
 
     /// How much of its height everything has here (`WorldFrame.order`).
     inline float orderOf(constant World& w) { return max(w.rise, \(Float(WorldFrame.least))); }
@@ -138,6 +144,7 @@ enum WorldShaders {
         return { float4(p.x * 2 - 1, 1 - p.y * 2, 1, 1), p * part };
     }
     struct Soft { float4 from, right, down; float2 size; float near, focal, blend; int taps; };
+    static_assert(sizeof(Soft) == \(MemoryLayout<WorldSoftness>.size) && sizeof(Soft) == \(MemoryLayout<WorldSoftness>.stride), "WorldSoftness layout");
 
     // Soft edges, as if the world were cast in plaster: where a wall meets a roof, or two walls each other, the light goes over from one to the
     // other within some decimetres. Every face has one calm tone, so the mean of the tones on the thing itself, within a small ball round the

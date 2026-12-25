@@ -32,12 +32,16 @@ enum NameShader {
         var takes: Float = Float(SignGround.takes)
         /// How much is seen of those that stay, of those that go, and of those that were going already when these came (`NameFade`).
         var stay: Float = 1, leave: Float = 1, gone: Float = 1
+        /// Explicit tail padding so `size == stride == sizeof(Now)` in Metal (48 B).
+        var pad: Float = 0
     }
     nonisolated static let fade = 0.2
 
     static let source = """
     struct Name { float2 corner, size, from, part; packed_float3 at; float came, left, off, moved, aside; };
     struct Now { float2 pixels; float scale, blend, time, began, fade, takes, stay, leave, gone; };
+    static_assert(sizeof(Name) == \(MemoryLayout<Name>.size) && sizeof(Name) == \(MemoryLayout<Name>.stride), "Name layout");
+    static_assert(sizeof(Now) == \(MemoryLayout<Now>.size) && sizeof(Now) == \(MemoryLayout<Now>.stride), "Now layout");
     struct Out { float4 at [[position]]; float2 uv; float4 place [[flat]]; float alpha [[flat]]; };
 
     /// Upright and as large as on the flat map, wherever its place is seen.
