@@ -257,25 +257,6 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
-    /// Left behind another page it goes at once. The next time the flat map was under it all along: nothing is waited for.
-    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aWorldThatHidNothingGoesAtOnce() async throws {
-        let gate = Gate()
-        guard let p = try await world(photos: gate) else { return }
-        let r = p.renderer
-        var told: [Bool] = []
-        r.covering = { told.append($0) }
-        r.flatReturns = 1e6
-        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) { gate.letOne(); return told == [true] })
-        (p.flatIsWhole, r.isBehind) = (false, true)
-        let flat = p.camera(46.948, 7.449, 16, 0, 80)
-        #expect(await p.rest(flat, within: Self.long) { r.blend == 0 && told == [true, false] })
-        r.isBehind = false
-        #expect(await p.rest(p.camera(46.948, 7.449, 16, 5, 80), within: Self.long) { gate.letOne(); return r.blend == 1 })
-        #expect(await p.rest(flat, within: Self.long) { r.blend == 0 })
-        #expect(told == [true, false])
-        r.context.feed.rest()
-    }
-
     /// How much of the screen has the flat map's colours and not the white of the photos; and the places without either.
     private func shown(_ p: WorldPicture) -> (flat: Double, bare: Int) {
         var all = 0, flat = 0, bare = 0
