@@ -253,6 +253,70 @@ nonisolated struct RideHeightsTests {
         }
     }
 
+    // MARK: Beside their way
+
+    /// Which places of a bus's way lie more than 30 cm beside the drawn road that carries it there: the timetable's way, 1.7 m to the right, and pulled onto the deck. All of the bus counts, 2.55 m.
+    private static func hanging(_ way: [(Double, Double)], land: Double) throws -> (before: Int, after: Int, aside: [Double]) {
+        let bridges = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let line = LiveLine(TrackSide(right: TrackSide.lane).lay(way.map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }))
+        let t = try #require(RideTrack(line, .bus, nil))
+        let g = RideGround(land: { _ in (land, 0.4) }, rails: { _ in nil }, decks: { p, toward, mode, add in WorldRides.decks(bridges, p, toward, mode, land: { _ in land }, add) }, road: { bridges.road(at: $0, toward: $1, height: $2) })
+        let h = try #require(RideProfile.heights(t, g, in: 0..<t.places.count)), aside = t.places.indices.map { h.aside.isEmpty ? 0 : Double(h.aside[$0]) * 0.06 }
+        func hangs(_ k: Int, _ aside: Double) -> Bool {
+            let u = simd_normalize(t.toward[k])
+            return [-1.275, 1.275].contains { edge in
+                var isOn = false
+                bridges.each(at: LiveGeo.offset(t.places[k], east: u.y * (aside + edge), north: -u.x * (aside + edge)), toward: u, room: 0.75) { s in if abs(s.height - Double(h.heights[k])) < 2, s.along > 0.6 { isOn = true } }
+                return !isOn
+            }
+        }
+        // (where it is on a deck, some metres from the ramps' feet)
+        let on = t.places.indices.filter { k in Double(h.heights[k]) > land + 3 && bridges.road(at: t.places[k], toward: t.toward[k], height: Double(h.heights[k])) != nil }
+        return (on.count { hangs($0, 0) }, on.count { hangs($0, aside[$0]) }, aside)
+    }
+
+    /// Bus 42 at Basel's Schwarzwaldbrücke came off the edge by 5.5 m where the road goes over to the deck beside it, and 61 and 759 at Glatt hung 4.8 m over the ramp's.
+    @Test func aBusDrivesOnItsDeck() throws {
+        let basel = [(47.55721, 7.61419), (47.5563, 7.61463), (47.55584, 7.6149), (47.55531, 7.6154), (47.55485, 7.61573), (47.55405, 7.61611), (47.5536, 7.61622)]
+        let glatt = [(47.406303, 8.591530), (47.407197, 8.592159), (47.407513, 8.592411), (47.407662, 8.592560), (47.407701, 8.592592), (47.408376, 8.593123), (47.408528, 8.593266), (47.408563, 8.593306), (47.408724, 8.593538), (47.408751, 8.593591), (47.408882, 8.593861), (47.408906, 8.593917), (47.408928, 8.593976), (47.409055, 8.594327), (47.409087, 8.594374)]
+        for (way, land) in [(basel, 254.5), (glatt, 429)] {
+            let found = try Self.hanging(way, land: land)
+            #expect(found.before >= 5 && found.after <= found.before / 5, "\(found)")
+            // (it comes and goes evenly, 5 m in 30, and never is more than 5 m and the lane)
+            #expect(zip(found.aside, found.aside.dropFirst()).allSatisfy { abs($0 - $1) < 0.95 } && found.aside.allSatisfy { abs($0) <= 6.71 }, "\(found.aside)")
+        }
+    }
+
+    /// As little as it needs to have all of it on the deck, in the middle where there is room for one only, and nothing where it is not on that deck, where the deck is too far away to be its own, or on rails.
+    @Test func aBusIsPulledOnlyOntoItsOwnDeck() throws {
+        func aside(_ road: ClosedRange<Double>, _ mode: Kante_V1_Mode = .bus, deck: @escaping @Sendable (Double) -> Double? = { (300...600).contains($0) ? 509 : nil }) throws -> [Double] {
+            let t = try Self.way(1000, mode)
+            let g = RideGround(land: { _ in (500, 0.4) }, rails: { _ in nil }, decks: { p, _, _, add in if let d = deck(Self.east(p)) { add(d, 0) } }, road: { p, _, _ in deck(Self.east(p)) == nil ? nil : road })
+            return try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).aside.map { Double($0) * 0.06 }
+        }
+        let left = try aside(-8...0)
+        #expect(left[62...118].allSatisfy { abs($0 + 1.475) < 0.1 } && left[..<40].allSatisfy { $0 == 0 } && left[140...].allSatisfy { $0 == 0 }, "\(left)")
+        #expect(zip(left, left.dropFirst()).allSatisfy { abs($0 - $1) < 0.95 })
+        let right = try aside(0...8), narrow = try aside(-3...1)
+        #expect(right[90] > 1.4 && abs(narrow[90] + 1) < 0.1)
+        for none in [try aside(-5...5), try aside(-12 ... -7), try aside(-8...0, .tram), try aside(-8...0, .rail)] { #expect(none.isEmpty) }
+        // (under a bridge)
+        let under = try aside(-8...0, deck: { (300...310).contains($0) ? 507 : nil })
+        #expect(under.isEmpty)
+    }
+
+    /// Heights that are made anew move a bus over as softly as they lift it, the first ones too.
+    @Test func aBusGoesOverToItsDeckSoftly() {
+        let first = WayHeights([10, 10], under: [false, false], aside: [50, 50], version: 1, from: [4, 4], now: 100)
+        #expect(first.aside(2, 100) == 0 && abs(first.aside(2, 100.25) - 1.5) < 0.01 && abs(first.aside(2, 100.5) - 3) < 0.01)
+        let second = WayHeights([10, 10], under: [false, false], version: 2, after: first, now: 100.25)
+        #expect(abs(second.aside(2, 100.25) - 1.5) < 0.04 && second.aside(2, 101) == 0 && second.hasAside)
+        let p = EncodedPath("p"), ride = RideWay(behind: p, now: p, next: nil, mode: .bus, length: 100, back: 100)
+        func flat(_ x: Int8) -> WayHeights { WayHeights([Float](repeating: 5, count: 21), under: [Bool](repeating: false, count: 21), aside: [Int8](repeating: x, count: 21), version: 1) }
+        let h = RideHeights(ride, now: flat(50), behind: flat(0))
+        #expect(abs(h.aside(-0.01, now: 0) - 1.5) < 0.01 && abs(h.aside(0.01, now: 0) - 1.5) < 0.01 && abs(h.aside(60, now: 0) - 3) < 0.01 && h.aside(-60, now: 0) == 0)
+    }
+
     /// A tunnel in the survey (the line is Zürich Stadelhofen's track 3, the land made up): where the drawn land is hardly over the rails a train is not under the ground. Under a hill it is, as there in truth, and where the land is not known, or only roughly.
     @Test func aTunnelThatLiesOpenIsNone() throws {
         let tracks = try #require(Self.world?.tracks)
