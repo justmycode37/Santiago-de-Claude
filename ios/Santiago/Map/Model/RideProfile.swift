@@ -126,6 +126,9 @@ nonisolated enum RideProfile {
     /// How steep they climb at most, metres a metre, where the survey does not say that it is steeper.
     static func steepest(_ m: Kante_V1_Mode) -> Double { switch m { case .rail: 0.04; case .tram, .metro: 0.08; case .funicular, .rack: 0.5; default: 0.15 } }
 
+    /// Land that is more metres off than this is rough: more than what vehicles count as nearer than they are makes good (`before`, 5 m at most, 1.3 times as much as it is off).
+    private static let rough = 3.9
+
     /// The heights of a way on what is drawn in a part of it; beyond, the survey's own. nil: nothing is known.
     static func heights(_ t: RideTrack, _ g: RideGround, in window: Range<Int>) -> (heights: [Float], under: [Bool])? {
         let n = t.places.count, step = WayHeights.step, onRails = RideTrack.runsOnRails(t.mode), window = window.clamped(to: 0..<n)
@@ -154,10 +157,25 @@ nonisolated enum RideProfile {
             i = j
         }
         let stiff = onRails ? 36.0 : 3.0
-        var over = solve(want, sure, stiff)
-        // What lies far off from what is round it (the land over a portal, a wall, a hole the survey of the land has) counts less.
-        for _ in 0..<3 { over = solve(want, sure.indices.map { sure[$0] < 5 ? sure[$0] * min(1, 0.4 / max(0.01, abs(want[$0] - over[$0]))) : sure[$0] }, stiff) }
-        var h = zip(base, over).map(+)
+        // (what is sure by 1 lies on the land, or where no track is known on a deck, which knows its height)
+        let isRough = want.indices.map { k in onRails && sure[k] == 1 && g.land(t.places[k]).map { $0.off > rough && abs($0.sea - want[k] - base[k]) < 0.01 } == true }
+        var h = zip(base, even(want, sure, stiff)).map(+)
+        // Rough land is tens of metres off, and stays so where nobody looks: what lies on it goes there from what is sure, as steeply as it may, and moves nothing of that. (As one line the ramp between them reached 500 m into a station.)
+        if isRough.contains(true) {
+            let own = even(want.indices.map { isRough[$0] ? 0 : want[$0] }, sure.indices.map { isRough[$0] ? 0.05 : sure[$0] }, stiff), least = steepest(t.mode) * step
+            func isFirm(_ k: Int) -> Bool { sure[k] >= 1 && !isRough[k] }
+            for k in h.indices where isFirm(k) { h[k] = base[k] + own[k] }
+            func lead(_ all: some Sequence<Int>) {
+                var low = -Double.infinity, high = Double.infinity, last: Int?
+                for k in all {
+                    let most = max(least, abs(base[k] - base[last ?? k]) * 1.15)
+                    (low, high, last) = (low - most, high + most, k)
+                    if isFirm(k) { (low, high) = (h[k], h[k]) } else { h[k] = min(max(h[k], low), high) }
+                }
+            }
+            lead(h.indices)
+            lead(h.indices.reversed())
+        }
         // As steep as the survey is over 200 m (a funicular's: over 40 m, its slope changes at once), and a little more; without one, as a good part of the land and decks it goes over near here is: a single step in them is none of the road's.
         let most = steepest(t.mode), slopes = h.indices.dropLast().map { k in abs((t.sea[k].isNaN || t.sea[k + 1].isNaN ? want[k + 1] + base[k + 1] - want[k] - base[k] : base[k + 1] - base[k]) / step) }
         let steep = h.indices.map { k -> Double in
@@ -249,6 +267,13 @@ nonisolated enum RideProfile {
             at = states[j].from < 0 ? nil : Int(states[j].from)
         }
         return out
+    }
+
+    /// `solve`, but what lies far off from what is round it (the land over a portal, a wall, a hole the survey of the land has) counts less.
+    private static func even(_ want: [Double], _ sure: [Double], _ stiff: Double) -> [Double] {
+        var over = solve(want, sure, stiff)
+        for _ in 0..<3 { over = solve(want, sure.indices.map { sure[$0] < 5 ? sure[$0] * min(1, 0.4 / max(0.01, abs(want[$0] - over[$0]))) : sure[$0] }, stiff) }
+        return over
     }
 
     /// The line that is nearest to what is wanted and bends the least: each height is pulled to its neighbours as `stiff` times as strongly as to a wanted one that is sure by 1.

@@ -204,6 +204,44 @@ nonisolated struct RideHeightsTests {
         #expect(try under(nil).allSatisfy { $0 } && under(409.6, 4).allSatisfy { $0 })
     }
 
+    /// Neuchâtel's tracks, level for a kilometre. What is out of view keeps its first, rough land: 20 m off, that is no ramp into the station, where the land is fine, neither up (its trains hung in the air) nor down (they were pale, as if under the ground).
+    @Test(arguments: [20.0, -20]) func roughLandFarOffMovesNoTrain(by wrong: Double) throws {
+        let tracks = try #require(Self.world?.tracks)
+        let points = [(46.996810, 6.935770), (46.997316, 6.937167), (46.997909, 6.938489), (46.998502, 6.939811), (46.999038, 6.941183), (46.999526, 6.942594), (47.000014, 6.944006), (47.000436, 6.945461)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
+        let t = try #require(RideTrack(LiveLine(points), .rail, tracks)), fine = t.places.count / 2
+        #expect(t.sea.allSatisfy { abs($0 - 479.1) < 0.5 })
+        let edge = t.places[fine].longitude
+        let h = try #require(RideProfile.heights(t, RideGround(land: { $0.longitude < edge ? (479.2, 0.4) : (479.2 + wrong, 10) }, rails: { _ in nil }, decks: { _, _, _, _ in }), in: 0..<t.places.count)).heights
+        #expect(h[..<fine].allSatisfy { abs($0 - 479.2) < 0.5 }, "\(h[..<fine].map { ($0 - 479.2).rounded() })")
+        // (from there it goes to the rough land, as steeply as a train climbs: 420 m of 4 %)
+        #expect(abs(Double(h.last!) - 479.2 - wrong) < 4)
+        // (and where all of it is rough, it is on it everywhere)
+        let all = try #require(RideProfile.heights(t, RideGround(land: { _ in (479.2 + wrong, 10) }, rails: { _ in nil }, decks: { _, _, _, _ in }), in: 0..<t.places.count)).heights
+        #expect(all.allSatisfy { abs(Double($0) - 479.2 - wrong) < 0.5 })
+    }
+
+    /// The same on every real ride's ways, steep ones too: with rough land on the second half, 20 m off, the first half's heights are what they are on fine land.
+    @Test func roughLandMovesNoRealRide() throws {
+        let w = try #require(Self.world)
+        var seen: Set<Int> = [], looked = 0, worst = (0.0, "")
+        for ride in w.fixture.rides {
+            guard let mode = Kante_V1_Mode(rawValue: ride.mode), RideTrack.runsOnRails(mode) else { continue }
+            for i in ride.ways where seen.insert(i).inserted {
+                guard let t = RideTrack(EncodedPath(w.fixture.ways[i].path), mode, w.tracks, w.tunnels), t.places.count > 60 else { continue }
+                let all = 0..<t.places.count, half = t.places.count / 2, stations = w.rails(t.places), fine = Self.ground(w, stations)
+                var second: Set<SIMD2<Double>> = []
+                for p in t.places[half...] { second.insert(SIMD2(p.latitude, p.longitude)) }
+                var mixed = fine
+                mixed.land = { [second] p in fine.land(p).map { second.contains(SIMD2(p.latitude, p.longitude)) ? ($0.sea + 20, 10) : $0 } }
+                let a = try #require(RideProfile.heights(t, fine, in: all)).heights, b = try #require(RideProfile.heights(t, mixed, in: all)).heights
+                for k in 0..<max(0, half - 20) { let d = Double(abs(a[k] - b[k])); if d > worst.0 { worst = (d, "\(ride.name), way \(i), \(k * 5) m of \(half * 5)") } }
+                looked += 1
+            }
+        }
+        #expect(looked > 10)
+        #expect(worst.0 < 0.5, "\(worst)")
+    }
+
     /// Where two ways meet both are equally high, a short one at both its ends.
     @Test(arguments: [10.0, 30, 60, 100, 500]) func waysMeetAtOneHeight(length: Double) {
         func flat(_ h: Float, _ metres: Double, _ v: Int) -> WayHeights { let n = Int(metres / 5) + 1; return WayHeights([Float](repeating: h, count: n), under: [Bool](repeating: false, count: n), version: v) }
