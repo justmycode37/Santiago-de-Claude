@@ -134,21 +134,23 @@ class Net:
 
     def through(self, i, end):
         """The points from an end of a covered line to where it comes out again, the straightest way that does: others may end in the mountain. None: none does."""
-        todo, came = [(i, end, None)], {}
+        todo, came, short = [(i, end, None, None)], {}, lambda q: run_of(q)[-1] < 15
         while todo:
-            i, end, last = todo.pop()
+            i, end, last, d = todo.pop()
             if i in came: continue
             came[i] = end, last
             q = self.lines[i][::1 - 2 * end]
-            d, best, others = q[-1, :2] - q[max(0, len(q) - 3), :2], [], False
+            # (where two tubes become one, some metres across link them: they say nothing of where it goes)
+            if d is None or not short(q): d = q[-1, :2] - q[max(0, len(q) - 3), :2]
+            best, others = [], False
             for j, e in self.at[self.ends[i][1 - end]]:
                 if j == i: continue
                 if not self.covered[j]: others = True; continue
                 r = self.lines[j][::1 - 2 * e]
                 v = r[min(len(r) - 1, 2), :2] - r[0, :2]
                 c = float(d @ v) / max(1e-9, math.hypot(*d) * math.hypot(*v))
-                if c > 0.5: best.append((c, j, e))
-            todo += [(j, e, i) for _, j, e in sorted(best)]
+                if c > 0.5 or short(r): best.append((c, j, e))
+            todo += [(j, e, i, d) for _, j, e in sorted(best, key=lambda x: x[0])]
             if best or not others: continue
             out = []
             while i is not None:
