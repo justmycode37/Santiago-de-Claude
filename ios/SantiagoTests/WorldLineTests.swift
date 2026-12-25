@@ -243,6 +243,15 @@ struct WorldLineTests {
         }
     }
 
+    /// What a line counts as nearer to the eye gets less as the map gets flat, and so do the heights: it stays on the ground all the way down.
+    @Test(arguments: [WorldFrame.flat + 0.01, 3, 5, 8, 12]) func aLineStaysOnTheGroundAsTheMapGetsFlat(pitch: Double) async throws {
+        try await draw([Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]]))], pitch: pitch) { p, at in
+            // (the post is in the middle)
+            let colours = p.colours(try (stride(from: -150.0, through: -20, by: 5).map { $0 } + stride(from: 20.0, through: 150, by: 5)).map { try at($0, 40, 0) })
+            #expect(colours.allSatisfy { $0.z > 0.9 && $0.x < 0.1 }, "\(colours.count { $0.z <= 0.9 || $0.x >= 0.1 }) of \(colours.count)")
+        }
+    }
+
     /// 60 m over the ground on a bridge, and on the ground where it is a path.
     @Test func aBridgeCarriesTheLine() async throws {
         final class Bridge: WorldDecks {
