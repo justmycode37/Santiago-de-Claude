@@ -124,6 +124,17 @@ struct CablewayRideTests {
         #expect(rides.heights(of: ride, i, over: (3, height)) == nil)
     }
 
+    /// A lift stands in a shaft, also where a rope goes from one of its doors to the other.
+    @Test func aLiftHangsOnNoRope() async throws {
+        let i = try Self.index(), path = EncodedPath(Polyline.encode([Self.at(0, 0), Self.at(700, 60)], precision: Polyline.hopPrecision)), rides = CablewayRides()
+        var ride = RideWay(behind: nil, now: path, next: nil, mode: .cableway, length: path.line.lengthKm * 1000, back: 0)
+        _ = rides.heights(of: ride, i)
+        await rides.settle()
+        #expect(rides.heights(of: ride, i) != nil)
+        ride.mode = .lift
+        #expect(rides.heights(of: ride, i) == nil)
+    }
+
     /// The timetable has a straight line 10 m beside the stations: in 3D the cabin is under its rope and turned as that goes, on the flat map it stays on its way, and between the two it glides.
     @Test func aCabinIsUnderItsRopeInTheWorldAndOnItsWayOnTheFlatMap() async throws {
         let i = try Self.index(), ends = [Self.at(-8, 10), Self.at(706, 70)], rides = CablewayRides(), layout = VehicleLayout()

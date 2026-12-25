@@ -110,12 +110,13 @@ final class CablewayRides {
     /// - Parameter land: for cabins that go on no rope that is known: they hang on one drawn taut over it, made anew with the land's `version`
     /// - Returns: nil: it goes on no rope that is known, and nothing can be said of the land yet; or it is still being looked for
     func heights(of ride: RideWay, _ index: CablewayIndex, over land: (version: Int, height: (CLLocationCoordinate2D) -> Double?)? = nil) -> RideHeights? {
+        // (a lift stands in a shaft, also where a rope goes by: the timetable has all that hang on one as cableways)
+        guard ride.mode == .cableway else { return nil }
         if let hit = ways[ride], hit.land == nil || hit.land == land?.version ?? -1 { return hit.heights }
         var needsLand = false, isWhole = true
         func some(_ path: EncodedPath) -> [CablewayRide] {
             guard let all = known[path] else { ask(path, index); isWhole = false; return [] }
-            // (a lift stands in a shaft)
-            guard all.isEmpty, ride.mode == .cableway else { return all }
+            guard all.isEmpty else { return all }
             needsLand = true
             return land.flatMap { CablewayRide(path.line.points, over: $0.height) }.map { [$0] } ?? []
         }

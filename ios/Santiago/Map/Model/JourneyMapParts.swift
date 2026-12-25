@@ -134,7 +134,7 @@ nonisolated struct JourneyMapParts: Sendable {
             switch part {
             case .ride(let r):
                 let way = ways.ride(r, step: i), color = LineColors.color(for: r.line)
-                add(way, .ride, step: i, from: 0, color, r.line.mode, isOnRope: r.mode == .cableway || r.mode == .lift)
+                add(way, .ride, step: i, from: 0, color, r.line.mode, isOnRope: r.mode == .cableway)
                 ride(r, step: i, way: way, color: color, previous: previous)
                 previous = (i, r.to)
             case .walk(let w):
