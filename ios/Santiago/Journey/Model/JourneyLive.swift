@@ -85,6 +85,13 @@ nonisolated extension JourneyTimeline {
         guard st.isFoot, let a = st.lines.first?.first, let b = st.lines.last?.last else { return nil }
         var r = Kante_V1_WalkRequest()
         r.from.pos = Kante_V1_Coord(a)
+    /// A platform at one end of walk `i` is another one than planned.
+    func hasMovedPlatform(_ i: Int) -> Bool {
+        func hasMoved(_ now: Kante_V1_Quay, _ was: Kante_V1_Quay?) -> Bool { now.label != was?.label || now.pos != was?.pos }
+        return steps[i].prevRide.map { hasMoved(rides[$0].to.quay, rides[$0].legs.last?.to.quay) } == true
+            || steps[i].nextRide.map { hasMoved(rides[$0].from.quay, rides[$0].legs.first?.from.quay) } == true
+    }
+
         r.to.pos = Kante_V1_Coord(st.isFinal || st.via == .to ? st.end ?? b : b)
         if st.reroute == nil, let n = st.prevRide, let q = rides[n].stops.last?.quay.id, !q.isEmpty { r.from.quay = q }
         if let n = st.nextRide, let q = rides[n].stops.first?.quay.id, !q.isEmpty { r.to.quay = q }

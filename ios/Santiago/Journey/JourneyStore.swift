@@ -1187,9 +1187,16 @@ final class JourneyStore {
     /// Puts a kept journey in its place in the list, or alone where there is no list, and opens it.
     private func show(_ kept: KeptJourney, of s: SharedJourney) async -> Journey? {
         let started = generation, to = app.to?.shownName ?? JourneyEnd.shown(s.to.title)
-        let known = awaited.flatMap { $0.timeline.destination == to && $0.timeline.journey.ridesKey == kept.rides ? $0.timeline : nil }
-        var t = known
-        if t == nil { t = await Self.timeline(of: kept, to: to) }
+        func known() -> AwaitedJourney? { awaited.flatMap { $0.timeline.destination == to && $0.timeline.journey.ridesKey == kept.rides ? $0 : nil } }
+        var t = kept.isWithLive ? nil : known()?.timeline
+        if t == nil {
+            t = await Self.timeline(of: kept, to: to)
+            // (a reminder of the same journey may have heard something since)
+            if kept.isWithLive, let own = t, var a = known() {
+                a.take(from: own)
+                t = a.timeline
+            }
+        }
         guard started == generation, let t, let own = app.to, let from = app.origin else { return nil }
         let j = t.journey
         if var r = result, phase == .loaded {

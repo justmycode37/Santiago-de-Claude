@@ -86,6 +86,8 @@ final class TrackingStore {
     @ObservationIgnored private var kept: KeptTrip?
     /// The journey left off is being looked for. Ending it, or starting another one, ends that too.
     @ObservationIgnored private var isResuming = false
+    /// What of the journey was last kept: it is kept again as soon as something of that is another.
+    @ObservationIgnored private var keptState: KeptState?
     /// "Find another way" on a notification, with the app ended: as soon as the journey is followed again …
     @ObservationIgnored private var wantsAnotherWay = false
     /// … and they are found, or at this time.
@@ -201,8 +203,8 @@ final class TrackingStore {
         dropLateWays()
         ride.replanned()
         trip = f.trip
-        kept = KeptTrip(journey: app.journeys.keepable(f.trip, of: own), end: f.trip.end, trip: own, plan: KeptJourney(f.trip))
-        kept?.keep(defaults)
+        kept = KeptTrip(journey: app.journeys.keepable(f.trip, of: own), end: f.trip.end, trip: own)
+        keep(f)
         // (the planner may not have had the ways through the stations yet: its walks are this trip's own from here on)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && !f.trip.steps[$0].isStations }
         run("stations") { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
@@ -215,6 +217,27 @@ final class TrackingStore {
     private static let findS = 10.0
 
     /// The app was started, or is back in front: a journey was followed when it ended, and is not over. Its alarms stay until they say whether it goes on.
+    /// What makes the followed journey another one to go on with.
+    private struct KeptState: Equatable {
+        var version: Int, minutes: [Int], troubles: [RideTrouble?], heard: Int
+
+        init(_ f: TripFollower) {
+            let rides = f.trip.rides
+            version = f.version
+            minutes = rides.flatMap { [$0.from.live(arrival: false), $0.to.live(arrival: true)].map { Int(($0 ?? 0) / 60) } }
+            troubles = rides.map { $0.trouble() }
+            heard = rides.reduce(0) { $0 + $1.live.count { $0.trip != nil } }
+        }
+    }
+    /// Keeps the journey as it goes now, with its walks and live times: iOS may end the app at any time.
+    private func keep(_ f: TripFollower) {
+        guard kept != nil else { return }
+        keptState = KeptState(f)
+        kept?.end = f.trip.end
+        kept?.plan = KeptJourney(f.trip, withLive: true) ?? kept?.plan
+        kept?.keep(defaults)
+    }
+
     func lookBack() {
         guard !isTracking, !isResuming else { return }
         guard let k = leftOff ?? KeptTrip(defaults), k.isUnderWay(now: now) else { return forget() }
@@ -269,7 +292,7 @@ final class TrackingStore {
         app.location.onFix = nil
         app.location.setTracking(.off)
         keepsScreenOn = false
-        kept = nil
+        (kept, keptState) = (nil, nil)
         KeptTrip.forget(defaults)
         reminders.run(reminders.rules.stop())
         live.watch(trips: nil)
@@ -334,10 +357,7 @@ final class TrackingStore {
             trip = f.trip
             app.journeys.followedID = journeyID
             app.journeys.followed(f.trip)
-            if let k = kept, abs(f.trip.end - k.end) >= 60 {
-                kept?.end = f.trip.end
-                kept?.keep(defaults)
-            }
+            if let k = kept, abs(f.trip.end - k.end) >= 60 || keptState != KeptState(f) { keep(f) }
         }
         reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isBlind: gpsOff, now: now))
         reminders.run(reminders.rules.following(f.trip, journey: kept?.journey, isLive: f.isLive(now: now), wanted: wantsNotices, now: now))
@@ -371,9 +391,7 @@ final class TrackingStore {
         guard let f = follower else { return }
         if on {
             reminders.rules.hidden(f, now: now)
-            // (iOS may end the app from now on: its walks as they go by now)
-            kept?.plan = KeptJourney(f.trip) ?? kept?.plan
-            kept?.keep(defaults)
+            keep(f)
         } else {
             reminders.run(reminders.rules.shown())
             nextPoll = nil

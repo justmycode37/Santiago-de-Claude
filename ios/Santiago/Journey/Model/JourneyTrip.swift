@@ -133,9 +133,9 @@ nonisolated struct WalkWatch: Sendable {
     /// The ends the walk on show was routed for.
     private var routed: [Int: Ends] = [:]
 
-    /// The walks as the engine planned them.
+    /// The walks as they are. One to a platform that has moved, and that has no way yet, is due at once.
     init(_ t: JourneyTimeline) {
-        for i in t.steps.indices where t.steps[i].isFoot {
+        for i in t.steps.indices where t.steps[i].isFoot && !(t.steps[i].parts == nil && !t.steps[i].routed && t.hasMovedPlatform(i)) {
             asked[i] = Self.state(t, i)
             routed[i] = asked[i]?.ends
         }
