@@ -139,12 +139,18 @@ struct OutdoorStores: ViewModifier {
                 }
             }
             .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
+            .onChange(of: app.location.isAuthorized && app.location.isPrecise, initial: true) { _, may in outdoors.hikes.know(may) }
             .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
             .onChange(of: outdoors.bike.recorder.isOn) { _, _ in outdoors.bike.wake() }
             .onChange(of: scenePhase) { _, phase in
                 for s in [outdoors.ski, outdoors.bike] {
                     // (.inactive too: swiped away from there, the app may not hear of the background)
                     if phase == .active { s.wake() } else { s.recorder.save() }
+                }
+                // (a hike under way: its times were those from before the phone was locked. Once the position service knows that the app is in front.)
+                if phase == .active, outdoors.hikes.underway != nil {
+                    outdoors.hikes.look(at: AppClock.now)
+                    Task { app.location.renew() }
                 }
             }
     }

@@ -129,7 +129,8 @@ a little, that you have arrived, that you are off the trail, or that it waits fo
 It listens to the positions the app has anyway and asks for no permission of its own: with the phone locked none come unless
 a journey is followed, and the first ones after that are enough. The exact position (`.measure`) is wanted only while the page is
 open and you are within a kilometre of where the trail runs. The last minutes' fixes (`LocationStore.recentFixes`) tell
-at once where you are when the page is opened. The walk is only in memory, and goes with another hike.
+at once where you are when the page is opened. The walk is only in memory, and goes with another hike, and as soon as the app may
+no longer know exactly where you are (`HikeStore.know`).
 
 ## Differs from the web app
 

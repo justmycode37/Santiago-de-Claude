@@ -173,7 +173,9 @@ final class OutdoorsHikeProgressTests: XCTestCase {
             try XCTUnwrap(follow(line, w, LiveGeo.offset(Self.origin, east: 3000 + Double(i) * 11, north: 4), w.seen + (i == 0 ? 1_800_000 : 10_000)))
         }
         XCTAssertEqual(says(on.progress(on: line)), "0.7 left, to the end")
-        for (km, isToEnd, up, down) in [(0.5, true, 150, 0), (1.5, true, 50, 0), (0.5, false, 0, 50), (1.5, false, 0, 150)] {
+        // (also exactly where one part ends and the next begins: the 500 m between them are not climbed)
+        let second = profile.samples[try XCTUnwrap(profile.starts.first)].km
+        for (km, isToEnd, up, down) in [(0.5, true, 150, 0), (1.5, true, 50, 0), (0.5, false, 0, 50), (1.5, false, 0, 150), (second, true, 100, 0), (line.cum[50], true, 100, 0), (second, false, 0, 100)] {
             let c = profile.ahead(km: km, isToEnd: isToEnd).climb
             XCTAssertEqual(Double(c.up), Double(up), accuracy: 3, "\(km)")
             XCTAssertEqual(Double(c.down), Double(down), accuracy: 3, "\(km)")
@@ -201,7 +203,7 @@ final class OutdoorsHikeProgressTests: XCTestCase {
             let away = Double(40 - i) * 0.01 * (back ? 1 : -1)
             walk = follow(line, walk, place(line, km + away), at.timeIntervalSince1970 * 1000 - Double(40 - i) * 10_000)
         }
-        return HikeNow.of(hike, line, walk!, profile: profile, walkKmh: kmh, now: at.addingTimeInterval(later))
+        return HikeNow.of(line, walk!, profile: profile, walkKmh: kmh, now: at.addingTimeInterval(later))
     }
 
     func testWhatThePageSays() throws {
@@ -236,7 +238,7 @@ final class OutdoorsHikeProgressTests: XCTestCase {
         let hike = parts, line = try XCTUnwrap(HikeLine(hike)), on = walk(line, [(0, 0.6, 10)]).walk
         func says(_ north: Double, _ s: Double, _ w: HikeWalk) throws -> (HikeNow?, HikeWalk) {
             let next = try XCTUnwrap(follow(line, w, place(line, 0.6, north: north), w.seen + s * 1000))
-            return (HikeNow.of(hike, line, next, profile: nil, walkKmh: 4.7, now: Date(timeIntervalSince1970: next.seen / 1000)), next)
+            return (HikeNow.of(line, next, profile: nil, walkKmh: 4.7, now: Date(timeIntervalSince1970: next.seen / 1000)), next)
         }
         let (first, a) = try says(100, 10, on), (second, b) = try says(100, 15, a), (far, c) = try says(400, 60, b), (gone, _) = try says(1100, 60, c)
         guard case .underway(let one) = first, case .underway(let two) = second else { return XCTFail() }
@@ -289,6 +291,95 @@ final class OutdoorsHikeProgressTests: XCTestCase {
         XCTAssertTrue(store.isAround)
         store.position(LiveFix(coordinate: LiveGeo.offset(place(line, 0), east: -5000, north: 0), accuracy: 10, time: (noon.timeIntervalSince1970 + 4000) * 1000))
         XCTAssertFalse(store.isAround, "far from it the usual one is enough, for the battery")
+    }
+
+    /// The permission or the exact position taken away: what was known of the walk is gone, and does not come back with the last minutes' fixes.
+    func testTheWalkIsForgotten() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hike = parts, line = try XCTUnwrap(HikeLine(hike))
+        try JSONEncoder().encode([hike]).write(to: folder.appending(path: "hikes.json"))
+        let store = HikeStore(folder: folder, inbox: folder) { _ in throw URLError(.notConnectedToInternet) }
+        store.now = { self.noon }
+        func fix(_ i: Int) -> LiveFix { LiveFix(coordinate: place(line, 0.6 + Double(i) * 0.01), accuracy: 10, time: (noon.timeIntervalSince1970 + Double(i) * 10) * 1000) }
+        store.recentFixes = { (-10...0).map(fix) }
+        store.open(hike.id)
+        XCTAssertNotNil(store.underway?.ahead)
+        store.know(false)
+        XCTAssertNil(store.underway)
+        XCTAssertFalse(store.isAround)
+        XCTAssertFalse(store.look(at: noon.addingTimeInterval(200)), "no GPS is waited for")
+        store.position(fix(1))
+        XCTAssertNil(store.underway)
+        store.close()
+        store.open(hike.id)
+        XCTAssertNil(store.underway)
+        store.know(true)
+        store.position(fix(1))
+        store.position(fix(4))
+        XCTAssertNotNil(store.underway)
+    }
+
+    /// The places where a trail comes nearest, looked for along all of it.
+    private func nearbyAll(_ line: HikeLine, _ p: CLLocationCoordinate2D, within: Double, starts: Set<Int> = []) -> [(km: Double, d: Double)] {
+        var out: [(km: Double, d: Double)] = [], isOpen = false, peak = 0.0
+        for j in 0..<(line.points.count - 1) {
+            peak = max(peak, LiveGeo.distM(p, line.points[j]))
+            if starts.contains(j + 1) { continue }
+            let (d, t) = LiveGeo.project(p, onSegment: line.points[j], line.points[j + 1])
+            guard d <= within else { isOpen = false; continue }
+            let at = (km: line.cum[j] + t * (line.cum[j + 1] - line.cum[j]), d: d)
+            if !isOpen || peak > within || peak - max(out[out.count - 1].d, d) > 1 {
+                out.append(at)
+                (isOpen, peak) = (true, d)
+            } else if d < out[out.count - 1].d {
+                out[out.count - 1] = at
+                peak = d
+            }
+        }
+        return out
+    }
+
+    /// What lies far off is left out before anything is worked out, and the same places are found.
+    func testTheSamePlacesAreFound() throws {
+        let hike = parts, inParts = try XCTUnwrap(HikeLine(hike))
+        var found = 0
+        let lines: [(HikeLine, Set<Int>)] = [loop, back, zigzag, hairpin].map { ($0, Set<Int>()) } + [(inParts, Set(hike.starts))]
+        for (line, starts) in lines {
+            for i in 0..<400 {
+                let i = Double(i), p = place(line, line.km * i / 400, east: 90 * sin(i * 2.3), north: 90 * cos(i * 1.7))
+                for within in [40.0, 85] {
+                    let a = line.nearby(p, within: within), b = nearbyAll(line, p, within: within, starts: starts)
+                    XCTAssertEqual(a.map(\.km), b.map(\.km), "\(i)")
+                    XCTAssertEqual(a.map(\.d), b.map(\.d), "\(i)")
+                    found += a.count
+                }
+            }
+        }
+        XCTAssertGreaterThan(found, 1000)
+    }
+
+    /// A signed route comes with all its points, up to 10,000, and opening it goes through the fixes of the last minutes.
+    func testALongTrail() {
+        let long = HikeLine(points: (0..<10_000).map { LiveGeo.offset(Self.origin, east: Double($0) * 5, north: 1000 * sin(Double($0) / 300)) })
+        func ms(_ body: () -> Void) -> Double {
+            let started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            body()
+            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started) / 1e6
+        }
+        let far = LiveGeo.offset(Self.origin, east: -5000, north: 0)
+        let walked = (0..<150).map { 20 + Double($0) * 0.0012 }
+        let cases: [(name: String, limit: Double, places: [CLLocationCoordinate2D])] = [
+            ("far from it", 20, walked.map { _ in far }), ("beside it", 1.2, walked.map { place(long, $0, north: 300) }), ("on it", 1.2, walked.map { place(long, $0) }),
+        ]
+        for (name, limit, places) in cases {
+            let all = ms { for p in places { _ = nearbyAll(long, p, within: 40) } }, now = ms { for p in places { _ = long.nearby(p, within: 40) } }
+            var walk: HikeWalk?
+            let followed = ms { for (i, p) in places.enumerated() { walk = follow(long, walk, p, 1e12 + Double(i) * 1000) } }
+            print(String(format: "MEASURED %@: along all of it %.1f ms, now %.1f ms, followed %.1f ms (150 fixes, 10,000 points, unoptimised)", name, all, now, followed))
+            XCTAssertLessThan(now, all / limit, name)
+        }
     }
 
     /// 1500 points and a fix a second while you walk, on the main thread.

@@ -14,6 +14,8 @@ nonisolated struct HikeLine: Sendable {
     /// There and back by the same way: walked from either end it is the same walk.
     let isThereAndBack: Bool
     var km: Double { cum.last ?? 0 }
+    /// The length the hike is given with, for each kilometre of the line.
+    private(set) var scale = 1.0
     private let box: SportBox
 
     init(points: [CLLocationCoordinate2D], cum: [Double]? = nil, starts: [Int] = []) {
@@ -31,8 +33,9 @@ nonisolated struct HikeLine: Sendable {
     /// nil for one kept before the app wrote down where its gaps are, when they make up much of it: what is left is not known then.
     init?(_ hike: Hike) {
         guard hike.points.count > 1 else { return nil }
-        let line = HikeLine(points: hike.coordinates, cum: hike.walkedKm, starts: hike.starts)
+        var line = HikeLine(points: hike.coordinates, cum: hike.walkedKm, starts: hike.starts)
         guard line.km > 0, !hike.starts.isEmpty || hike.gapKm <= Self.maxGap * line.km else { return nil }
+        line.scale = hike.km / line.km
         self = line
     }
     private static let maxGap = 0.05
@@ -46,12 +49,19 @@ nonisolated struct HikeLine: Sendable {
     }
 
     /// The places within `within` metres where the trail comes nearest: one for each time it passes, also between the legs of a zigzag.
-    fileprivate func nearby(_ p: CLLocationCoordinate2D, within: Double) -> [(km: Double, d: Double)] {
+    func nearby(_ p: CLLocationCoordinate2D, within: Double) -> [(km: Double, d: Double)] {
+        // (a hair more than `within`, in degrees: a signed route may have 10,000 points, and nearly all of them are farther than that)
+        let ns = within * 1.01 / LiveGeo.mPerDeg, we = within * 1.01 / LiveGeo.kx(at: p.latitude)
+        let west = p.longitude - we, east = p.longitude + we, south = p.latitude - ns, north = p.latitude + ns
+        guard box.west <= east, box.east >= west, box.south <= north, box.north >= south else { return [] }
         var out: [(km: Double, d: Double)] = [], isOpen = false, peak = 0.0
         for j in 0..<(points.count - 1) {
-            peak = max(peak, LiveGeo.distM(p, points[j]))
+            let a = points[j], b = points[j + 1]
+            if (a.latitude < south && b.latitude < south) || (a.latitude > north && b.latitude > north)
+                || (a.longitude < west && b.longitude < west) || (a.longitude > east && b.longitude > east) { isOpen = false; continue }
+            if isOpen { peak = max(peak, LiveGeo.distM(p, a)) }
             if starts.contains(j + 1) { continue } // (nobody walked there)
-            let (d, t) = LiveGeo.project(p, onSegment: points[j], points[j + 1])
+            let (d, t) = LiveGeo.project(p, onSegment: a, b)
             guard d <= within else { isOpen = false; continue }
             let at = (km: cum[j] + t * (cum[j + 1] - cum[j]), d: d)
             if !isOpen || peak > within || peak - max(out[out.count - 1].d, d) > 1 {
@@ -194,6 +204,10 @@ nonisolated extension HikeProfile {
     /// The heights still ahead, in the order you walk them, the one where you are first.
     func ahead(km: Double, isToEnd: Bool) -> HikeProfile {
         guard samples.count > 1 else { return self }
+        // (where a part ends the next one begins, as far along the way but at another height: going on, you are at its beginning)
+        if isToEnd, let k = starts.last(where: { abs(samples[$0].km - km) < 1e-6 }) {
+            return HikeProfile(samples: Array(samples[k...]), starts: starts.filter { $0 > k }.map { $0 - k })
+        }
         let i = LiveGeo.segAt(samples.map(\.km), km), a = samples[i - 1], b = samples[i]
         var here = isToEnd ? b : a // (in a gap: where you go on)
         if !starts.contains(i) {
@@ -254,7 +268,7 @@ nonisolated enum HikeNow: Hashable, Sendable {
 
     /// nil: you have not been on the trail, or are far from it.
     /// - Parameter walkKmh: the walking speed of Settings; its "Normal" is the estimate as it is
-    static func of(_ hike: Hike, _ line: HikeLine, _ walk: HikeWalk, profile: HikeProfile?, walkKmh: Double, now: Date) -> HikeNow? {
+    static func of(_ line: HikeLine, _ walk: HikeWalk, profile: HikeProfile?, walkKmh: Double, now: Date) -> HikeNow? {
         let away = walk.off ?? 0, ms = now.timeIntervalSince1970 * 1000
         guard away <= farM else { return nil }
         guard ms - walk.seen <= staleMs else { return .waiting }
@@ -262,10 +276,10 @@ nonisolated enum HikeNow: Hashable, Sendable {
         let isOff = away > 0 && walk.seen - walk.time >= offMs
         guard let p = walk.progress(on: line) else { return isOff ? .off : .unsure }
         if p.hasArrived { return .arrived(atEnd: p.isToEnd, km: p.km) }
-        let scale = hike.km / line.km, km = p.left * scale, climb = profile?.ahead(km: p.km, isToEnd: p.isToEnd).climb
+        let km = p.left * line.scale, climb = profile?.ahead(km: p.km, isToEnd: p.isToEnd).climb
         let minutes = climb.map { Double(Hike.minutes(km: km, up: $0.up, down: $0.down)) * normalKmh / walkKmh }
         let there = minutes.map { Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + $0 * 60) / step).rounded(.up) * step) }
-        return .underway(Ahead(at: p.km, isToEnd: p.isToEnd, isOff: isOff, km: km, gone: (line.km - p.left) * scale, up: climb?.up, down: climb?.down,
+        return .underway(Ahead(at: p.km, isToEnd: p.isToEnd, isOff: isOff, km: km, gone: (line.km - p.left) * line.scale, up: climb?.up, down: climb?.down,
                                minutes: minutes.map { Int($0.rounded()) }, arrival: there.flatMap { SwissTime.date($0) == SwissTime.date(now) ? $0 : nil }))
     }
 }
