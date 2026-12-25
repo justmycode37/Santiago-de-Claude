@@ -59,7 +59,7 @@ final class MapModel {
 
     /// nil until the map has been drawn for the first time.
     private(set) var viewport: MapViewport?
-    /// A frame of it has been drawn since the app was started. `MapHost` says so.
+    /// A frame of it, with its style, has been drawn since the app was started. `MapHost` says so.
     var hasDrawn = false
     /// Which stops the layers leave on the map (`MapSurface.setStops`).
     private(set) var shownStops = MapStops.all
