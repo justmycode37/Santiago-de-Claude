@@ -54,6 +54,8 @@ nonisolated final class VehicleLayout {
     }
 
     enum Seen { case yes, near, no }
+    /// The heights of ways near a metre of them.
+    typealias Decks = (RideWay, Double) -> RideHeights?
 
     let bodies: VehicleBodies
     /// nil until they are read.
@@ -65,13 +67,32 @@ nonisolated final class VehicleLayout {
     private struct Held {
         var back: Double, speed: Double, inset: Double, aside: Double, len: Double
         /// Of a bus: the heights of its ways, which know where it has to drive beside them to be on a bridge's deck, and how much of that it does, 0…1: none of it on the flat map.
-        var deck: RideHeights?, share = 0.0
-        /// Metres to the right at a metre of its ways.
-        func pull(_ metres: Double, _ now: Double) -> Double { share > 0 ? (deck?.aside(metres, now: now) ?? 0) * share : 0 }
+        var deck: Deck?, share = 0.0
+        /// Metres to the right at a metre of the ways it lies on.
+        func pull(_ metres: Double, on ride: RideWay?, _ now: Double) -> Double {
+            guard share > 0, let deck, deck.heights.hasAside, let on = deck.ahead(of: ride) else { return 0 }
+            return deck.heights.aside(metres + on, now: now) * share
+        }
+        /// Whether it is pulled anywhere between two metres of the ways it lies on.
+        func isPulled(from a: Double, to b: Double, on ride: RideWay?) -> Bool {
+            guard share > 0, let deck, deck.heights.hasAside, let on = deck.ahead(of: ride) else { return false }
+            return deck.heights.hasAside(from: a + on, to: b + on)
+        }
         /// Whether it is pulled as much at one time as at the other.
         func pulls(like o: Held, _ was: Double) -> Bool {
-            guard deck?.hasAside == true || o.deck?.hasAside == true else { return true }
-            return share == o.share && deck?.version == o.deck?.version && was >= deck?.settles ?? -.infinity
+            guard deck?.heights.hasAside == true || o.deck?.heights.hasAside == true else { return true }
+            return share == o.share && deck?.heights.version == o.deck?.heights.version && was >= deck?.heights.settles ?? -.infinity
+        }
+    }
+    /// The heights of the ways one lay on when they were asked for.
+    private struct Deck {
+        var heights: RideHeights, ride: RideWay
+        /// By how many metres its count is ahead of that of the ways one lies on now: it may have gone on to the next one since. nil: they have nothing to do with each other.
+        func ahead(of now: RideWay?) -> Double? {
+            guard let now else { return nil }
+            if now.now == ride.now { return 0 }
+            if now.behind == ride.now || ride.next == now.now { return ride.length }
+            return now.next == ride.now || ride.behind == now.now ? -now.length : nil
         }
     }
     private struct Item {
@@ -94,6 +115,8 @@ nonisolated final class VehicleLayout {
     private var cuts: [String: Cut] = [:]
     /// How far back those start that have just come into view.
     private var fresh: [String: Double] = [:]
+    /// Whether a bus in view is going over to its deck or back, which a standing one does as well: frame by frame.
+    private(set) var isEasing = false
     private var placedAt: Double?, metAt = -Double.infinity
     private var stepped: [String: Double] = [:]
     private var frame = 0
@@ -140,7 +163,7 @@ nonisolated final class VehicleLayout {
         if drawsBodies {
             // (one that is not laid yet, as after a while in the background, will be there in the frame to come)
             let h = held[v.id]
-            if let m = bodies.middle(s.hop, share: s.f, length: h?.len ?? v.make.length, before: s.before, back: h?.back ?? 0) { at = Self.aside(m.at, toward: m.toward, (h?.aside ?? 0) + (h?.pull(m.metres, time(v.id)) ?? 0)) }
+            if let m = bodies.middle(s.hop, share: s.f, length: h?.len ?? v.make.length, before: s.before, back: h?.back ?? 0) { at = Self.aside(m.at, toward: m.toward, (h?.aside ?? 0) + (h?.pull(m.metres, on: m.ride, time(v.id)) ?? 0)) }
         }
         guard s.change != nil, case let v = LiveGeo.xy(s.eye, from: s.coordinate) else { return at }
         return LiveGeo.offset(at, east: v.x, north: v.y)
@@ -151,7 +174,7 @@ nonisolated final class VehicleLayout {
     ///   - slack: one that has gone less than so many metres since it was laid lies as it did
     ///   - exact: the one for which that does not hold
     ///   - decks: the heights of ways near a metre of them, for the buses, which are pulled onto the bridges the world draws; nil: there is no world
-    func place(_ list: [MapVehicle], clock: Double, slack: Double = 0, exact: String? = nil, decks: ((RideWay, Double) -> RideHeights?)? = nil, seen: (CLLocationCoordinate2D, Double) -> Seen) -> [Placed] {
+    func place(_ list: [MapVehicle], clock: Double, slack: Double = 0, exact: String? = nil, decks: Decks? = nil, seen: (CLLocationCoordinate2D, Double) -> Seen) -> [Placed] {
         let dt = placedAt.map { min(1, max(0, clock - $0)) } ?? 0
         placedAt = clock
         var items: [Item] = []
@@ -168,6 +191,7 @@ nonisolated final class VehicleLayout {
         }
         let was = held
         held = [:]
+        isEasing = false
         return items.compactMap { P in
             let id = P.v.id
             var back = fresh[id] ?? 0, u = P.s.speed
@@ -187,12 +211,14 @@ nonisolated final class VehicleLayout {
                 // (one that has just come into view is there at once)
                 let had = was[id]?.share ?? (decks == nil ? 0 : 1)
                 var goal = decks == nil ? 0 : had, deck = was[id]?.deck
-                if let decks, let l = laid[id]?.placed, let ride = l.ride, let rear = l.along.first?.0, let front = l.along.last?.1 {
-                    let found = decks(ride, (rear + front) / 2)
-                    (goal, deck) = found.map { (1, $0) } ?? (0, deck)
+                // (until those of the ways it has gone on to are known, the ones it had hold)
+                if let decks, !P.near, let l = laid[id]?.placed {
+                    let found = Self.deck(l.ride, l.along, decks)
+                    (goal, deck) = (found == nil ? 0 : 1, found ?? deck)
                 }
                 now.share = had + min(max(goal - had, -dt / Self.pullS), dt / Self.pullS)
                 now.deck = now.share > 0 ? deck : nil
+                if !P.near, now.share < 1, let l = laid[id]?.placed, let rear = l.along.first?.0, let front = l.along.last?.1, now.isPulled(from: rear, to: front, on: l.ride) { isEasing = true }
             }
             held[id] = now
             if P.near { return nil }
@@ -202,7 +228,7 @@ nonisolated final class VehicleLayout {
                 return l.placed
             }
             let lie = bodies.lie(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: back > 0.01 ? back : 0)
-            if P.v.make.road, let decks, let lie, let ride = lie.ride, ride != laid[id]?.placed.ride { held[id]?.deck = decks(ride, lie.rear + P.len / 2) }
+            goesOn(P.v, lie, decks)
             return lay(P.v, P.s, on: lie, speed: u, clock)
         }
     }
@@ -219,9 +245,21 @@ nonisolated final class VehicleLayout {
     }
 
     /// One of them where it has gone since, as far behind the one ahead and as far to the side as it was.
-    func again(_ p: Placed) -> Placed {
+    func again(_ p: Placed, decks: Decks? = nil) -> Placed {
         guard let s = shown[p.vehicle.id] else { return p }
-        return lay(p.vehicle, s, on: bodies.lie(s.hop, share: s.f, length: p.vehicle.make.length, before: s.before, back: held[p.vehicle.id]?.back ?? 0), speed: p.speed, time(p.vehicle.id))
+        let lie = bodies.lie(s.hop, share: s.f, length: p.vehicle.make.length, before: s.before, back: held[p.vehicle.id]?.back ?? 0)
+        goesOn(p.vehicle, lie, decks)
+        return lay(p.vehicle, s, on: lie, speed: p.speed, time(p.vehicle.id))
+    }
+
+    private static func deck(_ ride: RideWay?, _ along: [(Double, Double)], _ decks: Decks) -> Deck? {
+        guard let ride, let rear = along.first?.0, let front = along.last?.1 else { return nil }
+        return decks(ride, (rear + front) / 2).map { Deck(heights: $0, ride: ride) }
+    }
+    /// A bus that has gone on to other ways than it was laid on takes the heights of these, if they are known.
+    private func goesOn(_ v: MapVehicle, _ lie: VehicleBodies.Lie?, _ decks: Decks?) {
+        guard v.make.road, let decks, let lie, lie.ride != laid[v.id]?.placed.ride, let found = Self.deck(lie.ride, [(lie.rear, lie.rear + v.make.length)], decks) else { return }
+        held[v.id]?.deck = found
     }
 
     /// Its parts along the way it covers, to the side where it gives way, and which of them are to be seen.
@@ -242,8 +280,9 @@ nonisolated final class VehicleLayout {
             cars.append((LiveGeo.pointAt(body, cum, km: at * scale), LiveGeo.pointAt(body, cum, km: (at + part) * scale)))
             at += part + v.make.gap
         }
-        if let h = held[v.id], abs(h.aside) > 0.01 || h.deck?.hasAside == true {
-            for (i, (a, b)) in cars.enumerated() { cars[i] = (Self.aside(a, toward: b, h.aside + h.pull(along[i].0, now)), Self.aside(b, toward: a, -h.aside - h.pull(along[i].1, now))) }
+        if let h = held[v.id], case let isPulled = h.isPulled(from: lie.rear, to: lie.rear + v.make.length, on: lie.ride), abs(h.aside) > 0.01 || isPulled {
+            func right(_ metres: Double) -> Double { h.aside + (isPulled ? h.pull(metres, on: lie.ride, now) : 0) }
+            for (i, (a, b)) in cars.enumerated() { cars[i] = (Self.aside(a, toward: b, right(along[i].0)), Self.aside(b, toward: a, -right(along[i].1))) }
         }
         let under = v.make.rail ? tunnels.map { t in cars.map { t.isUnder($0.0, $0.1, v.hop.mode) } } : nil
         var from = 0, to = cars.count
@@ -261,11 +300,12 @@ nonisolated final class VehicleLayout {
 
     /// The line a bus drives, with a point every 5 m where it is pulled onto a deck.
     private func onDeck(_ lie: VehicleBodies.Lie, _ h: Held?, _ now: Double) -> [CLLocationCoordinate2D] {
-        guard let h, h.share > 0, h.deck?.hasAside == true, lie.points.count > 1 else { return lie.points }
+        guard let h, h.share > 0, h.deck?.heights.hasAside == true, lie.points.count > 1 else { return lie.points }
         let cum = LiveGeo.cumKm(lie.points), metres = cum[cum.count - 1] * 1000, n = max(1, Int((metres / 5).rounded(.up)))
+        guard h.isPulled(from: lie.rear, to: lie.rear + metres, on: lie.ride) else { return lie.points }
         let places = (0...n).map { metres * Double($0) / Double(n) }, points = places.map { LiveGeo.pointAt(lie.points, cum, km: $0 / 1000) }
         return points.indices.map { k in
-            let pull = h.pull(lie.rear + places[k], now)
+            let pull = h.pull(lie.rear + places[k], on: lie.ride, now)
             return k < n ? Self.aside(points[k], toward: points[k + 1], pull) : Self.aside(points[k], toward: points[k - 1], -pull)
         }
     }

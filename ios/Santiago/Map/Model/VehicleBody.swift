@@ -208,11 +208,11 @@ nonisolated final class VehicleBodies {
             Lie(points: Self.stretch(p.line, p.middle - p.half, p.middle + p.half + ahead / 1000, next: p.next, behind: p.behind, rail: p.rail), ride: p.ride, rear: (p.middle - p.half) * 1000)
         }
     }
-    /// Its middle, a place on its way 5 m further on, and how many metres along the ways it lies on the middle is.
-    func middle(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double) -> (at: CLLocationCoordinate2D, toward: CLLocationCoordinate2D, metres: Double)? {
+    /// Its middle, a place on its way 5 m further on, and how many metres along the ways it lies on, which are these, the middle is.
+    func middle(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double) -> (at: CLLocationCoordinate2D, toward: CLLocationCoordinate2D, metres: Double, ride: RideWay?)? {
         guard let p = place(v, share: f, length: length, before: before, back: back) else { return nil }
         let l = Self.stretch(p.line, p.middle, p.middle + 0.005, next: p.next, behind: p.behind, rail: p.rail)
-        return l.first.flatMap { a in l.last.map { (a, $0, p.middle * 1000) } }
+        return l.first.flatMap { a in l.last.map { (a, $0, p.middle * 1000, p.ride) } }
     }
     struct Lie { var points: [CLLocationCoordinate2D], ride: RideWay?, rear: Double }
 }

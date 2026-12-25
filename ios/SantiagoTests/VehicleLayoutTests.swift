@@ -322,6 +322,109 @@ struct VehicleLayoutTests {
         #expect(abs(flat) < 0.5 && onDeck > flat + 0.5, "\(flat) \(onDeck)")
     }
 
+    /// A stop on a bridge, on whose deck buses drive 3 m beside the timetable's way: 400 m of it on both sides.
+    private struct OnABridge {
+        let layout = VehicleLayout(), comes: MapVehicle, stands: MapVehicle, leaves: MapVehicle, ways: [EncodedPath]
+        /// Metres to the north as the camera has it, as it is drawn then, and as it is laid with the camera.
+        func north(_ v: MapVehicle, _ p: VehicleLayout.Placed, _ zero: CLLocationCoordinate2D) throws -> [Double] {
+            [try #require(layout.middle(of: v)), p.middle, layout.again(p).middle].map { LiveGeo.xy($0, from: zero).y }
+        }
+        /// The heights of those of its ways that are known.
+        func decks(_ known: [Int]) -> VehicleLayout.Decks {
+            func heights(_ p: EncodedPath?) -> WayHeights? {
+                guard let p, let i = ways.firstIndex(of: p), known.contains(i) else { return nil }
+                return WayHeights([Float](repeating: 0, count: 81), under: [], aside: [Int8](repeating: WayHeights.small(-3), count: 81), version: i + 1)
+            }
+            return { ride, _ in heights(ride.now).map { RideHeights(ride, now: $0, behind: heights(ride.behind), next: heights(ride.next)) } }
+        }
+    }
+    private func bridge() -> OnABridge {
+        func bus(_ hop: VehicleHop) -> MapVehicle { MapVehicle(id: "bus", hop: hop, make: .of(mode: .bus, category: "B", operator: "", name: "1"), line: ShownLine(category: "B", number: "1"), headsign: "") }
+        let a = at(-400), b = at(0), c = at(400), to = way(a, b), from = way(b, c), on = OnwardHop(nextSeq: 3, to: c, dep: 75, arr: 135, way: from)
+        var stands = VehicleHop(from: b, to: b, dep: 75, arr: 60, nextSeq: 2, onward: on, mode: .bus), leaves = VehicleHop(from: b, to: c, dep: 75, arr: 135, nextSeq: 3, way: from, mode: .bus)
+        (stands.behind, leaves.behind) = (to, to)
+        return OnABridge(comes: bus(VehicleHop(from: a, to: b, dep: 0, arr: 60, nextSeq: 2, way: to, onward: on, mode: .bus)), stands: bus(stands), leaves: bus(leaves), ways: [to.path!, from.path!])
+    }
+
+    /// The metres of its ways are counted from the stop as soon as it is there: the deck it had is read as many metres further on, until the new one's is asked for.
+    @Test func aBusStaysOnItsDeckFromOneHopToTheNext() throws {
+        for (first, then) in [(\OnABridge.comes, \OnABridge.stands), (\.stands, \.leaves), (\.stands, \.comes)] {
+            let b = bridge(), one = b[keyPath: first], other = b[keyPath: then], decks = b.decks([0, 1])
+            func t(_ v: MapVehicle) -> Double { v.hop.standing ? 65 : v.hop.nextSeq == 2 ? 59 : 76 }
+            b.layout.step(one: one, at: t(one), clock: 10)
+            let p = try #require(b.layout.place([one], clock: 10, decks: decks) { _, _ in .yes }.first)
+            let was = try b.north(one, p, zero)
+            #expect(was.allSatisfy { abs($0 - 3) < 0.05 }, "\(was)")
+            // (the camera asks first, then the frame lays it: with the heights it had, and with those of its new ways)
+            b.layout.step(one: other, at: t(other), clock: 10.02)
+            let goesOn = try b.north(other, p, zero)
+            #expect(abs(goesOn[0] - 3) < 0.05 && abs(goesOn[2] - 3) < 0.05, "\(goesOn)")
+            #expect(abs(LiveGeo.xy(b.layout.again(p, decks: decks).middle, from: zero).y - 3) < 0.05)
+            let q = try #require(b.layout.place([other], clock: 10.02, decks: decks) { _, _ in .yes }.first)
+            let there = try b.north(other, q, zero)
+            #expect(there.allSatisfy { abs($0 - 3) < 0.05 }, "\(there)")
+        }
+    }
+
+    /// Where the heights of the ways it goes on to are not known yet, or the map is being laid flat, it goes back to its way within half a second, and not at once.
+    @Test func aBusLeavesADeckThatIsNotKnownSoftly() throws {
+        for isFlat in [false, true] {
+            let b = bridge(), first = b.decks([0]), then = isFlat ? nil : first
+            b.layout.step(one: b.comes, at: 59, clock: 10)
+            _ = b.layout.place([b.comes], clock: 10, decks: first) { _, _ in .yes }
+            // (into the stop, and from the next frame on it stands there: its ways are the next one, and behind it the one it came)
+            var found: [Double] = [], t = 10.0
+            while let s = b.layout.shown["bus"], s.f < 1, t < 20 {
+                t += 0.1
+                b.layout.step(one: b.stands, at: 65, clock: t)
+                _ = b.layout.place([b.stands], clock: t, decks: first) { _, _ in .yes }
+            }
+            #expect(t < 20 && b.layout.shown["bus"]?.hop.standing == false)
+            for _ in 0..<8 {
+                t += 0.1
+                b.layout.step(one: b.stands, at: 65, clock: t)
+                let p = try #require(b.layout.place([b.stands], clock: t, decks: then) { _, _ in .yes }.first), north = try b.north(b.stands, p, zero)
+                #expect(north.allSatisfy { abs($0 - north[0]) < 0.05 }, "\(north)")
+                found.append(north[0])
+            }
+            #expect(found[0] > 2.3 && zip([3] + found, found).allSatisfy { $0 - $1 < 0.65 && $0 >= $1 - 0.01 } && abs(found[7]) < 0.05, "\(isFlat) \(found)")
+            // and it comes back as softly when they are there
+            b.layout.step(one: b.stands, at: 65, clock: t + 0.1)
+            let p = try #require(b.layout.place([b.stands], clock: t + 0.1, decks: b.decks([0, 1])) { _, _ in .yes }.first)
+            #expect(abs(LiveGeo.xy(p.middle, from: zero).y - 0.6) < 0.05)
+        }
+    }
+
+    /// Tilted back before it was all flat it goes on from where it is. One that stands is laid anew in each of these frames, and asks for them; before and after it rests, with the same stamp.
+    @Test func aStandingBusGoesOverFrameByFrame() throws {
+        let b = bridge(), decks = b.decks([0, 1])
+        func lay(_ t: Double, _ isTilted: Bool) throws -> (north: Double, stamp: Int, isEasing: Bool) {
+            b.layout.step([b.stands], at: 65, clock: t)
+            let p = try #require(b.layout.place([b.stands], clock: t, slack: 0.5, decks: isTilted ? decks : nil) { _, _ in .yes }.first)
+            return (LiveGeo.xy(p.middle, from: zero).y, p.stamp, b.layout.isEasing)
+        }
+        let rests = [try lay(10, true), try lay(10.1, true), try lay(10.2, true)]
+        #expect(rests.allSatisfy { abs($0.north - 3) < 0.05 && $0.stamp == rests[0].stamp && !$0.isEasing }, "\(rests)")
+        let goes = try [(10.3, false), (10.4, false), (10.5, false), (10.6, true), (10.7, true)].map { try lay($0.0, $0.1) }
+        #expect(zip(goes, [2.4, 1.8, 1.2, 1.8, 2.4]).allSatisfy { abs($0.north - $1) < 0.05 && $0.isEasing } && Set(goes.map(\.stamp)).count == 5, "\(goes)")
+        let there = [try lay(10.8, true), try lay(10.9, true), try lay(11, true)]
+        #expect(there.allSatisfy { abs($0.north - 3) < 0.05 && $0.stamp == there[0].stamp && !$0.isEasing }, "\(there)")
+        for t in [11.1, 11.3, 11.5, 11.7, 11.9] { _ = try lay(t, false) }
+        let flat = [try lay(12, false), try lay(12.1, false), try lay(12.2, false)]
+        #expect(flat.allSatisfy { abs($0.north) < 0.05 && !$0.isEasing } && flat[1].stamp == flat[2].stamp, "\(flat)")
+    }
+
+    /// Those that are only near the picture ask for no heights: a hundred ways would be made for nobody.
+    @Test func whoIsOutOfThePictureAsksForNoHeights() throws {
+        let b = bridge(), decks = b.decks([0, 1])
+        var asked = 0
+        let count: VehicleLayout.Decks = { asked += 1; return decks($0, $1) }
+        b.layout.step([b.stands], at: 65, clock: 10)
+        for (t, seen) in [(10.0, VehicleLayout.Seen.yes), (10.1, .near), (10.2, .near)] { _ = b.layout.place([b.stands], clock: t, decks: count) { _, _ in seen } }
+        #expect(asked == 1)
+        #expect(abs(LiveGeo.xy(try #require(b.layout.place([b.stands], clock: 10.3, decks: count) { _, _ in .yes }.first).middle, from: zero).y - 3) < 0.05)
+    }
+
     /// The way back begins where the way there ends: it does not lie on itself.
     @Test func aTrainThatTurnsRoundIsAsLongAsBefore() throws {
         let stop = at(0), back = VehicleHop(from: stop, to: stop, dep: 100, arr: 0, nextSeq: 2, point: stop,
