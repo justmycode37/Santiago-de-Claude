@@ -1,20 +1,32 @@
 import MapLibre
+import os
 import UIKit
 
 /// The ground of the map: swisstopo's in the app's colours, or its photos (scripts/build-map-style.mjs makes the files).
 enum MapStyle: String {
     case light, dark, satellite
 
+    private nonisolated static let jsonCache = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
+
     init(_ theme: MapTheme) { self = theme.satellite ? .satellite : theme.dark ? .dark : .light }
 
-    var url: URL? { Bundle.main.url(forResource: "ground-\(rawValue)", withExtension: "json") }
+    nonisolated var url: URL? { Bundle.main.url(forResource: "ground-\(rawValue)", withExtension: "json") }
 
-    var json: String {
+    /// Reads the style JSON from the in-memory cache (populated off-main at launch) or falls back to disk.
+    nonisolated var json: String {
+        if let cached = Self.jsonCache.withLock({ $0[rawValue] }) { return cached }
         guard let url, let text = try? String(contentsOf: url, encoding: .utf8)
         else { return Self.empty }
+        Self.jsonCache.withLock { $0[rawValue] = text }
         return text
     }
-    static let empty = #"{"version":8,"sources":{},"layers":[]}"#
+
+    /// Pre-reads the active style JSON off the main thread so opening the Map page does zero file I/O on the main thread.
+    static func preload(_ style: MapStyle) {
+        if Self.jsonCache.withLock({ $0[style.rawValue] != nil }) { return }
+        Task.detached(priority: .utility) { _ = style.json }
+    }
+    nonisolated static let empty = #"{"version":8,"sources":{},"layers":[]}"#
 
     /// What is seen before there is a map.
     var ground: UIColor {

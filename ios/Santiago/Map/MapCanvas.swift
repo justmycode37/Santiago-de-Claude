@@ -55,12 +55,21 @@ final class MapCanvasView: UIView {
     /// The flat map has been whole behind it once: from then on it only waits for the world's ground.
     var mapWasWhole = false
 
-    /// What is seen now stays (at the start: the ground's colour) until `lift`: another style is loaded behind it.
-    func cover(_ color: UIColor?) {
+    /// What is seen now stays (at the start: the last rendered snapshot when available, else the ground's colour) until `lift`.
+    func cover(_ color: UIColor?, snapshot: UIImage? = nil) {
         curtain?.removeFromSuperview()
         let c: UIView
-        if let color { c = UIView(); c.backgroundColor = color } else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
-        hang(c, over: map, atMost: 1.5)
+        if let snapshot {
+            let iv = UIImageView(image: snapshot)
+            iv.contentMode = .scaleAspectFill
+            iv.clipsToBounds = true
+            c = iv
+        } else if let color {
+            c = UIView(); c.backgroundColor = color
+        } else if let picture = map.snapshotView(afterScreenUpdates: false) {
+            c = picture
+        } else { return }
+        hang(c, over: map, atMost: snapshot != nil ? 4.0 : 1.5)
     }
 
     /// The map goes far away at once: what is seen now, its markers too, fades into what is there, as soon as the ground is, 0.6 s later at most.

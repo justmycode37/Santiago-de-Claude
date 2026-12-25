@@ -81,6 +81,11 @@ struct RootView: View {
         .onChange(of: app.searching) { _, on in if on { search.warmSearch() } }
         .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
         .task {
+            // Preload the active map style JSON and last-frame map snapshot off the main thread right after frame 1
+            // so even an early tap on Map shows land immediately with zero main-thread file I/O.
+            let style = MapStyle(MapTheme(dark: scheme == .dark, satellite: app.map.style == .satellite, textScale: 1))
+            MapStyle.preload(style)
+            MapSnapshot.preload(style: style, near: app.map.start.center, zoom: app.map.start.zoom)
             // Keep the first 3 s after launch completely free of MapLibre main-thread stalls; pre-warm the map once idle if the user uses it.
             #if DEBUG
             let worldBehindScene = ["world-open", "world-open-moving", "world-behind", "world-quiet"].contains(DebugScene.requested?.name ?? "")

@@ -45,7 +45,8 @@ final class MapHost: NSObject {
         view = StartBench.span("map_canvas_view_init") { MapCanvasView() }
         super.init()
         StartBench.span("map_host_configure") { configure() }
-        view.cover(ground.ground)
+        let snap = MapSnapshot.cached(style: ground, near: model.start.center, zoom: model.start.zoom)
+        view.cover(ground.ground, snapshot: snap)
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) { [weak self] (_: MapCanvasView, _) in
@@ -74,7 +75,11 @@ final class MapHost: NSObject {
         map.showsLogoView = false // (`MapCredit` says who it is from, MapControls has the compass)
         map.showsAttributionButton = false
         map.showsCompassView = false
-        StartBench.span("map_offline_cache_limit") { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in } }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !self.isClosed else { return }
+            StartBench.span("map_offline_cache_limit") { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(MapStyle.kept) { _ in } }
+        }
         place(Camera(center: model.start.center, zoom: model.start.zoom, heading: 0, pitch: 0))
         // Views over the map go with it only while MapLibre sends its frames together with UIKit's: it does as long as it has an
         // annotation with a view of its own. This one is never seen.
@@ -720,6 +725,7 @@ final class MapHost: NSObject {
             return
         }
         if isReady { makeWorldAhead() }
+        saveSnapshotIfReady(force: true)
         // (from another page to the camera or back)
         guard !sleeps else { return }
         world?.behind(true)
@@ -815,7 +821,18 @@ final class MapHost: NSObject {
         sleep()
     }
     @objc func leavesFront() { isInFront = false; tellAhead() }
+    private var lastSnapshotAt: ContinuousClock.Instant?
+
+    private func saveSnapshotIfReady(force: Bool = false) {
+        guard isDrawn, view.curtain == nil, !sleeps, view.window != nil, !model.isBehind, !isMoving else { return }
+        if model.in3D, world?.isSeen != true { return }
+        if !force, let last = lastSnapshotAt, last.duration(to: .now) < .seconds(20) { return }
+        lastSnapshotAt = .now
+        MapSnapshot.capture(from: view.map, style: ground, center: frame.center, zoom: frame.zoom, in3D: model.in3D && world?.isSeen == true)
+    }
+
     @objc func wentBehind() {
+        if !model.isAway { saveSnapshotIfReady(force: true) }
         model.isBehind = true
         ahead?.cancel()
         ahead = nil
@@ -1695,6 +1712,7 @@ extension MapHost: MLNMapViewDelegate {
         guard fullyRendered else { return }
         isDrawn = true
         StartBench.noteMapFlatWhole()
+        if !model.isAway { saveSnapshotIfReady(force: false) }
         WorldStages.reach("map whole")
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }

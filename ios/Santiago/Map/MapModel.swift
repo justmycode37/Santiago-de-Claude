@@ -448,6 +448,7 @@ final class MapModel {
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
         start = Self.bern
+        MapSnapshot.forgetAll()
     }
 
     // MARK: Plumbing
