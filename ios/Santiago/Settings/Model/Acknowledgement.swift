@@ -96,7 +96,7 @@ extension Acknowledgement {
               pages: [page("liftradar.eu", "https://liftradar.eu/"), page("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")]),
         .init(name: "Wikimedia Commons",
               use: "Photos of places and stops. The page of each photo there names its author and licence. Those of Explore are listed below.",
-              change: "Cut to size and made smaller, darker where words stand on them.",
+              change: "Cut to size and made smaller, darker where words stand on them, and some blurred towards their lower edge.",
               notice: "Wikimedia Commons",
               pages: [page("commons.wikimedia.org", "https://commons.wikimedia.org/")]),
         .init(name: "Panoramax",

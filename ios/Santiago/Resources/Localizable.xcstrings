@@ -18265,28 +18265,6 @@
         }
       }
     },
-    "Get": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Laden"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obtenir"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ottieni"
-          }
-        }
-      }
-    },
     "Get a ticket for this journey on sbb.ch": {
       "localizations": {
         "de": {
