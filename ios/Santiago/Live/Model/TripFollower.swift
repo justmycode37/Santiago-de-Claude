@@ -463,8 +463,11 @@ nonisolated struct TripFollower: Sendable {
         }
         let moved = trip.requay() != nil
         if moved { relaid() }
-        trip.applyLiveTimes(at: track.map(\.snap.place), now: now)
+        if answers.contains(where: { $0.trip != nil }) || hasRideAhead(now: now) { trip.applyLiveTimes(at: track.map(\.snap.place), now: now) }
         return moved
     }
+    /// A ride is ahead, or was until a moment ago. After that where they are moves the trip's end only by what is heard: else it would go on with the clock for
+    /// who stayed behind, and the trip never be over.
+    func hasRideAhead(now: Double) -> Bool { trip.rides.contains { ($0.to.live(arrival: true) ?? 0) > now - 120 } }
 }
 
