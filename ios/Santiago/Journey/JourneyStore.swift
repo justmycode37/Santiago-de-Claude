@@ -1217,8 +1217,8 @@ final class JourneyStore {
             show(r, timelines: timelines.merging([j.id: t]) { $1 }, selected: j.id)
         } else {
             (plannedFrom, plannedTo, plannedOwn, plannedVia, plannedArriveBy) = (from, own, (from, own, via), via, s.arriveBy)
-            // (the list says from when it is, and is asked for as soon as they come to it)
-            (answers, answeredAt, isPaged) = (answers + 1, kept.at, false)
+            // (the list says from when it is, and is asked for as soon as they come to it, however short they were away)
+            (answers, answeredAt, isPaged) = (answers + 1, min(kept.at, now().addingTimeInterval(-Self.oldS - 1)), false)
             copy = nil
             let request = Kante_V1_PlanRequest.with {
                 ($0.options, $0.arriveBy) = (walkOptions, s.arriveBy)
