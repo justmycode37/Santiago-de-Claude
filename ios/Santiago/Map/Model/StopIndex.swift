@@ -35,13 +35,17 @@ nonisolated struct StopIndex: Sendable {
     /// (`WorldAnchor.rest`), and its zoom with it, by some hundredths: a map opened at 15.5 is one of 15.47 after that. So what
     /// is there stays until the map is clearly further away.
     struct Detail: Equatable {
+        /// The nearest of the zooms from which there are more stops (`minZoom(_:edges:)`): those from up to there are drawn.
+        private(set) var from: Double
         /// Signs with names rather than dots, for trams and buses.
         private(set) var signs: Bool
         /// Each edge.
         private(set) var edges: Bool
         static let slack = 0.1
+        private static let steps = [9.0, 10, 11, 12, 13, 14]
 
         init(zoom: Double, after was: Detail? = nil) {
+            from = Self.steps.last { zoom >= $0 - ((was?.from ?? 0) >= $0 ? Self.slack : 0.01) } ?? 0
             signs = zoom >= StopIndex.signZoom - (was?.signs == true ? Self.slack : 0.01)
             edges = zoom >= StopIndex.edgeZoom - (was?.edges == true ? Self.slack : 0.01) // (where `fit` stops)
         }
@@ -80,23 +84,24 @@ nonisolated struct StopIndex: Sendable {
     }
 
     /// How far apart signs are at least, in points: names want room when far out, close in every stop counts.
-    static func room(_ mode: PlatformStop.Mode, zoom: Double, signs: Bool) -> Double {
-        if mode == .train { return zoom < 13 ? 44 : 26 }
-        return signs ? 24 : 14
+    static func room(_ mode: PlatformStop.Mode, _ detail: Detail) -> Double {
+        if mode == .train { return detail.from < 13 ? 44 : 26 }
+        return detail.signs ? 24 : 14
     }
 
     /// The stops to draw in a box: the more important first, none on top of another. Where each edge is drawn, every stop
     /// with an edge that may be in the box: a large station's platforms are in view while its middle is not.
     func select(in box: GeoBox, zoom: Double, detail: Detail? = nil, limit: Int = limit) -> [Entry] {
-        guard zoom >= Self.minZoom else { return [] }
+        let detail = detail ?? Detail(zoom: zoom)
+        guard detail.from >= Self.minZoom else { return [] }
         let perDegree = MapZoom.tile * pow(2, zoom) / 360, squeeze = 1 / max(0.2, cos(box.center.latitude * .pi / 180)), cell = 44.0
         var taken: [Int64: [(x: Double, y: Double, room: Double)]] = [:], out: [Entry] = []
         func key(_ x: Int, _ y: Int) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) }
-        let detail = detail ?? Detail(zoom: zoom), near = detail.edges
-        for var e in entries where zoom >= e.minZoom {
+        let near = detail.edges
+        for var e in entries where detail.from >= e.minZoom {
             let s = near ? e.span : GeoBox(west: e.lon, south: e.lat, east: e.lon, north: e.lat)
             guard s.east >= box.west, s.west <= box.east, s.north >= box.south, s.south <= box.north else { continue }
-            let x = e.lon * perDegree, y = e.lat * perDegree * squeeze, room = Self.room(e.mode, zoom: zoom, signs: detail.signs)
+            let x = e.lon * perDegree, y = e.lat * perDegree * squeeze, room = Self.room(e.mode, detail)
             let cx = Int((x / cell).rounded(.down)), cy = Int((y / cell).rounded(.down))
             var free = true
             search: for i in -1...1 {

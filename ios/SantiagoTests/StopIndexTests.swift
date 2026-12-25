@@ -55,8 +55,8 @@ struct StopIndexTests {
         #expect(far > 0)
     }
 
-    /// The middle of a tilted map goes down onto the land once that is known better, and the zoom with it: the stops keep their names and edges.
-    @Test(arguments: [(StopIndex.signZoom, 520.0), (StopIndex.signZoom, 480), (StopIndex.edgeZoom, 490)]) func namesStayAsTheMapComesToLieOnTheLand(zoom: Double, height: Double) throws {
+    /// The middle of a tilted map goes down onto the land once that is known better, and the zoom with it: the stops stay, with their names and edges.
+    @Test(arguments: [(StopIndex.signZoom, 520.0), (StopIndex.signZoom, 480), (StopIndex.edgeZoom, 490), (14, 460), (13, 420), (12, 300)]) func stopsStayAsTheMapComesToLieOnTheLand(zoom: Double, height: Double) throws {
         let i = try #require(Self.index), bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), b = box(46.9488, 7.4391, zoom: zoom)
         var a = WorldAnchor()
         let c = MapCamera(middle: bern, zoom: zoom, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
@@ -65,7 +65,7 @@ struct StopIndexTests {
         let rest = a.rest(c) { _ in height }, now = try #require(rest).zoom
         let first = StopIndex.Detail(zoom: zoom), then = StopIndex.Detail(zoom: now, after: first)
         #expect(abs(now - zoom) > 0.01, "\(now)")
-        #expect(first.signs && then == first, "\(now)")
+        #expect(first.signs == (zoom > 15) && then == first, "\(now)")
         #expect(i.select(in: b, zoom: now, detail: then).map(\.stop) == i.select(in: b, zoom: zoom, detail: first).map(\.stop), "\(now)")
     }
 

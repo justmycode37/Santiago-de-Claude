@@ -45,7 +45,7 @@ final class StopsMapLayer: MapLayer {
             var style = MapNameStyle(size: rail ? 13 : 11, weight: rail ? .semibold : .medium, ink: 0x176B87, darkInk: 0x65B5CE, maxWidth: 130, lines: 2,
                                      sides: [.right, .below, .left, .above])
             // (which stops there are is chosen when the map comes to rest: zoomed out quickly, those that are not there from so far away would lie in a heap until then)
-            let zooms = openID == id ? ZoomSpan.all : ZoomSpan(from: e.minZoom)
+            let zooms = openID == id ? ZoomSpan.all : ZoomSpan(from: e.minZoom - StopIndex.Detail.slack)
             var signShown = true
             if near {
                 // each edge with its number; the stop's own sign only where it stands clear of them
@@ -76,7 +76,7 @@ final class StopsMapLayer: MapLayer {
                 if !signShown { name = nil }
             }
             guard signShown else { continue }
-            var m = MapMarker(id: id, coordinate: middle, icon: rail ? .station(z >= 14 ? 12 : 10) : .stopDot(named ? 9 : 7))
+            var m = MapMarker(id: id, coordinate: middle, icon: rail ? .station(detail.from >= 14 ? 12 : 10) : .stopDot(named ? 9 : 7))
             m.name = name
             m.isStation = rail && name != nil
             m.nameStyle = style
