@@ -14,8 +14,7 @@ nonisolated struct RideTrack: Sendable {
     static func runsOnRails(_ m: Kante_V1_Mode) -> Bool { switch m { case .rail, .tram, .metro, .funicular, .rack: true; default: false } }
 
     init?(_ path: EncodedPath, _ mode: Kante_V1_Mode, _ tracks: RailTracks?, _ tunnels: RailTunnels? = nil) {
-        let read = Polyline.decode(path.text, precision: Polyline.hopPrecision)
-        self.init(LiveLine(path.side?.lay(read) ?? read), mode, tracks, tunnels)
+        self.init(path.line, mode, tracks, tunnels)
     }
 
     init?(_ line: LiveLine, _ mode: Kante_V1_Mode, _ tracks: RailTracks?, _ tunnels: RailTunnels? = nil) {

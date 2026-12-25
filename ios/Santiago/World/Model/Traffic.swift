@@ -22,15 +22,22 @@ nonisolated final class Traffic {
         /// The middle of its floor at its rear and at its front.
         var rear: SIMD3<Float> { SIMD3(rearWidth.x, rearWidth.y, rearWidth.z) }
         var front: SIMD3<Float> { SIMD3(frontHeight.x, frontHeight.y, frontHeight.z) }
-        var width: Float { rearWidth.w }
-        var height: Float { frontHeight.w }
+        mutating func lies(from rear: SIMD3<Float>, to front: SIMD3<Float>) { (rearWidth, frontHeight) = (SIMD4(rear, width), SIMD4(front, height)) }
+        var width: Float { get { rearWidth.w } set { rearWidth.w = newValue } }
+        var height: Float { get { frontHeight.w } set { frontHeight.w = newValue } }
 
         init(rear: SIMD3<Float> = .zero, width: Float = 0, front: SIMD3<Float> = .zero, height: Float = 0, colour: UInt32 = 0, flags: UInt32 = 0, before: Float = 0, link: Float = 0, doors: SIMD4<Float> = SIMD4(repeating: -1)) {
             (rearWidth, frontHeight) = (SIMD4(rear, width), SIMD4(front, height))
             (self.colour, self.flags, self.before, self.link, self.doors) = (colour, flags, before, link, doors)
         }
 
-        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, aside: UInt32 = 8, faded: UInt32 = 16
+        /// `turned`: its model's rear is ahead. `joint`: not a part but the rubber between two. `tail`: the last part, also of one that only goes one way: its red lamps are lit. The upper 16 bits: which model it is, counted from 1 (`VehicleRoster.cars`), 0: none.
+        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, aside: UInt32 = 8, faded: UInt32 = 16, turned: UInt32 = 32, joint: UInt32 = 64, tail: UInt32 = 128
+        static func model(_ look: VehicleMake.Look) -> UInt32 { UInt32(look.car + 1) << 16 | (look.isTurned ? turned : 0) }
+        /// While one shape takes the place of another: how much of the finer one is there, 0…255 (bits 8 to 15; `TrafficPart` sets it).
+        var mix: UInt32 { get { flags >> 8 & 0xff } set { flags = flags & ~0xff00 | min(255, newValue) << 8 } }
+        /// Which model it is; nil: none.
+        var model: Int? { flags >> 16 == 0 ? nil : Int(flags >> 16) - 1 }
     }
     /// What the places are measured from: somewhere near the camera.
     private(set) var zero = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
@@ -56,6 +63,32 @@ nonisolated final class Traffic {
         guard !parts.isEmpty else { return }
         vehicles.append(coaches.count..<coaches.count + parts.count)
         coaches += parts
+    }
+
+    /// The parts of a vehicle are laid by the map, on which a way up a mountain is shorter than it is: each gets the length it has there along its slope, and so do the gaps, and all close up towards the middle one.
+    /// So nothing is drawn out by a slope. A gap is as steep as the parts it joins: where the ground has a step, the next part still stands on its own height.
+    static func closeUp(_ c: inout [Coach]) {
+        guard !c.isEmpty else { return }
+        func flat(_ v: SIMD3<Float>) -> SIMD3<Float> { let l = simd_length(v); return l > 0 ? v * (simd_length(SIMD2(v.x, v.y)) / l) : v }
+        /// How steep a part is: metres up for each one along.
+        func steep(_ c: Coach) -> Float { let v = c.front - c.rear; return v.z / max(0.001, simd_length(SIMD2(v.x, v.y))) }
+        func gap(_ v: SIMD3<Float>, _ one: Coach, _ next: Coach) -> SIMD3<Float> {
+            let along = simd_length(SIMD2(v.x, v.y)), a = steep(one) * along, b = steep(next) * along, up = min(max(a, b), max(min(a, b), v.z))
+            return flat(SIMD3(v.x, v.y, up)) + SIMD3(0, 0, v.z - up)
+        }
+        let k = c.count / 2, way = flat(c[k].front - c[k].rear), middle = (c[k].rear + c[k].front) / 2
+        var (behind, ahead) = (c[k].rear, c[k].front)
+        c[k].lies(from: middle - way / 2, to: middle + way / 2)
+        for i in stride(from: k + 1, to: c.count, by: 1) {
+            let rear = c[i - 1].front + gap(c[i].rear - ahead, c[i - 1], c[i]), way = flat(c[i].front - c[i].rear)
+            ahead = c[i].front
+            c[i].lies(from: rear, to: rear + way)
+        }
+        for i in stride(from: k - 1, through: 0, by: -1) {
+            let front = c[i + 1].rear - gap(behind - c[i].front, c[i], c[i + 1]), way = flat(c[i].front - c[i].rear)
+            behind = c[i].rear
+            c[i].lies(from: front - way, to: front)
+        }
     }
 
     static func colour(_ hex: UInt32, _ there: Double) -> UInt32 { hex & 0xffffff | UInt32(min(1, max(0, there)) * 255 + 0.5) << 24 }

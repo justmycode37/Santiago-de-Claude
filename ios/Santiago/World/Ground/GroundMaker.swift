@@ -46,7 +46,7 @@ final class GroundMaker {
     /// Parallel drawing workers: each holds up to 2 parsed `VectorTile`s (8 total across 4 workers) so four pages rasterize simultaneously.
     private let drawings = (0..<4).map { _ in GroundDrawing() }
     private var workerLoad = [0, 0, 0, 0]
-    /// Disk caches of LZ4-compressed rendered map pages keyed by `Kind.look` (20 MB per look; stays within base map's 120 MB total).
+    /// Disk caches of LZ4-compressed rendered map pages keyed by `Kind.look` / `Kind.coarse` (15 MB per look × 4 = 60 MB; 140 MB base map disk total with 40 MB each for `base` and `relief`).
     private var pageShelves: [Int: TileShelf] = [:]
     private var cacheFolder: URL?
     private var cacheMissed: Set<TileKey> = []
@@ -164,18 +164,42 @@ final class GroundMaker {
         if usesDecks, decks == nil { return nil }
         let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) : 0
         let version = Self.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: bridges, build: Self.appBuild)
-        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 20_000_000)
+        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 15_000_000)
         pageShelves[look] = shelf
         return shelf
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
-    private func needs(_ kind: Kind, _ page: TileKey) -> [TileQueue.Job] {
-        if kind == .photo { return (0..<4).map { TileQueue.Job(source: sources[0], key: GroundPages.child(page, $0)) } }
-        let k = page.level > 14 ? GroundPages.parent(page, up: Int(page.level) - 14) : page
-        // (there is no relief worth drawing further out)
-        return page.level < 10 ? [TileQueue.Job(source: sources[1], key: k)] : [TileQueue.Job(source: sources[1], key: k), TileQueue.Job(source: sources[2], key: k)]
+    private func needs(_ kind: Kind, _ page: TileKey) -> [TileQueue.Job] { (0..<count(kind, page)).map { need(kind, page, $0) } }
+    // (there is no relief worth drawing further out)
+    private func count(_ kind: Kind, _ page: TileKey) -> Int { kind == .photo ? 4 : page.level < 10 ? 1 : 2 }
+    private func need(_ kind: Kind, _ page: TileKey, _ i: Int) -> TileQueue.Job {
+        if kind == .photo { return TileQueue.Job(source: sources[0], key: GroundPages.child(page, i)) }
+        return TileQueue.Job(source: sources[1 + i], key: page.level > 14 ? GroundPages.parent(page, up: Int(page.level) - 14) : page)
     }
+
+    /// Pages are being made, or wait to be copied.
+    var isAtWork: Bool { !making.isEmpty || !ready.isEmpty }
+
+    /// That page cannot be had for now: one of its tiles was asked for in vain, and it was not drawn at an earlier visit either.
+    func lacks(_ kind: Kind, _ page: TileKey, _ feed: TileFeed) -> Bool {
+        // (asked for every page that is missing, and those above it, in each frame)
+        guard feed.hasFailures, !sources.isEmpty else { return false }
+        let isLost = (0..<count(kind, page)).contains { i in
+            let job = need(kind, page, i)
+            return tiles[job] == nil && !nothing.contains(job) && feed.hasFailed(job)
+        }
+        return isLost && !mayBeKept(kind, page)
+    }
+    /// It was drawn before and is on the disk, or that is not known yet.
+    private func mayBeKept(_ kind: Kind, _ page: TileKey) -> Bool {
+        guard kind != .photo, cacheFolder != nil, !cacheMissed.contains(page) else { return false }
+        // (no shelf: which bridges it leaves out, or how it is drawn, is being read)
+        guard let shelf = shelf(kind, page) else { return true }
+        return shelf.isOnDisk(page) != false
+    }
+    /// Where a page is kept. Those below `BridgePart.level` look the same with and without bridges and share a shelf, also while it is not known which bridges there are.
+    private func shelf(_ kind: Kind, _ page: TileKey) -> TileShelf? { pageShelf(for: kind, usesDecks: kind.look != kind.coarse && page.level >= BridgePart.level) }
 
     func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
@@ -207,16 +231,12 @@ final class GroundMaker {
         for w in wishes.prefix(48) { hash.combine(w.key) }
         let now = hash.finalize(), isNew = seen != version || looked != now
 
-        // Pages below BridgePart.level render identically with or without decks, so they always share the bridge-free coarse shelf even while `awaitsDecks` holds.
-        let coarseShelf = pageShelf(for: kind, usesDecks: false)
-        let fineShelf = kind.look != kind.coarse ? pageShelf(for: kind, usesDecks: true) : coarseShelf
-        func shelf(for key: TileKey) -> TileShelf? { key.level < BridgePart.level ? coarseShelf : fineShelf }
         let maxWorkers = 4
         if !free.isEmpty, making.count < maxWorkers {
-            for w in wishes.prefix(32) {
+            for w in wishes {
                 if free.isEmpty || making.count >= maxWorkers { break }
                 if making[w.key] != nil || ready.contains(where: { $0.key == w.key }) { continue }
-                let pageShelf = shelf(for: w.key)
+                let pageShelf = shelf(kind, w.key)
                 if let pageShelf, !cacheMissed.contains(w.key), pageShelf.isOnDisk(w.key) != false {
                     makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
                     continue
@@ -233,7 +253,7 @@ final class GroundMaker {
         if due, !isBusy {
             missing.removeAll(keepingCapacity: true)
             for w in wishes.prefix(48) {
-                if let pageShelf = shelf(for: w.key), !cacheMissed.contains(w.key) {
+                if let pageShelf = shelf(kind, w.key), !cacheMissed.contains(w.key) {
                     let onDisk = pageShelf.isOnDisk(w.key)
                     if onDisk == true { continue }
                     if onDisk == nil { scanning = true; continue }
@@ -329,7 +349,7 @@ final class GroundMaker {
                     let task = Task.detached(priority: .utility) { [weak self] in
                         guard !Task.isCancelled else { return }
                         let saved = Self.packPage(rawCopy, into: cacheShelf, key: key)
-                        await MainActor.run {
+                        await MainActor.run { [weak self] in
                             self?.packTasks[id] = nil
                             if saved, self?.turn == turn { self?.cacheMissed.remove(key) }
                         }
@@ -412,8 +432,8 @@ nonisolated struct PhotoSource: TileSource {
 /// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What neither the ground nor its names need is left out (their own shading), the rest kept packed.
 nonisolated struct VectorSource: TileSource {
     let name: String, version = 3, networkHost = "vectortiles.geo.admin.ch"
-    /// 80 MB vector tiles + 20 MB per rendered-page cache look in `GroundMaker` = within 120 MB base map disk budget.
-    let limit = 80_000_000
+    /// 40 MB each for `base` and `relief` vector tiles + 15 MB × 4 rendered-page cache looks in `GroundMaker` = 140 MB base map disk budget.
+    let limit = 40_000_000
     var countsTowardUpload: Bool { false }
     private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
                                               "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]

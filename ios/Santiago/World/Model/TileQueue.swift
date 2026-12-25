@@ -68,7 +68,7 @@ nonisolated struct TileQueue: Sendable {
 
     /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` so fast sources (land, ground) always keep seats,
     /// while reserving up to `minSlow` seats for slow sources (e.g. near buildings) when queued.
-    mutating func start(now: Double, upTo room: Int, maxSlow slowRoom: Int, minSlow: Int = 0, matching keep: (Job) -> Bool) -> [Job] {
+    mutating func start(now: Double, upTo room: Int, maxSlow slowRoom: Int, minSlow: Int = 0, ignorePause: Bool = false, matching keep: (Job) -> Bool) -> [Job] {
         pauses = pauses.filter { $0.value > now }
         guard room > 0 else { return [] }
         func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.source, a.job.key.x, a.job.key.y) < (b.rank, b.job.source, b.job.key.x, b.job.key.y) }
@@ -79,7 +79,7 @@ nonisolated struct TileQueue: Sendable {
             for (job, rank) in wishes where slow.contains(job.source) == isSlow {
                 let w = (job: job, rank: rank)
                 if next.count == limit, !isBefore(w, next[limit - 1]) { continue }
-                guard !running.contains(job), (failed[job]?.until ?? 0) <= now, pauses[job.source] == nil, keep(job) else { continue }
+                guard !running.contains(job), (failed[job]?.until ?? 0) <= now, (ignorePause || pauses[job.source] == nil), keep(job) else { continue }
                 if next.count == limit { next.removeLast() }
                 next.insert(w, at: next.firstIndex { isBefore(w, $0) } ?? next.count)
             }
@@ -133,6 +133,8 @@ nonisolated struct TileQueue: Sendable {
             }
             return false
         case let .busy(seconds):
+            let tries = (failed[job]?.tries ?? 0) + 1
+            failed[job] = (tries, now + min(30, pow(2, Double(tries))))
             pauseHost(of: job.source, until: now + min(300, max(2, seconds)))
             return false
         }
@@ -148,6 +150,13 @@ nonisolated struct TileQueue: Sendable {
         let some = Set(wishes.keys.lazy.map(\.source))
         return (failed.filter { wishes[$0.key] != nil && !running.contains($0.key) }.map { max($0.value.until, pauses[$0.key.source] ?? 0) } + pauses.filter { some.contains($0.key) }.map(\.value)).min()
     }
+
+    /// It was asked for in vain, and has not come since.
+    func hasFailed(_ job: Job) -> Bool { failed[job] != nil }
+    /// Its service is asked nothing for now, and it was not on its way before.
+    func isPaused(_ job: Job) -> Bool { pauses[job.source] != nil && !running.contains(job) }
+    /// Some have failed, or have to wait for their service.
+    var hasFailures: Bool { !failed.isEmpty || !pauses.isEmpty }
 
     /// The network is back: what failed is asked for at once.
     mutating func again() { failed = [:] }

@@ -73,7 +73,7 @@ struct SourcesTests {
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"],
-            "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried", "run"], "StationShader.swift": ["source"], // (Metal)
+            "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried", "run", "end"], "StationShader.swift": ["source"], // (Metal)
             "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
             "OwnName.swift": ["english"], // (kept and compared, never shown)
         ]
@@ -89,9 +89,9 @@ struct SourcesTests {
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
-    /// A phone that lies still sends no fixes: a page that plans from `goodFix` asks for them while it is on show (Core/GoodFix.swift).
+    /// A phone that lies still sends no fixes: a page that plans from `goodFix` (or its `HereFinder`) asks for them while it is on show (Core/GoodFix.swift).
     @Test func pagesThatPlanFromHereKeepTheFixGood() {
-        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") } }
+        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") || $0.contains("HereFinder()") } }
         #expect(Set(pages.map(\.name)).isSuperset(of: ["NowPage.swift", "ExplorePage.swift"]))
         for s in pages { #expect(s.lines.contains { $0.contains("await app.location.keepFixGood(for:") }, "\(s.name)") }
     }

@@ -22,7 +22,20 @@ struct FunicularTracksTests {
         let f = try Self.all()
         #expect(f.lines.count > 40)
         #expect(FunicularTracks(text: "").lines.isEmpty && FunicularTracks(text: "a b\n\nabc d e f").lines.isEmpty)
-        #expect(TrackSide.of(.funicular, from: nil, to: nil) == TrackSide(passes: true))
+        #expect(TrackSide.of(.funicular) == TrackSide(passes: true))
+    }
+
+    /// Which way is up, where no heights are known: on the way and on the way back, from end to end and for the few metres a car is long.
+    @Test func theUpperEndIsKnown() throws {
+        let f = try Self.all()
+        #expect(f.ends.count > 85 && FunicularTracks(text: "").ends.isEmpty)
+        for (text, up) in [(Self.up, true), (Self.down, false)] {
+            let l = Self.way(text, f)
+            #expect(f.climbs(from: l.points[0], to: l.points[l.points.count - 1]) == up)
+            for x in stride(from: 5.0, to: l.lengthKm * 1000 - 14, by: 10) { #expect(f.climbs(from: Self.at(l, x), to: Self.at(l, x + 8.8)) == up, "\(x)") }
+        }
+        for l in f.lines { #expect(f.climbs(from: l.right[0], to: l.right[l.right.count - 1]) == f.climbs(from: l.right[l.right.count - 1], to: l.right[0]).map { !$0 }) }
+        #expect(f.climbs(from: CLLocationCoordinate2D(latitude: 47.45, longitude: 8.0), to: CLLocationCoordinate2D(latitude: 47.451, longitude: 8.0)) == nil)
     }
 
     /// Up and down at once, as they go: beside each other in the loop, on one track before and after it.
@@ -49,7 +62,7 @@ struct FunicularTracksTests {
         [("up", up), ("down", down)].map { id, text in
             let ends = Polyline.decode(text, precision: Polyline.hopPrecision)
             var way = HopWayData()
-            way.path = EncodedPath(text, side: .of(.funicular, from: ends.first, to: ends.last))
+            way.path = EncodedPath(text, side: .of(.funicular))
             way.motion = motion
             return MapVehicle(id: id, hop: VehicleHop(from: ends[0], to: ends[ends.count - 1], dep: 0, arr: seconds, nextSeq: 1, way: way, mode: .funicular),
                               make: .of(mode: .funicular, category: "FUN", operator: "", name: "24"), line: ShownLine(category: "FUN", number: "24"), headsign: "")
@@ -122,7 +135,7 @@ struct FunicularTracksTests {
         let (text, _) = try Self.texts("Stoosbahn"), whole = Self.cars(text, text)[0].hop, points = Polyline.decode(text, precision: Polyline.hopPrecision), line = LiveLine(points)
         var part = whole
         let from = points.firstIndex { p in (line.project(p)?.km ?? 0) > line.lengthKm / 3 } ?? 0, share = line.cum[from] / line.lengthKm, sent = Polyline.encode(Array(points[from...]), precision: Polyline.hopPrecision)
-        part.way?.path = EncodedPath(sent, side: .of(.funicular, from: nil, to: nil))
+        part.way?.path = EncodedPath(sent, side: .of(.funicular))
         part.way?.start = share
         for f in [0.5, 0.7, 0.9] { #expect(LiveGeo.distM(place(whole, f), place(part, f)) < 3, "\(f)") }
         // from a stop on the way it goes as before

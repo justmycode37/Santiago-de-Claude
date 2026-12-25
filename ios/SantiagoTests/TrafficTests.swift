@@ -37,6 +37,50 @@ import Testing
         #expect(t.coaches.isEmpty && t.vehicles.isEmpty)
     }
 
+    /// Up a mountain nothing is drawn out: each part and each gap is as long along the slope as it is in the plain, the parts join as before, and the middle one stays where it is.
+    @Test func aSlopeMakesNothingLonger() {
+        // (the slope gets steeper on the way: 0, 20, 45, 100 and 110 in a hundred)
+        for slopes in [[0, 0, 0], [0.45], [1.1], [0, 0.2, 0.45, 1, 1.1], [-0.45, 0.45], [-1, -1, -1, -1]] as [[Float]] {
+            var c = Self.train(slopes.count, east: 0, north: 5, sea: 0), sea: Float = 500
+            for i in c.indices {
+                if i > 0 { sea += (c[i].rear.x - c[i - 1].front.x) * slopes[i] }
+                let rear = SIMD3(c[i].rear.x, 5, sea)
+                sea += 25 * slopes[i]
+                c[i].lies(from: rear, to: SIMD3(c[i].front.x, 5, sea))
+            }
+            let before = c, k = c.count / 2
+            Traffic.closeUp(&c)
+            for i in c.indices {
+                #expect(abs(simd_distance(c[i].rear, c[i].front) - 25) < 0.001 && c[i].width == 3 && c[i].height == 4, "\(slopes) \(i)")
+                #expect(simd_distance(simd_normalize(c[i].front - c[i].rear), simd_normalize(before[i].front - before[i].rear)) < 0.001, "it lies as steep as before")
+                if i > 0 { #expect(abs(simd_distance(c[i - 1].front, c[i].rear) - 0.9) < 0.001, "\(slopes) \(i)") }
+            }
+            #expect(simd_distance(c[k].rear + c[k].front, before[k].rear + before[k].front) < 0.002)
+            if slopes.allSatisfy({ $0 == 0 }) { #expect(zip(c, before).allSatisfy { simd_distance($0.rear, $1.rear) < 0.001 && simd_distance($0.front, $1.front) < 0.001 }) }
+        }
+        var none: [Traffic.Coach] = []
+        Traffic.closeUp(&none)
+        #expect(none.isEmpty)
+    }
+
+    /// Where the ground has a step between two cars, each stays on its own height, and as far from the next one as on a level way.
+    @Test func aStepMovesNoCar() {
+        for (slope, step) in [(0, 1.5), (0, -2), (0.45, 1.5), (0.45, -1.5)] as [(Float, Float)] {
+            var c = Self.train(4, east: 0, north: 5, sea: 0)
+            for i in c.indices {
+                func sea(_ x: Float) -> Float { 500 + x * slope + (i >= 3 ? step : 0) + (i == 0 ? -step : 0) }
+                c[i].lies(from: SIMD3(c[i].rear.x, 5, sea(c[i].rear.x)), to: SIMD3(c[i].front.x, 5, sea(c[i].front.x)))
+            }
+            let before = c, flat = 1 / (1 + slope * slope).squareRoot()
+            Traffic.closeUp(&c)
+            for i in 1..<4 {
+                let gap = c[i].rear - c[i - 1].front, was = before[i].rear - before[i - 1].front
+                #expect(abs(gap.x - was.x * flat) < 0.001, "\(slope) \(step) \(i)")
+                #expect(abs(gap.z - was.x * slope * flat - (i == 2 ? 0 : step)) < 0.001, "\(slope) \(step) \(i)")
+            }
+        }
+    }
+
     /// The world is drawn for them only when there is something new to see.
     @Test func whatStandsStillAsksForNoFrame() {
         let t = Traffic(), part = TrafficPart()
@@ -130,6 +174,35 @@ import Testing
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-\(isDark).png") }
     }
 
+    /// Pale is what is hidden, and nothing else: one from the timetable only is as solid in the open as one with live data, and as pale as that behind a post.
+    @MainActor @Test func withoutLiveDataItIsSolidInTheOpen() async throws {
+        let part = TrafficPart(), traffic = Traffic()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+            $0.add(GridPart(Self.bern, height: 540))
+            $0.add(part)
+        }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 18, 60)
+        part.blend = { 1 }
+        func colours(isLive: Bool, isStale: Bool = false) async throws -> (open: SIMD3<Double>, hidden: SIMD3<Double>) {
+            let hop = VehicleHop(from: Self.bern, to: Self.bern, dep: 0, arr: 1, nextSeq: 1, way: nil, mode: .rail)
+            let v = MapVehicle(id: "a", hop: hop, make: .of(mode: .rail, category: "IC", operator: "", name: "8"), line: ShownLine(category: "IC", number: "8"), headsign: "", live: isLive)
+            let look = VehicleLook.inWorld(v, isAside: false, isStale: isStale)
+            traffic.begin(round: Self.bern)
+            traffic.add(Self.train(4, east: -51.8, north: 12, sea: 540, there: look.share, flags: look.flags))
+            part.drive(traffic)
+            for _ in 0..<3 { await p.draw(camera) }
+            func at(_ east: Double, _ north: Double) throws -> SIMD3<Double> {
+                p.colour(try #require(p.renderer.frame.flatMap { f in f.point(f.metres(LocalFrame(Self.bern).place(SIMD2(east, north)), height: 541)) }))
+            }
+            return (try at(-20, 10.4), try at(0, 12))
+        }
+        let live = try await colours(isLive: true), planned = try await colours(isLive: false), unheard = try await colours(isLive: true, isStale: true)
+        #expect(simd_distance(planned.open, live.open) < 0.02 && simd_distance(planned.hidden, live.hidden) < 0.02, "\(planned) \(live)")
+        #expect(Self.saturation(planned.open) > 0.5 && simd_distance(planned.open, planned.hidden) > 0.2, "\(planned)")
+        // (while nothing is heard of any they fade, before they go)
+        #expect(simd_distance(unheard.open, live.open) > 0.1 && simd_distance(unheard.hidden, live.hidden) < 0.02)
+    }
+
     /// While the map is being tilted all heights grow together, or a house would come up through a tram that is there already.
     @MainActor @Test func itGrowsWithTheTown() async throws {
         let part = TrafficPart(), traffic = Traffic()
@@ -191,7 +264,7 @@ import Testing
             list.begin(round: place)
             if let coach { list.add([coach]) }
             traffic.drive(list)
-            #expect(await picture.rest(camera) { part.numbers.standing > 0 && part.numbers.coming == 0 })
+            #expect(await picture.rest(camera, isStill: true) { part.numbers.standing > 0 && part.numbers.coming == 0 })
             for _ in 0..<3 { await picture.draw(camera) }
             let f = try #require(picture.renderer.frame)
             return picture.colour(try #require(f.point(f.metres(place, height: row.level + at.z))))
@@ -303,7 +376,9 @@ import Testing
         for (at, _) in roofs {
             // (what is seen through that point is a metre and a half further on)
             let sea = Float(s.row.level + at.z - 5.5), coach = Traffic.Coach(rear: SIMD3(-12, 1.5, sea), width: 3, front: SIMD3(12, 1.5, sea), height: 4, colour: Traffic.colour(0xE3000F, 1), before: 0.7)
-            let roof = try await s.colour(at, pitch: 45, nil), with = try await s.colour(at, pitch: 45, coach)
+            let roof = try await s.colour(at, pitch: 45, nil), alone = s.part.triangles, with = try await s.colour(at, pitch: 45, coach)
+            // (the roofs are gone through once more for those under them, and only for them)
+            #expect(s.part.triangles - alone == s.mesh.panes.count / 3)
             gains.append(Self.saturation(with) - Self.saturation(roof))
             s.picture.renderer.context.look.strong = true
             strong.append(Self.saturation(try await s.colour(at, pitch: 45, coach)) - Self.saturation(roof))

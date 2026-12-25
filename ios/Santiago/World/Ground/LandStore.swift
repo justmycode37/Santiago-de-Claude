@@ -113,6 +113,9 @@ final class LandStore {
     /// Count of buffered tiles awaiting a parent, exposed for tests.
     var earlyCount: Int { early.count + earlySheets.count }
 
+    /// Some are being copied.
+    var isBusy: Bool { !busy.isEmpty }
+
     /// Drops buffered children that are no longer wanted (neither the tile nor any missing ancestor is still wished),
     /// so jumping away immediately frees `early` while a stalled parent at the current place does not churn.
     func pruneEarly(keeping wanted: Set<TileKey>) {

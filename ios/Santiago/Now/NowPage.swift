@@ -9,6 +9,7 @@ struct NowPage: View {
     @Environment(\.scenePhase) private var scene
     @State private var store: NowStore?
     @State private var nearby = NearbyDepartures()
+    @State private var finder = HereFinder()
 
     /// A missing Home or Work is not asked for any more.
     @AppStorage("santiago.now.enough-places") private var hasEnough = false
@@ -24,15 +25,17 @@ struct NowPage: View {
                 MinuteView(isOn: isOnShow, goes: store.goes(after: AppClock.now)) { cards(store, now: $0.timeIntervalSince1970) }
             }
             PaceNotice()
-            if !needsLocation { NearbyDeparturesView(model: nearby, isOnShow: isOnShow).padding(.top, 10) }
+            if !needsLocation { NearbyDeparturesView(model: nearby, finder: finder, isOnShow: isOnShow).padding(.top, 10) }
         }
+        .onChange(of: isOnShow, initial: true) { _, on in if on { finder.begin(app.location) } }
         .refreshable {
+            if finder.place != .exact { finder.begin(app.location); app.location.renew() }
             await store?.refresh(all: true)
-            await nearby.refresh(near: app.location.goodFix?.coordinate, directory: app.stops, force: true)
+            await nearby.refresh(finder, app.location, directory: app.stops, force: true)
             Haptics.refreshed()
         }
         .task(id: watch) {
-            let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search)
+            let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search, finder: finder)
             self.store = store
             if isOnShow { await store.run() }
         }
@@ -55,8 +58,8 @@ struct NowPage: View {
                     QuietRow(symbol: "location", title: Text("Your exact location is needed"), detail: Text("The app only knows roughly where you are. To say when to leave it needs “Precise Location”.")) {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
-                } else if store.here == nil, store.isOnline {
-                    QuietLine(text: Text("Finding where you are…"), symbol: "location").padding(.bottom, 4)
+                } else if let note = HereNote.of(isKnown: store.here != nil, finder.place, stopsAreRough: nearby.isRough, stopsAreSought: nearby.phase == .loading, isOnline: store.isOnline) {
+                    QuietLine(text: note.text, symbol: note == .missing ? "location.slash" : "location").padding(.bottom, 4)
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
             }
@@ -168,7 +171,7 @@ struct LeaveCard: View {
             case .noWay: Text("No connection found right now")
             case .noInternet: Text("No internet connection")
             case .failed: Text("Connections could not be loaded")
-            case .finding, .searching: EmptyView()
+            case .finding, .notFound, .rough, .searching: EmptyView() // (the page says it once, not each card)
             }
         }
         .font(.subheadline)
@@ -182,6 +185,8 @@ struct LeaveCard: View {
              [next.lineText, next.quay?.text, next.late > 0 ? SheetTime.spoken(late: next.late) : nil].compactMap(\.self).joined(separator: ", "),
              String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText, note?.text, isDim ? String(localized: "Searching…") : nil]
         case .finding: [String(localized: "Finding where you are…")]
+        case .notFound: [String(localized: "No location found")]
+        case .rough: [String(localized: "Your location is only approximate")]
         case .searching: [String(localized: "Searching…")]
         case .noWay: [String(localized: "No connection found right now")]
         case .noInternet: [String(localized: "No internet connection")]
@@ -280,6 +285,16 @@ struct QuietRow: View {
             }
         }
         .padding(.horizontal, 18)
+    }
+}
+
+private extension HereNote {
+    var text: Text {
+        switch self {
+        case .finding: Text("Finding where you are…")
+        case .rough: Text("Your location is only approximate")
+        case .missing: Text("No location found")
+        }
     }
 }
 

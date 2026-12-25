@@ -120,6 +120,14 @@ nonisolated struct WorldFrame: Sendable {
     /// A height above the sea in the world.
     func up(_ height: Double) -> Double { (height - shift) * rise }
 
+    /// For what has an underside, as a bridge: on a map that lies flat it keeps a hundredth of its height. With none its dark underside would lie in one plane with the deck and be seen
+    /// through it, and nobody sees the hundredth from above: half a metre for a deck 50 m up.
+    func standing(_ f: LocalFrame, height: Double) -> WorldPlace {
+        var p = place(f, height: height)
+        p.rise = max(p.rise, 0.01)
+        return p
+    }
+
     /// Points from the top left; nil behind the camera.
     func point(_ p: SIMD3<Double>) -> CGPoint? {
         let d = p - eye, w = simd_dot(rows.w, d)

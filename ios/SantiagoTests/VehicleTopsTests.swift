@@ -1,0 +1,94 @@
+import Foundation
+import Synchronization
+import Testing
+import UIKit
+@testable import Santiago
+
+/// The vehicles' pictures from above, for the flat map: how they come, and when they go.
+@MainActor struct VehicleTopsTests {
+    private final class Clock { var now = 100.0 }
+    /// Which files were read, how many at once, and whether there are any.
+    private final class Files: Sendable {
+        struct State { var read: [String] = [], open = 0, most = 0, isThere = true }
+        let state = Mutex(State())
+        var files: TrafficModels.Files {
+            { [self] name in
+                let isThere = state.withLock { s in s.read.append(name); s.open += 1; s.most = max(s.most, s.open); return s.isThere }
+                Thread.sleep(forTimeInterval: 0.05)
+                defer { state.withLock { $0.open -= 1 } }
+                return isThere ? VehicleRosterTests.file(name) : nil
+            }
+        }
+        var read: [String] { state.withLock { $0.read } }
+    }
+    private let clock = Clock(), files = Files(), fleet: VehicleRoster
+    private let cars: [Int]
+
+    init() throws {
+        let all = try #require(VehicleRoster.shared)
+        // one car each of five files
+        cars = try ["bus-post", "sbb-ic2000", "bvb-flexity", "sbb-rabe501", "vbz-cobra"].map { f in try #require(all.cars.firstIndex { $0.file == f }, "\(f)") }
+        fleet = all
+    }
+    private func tops(_ limit: Int = 12 << 20) -> VehicleTops { VehicleTops(limit: limit, files: files.files, clock: { [clock] in clock.now }) }
+    private func until(_ isDone: () -> Bool) async -> Bool {
+        for _ in 0..<2000 { if isDone() { return true }; try? await Task.sleep(for: .milliseconds(5)) }
+        return false
+    }
+
+    @Test func twoFilesAreReadAtATime() async throws {
+        let t = tops()
+        #expect(cars.allSatisfy { !t.has($0) && t.isComing($0) })
+        #expect(await until { cars.map(t.has).allSatisfy(\.self) })
+        #expect(files.state.withLock { $0.most } <= 2 && files.read.count == cars.count)
+        for c in cars {
+            let p = try #require(t.picture(c)), car = fleet.cars[c]
+            #expect(abs(Double(p.width) / Double(p.height) / (car.length / car.width) - 1) < 0.25, "\(car.id): \(p.width) × \(p.height)")
+        }
+        #expect(t.bytes > 0 && cars.allSatisfy { !t.isComing($0) })
+    }
+
+    /// Those in the last picture stay, however many they are; of the others only as many as there is room for.
+    @Test func thoseNotSeenGo() async throws {
+        let t = tops(1)
+        #expect(await until { cars[..<2].map(t.has).allSatisfy(\.self) })
+        clock.now += 10
+        #expect(await until { t.has(cars[2]) })
+        #expect(t.picture(cars[2]) != nil && t.picture(cars[0]) == nil && t.picture(cars[1]) == nil)
+        // with room for all they stay, until the system wants it back
+        let u = tops()
+        #expect(await until { cars[..<2].map(u.has).allSatisfy(\.self) })
+        clock.now += 10
+        #expect(await until { u.has(cars[2]) } && u.picture(cars[0]) != nil)
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        #expect(await until { u.picture(cars[0]) == nil } && u.picture(cars[2]) != nil)
+        // and are read again when they are seen again
+        #expect(await until { u.has(cars[0]) })
+    }
+
+    /// What is in the picture, drawn from its own a while ago, is not the first to go.
+    @Test func whatIsSeenStays() async throws {
+        let t = tops()
+        #expect(await until { cars[..<2].map(t.has).allSatisfy(\.self) })
+        clock.now += 10
+        t.see(cars[1])
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        #expect(await until { t.picture(cars[0]) == nil } && t.picture(cars[1]) != nil)
+        // (and nothing is read for it)
+        t.see(cars[2])
+        #expect(files.read.count == 2 && !t.has(cars[0]))
+    }
+
+    /// What cannot be read is not asked for in every frame.
+    @Test func aBrokenFileIsLeftForAWhile() async throws {
+        let t = tops()
+        files.state.withLock { $0.isThere = false }
+        #expect(!t.has(cars[0]))
+        #expect(await until { !t.isComing(cars[0]) })
+        for _ in 0..<5 { #expect(!t.has(cars[0])) }
+        #expect(files.read.count == 1 && t.picture(cars[0]) == nil)
+        files.state.withLock { $0.isThere = true }
+        clock.now += 31
+        #expect(await until { t.has(cars[0]) } && files.read.count == 2)
+    }
+}

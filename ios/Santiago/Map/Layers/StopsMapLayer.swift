@@ -62,6 +62,7 @@ final class StopsMapLayer: MapLayer {
                     if !signShown, k == closest, let name {
                         style.sides = [.below, .right, .left, .above]
                         m.name = name
+                        m.isStation = rail
                         m.nameStyle = style
                         m.importance = Double(n)
                     }
@@ -72,6 +73,7 @@ final class StopsMapLayer: MapLayer {
             guard signShown else { continue }
             var m = MapMarker(id: id, coordinate: middle, icon: rail ? .station(z >= 14 ? 12 : 10) : .stopDot(named ? 9 : 7))
             m.name = name
+            m.isStation = rail && name != nil
             m.nameStyle = style
             m.importance = Double(n)
             m.band = .stops

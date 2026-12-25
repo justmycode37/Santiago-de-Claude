@@ -13,10 +13,15 @@ enum VehicleArt {
         var tunnel = false
         /// Points from the rear to each door.
         var doors: [CGFloat] = []
+        /// The real vehicle's car it is (`VehicleRoster.cars`), once its picture is there: drawn instead of the plain shape.
+        var top: Int?, isTurned = false
+        /// Points a metre: what stands out of a car, its mirrors for one, needs room.
+        var metre: CGFloat = 0
+        fileprivate var margin: CGFloat { max(VehicleArt.margin, top == nil ? 0 : (metre * VehicleModel.room).rounded(.up)) }
     }
 
     /// Room round a part for its edge and shadow.
-    static let margin: CGFloat = 3
+    private static let margin: CGFloat = 3
     private static let cache: NSCache<Key, UIImage> = { let c = NSCache<Key, UIImage>(); c.countLimit = 2500; return c }()
     private final class Key: NSObject {
         let car: Car
@@ -25,14 +30,18 @@ enum VehicleArt {
         override func isEqual(_ o: Any?) -> Bool { (o as? Key)?.car == car }
     }
 
+    /// That picture, if it is drawn already.
+    static func drawn(_ car: Car) -> UIImage? { cache.object(forKey: Key(car)) }
+
     static func image(_ car: Car) -> UIImage {
         let key = Key(car)
         if let hit = cache.object(forKey: key) { return hit }
-        let image = UIGraphicsImageRenderer(size: CGSize(width: car.length + 2 * margin, height: car.width + 2 * margin)).image { r in
-            r.cgContext.translateBy(x: margin, y: margin)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: car.length + 2 * car.margin, height: car.width + 2 * car.margin)).image { r in
+            r.cgContext.translateBy(x: car.margin, y: car.margin)
             draw(car, r.cgContext)
         }
-        cache.setObject(image, forKey: key)
+        // (what it was to be drawn from went this moment: a plain one, for now)
+        if car.top.map({ VehicleTops.shared.picture($0) != nil }) ?? true { cache.setObject(image, forKey: key) }
         return image
     }
 
@@ -57,15 +66,24 @@ enum VehicleArt {
             g.fillPath()
         }
         if c.tunnel { return fill(body, c.fill, 0.4) }
+        let picture = c.top.flatMap(VehicleTops.shared.picture)
         g.saveGState()
         g.setShadow(offset: CGSize(width: 0, height: min(0.75, W * 0.05)), blur: min(2.5, W * 0.25), color: UIColor(white: 0, alpha: 0.3).cgColor)
-        fill(body, c.fill)
+        if let picture {
+            // (as long as the way it lies on, and a little wider than it is from further away)
+            let along = c.metre * VehicleModel.room, across = along * W / max(1, c.metre * VehicleTops.shared.width(c.top!))
+            g.interpolationQuality = .high
+            g.translateBy(x: L / 2, y: W / 2)
+            // (Core Graphics draws pictures upside down here)
+            g.scaleBy(x: c.isTurned ? -1 : 1, y: c.isTurned ? 1 : -1)
+            g.draw(picture, in: CGRect(x: -L / 2 - along, y: -W / 2 - across, width: L + 2 * along, height: W + 2 * across))
+        } else { fill(body, c.fill) }
         g.restoreGState()
-        if W >= 6 { // the roof
+        if W >= 6, picture == nil { // the roof
             let x0 = (c.back ? nose : corner) * 0.6 + inset * 0.5, x1 = L - (c.front ? nose + W * 0.32 : corner * 0.6 + inset * 0.5), r = max(0.5, W * 0.1)
             if x1 > x0, W > 2 * inset { fill(outline(CGRect(x: x0, y: inset, width: x1 - x0, height: W - 2 * inset), r, r), VehicleLook.shade(c.fill, 1.12)) }
         }
-        if W >= 7 { // the windscreens
+        if W >= 7, picture == nil { // the windscreens
             for x in [c.front ? L - nose * 0.55 - depth : -1, c.back ? nose * 0.55 : -1] where x >= 0 {
                 fill(outline(CGRect(x: x, y: side, width: depth, height: W - 2 * side), depth * 0.4, depth * 0.4), 0x151515, 0.45)
             }
@@ -108,28 +126,32 @@ enum VehicleArt {
 
 extension MapIcon {
     /// A vehicle's badge: its line's number in the line's colours, as `LineBadge` has it.
-    /// One that is not in the timetable has a dashed line inside.
-    static func vehicle(_ line: ShownLine, extra: Bool = false) -> MapIcon {
+    /// One that is not in the timetable has a dashed line inside. One without live data is an outline in the line's colour, not filled with it.
+    static func vehicle(_ line: ShownLine, extra: Bool = false, isLive: Bool = true) -> MapIcon {
         let color = LineColors.color(for: line), text = line.label
-        guard !text.isEmpty else { return vehicleDot(color.bg) }
+        guard !text.isEmpty else { return vehicleDot(color, isLive: isLive) }
         let f = MapDraw.font(12, .bold)
-        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(text)|\(extra)", size: CGSize(width: max(20, MapDraw.width(text, f) + (extra ? 14 : 10)), height: extra ? 20 : 18), bleed: 4) { g, r, theme in
-            MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.25) { MapDraw.pill(g, r, radius: 5.5, UIColor(hex: color.bg)) }
+        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(text)|\(extra)|\(isLive)", size: CGSize(width: max(20, MapDraw.width(text, f) + (extra ? 14 : 10)), height: extra ? 20 : 18), bleed: 4) { g, r, theme in
+            let edge = isLive ? color.bg : LineColors.outline(color, dark: theme.dark, strong: theme.strong), ink = isLive ? UIColor(hex: color.fg) : theme.ink
+            MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.25) { MapDraw.pill(g, r, radius: 5.5, UIColor(hex: edge)) }
+            if !isLive { MapDraw.pill(g, r.insetBy(dx: 1.5, dy: 1.5), radius: 4, theme.sign) }
             if extra {
-                g.addPath(UIBezierPath(roundedRect: r.insetBy(dx: 1.75, dy: 1.75), cornerRadius: 4).cgPath)
+                g.addPath(UIBezierPath(roundedRect: r.insetBy(dx: isLive ? 1.75 : 3, dy: isLive ? 1.75 : 3), cornerRadius: isLive ? 4 : 2.5).cgPath)
                 g.setLineDash(phase: 0, lengths: [2.5, 2])
                 g.setLineWidth(1)
-                g.setStrokeColor(UIColor(hex: color.fg).cgColor)
+                g.setStrokeColor(ink.cgColor)
                 g.strokePath()
             }
-            MapDraw.text(text, at: CGPoint(x: r.midX, y: r.midY), f, UIColor(hex: color.fg), centred: true)
+            MapDraw.text(text, at: CGPoint(x: r.midX, y: r.midY), f, ink, centred: true)
         }
     }
 
-    /// A vehicle from further away.
-    static func vehicleDot(_ color: UInt32) -> MapIcon {
-        MapIcon(key: "vehicledot|\(color)", size: CGSize(width: 11, height: 11), bleed: 3) { g, r, _ in
-            MapDraw.shadow(g, blur: 2, y: 0.5, alpha: 0.3) { MapDraw.disc(g, CGPoint(x: r.midX, y: r.midY), r.width / 2, UIColor(hex: color)) }
+    /// A vehicle from further away; without live data a ring.
+    static func vehicleDot(_ color: LineColor, isLive: Bool = true) -> MapIcon {
+        MapIcon(key: "vehicledot|\(color.bg)|\(color.fg)|\(isLive)", size: CGSize(width: 11, height: 11), bleed: 3) { g, r, theme in
+            let c = CGPoint(x: r.midX, y: r.midY), fill = !isLive ? LineColors.outline(color, dark: theme.dark, strong: theme.strong) : theme.dark ? color.darkLine : color.bg
+            MapDraw.shadow(g, blur: 2, y: 0.5, alpha: 0.3) { MapDraw.disc(g, c, r.width / 2, UIColor(hex: fill)) }
+            if !isLive { MapDraw.disc(g, c, r.width / 2 - 2, theme.sign) }
         }
     }
 }

@@ -39,6 +39,8 @@ protocol WorldPart: AnyObject {
     var isReady: Bool { get }
     /// Somewhere in the picture nothing of it is there yet, or only far too coarsely.
     var isBare: Bool { get }
+    /// The names it writes on the map are there, all there are for this view: they may take the place of the flat map's (`NameShift`). Asked after `prepare`.
+    var hasNames: Bool { get }
     /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
     func makeRoom(_ bytes: Int)
 }
@@ -50,11 +52,12 @@ extension WorldPart {
     func shrink() {}
     var isReady: Bool { true }
     var isBare: Bool { false }
+    var hasNames: Bool { true }
     func makeRoom(_ bytes: Int) {}
 }
 
-/// The map's picture, as what is drawn over the world needs it: pixels, pixels a point, and how far the world is there, 0…1.
-struct WorldOver { var pixels: SIMD2<Float>, scale: Float, blend: Float }
+/// The map's picture, as what is drawn over the world needs it: pixels, pixels a point, how far the world is there, and how far its names are, 0…1.
+struct WorldOver { var pixels: SIMD2<Float>, scale: Float, blend: Float, names: Float }
 
 /// How high the land is at a place, metres above the sea; nil where it is not known. For any thread.
 ///
@@ -80,6 +83,8 @@ protocol WorldGround: AnyObject {
     var isThere: Bool { get }
     /// How many of its own pictures of the ground are there: until then the flat map's lies on it (`FlatSight`).
     var pictures: GroundPictures { get }
+    /// Something of it is on its way still that is not being loaded any more: read, drawn, copied, or waiting for its turn.
+    var isAtWork: Bool { get }
     /// Binds the pictures of the ground and what it takes to read them: fragment textures 0–3, fragment buffer 1.
     func bind(_ encoder: any MTLRenderCommandEncoder)
 }
@@ -88,6 +93,7 @@ enum GroundPictures { case few, most, all }
 
 extension WorldGround {
     var pictures: GroundPictures { .all }
+    var isAtWork: Bool { false }
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
 }
 
@@ -103,6 +109,8 @@ final class WorldContext {
     var triangles = 0
     /// Those of the vehicles in the frame before: they come after the trees, which leave them their room.
     var vehicles = 0
+    /// And how often the graphics chip would have to be told to draw for them (0: there are none): the buildings leave them so much of `quality.calls`.
+    var vehicleCalls = 0
     /// How often the parts tell the graphics chip to draw in this frame, over all passes: `Budget.calls` at most. Who comes last makes do with what is left.
     var calls = 0
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
