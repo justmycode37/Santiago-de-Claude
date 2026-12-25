@@ -356,9 +356,8 @@ final class LiveVehiclesStore {
     /// Where the one followed is drawn in the frame to come: the camera is there.
     private func followed() -> CLLocationCoordinate2D? {
         guard let key = followedKey, let v = vehicles.first(where: { $0.id == key }) else { return nil }
-        let clock = CACurrentMediaTime()
-        layout.step(one: v, at: engineNow(), clock: clock)
-        return layout.middle(of: key, clock: clock)
+        layout.step(one: v, at: engineNow(), clock: CACurrentMediaTime())
+        return layout.middle(of: v)
     }
 
     /// Where it is shown now.

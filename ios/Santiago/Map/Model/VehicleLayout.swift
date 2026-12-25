@@ -40,6 +40,11 @@ nonisolated final class VehicleLayout {
         var ride: RideWay?, along: [(Double, Double)] = []
         /// The parts to be seen: of a long train that would lie in another one some are left out at an end.
         var seen = 0..<0
+        /// The middle of it as it is drawn: that may be elsewhere than its times say (`VehicleBodies.place`).
+        var middle: CLLocationCoordinate2D {
+            guard let cars, !cars.isEmpty, case let (a, b) = (cars[(cars.count - 1) / 2].0, cars[cars.count / 2].1) else { return shown.coordinate }
+            return CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+        }
         /// Which parts are in a tunnel.
         var tunnel: [Bool] = []
         /// Metres a second.
@@ -54,8 +59,10 @@ nonisolated final class VehicleLayout {
     /// nil until they are read.
     var tunnels: RailTunnels?
     private(set) var shown: [String: VehicleMotion.Shown] = [:]
+    /// Whether the vehicles are drawn as they lie, or from far away as marks where their times have them: then nothing is known of how they lay.
+    var drawsBodies = true { didSet { if !drawsBodies, oldValue { (held, laid, placedAt) = ([:], [:], nil) } } }
 
-    private struct Held { var back: Double; var speed: Double; var inset: Double; var aside: Double }
+    private struct Held { var back: Double; var speed: Double; var inset: Double; var aside: Double; var len: Double }
     private struct Item {
         var v: MapVehicle, s: VehicleMotion.Shown, len: Double, inset: Double, near: Bool
     }
@@ -113,12 +120,15 @@ nonisolated final class VehicleLayout {
         stepped[v.id] = clock
     }
 
-    /// The middle of a vehicle as it is drawn: before the platform's end, or behind the one ahead, not where its times alone would have it.
-    func middle(of id: String, clock: Double) -> CLLocationCoordinate2D? {
-        guard let s = shown[id] else { return nil }
+    /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it. Of a mark that is where they have it.
+    func middle(of v: MapVehicle) -> CLLocationCoordinate2D? {
+        guard let s = shown[v.id] else { return nil }
         var at = s.coordinate
-        if let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 || abs(h.aside) > 0.01,
-           let l = bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: h.inset + h.back, ahead: 5), let p = l.first, let q = l.last { at = Self.aside(p, toward: q, h.aside) }
+        if drawsBodies {
+            // (one that is not laid yet, as after a while in the background, will be there in the frame to come)
+            let h = held[v.id]
+            if let m = bodies.middle(s.hop, share: s.f, length: h?.len ?? v.make.length, before: s.before, back: h?.back ?? 0) { at = Self.aside(m.at, toward: m.toward, h?.aside ?? 0) }
+        }
         guard s.change != nil, case let v = LiveGeo.xy(s.eye, from: s.coordinate) else { return at }
         return LiveGeo.offset(at, east: v.x, north: v.y)
     }
@@ -134,7 +144,7 @@ nonisolated final class VehicleLayout {
         items.reserveCapacity(list.count)
         for v in list {
             guard let s = shown[v.id] else { continue }
-            let len = v.make.length, d = seen(s.coordinate, len / 2 + 10)
+            let len = v.make.length, d = seen(s.coordinate, (bodies.isShort(s.hop, length: len, before: s.before) ? len : len / 2) + 10)
             if d == .no { continue }
             items.append(Item(v: v, s: s, len: len, inset: bodies.inset(s.hop, share: s.f, length: len), near: d == .near))
         }
@@ -158,7 +168,7 @@ nonisolated final class VehicleLayout {
                 waits[id]?.room += (ahead - u) * dt
             }
             let want = asides[id] ?? 0, before = was[id]?.aside ?? want, aside = before + min(max(want - before, -Self.giveWay * dt), Self.giveWay * dt)
-            let now = Held(back: back, speed: u, inset: P.inset, aside: aside)
+            let now = Held(back: back, speed: u, inset: P.inset, aside: aside, len: P.len)
             held[id] = now
             if P.near { return nil }
             if let l = laid[id], lies(l, P, now, slack: id == exact ? 0 : slack) {

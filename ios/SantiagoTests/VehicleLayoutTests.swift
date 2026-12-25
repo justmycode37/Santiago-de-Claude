@@ -76,6 +76,29 @@ struct VehicleLayoutTests {
         #expect(gap > 0)
     }
 
+    /// At its first stop a bus is drawn with its rear at the stop, the next one behind it: neither goes back, and the camera that goes with one looks at its middle and never leaps.
+    @Test func theCameraIsAtTheMiddleOfABusAtItsFirstStop() throws {
+        let s = at(0), n = at(400), layout = VehicleLayout()
+        func bus(_ id: String, _ dep: Double) -> MapVehicle {
+            MapVehicle(id: id, hop: VehicleHop(from: s, to: n, dep: dep, arr: dep + 40, nextSeq: 2, way: way(s, n), mode: .bus), make: .of(mode: .bus, category: "B", operator: "", name: id), line: ShownLine(category: "B", number: id), headsign: "")
+        }
+        // (the second says only 15 s later that it has left)
+        func list(_ t: Double) -> [MapVehicle] { [bus("1", 20), bus("2", t < 36 ? 1000 : 21)] }
+        var last: [String: Double] = [:], most = 0.0
+        for k in 0..<700 {
+            let t = Double(k) / 10
+            layout.step(list(t), at: t, clock: t)
+            for p in layout.place(list(t), clock: t, seen: { _, _ in .yes }) {
+                let cars = try #require(p.cars), m = east(try #require(layout.middle(of: p.vehicle))), drawn = (east(cars[0].0) + east(cars[cars.count - 1].1)) / 2
+                #expect(abs(m - drawn) < 0.2, "\(p.vehicle.id) \(t): \(m) \(drawn)")
+                #expect(last[p.vehicle.id].map { m > $0 - 0.01 && m - $0 < 4 } ?? true, "\(p.vehicle.id) \(t): \(m) after \(last[p.vehicle.id] ?? 0)")
+                last[p.vehicle.id] = m
+                most = max(most, east(layout.shown[p.vehicle.id]!.coordinate) - m)
+            }
+        }
+        #expect(most > 1, "one was kept back")
+    }
+
     /// The one the camera goes along with is where the camera had it, however much later the others are drawn.
     @Test func theOneTheCameraIsWithMovesWithTheCameraOnly() throws {
         let s = at(0), n = at(400), layout = VehicleLayout()
@@ -208,7 +231,7 @@ struct VehicleLayoutTests {
             }
             if abs(t - 40) < 0.05 {
                 side = try #require(before["a"])
-                #expect(abs(LiveGeo.xy(try #require(layout.middle(of: "a", clock: t)), from: zero).y - side) < 0.2, "the camera that goes along is there too")
+                #expect(abs(LiveGeo.xy(try #require(layout.middle(of: list[0])), from: zero).y - side) < 0.2, "the camera that goes along is there too")
             }
         }
         #expect(least > 2.8)
