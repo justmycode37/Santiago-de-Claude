@@ -148,10 +148,9 @@ nonisolated struct BridgeMesh {
             for k in index.file.pieces[i].points { let p = point(index.file.points[k]), q = SIMD2(p.x, p.y); (low, high) = (simd_min(low, q), simd_max(high, q)) }
         }
         guard low.x <= high.x else { return }
-        let far = SIMD2(repeating: BridgeJoints.runsOut + 10)
-        var found: [Int] = []
-        index.pieces(from: frame.place(low - far), to: frame.place(high + far)) { i in if (0..<2).contains(where: { joints.turns(i, $0) && joints.lane(i, $0) != nil }) { found.append(i) } }
-        for i in found {
+        // (a lane's own box is known: only its parapet is asked about from beside it)
+        let far = SIMD2(repeating: 10.0)
+        for i in index.lanes(from: frame.place(low - far), to: frame.place(high + far)) where (0..<2).contains(where: { joints.lane(i, $0) != nil }) {
             let r = joints.led(i), p = index.file.pieces[i]
             var b = Beside(r.line, room: 0)
             for (e, isOn) in [p.goesOn.first, p.goesOn.last].enumerated() where isOn && r.lanes[e] == nil { b.open(e) }
@@ -309,9 +308,11 @@ nonisolated struct BridgeMesh {
             guard points.count > 1 else { return (points[0], SIMD2(1, 0), sides[0]) }
             var low = 0, up = points.count - 1
             while up - low > 1 { let m = (low + up) / 2; if along[m] <= s { low = m } else { up = m } }
-            let t = min(1, max(0, (s - along[low]) / (along[up] - along[low]))), d = points[up] - points[low]
-            return (points[low] + d * t, simd_normalize(SIMD2(d.x, d.y)), sides[low] + (sides[up] - sides[low]) * t)
+            let l = along[up] - along[low], t = l > 1e-6 ? min(1, max(0, (s - along[low]) / l)) : 0, d = points[up] - points[low]
+            return (points[low] + d * t, Self.way(SIMD2(d.x, d.y)), sides[low] + (sides[up] - sides[low]) * t)
         }
+        /// A direction, of one metre; between two points at one place there is none: to the east.
+        static func way(_ v: SIMD2<Double>) -> SIMD2<Double> { let l = simd_length(v); return l > 1e-6 ? v / l : SIMD2(1, 0) }
 
         /// The line without its first or last so many metres.
         /// - Returns: false when it is not that long
@@ -324,9 +325,10 @@ nonisolated struct BridgeMesh {
             measure()
             return true
         }
-        /// Its first or last point is there now.
+        /// Its first or last point is there now. (One next to it at the same place goes: between the two there is no direction.)
         mutating func move(_ p: SIMD3<Double>, atEnd: Bool) {
             points[atEnd ? points.count - 1 : 0] = p
+            while points.count > 2, case let k = atEnd ? points.count - 2 : 1, simd_distance(SIMD2(points[k].x, points[k].y), SIMD2(p.x, p.y)) < 0.05 { points.remove(at: k); sides.remove(at: k) }
             measure()
         }
         private mutating func measure() {

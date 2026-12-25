@@ -17,8 +17,13 @@ nonisolated struct BridgeUpkeep {
     /// Advances the last-checked land version without waking or re-meshing when no land change since `self.version` overlapped this square.
     mutating func catchUp(to version: Int) { self.version = version }
 
-    /// Whether something else is wanted of it than when it was last looked at. (One that is for near by can stay so when it is far away.)
-    func isOther(_ without: Set<UInt32>, isWhole: Bool = true) -> Bool { without != asked || isWhole && !isWholeAsked }
+    /// Metres from the eye within which it is made with all there is to see near by, a little before that is seen; and beyond which it is plain again, or whoever flies over a town would leave all of that behind.
+    static let whole = 2300.0, plain = 3000.0
+    /// Whether it is to have all of that so far away: between the two it stays as it is, and is not made again at every step.
+    func wantsAll(_ away: Double) -> Bool { away < (isWholeAsked ? Self.plain : Self.whole) }
+
+    /// Whether something else is wanted of it than when it was last looked at.
+    func isOther(_ without: Set<UInt32>, isWhole: Bool = true) -> Bool { without != asked || isWhole != isWholeAsked }
 
     /// Seconds until it is to be looked at; nil: all is as it was.
     func wait(_ version: Int, _ without: Set<UInt32>, isWhole: Bool = true, now: Double, isSettled: Bool = false) -> Double? {
@@ -32,7 +37,7 @@ nonisolated struct BridgeUpkeep {
     /// It was looked at, with this land under it (none: it waits for the next). - Returns: whether it has to be made
     mutating func look(_ version: Int, _ land: [TileKey], _ without: Set<UInt32>, isWhole: Bool = true, now: Double) -> Bool {
         (self.version, asked, isWholeAsked, looked) = (version, without, isWhole, now)
-        return !land.isEmpty && (land != self.land || without != self.without || isWhole && !self.isWhole)
+        return !land.isEmpty && (land != self.land || without != self.without || isWhole != self.isWhole)
     }
     /// It is there.
     mutating func made(_ version: Int, _ land: [TileKey], _ without: Set<UInt32>, isWhole: Bool = true) {

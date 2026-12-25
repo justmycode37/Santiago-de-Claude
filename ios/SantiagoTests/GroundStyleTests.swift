@@ -145,6 +145,19 @@ import Testing
         #expect(try await isDrawn("bridge", BridgePart.level, decks: there) == false)
         #expect(try await isDrawn("bridge", BridgePart.level, decks: elsewhere))
         #expect(try await isDrawn("bridge", BridgePart.level - 1, decks: there))
+        // A page from further away is the same whether a near one of the same tile was drawn before or not: what its bridges cut off is for the near ones only.
+        let blob = try #require(try VectorSource(name: "base").decode(Self.tile("brunnel", "ford"), key)), cut = try BridgeTests.index([BridgeTests.Piece(way: 2, width: 12, isCut: true, line: try decks(20).file.points.map { let m = BridgeTests.frame.metres(BridgeFile.place($0)); return SIMD3(m.x, m.y, 500) })])
+        func far(after near: Bool) async throws -> Data {
+            let d = GroundDrawing([false: s]), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+            defer { m.to.deallocate() }
+            for level in near ? [BridgePart.level, BridgePart.level - 1] : [BridgePart.level - 1] {
+                memset(m.to, 0, size)
+                _ = await d.map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), dark: false, decks: cut, base: blob, relief: nil, m)
+            }
+            return Data(bytes: m.to, count: size)
+        }
+        let alone = try await far(after: false), second = try await far(after: true)
+        #expect(alone == second)
     }
 
     /// A road that ends at a bridge ends there, also with its round end: that is not half its width further, under the bridge. Its other end, and a line that is not marked, stay as they are.

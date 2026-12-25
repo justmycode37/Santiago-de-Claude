@@ -36,7 +36,8 @@ enum BridgeShader {
         }
         if (o.tone == kRope) {
             // (at least so many pixels wide, or it would come and go)
-            float wide = max(abs(o.beside), min(0.65 * away / w.focal, abs(o.beside) * 5));
+            // (a handrail goes with its railing, or its strip would lie on the deck)
+            float wide = max(abs(o.beside), min(0.65 * away / w.focal, abs(o.beside) * 5)) * o.share;
             float3 side = normalize(cross(o.n, o.p / max(away, 0.01)) + float3(0, 0, 1e-4));
             o.p += side * wide * sign(o.beside);
             // (as light as what looks up to the side)
