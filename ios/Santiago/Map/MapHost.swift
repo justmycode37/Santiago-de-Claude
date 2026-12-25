@@ -310,6 +310,9 @@ final class MapHost: NSObject {
         if driver?.preferredFrameRateRange.maximum != most { driver?.preferredFrameRateRange = CAFrameRateRange(minimum: most / 2, maximum: most, preferred: most) }
     }
 
+    /// Seconds between two frames of the camera while it moves by itself; 0: it does not.
+    var beat: Double { driver.map { $0.isPaused ? 0 : 1 / Double($0.preferredFrameRateRange.maximum) } ?? 0 }
+
     private func stopDolly() {
         (dolly, sent) = (nil, nil)
         guard along == nil || isClosed else { return }

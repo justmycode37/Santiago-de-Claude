@@ -73,6 +73,33 @@ import Testing
         }
     }
 
+    /// Both faces of a clock show the time as whoever stands before them reads it, 10:08: they were mirrored, ten to two.
+    @Test(arguments: [Float(0), 0.7, 3.9], [Float(-1), 1]) func aClockGoesClockwiseOnBothSides(turn: Float, side: Float) throws {
+        var plan = WorldStationPlan()
+        plan.things = [.init(kind: .clock, at: .zero, turn: turn, text: "", size: 0)]
+        let mesh = WorldStationMesh(plan, reach: 100)
+        let front = SIMD3<Float>(cos(turn), sin(turn), 0) * side, right = simd_cross(SIMD3<Float>(0, 0, 1), front)
+        // What is dark on this side: to the right of the middle and above it, four corners each.
+        var ink: [SIMD2<Float>] = []
+        for v in mesh.vertices where v.tone == StationTone.ink.rawValue {
+            let p = SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z)) * mesh.step - SIMD3<Float>(0, 0, 3.35)
+            if simd_dot(p, front) > 0 { ink.append(SIMD2<Float>(simd_dot(p, right), p.z)) }
+        }
+        // A hand begins at the middle, a mark does not.
+        var hands: [SIMD2<Float>] = []
+        for i in stride(from: 0, to: ink.count - 3, by: 4) {
+            let ends = ink[i..<i + 4].filter { simd_length($0) > 0.1 }
+            if ends.count == 2 { hands.append((ends[0] + ends[1]) / 2) }
+        }
+        try #require(hands.count == 2)
+        hands.sort { simd_length($0) < simd_length($1) }
+        let degrees = hands.map { (v: SIMD2<Float>) -> Float in
+            let a = atan2(v.x, v.y) * 180 / Float.pi
+            return a < 0 ? a + 360 : a
+        }
+        #expect(abs(degrees[0] - 304) < 8 && abs(degrees[1] - 48) < 8, "\(degrees)")
+    }
+
     @Test func aStationHasLessFromAfar() {
         let far = StationDetail.reach, f = StationDetail.focal
         #expect(StationDetail.level(away: 100, focal: f, tight: 1, now: nil) == .near)
