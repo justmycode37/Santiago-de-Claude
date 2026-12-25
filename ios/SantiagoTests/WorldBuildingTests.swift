@@ -351,4 +351,36 @@ import Testing
         #expect(!part.isReady, "moving to an unloaded view must wait for wish before claiming isReady")
         feed.rest()
     }
+
+    /// Jumping to an unloaded view less than 0.1 s after the last `choose()` (while `choose` is still throttled) must mark `isReady == false` immediately rather than staying `true` until the throttle expires.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func cameraJumpMarksNotReadyImmediatelyBeforeChooseThrottle() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "building-jump-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let part = BuildingPart(sets: .built)
+
+        let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle))
+        let key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
+        #expect(try part.store.put(key, made.blob(), gpu, now: 10.0))
+
+        let cam = MapCamera(middle: Self.cell.middle, zoom: 16.0, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(Self.cell.middle)
+        func frame(_ time: Double) -> WorldFrame { WorldFrame(cam, anchor: anchor, shift: made.head.level, rise: 1, scale: 3, time: time) }
+        for w in BuildingChoice.wishes(frame(10.0), part.store.sets.sets, BuildingChoice.Limits(), reach: BuildingChoice.reach, land: made.head.level, isKnown: part.store.isKnown) {
+            #expect(part.store.put(w.key, nil, gpu, now: 10.0))
+        }
+
+        _ = part.prepare(frame(10.0), ctx)
+        _ = part.prepare(frame(10.016), ctx)
+        #expect(part.isReady)
+
+        // Jump to Bern only 0.03 s after `choose()` at t = 10.0 (< 0.1 s throttle): `isReady` must drop to `false` on this very frame.
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let bernFrame = WorldFrame(MapCamera(middle: bern, zoom: 16.0, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, scale: 3, time: 10.03)
+        _ = part.prepare(bernFrame, ctx)
+        #expect(!part.isReady, "jumping < 0.1 s after choose must clear BuildingPart.isReady immediately")
+        feed.rest()
+    }
 }

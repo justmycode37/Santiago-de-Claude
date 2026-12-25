@@ -70,10 +70,11 @@ final class BuildingPart: WorldPart {
         if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
         let anchor = SIMD2(frame.anchor.x, frame.anchor.y)
         let cameraMoved = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || $0.anchor != anchor } ?? true
+        if cameraMoved { needsWish = true }
         let has = cameraMoved || quality != world.quality || reserve != after(world)
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world, moved: cameraMoved); waits = true } else {
+        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
             if isWishing { wish(frame, world) }
             if waits, !has { world.soon(0.1); waits = false }
         }
@@ -124,7 +125,7 @@ final class BuildingPart: WorldPart {
         return needs > reserve || needs < reserve - 20 || world.vehicleCalls == 0 ? needs : reserve
     }
 
-    private func choose(_ frame: WorldFrame, _ world: WorldContext, moved: Bool) {
+    private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
         chosen = (frame.eye, frame.look, SIMD2(frame.anchor.x, frame.anchor.y), now)
         isStale = false
@@ -155,7 +156,6 @@ final class BuildingPart: WorldPart {
             c.fade.go(to: isNear ? BuildingDetail.level(away: c.away, focal: frame.focal, tight: tight, now: c.fade.level) : nil, at: now)
         }
 
-        if moved { needsWish = true }
         isWishing = true
     }
 
