@@ -168,7 +168,7 @@ nonisolated struct GpxDocument: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .gpx) { doc in
             let file = GpxFile(doc.hike), files = FileManager.default, tmp = files.temporaryDirectory
-            for old in (try? files.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent.hasPrefix("gpx-") { try? files.removeItem(at: old) }
+            HikeStore.dropExports(in: tmp)
             let folder = tmp.appending(path: "gpx-\(UUID().uuidString)")
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: file.name)

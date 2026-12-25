@@ -949,6 +949,25 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(try aside().count, 2)
         XCTAssertEqual(hikes().mine.count, 1)
         XCTAssertEqual(try aside().count, 2, "set aside once")
+        // for a month: long enough for a version that can read them
+        func start(_ days: Double) -> HikeStore { HikeStore(folder: folder, start: Date(timeIntervalSinceNow: days * 86_400)) { _ in throw URLError(.notConnectedToInternet) } }
+        XCTAssertEqual(start(29).mine.count, 1)
+        XCTAssertEqual(try aside().count, 2)
+        XCTAssertEqual(start(31).mine.count, 1)
+        XCTAssertEqual(try aside(), [])
+        XCTAssertEqual(hikes().mine.count, 1, "the list itself stays")
+    }
+
+    func testTheFilesOfTheShareSheetAreRemoved() throws {
+        let files = FileManager.default
+        for name in ["gpx-1", "gpx-2", "other"] {
+            let own = folder.appendingPathComponent(name)
+            try files.createDirectory(at: own, withIntermediateDirectories: true)
+            try Data(Self.track.utf8).write(to: own.appendingPathComponent("Tour.gpx"))
+        }
+        HikeStore.dropExports(in: folder)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path), ["other"])
+        XCTAssertTrue(files.fileExists(atPath: folder.appendingPathComponent("other/Tour.gpx").path))
     }
 
     func testSignedRoutes() async throws {

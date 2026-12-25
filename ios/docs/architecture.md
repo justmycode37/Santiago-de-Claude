@@ -34,7 +34,7 @@ Rules:
   `FirstUnlock`); never in a `static`, a property of `SantiagoApp`, an intent or a button of the Live Activity. Those wait with `ready()`, or do without.
   Extensions, and values shared with them, go through `OutsideStore`, which reads and writes nothing until then.
   A store writes only after a change, never because it found nothing. What is there but cannot be read is not empty: read the entries one by one
-  and put the old data aside before writing (`Stored`, `SportRecorder`).
+  and put the old data aside before writing (`Stored`, which keeps it for 30 days; `SportRecorder`).
 - **Dependencies**: Apple's frameworks and SwiftProtobuf. Ask before adding another.
 - **Time** is Swiss wall time (`SwissTime`), whatever the phone's zone.
 

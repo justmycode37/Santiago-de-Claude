@@ -401,7 +401,7 @@ final class SearchHistory {
 }
 
 /// A list kept in UserDefaults as `{ "v": 1, "items": [...] }`; an item that is not as it must be is left out. What cannot be read at
-/// all is put aside before a new list takes its place.
+/// all is put aside before a new list takes its place, and stays there for a month.
 nonisolated enum Stored {
     private struct Box<T: Codable>: Codable { var v = 1; var items: [T] }
     private struct Lossy<T: Decodable>: Decodable {
@@ -410,24 +410,46 @@ nonisolated enum Stored {
     }
     private struct LossyBox<T: Decodable>: Decodable { var items: [Lossy<T>] }
 
-    static func read<T: Decodable>(_ type: T.Type, defaults: UserDefaults, key: String) -> [T] {
+    static func read<T: Decodable>(_ type: T.Type, defaults: UserDefaults, key: String, now: Double = Date().timeIntervalSince1970) -> [T] {
+        dropOldCopy(defaults, key, now: now)
         guard let data = defaults.data(forKey: key) else { return [] }
         guard let box = try? JSONDecoder().decode(LossyBox<T>.self, from: data) else {
-            defaults.set(data, forKey: damaged(key))
+            putAside(data, defaults, key, now: now)
             return []
         }
         return box.items.compactMap(\.value)
     }
 
     /// The same for a list that is kept bare, `[...]`. Where one item cannot be read, the list is put aside as it was, and the others stay.
-    static func readBare<T: Decodable>(_ type: T.Type, defaults: UserDefaults, key: String) -> [T] {
+    static func readBare<T: Decodable>(_ type: T.Type, defaults: UserDefaults, key: String, now: Double = Date().timeIntervalSince1970) -> [T] {
+        dropOldCopy(defaults, key, now: now)
         guard let data = defaults.data(forKey: key) else { return [] }
         let items = try? JSONDecoder().decode([Lossy<T>].self, from: data), good = items?.compactMap(\.value) ?? []
-        if good.count != items?.count { defaults.set(data, forKey: damaged(key)) }
+        if good.count != items?.count { putAside(data, defaults, key, now: now) }
         return good
     }
 
     static func damaged(_ key: String) -> String { key + ".damaged" }
+
+    /// How long a copy stays (s), and since when it is there.
+    private static let copyS = 30 * 86_400.0
+    private static func since(_ key: String) -> String { damaged(key) + ".since" }
+
+    private static func putAside(_ data: Data, _ defaults: UserDefaults, _ key: String, now: Double) {
+        defaults.set(data, forKey: damaged(key))
+        defaults.set(now, forKey: since(key))
+    }
+    /// (one from before the time was kept with it counts from now, and so does one from a time that is still to come)
+    private static func dropOldCopy(_ defaults: UserDefaults, _ key: String, now: Double) {
+        let at = (defaults.object(forKey: since(key)) as? Double) ?? .infinity
+        if defaults.object(forKey: damaged(key)) == nil {
+            if at != .infinity { defaults.removeObject(forKey: since(key)) }
+        } else if !(at <= now) {
+            defaults.set(now, forKey: since(key))
+        } else if now - at > copyS {
+            for k in [damaged(key), since(key)] { defaults.removeObject(forKey: k) }
+        }
+    }
 
     static func write<T: Codable>(_ items: [T], defaults: UserDefaults, key: String) {
         if let data = try? JSONEncoder().encode(Box(items: items)) { defaults.set(data, forKey: key) }

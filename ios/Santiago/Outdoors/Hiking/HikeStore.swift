@@ -101,22 +101,34 @@ final class HikeStore {
         self.inbox = inbox ?? Self.appInbox
         self.fetch = ServiceCall(ask: fetch)
         readMine()
-        if folder == OutdoorFiles.folder { _ = Self.tidied } else { Self.tidy(inbox: inbox, now: start) }
+        if folder == OutdoorFiles.folder { _ = Self.tidied } else { Self.tidy(folder, inbox: inbox, now: start) }
     }
 
     private nonisolated static var appInbox: URL { .documentsDirectory.appending(path: "Inbox") }
-    /// The app's own folders, once as it starts: this store is made anew whenever its view is, and by then a file may wait to be read.
-    private nonisolated static let tidied: Void = tidy(inbox: appInbox, now: Date())
+    /// The app's own folders, once as it starts: this store is made anew whenever its view is, and by then a file may wait to be read, or be with the
+    /// share sheet.
+    private nonisolated static let tidied: Void = {
+        tidy(OutdoorFiles.folder, inbox: appInbox, now: Date())
+        dropExports()
+    }()
 
-    /// What nobody comes back for. A file that waited for the add-on is known only until the app ends.
-    private nonisolated static func tidy(inbox: URL?, now: Date) {
+    /// What nobody comes back for. A file that waited for the add-on is known only until the app ends; a list that was set aside is there for a
+    /// month, for a version that can read it.
+    private nonisolated static func tidy(_ folder: URL, inbox: URL?, now: Date) {
         if let inbox { remove(in: inbox, after: 86_400, now: now) }
+        remove(in: folder, named: asideName, after: 30 * 86_400, now: now)
+    }
+    private nonisolated static let asideName = "hikes-damaged-"
+
+    /// Removes the hikes written as GPX files for the share sheet (`GpxDocument`), each in a folder of its own.
+    nonisolated static func dropExports(in tmp: URL = FileManager.default.temporaryDirectory) {
+        for old in (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent.hasPrefix("gpx-") { try? FileManager.default.removeItem(at: old) }
     }
 
     /// Removes the files that came into `folder` longer than `s` seconds ago. (Their other dates are those of what they are copies of.)
-    private nonisolated static func remove(in folder: URL, after s: Double, now: Date) {
+    private nonisolated static func remove(in folder: URL, named name: String = "", after s: Double, now: Date) {
         let files = FileManager.default, keys: Set<URLResourceKey> = [.isRegularFileKey, .addedToDirectoryDateKey]
-        for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [] {
+        for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [] where file.lastPathComponent.hasPrefix(name) {
             guard let v = try? file.resourceValues(forKeys: keys), v.isRegularFile == true, let came = v.addedToDirectoryDate, now.timeIntervalSince(came) > s else { continue }
             try? files.removeItem(at: file)
         }
@@ -129,7 +141,7 @@ final class HikeStore {
         guard let data = try? Data(contentsOf: file) else { isUnread = true; return }
         let (hikes, isWhole) = Hike.list(data)
         if !isWhole {
-            let aside = file.deletingLastPathComponent().appendingPathComponent("hikes-damaged-\(UUID().uuidString.prefix(8)).json")
+            let aside = file.deletingLastPathComponent().appendingPathComponent("\(Self.asideName)\(UUID().uuidString.prefix(8)).json")
             do { try FileManager.default.copyItem(at: file, to: aside) } catch { isUnread = true }
         }
         mine += hikes.filter { h in !mine.contains { $0.id == h.id } }

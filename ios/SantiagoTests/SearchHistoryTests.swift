@@ -148,6 +148,39 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(cleared, 1)
     }
 
+    func testWhatIsPutAsideStaysForAMonth() {
+        let d = defaults(), key = SavedPlaces.key, aside = Stored.damaged(key), broken = Data("{ not a list".utf8), now = t0 / 1000, days = 86_400.0
+        func read(_ at: Double) -> Int { Stored.read(SavedPlace.self, defaults: d, key: key, now: at).count }
+        d.set(broken, forKey: key)
+        XCTAssertEqual(read(now), 0)
+        // a new list takes its place
+        SavedPlaces(defaults: d).addFav(place("Zoo", (8, 47), kind: "other"))
+        let list = d.data(forKey: key)
+        d.set(broken, forKey: aside)
+        d.set(now, forKey: aside + ".since")
+        XCTAssertEqual(read(now + 30 * days), 1)
+        XCTAssertEqual(d.data(forKey: aside), broken)
+        XCTAssertEqual(d.double(forKey: aside + ".since"), now, "nothing to write")
+        XCTAssertEqual(read(now + 30 * days + 1), 1)
+        XCTAssertNil(d.object(forKey: aside))
+        XCTAssertNil(d.object(forKey: aside + ".since"))
+        XCTAssertEqual(d.data(forKey: key), list)
+        // one from an earlier version has its month from now on, and so has one from a time to come
+        d.set(broken, forKey: aside)
+        for since in [nil, now + 900 * days] as [Double?] {
+            d.set(since, forKey: aside + ".since")
+            XCTAssertEqual(read(now), 1)
+            XCTAssertEqual(d.data(forKey: aside), broken)
+            XCTAssertEqual(d.double(forKey: aside + ".since"), now)
+        }
+        XCTAssertEqual(read(now + 31 * days), 1)
+        XCTAssertNil(d.object(forKey: aside))
+        // the time does not stay without its copy
+        d.set(now, forKey: aside + ".since")
+        XCTAssertEqual(read(now), 1)
+        XCTAssertNil(d.object(forKey: aside + ".since"))
+    }
+
     func testFindFollowsEveryChange() {
         let s = SavedPlaces(defaults: defaults()), zoo = HistoryPlace(title: "Zoo", sub: "", kind: "other", origin: "pin", lat: 47, lon: 8, kanteID: nil)
         XCTAssertNil(s.find(zoo))
