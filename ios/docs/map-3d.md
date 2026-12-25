@@ -383,6 +383,8 @@ MapLibre's names lie on the flat map. So towns, quarters, summits with their hei
   lies nearly flat: below 6° the flat map's are asked for again, and ours go when a frame with all of those has been drawn, or, once the flat map itself is back, after half a second: without a network that frame may never come. So there is no moment without names.
   Behind another page they change at once, and the map does not fall asleep before (`WorldRenderer.isWhole`).
 
+- **Zoomed out faster than new ones are worked out** the old ones go, half of them seen at 1.25 zooms, none at 1.5 (`NameFade`), or a town's names would lie in a heap. Each answer says for which zoom the names are right, also when none has changed; what
+  stays then comes back in 0.2 s, and what goes never shows more than before.
 - **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
   is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing
   changes when the map tilts; far away it is a smaller one, with fewer and smaller names, and coarser tiles.
@@ -397,7 +399,7 @@ MapLibre's names lie on the flat map. So towns, quarters, summits with their hei
 - **Which are shown** is worked out by an actor (`NameMaker`, `NameBoard`) with a copy of the camera and of the land's heights, at most four times a second and once more at the end of a move; other colours at once. The map tells it where
   its own signs and their names are (`MapWorld.laidOut`; while the camera moves it lays those out four times a second, too): those go first, then names by the order of the style's layers; where "© swisstopo" stands there is none. The answer is shown in the next frame in which no tile arrives, after 0.1 s in any, with a fade of 0.2 s.
 - **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
-  and keep that place while it is free.
+  and keep that place while it is free. As the land sinks they go back to where the flat map writes them, and are there before its names come: else such a name was to be read twice for a moment.
 - **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places.
 - **Vehicles go first**, once they are the world's (until then `MapWorld.labels` is empty and nobody asks for `MapHost.firstLabels`): the world decides which of their badges and signs are seen and says where (`MapWorld.labels`, `MapHost.labelsMoved`), names give way to those, and one that has gone comes
   back only with 8 points to spare. What is chosen and the traveller's own signs go before the vehicles (`MapHost.firstLabels`).
