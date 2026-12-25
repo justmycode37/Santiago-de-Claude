@@ -65,8 +65,8 @@ nonisolated extension BridgeMesh {
         for isRight in [false, true] {
             let near = edge(front, isRight), end = edge(0, isRight)
             face(end.p - lid, near.p - lid, down(end), down(near), near.out, high: (end.p.z - end.floor, near.p.z - near.floor, -1.5, -1.5))
-            // Further on it holds the bank beside the road.
-            guard end.p.z - end.floor > 0.5 else { continue }
+            // Further on it holds the bank beside the road. (That is too little to be seen from afar.)
+            guard isWhole, end.p.z - end.floor > 0.5 else { continue }
             var far = 1.0
             while far < 6, case let o = edge(-far, isRight), o.p.z - o.floor > 0.25 { far += 1 }
             let o = edge(-far, isRight), top = SIMD3(o.p.x, o.p.y, min(o.p.z, max(o.floor + 0.15, o.p.z - far * 0.6))), thick = near.out * 0.35
@@ -107,15 +107,18 @@ nonisolated extension BridgeMesh {
         guard high > 0.3, high < 14 else { return }
         let l = at.p - SIMD3(right.x, right.y, 0) * sides.x, r = at.p + SIMD3(right.x, right.y, 0) * sides.y, down = SIMD3(0, 0, 0.12)
         var top: [Edge] = []
-        for k in 0...8 { let t = Double(k) / 8, a = (t - 0.5) * .pi; top.append(Edge(p: l + (r - l) * t - down, out: out * cos(a) + right * sin(a))) }
+        let n = isWhole ? 8 : 4
+        for k in 0...n { let t = Double(k) / Double(n), a = (t - 0.5) * .pi; top.append(Edge(p: l + (r - l) * t - down, out: out * cos(a) + right * sin(a))) }
         bank(top)
     }
 
     /// The way behind an abutment, up on a bank: a road on top, closed, its sides sloping to the land, or upright where something is in the way.
     mutating func ramp(_ rest: Rest, _ goesOn: BridgeFile.Ends, tone: UInt8, width: Double, margins: SIMD2<Double>, painted: Double, sink: Double, ends: [BridgeJoints.End?]) {
         var r = rest
-        r.line.add(stride(from: 4, to: r.line.length, by: 4).map { $0 })
-        let d = deck(r, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: nil, thick: 0.4, sink: sink, ends: ends, isClosed: false)
+        thin(&r.line)
+        let one = isWhole ? 4.0 : 12
+        r.line.add(stride(from: one, to: r.line.length, by: one).map { $0 })
+        let d = deck(r, goesOn, tone: tone, width: width, margins: margins, painted: painted, under: nil, thick: 0.4, sink: sink, ends: ends, isClosed: false, isDense: true)
         for e in 0..<2 where r.lands[e] { apron(d, e, tone: tone, width: width, margins: margins, painted: painted) }
         let own = Set([d.line.at(0).p, d.line.at(d.line.length).p].flatMap { p in var i: [Int] = []; index.each(at: frame.place(SIMD2(p.x, p.y)), room: 2) { i.append($0.piece) }; return i })
         for edge in [d.left, d.right] { bank(edge.map { Edge(p: $0.p - SIMD3(0, 0, 0.12), out: $0.out) }) { own.contains($0) } }

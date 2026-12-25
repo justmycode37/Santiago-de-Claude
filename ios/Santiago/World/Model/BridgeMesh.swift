@@ -69,9 +69,13 @@ nonisolated struct BridgeMesh {
         init(p: SIMD3<Double>, n: SIMD3<Double>, tone: UInt8, beside: Double = 0, edge: Double = 0, high: Double = 0) {
             (x, y, z, self.tone) = (Float(p.x), Float(p.y), Float(p.z), tone)
             (self.beside, self.edge, self.high) = (Float(beside), Float(edge), Float(high))
-            (nx, ny, nz) = (Int8(n.x * 127), Int8(n.y * 127), Int8(n.z * 127))
+            // (no direction at all, as that of a line without a length, looks up)
+            let n = (n.x + n.y + n.z).isFinite ? simd_clamp(n, SIMD3(repeating: -1), SIMD3(repeating: 1)) * 127 : SIMD3(0, 0, 127)
+            (nx, ny, nz) = (Int8(n.x), Int8(n.y), Int8(n.z))
         }
         var p: SIMD3<Double> { SIMD3(Double(x), Double(y), Double(z)) }
+        /// It is somewhere.
+        var isThere: Bool { (x + y + z).isFinite }
     }
     var corners: [Corner] = []
     /// Where the triangles go that are made now.
@@ -96,7 +100,7 @@ nonisolated struct BridgeMesh {
     ///   - isLong: the long ones, or the others
     ///   - swaps: what something else may stand for, the first eight digits of the ids: these are there both ways (`Swap`)
     ///   - without: what it stands for from the beginning
-    ///   - isWhole: false: only its first layer, which is all there is to see from afar
+    ///   - isWhole: false: only its first layer, which is all there is to see from afar, and in that all is as plain as it looks there
     init(_ index: BridgeIndex, _ key: TileKey, isLong: Bool, swaps: Set<UInt32> = [], without: Set<UInt32> = [], isWhole: Bool = true, land: @escaping Land) {
         let n = Double(1 << Int(key.level)), y = (Double(key.y) + 0.5) / n
         frame = LocalFrame(CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: (Double(key.x) + 0.5) / n * 360 - 180))
@@ -337,6 +341,26 @@ nonisolated struct BridgeMesh {
             for i in sides.indices { let s = atEnd ? length - along[i] : along[i]; if s < from { sides[i] += (to - (atEnd ? was.last! : was[0])) * (1 - s / from) } }
         }
 
+        /// The same line without the points it does not need: neither it nor its edges are anywhere further from where they were than so many metres to a side, and up or down. (Metres along it stay what they were.)
+        mutating func thin(flat: Double, high: Double) {
+            let n = points.count
+            guard n > 2 else { return }
+            var keep = [Bool](repeating: false, count: n), parts = [(0, n - 1)]
+            (keep[0], keep[n - 1]) = (true, true)
+            while let (a, b) = parts.popLast() {
+                guard b - a > 1 else { continue }
+                let p = points[a], d = points[b] - p, s = sides[a], w = sides[b] - s, long = along[b] - along[a]
+                var worst = 1.0, at = 0
+                for k in a + 1..<b {
+                    let t = (along[k] - along[a]) / long, v = points[k] - p - d * t, u = simd_abs(sides[k] - s - w * t), off = max(simd_length(SIMD2(v.x, v.y)) / flat, abs(v.z) / high, max(u.x, u.y) / flat)
+                    if off > worst { (worst, at) = (off, k) }
+                }
+                if at > 0 { keep[at] = true; parts.append((a, at)); parts.append((at, b)) }
+            }
+            guard keep.contains(false) else { return }
+            let left = points.indices.filter { keep[$0] }
+            (points, sides, along) = (left.map { points[$0] }, left.map { sides[$0] }, left.map { along[$0] })
+        }
         /// The same line with points at these distances, too.
         mutating func add(_ at: [Double]) {
             let new = at.filter { $0 > 0.05 && $0 < length - 0.05 }.sorted()
@@ -366,6 +390,12 @@ nonisolated struct BridgeMesh {
 
     private mutating func pack() {
         made = []
+        // (a file may have what no bridge has, as an arch between two feet at one place: nothing is drawn of what is nowhere)
+        if corners.contains(where: { !$0.isThere }) {
+            let any = corners.firstIndex { $0.isThere }
+            for t in stride(from: 0, to: indices.count, by: 3) where (0..<3).contains(where: { !corners[Int(indices[t + $0])].isThere }) { for k in 0..<3 { indices[t + k] = UInt32(any ?? 0) } }
+            if let any { for i in corners.indices where !corners[i].isThere { corners[i] = corners[any] } } else { (indices, runs, swaps) = ([], [], []) }
+        }
         guard !indices.isEmpty else { return }
         for c in corners { low = simd_min(low, c.p); high = simd_max(high, c.p) }
         base = ((low.z + high.z) / 2).rounded()

@@ -24,6 +24,8 @@ nonisolated extension BridgeJoints {
     private static let blunt = 1.2
     /// Metres of a deck that are left between its two ends, at the least.
     private static let left = 8.0
+    /// Metres a slip road is long, at the least: what is shorter is the way round a corner of a crossing. And metres it may still be beside the carriageway's middle where its hook begins.
+    private static let shortest = 30.0, furthest = 24.0
     /// Metres before its end within which it turns.
     private static let hook = 45.0
 
@@ -77,7 +79,7 @@ nonisolated extension BridgeJoints {
     private func slip(_ i: Int, _ e: Int) -> Lane? {
         guard partner(i, e) == nil else { return nil }
         let mine = deck(i), whole = mine.line.length, tip = inward(i, e).at, sign = e == 0 ? -1.0 : 1, isBank = file.pieces[i].structure.isBank
-        guard whole > Self.left + 10 else { return nil }
+        guard whole > Self.shortest else { return nil }
         /// So many metres before its end, and which way it runs out there.
         func run(_ s: Double) -> (p: SIMD3<Double>, d: SIMD2<Double>, sides: SIMD2<Double>) {
             let a = mine.line.at(e == 0 ? s : whole - s)
@@ -108,9 +110,9 @@ nonisolated extension BridgeJoints {
             let r = run(s), a = place(SIMD2(r.p.x, r.p.y)).a
             return (s, acos(min(1, max(-1, simd_dot(r.d, axis.at(a).d)))))
         }
-        guard let least = turned.map(\.angle).min(), least < 0.6, turned.prefix(8).map(\.angle).max()! > least + 0.35, let start = turned.first(where: { $0.angle < least + 0.17 }) else { return nil }
+        guard let least = turned.map(\.angle).min(), least < 0.6, turned.prefix(8).map(\.angle).max()! > least + 0.35, let start = turned.first(where: { $0.angle < least + 0.1 }) else { return nil }
         let r = run(start.s), at = place(SIMD2(r.p.x, r.p.y))
-        guard at.a > 0.5 else { return nil }
+        guard at.a > 0.5, abs(at.x) < Self.furthest else { return nil }
         let side = at.x > 0 ? 1.0 : -1, y0 = abs(at.x), d = axis.at(at.a).d
         let inner = at.x > 0 ? r.sides.x : r.sides.y, outer = at.x > 0 ? r.sides.y : r.sides.x, onto = Set(on.pieces + from.pieces)
         let slope = min(0, simd_dot(r.d, SIMD2(d.y, -d.x)) * side / max(0.3, simd_dot(r.d, d))), node = place(tip).a, above = r.p.z - mine.sink - axis.at(at.a).p.z - Self.above

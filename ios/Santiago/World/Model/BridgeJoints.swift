@@ -21,6 +21,8 @@ nonisolated struct BridgeJoints {
         /// … and at which it lies in the other one.
         var cut: Double
         var left: [SIMD3<Double>], right: [SIMD3<Double>], edge: [SIMD3<Double>], lip: [SIMD3<Double>]
+        /// Where the other one's edge bends away between the two corners, as from a road that forks: its own last edge, straight from one to the other. What lies between the two is its own, too.
+        var gap: [SIMD3<Double>]?
     }
 
     /// Metres from the middle of the edge to the end of the round, where they meet at a right angle.
@@ -286,14 +288,14 @@ nonisolated struct BridgeJoints {
         let end = place(least, 0)
         guard abs(Self.inside(SIMD2(end.x, end.y), others).top - end.z) < Self.step, least <= 0 || stride(from: first, to: least, by: 0.5).allSatisfy({ lies($0, on: others) }) else { return nil }
         let straight = max(1, Int((abs((l.cut + l.round) - (r.cut + r.round)) / 4).rounded(.up))), bend = 4
-        func edge(_ c: (cut: Double, round: Double, end: SIMD2<Double>), _ x: Double) -> [SIMD3<Double>] {
+        func outline(_ c: (cut: Double, round: Double, end: SIMD2<Double>), _ x: Double) -> [SIMD3<Double>] {
             let a = c.cut + c.round, p = place(a, x), q = place(c.cut, x)
             return (0...straight).map { place(from + (a - from) * Double($0) / Double(straight), x) } + (1...bend).map { k in
                 let t = Double(k) / Double(bend), m = SIMD2(p.x, p.y) * (1 - t) * (1 - t) + SIMD2(q.x, q.y) * 2 * t * (1 - t) + c.end * t * t
                 return SIMD3(m.x, m.y, p.z + (q.z - p.z) * t)
             }
         }
-        var left = edge(l, -mine.half), right = edge(r, mine.half)
+        var left = outline(l, -mine.half), right = outline(r, mine.half)
         // It comes to the other one's height on the way.
         let n = left.count - 1
         func fit(_ p: SIMD3<Double>, _ k: Int) -> SIMD3<Double> {
@@ -302,15 +304,20 @@ nonisolated struct BridgeJoints {
         }
         for k in 1...n { left[k] = fit(left[k], k); right[k] = fit(right[k], k) }
         let steps = max(2, min(12, Int((simd_distance(left[n], right[n]) / 3).rounded(.up))))
+        // Straight from one corner to the other; and where that lies outside of the other one, for its edge bends away there.
+        let own = (0...steps).map { left[n] + (right[n] - left[n]) * (Double($0) / Double(steps)) }, isShort = own.map { Self.inside(SIMD2($0.x, $0.y), others).deep < -0.5 }
         /// Along the other one's edge, so many metres inside it. (A ring's bulges out between the two corners.)
-        func strip(_ deep: (Double) -> Double) -> [SIMD3<Double>] {
-            (0...steps).map { k in
-                let t = Double(k) / Double(steps), p = left[n] + (right[n] - left[n]) * t
-                var q = SIMD2(p.x, p.y)
-                for _ in 0..<2 { let i = Self.inside(q, others); q += i.to * (deep(t) - i.deep) }
+        func strip(_ deep: (Int) -> Double) -> [SIMD3<Double>] {
+            own.indices.map { k in
+                var q = SIMD2(own[k].x, own[k].y)
+                for _ in 0..<2 { let i = Self.inside(q, others); q += i.to * (deep(k) - i.deep) }
                 return SIMD3(q.x, q.y, Self.inside(q, others).top + Self.above)
             }
         }
-        return Mouth(from: from, cut: max(l.cut, r.cut), left: left, right: right, edge: strip { -0.5 * sin($0 * .pi) }, lip: strip { _ in Self.lip })
+        // (in the corner of two that bend it goes in further, or that would stay open)
+        let edge = strip { -0.5 * sin(Double($0) / Double(steps) * .pi) }
+        var out = Mouth(from: from, cut: max(l.cut, r.cut), left: left, right: right, edge: edge, lip: strip { isShort[$0] ? 2 * Self.lip : Self.lip })
+        if isShort.contains(true) { out.gap = own.indices.map { isShort[$0] ? own[$0] : edge[$0] } }
+        return out
     }
 }
