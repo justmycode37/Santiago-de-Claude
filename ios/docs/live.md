@@ -139,7 +139,8 @@ Notifications capability; without it they are ordinary notifications. Settings: 
 Group. Clocks and the bar run by themselves (`Text(timerInterval:)`, `ProgressView(timerInterval:)`). What is said goes out at once,
 distances every 5 s at most, and after 4 minutes without an update it says that it is old. Its buttons are `LiveActivityIntent`s that run in the app
 (`TripActivityActions`): **Next** shows the step after for 15 s, **End** ends following. iOS ends an activity after 8 hours, and lets a new one start only
-with the app on screen.
+with the app on screen. It is asked for away from the main thread, for iOS may take seconds to refuse; after a refusal (or with Live Activities switched off in Settings) it is
+asked again after 10 s, then 20 s and so on up to 10 minutes, and at once when the app comes to the front or a new journey begins (`ActivityAsks`).
 
 The times it runs by are given in the phone's clock, which may be off (`ClockShift`, `TripNow.onPhone`); what is written is the timetable's.
 
