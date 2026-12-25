@@ -25,13 +25,15 @@ final class Outdoors {
         bikeTrip = trip(bike)
         skiPlaces = SportPlaceActions(app: app, store: ski)
         bikePlaces = SportPlaceActions(app: app, store: bike)
+        hikes.walkKmh = { app.settings.settings.walkKmh }
+        hikes.recentFixes = { app.location.recentFixes.compactMap(LiveFix.init) }
     }
 
     /// What the ski and bike add-ons want the position for: your dot on the right run, and the day that is measured. (Roughly known it says
     /// nothing of either.)
     func locationNeeds(isPrecise: Bool) -> Set<LocationNeed> {
         guard isPrecise else { return [] }
-        return [ski, bike].reduce(into: []) { needs, s in
+        return [ski, bike].reduce(into: hikes.isAround && !app.map.isAway ? [.measure] : []) { needs, s in
             if s.showsYou, !app.map.isAway || openMap != nil { needs.insert(.measure) }
             switch s.watching {
             case .measure: needs.insert(.record)
@@ -47,6 +49,7 @@ final class Outdoors {
             guard let self, let location, let fix = LiveFix(l) else { return }
             let height = l.verticalAccuracy > 0 && l.verticalAccuracy <= 30 ? l.altitude : nil, age = -l.timestamp.timeIntervalSinceNow
             for s in [ski, bike] { s.position(fix, height: height, ageS: age, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
+            hikes.position(fix)
             location.want(locationNeeds(isPrecise: location.isPrecise), for: "outdoors")
         }
         // (it also ends by its time, when no fix comes)

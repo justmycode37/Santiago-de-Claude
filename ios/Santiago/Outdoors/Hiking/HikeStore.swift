@@ -51,6 +51,20 @@ final class HikeStore {
     var touched: HikeProfile.Sample? { didSet { if (touched != nil) != isTouched { isTouched.toggle() } } }
     private(set) var isTouched = false
 
+    // MARK: While you walk it
+
+    /// How far you are along the hike shown; nil while you are not on its trail.
+    private(set) var underway: HikeNow?
+    /// You are where the hike shown is: the position is wanted as exactly as it goes (`Outdoors.locationNeeds`).
+    private(set) var isAround = false
+    /// The trail of the hike shown and the walk along it so far. Only in memory; kept when the page is closed, for when it is opened again.
+    @ObservationIgnored private var trek: (hike: Hike, line: HikeLine, walk: HikeWalk?)?
+    /// The walking speed of Settings, and the time.
+    @ObservationIgnored var walkKmh: () -> Double = { Settings().walkKmh }
+    @ObservationIgnored var now: () -> Date = { AppClock.now }
+    /// The fixes of the last minutes: with them a hike that is opened on its trail says at once how far you are.
+    @ObservationIgnored var recentFixes: () -> [LiveFix] = { [] }
+
     /// What went wrong, to say once; the screen clears it.
     var message: String?
     /// A file opened from another app while the add-on is off: read once it is on.
@@ -184,18 +198,20 @@ final class HikeStore {
         shown = hike
         fit += 1
         measure(hike)
+        setOut(on: hike)
     }
 
     /// Back to the list, and off the map.
     func close() {
         opening?.cancel()
         measuring?.cancel()
-        (shown, isLoading, heights, touched) = (nil, false, .loading, nil)
+        (shown, isLoading, heights, touched, underway, isAround) = (nil, false, .loading, nil, nil, false)
         look()
     }
 
     private func measure(_ hike: Hike) {
         measuring?.cancel()
+        defer { look(at: now()) }
         let own = HikeProfile.own(hike)
         if let own, HikeProfile.isEnough(hike) { heights = .known(own); return }
         heights = .loading
@@ -203,6 +219,7 @@ final class HikeStore {
             let measured = await Self.heights(hike, fetch)
             guard let self, !Task.isCancelled else { return }
             heights = (measured ?? own).map(Heights.known) ?? .none
+            look(at: now())
         }
     }
 
@@ -219,6 +236,35 @@ final class HikeStore {
         guard !hike.isYours || change({ $0.map { $0.id == hike.id ? flipped : $0 } }, of: hike.id, failing: String(localized: "Could not save that on this device.")) else { return }
         (shown, touched) = (flipped, nil)
         if let profile { heights = .known(profile.reversed) } else if heights == .loading { measure(flipped) }
+        setOut(on: flipped)
+    }
+
+    private func setOut(on hike: Hike) {
+        if trek?.hike.id != hike.id || trek?.hike.points != hike.points { (trek, isAround) = (HikeLine(hike).map { (hike, $0, nil) }, false) }
+        for fix in recentFixes() { step(fix) }
+        look(at: now())
+    }
+
+    /// Every fix, also those that come with the phone locked while a journey is followed.
+    func position(_ fix: LiveFix) {
+        guard shown != nil, trek != nil else { return }
+        step(fix)
+        look(at: now())
+    }
+
+    private func step(_ fix: LiveFix) {
+        guard let t = trek else { return }
+        trek?.walk = HikeWalk.follow(t.line, t.walk, fix)
+        let around = t.line.isAround(fix.coordinate)
+        if around != isAround { isAround = around }
+    }
+
+    /// The time goes on, also where no fix comes: the arrival moves, or it is no longer known where you are. Says whether a fix is missing.
+    @discardableResult func look(at time: Date) -> Bool {
+        var next: HikeNow?
+        if let shown, let t = trek, let walk = t.walk { next = .of(shown, t.line, walk, profile: profile, walkKmh: walkKmh(), now: time) }
+        if next != underway { underway = next }
+        return next == .waiting
     }
 
     /// "Delete “X” from this device?"
