@@ -11,11 +11,13 @@ nonisolated struct WorldLine: Sendable, Equatable {
     var tunnels: [ClosedRange<Double>] = []
     /// Where it goes over the floors of a station: so high over the ground at the ends of the stretch, or under it.
     var floors: [WalkFloors] = []
+    /// Drawn instead of the line itself: these, on its floors.
+    var marks: WalkFloors.Marks?
     /// What it goes on: over a valley the bridges for that carry it.
     var on = WorldWay.path
 
     static func == (a: Self, b: Self) -> Bool {
-        a.trim == b.trim && a.tunnels == b.tunnels && a.floors == b.floors && a.on == b.on && a.ways.count == b.ways.count
+        a.trim == b.trim && a.tunnels == b.tunnels && a.floors == b.floors && a.marks == b.marks && a.on == b.on && a.ways.count == b.ways.count
             && zip(a.ways, b.ways).allSatisfy { p, q in p.count == q.count && zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude } }
     }
 }
@@ -102,6 +104,10 @@ nonisolated struct WorldLines: Sendable {
             if f.starts || f.ends { (ends[0].isOnGround, ends[1].isOnGround) = (f.starts, f.ends) }
             return Tunnel(from: f.range.lowerBound * all, to: f.range.upperBound * all, line: index, portals: ends, floors: f.steps.map { SIMD2($0.x * all, $0.y) })
         }
+        if let marks = line.marks {
+            for (i, t) in tunnels.enumerated().dropFirst(first) { draw(marks, on: t, i, along, metre: frame.metre, drawn: from...to) }
+            return
+        }
         /// Portals and the ends of the drawn part are corners whatever the distance.
         let fixed = ([from, to] + tunnels[first...].flatMap { [$0.from, $0.to] + $0.floors.map(\.x) }).filter { $0 >= from && $0 <= to }.sorted()
         var next = 0, done = 0.0, last = -Double.infinity, isFirst = true
@@ -134,6 +140,25 @@ nonisolated struct WorldLines: Sendable {
             }
         }
         if let e = p.last { put(e, min(all, to)) }
+    }
+
+    /// - Parameter t: a stretch over floors, the `tunnel`th
+    private mutating func draw(_ marks: WalkFloors.Marks, on t: Tunnel, _ tunnel: Int, _ along: (Double) -> SIMD2<Double>, metre: Double, drawn: ClosedRange<Double>) {
+        /// Points beside the line, ahead and to the right, metres.
+        let places: [Double], points: [SIMD2<Double>]
+        switch marks {
+        case .treads(let half): (places, points) = (WalkFloors.treads(t.floors), [SIMD2(0, -half), SIMD2(0, half)])
+        case .arrows(let every, let arm):
+            let back = arm * (0.5 - cos(0.62)), side = arm * sin(0.62)
+            (places, points) = (WalkFloors.arrows(t.floors, every: every), [SIMD2(back, -side), SIMD2(arm / 2, 0), SIMD2(back, side)])
+        }
+        for s in places where drawn.contains(s) {
+            let at = along(s), d = along(min(s + 0.05, t.to)) - along(max(s - 0.05, t.from)), l = simd_length(d)
+            guard l > 0 else { continue }
+            for (n, p) in points.enumerated() {
+                corners.append(Corner(at: at + (d * p.x + SIMD2(-d.y, d.x) * p.y) * (metre / l), along: s, line: t.line, starts: n == 0, tunnel: tunnel))
+            }
+        }
     }
 
     /// How far a corner is off the straight line between its neighbours.

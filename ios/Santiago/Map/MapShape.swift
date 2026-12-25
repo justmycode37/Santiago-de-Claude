@@ -8,6 +8,8 @@ struct MapShape: Identifiable, Equatable {
         case line([CLLocationCoordinate2D])
         /// Several lines drawn as one (cheaper than a shape each).
         case lines([[CLLocationCoordinate2D]])
+        /// The treads or arrows on the `floors` of such a line: only in the world in 3D.
+        case marks([CLLocationCoordinate2D], WalkFloors.Marks)
         case area([CLLocationCoordinate2D], holes: [[CLLocationCoordinate2D]] = [])
         case circle(CLLocationCoordinate2D, radius: Double)
         /// Pictures of a web map (`MapTiles`).
@@ -64,6 +66,7 @@ struct MapShape: Identifiable, Equatable {
         switch (geometry, b.geometry) {
         case (.line(let p), .line(let q)): return same(p, q)
         case (.lines(let p), .lines(let q)): return sameAll(p, q)
+        case (.marks(let p, let m), .marks(let q, let n)): return same(p, q) && m == n
         case (.area(let p, let h), .area(let q, let k)): return same(p, q) && sameAll(h, k)
         case (.circle(let p, let r), .circle(let q, let s)): return same([p], [q]) && r == s
         case (.tiles(let p), .tiles(let q)): return p == q
@@ -78,7 +81,7 @@ struct MapShape: Identifiable, Equatable {
         case .lines(let l): MapOutline(lines: l)
         case .area(let c, let holes): MapOutline(rings: [c] + holes)
         case .circle(let c, let r): MapOutline(rings: [MapOutline.circle(c, radius: r)])
-        case .tiles: MapOutline()
+        case .marks, .tiles: MapOutline()
         }
     }
 }
@@ -128,7 +131,7 @@ final class PlacedShape {
     /// (one with an edge has a layer more)
     private func kind(_ s: MapShape) -> Int {
         switch s.geometry {
-        case .line, .lines: 0
+        case .line, .lines, .marks: 0
         case .area, .circle: s.stroke == nil ? 1 : 2
         case .tiles: 3
         }
@@ -149,7 +152,7 @@ final class PlacedShape {
                 .coordinateBounds: NSValue(mlnCoordinateBounds: MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: t.box.south, longitude: t.box.west),
                                                                                     ne: CLLocationCoordinate2D(latitude: t.box.north, longitude: t.box.east)))])
             layers = [MLNRasterStyleLayer(identifier: id, source: source)]
-        case .line, .lines:
+        case .line, .lines, .marks:
             source = MLNShapeSource(identifier: id, shape: drawing, options: nil)
             layers = [MLNLineStyleLayer(identifier: id, source: source)]
         case .area, .circle:

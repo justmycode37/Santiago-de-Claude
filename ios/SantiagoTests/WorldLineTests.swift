@@ -152,6 +152,18 @@ struct WorldLineTests {
         #expect(z.last == 494 && z.first == 500)
     }
 
+    /// Treads lie across the walk, arrows point along it, at the height of their floor.
+    @Test func marksLieOnTheFloor() throws {
+        let floors = WalkFloors(range: 0.1...0.9, steps: [SIMD2(0.1, 0), SIMD2(0.13, -3), SIMD2(0.87, -3), SIMD2(0.9, 0)])
+        func marks(_ m: WalkFloors.Marks) -> WorldLines { Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(100, 0)]], floors: [floors], marks: m)) }
+        let frame = LocalFrame(Self.bern), treads = marks(.treads(half: 2)), arrows = marks(.arrows(every: 20, arm: 2))
+        #expect(treads.corners.count == 12 && treads.corners.count(where: \.starts) == 6)
+        let (a, b) = (frame.metres(WorldLines.place(treads.corners[0].at)), frame.metres(WorldLines.place(treads.corners[1].at)))
+        #expect(abs(a.x - b.x) < 0.01 && abs(abs(a.y - b.y) - 4) < 0.02)
+        let p = arrows.corners.prefix(3).map { frame.metres(WorldLines.place($0.at)) }, z = arrows.heights(arrows.corners.map { _ in 700 }) { _, _, _ in 500 }
+        #expect(arrows.corners.count == 12 && p[1].x > p[0].x + 1 && abs(p[0].x - p[2].x) < 0.01 && z.allSatisfy { $0 == 497 })
+    }
+
     // MARK: Drawn
 
     private static func line(_ way: WorldLine, _ colour: SIMD4<Float> = SIMD4(0, 0, 1, 1), width: Double = 8, dash: [Double]? = nil) -> LinePart.Line {

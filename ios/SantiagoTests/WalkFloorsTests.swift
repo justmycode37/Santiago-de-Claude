@@ -32,6 +32,21 @@ struct WalkFloorsTests {
         #expect(!f[0].starts && f[0].ends && f[0].range == 0...1 && f[0].steps.first?.y == -8 && f[0].steps.last?.y == 0)
     }
 
+    /// 4 m down are five steps of 80 cm, so four treads between them; none in a lift (the web's stairTreads).
+    @Test func stairsHaveTreads() {
+        let stairs = [SIMD2(0.0, 0.0), SIMD2(100, 0), SIMD2(106.6, -4), SIMD2(200, -4), SIMD2(200.05, 0), SIMD2(300, 0)], t = WalkFloors.treads(stairs)
+        #expect(t.count == 4 && zip(t, [101.32, 102.64, 103.96, 105.28]).allSatisfy { abs($0 - $1) < 0.001 }, "\(t)")
+        // (two flights that go on in one direction are one)
+        #expect(WalkFloors.treads([SIMD2(0, 0), SIMD2(2, 1.5), SIMD2(6, 3)]).map { ($0 * 100).rounded() / 100 } == [1, 2, 4])
+        #expect(WalkFloors.treads([SIMD2(0, 0), SIMD2(1, 0.5)]).isEmpty)
+    }
+
+    /// Only on the level, half a gap after a flight of stairs.
+    @Test func arrowsAreOnTheLevel() {
+        #expect(WalkFloors.arrows([SIMD2(0, 0), SIMD2(24, 0), SIMD2(34, -4), SIMD2(60, -4)], every: 10) == [5, 15, 39, 49, 59])
+        #expect(WalkFloors.arrows([], every: 10).isEmpty && WalkFloors.arrows([SIMD2(0, 0), SIMD2(3, 0)], every: 10).isEmpty)
+    }
+
     @Test func aLiftGoesStraightUp() throws {
         let f = Self.floors([0, 0, 2, 2], [0, 50, 52, 100], lifts: [1])
         try #require(f.count == 1)

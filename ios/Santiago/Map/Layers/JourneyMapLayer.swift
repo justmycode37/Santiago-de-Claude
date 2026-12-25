@@ -23,7 +23,7 @@ final class JourneyMapLayer: MapLayer {
     /// It is drawn as on a plan.
     private var isPlan = false
     /// How the lines were drawn last.
-    private var drawnPlan = false, drawn3D = false
+    private var drawnPlan = false, drawn3D = false, drawnZoom = 0.0
     private var focus: Int?
     private var endName = ""
     /// The stops on the way that were asked for, and the trip of the friend who is joined.
@@ -70,7 +70,12 @@ final class JourneyMapLayer: MapLayer {
         surface?.setPlan(isPlan)
         findTunnels()
         findFloors()
-        if (isPlan, is3D) != (drawnPlan, drawn3D) { drawLines() }
+        if (isPlan, is3D) != (drawnPlan, drawn3D) || markZoom != drawnZoom { drawLines() }
+    }
+    /// What the marks on a station's floors are sized for: each half step, as they are metres in size.
+    private var markZoom: Double {
+        guard is3D, parts?.lines.contains(where: { $0.floors != nil }) == true, let z = surface?.viewport?.zoom else { return 0 }
+        return (z * 2).rounded() / 2
     }
 
     /// The chosen journey while the sheet shows journeys; the followed one over its own screen, and whatever else the sheet shows.
@@ -182,7 +187,7 @@ final class JourneyMapLayer: MapLayer {
     }
 
     private func drawLines() {
-        (drawnPlan, drawn3D) = (isPlan, is3D)
+        (drawnPlan, drawn3D, drawnZoom) = (isPlan, is3D, markZoom)
         guard let parts else { surface?.setShapes([]); return }
         var shapes = friend.enumerated().map { n, line in
             MapShape(id: "friend\(n)", geometry: .line(line), stroke: Self.friendInk, width: Self.wide(4, 6), alpha: 1, dash: [1.6, 1.4], cap: .butt, band: .journey, order: 0)
@@ -190,9 +195,9 @@ final class JourneyMapLayer: MapLayer {
         for l in parts.lines {
             let under = tunnels[l.id] ?? [], cut = l.pieces(tunnels: isPlan || is3D ? [] : under), floors = floors(of: l)
             /// - Parameter inTunnels: only there, or only elsewhere
-            func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, inTunnels: Bool? = nil, from: Double = 0) {
+            func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, inTunnels: Bool? = nil, from: Double = 0, marks: WalkFloors.Marks? = nil) {
                 shapes += cut.filter { inTunnels == nil || $0.isUnder == inTunnels }.map { p, _ in
-                    MapShape(id: "\(l.id)\(name)\(p.id)", geometry: .line(l.coordinates), stroke: color, width: width,
+                    MapShape(id: "\(l.id)\(name)\(p.id)", geometry: marks.map { .marks(l.coordinates, $0) } ?? .line(l.coordinates), stroke: color, width: width,
                              alpha: JourneyMapParts.strength(done: p.isDone, step: l.step, focus: focus, dim: dim, on: on),
                              dash: dash, cap: dash == nil ? .round : .butt, band: .journey, trim: p.trim, tunnels: is3D ? under : [], floors: floors, on: l.way, zooms: ZoomSpan(from: from), order: order)
                 }
@@ -206,6 +211,12 @@ final class JourneyMapLayer: MapLayer {
             case .walk, .under:
                 add("edge", Self.walkEdge, Self.wide(5, 10.5), dim: 0.3, on: 0.75, order: 3)
                 if l.kind == .walk { add("line", Self.walk, Self.wide(3.5, 8), order: 4) } else { add("line", Self.walkUnder, Self.wide(3.5, 8), order: 5, dash: floors.isEmpty ? [2.5, 0.85] : nil) }
+                if !floors.isEmpty, drawnZoom > 0, let at = l.coordinates.first {
+                    let point = MapZoom.metresPerPoint(zoom: drawnZoom, latitude: at.latitude)
+                    add("treads", Self.walkEdge, 1.4, on: 0.8, order: 5.5, marks: .treads(half: Self.wide(3.5, 8).value(at: drawnZoom) / 2 * point))
+                    add("arrows", Self.walkEdge, ZoomCurve([(14.5, 1.44), (17, 2.4)]), order: 5.6,
+                        marks: .arrows(every: Self.arrowsApart.value(at: drawnZoom) * point, arm: 6 * Self.arrowScale.value(at: drawnZoom) * point))
+                }
             case .guess: add("line", Self.walk, Self.wide(3.5, 8), order: 6, dash: [1, 1.2])
             // (a roof is a thin line on the walk)
             case .covered: add("roof", Self.walkEdge, Self.wide(1, 2.2), dim: 0.3, on: 0.8, order: 7, dash: [2, 2], from: 15)
@@ -213,6 +224,8 @@ final class JourneyMapLayer: MapLayer {
         }
         surface?.setShapes(shapes)
     }
+    /// Points between two arrows of a walk, and how large they are.
+    private static let arrowsApart = ZoomCurve([(14.5, 18), (18, 30)]), arrowScale = ZoomCurve([(14.5, 0.6), (17, 1)])
     private static func wide(_ far: Double, _ near: Double) -> ZoomCurve { ZoomCurve([(10, far), (17, near)]) }
 
     /// The outline of a line, light and dark: one colour for each line, so that an unchanged outline is equal to the last one.
@@ -267,14 +280,14 @@ final class JourneyMapLayer: MapLayer {
         }
         if z >= 14.5 {
             // which way the walk goes, on its line
-            let every = ZoomCurve([(14.5, 18), (18, 30)]).value(at: z) * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
+            let every = Self.arrowsApart.value(at: z) * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
             for l in parts.lines where l.kind == .walk || l.kind == .under {
-                // (they lie on the ground, and it does not)
+                // (there they are drawn with the line)
                 let floors = floors(of: l)
                 for a in JourneyMapParts.arrows(l.coordinates, every: every, in: box) where !floors.contains(where: { $0.range.contains(a.share) }) {
                     var m = MapMarker(id: "arrow\(l.id).\(a.n)", coordinate: a.coordinate, icon: .arrow)
                     m.band = .journey
-                    m.scale = ZoomCurve([(14.5, 0.6), (17, 1)])
+                    m.scale = Self.arrowScale
                     m.rotation = a.bearing
                     m.alpha = strength(l.step, a.share <= l.passed)
                     out.append(m)
