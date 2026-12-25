@@ -126,6 +126,9 @@ nonisolated enum RideProfile {
     /// How steep they climb at most, metres a metre, where the survey does not say that it is steeper.
     static func steepest(_ m: Kante_V1_Mode) -> Double { switch m { case .rail: 0.04; case .tram, .metro: 0.08; case .funicular, .rack: 0.5; default: 0.15 } }
 
+    /// Land that is more metres off than this is rough: more than what vehicles count as nearer than they are makes good (`before`, 5 m at most, 1.3 times as much as it is off).
+    private static let rough = 3.9
+
     /// The heights of a way on what is drawn in a part of it; beyond, the survey's own. nil: nothing is known.
     static func heights(_ t: RideTrack, _ g: RideGround, in window: Range<Int>) -> (heights: [Float], under: [Bool])? {
         let n = t.places.count, step = WayHeights.step, onRails = RideTrack.runsOnRails(t.mode), window = window.clamped(to: 0..<n)
@@ -154,10 +157,9 @@ nonisolated enum RideProfile {
             i = j
         }
         let stiff = onRails ? 36.0 : 3.0
-        var over = solve(want, sure, stiff)
-        // What lies far off from what is round it (the land over a portal, a wall, a hole the survey of the land has) counts less.
-        for _ in 0..<3 { over = solve(want, sure.indices.map { sure[$0] < 5 ? sure[$0] * min(1, 0.4 / max(0.01, abs(want[$0] - over[$0]))) : sure[$0] }, stiff) }
-        var h = zip(base, over).map(+)
+        // (what is sure by 1 lies on the land, or where no track is known on a deck, which knows its height)
+        let isRough = want.indices.map { k in onRails && sure[k] == 1 && g.land(t.places[k]).map { $0.off > rough && abs($0.sea - want[k] - base[k]) < 0.01 } == true }
+        var h = zip(base, even(want, sure, stiff)).map(+)
         // As steep as the survey is over 200 m (a funicular's: over 40 m, its slope changes at once), and a little more; without one, as a good part of the land and decks it goes over near here is: a single step in them is none of the road's.
         let most = steepest(t.mode), slopes = h.indices.dropLast().map { k in abs((t.sea[k].isNaN || t.sea[k + 1].isNaN ? want[k + 1] + base[k + 1] - want[k] - base[k] : base[k + 1] - base[k]) / step) }
         let steep = h.indices.map { k -> Double in
@@ -165,6 +167,27 @@ nonisolated enum RideProfile {
             if !t.sea[k].isNaN, t.mode != .funicular { let a = max(0, k - 20), b = min(n - 1, k + 20); return min(1.3, max(most, abs(base[b] - base[a]) / (Double(b - a) * step) * 1.15)) }
             let isSurveyed = !t.sea[k].isNaN, reach = isSurveyed ? 4 : 10, near = slopes[max(0, k - reach)...min(n - 2, k + reach)]
             return min(1.3, max(most, (isSurveyed ? near.max()! : near.sorted()[near.count * 2 / 3]) * 1.15))
+        }
+        // Rough land is tens of metres off, and stays so where nobody looks: what lies on it goes there from what is sure, as steeply as it may, and moves nothing of that. (As one line the ramp between them reached 500 m into a station.)
+        if isRough.contains(true) {
+            // (also where fine land does not count, as in a cut: there it is the survey's height. Rough land that does not count, or none, says nothing)
+            let isFirm = h.indices.map { k in window.contains(k) && sure[k] > 0 && !isRough[k] && (sure[k] >= 1 || g.land(t.places[k]).map { $0.off <= rough } == true) }
+            let own = even(want.indices.map { isFirm[$0] ? want[$0] : 0 }, sure.indices.map { isFirm[$0] ? sure[$0] : 0 }, stiff)
+            var low = [Double](repeating: -.infinity, count: n), high = [Double](repeating: .infinity, count: n)
+            func lead(_ all: some Sequence<Int>) {
+                var last: Int?
+                for k in all {
+                    if isFirm[k] { (low[k], high[k]) = (base[k] + own[k], base[k] + own[k]) } else if let last {
+                        let most = min(steep[k], steep[last]) * step
+                        (low[k], high[k]) = (max(low[k], low[last] - most), min(high[k], high[last] + most))
+                    }
+                    last = k
+                }
+            }
+            lead(h.indices)
+            lead(h.indices.reversed())
+            // (between two that are nearer than it can climb: the middle)
+            for k in h.indices { h[k] = low[k] > high[k] ? (low[k] + high[k]) / 2 : min(max(h[k], low[k]), high[k]) }
         }
         var up = h, down = h
         for k in 1..<max(1, n) { up[k] = min(up[k], up[k - 1] + min(steep[k], steep[k - 1]) * step); down[k] = max(down[k], down[k - 1] - min(steep[k], steep[k - 1]) * step) }
@@ -223,32 +246,46 @@ nonisolated enum RideProfile {
     /// Whether a track that the survey has in a tunnel lies open in what is drawn: no train fits under land that is less than 3 m over its rails, as at a portal or in a cut. (Zürich Stadelhofen's track 3 is none of these: the drawn hill is 9 to 14 m over it.)
     private static func isOpen(_ t: RideTrack, _ g: RideGround, _ i: Int, _ h: Double) -> Bool { g.land(t.places[i]).map { $0.off < 1.5 && $0.sea - h < 3 } ?? false }
 
+    /// For how many places a street may be without its deck: 40 m. In less than that none comes down from a bridge and up to the next one.
+    private static let gap = 8
+
     /// Without a survey: the land and the decks, as one line that takes the fewest steps. What goes under a bridge stays under it.
     private static func free(_ t: RideTrack, _ g: RideGround, _ part: Range<Int>, _ onRails: Bool) -> [Double] {
-        struct State { var sea: Double, cost: Double, from: Int32 }
+        /// `held`: for how many places it has been without the deck it keeps the height of; nil: it lies on the land.
+        struct State { var sea: Double, cost: Double, from: Int32, held: Int? }
         var states: [State] = [], ranges: [Range<Int>] = []
         let easy = steepest(t.mode) * WayHeights.step + 0.3
         for i in part {
             let from = ranges.last ?? 0..<0, first = states.count
-            func add(_ sea: Double, _ own: Double) {
+            func add(_ sea: Double, _ own: Double, held: Int? = nil) {
                 var best = from.isEmpty ? own : .infinity, back: Int32 = -1
                 for j in from { let c = states[j].cost + own + 4 * max(0, abs(sea - states[j].sea) - easy); if c < best { (best, back) = (c, Int32(j)) } }
-                states.append(State(sea: sea, cost: best, from: back))
+                states.append(State(sea: sea, cost: best, from: back, held: held))
             }
-            var isCarried = false
+            var decks: [Double] = []
             // (a wide road's lanes lie metres beside its middle)
-            g.decks(t.places[i], t.toward[i], t.mode) { h, beside in isCarried = true; add(h, min(0.6, beside * 0.06)) }
-            if let l = g.land(t.places[i]) { add(l.sea, isCarried ? 1.2 : 0) }
+            g.decks(t.places[i], t.toward[i], t.mode) { h, beside in decks.append(h); add(h, min(0.6, beside * 0.06), held: 0) }
+            if let l = g.land(t.places[i]) { add(l.sea, decks.isEmpty ? 0 : 1.2) }
+            // Where the drawn street leaves its deck for some metres it stays as high, also over a lower one. That costs more than the land, and more than to stay under a deck, so it is only for what comes to its own again: whoever goes down does so where the deck ends.
+            for j in from { if let held = states[j].held, held < gap, !decks.contains(where: { abs($0 - states[j].sea) <= easy }) { states.append(State(sea: states[j].sea, cost: states[j].cost + 3, from: Int32(j), held: held + 1)) } }
             // (no land yet: what comes after does not hang on it)
             ranges.append(first..<states.count)
         }
         var out = [Double](repeating: .nan, count: part.count), at: Int?
         for k in ranges.indices.reversed() where !ranges[k].isEmpty {
-            let j = at ?? ranges[k].min { states[$0].cost < states[$1].cost }!
+            // (no line ends without its deck: beyond its last one, where no land is known either, nothing is)
+            guard let j = at ?? ranges[k].filter({ states[$0].held ?? 0 == 0 }).min(by: { states[$0].cost < states[$1].cost }) else { continue }
             out[k] = states[j].sea
             at = states[j].from < 0 ? nil : Int(states[j].from)
         }
         return out
+    }
+
+    /// `solve`, but what lies far off from what is round it (the land over a portal, a wall, a hole the survey of the land has) counts less.
+    private static func even(_ want: [Double], _ sure: [Double], _ stiff: Double) -> [Double] {
+        var over = solve(want, sure, stiff)
+        for _ in 0..<3 { over = solve(want, sure.indices.map { sure[$0] < 5 ? sure[$0] * min(1, 0.4 / max(0.01, abs(want[$0] - over[$0]))) : sure[$0] }, stiff) }
+        return over
     }
 
     /// The line that is nearest to what is wanted and bends the least: each height is pulled to its neighbours as `stiff` times as strongly as to a wanted one that is sure by 1.
