@@ -161,7 +161,7 @@ final class BridgePart: WorldPart, WorldDecks {
         for d in draws where (d.shown < 1) == (pass == .fading) {
             guard let slice = d.it.slice else { continue }
             if !isSet { e.setRenderPipelineState(pass == .solid ? solid : fading); isSet = true }
-            var place = frame.standing(d.it.frame, height: d.it.base), shown = d.shown
+            var place = frame.place(d.it.frame, height: d.it.base), shown = d.shown
             place.a = Float(d.it.step)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 3)

@@ -35,6 +35,9 @@ The whole world has one look: every shape, height and place is true, and every e
   The world comes in with one fade of 150–200 ms at 2° of tilt. At that moment it is as flat as the map: **all heights, land and
   buildings, are multiplied by a factor that grows from 0 at 2° to 1 at 15°**, so the land rises as the map tilts and nothing is seen
   double. (Drawn at its full height at once, land 1,500 m above the middle would sit 65 pt off the flat map before any tilt.)
+  On a map that lies flat **the graphics chip still gets a hundredth of all heights** (`WorldFrame.order`), and `clipOf` lays that flat on the screen: so a deck stays above the tracks and its own underside, and a
+  roof above its floor. What is drawn as if it stood nearer to the eye, because the land is only roughly known (`forward`), does so by as much less as the heights are smaller, or a station's tracks (1.25 m and more)
+  would lie over a bridge (0.7 m).
 - **3D comes with the flat map's picture on the land** (`FlatSight`). As soon as there is land, however coarse, and the flat map has drawn a frame with all its tiles, the world is there: it looks as the map just
   did, and rises. The ground's own pictures fade in over it one by one, and the houses grow out of it as they arrive. The picture has no lines, signs or names in it: a layer of ours right above the ground of the
   flat map (`SightLayer`) reads in the map's own pass what is drawn by then, and writes it into a texture. `FlatView` says which place is where in it. Until four fifths of the ground's pictures are there the flat map
