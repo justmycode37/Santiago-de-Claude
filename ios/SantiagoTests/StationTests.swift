@@ -84,7 +84,7 @@ import Testing
 
     /// On a map that lies flat a bridge is still above a station's tracks, which count as nearer to the eye than its deck does: else the middle of Zürich's Hardbrücke was gone while 3D was left.
     @Test(arguments: [false, true]) @MainActor func aBridgeStaysOverTheTracksOnAFlatMap(isDark: Bool) async throws {
-        let file = try #require(try Self.file), stations = StationPart(file: { file }), bridges = BridgePart { (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")).flatMap { BridgeFile($0) } }
+        let file = try #require(try Self.file), stations = StationPart(file: { file }), bridges = BridgePart { .whole }
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(LandPart()); $0.add(bridges); $0.add(stations) }
         let p = try #require(made), camera = p.camera(47.3850, 8.5166, 17, WorldFrame.flat + 0.01) // (tilted no more the world is not drawn, unless it waits for the flat map)
         p.renderer.context.look = isDark ? .dark : .light

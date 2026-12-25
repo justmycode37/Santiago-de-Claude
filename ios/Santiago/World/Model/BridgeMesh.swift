@@ -79,7 +79,8 @@ nonisolated struct BridgeMesh {
     }
 
     private static func sink(_ i: Int, _ w: BridgeFile.Way) -> Double { w == .tram ? 0 : Double(i % 3) * 0.05 }
-    private static func margin(_ w: BridgeFile.Way) -> Double {
+    /// Metres a deck is drawn wider on each side than it was measured.
+    static func margin(_ w: BridgeFile.Way) -> Double {
         switch w { case .rail: 0.8; case .narrow: 0.6; case .motorway: 0.5; case .road: 0.45; case .lane: 0.35; case .path: 0.15; case .stairs: 0.1; case .tram: 0.3 }
     }
     private static func thick(_ w: BridgeFile.Way) -> Double {
@@ -278,6 +279,7 @@ nonisolated struct BridgeMesh {
     ///   - own: the pieces of this very bridge
     private mutating func stand(_ line: Line, _ structure: BridgeFile.Structure, isPath: Bool, isRail: Bool, thick: Double, own: (Int) -> Bool) {
         let l = line.length
+        if structure == .dam { return walls(line, thick: thick) }
         guard l >= 9, line.points.count > 1 else { return }
         var most = 0.0
         for i in 1..<max(2, Int(l / 8)) { most = max(most, clear(line.at(Double(i) * 8).p) - thick) }
@@ -295,6 +297,26 @@ nonisolated struct BridgeMesh {
         let n = Int((l / span).rounded())
         guard n > 1 else { return }
         for i in 1..<n { pier(line.at(l * Double(i) / Double(n)), thick: thick, isPath: isPath, own: own) }
+    }
+
+    /// A dam is closed: a wall down to the land on both sides, and at both ends.
+    private mutating func walls(_ line: Line, thick: Double) {
+        let n = max(1, Int((line.length / 4).rounded(.up)))
+        func add(_ s: Double, _ x: Double, _ out: SIMD2<Double>) {
+            let at = line.at(s), q = SIMD2(at.p.x, at.p.y) + SIMD2(at.d.y, -at.d.x) * x, top = at.p.z - thick + 0.2, floor = min(ground(q) ?? top - 3, top)
+            corners.append((SIMD3(q.x, q.y, top), SIMD3(out.x, out.y, 0), Self.body, 0, 0, top - floor))
+            corners.append((SIMD3(q.x, q.y, floor - 2.5), SIMD3(out.x, out.y, 0), Self.body, 0, 0, -2.5))
+        }
+        for isRight in [false, true] {
+            let first = corners.count
+            for k in 0...n { let s = line.length * Double(k) / Double(n), at = line.at(s); add(s, isRight ? at.sides.y - 0.3 : 0.3 - at.sides.x, SIMD2(at.d.y, -at.d.x) * (isRight ? 1 : -1)) }
+            for k in 0..<n { quad(first + k * 2, first + k * 2 + 1, first + k * 2 + 2, first + k * 2 + 3) }
+        }
+        for s in [0, line.length] {
+            let first = corners.count, at = line.at(s), out = at.d * (s == 0 ? -1 : 1)
+            add(s, 0.3 - at.sides.x, out); add(s, at.sides.y - 0.3, out)
+            quad(first, first + 1, first + 2, first + 3)
+        }
     }
 
     private mutating func pier(_ at: (p: SIMD3<Double>, d: SIMD2<Double>, sides: SIMD2<Double>), thick: Double, isPath: Bool, own: (Int) -> Bool) {

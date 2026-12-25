@@ -15,7 +15,8 @@ nonisolated struct BridgeFile: Sendable {
         func has(_ w: Way) -> Bool { rawValue & 1 << w.rawValue != 0 }
         static let rails = Ways(.rail, .narrow, .tram), roads = Ways(.motorway, .road, .lane), paths = Ways(.path, .stairs, .lane, .road)
     }
-    enum Structure: UInt8, Sendable { case plain, beam, arch, truss, suspension, cable }
+    /// (a dam is no bridge: the track between two of them, where the land's model has it too low)
+    enum Structure: UInt8, Sendable { case plain, beam, arch, truss, suspension, cable, dam }
     /// Of each end, the first and the last.
     struct Ends: Equatable, Sendable { var first = false, last = false }
     /// One line of the survey: a track, a carriageway, a footpath.
@@ -297,7 +298,8 @@ nonisolated struct BridgeIndex: Sendable {
     }
 
     /// A place on a piece: which, metres above the sea, metres beside its middle, metres to its nearer end that meets the land (infinite: neither does), and how well it runs in the direction asked for (0…1).
-    struct Spot: Sendable { var piece: Int, height: Double, beside: Double, toLand: Double, along: Double, end: Int, length: Double }
+    /// `right`: metres its middle lies to the right of where it goes
+    struct Spot: Sendable { var piece: Int, height: Double, beside: Double, toLand: Double, along: Double, end: Int, length: Double, right = 0.0 }
 
     /// Calls `body` with every piece over or under a place, no further than `room` metres beside its edge.
     func each(at p: CLLocationCoordinate2D, toward: SIMD2<Double> = .zero, room: Double = 0, _ body: (Spot) -> Void) {
@@ -309,7 +311,7 @@ nonisolated struct BridgeIndex: Sendable {
             let i = Int(i)
             guard at.x >= low[i].x, at.y >= low[i].y, at.x <= high[i].x, at.y <= high[i].y else { continue }
             let piece = file.pieces[i], r = piece.points, reach = Double(piece.width) / 2 + room
-            var best = Double.infinity, height = 0.0, run = 0.0, here = 0.0, along = 1.0
+            var best = Double.infinity, height = 0.0, run = 0.0, here = 0.0, along = 1.0, right = 0.0
             for j in r.dropLast() {
                 let a = file.points[j], b = file.points[j + 1]
                 let u = (SIMD2(Double(a.x), Double(a.y)) - q) * m, d = SIMD2(Double(b.x &- a.x), Double(b.y &- a.y)) * m, l2 = simd_length_squared(d), l = l2.squareRoot()
@@ -317,12 +319,14 @@ nonisolated struct BridgeIndex: Sendable {
                 if away < best {
                     (best, height, here) = (away, (Double(a.z) + Double(b.z &- a.z) * t) / 100, run + l * t)
                     along = far > 0 && l > 0 ? abs(simd_dot(d, toward)) / (l * far) : 1
+                    let to = u + d * t
+                    right = far > 0 ? (to.x * toward.y - to.y * toward.x) / far : 0
                 }
                 run += l
             }
             guard best <= reach else { continue }
             let first = piece.goesOn.first ? .infinity : here, last = piece.goesOn.last ? .infinity : run - here
-            body(Spot(piece: i, height: height, beside: best, toLand: min(first, last), along: along, end: first <= last ? 0 : 1, length: run))
+            body(Spot(piece: i, height: height, beside: best, toLand: min(first, last), along: along, end: first <= last ? 0 : 1, length: run, right: right))
         }
     }
 
@@ -355,6 +359,22 @@ nonisolated struct BridgeIndex: Sendable {
             if bad < least { (best, least) = (s, bad) }
         }
         return toward == .zero && high - low > 1 ? nil : best
+    }
+
+    /// From where to where the road reaches that something at this height drives on, metres to the right of it (to its left: below 0), as wide as it is drawn: its deck, with those that lie close beside it.
+    func road(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, height: Double) -> ClosedRange<Double>? {
+        var all: [ClosedRange<Double>] = [], own: ClosedRange<Double>?, least = (Double.infinity, Double.infinity)
+        each(at: p, toward: toward, room: 8) { s in
+            let piece = file.pieces[s.piece], half = Double(piece.width) / 2 + BridgeMesh.margin(piece.way), isRoad = BridgeFile.Ways.roads.has(piece.way)
+            // (beyond its end is the land)
+            guard isRoad || piece.way == .tram, abs(s.height - height) < 2, s.toLand > 0, s.along > 0.6 else { return }
+            all.append(s.right - half...s.right + half)
+            // (the one it is on, however wide that is, and not a narrower one whose middle is nearer)
+            if isRoad, s.along > 0.85, case let far = (max(0, s.beside - half), s.beside), far < least { (own, least) = (all.last, far) }
+        }
+        guard var out = own else { return nil }
+        for _ in all { for r in all where r.lowerBound < out.upperBound + 0.3 && r.upperBound > out.lowerBound - 0.3 { out = min(out.lowerBound, r.lowerBound)...max(out.upperBound, r.upperBound) } }
+        return out
     }
 
     /// The same for a way of the timetable's or the traveller's, which is drawn by other people and simplified: beside the deck it is still on it, as far as `beside`

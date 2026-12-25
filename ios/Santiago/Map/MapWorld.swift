@@ -60,6 +60,8 @@ protocol MapWorld: AnyObject {
     func behind(_ now: Bool)
     /// All of the picture is there: the map may sleep, and is there in the first frame again.
     var isWhole: Bool { get }
+    /// It lies over the map, and somewhere its ground has nothing yet, neither a picture of its own nor the flat map's.
+    var isBare: Bool { get }
     /// A finger has stopped the camera on its way.
     func stop()
     /// The most the map may tilt now: with more, the camera would be inside a mountain.
@@ -73,6 +75,7 @@ protocol MapWorld: AnyObject {
 extension MapWorld {
     func behind(_ now: Bool) {}
     var isWhole: Bool { true }
+    var isBare: Bool { false }
     func ground() -> MLNStyleLayer? { nil }
     func drawn(whole: Bool) {}
     func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
