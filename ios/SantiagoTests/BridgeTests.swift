@@ -557,6 +557,222 @@ struct BridgeTests {
         feed.rest()
     }
 
+    /// Evicting a tile via `LandStore.shrink`/`drop` must raise the change-ring floor (`version + 1`) without waking immediately, so a later unrelated distant tile cannot mask the eviction via `changed(since:in:) == false`.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func landStoreEvictionRaisesChangeFloorSoDistantTileCannotMaskEviction() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-evict-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
+        let bridgeData = try Self.file([b1])
+        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+            return level <= 9 ? (tileData, 200) : (Data(), 403)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+        ctx.ground = land
+        let bridges = BridgePart { BridgeFile(bridgeData) }
+        try await bridges.build(gpu)
+
+        let camAt = Self.frame.place(SIMD2(0, 500))
+        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(camAt)
+        func step(_ time: Double, runLand: Bool = true, runBridges: Bool = true) async throws {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time)
+            if runLand { _ = land.prepare(f, ctx) }
+            if runBridges { _ = bridges.prepare(f, ctx) }
+            cmd.commit(); await cmd.completed()
+        }
+
+        // Seed settled z6..z9 land + an explicit z10 tile T under b1.
+        for i in 0..<400 {
+            try await step(1.0 + Double(i) * 0.01, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let b1At = Self.frame.place(SIMD2(0, 1500))
+        let tileT = LandGrid.key(10, b1At)
+        let blobT = try LandMesh(QuantizedMesh(tileData), tileT).blob()
+        let vPre = land.store.version
+        land.store.put(tileT, blobT, gpu, now: { 5.0 }) {}
+        for _ in 0..<400 where land.store.version == vPre { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(land.store.slots[tileT]?.sheet != nil)
+
+        // Mesh square S on tile T at `version == v0`.
+        try await step(10.0, runBridges: true)
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        let v0 = land.store.version
+        #expect(bridges.builds == 1 && land.store.slots[tileT] != nil)
+
+        // Ensure a distant Graubünden z6 root (~150 km away; z6 roots are never dropped by `shrink(to: 0)`) is present, then re-sync S on tile T.
+        let farSpot = CLLocationCoordinate2D(latitude: 46.5, longitude: 9.8)
+        let z6Far = LandGrid.key(6, farSpot)
+        if land.store.slots[z6Far] == nil {
+            let b = try LandMesh(QuantizedMesh(tileData), z6Far).blob()
+            let v = land.store.version
+            land.store.put(z6Far, b, gpu, now: { 10.05 }) {}
+            for _ in 0..<400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
+        }
+        try await step(10.1, runLand: false, runBridges: true)
+        let vMeshed = land.store.version
+        #expect(vMeshed >= v0 && bridges.builds == 1)
+
+        // Advance GPU ring past the 8-frame drop guard without using `tileT`, then evict `tileT` via `shrink(to: 0)`: version must NOT bump.
+        for i in 0..<10 { try await step(10.2 + Double(i) * 0.01, runLand: false, runBridges: false) }
+        land.store.shrink(to: 0, gpu)
+        #expect(land.store.slots[tileT] == nil, "shrink(to: 0) must evict tileT")
+        #expect(land.store.version == vMeshed, "eviction must not bump store.version and cause an immediate wake-up")
+
+        // Now a distant unrelated tile D (z7 child of z6Far, > 100 km away) arrives (`version == vMeshed + 1`, `changes == [(vMeshed + 1, rectD)]`).
+        let tileD = LandGrid.child(z6Far, 1)
+        #expect(!LandGrid.rect(tileD).meets(LandGrid.rect(tileT)))
+        let blobD = try LandMesh(QuantizedMesh(tileData), tileD).blob()
+        land.store.put(tileD, blobD, gpu, now: { 10.4 }) {}
+        for _ in 0..<400 where land.store.version == vMeshed { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(land.store.version == vMeshed + 1)
+
+        // `changed(since: vMeshed, in: tileT.rect)` MUST be `true` (history floor >= vMeshed + 1), NOT `false`!
+        #expect(land.store.changed(since: vMeshed, in: LandGrid.rect(tileT)), "eviction must raise changeFloor so a later distant tile cannot mask the eviction")
+
+        // BridgePart must re-mesh square S off the evicted tile T instead of falsely catching up to `vMeshed + 1`.
+        try await step(10.5, runLand: false, runBridges: true)
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(bridges.builds == 2 && bridges.numbers.making == 0, "square S must re-mesh after tileT was evicted and a distant tile arrived (builds=\(bridges.builds))")
+
+        // After catching up at `vMeshed + 1`, a second distant tile D2 (`vMeshed + 2`) must once again skip S cleanly.
+        let tileD2 = LandGrid.child(z6Far, 3)
+        #expect(!LandGrid.rect(tileD2).meets(LandGrid.rect(tileT)))
+        let blobD2 = try LandMesh(QuantizedMesh(tileData), tileD2).blob()
+        land.store.put(tileD2, blobD2, gpu, now: { 10.6 }) {}
+        for _ in 0..<400 where land.store.version == vMeshed + 1 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(!land.store.changed(since: vMeshed + 1, in: LandGrid.rect(tileT)), "after catching up past changeFloor, later distant tiles must skip S again")
+        feed.rest()
+    }
+
+    /// A distant eviction followed by a distant landing must still let an unrelated settled square catch up without scanning,
+    /// while > 64 equal-version evictions overflowing the ring must raise `changeFloor` so every older square conservatively re-checks.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func landStoreDistantEvictionSkipsUnrelatedSquaresAndOverflowRaisesFloor() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let queue = try #require(device.makeCommandQueue())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-ring-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
+        let bridgeData = try Self.file([b1])
+        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+            return level <= 9 ? (tileData, 200) : (Data(), 403)
+        })
+        let ctx = WorldContext(gpu: gpu, feed: feed)
+        let land = LandPart(pictures: 24 << 20)
+        try await land.build(gpu)
+        ctx.ground = land
+        let bridges = BridgePart { BridgeFile(bridgeData) }
+        try await bridges.build(gpu)
+
+        let camAt = Self.frame.place(SIMD2(0, 500))
+        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let anchor = LocalFrame(camAt)
+        func step(_ time: Double, runLand: Bool = true, runBridges: Bool = true, dt: Double = 0.05) async throws -> Bool {
+            feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time, step: dt)
+            if runLand { _ = land.prepare(f, ctx) }
+            let moving = runBridges ? bridges.prepare(f, ctx) : false
+            cmd.commit(); await cmd.completed()
+            return moving
+        }
+        func putTile(_ k: TileKey, at time: Double) async throws {
+            guard land.store.slots[k] == nil else { return }
+            let blob = try LandMesh(QuantizedMesh(tileData), k).blob()
+            let v = land.store.version
+            land.store.put(k, blob, gpu, now: { time }) {}
+            for _ in 0..<400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
+        }
+
+        // Seed settled z6..z9 land over Bern and build square S (plus let fade finish).
+        for i in 0..<400 {
+            _ = try await step(1.0 + Double(i) * 0.01, runBridges: false)
+            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy, land.lastWishes.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        _ = try await step(10.0, runBridges: true)
+        for _ in 0..<1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        for i in 0..<8 { _ = try await step(10.05 + Double(i) * 0.05, runLand: true, runBridges: true) }
+        #expect(bridges.builds == 1)
+
+        // (a) Distant eviction + distant landing: put a distant z7 tile `farEvict` in Graubünden (~150 km away), let 10 frames pass while Bern stays used via `land.prepare`, evict `farEvict`, then land another distant tile `farLand`.
+        let farSpot = CLLocationCoordinate2D(latitude: 46.5, longitude: 9.8)
+        let z6Far = LandGrid.key(6, farSpot)
+        try await putTile(z6Far, at: 10.5)
+        let farEvict = LandGrid.child(z6Far, 1)
+        let b1Rect = LandGrid.rect(LandGrid.key(10, Self.frame.place(SIMD2(0, 1500))))
+        #expect(!LandGrid.rect(farEvict).meets(b1Rect))
+        try await putTile(farEvict, at: 10.6)
+        _ = try await step(10.7, runLand: true, runBridges: true)
+        let vBeforeEvict = land.store.version
+
+        // Mark Bern slots used over 10 frames while `farEvict` goes stale, then evict `farEvict` alone via `shrink(to: 0)`.
+        for i in 0..<10 { _ = try await step(10.8 + Double(i) * 0.01, runLand: true, runBridges: false) }
+        land.store.shrink(to: 0, gpu)
+        #expect(land.store.slots[farEvict] == nil && land.store.version == vBeforeEvict)
+
+        let farLand = LandGrid.child(z6Far, 3)
+        #expect(!LandGrid.rect(farLand).meets(b1Rect))
+        try await putTile(farLand, at: 11.0)
+        #expect(land.store.version == vBeforeEvict + 1)
+
+        // Distant eviction + distant landing MUST still report `changed == false` for Bern's square S (and `true` over `farEvict`!).
+        #expect(land.store.changed(since: vBeforeEvict, in: LandGrid.rect(farEvict)), "evicted distant tile's own rect must report changed")
+        #expect(!land.store.changed(since: vBeforeEvict, in: b1Rect), "distant eviction + distant landing must NOT mark unrelated Bern square changed")
+        let woke = try await step(11.1, runLand: false, runBridges: true)
+        #expect(!woke && bridges.builds == 1 && bridges.numbers.making == 0, "unrelated square must only catch up without waking or scanning")
+
+        // (b) > 64 equal-version evictions at once: seed a 4-level distant subtree (z7 -> 4 z8 -> 16 z9 -> 64 z10 = 85 tiles > 64), evict all 85 at once at one version, then land 1 distant tile.
+        let z7Sub = LandGrid.child(z6Far, 0)
+        #expect(!LandGrid.rect(z7Sub).meets(b1Rect))
+        try await putTile(z7Sub, at: 12.0)
+        var z8s: [TileKey] = [], z9s: [TileKey] = [], z10s: [TileKey] = []
+        for q8 in 0..<4 {
+            let k8 = LandGrid.child(z7Sub, q8); z8s.append(k8); try await putTile(k8, at: 12.0)
+            for q9 in 0..<4 {
+                let k9 = LandGrid.child(k8, q9); z9s.append(k9); try await putTile(k9, at: 12.0)
+                for q10 in 0..<4 {
+                    let k10 = LandGrid.child(k9, q10); z10s.append(k10); try await putTile(k10, at: 12.0)
+                }
+            }
+        }
+        #expect(z10s.count == 64 && z10s.allSatisfy { land.store.slots[$0] != nil })
+        let vPreOverflow = land.store.version
+        for i in 0..<10 { _ = try await step(12.2 + Double(i) * 0.01, runLand: true, runBridges: false) }
+        land.store.shrink(to: 0, gpu)
+        #expect(land.store.slots[z7Sub] == nil && land.store.version == vPreOverflow, "all 85 distant subtree tiles must evict without bumping version")
+
+        // One distant tile lands (`vPreOverflow + 1`): because > 64 equal-version evictions overflowed the ring, `changeFloor == vPreOverflow + 1`, so EVERY older square (`since <= vPreOverflow`) conservatively sees `changed == true`!
+        let farAfter = LandGrid.child(z6Far, 2)
+        #expect(!LandGrid.rect(farAfter).meets(b1Rect))
+        try await putTile(farAfter, at: 12.5)
+        #expect(land.store.version == vPreOverflow + 1)
+        #expect(land.store.changed(since: vPreOverflow, in: b1Rect), "> 64 equal-version evictions overflowing the ring must raise changeFloor so older squares re-check")
+
+        // A subsequent distant landing (`vPreOverflow + 2`) skips squares caught up at `vPreOverflow + 1`.
+        let farAfter2 = LandGrid.child(farAfter, 0)
+        try await putTile(farAfter2, at: 12.6)
+        #expect(!land.store.changed(since: vPreOverflow + 1, in: b1Rect), "squares at or past changeFloor must skip later distant tiles again")
+        feed.rest()
+    }
+
     /// `LandPart.isSettled` waits for warm off-main `pendingSheets` on `land-gpu` cache hits, and treats failed (HTTP 500) or host-paused (`TileFeed.Busy`) land wishes as settled so bridges are never stuck waiting forever.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func landPartIsSettledWaitsForWarmPendingSheetsAndAllowsFailedOrPausedTiles() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))

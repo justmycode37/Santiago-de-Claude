@@ -69,26 +69,26 @@ final class BridgePart: WorldPart, WorldDecks {
         for n in near {
             let s = standing[n.name] ?? { let s = Standing(LocalFrame(Self.middle(n.name.key))); standing[n.name] = s; return s }()
             (s.away, s.used) = (n.away, turn)
-            guard !s.isMaking, making < Self.parallel else { continue }
+            guard !s.isMaking else { continue }
             let skipped = without[n.name.key] ?? []
             guard var wait = s.upkeep.wait(land.store.version, skipped, now: frame.time) else { continue }
-            if let rect = index.cells[n.name.key]?.rect {
-                let padded = MercatorRect(west: rect.west - wide, north: rect.north - wide, east: rect.east + wide, south: rect.south + wide)
-                if skipped == s.upkeep.asked, !land.store.changed(since: s.upkeep.version, in: padded) {
-                    s.upkeep.catchUp(to: land.store.version)
-                    continue
+            let rect = index.cells[n.name.key]?.rect
+            let padded = rect.map { MercatorRect(west: $0.west - wide, north: $0.north - wide, east: $0.east + wide, south: $0.south + wide) }
+            if let padded, skipped == s.upkeep.asked, !land.store.changed(since: s.upkeep.version, in: padded) {
+                s.upkeep.catchUp(to: land.store.version)
+                continue
+            }
+            guard making < Self.parallel else { continue }
+            if wait > 0, !s.upkeep.isBackedOff, let padded {
+                let isSettled: Bool
+                if let cached = settledCache[n.name.key] {
+                    isSettled = cached
+                } else {
+                    isSettled = land.isSettled(in: padded, feed: world.feed)
+                    settledCache[n.name.key] = isSettled
                 }
-                if wait > 0, !s.upkeep.isBackedOff {
-                    let isSettled: Bool
-                    if let cached = settledCache[n.name.key] {
-                        isSettled = cached
-                    } else {
-                        isSettled = land.isSettled(in: padded, feed: world.feed)
-                        settledCache[n.name.key] = isSettled
-                    }
-                    if isSettled {
-                        wait = s.upkeep.wait(land.store.version, skipped, now: frame.time, isSettled: true) ?? wait
-                    }
+                if isSettled {
+                    wait = s.upkeep.wait(land.store.version, skipped, now: frame.time, isSettled: true) ?? wait
                 }
             }
             if wait > 0 { world.soon(wait) } else { due.append((n.name, s, n.away)) }

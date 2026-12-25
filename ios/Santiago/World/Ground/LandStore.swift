@@ -18,8 +18,10 @@ final class LandStore {
     private(set) var empty: Set<TileKey> = []
     /// Grows with every tile that comes: what stands on the land looks again.
     private(set) var version = 0
-    /// Recent `(version, rect)` land changes so callers (e.g. `BridgePart`) can skip unrelated distant land arrivals without scanning.
+    /// Recent `(version, rect)` land changes (arrivals and evictions) so callers (e.g. `BridgePart`) can skip unrelated distant land updates without scanning.
     private var changes: [(version: Int, rect: MercatorRect)] = []
+    /// Minimum `since` version for which `changes` is complete; raised when entries drop off the 64-entry ring or on `clear`.
+    private var changeFloor = 0
     private static let maxChanges = 64
     private var busy: Set<TileKey> = []
     /// Tiles that came before the one above them; pauses prediction at `maxEarly` and resumes at `resumeEarly` to avoid oscillation.
@@ -148,16 +150,25 @@ final class LandStore {
         }
     }
 
-    private func bumpVersion(in rect: MercatorRect) {
-        version += 1
-        if changes.count >= Self.maxChanges { changes.removeFirst(changes.count - Self.maxChanges + 1) }
-        changes.append((version, rect))
+    private func recordChange(version v: Int, rect: MercatorRect) {
+        if changes.count >= Self.maxChanges {
+            let overflow = changes.count - Self.maxChanges + 1
+            let droppedVersion = changes[overflow - 1].version
+            changes.removeFirst(overflow)
+            changeFloor = max(changeFloor, droppedVersion)
+        }
+        changes.append((v, rect))
     }
 
-    /// Whether any land change strictly after `since` overlapped `rect` (conservatively `true` before first look, after eviction/clear, or if history wrapped).
+    private func bumpVersion(in rect: MercatorRect) {
+        version += 1
+        recordChange(version: version, rect: rect)
+    }
+
+    /// Whether any land arrival or eviction strictly after `since` overlapped `rect` (conservatively `true` before first look, across `clear`, or when older entries fell off the 64-entry ring).
     func changed(since: Int, in rect: MercatorRect) -> Bool {
         if since >= version { return false }
-        guard since >= 0, let first = changes.first, since >= first.version - 1 else { return true }
+        guard since >= changeFloor else { return true }
         for c in changes where c.version > since {
             if c.rect.meets(rect) { return true }
         }
@@ -413,7 +424,7 @@ final class LandStore {
         for (key, slot) in old where bytes > size && !(0..<4).contains(where: { slots[LandGrid.child(key, $0)] != nil }) {
             slots[key] = nil
             pendingSheets[key] = nil
-            changes.removeAll(keepingCapacity: true)
+            recordChange(version: version + 1, rect: slot.rect)
             guard let place = places[slot.place] else { continue }
             gpu.arena.give(place.slice, after: gpu.ring.frame)
             bytes -= place.bytes
@@ -426,8 +437,9 @@ final class LandStore {
         generation += 1
         early = [:]
         earlySheets = [:]
-        changes.removeAll(keepingCapacity: true)
         drop(to: 0, gpu, all: true)
+        changes.removeAll(keepingCapacity: true)
+        changeFloor = version + 1
     }
 
     /// Down to so many bytes, what is on the screen stays.
