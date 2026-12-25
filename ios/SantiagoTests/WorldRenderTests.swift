@@ -367,6 +367,26 @@ import Testing
         #expect(await triangles(0) == without)
     }
 
+    /// On a map that lies flat a roof is still above the floor of its house: else all of the old town of Bern flickered, best seen in dark, while 3D was left.
+    @MainActor @Test func aRoofStaysOverItsFloorOnAFlatMap() async throws {
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "floors-\(UUID())"), buildings = BuildingPart(sets: .built)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix("/1320/1630.b3dm") ? (houses, 200) : url.path.hasSuffix(".b3dm") ? (Data(), 404) : (Data(), 200) })
+        let made = await WorldPicture(feed: feed) { $0.add(GridPart(cell.middle, height: 540)); $0.add(buildings) }, p = try #require(made), world = p.renderer.context
+        world.look = .dark
+        func camera(_ pitch: Double) -> MapCamera { p.camera(cell.middle.latitude, cell.middle.longitude, 16, pitch) }
+        var points: [CGPoint] = []
+        for x in stride(from: 8.0, to: 394, by: 4) { for y in stride(from: 8.0, to: 866, by: 4) { for (a, b) in [(0.0, 0.0), (3, 0), (-3, 0), (0, 3), (0, -3)] { points.append(CGPoint(x: x + a, y: y + b)) } } }
+        #expect(await p.rest(camera(3.5), isStill: true) { buildings.numbers.drawn > 0 && world.triangles > 0 })
+        let tilted = p.colours(points).map(\.y)
+        #expect(await p.rest(camera(WorldFrame.flat + 0.01), isStill: true) { buildings.numbers.drawn > 0 })
+        let flat = p.colours(points).map(\.y)
+        // Tilted a little more the heights are clear: where that picture has one colour all round a point, the flat one has the same.
+        let even = stride(from: 0, to: points.count, by: 5).filter { i in (1..<5).allSatisfy { abs(tilted[i + $0] - tilted[i]) < 0.01 } }, wrong = even.count { abs(flat[$0] - tilted[$0]) > 0.02 }
+        #expect(even.count > 5000 && Double(wrong) < Double(even.count) * 0.005, "\(wrong) of \(even.count)")
+    }
+
     /// Too much for the chip's own memory: less is drawn, for a while with a copy outside; and it is said once, not for ever.
     @Test func aLostFrameTakesAStepDown() {
         var b = Budget()
