@@ -57,6 +57,8 @@ MATERIALS = [
     _('road-edge',  '#D5D5D5', '#111111', '#A9A8A4', 0.00, 0,    'the fine line along a road'),
     _('ballast',    '#CECECE', '#262626', '#8F877C', 0.00, 0,    'the bed of a railway'),
     _('rail',       '#A9A9A9', '#919191', '#6E6862', 0.00, 0,    'rails'),
+    _('motorway-edge', '#C2C2C2', '#111111', '#A9A8A4', 0.00, 0, 'the fine line along a motorway'),
+    _('rail-in-road', '#B3B3B3', '#777777', '#77736E', 0.00, 0,  'rails that lie in a road: a tram\'s'),
 ]
 INDEX = {m.name: i for i, m in enumerate(MATERIALS)}
 

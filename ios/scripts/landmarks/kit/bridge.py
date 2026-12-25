@@ -106,7 +106,12 @@ def eased(p, joined, land):
         if abs(gaps[k]) <= 0.005: gaps[k] = 0.0
         over[k] = min(ease(gaps[k]), max(1, n / 2))
     if not any(gaps): return q.p
-    s = np.unique(np.r_[q.s, [over[0] * i / 6 for i in range(1, 7)], [n - over[1] * i / 6 for i in range(1, 7)]]); s = s[np.r_[True, np.diff(s) > 0.06]]; s[-1] = n; soft = lambda t, e: (lambda u: u * u * (3 - 2 * u))(np.clip(t / e, 0, 1))
+    s = list(q.s)
+    for k in (0, 1):
+        for t in (i / 5 * min(over[k], n / 2) for i in range(1, 6)) if gaps[k] else ():      # (only where an end comes down or up; none nearer than 5 cm to another)
+            t = n - t if k else t; i = int(np.searchsorted(s, t))
+            if 0.05 < t < n - 0.05 and s[i] - t > 0.05 and t - s[i - 1] > 0.05: s.insert(i, t)
+    s = np.array(s); soft = lambda t, e: (lambda u: u * u * (3 - 2 * u))(np.clip(t / e, 0, 1))
     x, y, z = (np.interp(s, q.s, q.p[:, k]) for k in range(3)); return np.stack([x, y, z + gaps[0] * (1 - soft(s, over[0])) + gaps[1] * (1 - soft(n - s, over[1]))], 1)
 
 
@@ -193,10 +198,10 @@ class Bridge:
             if k in ('rail', 'narrow'): add(-w / 2 - 0.25, w / 2 + 0.25, 'ballast', 2)
             elif k in ('road', 'lane', 'motorway'):
                 add(-w / 2, w / 2, ('motorway' if k == 'motorway' else 'road', PAINT), 1)
-                if b.lod == 0: add(-w / 2 - 0.06, -w / 2 + 0.06, 'road-edge', 3); add(w / 2 - 0.06, w / 2 + 0.06, 'road-edge', 3)
+                if b.lod == 0: e = 'motorway-edge' if k == 'motorway' else 'road-edge'; add(-w / 2 - 0.06, -w / 2 + 0.06, e, 3); add(w / 2 - 0.06, w / 2 + 0.06, e, 3)
             elif k == 'tram': pass
             else: add(-w / 2, w / 2, 'paving', 1)
-            if k in GAUGE and b.lod == 0: add(-GAUGE[k] - 0.045, -GAUGE[k] + 0.045, 'rail', 4); add(GAUGE[k] - 0.045, GAUGE[k] + 0.045, 'rail', 4)
+            if k in GAUGE and b.lod == 0: r = 'rail-in-road' if k == 'tram' else 'rail'; add(-GAUGE[k] - 0.045, -GAUGE[k] + 0.045, r, 4); add(GAUGE[k] - 0.045, GAUGE[k] + 0.045, r, 4)
         marks.sort(); mats = []
         for (a, *_), (c, *_) in zip(marks, marks[1:]):
             on = [q for q in strips if q[0] <= (a + c) / 2 <= q[1]]; mats.append(max(on, key=lambda q: q[3])[2] if on else between)

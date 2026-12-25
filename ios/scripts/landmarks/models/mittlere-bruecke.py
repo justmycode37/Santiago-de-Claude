@@ -4,7 +4,8 @@ Measured: swissSURFACE3D 2023. It sees both walls with the arches (half ellipses
 From photos: the arches' springing in front of the piers, the chapel's niche and door, the poles' form.
 The survey gives the road three heights in all (it is up to 0.36 m higher in the scan) and the two tram tracks only their ends: between them they would run up to 1 m under the road.
 Looked at, Wikimedia Commons, category "Mittlere Brücke (Basel)".
-Along the bridge: metres from the survey's end in Grossbasel; across: to the right (up the river)."""
+Among the surveyed buildings the chapel is one of its own (1CE42FD2, a "Kapelle" of swissBUILDINGS3D, at 90 m along the bridge): `replaces` names it, too, for the model has it.
+Along the bridge: metres from the survey's end in Kleinbasel; across: to the right (down the river; the chapel stands on the other side)."""
 import math
 import numpy as np
 from kit.bridge import Bridge

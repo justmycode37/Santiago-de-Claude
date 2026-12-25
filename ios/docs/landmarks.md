@@ -107,8 +107,8 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
   same ones) and how many metres beside them the scan is looked at. `unsurveyed` says that no surveyed building belongs to it.
 - **The deck lies where the app's line lies.** Trains, buses and walkers take their height from `bridges.bin`, so `kit/bridge.py` reads its lines from the same file and lays the deck on them, with the same
   easing at an end where no other piece goes on. `check.py` allows 5 cm. Only the first 32 bits of an id count there; the other digits are zero where the whole number is not known.
-- **Ends and tones are those of all bridges.** `kit/bridge.py` settles an end as `BridgeMesh.settled` does, over 9 to 24 m; the app lays the road over the land behind it (`apron`) and paints the materials `road`, `motorway`, `road-edge`,
-  `ballast` and `rail` with `wayTone`. A model needs no strip of its own there, and is drawn 0.7 m nearer to the eye in depth, so that the land does not come through its last metres.
+- **Ends and tones are those of all bridges.** `kit/bridge.py` settles an end as `BridgeMesh.settled` does, over 9 to 24 m; the app lays the road over the land behind it (`apron`) and paints the materials `road`, `road-edge`, `motorway`,
+  `motorway-edge`, `ballast`, `rail` and `rail-in-road` (a tram's) with `wayTone`. A model needs no strip of its own there, and is drawn 0.7 m nearer to the eye in depth, so that the land does not come through its last metres.
 - `from kit.bridge import Bridge`; `m = Bridge(id)`. Places are (s, o, z): metres along the bridge, metres to its right, metres above sea. `deck`, `arcade` (walls over a row of arches), `rib` (a bent band: an
   arch, a haunch), `pier`, `tower`, `shaft` (a leg that leans), `beam`, `stick`, `rail`, `mast`. `AXIS = [0, 1]` in the model measures along the middle of two tracks.
 - `SUPPORTS = (24.5, 71.0, …)` in the model: where the bridge stands on the land, in metres along it. `check.py` looks for what really stands on the land in the model: every one of these within 0.75 m, and nothing else between the first and the last of them. A support goes all the way down: 20 cm over the land there has to be something solid, too. (Before and behind them the bridge comes to the land.)
@@ -120,6 +120,8 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
   and `passed/<id>.txt` as its result is enough, since all of the data is public.
 - Piers go 2.5 m into the drawn land. The land counts when faces seen from behind are looked for: nobody sees a pier's open foot through the ground, and from below one looks from 1.7 m over the land,
   as high as that lies there, also in a passage; what shows only from there is not taken out as hidden. A thin thing's hole is lost in the mean of all sides, so the largest single place seen from one side counts, too. On a long bridge the rays are up to 30 cm apart, so each such place is measured again with a ray every 5 cm: else a slit of 3 cm counts for a hole. `make.py` names each place.
+- A bridge's `foot` in the file is the lowest land under it, not the land at its origin, which may lie far above its piers' feet (Ganter 41 m): from 15 m under `foot` to its top the app asks whether it is in view, by that height
+  it decides from how far it draws the model, and there is the shade near the ground. `check.py` wants the model's lowest point at most 10 m under it.
 - The houses under a bridge stay: `make.py` writes `"bridge": true` into the app's list for what stands for bridges, and the app then hides no building by its place, only by its number (`LandmarkIndex.Entry.covers`).
 - Look with `look_bridge.py <id>`: the scan unrolled along the bridge from the side, `--plan` from above, `--cross 165,172` a slice of it, `--piers --at 20` what stands 20 m under the deck, `--arch` the back of an arch
   as a curve, `--model` with the model's edges over it.
@@ -153,7 +155,7 @@ Little endian. `kit/slm.py` writes it, `World/Model/LandmarkFile.swift` reads it
 
 | Part | Bytes | Content |
 |---|---|---|
-| Head | 80 | `SLM1`; version, number of levels (UInt16); longitude, latitude (Float64); foot, top, reach (Float32, metres; foot is the ground at the origin); middle (3 × Float32), step (Float32); box, low and high (6 × Float32); number of ids, 0 (UInt16) |
+| Head | 80 | `SLM1`; version, number of levels (UInt16); longitude, latitude (Float64); foot, top, reach (Float32, metres; foot is the ground at the origin, of a bridge the lowest under it); middle (3 × Float32), step (Float32); box, low and high (6 × Float32); number of ids, 0 (UInt16) |
 | Level, each | 28 | vertices, indices (UInt32); error in metres (Float32: 0.03, 0.35, 1.5); place, packed size, raw size, bytes for each index that suffice (UInt32) |
 | Ids | 16 each | what it replaces, as UUIDs |
 | Data | | each level by itself, deflate |
@@ -391,25 +393,25 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 
 | Bridge | Scan to model, median / 95 % | Deck to the line everything runs on, at most | Supports, all within 0.75 m | Triangles | Size | Open |
 |---|---|---|---|---|---|---|
-| `langwieser-viadukt` | 0.14 / 0.56 m (scan of 2020) | 2 cm | 11 | 5,433 / 2,476 / 787 | 35 kB | passed; the girders’ width and their cross-beams are from photos |
+| `langwieser-viadukt` | 0.14 / 0.56 m (scan of 2020) | 2 cm | 11 | 5,433 / 2,476 / 788 | 35 kB | passed; the girders’ width and their cross-beams are from photos |
 | `wiesener-viadukt` | 0.12 / 0.52 m (scan of 2020) | 2 cm | 6 | 4,250 / 1,251 / 653 | 34 kB | passed; the ring’s thickness and the heads of the little arches are from photos; single points of overhead wires left out |
 | `sunnibergbruecke` | 0.16 / 0.43 m (scan of 2020) | 3 cm | 6 | 5,127 / 2,009 / 708 | 61 kB | passed; the road leans into the bend by up to 9 % in reality and is level across here, as is what runs on it; the cables’ places are measured at the two middle pylons and taken for the others; they are white in reality and grey here, or nobody would see them on the light map |
-| `salginatobelbruecke` | 0.05 / 0.19 m (scan of 2020) | 1 cm | 7 | 1,443 / 466 / 296 | 14 kB | passed; the girder’s depth and the cross-walls’ edges are from photos |
+| `salginatobelbruecke` | 0.05 / 0.19 m (scan of 2020) | 1 cm | 7 | 1,442 / 466 / 296 | 14 kB | passed; the girder’s depth and the cross-walls’ edges are from photos |
 | `sitterviadukt` | 0.14 / 0.31 m (scan of 2024) | 2 cm | 9 | 6,239 / 2,401 / 968 | 51 kB | passed; the members’ thickness is read from the scan, to 5 cm |
 | `sitterviadukt-sbb` | 0.07 / 0.24 m (scan of 2024) | 2 cm | 6 | 3,767 / 986 / 495 | 21 kB | passed; the walk lies where the scan of 2024 has it, 0.2 – 0.4 m over the survey’s line (1C110C85), which is older |
 | `kreisviadukt-brusio` | 0.15 / 0.32 m (scan of 2020) | 1 cm | 8 | 4,671 / 1,635 / 661 | 42 kB | passed; the consoles under the trough are left out; the masts’ brackets are from photos |
 | `grandfey-viadukt` | 0.15 / 0.33 m (scan of 2024) | 2 cm | 8 | 8,844 / 3,115 / 601 | 39 kB | passed; the walk lies where the scan has it, 1.2 m over the survey’s line (9FC3B7C5); the stairs to it go up inside the end piers, their steps and doors have usual sizes; the columns’ heads and the walk’s underside are from photos |
 | `nydeggbruecke` | 0.13 / 0.37 m (scan of 2023) | 1 cm | 4 | 1,193 / 681 / 438 | 15 kB | passed; the consoles under the cornice and the stairs to the bear park are left out |
 | `untertorbruecke` | 0.09 / 0.27 m (scan of 2023) | 1 cm | 2 | 1,107 / 389 / 259 | 12 kB | passed; the noses’ form and the railing are from photos |
-| `eglisau-viadukt` | 0.20 / 0.41 m (scan of 2024) | 1 cm | 20 | 7,101 / 2,956 / 1,070 | 46 kB | passed; the twelfth arch on the right bank is buried in the dam and left out |
+| `eglisau-viadukt` | 0.20 / 0.41 m (scan of 2024) | 1 cm | 20 | 7,099 / 2,956 / 1,070 | 46 kB | passed; the twelfth arch on the right bank is buried in the dam and left out |
 | `ganterbruecke` | 0.25 / 0.85 m (scan of 2022) | 3 cm | 7 | 3,196 / 1,652 / 755 | 38 kB | passed; the depth of the beam between a pylon’s legs is from photos |
-| `kornhausbruecke` | 0.07 / 0.82 m (scan of 2023) | 1 cm | 7 | 9,672 / 3,304 / 1,175 | 78 kB | passed; the crosses in the lattice, the bracing and the posts on the small arches are from photos; the four openings in the piers’ heads are left out |
+| `kornhausbruecke` | 0.07 / 0.82 m (scan of 2023) | 1 cm | 7 | 9,672 / 3,303 / 1,175 | 78 kB | passed; the crosses in the lattice, the bracing and the posts on the small arches are from photos; the four openings in the piers’ heads are left out |
 | `lorrainebruecke` | 0.10 / 0.38 m (scan of 2023) | 1 cm | 2 | 1,011 / 496 / 261 | 14 kB | passed; the thickness of the ring that stands out from the walls is an estimate; the brackets under the pavements are left out |
 | `soliser-viadukt` | 0.04 / 0.26 m (scan of 2020) | 3 cm | 10 | 3,431 / 1,440 / 906 | 33 kB | passed; the openings on each side of the great arch and the heads of the little arches are from photos; the consoles and the coat of arms are left out |
 | `luogelkin-viadukt` | 0.18 / 0.66 m (scan of 2022) | 2 cm | 4 | 3,901 / 1,452 / 560 | 35 kB | passed; the iron profiles at the arches’ feet are left out |
 | `zaehringerbruecke` | 0.15 / 0.54 m (scan of 2024) | 3 cm | 6 | 2,772 / 1,227 / 535 | 20 kB | passed; pier 6 stood in a scaffold and is drawn as the others are; safety nets and trolley wires are left out |
 | `poyabruecke` | 0.17 / 0.51 m (scan of 2024) | 4 cm | 12 | 6,511 / 2,947 / 1,089 | 68 kB | passed; the piers’ heads are from photos; the distance of the struts under the roof is a usual one |
-| `kander-viadukt` | 0.12 / 0.29 m (scan of 2022) | 3 cm | 20 | 6,907 / 2,614 / 1,063 | 40 kB | passed; the old piers’ thickness and the arches’ crowns are from photos; the new girder’s depth in the middle of a span is a usual one |
+| `kander-viadukt` | 0.12 / 0.29 m (scan of 2022) | 1 cm | 20 | 7,003 / 2,614 / 1,063 | 41 kB | passed; the old piers’ thickness and the arches’ crowns are from photos; the new girder’s depth in the middle of a span is a usual one |
 | `chaerstelenbach-viadukt` | 0.11 / 0.33 m (scan of 2020) | 2 cm | 4 | 3,212 / 1,282 / 487 | 30 kB | passed; the girders’ form is from photos; the arches’ places are those of the railway’s own drawing, set to the measured piers |
 | `mittlere-bruecke` | 0.21 / 0.40 m (scan of 2023) | 2 cm | 5 | 3,299 / 1,767 / 618 | 37 kB | passed; the arches’ springing and the chapel’s niche are from photos; the road lies on the survey’s line, which is up to 0.36 m under the scan |
 | `jonction-viaduc` | 0.16 / 0.37 m (scan of 2025) | 3 cm | 4 | 5,175 / 1,771 / 931 | 32 kB | passed; no published measures were found; the openings’ tops, the southern arch in the slope and the deck’s thickness are from photos |

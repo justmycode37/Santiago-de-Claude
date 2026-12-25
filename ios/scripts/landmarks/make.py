@@ -80,7 +80,7 @@ def inside_out(L, foot, own=lambda p: p, step=0.2, land=None):
         elif d[2] < -0.02:  # (from below: from somebody's eyes on the ground outside, not through the ground)
             o = o - d * ((o[:, 2] - foot - 1.7) / d[2])[:, None]; o = o[s.hit(o, np.tile([0, 0, 1.0], (len(o), 1)))[0] < 0]
         if not len(o): return []
-        p, t, _, _ = s.hit(o, np.broadcast_to(-d, o.shape)); q = np.nonzero((p >= 0) & (p < len(T)) & (o[:, 2] - d[2] * t > foot + 0.3))[0]; q = q[n[p[q]] @ d < -1e-6]
+        p, t, _, _ = s.hit(o, np.broadcast_to(-d, o.shape)); q = np.nonzero((p >= 0) & (p < len(T)) & ((land is not None) | (o[:, 2] - d[2] * t > foot + 0.3)))[0]; q = q[n[p[q]] @ d < -1e-6]
         if land is not None:
             q = q[soil.hit(o[q] - d * t[q][:, None], np.tile([0, 0, 1.0], (len(q), 1)))[0] < 0]  # (what lies in the ground, seen from beyond the ground's edge)
             q = q[~encased(W, nw, body, soil, o[q])]                     # (nobody stands in a pier: asked of the whole, for the faces between two bodies are taken away as hidden)
@@ -89,10 +89,10 @@ def inside_out(L, foot, own=lambda p: p, step=0.2, land=None):
     for j, d in enumerate(D):
         x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); grid = lambda u0, u1, v0, v1, k: (lambda A, B: c + A.ravel()[:, None] * x + B.ravel()[:, None] * y + d * (w.max() + 1))(*np.meshgrid(np.arange(u0 + k / 2, u1, k), np.arange(v0 + k / 2, v1, k))); mine = {}
         for i, at in behind(grid(u.min(), u.max(), v.min(), v.max(), k), d, float(np.ptp(w)) + 2):
-            e = found.setdefault(key(i, at), [0, n[i], at, d, {}]); e[0] += k * k / len(D); m = mine.setdefault(key(i, at), [0, at]); m[0] += k * k
-        for g, (m2, at) in mine.items():
+            e = found.setdefault(key(i, at), [0, n[i], at, d, {}]); e[0] += k * k / len(D); m = mine.setdefault(key(i, at), [0, []]); m[0] += k * k; m[1].append(((at - c) @ x, (at - c) @ y))
+        for g, (m2, spots) in mine.items():
             if k > 0.1 and m2 > 0.04 and land is not None:              # (on a long bridge one ray stands for more than may be open at all: such a place is looked at once more, a ray every 5 cm)
-                a, b_ = (at - c) @ x, (at - c) @ y; m2 = 0.0025 * sum(key(i, h)[:5] == g[:5] for i, h in behind(grid(a - 4, a + 4, b_ - 4, b_ + 4, 0.05), d, float(np.ptp(w)) + 2))
+                mid = np.mean(spots, 0); (a0, b0), (a1, b1) = np.minimum(np.min(spots, 0) - 2 * k, mid - 4), np.maximum(np.max(spots, 0) + 2 * k, mid + 4); m2 = 0.0025 * sum(key(i, h)[:5] == g[:5] for i, h in behind(grid(a0, a1, b0, b1, 0.05), d, float(np.ptp(w)) + 2))
             found[g][4][j] = m2
     rows = sorted(((e[0], f'{k[0]}:{MATERIALS[k[1]].name}', *e[1:]) for k, e in found.items()), key=lambda r: -r[0]); side = lambda v: ('up' if v[2] > 0.7 else 'down' if v[2] < -0.7 else 'N NE E SE S SW W NW'.split()[int(round(np.degrees(np.arctan2(v[0], v[1])) / 45)) % 8])
     return sum(r[0] for r in rows), [(a, b_, side(own(m) - own([0, 0, 0])), np.round(own(at), 1).tolist(), side(own(d) - own([0, 0, 0])), max(q.values())) for a, b_, m, at, d, q in rows]
@@ -104,6 +104,11 @@ def ground(l):
     if not g: return {}
     lon, lat = fr.frame(l).to_lonlat(*np.array(g['polygon'], float).T)
     return {'ground': [{**{k: g[k] for k in ('max', 'min') if k in g}, 'polygon': np.round(np.stack([lon, lat], 1), 8).tolist()}]}
+
+
+def lowest(t, T):
+    """The lowest land under a bridge, looked for along the edges of its triangles. (The land at its origin may lie far above its piers' feet; and one that spans a gorge is as tall as that is deep.)"""
+    P = np.asarray(T, float)[..., :2]; u = np.linspace(0, 1, 33)[:, None, None, None]; Q = (P + (np.roll(P, -1, 1) - P) * u).reshape(-1, 2); return float(t.height(Q[:, 0], Q[:, 1]).min())
 
 
 def spans(l):
@@ -138,6 +143,7 @@ def make(id, quick=False, parts=False):
         levels.append(L); made = sum(len(p[1]) for p in b.parts); print(f"  level {lod}: {len(L['tris']):6d} triangles ({made} before hidden ones went){'   OVER THE BUDGET of ' + str(most[lod]) if len(L['tris']) > most[lod] * 1.05 else ''}")
     ax = l.get('axis') or [0, 0, 0]; c_, s_ = np.cos(np.radians(ax[2])), np.sin(np.radians(ax[2])); mine = lambda p: np.array([(p[0] - ax[0]) * c_ + (p[1] - ax[1]) * s_, -(p[0] - ax[0]) * s_ + (p[1] - ax[1]) * c_, p[2]])
     if foot is None: foot = float(levels[0]['tris'][..., 2].min())
+    if land is not None and 'bridge' in l: foot = lowest(t, near.triangles()[0])
     if quick: return levels[0]
     n, size = slm.write(fr.OUT / f'{id}.slm', l, levels, foot); index(); print(f'  {size / 1000:.0f} kB ({", ".join(f"{z / 1000:.0f}" for _, _, z in n)}), {time.time() - t0:.0f} s')
     bad = dict(budget=list(most), behind=[], hole=[], flicker=[], triangles=[len(L['tris']) for L in levels])

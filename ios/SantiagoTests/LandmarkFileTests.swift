@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Santiago
@@ -71,10 +72,43 @@ struct LandmarkFileTests {
     }
 
     /// What runs over a bridge is painted by name, in the tones of all bridges: a name nobody has would leave a road in those of a wall.
-    @Test func whatRunsOverABridgeHasItsTone() throws {
+    @Test func whatRunsOverABridgeHasItsTone() async throws {
         let names = try #require(Self.index).materials.map(\.name)
-        for w in LandmarkIndex.ways { #expect(names.contains(w), "\(w)") }
-        #expect(WorldShaders.common.contains("kBed = 1, kRail = 2, kRoad = 3, kRoadEdge = 4, kMotorway = 5") && LandmarkIndex.ways == ["ballast", "rail", "road", "road-edge", "motorway"])
+        // The name in a model, the one in the shader of the bridges built from the survey, and what that paints there on a light and on a dark map.
+        let rows: [(String, String, Float, Float)] = [("ballast", "kBed", 0.78, 0.145), ("rail", "kRail", 0.64, 0.55), ("road", "kRoad", 1, 0.22), ("road-edge", "kRoadEdge", 0.808, 0.065), ("motorway", "kMotorway", 1, 0.267),
+                                                      ("motorway-edge", "kMotorwayEdge", 0.737, 0.065), ("rail-in-road", "kRailInRoad", 0.68, 0.45)]
+        #expect(LandmarkIndex.ways == rows.map(\.0))
+        for r in rows { #expect(names.contains(r.0) && BridgeShader.source.contains(r.1), "\(r.0)") }
+        let ours = rows.indices.map { "wayTone(\($0 + 1), false).x, wayTone(\($0 + 1), true).x" }, theirs = rows.map { "wayTone(\($0.1), false).x, wayTone(\($0.1), true).x" }
+        let tones = try await shaded((ours + theirs).joined(separator: ", "), count: rows.count * 4), wanted = rows.flatMap { [$0.2, $0.3] }
+        #expect(tones == wanted + wanted)
+    }
+
+    /// A bridge's walls are lighter than a house's on a dark map only: over the aerial pictures it has its own colours, with a dark phone too.
+    @Test func aBridgesWallsAreLighterOnADarkMapOnly() async throws {
+        for (dark, satellite, times) in [(0, 0, 1), (1, 0, 1.45), (0, 1, 1), (1, 1, 1)] as [(Float, Float, Float)] {
+            var u = WorldUniforms()
+            (u.dark, u.satellite, u.wall) = (dark, satellite, SIMD4(0.2, 0.2, 0.2, 1))
+            let wall = try await shaded("bridgeWall(w).x", count: 1, u)
+            #expect(abs(wall[0] - 0.2 * times) < 1e-5, "dark \(dark), satellite \(satellite)")
+        }
+    }
+
+    /// Numbers as the shaders have them. - Parameter values: Metal, with commas between them
+    private func shaded(_ values: String, count: Int, _ uniforms: WorldUniforms = WorldUniforms()) async throws -> [Float] {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let l = try await device.makeLibrary(source: WorldShaders.common + "kernel void values(device float* out [[buffer(0)]], constant World& w [[buffer(1)]]) { const float v[] = {\(values)}; for (int i = 0; i < \(count); i++) out[i] = v[i]; }", options: nil)
+        let state = try await device.makeComputePipelineState(function: try #require(l.makeFunction(name: "values")))
+        let c = try #require(device.makeCommandQueue()?.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder()), out = try #require(device.makeBuffer(length: count * 4, options: .storageModeShared))
+        var u = uniforms
+        e.setComputePipelineState(state)
+        e.setBuffer(out, offset: 0, index: 0)
+        e.setBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+        e.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        e.endEncoding()
+        await withCheckedContinuation { done in c.addCompletedHandler { _ in done.resume() }; c.commit() }
+        let v = out.contents().bindMemory(to: Float.self, capacity: count)
+        return (0..<count).map { v[$0] }
     }
 
     @Test func aDamagedFileIsRefused() throws {

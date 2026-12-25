@@ -22,7 +22,7 @@ from kit.truth import Truth
 from make import index, module
 
 
-LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3)  # metres, and m² by level
+LIMITS = dict(deck=0.05, support=0.75, scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), hole=(0.1, 0.3, 2.0), flicker=(0.5, 1.0, 9.0), out=0.3, low=10.0)  # metres, and m² by level
 BESIDE = 4.0  # metres: what stands so near a bridge's support belongs to it (the foot of its arch, the other leg)
 SEEN = 0.8  # share of an open part's top that must lie within `top` metres of scan points
 
@@ -104,6 +104,7 @@ def verdict(res, mod, l, d):
     if 'outline' in res: say(res['outline']['median'] <= L['outline'], f"outline: median {res['outline']['median']:.2f} m, at most {L['outline']}")
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
     for k, v in enumerate(res.get('out', []), 1): say(v <= L['out'], f'level {k} reaches {v:.2f} m beyond level 0, at most {L["out"]}')
+    if 'low' in res: say(res['low'] <= L['low'], f"it goes down {res['low']:.1f} m below its `foot`, at most {L['low']} (the app looks for it from 15 m below that)")
     if 'deck' in res: say(res['deck']['most'] <= L['deck'], f"deck: up to {res['deck']['most']:.2f} m off the survey's height, at most {L['deck']}")
     for i, w in getattr(mod, 'OFF_LINE', {}).items(): say(isinstance(w, str) and w.strip(), f'OFF_LINE {i} has no reason')
     if 'supports' in res:
@@ -291,7 +292,7 @@ def main():
     for q in res.get('tops', []): print(f"  top {q['x']:7.1f} {q['y']:7.1f}: scan {q['scan']:.2f}, model {q['model']:.2f}, {q['error']:+.2f}{'   LOOK' if abs(q['error']) > 0.5 else ''}")
     if 'bridge' in t.l:
         from kit.bridge import Bridge
-        m = Bridge(a.id, getattr(mod, 'AXIS', 0)); off = getattr(mod, 'OFF_LINE', {}); res['deck'] = deck(m, T, off); [print(f'  left out of the deck: {i}, {w or "NO REASON GIVEN"}') for i, w in off.items()]; given = [float(x) for x in getattr(mod, 'SUPPORTS', [])]; res['supports'] = dict(model=supports(m, T, given), given=given); (t.d / 'report.json').write_text(json.dumps(res, indent=1))
+        m = Bridge(a.id, getattr(mod, 'AXIS', 0)); off = getattr(mod, 'OFF_LINE', {}); res['deck'] = deck(m, T, off); q = slm.read(fr.OUT / f'{a.id}.slm'); res['low'] = float(q['foot'] - q['lo'][2]); print(f"  foot: {q['foot']:.2f} m, its lowest point {-res['low']:+.2f} m from that"); [print(f'  left out of the deck: {i}, {w or "NO REASON GIVEN"}') for i, w in off.items()]; given = [float(x) for x in getattr(mod, 'SUPPORTS', [])]; res['supports'] = dict(model=supports(m, T, given), given=given); (t.d / 'report.json').write_text(json.dumps(res, indent=1))
         print(f"  deck: {rnd(res['deck'])}"); print(f"  supports: {len(res['supports']['model'])} in the model, {len(res['supports']['given'])} given; from – to " + ', '.join(f'{x:.1f}–{y:.1f}' for x, y in res['supports']['model']))
     res['out'] = sticks_out([q['tris'] for q in slm.read(fr.OUT / f'{a.id}.slm')['levels']])
     bad = verdict(res, mod, t.l, t.d); fr.note(a.id, not bad); index(); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)

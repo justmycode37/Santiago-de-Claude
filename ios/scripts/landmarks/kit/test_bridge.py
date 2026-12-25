@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 from kit import build
 from kit.bridge import PAST, Bridge, Line
+from kit.materials import MATERIALS
 from kit.test_kit import open_edges, volume
 
 LAND = 80.0
@@ -61,9 +62,9 @@ class Bridges(unittest.TestCase):
     def test_the_check_names_what_is_wrong_with_a_bridge(self):
         import check
         class mod: OFF_LINE = {'9FC3B7C5': ''}
-        l = dict(id='grandfey-viadukt', unsurveyed='a bridge'); res = dict(deck=dict(most=0.07), supports=dict(model=[[2, 3], [10, 12], [14, 15], [25, 27]], given=[11.0, 40.0]))
+        l = dict(id='grandfey-viadukt', unsurveyed='a bridge'); res = dict(low=43.4, deck=dict(most=0.07), supports=dict(model=[[2, 3], [10, 12], [14, 15], [25, 27]], given=[11.0, 40.0]))
         with tempfile.TemporaryDirectory() as d: bad = ' | '.join(check.verdict(res, mod, l, Path(d)))
-        for t in ('deck: up to 0.07', 'OFF_LINE 9FC3B7C5 has no reason', 'no support in the model at 40.0', 'stands on the land 25.0 – 27.0'): self.assertIn(t, bad)
+        for t in ('goes down 43.4 m below its `foot`', 'deck: up to 0.07', 'OFF_LINE 9FC3B7C5 has no reason', 'no support in the model at 40.0', 'stands on the land 25.0 – 27.0'): self.assertIn(t, bad)
         self.assertEqual(bad.count('stands on the land'), 1)       # (not the end at 2 – 3 nor the arch's foot at 14 – 15)
 
     def test_a_track_lies_in_the_road_that_carries_it(self):
@@ -105,6 +106,27 @@ class Bridges(unittest.TestCase):
         p = np.array([(0, 0, 100.0), (60, 0, 100.0)]); land = lambda x, y: 99.9 if x < -1 else 98.0                       # (the road behind it lies 10 cm lower, the ground under the end 2 m)
         q = kb.eased(p, (False, True), land); self.assertAlmostEqual(q[0, 2], 99.96); self.assertAlmostEqual(q[-1, 2], 100.0); self.assertEqual(kb.ease(0.04), 9.0); self.assertEqual(kb.ease(-2.4), 24.0)
         q = kb.eased(p, (False, True), lambda x, y: 98.0); self.assertAlmostEqual(q[0, 2], 98.06); self.assertAlmostEqual(np.interp(24, q[:, 0], q[:, 2]), 100.0, places=3)
+
+    def test_a_short_piece_keeps_its_stations_in_order(self):
+        import kit.bridge as kb
+        # (as the app: five new places at the end that comes down, none at the one another piece joins, none outside the piece)
+        for n in (1.5, 5.0, 40.0):
+            for ends in ((True, False), (False, True), (False, False)):
+                p = np.array([(0, 0, 100.0), (n, 0, 100.0)]); q = kb.eased(p, ends, lambda x, y: 99.0); self.assertTrue((np.diff(q[:, 0]) > 0.04).all(), (n, ends, q)); self.assertEqual((q[0, 0], q[-1, 0]), (0, n))
+                for k in (0, -1): self.assertAlmostEqual(q[k, 2], 100.0 if ends[k] else 99.06)
+        q = kb.eased(np.array([(0, 0, 100.0), (40, 0, 100.0)]), (True, False), lambda x, y: 99.0); np.testing.assert_allclose(q[:, 0], [0, 40 - 13.16, 40 - 0.8 * 13.16, 40 - 0.6 * 13.16, 40 - 0.4 * 13.16, 40 - 0.2 * 13.16, 40])
+
+    def test_the_foot_of_a_bridge_is_the_lowest_land_under_it(self):
+        import make
+        class t: height = staticmethod(lambda x, y: 50.0 - 0.5 * np.asarray(x))
+        b = build.Builder(0); b.box(0, 0, 47, 4, 4, 70, 'concrete', bottom=True); b.box(40, 0, 27, 44, 4, 70, 'concrete', bottom=True); b.box(-10, 0, 70, 90, 4, 72, 'concrete', bottom=True)
+        self.assertAlmostEqual(make.lowest(t, b.triangles()[0]), 5.0)
+        class gorge: height = staticmethod(lambda x, y: np.where(np.abs(np.asarray(x) - 65) < 5, 10.0, 47.0))              # (under the deck's middle, where it has no corner)
+        self.assertAlmostEqual(make.lowest(gorge, b.triangles()[0]), 10.0)
+
+    def test_rails_in_a_road_have_a_tone_of_their_own(self):
+        for kind, tone in (('tram', 'rail-in-road'), ('narrow', 'rail')):
+            b = build.Builder(0); bridge(kind=kind, width=2.0).deck(b, 4, 4, 1); self.assertEqual({MATERIALS[i].name for i in b.triangles()[2]} & {'rail', 'rail-in-road'}, {tone})
 
     def test_a_line_beside_the_bridge_has_no_jumps(self):
         a = np.linspace(0, 1, 15); m = bridge([(70 * np.sin(t), 70 * (1 - np.cos(t)), 100 + t) for t in a]); q = m.aside(lambda s: 0.0); f = m.aside(lambda s: 3.0)

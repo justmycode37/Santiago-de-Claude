@@ -163,7 +163,7 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
     }
 
     /// The materials of what runs over a bridge, in the order of `wayTone` in the shaders: drawn, they have its colours, not their own.
-    static let ways = ["ballast", "rail", "road", "road-edge", "motorway"]
+    static let ways = ["ballast", "rail", "road", "road-edge", "motorway", "motorway-edge", "rail-in-road"]
 
     let version: Int
     let materials: [Material]
