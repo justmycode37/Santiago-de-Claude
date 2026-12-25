@@ -160,23 +160,6 @@ nonisolated enum RideProfile {
         // (what is sure by 1 lies on the land, or where no track is known on a deck, which knows its height)
         let isRough = want.indices.map { k in onRails && sure[k] == 1 && g.land(t.places[k]).map { $0.off > rough && abs($0.sea - want[k] - base[k]) < 0.01 } == true }
         var h = zip(base, even(want, sure, stiff)).map(+)
-        // Rough land is tens of metres off, and stays so where nobody looks: what lies on it goes there from what is sure, as steeply as it may, and moves nothing of that. (As one line the ramp between them reached 500 m into a station.)
-        if isRough.contains(true) {
-            let own = even(want.indices.map { isRough[$0] ? 0 : want[$0] }, sure.indices.map { isRough[$0] ? 0.05 : sure[$0] }, stiff), least = steepest(t.mode) * step
-            // (also where the land does not count, as in a cut: there it is the survey's height)
-            func isFirm(_ k: Int) -> Bool { window.contains(k) && sure[k] > 0 && !isRough[k] }
-            for k in h.indices where isFirm(k) { h[k] = base[k] + own[k] }
-            func lead(_ all: some Sequence<Int>) {
-                var low = -Double.infinity, high = Double.infinity, last: Int?
-                for k in all {
-                    let most = max(least, abs(base[k] - base[last ?? k]) * 1.15)
-                    (low, high, last) = (low - most, high + most, k)
-                    if isFirm(k) { (low, high) = (h[k], h[k]) } else { h[k] = min(max(h[k], low), high) }
-                }
-            }
-            lead(h.indices)
-            lead(h.indices.reversed())
-        }
         // As steep as the survey is over 200 m (a funicular's: over 40 m, its slope changes at once), and a little more; without one, as a good part of the land and decks it goes over near here is: a single step in them is none of the road's.
         let most = steepest(t.mode), slopes = h.indices.dropLast().map { k in abs((t.sea[k].isNaN || t.sea[k + 1].isNaN ? want[k + 1] + base[k + 1] - want[k] - base[k] : base[k + 1] - base[k]) / step) }
         let steep = h.indices.map { k -> Double in
@@ -184,6 +167,27 @@ nonisolated enum RideProfile {
             if !t.sea[k].isNaN, t.mode != .funicular { let a = max(0, k - 20), b = min(n - 1, k + 20); return min(1.3, max(most, abs(base[b] - base[a]) / (Double(b - a) * step) * 1.15)) }
             let isSurveyed = !t.sea[k].isNaN, reach = isSurveyed ? 4 : 10, near = slopes[max(0, k - reach)...min(n - 2, k + reach)]
             return min(1.3, max(most, (isSurveyed ? near.max()! : near.sorted()[near.count * 2 / 3]) * 1.15))
+        }
+        // Rough land is tens of metres off, and stays so where nobody looks: what lies on it goes there from what is sure, as steeply as it may, and moves nothing of that. (As one line the ramp between them reached 500 m into a station.)
+        if isRough.contains(true) {
+            // (also where fine land does not count, as in a cut: there it is the survey's height. Rough land that does not count, or none, says nothing)
+            let isFirm = h.indices.map { k in window.contains(k) && sure[k] > 0 && !isRough[k] && (sure[k] >= 1 || g.land(t.places[k]).map { $0.off <= rough } == true) }
+            let own = even(want.indices.map { isFirm[$0] ? want[$0] : 0 }, sure.indices.map { isFirm[$0] ? sure[$0] : 0 }, stiff)
+            var low = [Double](repeating: -.infinity, count: n), high = [Double](repeating: .infinity, count: n)
+            func lead(_ all: some Sequence<Int>) {
+                var last: Int?
+                for k in all {
+                    if isFirm[k] { (low[k], high[k]) = (base[k] + own[k], base[k] + own[k]) } else if let last {
+                        let most = min(steep[k], steep[last]) * step
+                        (low[k], high[k]) = (max(low[k], low[last] - most), min(high[k], high[last] + most))
+                    }
+                    last = k
+                }
+            }
+            lead(h.indices)
+            lead(h.indices.reversed())
+            // (between two that are nearer than it can climb: the middle)
+            for k in h.indices { h[k] = low[k] > high[k] ? (low[k] + high[k]) / 2 : min(max(h[k], low[k]), high[k]) }
         }
         var up = h, down = h
         for k in 1..<max(1, n) { up[k] = min(up[k], up[k - 1] + min(steep[k], steep[k - 1]) * step); down[k] = max(down[k], down[k - 1] - min(steep[k], steep[k - 1]) * step) }

@@ -293,6 +293,35 @@ nonisolated struct RideHeightsTests {
         #expect(all.allSatisfy { abs(Double($0) - 479.2 - wrong) < 0.5 })
     }
 
+    /// Neuchâtel's tracks, all on rough land but for some places.
+    private static func neuchâtel(_ land: @escaping @Sendable (Int) -> (sea: Double, off: Double)?) throws -> [Double] {
+        let tracks = try #require(Self.world?.tracks)
+        let points = [(46.996810, 6.935770), (46.997316, 6.937167), (46.997909, 6.938489), (46.998502, 6.939811), (46.999038, 6.941183), (46.999526, 6.942594), (47.000014, 6.944006), (47.000436, 6.945461)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
+        let t = try #require(RideTrack(LiveLine(points), .rail, tracks)), east = t.places.map(\.longitude)
+        return try #require(RideProfile.heights(t, RideGround(land: { p in land(east.firstIndex(of: p.longitude)!) }, rails: { _ in nil }, decks: { _, _, _, _ in }), in: 0..<t.places.count)).heights.map { Double($0) - 479.2 }
+    }
+
+    /// One place of rough land that is too far off to count, or not there, is no height that is sure: the line stays on the land round it, and does not go down to the survey there.
+    @Test func aHoleInRoughLandPullsNothing() throws {
+        for hole in [(sea: 519.2, off: 10.0), nil] {
+            let h = try Self.neuchâtel { $0 == 80 ? hole : (499.2, 10) }
+            #expect(h.allSatisfy { abs($0 - 20) < 1.5 }, "\(h.map { $0.rounded() })")
+        }
+        // (fine land far over the track is a cut: there it is the survey's height)
+        let cut = try Self.neuchâtel { $0 == 80 ? (489.2, 0.4) : (499.2, 10) }
+        #expect(abs(cut[80]) < 0.8, "\(cut[80])")
+    }
+
+    /// 30 m of better land in the middle of rough land keep their own height, and so does a short deck on a way without a survey.
+    @Test func aShortSurePartKeepsItsHeight() throws {
+        let h = try Self.neuchâtel { (80...86).contains($0) ? (482.2, 2) : (499.2, 10) }
+        #expect(h[80...86].allSatisfy { abs($0 - 3) < 0.5 }, "\(h[80...86])")
+        let t = try Self.way(1000, .rail)
+        let g = RideGround(land: { _ in (500, 10) }, rails: { _ in nil }, decks: { p, _, _, add in if (499...531).contains(Self.east(p)) { add(501.2, 0) } })
+        let deck = try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).heights
+        #expect(deck[100...106].allSatisfy { abs($0 - 501.2) < 0.3 }, "\(deck[100...106])")
+    }
+
     /// The same on every real ride's ways, steep ones too: with rough land on the second half, 20 m off, the first half's heights are what they are on fine land.
     @Test func roughLandMovesNoRealRide() throws {
         let w = try #require(Self.world)
