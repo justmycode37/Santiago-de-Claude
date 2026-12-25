@@ -42937,13 +42937,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reste à descendre"
+            "value": "À descendre"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ancora in discesa"
+            "value": "Da scendere"
           }
         }
       }
@@ -42975,19 +42975,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Noch zu gehen"
+            "value": "Restweg"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reste à parcourir"
+            "value": "Reste"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ancora da fare"
+            "value": "Restano"
           }
         }
       }
@@ -43003,13 +43003,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reste à monter"
+            "value": "À monter"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ancora in salita"
+            "value": "Da salire"
           }
         }
       }
