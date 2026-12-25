@@ -234,8 +234,9 @@ nonisolated struct RideHeightsTests {
     /// Only between two decks a street stays up without one, and for no more than 40 m: over land at 500 m, decks at 509 m but for a gap.
     @Test func onlyAShortGapIsBridged() throws {
         let t = try Self.way(1000, .bus)
-        func heights(_ deck: @escaping @Sendable (Double) -> Double?) throws -> (Double) -> Double {
-            let h = try #require(RideProfile.heights(t, RideGround(land: { _ in (500, 0.4) }, rails: { _ in nil }, decks: { p, _, _, add in if let d = deck(Self.east(p)) { add(d, 0) } }), in: 0..<t.places.count)).heights
+        func heights(land: @escaping @Sendable (Double) -> Double? = { _ in 500 }, below: @escaping @Sendable (Double) -> Double? = { _ in nil }, _ deck: @escaping @Sendable (Double) -> Double?) throws -> (Double) -> Double {
+            let g = RideGround(land: { p in land(Self.east(p)).map { ($0, 0.4) } }, rails: { _ in nil }, decks: { p, _, _, add in for d in [deck(Self.east(p)), below(Self.east(p))] { if let d { add(d, 0) } } })
+            let h = try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).heights
             return { Double(h[Int($0 / 5)]) }
         }
         // a gap of 15 m: over it
@@ -253,6 +254,17 @@ nonisolated struct RideHeightsTests {
         // the last deck ends: down, and as soon as without the rule (a road falls 9 m in 60 m, half of them before the end)
         let end = try heights { (300...600).contains($0) ? 509 : nil }
         #expect(abs(end(650) - 500) < 0.5 && end(605) < 506)
+        // the same 35 m before the way does, and 35 m before land that is not known: down
+        let last = try heights { (300...965).contains($0) ? 509 : nil }
+        #expect(abs(last(1000) - 500) < 0.8, "\(last(1000))")
+        let unknown = try heights(land: { (636...800).contains($0) ? nil : 500 }) { (300...600).contains($0) ? 509 : nil }
+        #expect(abs(unknown(635) - 500) < 0.8 && abs(unknown(700) - 500) < 0.5, "\(unknown(635)) \(unknown(700))")
+        // with a lower deck in reach in the gap: still over it
+        let over = try heights(below: { (490...530).contains($0) ? 504.5 : nil }) { (300...497).contains($0) || (518...700).contains($0) ? 509 : nil }
+        #expect([400, 495, 505, 515, 600].allSatisfy { abs(over($0) - 509) < 0.5 }, "\(over(505))")
+        // under one bridge after the other, 75 m in reach and 30 m not: never up on them
+        let below = try heights { (100...930).contains($0) && ($0 - 100).truncatingRemainder(dividingBy: 105) < 74 ? 507 : nil }
+        #expect(stride(from: 0.0, through: 1000, by: 5).allSatisfy { abs(below($0) - 500) < 0.5 }, "\(below(500))")
         for apart in [15.0, 35] {
             // down a ramp to the land, with another bridge further on over the street, which goes under it
             let ramp = try heights { x in (300...500).contains(x) ? 509 - max(0, x - 410) / 10 : (500 + apart...510 + apart).contains(x) ? 507 : nil }

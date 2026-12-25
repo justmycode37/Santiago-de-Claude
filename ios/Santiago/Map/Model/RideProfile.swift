@@ -262,18 +262,19 @@ nonisolated enum RideProfile {
                 for j in from { let c = states[j].cost + own + 4 * max(0, abs(sea - states[j].sea) - easy); if c < best { (best, back) = (c, Int32(j)) } }
                 states.append(State(sea: sea, cost: best, from: back, held: held))
             }
-            var isCarried = false
+            var decks: [Double] = []
             // (a wide road's lanes lie metres beside its middle)
-            g.decks(t.places[i], t.toward[i], t.mode) { h, beside in isCarried = true; add(h, min(0.6, beside * 0.06), held: 0) }
-            if let l = g.land(t.places[i]) { add(l.sea, isCarried ? 1.2 : 0) }
-            // Where the drawn street leaves its deck for some metres it stays as high. That costs more than the land, so it is only for what comes to a deck again: whoever goes down does so where the deck ends.
-            if !isCarried { for j in from { if let held = states[j].held, held < gap { states.append(State(sea: states[j].sea, cost: states[j].cost + 1.5, from: Int32(j), held: held + 1)) } } }
+            g.decks(t.places[i], t.toward[i], t.mode) { h, beside in decks.append(h); add(h, min(0.6, beside * 0.06), held: 0) }
+            if let l = g.land(t.places[i]) { add(l.sea, decks.isEmpty ? 0 : 1.2) }
+            // Where the drawn street leaves its deck for some metres it stays as high, also over a lower one. That costs more than the land, and more than to stay under a deck, so it is only for what comes to its own again: whoever goes down does so where the deck ends.
+            for j in from { if let held = states[j].held, held < gap, !decks.contains(where: { abs($0 - states[j].sea) <= easy }) { states.append(State(sea: states[j].sea, cost: states[j].cost + 3, from: Int32(j), held: held + 1)) } }
             // (no land yet: what comes after does not hang on it)
             ranges.append(first..<states.count)
         }
         var out = [Double](repeating: .nan, count: part.count), at: Int?
         for k in ranges.indices.reversed() where !ranges[k].isEmpty {
-            let j = at ?? ranges[k].min { states[$0].cost < states[$1].cost }!
+            // (no line ends without its deck: beyond its last one, where no land is known either, nothing is)
+            guard let j = at ?? ranges[k].filter({ states[$0].held ?? 0 == 0 }).min(by: { states[$0].cost < states[$1].cost }) else { continue }
             out[k] = states[j].sea
             at = states[j].from < 0 ? nil : Int(states[j].from)
         }
