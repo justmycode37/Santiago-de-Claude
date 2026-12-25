@@ -127,6 +127,11 @@ enum WorldShaders {
     inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.97, 1.01, 1.03) : float3(0.97, 0.99, 0.995); }
     constant float kRoofPetrol = 0;
 
+    /// On a dark map a bridge's walls are so many times as light as a house's: no light roof lies beside them, and they would be all but black.
+    constant float kBridgeWall = 1.45;
+    /// The walls of a bridge, one that is built from the survey and one that has a model of its own.
+    inline float3 bridgeWall(constant World& w) { return w.wall.rgb * (w.dark > 0.5 ? kBridgeWall : 1.0); }
+
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
