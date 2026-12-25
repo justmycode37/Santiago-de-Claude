@@ -266,7 +266,7 @@ nonisolated struct RideHeightsTests {
             let u = simd_normalize(t.toward[k])
             return [-1.275, 1.275].contains { edge in
                 var isOn = false
-                bridges.each(at: LiveGeo.offset(t.places[k], east: u.y * (aside + edge), north: -u.x * (aside + edge)), toward: u, room: 0.75) { s in if abs(s.height - Double(h.heights[k])) < 2, s.along > 0.6 { isOn = true } }
+                bridges.each(at: LiveGeo.offset(t.places[k], east: u.y * (aside + edge), north: -u.x * (aside + edge)), toward: u, room: 0.75) { s in if abs(s.height - Double(h.heights[k])) < 2, s.along > 0.6, BridgeFile.Ways.roads.has(bridges.file.pieces[s.piece].way) || bridges.file.pieces[s.piece].way == .tram { isOn = true } }
                 return !isOn
             }
         }
@@ -287,25 +287,58 @@ nonisolated struct RideHeightsTests {
         }
     }
 
-    /// As little as it needs to have all of it on the deck, in the middle where there is room for one only, and nothing where it is not on that deck, where the deck is too far away to be its own, or on rails.
+    /// How far to the right a bus drives at each place of a way: `road` says from where to where the deck reaches at a metre of it, nil: there is none.
+    private static func asides(_ t: RideTrack, _ road: @escaping @Sendable (CLLocationCoordinate2D) -> ClosedRange<Double>?) throws -> [Double] {
+        let g = RideGround(land: { _ in (500, 0.4) }, rails: { _ in nil }, decks: { p, _, _, add in if road(p) != nil { add(509, 0) } }, road: { p, _, _ in road(p) })
+        return try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).aside.map { Double($0) * 0.06 }
+    }
+    private static func aside(_ mode: Kante_V1_Mode = .bus, _ road: @escaping @Sendable (Double) -> ClosedRange<Double>?) throws -> [Double] { try asides(way(1000, mode)) { road(east($0)) } }
+
+    /// As little as it needs to have all of it on the deck, in the middle where there is room for one only, and nothing where the deck is too far away to be its own, or on rails.
     @Test func aBusIsPulledOnlyOntoItsOwnDeck() throws {
-        func aside(_ road: ClosedRange<Double>, _ mode: Kante_V1_Mode = .bus, deck: @escaping @Sendable (Double) -> Double? = { (300...600).contains($0) ? 509 : nil }, then: ClosedRange<Double>? = nil) throws -> [Double] {
-            let t = try Self.way(1000, mode)
-            let g = RideGround(land: { _ in (500, 0.4) }, rails: { _ in nil }, decks: { p, _, _, add in if let d = deck(Self.east(p)) { add(d, 0) } }, road: { p, _, _ in deck(Self.east(p)) == nil ? nil : Self.east(p) > 448 ? then ?? road : road })
-            return try #require(RideProfile.heights(t, g, in: 0..<t.places.count)).aside.map { Double($0) * 0.06 }
-        }
-        let left = try aside(-8...0)
+        let deck = 300.0...600
+        let left = try Self.aside { deck.contains($0) ? -8...0 : nil }
         #expect(left[62...118].allSatisfy { abs($0 + 1.475) < 0.1 } && left[..<40].allSatisfy { $0 == 0 } && left[140...].allSatisfy { $0 == 0 }, "\(left)")
         #expect(zip(left, left.dropFirst()).allSatisfy { abs($0 - $1) < 0.95 })
-        let right = try aside(0...8), narrow = try aside(-3...1)
-        #expect(right[90] > 1.4 && abs(narrow[90] + 1) < 0.1)
-        for none in [try aside(-5...5), try aside(-12 ... -7), try aside(-8...0, .tram), try aside(-8...0, .rail)] { #expect(none.isEmpty) }
-        // (it does not come off on the other side: a deck far to its left, and right behind it one it is on already)
-        let bend = try aside(-8 ... -2, then: -2.3...2.3)
-        #expect(bend[70] < -3.4 && abs(bend[100]) < 0.9 && bend[89] < -1.8 && bend[90] > -2.5, "\(bend[80..<100])")
+        let narrow = try Self.aside { deck.contains($0) ? -3...1 : nil }
+        #expect(abs(narrow[90] + 1) < 0.1)
+        for (mode, road) in [(Kante_V1_Mode.bus, -5.0...5), (.bus, -12 ... -7), (.tram, -8...0), (.rail, -8...0)] { #expect(try Self.aside(mode) { deck.contains($0) ? road : nil }.isEmpty) }
         // (under a bridge)
-        let under = try aside(-8...0, deck: { (300...310).contains($0) ? 507 : nil })
-        #expect(under.isEmpty)
+        let t = try Self.way(1000, .bus), under = RideGround(land: { _ in (500, 0.4) }, rails: { _ in nil }, decks: { p, _, _, add in if (300...310).contains(Self.east(p)) { add(507, 0) } }, road: { p, _, _ in (300...310).contains(Self.east(p)) ? -8...0 : nil })
+        #expect(try #require(RideProfile.heights(t, under, in: 0..<t.places.count)).aside.isEmpty)
+    }
+
+    /// Where the left edge of a road lies on its way, the nearest place with all of it on the deck is the lane of those that come towards it: it goes over to its own, as far as 5 m from the engine's way lead.
+    @Test func aBusKeepsToItsOwnHalfOfTheDeck() throws {
+        // (6 m wide: its own half is from 1.6 m on. 8 m: from 3.9 m on, of which it may go 3.3)
+        let two = try Self.aside { (300...600).contains($0) ? -1.4...4.6 : nil }, wide = try Self.aside { (300...600).contains($0) ? -0.1...7.9 : nil }
+        #expect(two[70...110].allSatisfy { abs($0 - 3.1) < 0.1 } && wide[70...110].allSatisfy { abs($0 - 3.3) < 0.1 }, "\(two[90]) \(wide[90])")
+        // (room for one and a half, and one that is on it already)
+        let one = try Self.aside { (300...600).contains($0) ? -1...4 : nil }, on = try Self.aside { (300...600).contains($0) ? -2...6 : nil }
+        #expect(abs(one[90] - 0.475) < 0.1 && on.isEmpty, "\(one[90])")
+    }
+
+    /// Where the deck changes, what one place needs pulls no bus further off the other, not even where that one is too far to its other side to count itself.
+    @Test func aPullNeverTakesABusOffItsDeck() throws {
+        func off(_ road: ClosedRange<Double>, _ x: Double) -> Double { max(0, road.lowerBound + 1.275 - x, x - road.upperBound + 1.275) }
+        for then in [-2.3...2.3, 5.0...13, 0.2...8.2, -1.0...12] {
+            for there in [449.0..<456, 449..<700] {
+                @Sendable func road(_ x: Double) -> ClosedRange<Double>? { !(300...600).contains(x) ? nil : there.contains(x) ? then : -8 ... -2 }
+                let found = try Self.aside(.bus, road)
+                for k in found.indices { if let r = road(Double(k) * 5) { #expect(off(r, found[k]) <= off(r, 0) + 0.3, "\(then) \(there) at \(k * 5) m: \(found[k])") } }
+                // (and further on it is on its deck)
+                if there.upperBound < 600 { #expect(found[70] < -3.4 && found[110] < -3.4, "\(found)") }
+            }
+        }
+    }
+
+    /// The 30 m in which it goes back to its way end at a corner: behind it the right is another way.
+    @Test func aPullEndsAtACorner() throws {
+        let a = CLLocationCoordinate2D(latitude: 47, longitude: 8), turn = LiveGeo.offset(a, east: 800, north: 0)
+        let t = try #require(RideTrack(LiveLine([a, turn, LiveGeo.offset(turn, east: 0, north: -400)]), .bus, nil))
+        let found = try Self.asides(t) { p in (400...790).contains(Self.east(p)) ? -8 ... -2 : nil }
+        try #require(!found.isEmpty)
+        #expect(found[120] < -3.4 && found[157] < -3.2 && found[162...].allSatisfy { $0 == 0 }, "\(found[150..<170])")
     }
 
     /// Heights that are made anew move a bus over as softly as they lift it, the first ones too.

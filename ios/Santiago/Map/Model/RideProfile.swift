@@ -204,42 +204,72 @@ nonisolated enum RideProfile {
         return (h.map(Float.init), under, aside)
     }
 
-    /// Half of what a bus needs of a road, and how wide a road is that has room for one only.
-    private static let half = 1.275 + 0.2, single = 4.6
+    /// Half of a bus, and what it needs beside it; how wide a road is that has room for one only, and from how wide on for two.
+    private static let half = 1.275, room = 0.2, single = 4.6, double = 6.0
     /// The most it is pulled from the engine's way, and over how many metres that much comes and goes.
     private static let most = 5.0, over = 30.0
+    /// How much further off its deck it may come at a place for the sake of others, and how sharp a corner is that nothing goes round (the cosine, from one place to the next).
+    private static let worse = 0.2, corner = 0.85
 
     /// How many metres to the right (to the left: below 0) of its way a bus drives, so that all of it is on its deck: ways and decks are of different maps, metres apart, and buses keep to the right of theirs
-    /// (`TrackSide`). As little as it needs; where there is room for one only, in the middle. Empty: nowhere. - Parameter decks: which of the places of `part` the height is of a deck at
+    /// (`TrackSide`). As little as it needs, but not on the side of those that come towards it; where there is room for one only, in the middle. Empty: nowhere.
+    /// - Parameter decks: which of the places of `part` the height is of a deck at
     private static func pulls(_ t: RideTrack, _ g: RideGround, _ part: Range<Int>, _ sea: [Double], _ decks: [Bool]) -> [Int8] {
-        let n = part.count, lane = TrackSide.of(t.mode)?.right ?? 0
-        // Between what and what all of it is on the deck.
-        var low = [Double](repeating: -.infinity, count: n), high = [Double](repeating: .infinity, count: n), i = 0
-        let step = most / over * WayHeights.step, soft = 2
+        let n = part.count, lane = TrackSide.of(t.mode)?.right ?? 0, soft = 2, step = most / over * WayHeights.step
+        // Between what and what all of it is on the deck; between what and what it is no further off it than on its way; and where its own half of the road begins.
+        var need = Limits(n), bear = Limits(n), own = [Double](repeating: 0, count: n), i = 0
         while i < n {
             guard decks[i] else { i += 1; continue }
             var j = i, far = 0
             while j < n, decks[j] {
                 if let r = g.road(t.places[part.lowerBound + j], t.toward[part.lowerBound + j], sea[j]) {
-                    let middle = (r.lowerBound + r.upperBound) / 2, all = r.upperBound - r.lowerBound < single ? middle...middle : r.lowerBound + half...r.upperBound - half
-                    if abs(min(max(0, all.lowerBound), all.upperBound) + lane) <= most { (low[j], high[j]) = (all.lowerBound, all.upperBound) } else { far += 1 }
+                    let wide = r.upperBound - r.lowerBound, middle = (r.lowerBound + r.upperBound) / 2, side = half + room
+                    (need.low[j], need.high[j]) = wide < single ? (middle, middle) : (r.lowerBound + side, r.upperBound - side)
+                    let off = max(0, r.lowerBound + half, half - r.upperBound) + worse
+                    (bear.low[j], bear.high[j]) = (r.lowerBound + half - off, r.upperBound - half + off)
+                    if abs(min(max(0, need.low[j]), need.high[j]) + lane) > most { far += 1; need.widen(j) } else if need.low[j] > 0, wide >= double { own[j] = min(middle + side, most - lane) }
                 }
                 j += 1
             }
-            // (further than that it is most likely another deck: then nothing of it counts. A place or two are where a road goes over from one to the next)
-            if far > soft { for k in i..<j { (low[k], high[k]) = (-.infinity, .infinity) } }
+            // (further than that it is most likely another deck, which asks for nothing. A place or two are where a road goes over from one to the next)
+            if far > soft { for k in i..<j { need.widen(k); own[k] = 0 } }
             i = j
         }
-        guard zip(low, high).contains(where: { $0 > 0.05 || $1 < -0.05 }) else { return [] }
-        // As little as it needs, coming and going evenly; where the deck changes sooner than that, half way; and round the corners softly.
-        // (each holds for its neighbours too: the softening takes as much away)
-        (low, high) = (low.indices.map { low[max(0, $0 - soft)...min(n - 1, $0 + soft)].max()! }, low.indices.map { high[max(0, $0 - soft)...min(n - 1, $0 + soft)].min()! })
-        for k in low.indices.dropFirst() { (low[k], high[k]) = (max(low[k], low[k - 1] - step), min(high[k], high[k - 1] + step)) }
-        for k in low.indices.dropLast().reversed() { (low[k], high[k]) = (max(low[k], low[k + 1] - step), min(high[k], high[k + 1] + step)) }
-        let line = zip(low, high).map { $0 > $1 ? ($0 + $1) / 2 : min(max(0, $0), $1) }
-        var out = [Int8](repeating: 0, count: t.places.count)
-        for k in line.indices { let near = line[max(0, k - soft)...min(n - 1, k + soft)]; out[part.lowerBound + k] = WayHeights.small(near.reduce(0, +) / Double(near.count)) }
+        guard need.low.contains(where: { $0 > 0.05 }) || need.high.contains(where: { $0 < -0.05 }) else { return [] }
+        var out = [Int8](repeating: 0, count: t.places.count), from = 0
+        func isCorner(_ k: Int) -> Bool { simd_dot(simd_normalize(t.toward[part.lowerBound + k]), simd_normalize(t.toward[part.lowerBound + k - 1])) < corner }
+        while from < n {
+            // Coming and going evenly, but not round a corner, where the right is another way.
+            let to = (from + 1..<n).first(where: isCorner) ?? n, all = from..<to
+            func near(_ k: Int) -> ClosedRange<Int> { max(from, k - soft)...min(to - 1, k + soft) }
+            // (each holds for its neighbours too: the softening takes as much away)
+            var held = need
+            for k in all { (held.low[k], held.high[k]) = (need.low[near(k)].max()!, need.high[near(k)].min()!) }
+            held.lead(all, step)
+            bear.lead(all, step)
+            for k in all.dropFirst() { own[k] = max(own[k], own[k - 1] - step) }
+            for k in all.dropLast().reversed() { own[k] = max(own[k], own[k + 1] - step) }
+            // Where the deck changes sooner than that, half way; and round the bends softly.
+            let line = all.map { k in held.low[k] > held.high[k] ? (held.low[k] + held.high[k]) / 2 : min(max(own[k], held.low[k]), held.high[k]) }
+            for k in all {
+                let some = line[near(k).lowerBound - from...near(k).upperBound - from], mean = some.reduce(0, +) / Double(some.count)
+                out[part.lowerBound + k] = WayHeights.small(min(max(mean, bear.low[k]), bear.high[k]))
+            }
+            from = to
+        }
         return out
+    }
+    /// Between what and what a bus is to be at each place, metres to the right.
+    private struct Limits {
+        var low: [Double], high: [Double]
+        init(_ n: Int) { (low, high) = ([Double](repeating: -.infinity, count: n), [Double](repeating: .infinity, count: n)) }
+        /// It may stay where it is, but not go the other way.
+        mutating func widen(_ k: Int) { (low[k], high[k]) = (min(low[k], 0), max(high[k], 0)) }
+        /// So that it comes there from one place to the next.
+        mutating func lead(_ all: Range<Int>, _ step: Double) {
+            for k in all.dropFirst() { (low[k], high[k]) = (max(low[k], low[k - 1] - step), min(high[k], high[k - 1] + step)) }
+            for k in all.dropLast().reversed() { (low[k], high[k]) = (max(low[k], low[k + 1] - step), min(high[k], high[k + 1] + step)) }
+        }
     }
 
     /// How high each place of a part is by itself, as parts of vehicles are laid while their way is not known yet: on a station's rails, a deck, in a tunnel straight from portal to portal, else on the land; nil: not known.
