@@ -283,7 +283,7 @@ final class TrackingStore {
         if findsAnotherWay { wantsAnotherWay = true }
         guard !isResuming else { return }
         guard let k = leftOff ?? KeptTrip(defaults), k.plan != nil || k.isUnderWay(now: now) else { return forget() }
-        (leftOff, isGone, isResuming) = (nil, false, true)
+        (leftOff, isGone, isResuming, isHearing) = (nil, false, true, false)
         Task {
             let later = await heardOut(k)
             guard isResuming else { return }
