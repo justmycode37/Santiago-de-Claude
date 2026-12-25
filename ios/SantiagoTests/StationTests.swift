@@ -73,6 +73,22 @@ import Testing
         }
     }
 
+    /// In the tour's film a platform's white line goes softly round a corner of its edge, inwards or outwards; the ribbon it is on neither hangs over the edge there nor leaves a gap.
+    @Test(arguments: [Float(1.4), -1.4]) func theFilmsWhiteLineStaysOnThePlatform(bend: Float) throws {
+        let ring: [SIMD3<Float>] = [[-40, 0, 0.55], [0, bend, 0.55], [40, 0, 0.55], [40, 9, 0.55], [-40, 9, 0.55]]
+        var plan = WorldStationPlan()
+        plan.platforms = [.init(rings: [ring], corners: [0, 1, 4, 1, 2, 3, 1, 3, 4], kerbs: [true, true, false, false, false], over: 0.55, deep: 1)]
+        let mesh = WorldStationMesh(plan, reach: 100, isFilm: true)
+        func edge(_ x: Float) -> Float { bend * (1 - abs(x) / 40) }
+        let line = mesh.vertices.filter { $0.tone == StationTone.kerb.rawValue }.map { (x: Float($0.x) * mesh.step, y: Float($0.y) * mesh.step, v: Float($0.v) / 512) }
+        try #require(line.count > 12)
+        #expect(line.allSatisfy { $0.y > edge($0.x) - 0.04 })
+        #expect(line.filter { $0.v < 0.01 }.allSatisfy { abs($0.y - edge($0.x)) < 0.04 })
+        // (and at the corner the line itself is no longer where the edge is)
+        let inner = try #require(line.filter { $0.v > 1.1 }.min { abs($0.x) < abs($1.x) })
+        #expect(abs(abs(inner.y - edge(inner.x) - 1.15) - 0.25) < 0.1, "\(inner)")
+    }
+
     /// Both faces of a clock show the time as whoever stands before them reads it, 10:08: they were mirrored, ten to two.
     @Test(arguments: [Float(0), 0.7, 3.9], [Float(-1), 1]) func aClockGoesClockwiseOnBothSides(turn: Float, side: Float) throws {
         var plan = WorldStationPlan()

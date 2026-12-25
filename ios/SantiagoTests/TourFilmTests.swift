@@ -60,6 +60,8 @@ struct TourFilmTests {
         var at: [Double]?, against: Bool?
         /// Metres it is lifted, where the land lies a little over the rails.
         var up: Double?
+        /// Its lamps ahead: metres to each side, above the rails, behind the very front.
+        var lamps: [Double]?
     }
     struct Plan: Decodable {
         var width: Double?, height: Double?
@@ -92,7 +94,10 @@ struct TourFilmTests {
         func side(_ size: CGSize, _ scale: Int, room: Int) async -> Side? {
             let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tour-film/world"))
             feeds.append(feed)
-            let traffic = TrafficPart(roster: { fleet }, files: { try? Data(contentsOf: resources.appending(path: "Vehicles/\($0).svm")) })
+            let traffic = TrafficPart(roster: { fleet }, files: { file in
+                // (some are made finer for the film alone: `scripts/vehicles/film.py`)
+                Self.environment["TOUR_FILM_VEHICLES"].flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0).appending(path: "\(file).svm")) } ?? (try? Data(contentsOf: resources.appending(path: "Vehicles/\(file).svm")))
+            })
             traffic.blend = { 1 }
             traffic.isFilm = true
             let trees = TreePart()
@@ -145,7 +150,7 @@ struct TourFilmTests {
                 let zero = LocalFrame(middle.at), up = (at: zero.place(SIMD2(toSun.x, toSun.y) * far), sea: middle.sea + toSun.z * far), plane = way.sea(0)
                 let cameras = [MapCamera(eye: eye, look: to, plane: plane, lens: FilmTrack.key(shot.lens, t)[0], size: size),
                                MapCamera(eye: up, look: middle, plane: plane, lens: 2 * atan(wide / 2 / far) * 180 / .pi, size: CGSize(width: across, height: across))]
-                var fronts: [(at: CLLocationCoordinate2D, sea: Double, toward: SIMD3<Float>, cab: Float)] = []
+                var fronts: [(at: CLLocationCoordinate2D, sea: Double, toward: SIMD3<Float>, cab: Float, glass: SIMD3<Float>)] = []
                 for (i, s) in sides.enumerated() {
                     let list = Traffic()
                     list.begin(round: middle.at)
@@ -157,9 +162,11 @@ struct TourFilmTests {
                             let length = make.parts.reduce(0, +) + make.gap * Double(make.parts.count - 1), first = make.parts.last ?? 0
                             let cab = make.doors.contains { $0 > length - first } ? 6.5 : first
                             let u = simd_normalize(c.front - c.rear), l = simd_normalize(SIMD3(-u.y, u.x, 0))
+                            // (seen a little before the pane, which leans)
+                            let lamps = (train.lamps ?? [0.85, 1.15, 0]).map { Float($0) }
                             for side in [-0.85, 0.85] as [Float] {
                                 let p = c.front + l * side + SIMD3(0, 0, 1.15) + u * 0.1
-                                fronts.append((list.zero.place(SIMD2(Double(p.x), Double(p.y))), Double(p.z), simd_normalize(u - SIMD3(0, 0, 0.05)), Float(cab)))
+                                fronts.append((list.zero.place(SIMD2(Double(p.x), Double(p.y))), Double(p.z), simd_normalize(u - SIMD3(0, 0, 0.05)), Float(cab), c.front + l * (side < 0 ? -lamps[0] : lamps[0]) + SIMD3(0, 0, lamps[1]) + u * (0.1 - lamps[2]) - p))
                             }
                         }
                     }
@@ -167,7 +174,7 @@ struct TourFilmTests {
                 }
                 return (cameras, {
                     guard isDark, let f = main.picture.renderer.frame else { return [] }
-                    return fronts.map { TourFilmFinish.Lamp(at: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye), toward: $0.toward, cab: $0.cab) }
+                    return fronts.map { TourFilmFinish.Lamp(at: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye), toward: $0.toward, cab: $0.cab, glass: SIMD3<Float>(f.metres($0.at, height: $0.sea) - f.eye) + $0.glass) }
                 }, {
                     guard let k = shot.ring, let f = main.picture.renderer.frame else { return nil }
                     let p = way.place(k[0], right: k[1], up: k[2])

@@ -9,8 +9,8 @@ import simd
 /// What the tour's films have more than the map: shadows (the same world drawn once more, from the sun), the soft shade where things stand on others, a sky that gets deeper upwards, and at night the light of the
 /// train's lamps. Out of the pictures the world's renderer makes, and how far away all in them is.
 @MainActor final class TourFilmFinish {
-    /// `cab`: metres behind it in which nobody has the light on.
-    struct Lamp { var at: SIMD3<Float>, toward: SIMD3<Float>, cab: Float }
+    /// `cab`: metres behind it in which nobody has the light on. `at`: where its light comes from, at the very front and low, so that it falls on the track and not on a platform; `glass`: where one sees it.
+    struct Lamp { var at: SIMD3<Float>, toward: SIMD3<Float>, cab: Float, glass: SIMD3<Float> }
     /// `Finish` in the shaders.
     struct Lens { var from: Float = 0, to: Float = 0, wide: Float = 0 }
     /// `Finish` in the shaders.
@@ -32,6 +32,8 @@ import simd
         var lens = SIMD4<Float>()
         /// The ring before a door, from the eye, w: metres wide; x: how much of it there is, y: metres to each side a lamp lights up, z: 1 on a platform, whose joints are closed.
         var ring = SIMD4<Float>(), ringed = SIMD4<Float>()
+        /// Where one sees each lamp.
+        var glass = simd_float4x4()
     }
 
     private let device: any MTLDevice, light: any MTLComputePipelineState, small: any MTLComputePipelineState, glow: any MTLComputePipelineState, near: any MTLComputePipelineState, mirrored: any MTLComputePipelineState
@@ -85,6 +87,7 @@ import simd
         (v.ringed.y, v.ringed.z) = (beam, isPlatform ? 1 : 0)
         for (i, l) in lamps.prefix(4).enumerated() {
             let k = i % 2 * 2
+            v.glass[i] = SIMD4(l.glass, 0)
             if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) } else { (v.others[k], v.others[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) }
         }
         if let ring { (v.ring, v.ringed.x) = (ring, ringed) }
@@ -115,7 +118,7 @@ import simd
     private static let source = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Finish { float4 from, right, down; float4x4 sun; float4 toSun, low, high, more; float4 lamps[8]; float4x4 clip; float4 water, lens, ring, ringed; };
+    struct Finish { float4 from, right, down; float4x4 sun; float4 toSun, low, high, more; float4 lamps[8]; float4x4 clip; float4 water, lens, ring, ringed; float4 glass[4]; };
     constexpr sampler one(filter::nearest, address::clamp_to_edge), even(filter::linear, address::clamp_to_edge);
     inline float2 seed(int i, float of, float turn) { float a = 2.39996 * i + turn; return float2(cos(a), sin(a)) * sqrt((i + 0.5) / of); }
     // (evenly over the picture, and no pattern the eye finds)
@@ -331,7 +334,7 @@ import simd
         }
         // What a lamp looks like when it looks at one: a small sun with a wide, faint rim, as much of it as nothing stands before.
         if (f.more.z > 0) for (int i = 0; i < 8; i += 2) if (f.lamps[i].w > 0) {
-            float3 l = f.lamps[i].xyz;
+            float3 l = f.glass[i / 2].xyz;
             float4 at = f.clip * float4(l, 1);
             if (at.w < 1) continue;
             float2 uv = float2(at.x / at.w, -at.y / at.w) * 0.5 + 0.5;

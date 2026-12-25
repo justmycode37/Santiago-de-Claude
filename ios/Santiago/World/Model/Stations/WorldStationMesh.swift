@@ -387,23 +387,27 @@ private nonisolated struct Builder {
     }
 
     /// The same for a film that stands on the platform: where the edge turns a little the line goes round softly, from fifteen metres before to fifteen behind.
-    /// (in few pieces: a corner is only kept to a few centimetres, `step`, and with one each metre the line would tremble)
+    /// (in few pieces: a corner is only kept to a few centimetres, `step`, and with one each metre the line would tremble) Only the line does: the ribbon still ends where the platform does.
     private mutating func softLine(_ p: WorldStationPlan.Platform, _ ring: [P], _ turn: Float, _ broad: Float, _ wide: Float) {
-        let n = ring.count, up = P(0, 0, 1)
+        let n = ring.count, up = P(0, 0, 1), plain: Float = 0.52
         (tone, levels, shade, foot) = (.kerb, Self.near, 1, nil)
         for first in 0..<n where p.kerbs[first] && (!p.kerbs[(first + n - 1) % n] || first == 0 && p.kerbs.prefix(n).allSatisfy { $0 }) {
             var way = [ring[first]], i = first
             repeat { i = (i + 1) % n; way.append(ring[i]) } while p.kerbs[i] && i != first
-            var soft = [way[0]]
+            var soft = [way[0]], edge = [way[0]]
             for (k, q) in way.enumerated().dropFirst().dropLast() {
                 let a = way[k - 1] - q, b = way[k + 1] - q, la = simd_length(a), lb = simd_length(b)
-                guard la > 0.5, lb > 0.5, simd_dot(a / la, b / lb) < -0.94 else { soft.append(q); continue }
-                let from = q + a / la * min(15, la / 2), to = q + b / lb * min(15, lb / 2)
-                for t in stride(from: Float(0), through: 1, by: 0.2) { soft.append(from * (1 - t) * (1 - t) + q * 2 * t * (1 - t) + to * t * t) }
+                guard la > 0.5, lb > 0.5, simd_dot(a / la, b / lb) < -0.94 else { soft.append(q); edge.append(q); continue }
+                // (30 cm from the corner at most: the plain part between the edge and the line takes that up)
+                let half = max(0.001, simd_length(a / la + b / lb) / 2), reach = min(15, la / 2, lb / 2, 0.6 / half), from = q + a / la * reach, to = q + b / lb * reach
+                for t in stride(from: Float(0), through: 1, by: 0.25) {
+                    soft.append(from * (1 - t) * (1 - t) + q * 2 * t * (1 - t) + to * t * t)
+                    edge.append(t < 0.5 ? from + (q - from) * 2 * t : q + (to - q) * (2 * t - 1))
+                }
             }
-            soft.append(way[way.count - 1])
-            var clean: [P] = []
-            for q in soft where clean.last.map({ simd_distance($0, q) > 0.02 }) ?? true { clean.append(q) }
+            soft.append(way[way.count - 1]); edge.append(way[way.count - 1])
+            var clean: [P] = [], kerb: [P] = []
+            for (q, e) in zip(soft, edge) where clean.last.map({ simd_distance($0, q) > 0.02 }) ?? true { clean.append(q); kerb.append(e) }
             guard clean.count > 1 else { continue }
             let sides: [P] = clean.indices.map { k in
                 func across(_ j: Int) -> P { let d = clean[j + 1] - clean[j], l = max(1e-4, simd_length(SIMD2(d.x, d.y))); return P(-d.y / l, d.x / l, 0) * turn }
@@ -414,8 +418,10 @@ private nonisolated struct Builder {
             }
             for k in 0..<clean.count - 1 {
                 let a = clean[k] + up * 0.012, b = clean[k + 1] + up * 0.012
-                let c = [corner(a, up, 0, 0), corner(b, up, 0, 0), corner(b + sides[k + 1] * broad, up, 0, wide * 512), corner(a + sides[k] * broad, up, 0, wide * 512)]
-                triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3])
+                // (plain up to 0.6 m, then the line)
+                let c = [corner(kerb[k] + up * 0.012, up, 0, 0), corner(kerb[k + 1] + up * 0.012, up, 0, 0), corner(b + sides[k + 1] * broad * plain, up, 0, wide * plain * 512), corner(a + sides[k] * broad * plain, up, 0, wide * plain * 512),
+                         corner(b + sides[k + 1] * broad, up, 0, wide * 512), corner(a + sides[k] * broad, up, 0, wide * 512)]
+                triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3]); triangle(c[3], c[2], c[4]); triangle(c[3], c[4], c[5])
             }
         }
     }

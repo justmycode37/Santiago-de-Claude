@@ -9,6 +9,8 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 kept="$HOME/Library/Caches/santiago-tour-film"; masters="$kept/shots"; out="$here/Santiago/Resources/Tour"; mkdir -p "$masters"
 work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
 [ "$(df -g / | awk 'NR==2 { print $4 }')" -ge 14 ] || { echo "less than 14 GB free" >&2; exit 1; }
+# (the trains that stand close to the camera, much finer than the app has them)
+"$("$here/scripts/vehicles/setup.sh")" "$here/scripts/vehicles/film.py" "$kept/vehicles"
 "$here/scripts/test-logic.sh" --filter TourFilmTests >/dev/null # (without a plan it only builds)
 # (one run for all that is not there yet as the plan has it now: broken off, it goes on with the first shot that is not finished)
 left=$(python3 - "$here/scripts/tour-film.json" "$masters" "$@" <<'PY'
@@ -26,7 +28,7 @@ print(len(shots))
 PY
 )
 echo "$left shots to make"
-[ "$left" = 0 ] || (cd "$work" && SANTIAGO_RESOURCES="$here/Santiago/Resources/Data" TOUR_FILM="$masters/plan.json" TOUR_FILM_OUT="$masters" nice -n 15 swift test --skip-build --filter TourFilmTests 2>&1 \
+[ "$left" = 0 ] || (cd "$work" && TOUR_FILM_VEHICLES="$kept/vehicles" SANTIAGO_RESOURCES="$here/Santiago/Resources/Data" TOUR_FILM="$masters/plan.json" TOUR_FILM_OUT="$masters" nice -n 15 swift test --skip-build --filter TourFilmTests 2>&1 \
   | grep --line-buffered -E "FILM|TROUBLE|NO FORM|error") || { echo "stopped: start it again and it goes on from there" >&2; exit 1; }
 names=$(python3 -c 'import json, sys; print(*[s["name"] for s in json.load(open(sys.argv[1]))["shots"]])' "$here/scripts/tour-film.json")
 colours="-color_primaries bt709 -color_trc iec61966-2-1 -colorspace bt709"
