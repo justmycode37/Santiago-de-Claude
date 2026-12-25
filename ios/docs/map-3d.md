@@ -86,7 +86,7 @@ The whole world has one look: every shape, height and place is true, and every e
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
 | Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
 | Tracks | swissTLM3D's railways with their heights, in tunnels too, read once by `scripts/make-rails.py` | in the app, `rails.bin` (1.3 MB) |
-| Cableways | swissTLM3D's ropes with their supports, how far they hang from swissSURFACE3D, read once by `scripts/make-cableways.py` | in the app, `cableways.bin` (148 KB), see `docs/cableways.md`; only the data so far, nothing is drawn from it yet |
+| Cableways | swissTLM3D's ropes with their supports, how far they hang from swissSURFACE3D, read once by `scripts/make-cableways.py` | in the app, `cableways.bin` (148 KB), see `docs/cableways.md` |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
@@ -117,6 +117,7 @@ World/
   Ground/      land and what lies on it
   Buildings/   swissBUILDINGS3D, landmarks
   Bridges/     decks from swissTLM3D, and their height for what runs on them
+  Cableways/   masts and ropes, and the height of what hangs on them
   Nature/      trees, water, sky and haze
   Traffic/     vehicles, the journey's lines and signs
   Names/       the names of the flat map
@@ -310,6 +311,9 @@ Retaining walls come later, from the same data.
 What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it stands, never the land itself: a station's rails (`WorldRails`), else a deck
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
 
+### Cableways
+Masts, ropes, and cabins that hang on them: [cableways.md](cableways.md). Four draws, whatever is there. The ground's pages of level 14 and finer leave out the painted lines of those that are drawn.
+
 ### Vehicles
 **In 3D the world draws their bodies** (`World/Traffic/`), with its depth: houses, roofs, bridges, land and trees hide them pixel by pixel. Badges, signs, rings and taps stay the map's (`VehicleLayer`), which also says in each
 frame where each part of each vehicle is (`Traffic`, handed over with `MapWorld.drive`).
@@ -363,7 +367,7 @@ One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `R
   one line in the engine's data: `FunicularTracks` gives each its own track of the loop half way, the right one in the way it goes, on the flat map as well (`make-funiculars.py`, 43 of them, 11 KB with the upper and the lower end of all 91, by which the flat map knows which way a car faces).
   They hang on one rope, so both are in the middle of that loop at half of their time, wherever it is on the drawn line (`VehicleMotion.onRope`, for a way from one end to the other only). Where a loop is narrower than two
   cars, each goes over to its side by up to 30 cm (`VehicleLayout.pass`).
-- **Not for** cable cars, lifts and ships (`RideProfile.isOnGround`), nor for trains when the survey is missing: they keep the heights of their places.
+- **Not for** ships (`RideProfile.isOnGround`), nor for trains when the survey is missing: they keep the heights of their places. Cable cars hang on their ropes, see [cableways.md](cableways.md).
 - **Made** away from the main thread (`WorldRides`), for each kilometre of a way that somebody is on, 1.5 km to both sides of its middle; again when other land, rails or bridges come under it, and glided to within half a second.
   What nobody asks for goes after 20 s, the survey (12 MB, read with the first ride in 3D) with the last of it. The trains' tracks need it too (`TrackNet`): `RailTracks.load` gives both the same one, so it lies in memory once. `RideHeightsTests` walks real rides over the real land.
 

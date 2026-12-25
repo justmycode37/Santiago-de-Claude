@@ -82,6 +82,9 @@ nonisolated struct CablewayFile: Sendable {
         }
     }
 
+    /// Lines made up, for tests.
+    init(lines: [Line], spots: [Spot]) { (self.lines, self.spots) = (lines, spots) }
+
     /// nil: not such a file, or a damaged one.
     init?(_ file: Data) {
         guard file.count > 12, file.starts(with: Array("SNCW".utf8)) else { return nil }

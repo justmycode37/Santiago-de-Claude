@@ -419,7 +419,9 @@ final class VehicleLayer: MapLayer {
         for _ in 0..<VehicleLook.looks(of: looksOf, since: since) {
             guard let id = looks.popLast() else { return }
             guard let c = source.layout.shown[id]?.coordinate else { behind.remove(id); continue }
-            if world.isHidden(c, above: Self.stands3D) { behind.insert(id) } else { behind.remove(id) }
+            // (a cabin hangs far above the land)
+            let above = glyphs[id]?.hangsAt.flatMap { h in world.land(at: c).map { h - $0 } } ?? 0
+            if world.isHidden(c, above: max(Self.stands3D, above)) { behind.insert(id) } else { behind.remove(id) }
         }
     }
 
@@ -550,7 +552,9 @@ final class VehicleLayer: MapLayer {
         /// The heights of the way it lies on, when they are known.
         func heights(_ p: VehicleLayout.Placed) -> RideHeights? {
             guard let world, let ride = p.ride, let rear = p.along.first?.0, let front = p.along.last?.1 else { return nil }
-            return world.heights(of: ride, near: (rear + front) / 2)
+            var h = world.heights(of: ride, near: (rear + front) / 2)
+            h?.arm = p.vehicle.make.arm
+            return h
         }
         /// How high the middle of one is.
         func height(_ p: VehicleLayout.Placed, _ h: RideHeights?) -> Double {
@@ -705,6 +709,8 @@ final class VehicleGlyph {
     private var climbs: Bool?
     /// Its parts for the world to draw, and since when it is there.
     private(set) var coaches: [Traffic.Coach] = []
+    /// How high above the sea it hangs on its rope; nil: it stands on something.
+    private(set) var hangsAt: Double?
     private let born = CACurrentMediaTime()
     private(set) var isComing = false
     /// Points on the screen for each metre it goes, where it is.
@@ -1080,9 +1086,12 @@ final class VehicleGlyph {
         stood = isComing ? nil : Stood(stamp: lies.stamp, heights: heights?.version, ground: s.ground, zero: s.fills ? s.zero : nil, width: widthM, colour: colour, flags: flags(v, s), doors: doors, high: high)
         let flags = flags(v, s)
         under = lies.tunnel
+        hangsAt = nil
         seas.removeAll(keepingCapacity: true)
         coaches.removeAll(keepingCapacity: true)
         var start = 0.0, sea: Double?, ahead: Float?
+        // (as much higher as it is drawn from further away: `look`)
+        let tall = min(2, widthM / make.width)
         for (i, (a, b)) in parts.enumerated() {
             let length = make.parts[i]
             defer { start += length + make.gap }
@@ -1095,7 +1104,9 @@ final class VehicleGlyph {
                 isUnder = rear.under || front.under
                 if i < under.count { under[i] = isUnder }
                 (from, to) = (rear.sea, front.sea)
-                if isUnder || !s.fills || !seen.contains(i) { (before, ahead) = (0, nil) } else {
+                // (it hangs from its middle, and nothing is under it)
+                if heights.rope != nil { let m = heights.at((lies.along[i].0 + lies.along[i].1) / 2, now: now).sea - make.arm * (tall - 1); (from, to, hangsAt) = (m, m, m) }
+                if isUnder || heights.rope != nil || !s.fills || !seen.contains(i) { (before, ahead) = (0, nil) } else {
                     // (its rear is where the front of the one behind it is)
                     let next = Self.before(world.stand(at: b, toward: toward, v.hop.mode, under: false), front.sea)
                     before = max(ahead ?? Self.before(world.stand(at: a, toward: toward, v.hop.mode, under: false), rear.sea), next)
@@ -1127,10 +1138,16 @@ final class VehicleGlyph {
             }
             if i == seen.upperBound - 1 { c.flags |= Traffic.Coach.cabFront } else if i + 1 < n, look?.isJoined != false { c.link = Float(simd_length(zero.metres(parts[i + 1].0) - q)) }
             if i == seen.lowerBound { c.flags |= make.cabs == 2 ? Traffic.Coach.cabRear | Traffic.Coach.tail : Traffic.Coach.tail }
+            if heights?.rope != nil { c.link = -1 }
             if doors { for (k, d) in make.doors.filter({ $0 >= start && $0 <= start + length }).prefix(4).enumerated() { c.doors[k] = Float(d - start) } }
             coaches.append(c)
         }
         Traffic.closeUp(&coaches)
+        // The bar from a cabin's roof to its rope, for as long as it is a box: its model has one of its own (`TrafficPart`).
+        if let c = coaches.first, heights?.rope != nil, case let arm = Float(make.arm * tall), arm > c.height {
+            let m = (c.rear + c.front) / 2 + SIMD3(0, 0, c.height), t = simd_normalize(c.front - c.rear) * 0.08
+            coaches.append(Traffic.Coach(rear: m - t, width: 0.16, front: m + t, height: arm - c.height, colour: colour, flags: flags | Traffic.Coach.joint, before: c.before))
+        }
     }
 
     /// Lays each part along its stretch of the way; returns the middle of the vehicle on the screen, or of what is in front of
