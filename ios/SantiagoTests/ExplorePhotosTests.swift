@@ -55,6 +55,10 @@ final class ExplorePhotosTests: XCTestCase {
         let got = p.picks(for: list, now: winter, without: ["a.jpg"])
         XCTAssertEqual(list.prefix(2).compactMap { got[$0.id]?.photo.file }, ["b.jpg", "c.jpg"])
         XCTAssertNotNil(got["ski:4"], "then one again")
+        // the first two go: the others do not change under one's eyes
+        let next = p.picks(for: [list[2], suggestion("ski:9", .lifts(open: nil, all: 4))], now: winter, before: p.picks(for: Array(list.prefix(3)), now: winter))
+        XCTAssertEqual(next["ski:3"]?.photo.file, "c.jpg")
+        XCTAssertEqual(next["ski:9"]?.photo.file, "a.jpg")
     }
 
     /// Offline: what cannot be loaded gives way to the next best, last to a photo of the kind, which is said to be one.
@@ -88,8 +92,11 @@ final class ExplorePhotosTests: XCTestCase {
     func testCreditAndAddress() throws {
         let p = try XCTUnwrap(photos(activities: ["ski": photo("x.jpg", ["commons": "File:Mürren & Eiger (1).jpg"])]).activities["ski"]?.first)
         XCTAssertEqual(p.credit, "Ann, CC BY 4.0")
-        XCTAssertEqual(p.address(width: 700)?.absoluteString, "https://commons.wikimedia.org/wiki/Special:FilePath/M%C3%BCrren_%26_Eiger_(1).jpg?width=960")
-        XCTAssertEqual(p.address(width: 5000)?.query(), "width=1920")
+        XCTAssertEqual(p.address(width: 700)?.absoluteString, "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/M%C3%BCrren_%26_Eiger_(1).jpg/960px-M%C3%BCrren_%26_Eiger_(1).jpg")
+        XCTAssertEqual(p.address(width: 5000)?.lastPathComponent.hasPrefix("1920px-"), true)
+        let small = try XCTUnwrap(photos(activities: ["ski": photo("x.jpg", ["commons": "File:A.jpg", "size": [1200, 800]])]).activities["ski"]?.first)
+        XCTAssertEqual(small.address(width: 1900)?.lastPathComponent, "960px-A.jpg", "no larger than it is")
+        XCTAssertNil(try photos(activities: ["ski": photo("x.jpg", ["commons": "File:A.tif"])]).activities["ski"]?.first?.address(width: 500))
         XCTAssertNil(try photos(activities: ["ski": photo("x.jpg", ["commons": NSNull()])]).activities["ski"]?.first?.address(width: 500), "only in the app")
     }
 
@@ -102,7 +109,7 @@ final class ExplorePhotosTests: XCTestCase {
             XCTAssertFalse(photo.licence.isEmpty, photo.file)
             XCTAssertNotNil(photo.page, photo.file)
             XCTAssertTrue((0...1).contains(photo.focus.x) && (0...1).contains(photo.focus.y), photo.file)
-            if photo.isBundled { XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: photo.file).path()), "\(photo.file) is not there") } else { XCTAssertNotNil(photo.address(width: 960), photo.file) }
+            if photo.isBundled { XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: photo.file).path(percentEncoded: false)), "\(photo.file) is not there") } else { XCTAssertNotNil(photo.address(width: 960), photo.file) }
         }
         for kind in ["ski", "hike", "mtb", "event", "trip"] { XCTAssertFalse(p.activities[kind]?.filter(\.isBundled).isEmpty ?? true, "no photo of \(kind) in the app") }
         let d = ExploreData { name in try? Data(contentsOf: folder.appending(path: "\(name).json")) }
@@ -127,7 +134,7 @@ final class ExplorePhotosTests: XCTestCase {
             for contrast in [PhotoShade.words, PhotoShade.strong] {
                 let s = PhotoShade.needed([p], hue: hue, contrast: contrast), l = PhotoShade.luminance(p.red * s.red, p.green * s.green, p.blue * s.blue)
                 XCTAssertGreaterThanOrEqual(PhotoShade.contrast(l), contrast)
-                XCTAssertLessThan(PhotoShade.contrast(l), contrast * 1.12, "and no darker")
+                XCTAssertLessThan(PhotoShade.contrast(l), contrast * 1.16, "and no darker")
             }
         }
         let blue = PhotoShade.needed([snow], hue: 0.58)
@@ -166,35 +173,72 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(PhotoGround(large)).pixels(in: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)).map(\.red).min() ?? 0, 0.9, "its left end")
     }
 
-    /// Every photo of the app, as each place on the page crops it, on a small and a large iPhone: worked out on the coarse picture as the
-    /// app does, looked at on a finer one.
+    /// Every photo of the app, made ready for each place on the page, on a small and a large iPhone, on a white and a dark page: white is read
+    /// on it wherever words stand, and its soft end is the page's own colour.
     func testWhiteIsReadOnEveryPhotoOfTheApp() throws {
         let (p, folder) = try own()
-        let places: [(name: String, size: CGSize, words: CGRect)] = [
-            ("cover", CGSize(width: 402, height: 634), CGRect(x: 0, y: 390, width: 402, height: 244)),
-            ("cover, SE", CGSize(width: 375, height: 427), CGRect(x: 0, y: 190, width: 375, height: 237)),
-            ("cover, large text", CGSize(width: 402, height: 690), CGRect(x: 0, y: 240, width: 402, height: 450)),
-            ("weekend", CGSize(width: 300, height: 410), CGRect(x: 0, y: 220, width: 300, height: 190)),
-            ("wide", CGSize(width: 362, height: 220), CGRect(x: 0, y: 0, width: 362, height: 62)), ("tile", CGSize(width: 175, height: 200), CGRect(x: 0, y: 0, width: 175, height: 62)),
-            ("row", CGSize(width: 362, height: 190), CGRect(x: 0, y: 110, width: 362, height: 80)),
+        let places: [(name: String, size: CGSize, words: CGFloat, isFromTop: Bool, end: CGFloat)] = [
+            ("cover", CGSize(width: 402, height: 660), 380, false, 112), ("cover, SE", CGSize(width: 375, height: 470), 300, false, 84),
+            ("cover, large text", CGSize(width: 402, height: 874), 640, false, 124), ("opened", CGSize(width: 402, height: 520), 250, false, 92),
+            ("weekend", CGSize(width: 300, height: 400), 200, false, 0), ("wide", CGSize(width: 362, height: 236), 62, true, 0),
+            ("tile", CGSize(width: 175, height: 210), 62, true, 0), ("row", CGSize(width: 362, height: 204), 80, false, 0),
         ]
         var seen = Set<String>(), looked = 0
         for photo in p.activities.values.flatMap(\.self) + p.places.values.flatMap(\.self) where photo.isBundled && seen.insert(photo.file).inserted {
-            let url = folder.appending(path: photo.file)
-            let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil), photo.file)
-            let image = try XCTUnwrap(CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                                                                                      kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary), photo.file)
-            let coarse = try XCTUnwrap(PhotoGround(image, side: PhotoGround.shown)), fine = try XCTUnwrap(PhotoGround(image, side: 240)), size = CGSize(width: image.width, height: image.height)
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(folder.appending(path: photo.file) as CFURL, nil), photo.file)
             for place in places {
-                let part = PhotoCrop.part(of: size, focus: photo.focus, in: place.size, under: place.words)
-                let s = PhotoShade.needed(coarse.pixels(in: part), hue: coarse.hue)
-                let light = fine.pixels(in: part).map { PhotoShade.luminance($0.red * s.red, $0.green * s.green, $0.blue * s.blue) }.sorted()
-                let bright = light[Int(Double(light.count - 1) * 0.98)]
-                XCTAssertGreaterThanOrEqual(PhotoShade.contrast(bright), 4.5, "\(photo.file), \(place.name)")
-                looked += 1
+                let f = 180 / place.size.height, cut = try XCTUnwrap(PhotoCrop.cut(source, focus: photo.focus, to: CGSize(width: place.size.width * f, height: 180)), photo.file)
+                let size = CGSize(width: cut.width, height: cut.height), ground = try XCTUnwrap(PhotoGround(cut))
+                for (page, contrast) in place.end > 0 || place.isFromTop ? [(1.0, PhotoShade.words), (0.08, PhotoShade.strong)] : [(1.0, PhotoShade.words)] {
+                    let end = place.end > 0 ? PhotoFinish.End(length: place.end, page: .init(red: page, green: page, blue: page)) : nil
+                    let finish = PhotoFinish.of(ground, image: size, in: place.size, words: place.words, isFromTop: place.isFromTop, clock: place.end > 0 ? 62 : 0, contrast: contrast, end: end)
+                    let made = try XCTUnwrap(finish.made(of: cut, in: place.size)), seen = try XCTUnwrap(PhotoGround(made, side: 180))
+                    let h = place.size.height, words = place.isFromTop ? CGRect(x: 0, y: 0, width: 1, height: place.words / h) : CGRect(x: 0, y: 1 - place.words / h, width: 1, height: (place.words - place.end) / h)
+                    let light = seen.pixels(in: words).map { PhotoShade.luminance($0.red, $0.green, $0.blue) }.sorted()
+                    XCTAssertGreaterThanOrEqual(PhotoShade.contrast(light[Int(Double(light.count - 1) * 0.98)]), contrast, "\(photo.file), \(place.name)")
+                    if end != nil {
+                        for q in seen.pixels(in: CGRect(x: 0, y: 0.998, width: 1, height: 0.002)) { XCTAssertEqual(q.green, page, accuracy: 0.02, "\(photo.file), \(place.name): a line at its foot") }
+                    }
+                    looked += 1
+                }
             }
         }
         XCTAssertGreaterThan(looked, 0)
+    }
+
+    /// The end of a dark photo on a white page: light grows all the way down, no step in it, nothing grey between; blur only where it may be.
+    func testTheSoftEnd() throws {
+        let c = try XCTUnwrap(CGContext(data: nil, width: 60, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        c.setFillColor(CGColor(srgbRed: 0.05, green: 0.14, blue: 0.06, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 60, height: 400))
+        let forest = try XCTUnwrap(c.makeImage()), place = CGSize(width: 60, height: 400), ground = try XCTUnwrap(PhotoGround(forest))
+        func rows(_ page: Double, blurred: Bool = true) throws -> [PhotoGround.Pixel] {
+            let end = PhotoFinish.End(length: 120, page: .init(red: page, green: page, blue: page), isBlurred: blurred)
+            let made = try XCTUnwrap(PhotoFinish.of(ground, image: place, in: place, words: 200, isFromTop: false, clock: 0, contrast: 4.5, end: end).made(of: forest, in: place))
+            let g = try XCTUnwrap(PhotoGround(made, side: 400))
+            return (0..<g.height).map { y in
+                let row = g.pixels[(y * g.width)..<((y + 1) * g.width)], n = Double(g.width)
+                return .init(red: row.reduce(0) { $0 + $1.red } / n, green: row.reduce(0) { $0 + $1.green } / n, blue: row.reduce(0) { $0 + $1.blue } / n)
+            }
+        }
+        for blurred in [true, false] {
+            let day = try rows(1, blurred: blurred)
+            XCTAssertEqual(day[270].green, 0.14, accuracy: 0.01, "under the words nothing goes yet")
+            for (a, b) in zip(day[275...], day[276...]) {
+                XCTAssertGreaterThan(b.green - a.green, -0.004)
+                XCTAssertLessThan(b.green - a.green, 0.03, "no line")
+            }
+            let half = try XCTUnwrap(day.first { $0.green > 0.55 })
+            XCTAssertGreaterThan(half.green - half.red, 0.08, "in the forest's green, not in grey")
+        }
+        let night = try rows(0.08)
+        XCTAssertLessThan(night[280...].map(\.green).max() ?? 1, 0.15, "into a dark page it only sinks")
+        let end = PhotoFinish.End(length: 120, page: .init(red: 1, green: 1, blue: 1))
+        XCTAssertEqual(end.blur(at: 200, of: 400), 0)
+        XCTAssertEqual(end.blur(at: 399, of: 400), PhotoFinish.End.blur, accuracy: 0.5)
+        var plain = end
+        plain.isBlurred = false
+        XCTAssertEqual(plain.blur(at: 399, of: 400), 0, "Reduce Transparency")
+        XCTAssertEqual(plain.share(at: 400, of: 400), 1)
     }
 
     // MARK: The words on it

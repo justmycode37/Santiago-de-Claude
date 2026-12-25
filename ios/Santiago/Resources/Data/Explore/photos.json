@@ -1,0 +1,518 @@
+{
+ "activities": {
+  "ski": [
+   {
+    "file": "ski-1.heic",
+    "commons": "File:Winter is Coming (15252945587).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Winter_is_Coming_(15252945587).jpg",
+    "author": "Zach Dischner",
+    "licence": "CC BY 2.0",
+    "licenceURL": "https://creativecommons.org/licenses/by/2.0",
+    "focus": [
+     0.488,
+     0.405
+    ],
+    "tone": "#839fb8",
+    "line": {
+     "en": "Sun, fresh powder and a whole slope ahead of you",
+     "de": "Sonne, frischer Pulverschnee und ein ganzer Hang vor sich",
+     "fr": "Du soleil, de la poudreuse et toute une pente devant soi",
+     "it": "Sole, neve fresca e un intero pendio davanti a sé"
+    },
+    "season": "winter",
+    "bundled": true
+   },
+   {
+    "file": "ski-2.heic",
+    "commons": "File:Dropping In - Flickr - Zach Dischner.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Dropping_In_-_Flickr_-_Zach_Dischner.jpg",
+    "author": "Zach Dischner",
+    "licence": "CC BY 2.0",
+    "licenceURL": "https://creativecommons.org/licenses/by/2.0",
+    "focus": [
+     0.281,
+     0.35
+    ],
+    "tone": "#949faf",
+    "line": {
+     "en": "One last look at the peaks, then down you go",
+     "de": "Ein letzter Blick auf die Gipfel, dann geht es hinunter",
+     "fr": "Un dernier regard sur les sommets, puis la descente",
+     "it": "Un ultimo sguardo alle cime, poi giù in discesa"
+    },
+    "season": "winter",
+    "bundled": true
+   },
+   {
+    "file": "ski-3.heic",
+    "commons": "File:Skier on a slope (Unsplash).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Skier_on_a_slope_(Unsplash).jpg",
+    "author": "Leon Christopher arvtd",
+    "licence": "CC0",
+    "licenceURL": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "focus": [
+     0.524,
+     0.55
+    ],
+    "tone": "#5e6776",
+    "line": {
+     "en": "Fresh air, fast turns and snow flying behind you",
+     "de": "Frische Luft, schnelle Schwünge, stiebender Schnee",
+     "fr": "Grand air, virages rapides et neige qui vole",
+     "it": "Aria fresca, curve veloci e neve che vola"
+    },
+    "season": "winter",
+    "bundled": true
+   }
+  ],
+  "hike": [
+   {
+    "file": "hike-1.heic",
+    "commons": "File:Nebelhorn hiker (Unsplash).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Nebelhorn_hiker_(Unsplash).jpg",
+    "author": "Monika Geble burninghaze",
+    "licence": "CC0",
+    "licenceURL": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "focus": [
+     0.263,
+     0.52
+    ],
+    "tone": "#476170",
+    "line": {
+     "en": "Up at the top, with nothing but peaks around",
+     "de": "Ganz oben stehen, ringsum nur Gipfel",
+     "fr": "Tout en haut, avec des sommets à perte de vue",
+     "it": "Lassù in cima, con solo vette tutt'intorno"
+    },
+    "season": "summer",
+    "bundled": true
+   }
+  ],
+  "trip": [
+   {
+    "file": "trip-1.heic",
+    "commons": "File:Bateau à vapeur Rhone à aubes Belle Époque Rhône sur le lac Leman en Suisse.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Bateau_%C3%A0_vapeur_Rhone_%C3%A0_aubes_Belle_%C3%89poque_Rh%C3%B4ne_sur_le_lac_Leman_en_Suisse.jpg",
+    "author": "Terragio67",
+    "licence": "CC BY-SA 4.0",
+    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+    "focus": [
+     0.507,
+     0.5
+    ],
+    "tone": "#89878c",
+    "line": {
+     "en": "Out on the water, with the breeze in your face",
+     "de": "Hinaus aufs Wasser, den Wind im Gesicht",
+     "fr": "Au fil de l'eau, le vent dans les cheveux",
+     "it": "In barca sull'acqua, con il vento in faccia"
+    },
+    "season": "summer",
+    "bundled": true
+   }
+  ],
+  "event": [
+   {
+    "file": "event-1.heic",
+    "commons": "File:Audience enjoying a concert (Unsplash).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Audience_enjoying_a_concert_(Unsplash).jpg",
+    "author": "Yvette de Wit yvettedewit",
+    "licence": "CC0",
+    "licenceURL": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "focus": [
+     0.488,
+     0.45
+    ],
+    "tone": "#885b48",
+    "line": {
+     "en": "Lights up, music on, and everyone sings along",
+     "de": "Licht an, Musik ab, und alle singen mit",
+     "fr": "Les lumières s'allument et tout le monde chante",
+     "it": "Si accendono le luci e tutti cantano insieme"
+    },
+    "bundled": true
+   },
+   {
+    "file": "event-2.heic",
+    "commons": "File:Smoke and light beams (Unsplash).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Smoke_and_light_beams_(Unsplash).jpg",
+    "author": "Daniel Robert danielrobertdinu",
+    "licence": "CC0",
+    "licenceURL": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "focus": [
+     0.488,
+     0.55
+    ],
+    "tone": "#9b9b9f",
+    "line": {
+     "en": "An evening you will still hum on the way home",
+     "de": "Ein Abend, der auf dem Heimweg weiterklingt",
+     "fr": "Une soirée que l'on fredonne encore au retour",
+     "it": "Una serata da canticchiare anche al ritorno"
+    },
+    "bundled": true
+   }
+  ],
+  "mtb": [
+   {
+    "file": "mtb-1.heic",
+    "commons": "File:Mountain biking in mud (Unsplash).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Mountain_biking_in_mud_(Unsplash).jpg",
+    "author": "Thomas Schweighofer thomasschweighoferdotnet",
+    "licence": "CC0",
+    "licenceURL": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "focus": [
+     0.6,
+     0.451
+    ],
+    "tone": "#56483b",
+    "line": {
+     "en": "Soft earth, low sun and the next bend already in sight",
+     "de": "Weicher Boden, tiefe Sonne und schon die nächste Kurve",
+     "fr": "Terre souple, soleil bas et déjà le prochain virage",
+     "it": "Terra morbida, sole basso e già la prossima curva"
+    },
+    "season": "summer",
+    "bundled": true
+   },
+   {
+    "file": "mtb-2.heic",
+    "commons": "File:Mountain bikers on a trail near Col de Bretaye, Villars-sur-Ollon, Ollon, Vaud.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Mountain_bikers_on_a_trail_near_Col_de_Bretaye,_Villars-sur-Ollon,_Ollon,_Vaud.jpg",
+    "author": "Christian David",
+    "licence": "CC BY-SA 4.0",
+    "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+    "focus": [
+     0.45,
+     0.6
+    ],
+    "tone": "#5a7672",
+    "line": {
+     "en": "A ribbon of trail, winding all the way down",
+     "de": "Ein Weg wie ein Band, Kurve um Kurve hinunter",
+     "fr": "Un ruban de sentier, virage après virage",
+     "it": "Un nastro di sentiero, curva dopo curva"
+    },
+    "season": "summer",
+    "bundled": true
+   }
+  ]
+ },
+ "places": {
+  "sights/node/31664300": {
+   "summer": {
+    "file": "sights-node-31664300-summer.heic",
+    "commons": "File:July view of lake Oberstockensee in Simmental Bernese Oberland Valley, Swiss alps.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:July_view_of_lake_Oberstockensee_in_Simmental_Bernese_Oberland_Valley,_Swiss_alps.jpg",
+    "author": "Si_Ki",
+    "licence": "CC0",
+    "licenceURL": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "focus": [
+     0.5,
+     0.35
+    ],
+    "tone": "#5c817e",
+    "line": {
+     "en": "Cable car up to the summit, a lake halfway",
+     "de": "Mit der Seilbahn zum Gipfel, unterwegs ein Bergsee",
+     "fr": "En téléphérique au sommet, un lac à mi-chemin",
+     "it": "In funivia fino in vetta, un lago a metà strada"
+    },
+    "season": "summer",
+    "bundled": true
+   },
+   "winter": {
+    "file": "sights-node-31664300-winter.heic",
+    "commons": "File:Stockhorn (16547175362).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Stockhorn_(16547175362).jpg",
+    "author": "Björn S...",
+    "licence": "CC BY-SA 2.0",
+    "licenceURL": "https://creativecommons.org/licenses/by-sa/2.0",
+    "focus": [
+     0.6,
+     0.35
+    ],
+    "tone": "#576784",
+    "line": {
+     "en": "Cable car up to the summit, a lake halfway",
+     "de": "Mit der Seilbahn zum Gipfel, unterwegs ein Bergsee",
+     "fr": "En téléphérique au sommet, un lac à mi-chemin",
+     "it": "In funivia fino in vetta, un lago a metà strada"
+    },
+    "season": "winter",
+    "bundled": true
+   }
+  },
+  "trips/relation/6501627": {
+   "file": "trips-relation-6501627.heic",
+   "commons": "File:Château de Chillon and the snow-capped Dents du Midi, Veytaux, Vaud.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Ch%C3%A2teau_de_Chillon_and_the_snow-capped_Dents_du_Midi,_Veytaux,_Vaud.jpg",
+   "author": "Christian David",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.432,
+    0.5
+   ],
+   "tone": "#5f788b",
+   "line": {
+    "en": "Medieval castle on its own island in Lake Geneva",
+    "de": "Mittelalterliche Burg auf einer Insel im Genfersee",
+    "fr": "Château médiéval sur son île du lac Léman",
+    "it": "Castello medievale su un'isola del lago Lemano"
+   },
+   "bundled": true
+  },
+  "sights/isos/1616": {
+   "file": "sights-isos-1616.heic",
+   "commons": "File:Cité médiévale de Gruyères (1).jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Cit%C3%A9_m%C3%A9di%C3%A9vale_de_Gruy%C3%A8res_(1).jpg",
+   "author": "Christian David",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.619,
+    0.38
+   ],
+   "tone": "#5e7167",
+   "line": {
+    "en": "Medieval hilltop town that gave the cheese its name",
+    "de": "Mittelalterstadt auf dem Hügel, Namensgeberin des Käses",
+    "fr": "Cité médiévale sur sa colline, berceau d'un fromage",
+    "it": "Borgo medievale sul colle che ha dato nome al formaggio"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "hikes/352.00": {
+   "file": "hikes-352-00.heic",
+   "commons": "File:Eiger und Mönch IMG 9989.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Eiger_und_M%C3%B6nch_IMG_9989.jpg",
+   "author": "Fischer.H",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.43,
+    0.38
+   ],
+   "tone": "#888683",
+   "line": {
+    "en": "Over the Lauberhorn to the pass below the Eiger",
+    "de": "Über das Lauberhorn zum Pass am Fuss des Eigers",
+    "fr": "Par le Lauberhorn jusqu'au col au pied de l'Eiger",
+    "it": "Dal Lauberhorn al passo ai piedi dell'Eiger"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "hikes/1.13": {
+   "file": "hikes-1-13.heic",
+   "commons": "File:Oeschinensee 0437.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Oeschinensee_0437.jpg",
+   "author": "Martin Thurnherr",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.45,
+    0.25
+   ],
+   "tone": "#758696",
+   "line": {
+    "en": "Over the Hohtürli and down to Lake Oeschinen",
+    "de": "Über das Hohtürli hinunter zum Oeschinensee",
+    "fr": "Par le Hohtürli, puis descente au lac d'Oeschinen",
+    "it": "Oltre l'Hohtürli e giù fino al lago di Oeschinen"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "hikes/186.00": {
+   "file": "hikes-186-00.heic",
+   "commons": "File:043 Matterhorn reflecting in Stellisee at sunset Photo by Giles Laurent.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:043_Matterhorn_reflecting_in_Stellisee_at_sunset_Photo_by_Giles_Laurent.jpg",
+   "author": "Giles Laurent",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.497,
+    0.38
+   ],
+   "tone": "#989490",
+   "line": {
+    "en": "Five lakes, and the Matterhorn mirrored in three",
+    "de": "Fünf Seen, in dreien spiegelt sich das Matterhorn",
+    "fr": "Cinq lacs, et le Cervin se reflète dans trois d'entre eux",
+    "it": "Cinque laghi, e in tre si specchia il Cervino"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "hikes/896.00": {
+   "file": "hikes-896-00.heic",
+   "commons": "File:Neuhausen am Rheinfall.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Neuhausen_am_Rheinfall.jpg",
+   "author": "Jörg Braukmann",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.678,
+    0.376
+   ],
+   "tone": "#999b98",
+   "line": {
+    "en": "All around the most powerful waterfall in Europe",
+    "de": "Rund um den mächtigsten Wasserfall Europas",
+    "fr": "Autour de la plus puissante chute d'eau d'Europe",
+    "it": "Intorno alla cascata più potente d'Europa"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "hikes/74.01": {
+   "file": "hikes-74-01.heic",
+   "commons": "File:Ponte dei Salti Lavertezzo - autunno.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Ponte_dei_Salti_Lavertezzo_-_autunno.jpg",
+   "author": "Astrometallico",
+   "licence": "CC0",
+   "licenceURL": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "focus": [
+    0.473,
+    0.509
+   ],
+   "tone": "#6e6e62",
+   "line": {
+    "en": "Along emerald water to the old double-arched bridge",
+    "de": "Dem smaragdgrünen Fluss entlang zur Doppelbogenbrücke",
+    "fr": "Le long d'une eau émeraude jusqu'au pont à deux arches",
+    "it": "Lungo l'acqua color smeraldo fino al ponte a due arcate"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "sights/isos/3975": {
+   "file": "sights-isos-3975.heic",
+   "commons": "File:Lugano from Sighignola.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Lugano_from_Sighignola.jpg",
+   "author": "Aconcagua",
+   "licence": "CC BY-SA 3.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
+   "focus": [
+    0.416,
+    0.48
+   ],
+   "tone": "#86a1a8",
+   "line": {
+    "en": "City on the bay, with lake and mountains all around",
+    "de": "Stadt an der Bucht, rundum See und Berge",
+    "fr": "Ville au bord de la baie, entre lac et montagnes",
+    "it": "Città sulla baia, tra lago e montagne"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "hikes/286.00": {
+   "file": "hikes-286-00.heic",
+   "commons": "File:Creux du Van Sunrise.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Creux_du_Van_Sunrise.jpg",
+   "author": "Iamthestig (Bastiaan de Vrijer)",
+   "licence": "CC BY-SA 3.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
+   "focus": [
+    0.55,
+    0.42
+   ],
+   "tone": "#8b7c5d",
+   "line": {
+    "en": "A vast natural arena of rock, and ibex up on the rim",
+    "de": "Eine riesige Felsarena, oben am Rand leben Steinböcke",
+    "fr": "Un immense cirque rocheux, royaume des bouquetins",
+    "it": "Un immenso anfiteatro di roccia, regno di stambecchi"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "ski/grindelwald-wengen": {
+   "file": "ski-grindelwald-wengen.heic",
+   "commons": "File:Lauberhorn im Winter.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Lauberhorn_im_Winter.jpg",
+   "author": "Albinfo",
+   "licence": "CC BY-SA 3.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/3.0",
+   "focus": [
+    0.356,
+    0.35
+   ],
+   "tone": "#4d6483",
+   "line": {
+    "en": "Skiing at the foot of the Eiger, around Kleine Scheidegg",
+    "de": "Skifahren am Fuss des Eigers, rund um die Kleine Scheidegg",
+    "fr": "À skis au pied de l'Eiger, autour de la Kleine Scheidegg",
+    "it": "Sugli sci ai piedi dell'Eiger, attorno a Kleine Scheidegg"
+   },
+   "season": "winter",
+   "bundled": true
+  },
+  "mtb/murren-schilthorn": {
+   "file": "mtb-murren-schilthorn.heic",
+   "commons": "File:View to Lauterbrunnen valley at Mürren, Bern, Switzerland, 2012 August.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:View_to_Lauterbrunnen_valley_at_M%C3%BCrren,_Bern,_Switzerland,_2012_August.jpg",
+   "author": "Ximonic (Simo Räsänen)",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.469,
+    0.3
+   ],
+   "tone": "#6a7479",
+   "line": {
+    "en": "Car-free village facing Eiger, Mönch and Jungfrau",
+    "de": "Autofreies Dorf vor Eiger, Mönch und Jungfrau",
+    "fr": "Village sans voitures face à l'Eiger et à la Jungfrau",
+    "it": "Villaggio senza auto di fronte a Eiger e Jungfrau"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "hikes/351.00": {
+   "file": "mtb-murren-schilthorn.heic",
+   "commons": "File:View to Lauterbrunnen valley at Mürren, Bern, Switzerland, 2012 August.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:View_to_Lauterbrunnen_valley_at_M%C3%BCrren,_Bern,_Switzerland,_2012_August.jpg",
+   "author": "Ximonic (Simo Räsänen)",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.469,
+    0.3
+   ],
+   "tone": "#6a7479",
+   "line": {
+    "en": "High above the valley to car-free Mürren",
+    "de": "Hoch über dem Tal ins autofreie Mürren",
+    "fr": "Au-dessus de la vallée vers Mürren, sans voitures",
+    "it": "Alti sopra la valle fino a Mürren, senza auto"
+   },
+   "season": "summer",
+   "bundled": true
+  },
+  "trips/way/135207248": {
+   "file": "trips-way-135207248.heic",
+   "commons": "File:Luzern verkehrshaus steam lokomotiv 2965 1180223 tonemapped-PS.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Luzern_verkehrshaus_steam_lokomotiv_2965_1180223_tonemapped-PS.jpg",
+   "author": "Ermell",
+   "licence": "CC BY-SA 4.0",
+   "licenceURL": "https://creativecommons.org/licenses/by-sa/4.0",
+   "focus": [
+    0.678,
+    0.29
+   ],
+   "tone": "#5c524d",
+   "line": {
+    "en": "Trains, ships and aircraft to look at and climb aboard",
+    "de": "Züge, Schiffe und Flugzeuge zum Anschauen und Einsteigen",
+    "fr": "Trains, bateaux et avions à admirer et à visiter",
+    "it": "Treni, navi e aerei da ammirare e da visitare"
+   },
+   "bundled": true
+  }
+ }
+}
