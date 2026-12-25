@@ -137,21 +137,19 @@ enum JourneyScenes {
                 app.detent = .half
             }
         },
-        // the way through a station between two trains: "Oberdiessbach>Zug@Luzern", tilted: "…@Luzern/3d"
+        // the way through a station between two trains, looked at while the journey is followed: "Oberdiessbach>Zug@Luzern", in the world "…@Luzern/3d"
         "journey-change": { app, text in
             let parts = text.split(separator: "@").map(String.init), at = (parts.last ?? "").split(separator: "/").map(String.init)
             app.settings.settings.map3d = at.last == "3d"
             await list(app, parts.first ?? "")
-            func change(_ t: JourneyTimeline?) -> JourneyStep? { t?.steps.first { s in s.kind == .change && s.from.map { t!.rides[$0].to.stopName == at.first } ?? false } }
-            guard let j = app.journeys.journeys.first(where: { change(app.journeys.timelines[$0.id]) != nil }) else { return }
+            func change(_ t: JourneyTimeline?) -> Int? { t?.steps.firstIndex { s in s.kind == .change && s.from.map { t!.rides[$0].to.stopName == at.first } ?? false } }
+            guard let j = app.journeys.journeys.first(where: { change(app.journeys.timelines[$0.id]) != nil }), let i = change(app.journeys.timelines[j.id]) else { return }
             app.journeys.select(j)
-            app.open(.journeyDetail(j.id))
+            app.open(.tracking(j.id))
+            for _ in 0..<60 where LiveScenes.tracking?.trip?.steps[i].isStations != true { try? await Task.sleep(for: .milliseconds(250)) }
             app.detent = .half
-            for _ in 0..<60 where change(app.journeys.timelines[j.id])?.isStations != true { try? await Task.sleep(for: .milliseconds(250)) }
-            guard let st = change(app.journeys.timelines[j.id]), let a = st.off, let b = st.on else { return }
-            // (its middle in the free part of the map, above the sheet)
-            let tilt = at.last == "3d" ? 50.0 : 0
-            app.map.setCamera(center: .init(latitude: (a.latitude + b.latitude) / 2 - 0.0008, longitude: (a.longitude + b.longitude) / 2), zoom: 16.6, heading: 0, pitch: tilt, duration: 0)
+            try? await Task.sleep(for: .seconds(2))
+            LiveScenes.tracking?.look(at: StepFocus(step: i))
         },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash
