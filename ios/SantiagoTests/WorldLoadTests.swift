@@ -2843,7 +2843,8 @@ import Testing
 
         alpFeed.want(aGround, [TileQueue.Wish(key: TileKey(14, 2, 2), rank: 10)])
         for _ in 0..<200 where await alpGate.activeGround < 1 { try await Task.sleep(for: .milliseconds(2)) }
-        alpFeed.want(aLand, [c0, c1, c2, c3].enumerated().map { TileQueue.Wish(key: $0.element, rank: Float(100 + $0.offset)) })
+        // Rank non-essential `c1`/`c2` ahead of essential `c0` so warm `z9` (140 KB > 80 KB) must reject them directly instead of relying on `c0` consuming 65 KB fallback allowance first.
+        alpFeed.want(aLand, [c1, c2, c3, c0].enumerated().map { TileQueue.Wish(key: $0.element, rank: Float(100 + $0.offset)) })
         for _ in 0..<200 {
             alpFeed.deliver()
             if delivered.contains(c0) && delivered.contains(c3) { break }
