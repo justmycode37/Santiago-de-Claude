@@ -49,7 +49,7 @@ final class NamePart: WorldPart {
     private var generation = 0, isResting = false
 
     /// The names that are drawn.
-    private var drawn: (batch: NameBatch, at: Double)?
+    private var drawn: (batch: NameBatch, at: Double, hasSome: Bool)?
     private var coming: (batch: NameBatch, load: NameLoad?, since: Double)?
     /// Pictures of names to be copied into the one they are all in.
     private var loads = NameLoads<NameLoad>()
@@ -105,7 +105,7 @@ final class NamePart: WorldPart {
             let ring = world.gpu.ring, finished = ring.finished, isOnItsWay = loads.look(finished: finished, failures: ring.failures)
             // (never in a frame that has tiles to take in)
             if let c = coming, world.feed.delivered == 0 || frame.time - c.since > Self.waits {
-                (coming, drawn) = (nil, (c.batch, frame.time))
+                (coming, drawn) = (nil, (c.batch, frame.time, c.batch.names.contains { $0.left == NameShader.Name.stays }))
                 // (not sooner: they may go where the names until now have theirs)
                 if let l = c.load { loads.add(l) }
             }
@@ -116,7 +116,7 @@ final class NamePart: WorldPart {
     }
 
     private func stand(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
-        let view = seen(frame, world), left = standing.wait(view, frame.time, isComing: coming != nil, changed: drawn?.at, isOnItsWay: isOnItsWay(world.feed))
+        let view = seen(frame, world), left = standing.wait(view, frame.time, isComing: coming != nil, changed: drawn?.at, hasSome: drawn?.hasSome == true, isOnItsWay: isOnItsWay(world.feed))
         if let left, left > 0 { world.soon(left) }
         return left == 0
     }
@@ -283,7 +283,8 @@ nonisolated struct NameTurn {
 
 /// When the world's names may take the place of the flat map's: once all of this view are there, or all that is to be had for now. (Without a network some never come.)
 nonisolated struct NameStanding {
-    /// Seconds after the first answer at which they do whatever is still missing: the flat map's stand in the wrong places on the land, and a few that come later are better than that.
+    /// Seconds after the first answer at which they do whatever is still missing, once there are some: the flat map's stand in the wrong places on the land, and a few that come later
+    /// are better than that. None at all are not.
     var most = 2.0
     /// What the last answer is for.
     private var view: NameTurn.Seen?
@@ -306,9 +307,10 @@ nonisolated struct NameStanding {
     /// - Parameters:
     ///   - isComing: an answer waits for a frame that has room for it
     ///   - changed: when the names that are drawn came into the picture
+    ///   - hasSome: there are any
     ///   - isOnItsWay: tiles or letters they need are
     /// - Returns: seconds until it is to be looked at again, 0: they stand, nil: not before the next answer
-    mutating func wait(_ now: NameTurn.Seen, _ time: Double, isComing: Bool, changed: Double?, isOnItsWay: Bool) -> Double? {
+    mutating func wait(_ now: NameTurn.Seen, _ time: Double, isComing: Bool, changed: Double?, hasSome: Bool, isOnItsWay: Bool) -> Double? {
         guard let view, view.isLike(now) else { return nil }
         if isOnItsWay { last = time }
         if drawn == nil, !isComing { drawn = time }
@@ -316,7 +318,7 @@ nonisolated struct NameStanding {
         let next = 1 / 60.0
         guard let drawn, drawn < time else { return next }
         let isIn = !isComing && (changed ?? 0) < time, left = isAll ? 0 : WorldEntry.quiet - (time - last)
-        return max(0, min(isIn ? left : max(left, next), most - (time - first)))
+        return max(0, min(isIn ? left : max(left, next), hasSome ? most - (time - first) : .infinity))
     }
 }
 

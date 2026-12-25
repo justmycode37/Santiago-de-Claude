@@ -680,19 +680,26 @@ struct WorldNamesTests {
         return false
     }
 
-    /// A map that follows a train through a tunnel: there is always something missing and never a moment of rest, and the names change over all the same. Also when the letters never come.
+    /// A map that follows a train through a tunnel: there is always something missing and never a moment of rest, and the names change over all the same. Not before there are any: letters that are slow leave the flat map's.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: [false, true]) func namesChangeOverWhileTheMapMoves(hasLetters: Bool) async throws {
         let door = Door(), part = NamePart()
         door.isOpen.withLock { $0 = hasLetters }
         let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)], letters: door, isOffline: true)) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
         let p = try #require(made), r = p.renderer
         r.fades = true
-        // (with letters it is the quiet that ends the wait, without it is the limit)
-        if hasLetters { part.standing.most = .infinity }
+        // (with letters it is the quiet that ends the wait; without them the limit is over at once)
+        part.standing.most = hasLetters ? .infinity : 0
         var told: [Bool] = []
         r.naming = { told.append($0) }
+        if !hasLetters {
+            #expect(try await Self.move(p, 50) { r.blend == 1 })
+            var frames = 0
+            #expect(try await Self.move(p, 50) { frames += 1; return frames > 40 })
+            #expect(told.isEmpty && !part.hasNames, "there would be none at all")
+            door.isOpen.withLock { $0 = true }
+        }
         #expect(try await Self.move(p, 50) { !told.isEmpty })
-        #expect(told == [true] && (!hasLetters || Self.letters(p, at: 0) > 0.4))
+        #expect(told == [true] && Self.letters(p, at: 0) > 0.4)
         r.context.feed.rest()
         door.isOpen.withLock { $0 = true }
     }
@@ -795,8 +802,8 @@ struct WorldNamesTests {
         func view(_ north: Double = 0, _ style: String = "light", zoom: Double = 15) -> NameTurn.Seen {
             NameTurn.Seen(latitude: 46.9 + north, longitude: 7.4, zoom: zoom, pitch: 50, bearing: 0, shift: 500, style: style, version: 0, land: 0)
         }
-        func ask(_ s: inout NameStanding, _ v: NameTurn.Seen, _ time: Double, isComing: Bool = false, changed: Double? = nil, isOnItsWay: Bool = false) -> Double? {
-            s.wait(v, time, isComing: isComing, changed: changed, isOnItsWay: isOnItsWay)
+        func ask(_ s: inout NameStanding, _ v: NameTurn.Seen, _ time: Double, isComing: Bool = false, changed: Double? = nil, hasSome: Bool = true, isOnItsWay: Bool = false) -> Double? {
+            s.wait(v, time, isComing: isComing, changed: changed, hasSome: hasSome, isOnItsWay: isOnItsWay)
         }
         // All is there: in the frame after the first that has it.
         var s = NameStanding()
@@ -819,12 +826,12 @@ struct WorldNamesTests {
         // Something is missing, the map moves and each answer brings other names: a second after the last of it was on its way.
         s = NameStanding()
         var time = 0.0, stood: Double?, latest: Double?
-        func run(_ isOnItsWay: (Double) -> Bool) {
+        func run(someFrom: Double = 0, _ isOnItsWay: (Double) -> Bool) {
             (time, stood, latest) = (0, nil, nil)
             while time < 10, stood == nil {
                 time += 1 / 60.0
                 if latest.map({ time - $0 >= 0.25 }) ?? true { latest = time; s.answered(view(time * 1e-5), time, isAll: false) }
-                if ask(&s, view(time * 1e-5), time + 0.001, changed: latest, isOnItsWay: isOnItsWay(time)) == 0 { stood = time }
+                if ask(&s, view(time * 1e-5), time + 0.001, changed: latest, hasSome: time >= someFrom, isOnItsWay: isOnItsWay(time)) == 0 { stood = time }
             }
         }
         run { $0 < 0.5 }
@@ -833,6 +840,14 @@ struct WorldNamesTests {
         s = NameStanding()
         run { _ in true }
         #expect(stood.map { abs($0 - 2) < 0.1 } == true, "\(stood ?? -1)")
+        // As long as there is none of ours the flat map's stay, and go with the first of them.
+        s = NameStanding()
+        run(someFrom: 6) { _ in true }
+        #expect(stood.map { abs($0 - 6) < 0.1 } == true, "\(stood ?? -1)")
+        // (nothing more comes: it is a place without names)
+        s = NameStanding()
+        run(someFrom: 99) { $0 < 0.5 }
+        #expect(stood.map { abs($0 - 1.5) < 0.1 } == true, "\(stood ?? -1)")
     }
 
     /// Behind another page the map falls asleep once it is whole: not before its names are the world's, and those come at once there. Else they would change in front of who opens it.

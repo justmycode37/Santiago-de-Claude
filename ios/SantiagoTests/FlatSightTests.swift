@@ -218,6 +218,29 @@ import UniformTypeIdentifiers
         r.context.feed.rest()
     }
 
+    /// 3D is left: the flat map, hidden until then, needs some frames to have all of itself again. The world stays until it has, flat as it is, and goes in the end though that never comes.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: [true, false]) func theWorldStaysUntilTheFlatMapIsBack(comesBack: Bool) async throws {
+        let gate = Gate()
+        guard let p = try await world(photos: gate) else { return }
+        let r = p.renderer, draws = p.flat
+        var shows = true, isThere = true
+        r.covering = { shows = !$0; if $0 { isThere = false } }
+        p.flat = { e, c in if shows, isThere { draws?(e, c) } }
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) { gate.letOne(); return !shows && r.context.ground?.pictures == .all })
+        p.flatIsWhole = false
+        let flat = p.camera(46.948, 7.449, 16, 0, 80)
+        for _ in 0..<20 {
+            await p.draw(flat)
+            #expect(r.blend == 1 && barest(p).share > 0.42, "nothing is under it yet")
+        }
+        #expect(shows, "it is asked for")
+        if comesBack {
+            (isThere, p.flatIsWhole) = (true, true)
+            #expect(await p.rest(flat, within: Self.long) { #expect(barest(p).share > 0.42); return r.blend == 0 })
+        } else { #expect(await p.rest(flat, within: Self.long) { r.blend == 0 }) }
+        r.context.feed.rest()
+    }
+
     /// How much of the screen has the flat map's colours and not the white of the photos; and the places without either.
     private func shown(_ p: WorldPicture) -> (flat: Double, bare: Int) {
         var all = 0, flat = 0, bare = 0
