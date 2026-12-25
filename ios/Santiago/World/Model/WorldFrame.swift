@@ -247,6 +247,8 @@ nonisolated struct WorldAnchor: Sendable {
     /// What the camera goes along with, frame by frame.
     private(set) var lead = WorldLead.none
     private var rider: WorldRider?
+    /// Nobody saw it for a while (`leap`).
+    private var leaps = false
     /// What a camera that is sent on from second to second follows stands here, not in the middle of the map: a followed trip looks ahead.
     private var stand: CLLocationCoordinate2D?
     /// The height in the middle is not finely known yet: the plane goes along with what is known of it.
@@ -282,11 +284,16 @@ nonisolated struct WorldAnchor: Sendable {
 
     /// The camera goes along with something in each frame, or (`none`) with nothing any more: then the plane stays where it is until `rest`.
     mutating func follow(_ l: WorldLead) {
+        // (nor stays it with the land under what a camera followed from second to second)
+        if l == .none, stand != nil { stop() }
         guard l != lead else { return }
         if lead == .none { (flight, due, stand, rider) = (nil, nil, nil, nil) }
-        if l == .none { (rider, isLoose) = (nil, false) }
+        if l == .none { (rider, leaps, isLoose) = (nil, false, false) }
         lead = l
     }
+
+    /// Nobody sees the world for a while: what it goes along with is somewhere else after that, and the plane is there with the next height that is known.
+    mutating func leap() { leaps = lead != .none }
 
     /// Where the plane is, or is on its way to.
     var plane: Double { if case .at(let h) = lead { h } else { flight?.to ?? shift } }
@@ -319,9 +326,9 @@ nonisolated struct WorldAnchor: Sendable {
             if t >= 1 { (flight, isLoose) = (nil, true) }
         } else if lead != .none {
             let goal: Double? = switch lead { case .at(let h): h; case .land: land(camera.middle); default: nil }
-            if let goal {
+            if let goal, goal.isFinite {
                 // (nobody saw where it was: it is there at once)
-                if isFlat || leapt || !known || !isShown || step == 0 || step >= 1 { (shift, known, rider) = (goal, true, WorldRider(from: goal, to: goal)) } else {
+                if isFlat || leapt || leaps || !known || !isShown || step == 0 || step >= 1 { (shift, known, rider, leaps) = (goal, true, WorldRider(from: goal, to: goal), false) } else {
                     var r = rider ?? WorldRider(from: shift, to: goal)
                     shift = r.step(to: goal, min(step, 0.1))
                     rider = r
@@ -396,21 +403,23 @@ nonisolated struct WorldAnchor: Sendable {
     ///   - pace: where that goes, metres a second to the east and to the north: what comes in the next seconds counts already
     static func back(_ shot: MapShot, height: Double, view: Double = MapCamera.view, plane: Double, pace: SIMD2<Double> = .zero, land: (CLLocationCoordinate2D) -> Double?) -> Double {
         let p = shot.pitch * .pi / 180, b = shot.heading * .pi / 180, rise = WorldFrame.rise(pitch: shot.pitch), at = LocalFrame(shot.center)
-        guard rise > 0 else { return 0 }
+        guard rise > 0, height > 0, view > 0, plane.isFinite, shot.zoom.isFinite else { return 0 }
+        // (what stands still will be nowhere else; and the map goes no further away than it can)
+        let times = simd_length_squared(pace) < 0.25 ? [0] : coming, most = min(furthest, max(0, shot.zoom - MapZoom.min))
         // (what the map really sees of its height; `MapZoom.distance` counts with less, as the web app does)
         let away = height / 2 / tan(view * .pi / 360) * MapZoom.metresPerPoint(zoom: shot.zoom, latitude: shot.center.latitude)
         func clears(_ steps: Double) -> Bool {
             let far = away * pow(2, steps), up = far * cos(p), eye = SIMD2(-sin(b), -cos(b)) * far * sin(p)
             // (near the ground, less: from there the houses are looked at from between them)
             let room = max(clearance, min(roomBehind, up / 4))
-            return coming.allSatisfy { t in land(at.place(eye + pace * t)).map { up >= ($0 - plane + room) * rise } ?? true }
+            return times.allSatisfy { t in land(at.place(eye + pace * t)).map { !$0.isFinite || up >= ($0 - plane + room) * rise } ?? true }
         }
         guard !clears(0) else { return 0 }
         var out = 0.25
-        while out < furthest, !clears(out) { out += 0.25 }
+        while out < most, !clears(out) { out += 0.25 }
         var low = out - 0.25
         for _ in 0..<4 { let m = (low + out) / 2; if clears(m) { out = m } else { low = m } }
-        return out
+        return min(out, most)
     }
     /// Seconds from now at which the land under the eye is looked at.
     private static let coming = [0.0, 1, 2, 3, 4]

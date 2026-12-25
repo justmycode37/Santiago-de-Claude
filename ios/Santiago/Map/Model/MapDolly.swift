@@ -41,7 +41,8 @@ nonisolated struct MapDolly: Sendable {
         case along(view: Point, at: SIMD2<Double>, isSeen: Bool, pace: SIMD2<Double>?)
     }
 
-    /// Reduce Motion: what it goes along with stays where it belongs, nothing glides there.
+    /// Reduce Motion: what it goes along with stays where it belongs, nothing glides there. But for the way out of a mountain and back (`set(lift:)`): a leap of the whole picture would be harsher
+    /// than that slow step back, which no finger asked for.
     var isCalm = false
     private var rail: Rail
     private var easing: Easing<Point>
@@ -168,7 +169,7 @@ nonisolated struct MapDolly: Sendable {
         room = insets
     }
 
-    /// So much further away, to be out of a mountain. - Parameter takes: 0: at once
+    /// So much further away, to be out of a mountain: softly with Reduce Motion too. - Parameter takes: 0: at once
     mutating func set(lift: Double, takes: Double) {
         outEasing.set(takes: takes)
         if takes > 0 { outEasing.left.x += out - lift } else { (outEasing.left, outEasing.pace) = (.zero, .zero) }

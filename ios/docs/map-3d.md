@@ -71,7 +71,8 @@ The whole world has one look: every shape, height and place is true, and every e
   known yet it stays where it is, not up on the mountain. (Up to version 9 it stood still from the moment fine land was there: up the Stoos funicular, 700 m, the car was out of the picture, and in the Gotthard the tilt fell to 15°. The scene `world-climb` shows both rides, `FollowClimbTests` measures them.)
   A followed trip looks ahead of the traveller: the plane is as high as the land under *them* (`MapModel.setCamera(…, over:)`).
 - **What follows keeps its tilt.** Where land would come in the camera's way (a wall behind it, the mountain over a tunnel) it goes back along its own line of sight until it is 40 m above it (`WorldAnchor.back`), looking
-  four seconds ahead, over 1.5 s, and comes back as near as it was chosen after that: so what is followed stays in the middle. `MapDolly.lift` is how far it is back; the zoom that was chosen is not touched.
+  four seconds ahead, over 1.5 s, and comes back as near as it was chosen after that (with Reduce Motion too): so what is followed stays in the middle. Seen again after a while, the map is there at once, plane and distance, as soon as
+  the vehicle's height is known (`MapWorld.leap`). `MapDolly.lift` is how far it is back; the zoom that was chosen is not touched.
 - Else the eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
   tilt gives way: the eye is lifted to 15 m above it, softly (0.08 s up, 0.4 s back down), and never drawn inside it.
 - Taps, long presses, "pick a spot", markers and names meet the land by ray and height (`MapHost`'s projection), as MapLibre's own conversions only know the plane.

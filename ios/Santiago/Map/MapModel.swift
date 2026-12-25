@@ -68,6 +68,8 @@ final class MapModel {
     var region: MKCoordinateRegion? { viewport?.region }
     var visibleBounds: GeoBox? { viewport?.bounds }
     var zoom: Double { viewport?.zoom ?? start.zoom }
+    /// As near as it was put, though it may be out of the way of a mountain just now, for what it follows.
+    var chosenZoom: Double { viewport == nil ? zoom : host?.chosenZoom ?? zoom }
     var heading: Double { viewport?.heading ?? 0 }
     var pitch: Double { viewport?.pitch ?? 0 }
     var is3D: Bool { Self.has3D ? in3D : pitch > 5 }

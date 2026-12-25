@@ -64,6 +64,8 @@ protocol MapWorld: AnyObject {
     var isBare: Bool { get }
     /// The camera goes along with something that stands so high: said in every frame, and `.none` when it does so no more. What it goes along with stays in the middle of the screen, on a climb too.
     func goAlong(with lead: WorldLead)
+    /// Nobody sees the map for a while: when what it goes along with has a height again, it is that high at once.
+    func leap()
     /// How much further away than this, in steps of zoom, a camera that follows something has to be to be above the land. - Parameter pace: where that goes, metres a second east and north
     func away(from shot: MapShot, pace: SIMD2<Double>) -> Double
     /// A finger has stopped the camera on its way.
@@ -90,6 +92,7 @@ extension MapWorld {
     var drives: Double { 0 }
     var takes: Bool { false }
     func goAlong(with lead: WorldLead) {}
+    func leap() {}
     func away(from shot: MapShot, pace: SIMD2<Double>) -> Double { 0 }
     func drive(_ t: Traffic, now: Bool) {}
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? { nil }
