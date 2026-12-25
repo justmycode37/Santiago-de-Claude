@@ -163,7 +163,8 @@ nonisolated enum RideProfile {
         // Rough land is tens of metres off, and stays so where nobody looks: what lies on it goes there from what is sure, as steeply as it may, and moves nothing of that. (As one line the ramp between them reached 500 m into a station.)
         if isRough.contains(true) {
             let own = even(want.indices.map { isRough[$0] ? 0 : want[$0] }, sure.indices.map { isRough[$0] ? 0.05 : sure[$0] }, stiff), least = steepest(t.mode) * step
-            func isFirm(_ k: Int) -> Bool { sure[k] >= 1 && !isRough[k] }
+            // (also where the land does not count, as in a cut: there it is the survey's height)
+            func isFirm(_ k: Int) -> Bool { window.contains(k) && sure[k] > 0 && !isRough[k] }
             for k in h.indices where isFirm(k) { h[k] = base[k] + own[k] }
             func lead(_ all: some Sequence<Int>) {
                 var low = -Double.infinity, high = Double.infinity, last: Int?
