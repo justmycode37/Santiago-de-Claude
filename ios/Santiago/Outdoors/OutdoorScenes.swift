@@ -101,6 +101,14 @@ enum OutdoorScenes {
             await until { app.mapPath.contains(where: \.isHike) }
             app.detent = .large
         },
+        // half-way along the trail; "hike-underway:arrived" at its end, ":off" 200 m beside it, ":waiting" without GPS for a while
+        "hike-underway": { app, how in
+            on(.hiking)
+            hike(app, "")
+            await until { outdoors?.hikes.profile != nil }
+            app.detent = .large
+            if let hike = outdoors?.hikes.shown { walk(app, hike, how) }
+        },
         "hike-touched": { app, id in
             on(.hiking)
             hike(app, id)
@@ -186,6 +194,17 @@ enum OutdoorScenes {
         s.start(at: SportText.liftTop(from, sport), from.top)
         app.openWay(s, to: .init(title: to.name ?? "", point: to.bottom, area: id))
         await until { s.way?.isLoading == false }
+    }
+
+    /// The last two minutes along the hike shown, a fix a second.
+    private static func walk(_ app: AppModel, _ hike: Hike, _ how: String) {
+        let line = hike.points.map(\.at.coordinate), km = LiveGeo.cumKm(line), total = km.last ?? 0
+        let end = how == "arrived" ? total : total * 0.4, now = Date().addingTimeInterval(how == "waiting" ? -100 : 0)
+        for s in 0...120 {
+            var c = LiveGeo.pointAt(line, km, km: end - Double(120 - s) * 1.3 / 1000)
+            if how == "off", s > 60 { c.latitude += 0.0018 * Double(s - 60) / 60 }
+            app.location.pretend(CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 6, verticalAccuracy: -1, timestamp: now.addingTimeInterval(Double(s - 120))))
+        }
     }
 
     private static func hike(_ app: AppModel, _ id: String) {

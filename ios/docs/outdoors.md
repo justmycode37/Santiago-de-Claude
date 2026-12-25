@@ -68,7 +68,8 @@ symbols on a card's ground, as places are; the open one is in the accent.
 - `HikesScreen`: yours, the routes in view or by name, "Import a GPX file". `HikeScreen`: figures, the height profile (Swift Charts; a
   finger along it, or VoiceOver's adjusting, reads the height and moves the point on the map), "Directions" to the start, "Reverse",
   "Delete" and "Export as GPX". The curve is a view of its own that holds the profile only; the finger has a small chart
-  over it. (Measured with 60 moves over 300 heights: the curve built 0 times, before 120 times.)
+  over it. (Measured with 60 moves over 300 heights: the curve built 0 times, before 120 times.) While you walk it, the figures
+  are what is left, a line below them says how far you are, and a dot on the curve is you.
 
 ## Skis and bikes
 
@@ -121,6 +122,16 @@ its distance, height and place, for a chart that moves a point on the map), `rev
 Add-ons screen opens. A file opened where it is stays; only the copies the system puts into the app's own `Documents/Inbox` are
 deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged-….json` before anything is written.
 
+**On the way** (`Model/HikeProgress.swift`, after the web's `progress.ts`; the rules and their numbers are in the website's docs/hiking.md, "On the way"):
+`HikeWalk.follow` keeps every place on the trail a fix may mean, for each way of walking, with a cost; `HikeNow` is what the page
+says of it: how far is left (with the climb, the descent and the time of arrival at your walking speed), that you should walk on
+a little, that you have arrived, that you are off the trail, or that it waits for GPS. `HikeStore.underway` is nil until you are on the trail.
+It listens to the positions the app has anyway and asks for no permission of its own: with the phone locked none come unless
+a journey is followed, and the first ones after that are enough. The exact position (`.measure`) is wanted only while the page is
+open and you are within a kilometre of where the trail runs. The last minutes' fixes (`LocationStore.recentFixes`) tell
+at once where you are when the page is opened. The walk is only in memory, and goes with another hike, and as soon as the app may
+no longer know exactly where you are (`HikeStore.know`).
+
 ## Differs from the web app
 
 - Bikes: the web app moves speeds kept by its first version to the new form. No native version kept any.
@@ -143,13 +154,13 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
 ## Tests and scenes
 
 On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRouterTests`, `OutdoorsTripTests`, `OutdoorsTrackingTests`,
-`OutdoorsPisteMapTests`, `OutdoorsHikingTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the simulator: `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests` (they need the app).
+`OutdoorsPisteMapTests`, `OutdoorsHikingTests`, `OutdoorsHikeProgressTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the simulator: `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests` (they need the app).
 
 Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
 
 - Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-way[-full]`, `ski-no-start`,
   `piste-map`, `ski-trip`, `ski-trip-down` (in the season and while the lifts run), `ski-settings`
 - Bikes: `mtb-map`, `mtb-area`, `mtb-way`
-- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-opened`
+- Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-underway[:arrived|:off|:waiting]`, `hike-opened`
 
 `--loc 46.0045,7.7900` stands on the slopes above Zermatt.
