@@ -25,6 +25,8 @@ WIDE = {RAIL: 5.4, NARROW: 4.4, MOTORWAY: 10.0, ROAD: 8.4, LANE: 5.0, PATH: 3.0}
 HIGH = {RAIL: 5.9, NARROW: 5.0, MOTORWAY: 5.6, ROAD: 5.0, LANE: 4.4, PATH: 2.8}
 # Metres before and behind the mouth, and to both sides of what goes in, at which the land is looked at.
 BEFORE, BEHIND, ASIDE = 26, 44, 9
+# Metres a tube may stand free before the slope takes it in.
+FAR = 220
 
 
 def sort_of(name, kind, means):
@@ -91,7 +93,7 @@ class Net:
             if not inside or not outside: continue
             for i, e in inside:
                 if self.sort[i] is None or self.idle[i]: continue
-                way, end = self.way(i, e, 60, True)
+                way, end = self.way(i, e, FAR + 20, True)
                 # (what the way goes on into outside: the straightest)
                 d = along(way, 6)[:2] - way[0, :2]
                 best = max(outside, key=lambda x: -float(d @ (along(self.lines[x[0]][::1 - 2 * x[1]], 6)[:2] - way[0, :2])))
@@ -185,6 +187,54 @@ def measured(cache, some, name):
         f["land"] = np.where(np.abs(g) > 9000, np.nan, g) - f["z"][:, None]
 
 
+def beyond(cache, some, name):
+    """Of the fronts whose tube stands free for more than `BEHIND`: `over`, the land over the road at the front, along the way in from there on."""
+    s = np.arange(BEHIND, FAR, 2.0)
+    asked = []
+    for f in some:
+        m = f["mouths"][len(f["mouths"]) // 2]
+        p, q = along(m["way"], s), along(m["way"], s + 1)[:, :2] - along(m["way"], s - 1)[:, :2]
+        q /= np.maximum(1e-9, np.hypot(*q.T))[:, None]
+        f["far"] = p[:, 2]
+        asked.append((p[:, None, :2] + np.column_stack([q[:, 1], -q[:, 0]])[:, None] * np.linspace(-1, 1, 5)[None, :, None] * f["half"]).reshape(-1, 2))
+    h, i = swiss_mesh.kept(cache, "far-" + name, np.concatenate(asked)).reshape(-1, 5), 0
+    for f in some:
+        f["over"] = s, np.nanmedian(np.where(np.abs(h[i:i + len(s)]) > 9000, np.nan, h[i:i + len(s)]), 1) - f["far"]
+        i += len(s)
+
+
+def later(cache, some, name):
+    """Of the fronts with no step in the land at the survey's mouth: those where the land stays open over the survey's tunnel and steps up only further in (up to `FAR` metres) begin there. (One in cut-and-cover that is not yet covered, or
+    a mouth the survey has too far out.) As groups of mouths, moved."""
+    s, asked = np.arange(0, FAR, 1.0), []
+    for f in some:
+        m = f["mouths"][len(f["mouths"]) // 2]
+        p, q = along(m["way"], s), along(m["way"], s + 1)[:, :2] - along(m["way"], np.maximum(0, s - 1))[:, :2]
+        q /= np.maximum(1e-9, np.hypot(*q.T))[:, None]
+        f["far"] = p[:, 2]
+        asked.append((p[:, None, :2] + np.column_stack([q[:, 1], -q[:, 0]])[:, None] * (np.linspace(-1, 1, 5)[None, :, None] * (f["half"] - 0.5) - m["t"])).reshape(-1, 2))
+    h, i, out = swiss_mesh.kept(cache, "later-" + name, np.concatenate(asked)).reshape(-1, 5), 0, []
+    for f in some:
+        up = np.nan_to_num(np.median(np.where(np.abs(h[i:i + len(s)]) > 9000, np.nan, h[i:i + len(s)]), 1) - f["far"], nan=-99)
+        i += len(s)
+        high = 0.55 * max(HIGH[m["sort"]] for m in f["mouths"])
+        step = [k for k in range(8, len(s) - 5) if up[k] >= high and up[k - 2] < 2 and up[k:k + 5].min() >= high]
+        # (open all the way up to there, and the tunnel is not over before)
+        if not step or np.nanmax(np.abs(up[:step[0] - 1])) > 2.2: continue
+        k = float(s[step[0]] - 1)
+        if any(run_of(m["way"])[-1] < k + 15 for m in f["mouths"]): continue
+        group = []
+        for m in f["mouths"]:
+            run = run_of(m["way"])
+            cut, inner = along(m["way"], k)[None], m["way"][run > k + 0.05]
+            group.append(dict(m, way=np.concatenate([cut, inner]), before=np.concatenate([cut, m["way"][run < k - 0.05][::-1], m["before"][1:]])))
+        for m in group:
+            d = along(m["way"], 7)[:2] - along(m["before"], 5)[:2]
+            m["d"], m["p"], m["moved"] = d / max(1e-9, math.hypot(*d)), m["way"][0], k
+        out.append((f, group))
+    return out
+
+
 def at(f, s, t, above=False):
     """The land at places of a front's own net: metres over the road there, or over the road at the front (`above`)."""
     s, t = np.broadcast_arrays(np.asarray(s, float), np.asarray(t, float))
@@ -273,8 +323,10 @@ def fit(f):
         w = np.arange(1, 42.0)
         over = np.nanmedian(at(f, f["a"] + w[:, None], shift + np.linspace(-half, half, 7) * c, above=True) - (np.interp(f["a"] + w, f["S"], f["z"]) + f["lift"] - f["z0"])[:, None], 1)
         full = np.flatnonzero(over >= f["high"] + 0.3)
-        if not len(full): return "no cover"
-        f["deep"], full = float(w[full[0]]) + 0.5, [0]
+        if len(full): f["deep"] = float(w[full[0]]) + 0.5
+        elif "over" in f and (f["over"][1] - f["lift"] >= f["high"] + 0.3).any(): f["deep"] = float(f["over"][0][(f["over"][1] - f["lift"] >= f["high"] + 0.3).argmax()] - f["a"])
+        else: return "no cover"
+        full = [0]
     f["top"], f["fill"] = top, float(full[0] * 0.5)
     # To both sides as far as the land steps up there, too.
     f["ends"] = []
@@ -334,8 +386,9 @@ def tube(f, o):
     m, b = o["main"], math.tan(f["turn"])
     s0 = f["a"] + (o["t"] + 0.0) * b
     beside = o["t"] - m["t"] + f["shift"]
-    whole = np.concatenate([m["before"][::-1][:-1], m["way"]])
-    zero = run_of(m["before"])[-1] + s0 - m["s"]
+    # (what the survey has before the mouth may be shorter than what is looked at: straight on)
+    whole = np.concatenate([along(m["before"], run_of(m["before"])[-1] + 45)[None], m["before"][::-1][:-1], m["way"]])
+    zero = run_of(m["before"])[-1] + 45 + s0 - m["s"]
 
     def at_(s):
         p = along(whole, zero + np.asarray(s, float))
@@ -343,6 +396,10 @@ def tube(f, o):
         q /= np.maximum(1e-9, np.hypot(*q.T))[:, None]
         return np.column_stack([p[:, 0] + q[:, 1] * beside, p[:, 1] - q[:, 0] * beside, p[:, 2] + f["lift"]])
     # How far the land is over it.
+    if f["deep"] > INSIDE:
+        # (free for longer than one looks in: the line is that of its outside)
+        long = min(f["deep"] + 2, run_of(m["way"])[-1] - (s0 - m["s"]) - 0.5)
+        return simple(at_(np.linspace(0, long, max(2, int(math.ceil(long / 3)) + 1))), 0.08), False, at_
     s = np.arange(f["deep"] + 1, min(INSIDE, BEHIND - f["a"] - 2) + 0.1)
     over = np.nanmin(at(f, s0 + s[:, None], f["shift"] + o["t"] + np.linspace(-o["wide"] / 2, o["wide"] / 2, 5)) - f["lift"], 1) - o["high"] - 0.15
     bare = np.flatnonzero((over < 0) & (s > max(f["fill"], f["deep"]) + 1))
@@ -358,7 +415,17 @@ def tube(f, o):
     elif m["end"] != "far": long = min(long, max(2.0, rest - 0.5))
     if long < f["deep"] + 0.8: return None
     n = max(2, int(math.ceil(long / 3)) + 1)
-    return simple(at_(np.linspace(0, long, n)), 0.08), through, at_
+    q = simple(at_(np.linspace(0, long, n)), 0.08)
+    # (a slip road that turns back on its spot is the survey's joint and no tube: up to there)
+    d = np.diff(q[:, :2], axis=0)
+    run = np.hypot(*d.T)
+    d /= np.maximum(1e-9, run)[:, None]
+    bad = np.flatnonzero((run[1:] < 0.3) | ((d[1:] * d[:-1]).sum(1) < 0.4))
+    if len(bad): q, through = q[:bad[0] + 2], False
+    # (nor is one that goes in flatter than some 60° to its front, as `shaped` has that)
+    u = (world(f, *f["place"](f["wide"], 0)) - world(f, *f["place"](-f["wide"], 0)))[:2]
+    flat = d[0] @ np.array([-u[1], u[0]]) < 0.45 * math.hypot(*u)
+    return None if run[0] < 0.3 or run_of(q)[-1] < f["deep"] + 0.8 or flat else (q, through, at_)
 
 
 def simple(q, room):
@@ -434,7 +501,7 @@ def shaped(some):
             far = ahead(f, o)
             first = at_([-far])[0]
             g["holes"].append(dict(path=path, first=first, through=through, arch=is_arch(f, o), sort=o["main"]["sort"], wide=o["wide"], high=o["high"], deep=f["deep"],
-                                   tracks=[m["t"] - o["t"] for m in o["mouths"]] if o["main"]["sort"] in (RAIL, NARROW) else [], bridge=any(m["bridge"] for m in o["mouths"])))
+                                   tracks=[m["t"] - o["t"] for m in o["mouths"]] if o["main"]["sort"] in (RAIL, NARROW) else [], bridge=any(m["bridge"] for m in o["mouths"]), moved="moved" in o["main"]))
         if g["holes"]: out.append(g)
     return out
 
@@ -447,7 +514,7 @@ def write(some, to):
     Numbers are folded (`step`: with a sign), those of a place are the difference to the one before. Metres are centimetres, but for `fill`, `deep` (decimetres).
     A front: its middle (quarters of a millionth of a degree east and north, centimetres above the sea), which way its right is (hundredths of a degree from the east to the north), its top, how far it reaches to the left and
     to the right and how high it is there, how far behind it the land is to be filled up, how many wings and holes. A wing: its two ends (east, north, top). A hole: what goes in (bits 0-2), round (8), one sees through (16),
-    a bridge ends there (32); its width and height, how far behind the front the land begins, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor."""
+    a bridge ends there (32), the survey has its mouth further out (64); its width and height, how far behind the front the land begins, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor."""
     lon, lat = degrees(*np.array([g["o"] for g in some]).T)
     order = np.lexsort((lon, np.floor(lat * 40)))
     some, lon, lat = [some[i] for i in order], lon[order], lat[order]
@@ -497,7 +564,7 @@ def write(some, to):
                 step("wingAt", cm(x)); step("wingAt", cm(y)); step("wingUp", cm(up))
         for h in g["holes"]:
             count["holes"] += 1
-            put("kind", h["sort"] | h["arch"] << 3 | h["through"] << 4 | h["bridge"] << 5)
+            put("kind", h["sort"] | h["arch"] << 3 | h["through"] << 4 | h["bridge"] << 5 | h["moved"] << 6)
             put("wide", cm(h["wide"])); put("high", cm(h["high"])); put("deep", int(round(h["deep"] * 10)))
             put("many", len(h["tracks"]) | len(h["path"]) << 3)
             x, y = local(i, h["first"][:2])[0]
@@ -531,7 +598,17 @@ def main():
         some = [frame(g) for g in fronts(m)]
         measured(o.kept, some, name)
         word = [fit(f) for f in some]
-        fits = [f for f, w in zip(some, word) if w == "fits"]
+        far = [f for f, w in zip(some, word) if w == "no cover"]
+        beyond(o.kept, far, name)
+        word = ["no cover" if w == "no cover" and fit(f) != "fits" else "fits" if w == "no cover" else w for f, w in zip(some, word)]
+        moved = later(o.kept, [f for f, w in zip(some, word) if w == "no step"], name)
+        new = [frame(g) for _, g in moved]
+        measured(o.kept, new, "moved-" + name)
+        for (old, _), f in zip(moved, new):
+            if fit(f) == "fits":
+                k = next(i for i, x in enumerate(some) if x is old)
+                some[k], word[k] = f, "fits further in"
+        fits = [f for f, w in zip(some, word) if w.startswith("fits")]
         pair(fits)
         print(name, len(m), "mouths on", len(some), "fronts:", dict(collections.Counter(word)), flush=True)
         out += shaped(fits)
