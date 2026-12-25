@@ -14,6 +14,9 @@ final class LandPart: WorldPart, WorldGround {
     private var wanted: Set<TileKey> = [], told = 0.0
     private var asked = 0.0, seen = -1
     private var groundDeferred = false
+    /// Cached `WorldRenderer.isClear` terrain column under `frame.middle` (updated only when the column leaf key changes).
+    private var clearColumnLeaf: TileKey?
+    private var essentialLand: Set<TileKey> = []
     /// Points the land may be off when there is room for all of it.
     var finest = 0.5
 
@@ -57,12 +60,28 @@ final class LandPart: WorldPart, WorldGround {
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
+        // Update the first-look `isClear` terrain column under `frame.middle` using the renderer's own `points` and `WorldRenderer.clear`.
+        let midPoints = MapCamera.pointsPerMetre(frame.middle.latitude, frame.zoom)
+        var clearLevel = LandTree.first
+        while clearLevel < LandTree.last, LandGrid.nominal(clearLevel) * LandTree.share * midPoints >= WorldRenderer.clear { clearLevel += 1 }
+        let leaf = LandGrid.key(clearLevel, frame.middle)
+        if leaf != clearColumnLeaf {
+            clearColumnLeaf = leaf
+            essentialLand.removeAll(keepingCapacity: true)
+            var col = leaf
+            while col.level >= LandTree.first {
+                essentialLand.insert(col)
+                col = LandGrid.parent(col)
+            }
+            feed.essentialLand = essentialLand
+        }
         // (what is wanted changes slowly: asked ten times a second, or when something came; predict only on frames that actually ask)
         let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
         let predicting = due && !isFull && !store.isEarlyFull
-        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting)
+        tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand)
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
+        let isFirstAsk = seen == -1
         var landAsked = false
         if let source, due {
             (asked, seen) = (frame.time, store.version)
@@ -74,10 +93,11 @@ final class LandPart: WorldPart, WorldGround {
                 landAsked = true
             }
         }
-        // Never defer ground work on two consecutive frames so streaming terrain tiles cannot starve vector/page asks.
-        let groundBusy = landAsked && !groundDeferred
-        groundDeferred = groundBusy
+        // Never defer ground work on Frame 1 (opens shelf before NamePart) or Frame 2 (first real post-z6 page ask) or two consecutive frames.
+        let groundBusy = landAsked && !groundDeferred && !isFirstAsk
+        groundDeferred = groundBusy || isFirstAsk
         let paints = picture.prepare(frame, world, store, isBusy: groundBusy)
+        feed.isGroundBare = picture.isBare && world.sight.counts <= 0
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset

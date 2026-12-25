@@ -474,6 +474,7 @@ nonisolated struct LandSource: TileSource {
     var version: Int { dated.start.day * 100 + LandMesh.version }
     /// (its heights are looked up in the tile itself for as long as it stands)
     var isMapped: Bool { true }
+    var isLand: Bool { true }
     func proof(_ key: TileKey) -> URL? { dated.proof }
     func refused(_ key: TileKey) { dated.lost(web) }
     func url(_ k: TileKey) -> URL? {
