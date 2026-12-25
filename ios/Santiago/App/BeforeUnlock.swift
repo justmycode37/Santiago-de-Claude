@@ -8,10 +8,12 @@ final class AppParts {
     /// (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)
     let live: LiveServices
     let search = SearchStore()
+    let lastWay: LastWayStore
 
     init() {
         app = AppModel()
         live = LiveServices(app: app)
+        lastWay = LastWayStore(app: app, search: search, live: live)
     }
 }
 
