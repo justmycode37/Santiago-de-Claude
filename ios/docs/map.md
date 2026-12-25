@@ -63,9 +63,11 @@ app.map.follow = .location                     // .none, .location, .heading
 ```
 
 - Nothing has to allow for the sheet: the middle, `fit` and the map's source keep clear of `insets` (set by `MapPage` from `app.sheetHeight`).
-- **The sheet does not move the map.** Where nobody has sent it anywhere the ground stays as the sheet goes up or down, tilted too. Three things move with
-  it, as softly as it does: what the camera goes along with, what it was sent to in the last second, and a stop or place that is chosen and would
-  be under the sheet (`MapHost.keepInSight`). MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
+- **The home sheet moves the map, another sheet does not.** As on the web, what is in the middle of the free part stays there while the home sheet goes up or
+  down (`MapModel.keepsMiddle`); the web's map jumps there, ours goes as softly as the sheet. Under a journey, a stop or a place the ground stays, tilted too. Three
+  things move with every sheet: what the camera goes along with, what it was sent to, and a stop or place that is chosen and would be under the sheet
+  (`MapHost.keepInSight`). What it was sent to holds until a finger moves the map or the sheet (`sheetPulled`), it is sent elsewhere, or something else
+  is open (`MapModel.page`); never for a time, which a busy phone would let pass before the sheet has found its height. MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
 - Moves are `MapSteer`'s (pure, tested), a frame at a time and with the web's curves: `.smooth` is `easeTo`, `.flight` is `flyTo` at 1.4 times its speed. What goes
   on steadily (`.linear`), goes along with something or with the sheet is `MapDolly`'s: from the place and at the pace the camera has.
 - Before the map has a size, moves are kept and made then.

@@ -8,6 +8,7 @@ struct TripPill: View {
 
     private func open(_ trip: JourneyTimeline) {
         guard app.isGuiding(tracking) else { return app.showGuide(tracking.journeyID ?? trip.journey.id) }
+        app.map.sheetPulled()
         app.detent = app.detent == .full ? .low : .full
     }
 

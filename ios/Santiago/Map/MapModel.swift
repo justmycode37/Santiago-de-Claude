@@ -91,6 +91,12 @@ final class MapModel {
     var insets = UIEdgeInsets(top: 60, left: 0, bottom: 280, right: 0) {
         didSet { if insets != oldValue { host?.insetsChanged() } }
     }
+    /// The home sheet goes up or down over the map: what is in the middle of the free part stays there (`setPadding` in the web's home.ts).
+    @ObservationIgnored var keepsMiddle = false
+    /// What is open over the map: where it was sent holds for as long as that is.
+    @ObservationIgnored var page: () -> AnyHashable = { 0 }
+    /// A finger has moved the sheet, and with it chosen how much of the map is seen.
+    func sheetPulled() { host?.sheetPulled() }
 
     /// How much of the map's lower end is covered this moment, however much that is: who the map is from stands above it. The shell sets it.
     var covered: CGFloat = 0 { didSet { if covered != oldValue { host?.placeCredit() } } }

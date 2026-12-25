@@ -475,12 +475,37 @@ struct MapHostTests {
         #expect(await until { trip.map(at).allSatisfy { CGRect(x: 0, y: 60, width: 402, height: 414).contains($0) } })
     }
 
+    /// The sheet is late, or finds its height only once its content is there: what the map was sent to is fitted to that too, however long it took.
+    /// Not once a finger has the sheet, or something else is open.
+    @Test(arguments: ["pulled", "opened"]) func aFitHoldsUntilSomethingElseIsDone(what: String) async throws {
+        #expect(await until { layer.settled > 0 })
+        var page = "home"
+        let ends = [Self.c(8.53, 47.33), Self.c(8.55, 47.43)]
+        model.page = { page }
+        model.insets = UIEdgeInsets(top: 0, left: 0, bottom: 540, right: 0)
+        let area = try #require(GeoBox(ends))
+        model.fit(area)
+        page = "area" // (who sends it opens the page in the same turn)
+        #expect(await until { host.isAtRest })
+        let far = host.frame.zoom
+        try await Task.sleep(for: .seconds(1.5))
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 200, right: 0)
+        #expect(await until { host.isAtRest && host.frame.zoom > far + 0.3 && model.shows(ends) })
+        if what == "pulled" { model.sheetPulled() } else { page = "stop" }
+        let zoom = host.frame.zoom, before = host.view.point(for: Self.hb)
+        model.insets.bottom = 450
+        #expect(await until { host.isAtRest })
+        let after = host.view.point(for: Self.hb)
+        #expect(host.frame.zoom == zoom && hypot(after.x - before.x, after.y - before.y) < 0.5)
+    }
+
     /// The sheet goes up and down over a map that was not sent anywhere: the ground stays where it is, tilted or not, and the middle is that of
     /// what is free.
     @Test(arguments: [0.0, 45]) func theGroundStaysUnderTheSheet(pitch: Double) async throws {
         #expect(await until { layer.settled > 0 })
         model.setCamera(center: Self.hb, zoom: 15, pitch: pitch, duration: 0)
         #expect(await until { host.isAtRest })
+        model.sheetPulled()
         let there = [Self.hb, Self.c(8.545, 47.382), Self.c(8.536, 47.375)], before = there.map(host.view.point(for:)), settled = layer.settled
         for foot in [120.0, 260, 450] {
             model.insets.bottom = foot
@@ -494,12 +519,27 @@ struct MapHostTests {
         #expect(abs(host.view.point(for: model.center).y - host.freeRect.midY) < 2)
     }
 
+    /// The home sheet goes up and down: what is in the middle stays there, also after a finger has moved the map.
+    @Test func theMiddleStaysOverTheHomeSheet() async throws {
+        #expect(await until { layer.settled > 0 })
+        model.insets = UIEdgeInsets(top: 0, left: 0, bottom: 480, right: 0)
+        model.setCamera(center: Self.hb, zoom: 15, duration: 0)
+        #expect(await until { host.isAtRest })
+        model.keepsMiddle = true
+        for foot in [130.0, 810, 480] {
+            model.insets.bottom = foot
+            #expect(await until { let p = host.view.point(for: Self.hb); return host.isAtRest && abs(p.x - 201) < 1 && abs(p.y - host.freeRect.midY) < 1 }, "\(foot)")
+        }
+        model.keepsMiddle = false
+    }
+
     /// Only what is chosen comes out from under the sheet, and what the traveller has moved away from does not.
     @Test func whatIsChosenComesOutFromUnderTheSheet() async throws {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
         model.setCamera(center: Self.hb, zoom: 15, duration: 0)
         #expect(await until { host.isAtRest })
+        model.sheetPulled()
         let low = host.view.coordinate(at: CGPoint(x: 120, y: 700))
         layer.surface.setMarkers([marker("stop", low) { $0.selected = true }])
         #expect(abs(host.view.point(for: low).y - 700) < 1, "it is seen as it is")

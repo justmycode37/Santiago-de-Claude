@@ -18,7 +18,10 @@ struct MapPage: View {
             .ignoresSafeArea()
             .background { MapTraveller() }
             .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sides = $0 }
-            .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
+            .onChange(of: room, initial: true) { was, now in
+                app.map.keepsMiddle = was.isHome && now.isHome
+                if let insets = now.insets { app.map.insets = insets }
+            }
             .onChange(of: app.searching ? 0 : max(app.sheetHeight, app.hasBar ? MapBar.space + app.screen.foot : 0), initial: true) { was, now in cover(now, moves: was != now) }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
@@ -30,15 +33,15 @@ struct MapPage: View {
     }
 
     /// What the camera keeps clear of, as the web's (`fit` in home.ts, `mapPadding` in pill.ts): with the home sheet what that covers, else also room
-    /// round what is shown. Pulled up over more than three fifths the sheet hides the map: it stays as it was.
-    private var insets: UIEdgeInsets? {
-        let screen = app.screen
-        guard screen.size.height > 0 else { return nil }
-        let height = screen.size.height, foot = min(app.sheetHeight, height * 0.6)
-        guard !app.isHomeOpen(search) else { return UIEdgeInsets(top: 0, left: sides.leading, bottom: foot, right: sides.trailing) }
-        let top = max(56, app.topBar) + 40
-        return UIEdgeInsets(top: top, left: sides.leading, bottom: max(40, min(foot + 64, height - top - 76)), right: sides.trailing)
+    /// round what is shown. Pulled up over more than three fifths another sheet hides the map: it stays as it was.
+    private var room: Room {
+        let screen = app.screen, height = screen.size.height, isHome = app.isHomeOpen(search)
+        guard height > 0 else { return Room(insets: nil, isHome: isHome) }
+        guard !isHome else { return Room(insets: UIEdgeInsets(top: 0, left: sides.leading, bottom: app.sheetHeight, right: sides.trailing), isHome: true) }
+        let foot = min(app.sheetHeight, height * 0.6), top = max(56, app.topBar) + 40
+        return Room(insets: UIEdgeInsets(top: top, left: sides.leading, bottom: max(40, min(foot + 64, height - top - 76)), right: sides.trailing), isHome: false)
     }
+    private struct Room: Equatable { var insets: UIEdgeInsets?, isHome: Bool }
 
     /// What the map writes at its foot goes along with the sheet.
     private func cover(_ height: CGFloat, moves: Bool) {
@@ -56,6 +59,7 @@ struct MapPage: View {
 
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
+        app.map.page = { [app, search] in [app.path, search.list == nil, app.searching] as [AnyHashable] }
         search.attach(app)
         search.use(places)
         search.openLine = { [live, app] line in

@@ -36,14 +36,14 @@ struct SheetHost: View {
         ZStack {
             if isHome {
                 BottomSheet(kind: .home, space: space, detent: $app.homeDetent, gripLabel: { $0 == .full ? "Show more of the map" : "Show nearby departures" },
-                            onCover: { if isHome { covers($0) } }, onHigh: { app.isSheetHigh = $0 }) {
+                            onCover: { if isHome { covers($0) } }, onHigh: { app.isSheetHigh = $0 }, onPulled: app.map.sheetPulled) {
                     HomeSheet(nearby: nearby)
                 }
                 .transition(.identity)
             }
             if let shown {
                 BottomSheet(kind: shown.kind, space: space, detent: $app.detent, isLeaving: wanted == nil,
-                            onCover: { if wanted != nil { covers($0) } }, onHigh: { app.isSheetHigh = $0 }, onGone: gone) { screens(shown) }
+                            onCover: { if wanted != nil { covers($0) } }, onHigh: { app.isSheetHigh = $0 }, onGone: gone, onPulled: app.map.sheetPulled) { screens(shown) }
                     .id(shown.isTrip)
                     .transition(.identity)
                     // (it waits under what stands at the foot of the map)

@@ -20,6 +20,8 @@ struct BottomSheet<Content: View>: UIViewControllerRepresentable {
     /// A finger has it so high that it would cover the buttons over the map.
     var onHigh: (Bool) -> Void = { _ in }
     var onGone: () -> Void = {}
+    /// The traveller has sent it to another height.
+    var onPulled: () -> Void = {}
     @ViewBuilder let content: Content
 
     func makeUIViewController(context: Context) -> BottomSheetController { BottomSheetController(kind) }
@@ -27,7 +29,10 @@ struct BottomSheet<Content: View>: UIViewControllerRepresentable {
     func updateUIViewController(_ c: BottomSheetController, context: Context) {
         let detent = $detent
         c.onDetent = { new, isByHand in
-            if isByHand, new != detent.wrappedValue { Haptics.answer(.snap) }
+            if isByHand, new != detent.wrappedValue {
+                Haptics.answer(.snap)
+                onPulled()
+            }
             detent.wrappedValue = new
         }
         (c.onCover, c.onHigh, c.onGone) = (onCover, onHigh, onGone)
