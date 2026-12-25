@@ -219,7 +219,7 @@ final class GroundPicture {
         h.plain = SIMD4(Self.plain(world.look), 1)
         h.near = Float(pages.near / Double(1 << GroundPages.first))
         h.finest = Int32(pages.finest)
-        h.high = Float(frame.eye.z + frame.shift * frame.rise)
+        h.high = Float(frame.eye.z + frame.shift * frame.order)
         h.most = Int32((kind?.last ?? GroundPages.last) - GroundPages.first)
         if let v = world.sight.view?.seen(from: frame) { h.sight = (SIMD4(v.columns.0, 1), SIMD4(v.columns.1, world.sight.counts), SIMD4(v.columns.2, 0)) }
         // (the land and its pictures end some way beyond the border: there it goes over into the air)

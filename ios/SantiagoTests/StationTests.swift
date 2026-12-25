@@ -82,6 +82,28 @@ import Testing
         #expect(StationDetail.tight(many, focal: f, now: 1) < 1)
     }
 
+    /// On a map that lies flat a bridge is still above a station's tracks, which count as nearer to the eye than its deck does: else the middle of Zürich's Hardbrücke was gone while 3D was left.
+    @Test(arguments: [false, true]) @MainActor func aBridgeStaysOverTheTracksOnAFlatMap(isDark: Bool) async throws {
+        let file = try #require(try Self.file), stations = StationPart(file: { file }), bridges = BridgePart { (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")).flatMap { BridgeFile($0) } }
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(LandPart()); $0.add(bridges); $0.add(stations) }
+        let p = try #require(made), camera = p.camera(47.3850, 8.5166, 17, WorldFrame.flat + 0.01) // (tilted no more the world is not drawn, unless it waits for the flat map)
+        p.renderer.context.look = isDark ? .dark : .light
+        #expect(await p.rest(camera, isStill: true) { bridges.numbers.squares > 0 && bridges.numbers.making == 0 && stations.numbers.standing > 0 && stations.numbers.coming == 0 })
+        let f = try #require(p.renderer.frame), index = try #require(bridges.index), way = SIMD2(-0.6, -0.8)
+        #expect(f.rise < 1e-5)
+        // Everywhere on the road's deck where a track runs below it.
+        var deck: [CGPoint] = [], track: [CGPoint] = []
+        for x in stride(from: 40.0, to: 360, by: 4) { for y in stride(from: 200.0, to: 700, by: 4) {
+            let at = CGPoint(x: x, y: y), r = f.ray(at), t = -f.eye.z / r.z, place = f.anchor.place(SIMD2(f.eye.x + r.x * t, f.eye.y + r.y * t))
+            guard stations.rail(at: place) != nil else { continue }
+            if index.carries(.roads, at: place, toward: way) != nil { deck.append(at) } else { track.append(at) }
+        } }
+        func grey(_ points: [CGPoint]) -> Double { p.colours(points).map(\.y).sorted()[points.count / 2] }
+        #expect(deck.count > 20 && track.count > 200, "\(deck.count), \(track.count)")
+        let (above, below) = (grey(deck), grey(track))
+        #expect(abs(above - (isDark ? 0.22 : 0.93)) < 0.06 && abs(above - below) > 0.05, "deck \(above), tracks \(below)")
+    }
+
     /// `STATION_COST`: station names; how long a mesh takes, what a flight past the station costs in each frame.
     @Test @MainActor func whatItCosts() async throws {
         guard let list = Self.environment["STATION_COST"], let file = try Self.file else { return }
