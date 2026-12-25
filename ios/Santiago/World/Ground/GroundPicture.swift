@@ -30,6 +30,8 @@ final class GroundPicture {
     /// Overridable by tests so batching and cold-height progress do not depend on wall-clock load.
     var copyPrepBudget = GroundPicture.defaultCopyPrepBudget
     var heightPrepBudget = GroundPicture.defaultHeightPrepBudget
+    /// Optional test override pinning `batchLimit` so multi-page copy tests do not depend on busy-Mac GPU/CPU timing.
+    var fixedBatchLimit: Int?
     private(set) var batchLimit = GroundPicture.startBatch
     private(set) var lastCopied = 0
     /// In-flight copy batch waiting for its GPU frame (`ring.finished >= frame`) before steering `batchLimit`, plus recent copy frames with their counts and copy-loop durations.
@@ -109,7 +111,11 @@ final class GroundPicture {
             for c in coming { pages.leave(c.key) }
             coming.removeAll(keepingCapacity: true)
         }
-        if let batch = pendingBatch, ring.finished >= batch.frame {
+        if let fixed = fixedBatchLimit {
+            batchLimit = fixed
+            pendingBatch = nil
+            copyFrames.removeAll(keepingCapacity: true)
+        } else if let batch = pendingBatch, ring.finished >= batch.frame {
             if let measured = copyFrames.last(where: { $0.frame == ring.finished }) {
                 batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: measured.count, gpuMs: ring.gpuTime * 1000, prepMs: measured.prepMs, isLight: world.quality.isLight)
             } else {
