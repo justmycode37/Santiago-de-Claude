@@ -21,7 +21,7 @@ final class PlaceSearchTests: XCTestCase {
     nonisolated static let byTag = [
         pharmacy(4, "Pharmacy", 7.4484, 2),
         pharmacy(8, "Apotheke Bubenberg", 7.4494, 54) {
-            ($0.info.openingHours, $0.info.website, $0.info.image) = ("Mo-Su,PH 08:00-20:00", "bubenberg.ch", "https://commons.wikimedia.org/x.jpg")
+            ($0.info.openingHours, $0.info.website, $0.info.image) = ("24/7", "bubenberg.ch", "https://commons.wikimedia.org/x.jpg")
             ($0.info.phone, $0.info.wheelchair, $0.info.wikidata) = ("+41 31 000 00 00", "yes", "Q1")
         },
         pharmacy(12, "Pharmacy (Amavita)", 7.4479, 5), pharmacy(16, "Apotheke Weit", 7.4534),

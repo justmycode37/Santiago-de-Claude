@@ -752,7 +752,7 @@ struct WorldNamesTests {
         p.prepare(to)
         #expect(!part.hasNames, "those are the old ones")
         #expect(await p.rest(to) { told == [true] })
-        #expect(change != "dark" || Self.letters(p, at: 0, grey: 0x9A) > 0.4)
+        #expect(change != "dark" || Self.letters(p, at: 0, grey: 0xC9) > 0.4)
     }
 
     /// Without the world's names the flat map's stay, and the map is whole with those.

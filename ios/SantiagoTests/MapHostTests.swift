@@ -194,7 +194,7 @@ struct MapHostTests {
         // (the world over that, and under the flat map's names)
         let one = try #require(all.firstIndex(of: "one"))
         #expect(one > first && all[(one + 1)...].count > 5 && one > all.firstIndex(of: MapStyle.shapes) ?? all.count)
-        #expect(host.view.map.style?.layers.enumerated().allSatisfy { ($0.element is MLNSymbolStyleLayer) == ($0.offset > one) } == true)
+        #expect(host.view.map.style?.layers.enumerated().allSatisfy { ($0.element is MLNSymbolStyleLayer && $0.element.identifier != TunnelSigns.id) == ($0.offset > one) } == true)
         #expect(at < (all.firstIndex(of: MapStyle.shapes) ?? all.count))
         host.world = nil
         #expect(host.view.map.style?.layers.contains { $0.identifier == "one-sight" } == false)
@@ -341,7 +341,7 @@ struct MapHostTests {
         host.world = World("one")
         host.showsFlat = false
         // (its names are seen until the world has its own)
-        let names = Set((host.view.map.style?.layers ?? []).filter { $0 is MLNSymbolStyleLayer }.map(\\.identifier)), others = ["one", "veil"]
+        let names = Set((host.view.map.style?.layers ?? []).filter { $0 is MLNSymbolStyleLayer && $0.identifier != TunnelSigns.id }.map(\.identifier)), others = ["one", "veil"]
         #expect(names.count > 5 && seen().allSatisfy { others.contains($0.key) || ($0.value == MapStyle.never) != names.contains($0.key) })
         #expect(seen().filter { names.contains($0.key) } == before.filter { names.contains($0.key) })
         host.showsFlatNames = false
