@@ -33,6 +33,21 @@ import Testing
         return d
     }
 
+    /// The same of numbers as they are written: the points from the west and the south, each corner counted back from the highest so far, two bytes a point for its way up.
+    static func tile(low: Float, high: Float, u: [Int], v: [Int], codes: [UInt16], normals: [UInt8] = []) -> Data {
+        var d = Data(count: 24)
+        func add<T>(_ v: T) { withUnsafeBytes(of: v) { d.append(contentsOf: $0) } }
+        add(low); add(high)
+        d.append(Data(count: 56))
+        add(UInt32(u.count))
+        for list in [u, v, u.map { _ in 0 }] { var last = 0; for x in list { let k = x - last; last = x; add(UInt16(k >= 0 ? k * 2 : -k * 2 - 1)) } }
+        add(UInt32(codes.count / 3))
+        codes.withUnsafeBytes { d.append(contentsOf: $0) }
+        for _ in 0..<4 { add(UInt32(0)) }
+        if !normals.isEmpty { add(UInt8(1)); add(UInt32(normals.count)); d.append(contentsOf: normals) }
+        return d
+    }
+
     @Test func anOctahedronUnfolds() {
         #expect(simd_distance(QuantizedMesh.unfold(255, 128), SIMD3(1, 0, 0)) < 0.02)
         #expect(simd_distance(QuantizedMesh.unfold(128, 128), SIMD3(0, 0, 1)) < 0.02)
@@ -122,6 +137,24 @@ import Testing
             let want = try #require(above.spot(mercator: mine.rect.west + x * mine.rect.width, mine.rect.north + y * mine.rect.height)).height
             #expect(abs(h - want) < 0.5)
         }
+    }
+
+    /// A parent whose triangles leave a part of it bare: beside them its lean goes on without end, and stays a number of a byte. On its triangles it is what it was.
+    @Test func aParentThatIsNotWholeLeansNoFurtherThanItCan() throws {
+        let k = LandGrid.key(12, CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9)), c = LandGrid.child(k, 3)
+        let mine = try Self.sheet(c, 8) { _, _ in 0 }
+        func leans(_ parent: Data) throws -> [SIMD2<Int8>] {
+            let above = try #require(LandSheet(k, LandMesh(QuantizedMesh(parent), k).blob()))
+            return withUnsafeTemporaryAllocation(of: LandVertex.self, capacity: mine.points) { out in
+                _ = mine.write(to: out.baseAddress!, above: above)
+                return out.map(\.leanAbove)
+            }
+        }
+        let bare = try leans(Self.tile(low: 500, high: 500, u: [0, 32767, 0], v: [32767, 32767, 0], codes: [0, 0, 0], normals: [128, 0, 128, 255, 128, 255]))
+        #expect(bare.allSatisfy { (-127...127).contains($0.x) && (-127...127).contains($0.y) } && bare.contains { $0.x == 127 })
+        let whole = Self.tile(4, low: 0, high: 1, normals: true) { _, _ in 0 }, lean = try #require(LandMesh(QuantizedMesh(whole), k).points.first).lean
+        #expect(lean.x != 0 && lean.y != 0)
+        #expect(try leans(whole).allSatisfy { $0 == lean })
     }
 
     /// A quay or a ramp of some metres in otherwise even land has next to no light of its own; a hillside keeps its.
