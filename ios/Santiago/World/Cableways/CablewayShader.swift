@@ -90,9 +90,9 @@ enum CablewayShader {
         float across [[center_no_perspective]], half1 [[center_no_perspective]];
         float share;
     };
-    vertex Rope ropeVertex(uint i [[vertex_id]], uint k [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]], device const uint* chosen [[buffer(4)]]) {
+    vertex Rope ropeVertex(uint i [[vertex_id]], uint k [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]], device const uint* chosen [[buffer(4)]], constant float2& own [[buffer(5)]]) {
         const float2 corner[6] = {float2(0, -1), float2(1, -1), float2(0, 1), float2(0, 1), float2(1, -1), float2(1, 1)};
-        uint n = chosen[k] * \(CablewayMesh.chunk) + i / 6;
+        uint flags = chosen[k], n = (flags & \(CablewayPart.shut - 1)u) * \(CablewayMesh.chunk) + i / 6;
         Corner a = corners[n], b = corners[n + 1];
         Rope o;
         if ((a.look & \(CablewayMesh.Corner.goesOn)u) == 0) { o.at = float4(0, 0, 0, 1); o.p = 0; o.across = o.half1 = o.share = 0; return o; }
@@ -109,13 +109,18 @@ enum CablewayShader {
         o.across = q.y * (wide / pixel + 0.75);
         o.half1 = wide / pixel;
         // Thinner than a pixel it is paler, but by less than it is thinner: against the sky or the snow one sees a rope from far away.
+        // (over white land it has to be a little more than over dark)
         // A mark comes as the ropes go, and is gone where the ground's picture has one.
-        o.share = isMark ? 0.6 * smoothstep(\(Float(CablewayPart.marked)), 4500.0, away) * (1 - smoothstep(0.88, 1.0, away / place.a))
-            : pow(thick / wide, 0.6) * (1 - smoothstep(0.5, 1.0, away / (place.b * (a.look & \(CablewayMesh.Corner.slim)u ? \(Float(CablewayMesh.slim)) : 1))));
+        bool isWhite = w.dark < 0.5 && w.satellite == 0;
+        o.share = isMark ? (isWhite ? 0.75 : 0.6) * smoothstep(\(Float(CablewayPart.marked)), 4500.0, away) * (1 - smoothstep(0.88, 1.0, away / place.a))
+            : pow(thick / wide, isWhite ? 0.45 : 0.6) * (1 - smoothstep(0.5, 1.0, away / (place.b * (a.look & \(CablewayMesh.Corner.slim)u ? \(Float(CablewayMesh.slim)) : 1))));
+        // From afar the ski map's line is there instead, and a closed lift is paler.
+        if (flags & \(CablewayPart.own)u) o.share *= a.look & \(CablewayMesh.Corner.slim)u ? own.y : own.x;
+        if (flags & \(CablewayPart.shut)u) o.share *= \(Float(CablewayPart.closed));
         return o;
     }
     fragment float4 ropeFragment(Rope in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
-        float3 c = w.satellite > 0 ? float3(0.24, 0.25, 0.26) : w.dark > 0.5 ? float3(0.62, 0.63, 0.64) : float3(0.42, 0.43, 0.45);
+        float3 c = w.satellite > 0 ? float3(0.24, 0.25, 0.26) : w.dark > 0.5 ? float3(0.62, 0.63, 0.64) : float3(0.30, 0.31, 0.33);
         return float4(hazed(w, c, in.p), 1) * (saturate(in.half1 + 0.5 - abs(in.across)) * in.share * shown);
     }
     """

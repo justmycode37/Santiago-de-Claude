@@ -366,7 +366,7 @@ final class WorldMap: MapWorld {
     private func draw(_ t: MapTheme) {
         let ropes = CablewayRopes.shared.index
         hasRopes = host?.shapes.contains { $0.shape.on == .rope } == true
-        var unknown: [[CLLocationCoordinate2D]] = []
+        var unknown: [[CLLocationCoordinate2D]] = [], own: [Int: Bool] = [:]
         lines.lines = (host?.shapes ?? []).flatMap { p -> [LinePart.Line] in
             let s = p.shape
             guard let c = s.stroke?.resolvedColor(with: t.traits) else { return [] }
@@ -388,10 +388,13 @@ final class WorldMap: MapWorld {
             guard s.on == .rope, ropes != nil else { return [line(WorldLine(ways: ways))] }
             return Dictionary(grouping: ways) { way in
                 guard let ends = Self.ends(way) else { return Lift.land }
-                if lifts[ends] == nil { unknown.append(way) }
-                return lifts[ends] ?? .land
+                guard let known = lifts[ends] else { unknown.append(way); return .land }
+                // (two lifts of the map on one rope: one that is open is enough)
+                if let n = known.line { own[n] = s.isClosed && own[n] != false }
+                return known.lift
             }.sorted { $0.key.rawValue < $1.key.rawValue }.map { line(WorldLine(ways: $0.value), $0.key) }
         }
+        CablewayRopes.shared.lifts = own
         if let ropes { look(for: unknown, ropes) }
         asksForFrame(always: true)
         guard ropes == nil, !isWaitingForRopes, hasRopes else { return }
@@ -401,9 +404,10 @@ final class WorldMap: MapWorld {
             if CablewayRopes.shared.index != nil { self?.shapesChanged() }
         }
     }
-    /// Whether the world has the ropes of a lift of the ski map, and whether these are thin ones; by the lift's two ends.
+    /// Whether the world has the ropes of a lift of the ski map, and whether these are thin ones; and which cableway it is, by the lift's two ends.
     private nonisolated enum Lift: Int { case land, rope, slim }
-    private var lifts: [SIMD4<Double>: Lift] = [:], isLooking = false
+    private nonisolated struct Known { var lift: Lift, line: Int? }
+    private var lifts: [SIMD4<Double>: Known] = [:], isLooking = false
     private nonisolated static func ends(_ way: [CLLocationCoordinate2D]) -> SIMD4<Double>? {
         way.first.flatMap { a in way.last.map { SIMD4(a.latitude, a.longitude, $0.latitude, $0.longitude) } }
     }
@@ -419,11 +423,12 @@ final class WorldMap: MapWorld {
             shapesChanged()
         }
     }
-    @concurrent private nonisolated static func found(_ ways: [[CLLocationCoordinate2D]], _ ropes: CablewayIndex) async -> [SIMD4<Double>: Lift] {
-        var out: [SIMD4<Double>: Lift] = [:]
+    @concurrent private nonisolated static func found(_ ways: [[CLLocationCoordinate2D]], _ ropes: CablewayIndex) async -> [SIMD4<Double>: Known] {
+        var out: [SIMD4<Double>: Known] = [:]
         for way in ways {
             guard let ends = ends(way) else { continue }
-            out[ends] = ropes.line(along: way).map { CablewayMesh.isSlim(ropes.file.lines[$0].kind) ? .slim : .rope } ?? .land
+            let line = ropes.line(along: way)
+            out[ends] = Known(lift: line.map { CablewayMesh.isSlim(ropes.file.lines[$0].kind) ? .slim : .rope } ?? .land, line: line)
         }
         return out
     }

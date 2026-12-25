@@ -251,8 +251,9 @@ struct CablewayTests {
         #expect(index.line(along: at([(-20, 30), (250, 10), (690, 65)])) == 0 && index.line(along: at([(700, -390), (0, -410)])) == 1)
         #expect(index.line(along: at([(350, -300), (350, 300)])) == nil && index.line(along: at([(0, 60), (500, 60)])) == nil && index.line(along: at([(0, 0)])) == nil)
         let all = stride(from: 10.0, through: 18, by: 0.1).map { (lift: CablewayPart.line(at: $0, isSlim: false), drag: CablewayPart.line(at: $0, isSlim: true)) }
-        #expect(all[0] == (1, 1) && all.last! == (0, 0) && all.allSatisfy { $0.lift <= $0.drag } && zip(all, all.dropFirst()).allSatisfy { $0.lift >= $1.lift && $0.lift - $1.lift < 0.11 })
-        #expect(CablewayPart.line(at: 14.5, isSlim: false) == 0 && CablewayPart.line(at: 14.4, isSlim: true) == 1)
+        #expect(all[0] == (1, 1) && all.last! == (0, 0) && all.allSatisfy { $0.lift <= $0.drag } && zip(all, all.dropFirst()).allSatisfy { $0.lift >= $1.lift && $0.lift - $1.lift < 0.31 })
+        // (both at once for half a step of zoom only)
+        #expect(all.count { $0.lift > 0 && $0.lift < 1 } <= 5 && CablewayPart.line(at: 14, isSlim: false) == 0 && CablewayPart.line(at: 15.4, isSlim: true) == 1)
     }
 
     /// The near pages of the ground leave out what hangs in the air; from afar it stays in the picture, and always what no rope of the app goes along.
@@ -365,6 +366,45 @@ struct CablewayTests {
         let near = all.filter { (0.4...0.65).contains($0.away) }.map(\.seen), last = all.filter { (0.95...1).contains($0.away) }.map(\.seen), gone = all.filter { $0.away > 1.03 }.map(\.seen)
         #expect(!near.isEmpty && !last.isEmpty && !gone.isEmpty)
         #expect((near.min() ?? 0) > 4 * max(last.max() ?? 1, gone.max() ?? 1), "\(all.map { String(format: "%.2f: %.3f", $0.away, $0.seen) })")
+    }
+
+    /// Where the ski map has a line for a lift its ropes are there from near only, and those of a closed one are paler; all others stay as they are.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [false, true]) func theRopesOfTheSkiMapsLiftsMakeRoom(_ isDark: Bool) async throws {
+        let line = Made(kind: .chair, spots: [Spot(x: -900, y: 0, ground: 500, rope: 512, kind: .station), Spot(x: 900, y: 0, ground: 500, rope: 512, kind: .station)])
+        let file = try Self.file([line]), ropes = CablewayRopes(file: { file }), part = CablewayPart(ropes)
+        let made = await WorldPicture(size: CGSize(width: 400, height: 400), scale: 3, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.frame.place(SIMD2(450, 50)), height: 500)); $0.add(part) }
+        let p = try #require(made), index = CablewayIndex(file), rope = try #require(index.ropes[0])
+        p.renderer.context.look = isDark ? .dark : .light
+        // (the eye looks across the line: the rope is level in the picture, and the land right above and below it has one tone)
+        func camera(_ zoom: Double) -> MapCamera { p.camera(Self.middle.latitude, Self.middle.longitude, zoom, 60) }
+        #expect(await p.rest(camera(16), within: 60, isStill: true) { part.numbers.draws > 0 })
+        /// How much the rope differs from the land beside it.
+        func seen(_ lifts: [Int: Bool]) async throws -> Double {
+            ropes.lifts = lifts
+            for _ in 0..<2 { await p.draw(camera(16)) }
+            let f = try #require(p.renderer.frame)
+            let on = try stride(from: 5.0, through: 35, by: 5).map { x in
+                let r = rope.at(900 + x, across: rope.half)
+                return try #require(f.point(f.metres(rope.frame.place(r.xy), height: r.z)))
+            }
+            // (the darkest or lightest of the few points across it)
+            let land = p.colours(on.map { CGPoint(x: $0.x, y: $0.y - 6) })
+            let most = stride(from: -1.0, through: 1, by: 0.34).map { up in zip(p.colours(on.map { CGPoint(x: $0.x, y: $0.y + up) }), land).reduce(0) { $0 + simd_distance($1.0, $1.1) } / Double(on.count) }
+            return most.max() ?? 0
+        }
+        let none = try await seen([:]), open = try await seen([0: false]), closed = try await seen([0: true]), other = try await seen([7: true])
+        #expect(none > 0.03 && abs(none - open) < 0.005 && abs(none - other) < 0.005, "\(none) \(open) \(other)")
+        #expect(closed > 0.1 * open && closed < 0.5 * open, "\(closed) \(open)")
+        // (from afar nothing is drawn of them, and all of them where the map has no line)
+        func draws(_ zoom: Double, _ lifts: [Int: Bool]) async -> Int {
+            ropes.lifts = lifts
+            for _ in 0..<2 { await p.draw(camera(zoom)) }
+            return part.numbers.draws
+        }
+        for lifts in [[0: false], [0: true]] {
+            let far = (none: await draws(13.4, [:]), own: await draws(13.4, lifts)), near = (none: await draws(14.1, [:]), own: await draws(14.1, lifts))
+            #expect(far.own == far.none - 1 && near.own == near.none, "\(far) \(near)")
+        }
     }
 
     /// The densest ski areas, looked at from near, from halfway and from afar to all four sides: at most 40,000 triangles, and next to nothing of the main thread.

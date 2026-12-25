@@ -56,6 +56,8 @@ nonisolated struct CablewayMesh: Sendable {
     /// One cableway: all of it lies between two corners, and what of the lists is its own.
     struct Line: Sendable {
         var low: SIMD3<Float>, high: SIMD3<Float>
+        /// Which one of the index it is.
+        var number: Int
         var masts: Range<Int>, ropes: Range<Int>
         /// Chunks of the one line it is from afar, in the middle between its ropes.
         var mark: Range<Int>
@@ -100,7 +102,7 @@ nonisolated struct CablewayMesh: Sendable {
                 let p = SIMD3<Float>(SIMD3(place(s.p, rope), s.rope - base)), room = SIMD3<Float>(repeating: Float(rope.half + 6 + abs(s.lean)))
                 (low, high) = (simd_min(low, p - room - SIMD3(0, 0, Float(max(s.sag, s.rope - min(s.ground, s.foot) + Self.deepest)))), simd_max(high, p + room))
             }
-            self.lines.append(Line(low: low, high: high, masts: from.0..<masts.count, ropes: from.1..<mark, mark: mark..<chunks.count, isSlim: isSlim))
+            self.lines.append(Line(low: low, high: high, number: i, masts: from.0..<masts.count, ropes: from.1..<mark, mark: mark..<chunks.count, isSlim: isSlim))
         }
         // (a piece looks at the corner after it, also the last one)
         corners.append(Corner(x: 0, y: 0, z: 0, look: 0))

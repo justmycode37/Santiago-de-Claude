@@ -20,10 +20,14 @@ final class CablewayPart: WorldPart {
     private var shown = 0.0, detail = 1.0
     /// The beams and the pieces of rope in the picture: square ones, round ones, square ones that fade with the distance, ropes.
     private var chosen: [[UInt32]] = Array(repeating: [], count: 4), places: [Int?] = Array(repeating: nil, count: 4)
+    /// `own` and `shut` of each line of what is there, and for which one and which lifts they were looked up; and how much there is of ropes with a line of their own, those of drag lifts last.
+    private var flags: [UInt32] = [], flagged: (builds: Int, lifts: Int)?, ropesThere = SIMD2<Float>(1, 1)
     private var ring: (any MTLBuffer)?, place = WorldPlace(offset: .zero, scale: 1, rise: 1), marks: Float = 0
     private weak var world: WorldContext?
     /// For the tests: how many neighbourhoods were made.
     private(set) var builds = 0
+    /// How many of them came to be there.
+    private var written = 0
 
     /// Metres from the eye they are seen to, and those of lighter land; and the smallest parts of a mast (`CablewayMesh.near`: some from further, some from nearer).
     static let far = (all: 7000.0, light: 4000.0), near = (all: 900.0, light: 500.0)
@@ -31,8 +35,13 @@ final class CablewayPart: WorldPart {
     static let marked = 1500.0, most3D = 15_000.0
     /// Metres a cableway may lie above the land in the middle of the map.
     private static let highest = 3500.0
-    /// How much is there of the line the map has for a lift of its own (`SportMapLayer`), by the map's zoom: from afar all of it; from near its ropes are there (`slim`: those of drag lifts from nearer), and the line would lie on the land under them.
-    nonisolated static func line(at zoom: Double, isSlim: Bool) -> Double { let t = min(1, max(0, (zoom - (isSlim ? 13 - log2(CablewayMesh.slim) : 13)) / 1.5)); return 1 - t * t * (3 - 2 * t) }
+    /// How much is there of the line the ski map has for a lift (`SportMapLayer`), by the map's zoom: from afar it lies on the land and the ropes are not drawn, from near these are there and it is not (`isSlim`: those of drag lifts, seen from nearer only).
+    /// Both at once are two lines side by side, so half a step of zoom is all it takes.
+    nonisolated static func line(at zoom: Double, isSlim: Bool) -> Double { let t = min(1, max(0, (zoom - (isSlim ? 15.5 : 13.5)) / 0.5)); return 1 - t * t * (3 - 2 * t) }
+    /// How much there is of the ropes of a closed lift.
+    nonisolated static let closed = 0.3
+    /// Beside the number of a chunk of rope that is drawn: the ski map has a line for it, and the lift is closed.
+    nonisolated static let own: UInt32 = 1 << 31, shut: UInt32 = 1 << 30
     nonisolated static let sides = 8
     /// The share of the way to where a mast ends on which nothing of it fades.
     nonisolated static let solidly = 0.7
@@ -68,6 +77,11 @@ final class CablewayPart: WorldPart {
         let isMoving = shown != goal
         shown = goal > shown ? min(goal, shown + step) : max(goal, shown - step)
         guard shown > 0, let s = standing else { return isMoving || isMaking }
+        if flagged?.lifts != ropes.version || flagged?.builds != written {
+            flags = s.mesh.lines.map { l in ropes.lifts[l.number].map { Self.own | ($0 ? Self.shut : 0) } ?? 0 }
+            flagged = (written, ropes.version)
+        }
+        ropesThere = SIMD2(Float(1 - Self.line(at: frame.zoom, isSlim: false)), Float(1 - Self.line(at: frame.zoom, isSlim: true)))
         choose(s.mesh, frame, far: far, marks: marks, near: (world.quality.isLight ? Self.near.light : Self.near.all) * detail)
         var triangles = 0
         for i in chosen.indices where !chosen[i].isEmpty {
@@ -91,16 +105,17 @@ final class CablewayPart: WorldPart {
         place = frame.place(m.frame, height: m.base)
         (place.a, place.b, self.marks) = (Float(near), Float(far), Float(marks))
         let k = Double(place.scale), at = SIMD3<Double>(place.offset), rise = Double(place.rise), eye = frame.eye
-        for l in m.lines {
+        for (n, l) in m.lines.enumerated() {
             // (a line that is out of the picture is one question, however long it is)
             let low = SIMD3(Double(l.low.x) * k, Double(l.low.y) * k, Double(l.low.z) * rise) + at, high = SIMD3(Double(l.high.x) * k, Double(l.high.y) * k, Double(l.high.z) * rise) + at
             let away = simd_length(simd_max(simd_max(low, -high), .zero)), most = l.isSlim ? far * CablewayMesh.slim : far
             guard away < (l.mark.isEmpty ? most : marks), frame.sees(low: eye + low, high: eye + high) else { continue }
+            let flag = flags[n], hasRopes = flag == 0 || (l.isSlim ? ropesThere.y : ropesThere.x) > 0
             if away < most {
                 for t in m.masts[l.masts] { choose(t, k, at, rise, frame, far: most, near: near) }
-                for i in l.ropes { choose(m, i, k, at, rise, frame, from: 0, to: most) }
+                if hasRopes { for i in l.ropes { choose(m, i, k, at, rise, frame, from: 0, to: most, flag) } }
             }
-            for i in l.mark { choose(m, i, k, at, rise, frame, from: Self.marked, to: marks) }
+            if hasRopes { for i in l.mark { choose(m, i, k, at, rise, frame, from: Self.marked, to: marks, flag) } }
         }
     }
     @inline(__always) private func choose(_ t: CablewayMesh.Mast, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, far: Double, near: Double) {
@@ -114,10 +129,10 @@ final class CablewayPart: WorldPart {
             chosen[shown == 1 && away < end * Self.solidly ? 0 : 2].append(contentsOf: UInt32(t.plain.lowerBound)..<UInt32(t.plain.upperBound))
         }
     }
-    @inline(__always) private func choose(_ m: CablewayMesh, _ i: Int, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, from: Double, to: Double) {
+    @inline(__always) private func choose(_ m: CablewayMesh, _ i: Int, _ k: Double, _ at: SIMD3<Double>, _ rise: Double, _ frame: WorldFrame, from: Double, to: Double, _ flag: UInt32) {
         let c = m.chunks[i], p = SIMD3(Double(c.x) * k + at.x, Double(c.y) * k + at.y, Double(c.z) * rise + at.z), r = Double(c.reach) * k, away = simd_length(p)
         guard away + r > from, away - r < to, frame.sees(low: frame.eye + p - r, high: frame.eye + p + r) else { return }
-        chosen[3].append(UInt32(i))
+        chosen[3].append(UInt32(i) | flag)
     }
 
     /// Makes what is round the camera, away from the main thread.
@@ -140,6 +155,7 @@ final class CablewayPart: WorldPart {
                     if simd_distance(SIMD2(old.mesh.frame.x, old.mesh.frame.y), SIMD2(middle.x, middle.y)) / middle.metre > Self.most3D { shown = 0 }
                 }
                 standing = new
+                written += 1
             }
             feed.arrived()
         }
@@ -173,7 +189,10 @@ final class CablewayPart: WorldPart {
             guard let at = places[list] else { return }
             var place = place, shown = Float(shown)
             // (ropes have no smallest parts, but marks)
-            if list == 3 { place.a = marks }
+            if list == 3 {
+                place.a = marks
+                e.setVertexBytes(&ropesThere, length: MemoryLayout<SIMD2<Float>>.stride, index: 5)
+            }
             e.setRenderPipelineState(pipeline)
             e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset + from, index: 3)
@@ -203,6 +222,9 @@ final class CablewayPart: WorldPart {
 final class CablewayRopes {
     static let shared = CablewayRopes()
     private(set) var index: CablewayIndex?
+    /// The cableways the ski map draws a line for, by their numbers, and whether they are closed; and another number whenever these are others.
+    var lifts: [Int: Bool] = [:] { didSet { if lifts != oldValue { version += 1 } } }
+    private(set) var version = 0
     private var reading: Task<CablewayIndex?, Never>?
     private let file: @Sendable () -> CablewayFile?
 
