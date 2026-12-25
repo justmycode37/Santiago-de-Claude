@@ -226,13 +226,14 @@ private struct DraftScreen<Content: View>: View {
                 .sceneScroll()
                 .softEdges()
                 .scrollEdgeEffectHidden(hidesTop, for: .top)
+                .scrollEdgeEffectHidden(true, for: .bottom)
                 .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs + ShellSize.gap + app.stripHeight - app.footInset) }
         }
         // (over dark photos the system's own edge turns grey, and the tabs with it: more of the page's colour)
         .overlay(alignment: .bottom) {
             let span = EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight)
-            LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(span.share(at: span.end * (1 - Double($0) / 12)) * 0.9), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
-                .frame(height: span.end).ignoresSafeArea().allowsHitTesting(false)
+            LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(span.share(at: span.end * (1 - Double($0) / 12)) * 0.95), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
+                .frame(height: span.end).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea().allowsHitTesting(false)
         }
     }
 }
@@ -243,11 +244,12 @@ private struct CoverDraft: View {
     @State private var page: String?
     /// The large photo is still under the clock.
     @State private var isUnderClock = true
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let c = ExploreDraft.content
 
     var body: some View {
         DraftScreen(hidesTop: isUnderClock) { size, safe in
-            let height = (size.height + safe.top + safe.bottom) * 0.66
+            let height = (size.height + safe.top + safe.bottom) * (typeSize.isAccessibilitySize ? 0.9 : 0.66)
             VStack(alignment: .leading, spacing: 40) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
