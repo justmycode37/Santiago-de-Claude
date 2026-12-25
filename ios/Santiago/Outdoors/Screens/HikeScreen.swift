@@ -211,7 +211,8 @@ private struct HikeProfileCurve: View {
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
                 AxisGridLine().foregroundStyle(Palette.line)
-                AxisValueLabel { if let m = v.as(Double.self) { Text(verbatim: "\(Int(m)) m") } }
+                // (beside the mark where you are, also at the end of the trail)
+                AxisValueLabel(horizontalSpacing: 12) { if let m = v.as(Double.self) { Text(verbatim: "\(Int(m)) m") } }
             }
         }
         .chartOverlay { chart in
