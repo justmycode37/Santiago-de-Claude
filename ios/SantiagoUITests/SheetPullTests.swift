@@ -1,39 +1,109 @@
 import XCTest
 
-/// The sheet of a followed journey under a real finger: in its list it scrolls and the sheet stays (`presentationContentInteraction(.scrolls)`); pulled up
-/// by its top it has the whole journey, at the step under way. The journey comes from the engine; without it the test is left out.
+/// The sheet of a followed journey under a real finger: from its lowest height a swipe on what to do now leads into the journey; at half height the list
+/// scrolls to the last step, above the buttons, and the sheet stays; pulled up by its top it has the journey at the step under way. The journey comes from the
+/// engine; without it the test is left out.
 final class SheetPullTests: XCTestCase {
     private let app = XCUIApplication()
 
     override func setUp() { executionTimeAllowance = 360 }
 
-    @MainActor func testPulledUpItIsAtTheStepUnderWay() throws {
-        app.launchEnvironment["SANTIAGO_SCENE"] = "tracking-pull:Thun>Winterthur"
-        app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
-        app.launch()
-        let whole = app.buttons["Show full journey"], start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Thun, '")).firstMatch
-        let step = app.buttons.matching(NSPredicate(format: "selected == YES AND label CONTAINS ', Platform'")).firstMatch
-        try XCTSkipUnless(whole.waitForExistence(timeout: 90), "no journey came")
-        rest(of: step)
-        let screen = app.frame, was = step.frame.midY
-        func drag(_ from: CGFloat, _ to: CGFloat) {
-            let origin = app.coordinate(withNormalizedOffset: .zero), x = screen.midX
-            origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)))
-        }
-        drag(was, was - 150)
-        rest(of: step)
-        XCTAssertTrue(whole.exists, "a finger in the list does not pull the sheet")
-        XCTAssertLessThan(step.frame.midY, was - 40, "it scrolls")
+    private var start: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Thun, '")).firstMatch }
+    /// The step under way. (In the list of journeys, which is there first, the chosen one is a button too, that says when to leave.)
+    private var step: XCUIElement { app.buttons.matching(NSPredicate(format: "selected == YES AND label CONTAINS ', Platform' AND NOT label BEGINSWITH 'Leave'")).firstMatch }
+    /// (the strip behind the sheet has one of that name too, a cross)
+    private var end: XCUIElement { app.buttons.matching(NSPredicate(format: "label == 'End following' AND identifier != 'xmark'")).firstMatch }
 
-        // (the sheet's top edge, where it is pulled: just under the middle of the screen)
-        let edge = screen.height * 0.518
-        drag(edge, 90)
-        XCTAssertTrue(until { !whole.exists }, "the sheet is not up")
+    /// The sheet's upper edge.
+    private var edge: CGFloat { app.buttons["Sheet Grabber"].frame.minY }
+
+    @MainActor private func open(_ scene: String) {
+        app.launchEnvironment["SANTIAGO_SCENE"] = scene
+        app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)", "-santiago.list-pause", "2"]
+        app.launch()
+    }
+    @MainActor private func drag(_ from: CGFloat, _ to: CGFloat, _ speed: XCUIGestureVelocity = .default) {
+        let origin = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
+        origin.withOffset(CGVector(dx: x, dy: from)).press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to)), withVelocity: speed, thenHoldForDuration: 0)
+    }
+    /// (by its grabber. A busy simulator can lose a finger: then once more)
+    @MainActor private func pullUp() {
+        for _ in 0..<3 where edge > app.frame.height * 0.3 {
+            drag(edge + 12, 90)
+            _ = until(5) { edge < app.frame.height * 0.3 }
+        }
+        XCTAssertLessThan(edge, app.frame.height * 0.3, "the sheet is not up")
+    }
+    @MainActor private func keepPicture(_ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.lifetime, picture.name) = (.keepAlways, name)
+        add(picture)
+    }
+
+    @MainActor func testPulledUpItIsAtTheStepUnderWay() throws {
+        open("tracking-pull:Thun>Winterthur")
+        try XCTSkipUnless(step.waitForExistence(timeout: 90), "no journey came")
+        rest(of: step)
+        let screen = app.frame
+        XCTAssertTrue((screen.height * 0.5..<end.frame.minY).contains(step.frame.minY), "it opens at the step under way, which is at \(step.frame)")
+
+        pullUp()
         rest(of: step)
         XCTAssertTrue((60...screen.height * 0.8).contains(step.frame.midY), "the step under way is at \(step.frame)")
-        XCTAssertTrue(!start.exists || start.frame.maxY < 100, "and the start of the journey above the screen: \(start.frame)")
-        let picture = XCTAttachment(screenshot: app.screenshot())
-        picture.lifetime = .keepAlways
-        add(picture)
+        XCTAssertTrue(!start.exists || start.frame.minY < edge, "and the start of the journey goes out above: \(start.frame), the sheet is at \(edge)")
+        keepPicture("up")
+    }
+
+    /// Scrolled back to the start of the journey, they are on its last ride: pulled up long after that, the sheet has the start still, and so it does at half height again.
+    @MainActor func testPulledUpItStaysWhereTheyRead() throws {
+        open("tracking-pull:Thun>Winterthur")
+        try XCTSkipUnless(step.waitForExistence(timeout: 90), "no journey came")
+        rest(of: step)
+        // (the finger begins in the list, which the step under way is at the top of: on what to do now over it, it pulls the sheet)
+        let foot = end.frame.minY, top = step.frame.minY + 12
+        func isSeen() -> Bool { start.exists && start.frame.minY > top - 20 && start.frame.maxY < foot }
+        for _ in 0..<25 where !isSeen() { drag(top, top + 130, .fast) }
+        XCTAssertTrue(isSeen(), "the list does not come to its start")
+        rest(of: start)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        pullUp()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+        XCTAssertTrue(start.exists && (edge..<foot).contains(start.frame.minY), "pulled up it has gone elsewhere")
+        keepPicture("read")
+    }
+
+    @MainActor func testAtHalfHeightItScrollsToTheLastStep() throws {
+        open("tracking-half:Thun>Winterthur")
+        try XCTSkipUnless(step.waitForExistence(timeout: 90) || start.waitForExistence(timeout: 5), "no journey came")
+        let head = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Winterthur'")), buttons = end
+        rest(of: buttons)
+        let screen = app.frame, foot = buttons.frame, last = head.allElementsBoundByIndex.last
+        let goal = try XCTUnwrap(last, "no last step")
+        for _ in 0..<12 where !(goal.exists && goal.frame.maxY < foot.minY) { drag(foot.minY - 20, foot.minY - 170) }
+        rest(of: goal)
+        XCTAssertLessThan(goal.frame.maxY, foot.minY, "the last step is seen above the buttons")
+        XCTAssertGreaterThan(goal.frame.minY, screen.height * 0.5)
+        XCTAssertEqual(buttons.frame.midY, foot.midY, accuracy: 2)
+        XCTAssertEqual(edge, screen.height * 0.5, accuracy: 40, "the sheet has stayed")
+        keepPicture("end")
+
+        // (not back at the walk, which they are on, also long after the last touch)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        pullUp()
+        rest(of: goal)
+        XCTAssertTrue((edge..<foot.minY).contains(goal.frame.minY), "pulled up it is where they read, but the last step is at \(goal.frame)")
+    }
+
+    @MainActor func testASwipeOnTheLowestHeightLeadsIntoTheJourney() throws {
+        open("tracking-ride:Thun>Winterthur")
+        try XCTSkipUnless(end.waitForExistence(timeout: 90), "no journey came")
+        rest(of: end)
+        XCTAssertFalse(step.exists, "at the lowest height only what to do now")
+        let from = end.frame.minY - 60
+        drag(from, from - 190)
+        XCTAssertTrue(step.waitForExistence(timeout: 20), "the journey does not come")
+        rest(of: step)
+        XCTAssertLessThan(step.frame.minY, end.frame.minY, "the step under way is at \(step.frame)")
+        keepPicture("swiped")
     }
 }

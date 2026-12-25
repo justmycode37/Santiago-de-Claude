@@ -758,3 +758,13 @@ The fare in the journey's footer comes from transport.opendata.ch's fare service
 timetable and names operators its own way ("SBB" where the engine says "Schweizerische Bundesbahnen SBB"), so the
 engine's rides are first found among its connections by their stops and times; only an exact match is priced.
 Without an answer the footer shows no price and the SBB ticket link still works.
+
+### The ticket
+
+**Get ticket** opens sbb.ch (`ticketLink()`; in the iOS app `TicketLink`). A journey of one ride opens SBB's offer for its first
+connection from that minute on (`/en/offer?stops=…&trip=0_0`): that is this one. A journey with changes opens SBB's list of
+connections by the same way, with each change from train to train as a "via" (`/en?stops=A~change~B&via=true`), to choose
+from. SBB's first connection may leave in the same minute and go another way, and a ticket counts only on its own way: on
+28 December 2026 the 09:53 from Oberdiessbach to Zug went by Bern and Zürich here (CHF 74, arriving at 11:59) and by Luzern
+at SBB (CHF 41, arriving at 12:21), whose list leaves out changes it holds for too short. sbb.ch shows prices with the Half
+Fare Travelcard to everybody who has not chosen otherwise.
