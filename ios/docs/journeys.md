@@ -91,6 +91,7 @@ The model, by what it answers:
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
   without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
+- **The way home from there**: a journey that arrives in the evening has a line below its last stop, "Last way home from there · Leave by 00:06", or above the steps that it arrives after it. Asked while its page is on show (`LastWayStore.watchThere`, [now.md](now.md)).
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stay at the via, Less outside and the way to the walking settings.
 - Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the

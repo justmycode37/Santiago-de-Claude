@@ -7507,6 +7507,28 @@
         }
       }
     },
+    "Between 17:00 and 4:00, while the app is open and Home is set: your exact position together with Home, about every ten minutes, and every minute when the last way home is near. On the page of a journey that arrives in the evening, also the place it goes to together with Home.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwischen 17:00 und 4:00, solange die App offen und Ihr Zuhause gespeichert ist: Ihre genaue Position zusammen mit Ihrem Zuhause, etwa alle zehn Minuten, und jede Minute, wenn der letzte Heimweg nah ist. Auf der Seite einer Reise, die am Abend ankommt, auch deren Ziel zusammen mit Ihrem Zuhause."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre 17:00 et 4:00, tant que l’app est ouverte et que votre domicile est enregistré : votre position exacte avec votre domicile, toutes les dix minutes environ, et chaque minute quand le dernier retour est proche. Sur la page d’un trajet qui arrive le soir, aussi sa destination avec votre domicile."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tra le 17:00 e le 4:00, finché l’app è aperta e la Sua casa è salvata: la Sua posizione esatta insieme alla casa, circa ogni dieci minuti, e ogni minuto quando l’ultimo rientro è vicino. Nella pagina di un viaggio che arriva di sera, anche la sua destinazione insieme alla casa."
+          }
+        }
+      }
+    },
     "Bike history deleted.": {
       "localizations": {
         "de": {
@@ -22730,6 +22752,28 @@
         }
       }
     },
+    "Last way home from there": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzter Heimweg von dort"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier retour depuis là-bas"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo rientro da lì"
+          }
+        }
+      }
+    },
     "Last way home: leave %@": {
       "localizations": {
         "de": {
@@ -22748,6 +22792,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ultimo rientro: partenza %@"
+          }
+        }
+      }
+    },
+    "Last way home: leave by %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzter Heimweg: bis %@ losgehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier retour : partir avant %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo rientro: partire entro le %@"
           }
         }
       }
@@ -22974,6 +23040,28 @@
         }
       }
     },
+    "Leave by %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losgehen bis %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir avant %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partire entro le %@"
+          }
+        }
+      }
+    },
     "Leave by %@ %@": {
       "localizations": {
         "de": {
@@ -22992,6 +23080,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partire entro %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "Leave by %@ for the %@ at %@ from %@. As of %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losgehen bis %1$@: %2$@ um %3$@ ab %4$@. Stand %5$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir avant %1$@ : %2$@ de %3$@, départ %4$@. État à %5$@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partire entro le %1$@: %2$@ delle %3$@ da %4$@. Aggiornato alle %5$@."
+          }
+        }
+      }
+    },
+    "Leave by %@. As of %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losgehen bis %1$@. Stand %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir avant %1$@. État à %2$@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partire entro le %1$@. Aggiornato alle %2$@."
           }
         }
       }
@@ -23433,6 +23565,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partito %1$@ fa"
+          }
+        }
+      }
+    },
+    "Left at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um %@ abgefahren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partito alle %@"
           }
         }
       }
@@ -29488,6 +29642,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun percorso senza scale mobili qui: questo percorso ha %@."
+          }
+        }
+      }
+    },
+    "No way home is found any more tonight. Your reminder is off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für heute Nacht wird kein Heimweg mehr gefunden. Ihre Erinnerung ist aus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun retour n’est plus trouvé pour cette nuit. Votre rappel est désactivé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per stanotte non si trova più un rientro. Il promemoria è disattivato."
           }
         }
       }
@@ -36239,6 +36415,28 @@
         }
       }
     },
+    "Remind me of the last way home": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An den letzten Heimweg erinnern"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Me rappeler le dernier retour"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricordami l’ultimo rientro"
+          }
+        }
+      }
+    },
     "Remind me when to leave": {
       "localizations": {
         "de": {
@@ -36279,6 +36477,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Promemoria attivo"
+          }
+        }
+      }
+    },
+    "Reminder set for the last way home: cancel it": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erinnerung gesetzt für den letzten Heimweg: abschalten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappel activé pour le dernier retour : l’annuler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Promemoria attivo per l’ultimo rientro: annullalo"
           }
         }
       }
@@ -39770,6 +39990,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Più breve del tempo di cambio ufficiale di %1$lld min qui"
+          }
+        }
+      }
+    },
+    "Show": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra"
           }
         }
       }
@@ -46156,6 +46398,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’ultimo posto in cui eri, con una precisione di circa 10 metri, perché la mappa si apra lì. Viene cancellato quando disattivi la posizione per l’app."
+          }
+        }
+      }
+    },
+    "The last way home has already left, at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die letzte Verbindung nach Hause ist schon weg (Abfahrt %@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dernier retour est déjà parti (départ %@)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’ultimo rientro è già partito (partenza %@)"
           }
         }
       }
@@ -54735,6 +54999,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non sei su questa mappa."
+          }
+        }
+      }
+    },
+    "You arrive after the last way home from there (%@).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Ihrer Ankunft ist die letzte Verbindung nach Hause schon weg (%@)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous arrivez après le dernier retour possible depuis là-bas (%@)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’arrivo è dopo l’ultimo rientro da lì (%@)."
           }
         }
       }
