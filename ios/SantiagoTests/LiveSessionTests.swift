@@ -81,13 +81,20 @@ final class LiveSessionTests: XCTestCase {
         now = AppClock.now.timeIntervalSince1970
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
-        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app = made()
         app.map.isAway = false // (the map is open; the app itself starts on Now)
+        fromHereToZug()
+        (notices, rides) = (Notices(), Rides())
+        restart()
+    }
+    private func fromHereToZug() {
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
         // (the simulator's own position, where it may tell it, is none of the trip's)
         app.location.pretend(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -3600)))
-        (notices, rides) = (Notices(), Rides())
-        restart()
+    }
+    /// Its page finds no way through a real station: that would hang on what the simulator has, or on the network.
+    private func made() -> AppModel {
+        AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil), stations: StationWalks { _ in throw KanteError(reason: .off) })
     }
     override func tearDown() async throws {
         tracking.stop()
@@ -344,7 +351,7 @@ final class LiveSessionTests: XCTestCase {
     }
     /// The app was ended and is opened again: nothing is left but what the device keeps.
     private func openAgain(here: CLLocationCoordinate2D? = nil, _ start: (() -> Void)? = nil) {
-        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app = made()
         app.map.isAway = false
         if let here { app.location.pretend(CLLocation(coordinate: here, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now)) }
         if let start { start() } else { restart() }
@@ -452,12 +459,16 @@ final class LiveSessionTests: XCTestCase {
     }
     /// The train in 5 minutes, half an hour long, is followed, and is `late` by what is heard of it. Returns when it is there by the plan.
     private func followed(late: Double) async throws -> Double {
+        fromHereToZug() // (the app may be another one by now)
         list("old", in: 5)
         tracking.start(journeyID: "old")
         await rides.tell(try said(late: late))
         await rides.open()
         let there = now + 35 * 60
-        await until("it is heard") { tracking.trip?.rides[0].to.live(arrival: true).map { abs($0 - there - late * 60) < 2 } == true }
+        await until("it is heard") {
+            guard let r = tracking.trip?.rides[0], r.live[0].trip != nil else { return false }
+            return r.to.live(arrival: true).map { abs($0 - there - late * 60) < 2 } == true
+        }
         await until("its alarm is booked") { notices.stops.count == 1 }
         return there
     }
@@ -545,6 +556,23 @@ final class LiveSessionTests: XCTestCase {
         tracking.setHidden(false)
         await until("it is over") { !tracking.isTracking }
         XCTAssertNil(KeptTrip(defaults))
+    }
+
+    /// It was asked for before the app slept, and the answer comes long after the arrival: that is not how the train is by then, and it is asked for again.
+    func testAnAnswerFromBeforeTheAppSleptIsAnOldOne() async throws {
+        defer { EngineClock.ahead = 0 }
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        await until("it is asked for") { await rides.asked.count == 1 }
+        await rides.tell(try said())
+        EngineClock.ahead = 70 * 60
+        await rides.answer()
+        await until("it is asked for again") { await rides.asked.count == 2 }
+        XCTAssertTrue(tracking.isTracking)
+        await rides.tell(try said(late: 45))
+        await rides.open()
+        await until("the delay is there") { tracking.trip.map { abs($0.end - now - 80 * 60) < 60 } == true }
+        XCTAssertTrue(tracking.isTracking)
     }
 
     /// Another platform, and the way there; then no network, and the app is opened again twice: platform, way and alarm are as they were, and the
