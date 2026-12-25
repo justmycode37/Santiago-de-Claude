@@ -92,6 +92,12 @@ final class WorldGPU {
     /// Number of libraries currently retained in the process-wide cache (for tests verifying `allIsBuilt()` releases them).
     nonisolated static var cachedLibraryCount: Int { libraryCache.withLock { $0.count } }
 
+    /// Whether a specific shader source is currently retained in the process-wide cache for `device`.
+    nonisolated static func isLibraryCached(device: any MTLDevice, common: String = WorldShaders.common, source: String) -> Bool {
+        let key = LibraryKey(device: UInt(bitPattern: ObjectIdentifier(device)), commonHash: fnv64(common), sourceHash: fnv64(source), count: source.utf8.count)
+        return libraryCache.withLock { $0[key] != nil }
+    }
+
     nonisolated static func fnv64(_ text: String) -> UInt64 {
         var h: UInt64 = 0xcbf29ce484222325
         for b in text.utf8 {

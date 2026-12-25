@@ -6,7 +6,7 @@ import Testing
 
 /// Verifies `WorldGPU` off-main compilation, process-wide library caching and release in `allIsBuilt()`,
 /// and measures MSL text compile cost vs Metal's system shader cache vs an `MTLBinaryArchive`.
-@MainActor @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct WorldPipelineTests {
+@MainActor @Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct WorldPipelineTests {
     @Test func compilesOffMainCachesLibrariesAndReleasesOnAllIsBuilt() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let source = GroundShader.source + LandShader.source
@@ -20,10 +20,10 @@ import Testing
         let p2 = try await gpu2.pipeline(lib2, "landVertex", "landFragment")
 
         #expect(lib1 === lib2 && p1.label == p2.label && gpu1.made == (1, 1) && gpu2.made == (1, 1))
-        #expect(WorldGPU.cachedLibraryCount > 0)
+        #expect(WorldGPU.isLibraryCached(device: device, source: source))
 
         gpu1.allIsBuilt()
-        #expect(WorldGPU.cachedLibraryCount == 0, "allIsBuilt() must release cached shader libraries")
+        #expect(!WorldGPU.isLibraryCached(device: device, source: source), "allIsBuilt() must release cached shader libraries")
     }
 
     /// Measures whether an `MTLBinaryArchive` saves meaningful time over Metal's built-in system shader cache.
