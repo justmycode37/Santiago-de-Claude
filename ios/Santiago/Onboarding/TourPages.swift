@@ -4,8 +4,6 @@ import SwiftUI
 struct TourTitle: View {
     let title: LocalizedStringKey
     var note: LocalizedStringKey?
-    /// Over the map: the page's soft edge ends under it.
-    var over: (place: TourPlace, page: TourPage)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -16,7 +14,6 @@ struct TourTitle: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24)
         .padding(.top, 64)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { if let over { over.place.titles[over.page] = $0 } }
     }
 }
 
@@ -28,6 +25,7 @@ struct TourHello: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            TourCredit().padding(.bottom, 2)
             Text(verbatim: "Santiago").font(.system(size: min(size, 84), weight: .bold)).tracking(-1.2).lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
             Text("Knows when to leave, and takes you there.").font(.title2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             LanguageOfferLine { picksLanguage = true }
@@ -52,7 +50,7 @@ struct TourSearch: View {
     @State private var typed = 0
     @State private var shown = 0
     @State private var rows: [JourneyRowModel] = []
-    private static let word = "Zermatt"
+    private static let word = TourTrips.there.name
 
     var body: some View {
         VStack(spacing: 0) {
@@ -117,67 +115,75 @@ struct TourSearch: View {
     }
 }
 
-/// A journey under way over the map, said as the guide says it (`NowHead`): to the tram, one stop, off at the right moment, to the station's door.
+/// The journey under way, said as the guide says it (`NowHead`): the train and its door, off at the right moment, across the platform, there.
 struct TourGuide: View {
-    let stage: TourStage?
-    let place: TourPlace
+    let film: TourFilm?
+    @State private var trip = TourTrips.filmed(on: AppClock.now)
 
     var body: some View {
         VStack(spacing: 10) {
-            TourTitle(title: "It takes you there.", over: (place, .guide))
+            TourTitle(title: "It takes you there.")
             Spacer(minLength: 0)
-            if let stage {
-                if stage.still == nil { button(stage).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16) }
-                NowHead(guidance: guidance(stage.card, metres: stage.metres))
+            if let film {
+                HStack(alignment: .bottom) { TourCredit(); Spacer(minLength: 8); button(film) }.padding(.leading, 24).padding(.trailing, 16)
+                NowHead(guidance: guidance(film.card))
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                    .padding(22)
+                    .padding(20)
                     .glassEffect(.regular, in: .rect(cornerRadius: 32))
                     .padding(.horizontal, 12)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { place.card = $0 }
-                    .onChange(of: stage.card) { _, now in if stage.isPlaying { AccessibilityNotification.Announcement(guidance(now, metres: stage.metres).spoken).post() } }
+                    .onChange(of: film.card) { _, now in if film.isPlaying { AccessibilityNotification.Announcement(guidance(now).spoken).post() } }
             }
         }
     }
 
-    private func button(_ stage: TourStage) -> some View {
-        Button { stage.toggle() } label: {
-            Image(systemName: stage.isPlaying ? "pause.fill" : stage.isOver ? "arrow.counterclockwise" : "play.fill")
+    private func button(_ film: TourFilm) -> some View {
+        Button { film.toggle() } label: {
+            Image(systemName: film.isPlaying ? "pause.fill" : film.isOver ? "arrow.counterclockwise" : "play.fill")
                 .font(.system(size: 17, weight: .semibold)).contentTransition(.symbolEffect(.replace))
                 .frame(width: 46, height: 46).contentShape(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)
-        .accessibilityLabel(stage.isPlaying ? "Pause" : stage.isOver ? "Play again" : "Play")
+        .accessibilityLabel(film.isPlaying ? "Pause" : film.isOver ? "Play again" : "Play")
     }
 
-    private func guidance(_ card: DemoCard, metres: Int?) -> Guidance {
+    private func guidance(_ card: TourCard) -> Guidance {
         func g(_ action: Guidance.Action, _ change: (inout Guidance) -> Void) -> Guidance {
             var g = Guidance(kind: .gps, action: action, key: "tour-\(card)")
             change(&g)
             return g
         }
-        let line = ShownLine(category: "T", number: "9", operator: "Städtische Verkehrsbetriebe Bern"), bay = Guidance.sign(.bay, "B"), last = "Wankdorf Bahnhof"
+        let first = ShownLine(category: "IC", number: "3", operator: "SBB"), second = ShownLine(category: "IR", number: "38", operator: "RhB"), chur = TourTrips.change.name, there = TourTrips.there.name
         return switch card {
-        case .walkToTram: g(.walk) { ($0.place, $0.metres, $0.line, $0.toward, $0.leaves) = (bay, metres.map(Double.init), line, last, String(localized: "in \(1) min")) }
-        case .waiting: g(.wait) { ($0.place, $0.line, $0.toward, $0.leaves) = (bay, line, last, String(localized: "leaving now")) }
-        case .onTram: g(.ride) { ($0.place, $0.line, $0.stops) = ("Bern, Bahnhof", line, 1) }
-        case .getOff: g(.alight) { ($0.place, $0.alight, $0.cue) = ("Bern, Bahnhof", true, String(localized: "Then a short walk to the main entrance of the station")) }
-        case .walkToStation: g(.walk) { ($0.metres, $0.second) = (metres.map(Double.init), String(localized: "Bern main station, main entrance")) }
-        case .arrived: g(.arrived) { $0.second = String(localized: "Bern main station, main entrance") }
+        case .platform:
+            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves, $0.cue) = (Guidance.sign(.platform, trip.platform), first, chur, String(localized: "in \(6) min"), String(localized: "Get on at the nearest door · sector \("D")")) }
+        case .train: g(.ride) { ($0.place, $0.line, $0.arrivesAt) = (chur, first, trip.change) }
+        case .getOff: g(.alight) { ($0.place, $0.line, $0.alight, $0.arrivesAt) = (chur, first, true, trip.change) }
+        case .change:
+            g(.walk) { ($0.place, $0.line, $0.toward, $0.leaves, $0.cue) = (Guidance.sign(.platform, "10"), second, there, String(localized: "in \(6) min"), String(localized: "Change at the same platform")) }
+        case .mountains: g(.ride) { ($0.place, $0.line, $0.arrivesAt) = (there, second, trip.arrives) }
+        case .there: g(.arrived) { $0.second = there }
         }
+    }
+}
+
+/// Whose land and houses the film shows, as on the map (`MapCredit`).
+struct TourCredit: View {
+    var body: some View {
+        Text(verbatim: "© swisstopo, OpenStreetMap").font(.caption2).foregroundStyle(.primary.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.7)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
 /// The tabs, learnt by sliding: at the end of them the app suggests where to go. (A journey there leaves Bern each hour at four past, all day and all year.)
 struct TourExplore: View {
     let tab: AppPage
-    let place: TourPlace
     @ScaledMetric(relativeTo: .largeTitle) private var size = 46.0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if tab == .explore { idea.transition(.opacity) } else {
-                TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts: ideas for today.", over: (place, .explore)).frame(maxHeight: .infinity, alignment: .top).transition(.opacity)
+                TourTitle(title: "No plan yet?", note: "Slide along the tabs to the signposts: ideas for today.").frame(maxHeight: .infinity, alignment: .top).transition(.opacity)
             }
         }
     }

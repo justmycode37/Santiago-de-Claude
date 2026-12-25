@@ -1,0 +1,202 @@
+import AVFoundation
+import Observation
+import SwiftUI
+
+/// The tour's film as it plays: the shots lie one after the other in one file, light or dark, without a sound (docs/tour.md). The first page plays its best one,
+/// the page of the guide all of it, and other pages rest on a picture out of it. With Reduce Motion and in Low Power Mode each shot is a picture, for as long as
+/// it would play.
+@Observable
+final class TourFilm {
+    /// What the guide says now, and the shot it says it over.
+    private(set) var card = TourCard.platform
+    private(set) var shot = TourShot.landwasser
+    private(set) var isPlaying = false
+    /// It has come to its end.
+    private(set) var isOver = false
+    /// The picture that lies over the film; nil: the film itself is seen.
+    private(set) var picture: String?
+
+    @ObservationIgnored let player = AVPlayer()
+    @ObservationIgnored private let isStill: Bool
+    @ObservationIgnored private var isDark: Bool
+    @ObservationIgnored private var page: TourPage?
+    @ObservationIgnored private var clock = 0.0
+    @ObservationIgnored private var beat: Any?
+    @ObservationIgnored private var stills: Task<Void, Never>?
+    @ObservationIgnored private var seeks = 0
+
+    init(isCalm: Bool, isDark: Bool) {
+        self.isDark = isDark
+        isStill = isCalm || ProcessInfo.processInfo.isLowPowerModeEnabled
+        guard !isStill else { return }
+        player.isMuted = true
+        player.allowsExternalPlayback = false
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        player.actionAtItemEnd = .pause
+        load()
+        beat = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { self?.came(to: t.seconds) }
+        }
+    }
+
+    private func load() {
+        guard let file = Bundle.main.url(forResource: isDark ? "tour-dark" : "tour-light", withExtension: "mov") else { return }
+        player.replaceCurrentItem(with: AVPlayerItem(url: file))
+    }
+
+    /// The iPhone goes over to the other appearance while the tour is up.
+    func wear(isDark now: Bool) {
+        guard now != isDark else { return }
+        isDark = now
+        if let p = picture, let s = TourShot(rawValue: String(p.prefix { $0 != "-" })) { picture = TourStill.name(s, isDark: now) }
+        guard !isStill else { return }
+        load()
+        go(to: clock, thenPlays: isPlaying)
+    }
+
+    // MARK: The pages
+
+    /// The seconds of it a page plays.
+    private func span(_ p: TourPage?) -> ClosedRange<Double> {
+        p == .hello ? TourReel.start(of: .landwasser)...TourReel.end(of: .landwasser) : 0...TourReel.end
+    }
+
+    func show(_ to: TourPage) {
+        guard to != page else { return }
+        page = to
+        stop()
+        switch to {
+        case .hello, .guide:
+            begin()
+        case .search:
+            // (behind the paper: the first moment of what comes next is there when it opens)
+            isOver = false
+            go(to: 0, thenPlays: false)
+        case .explore: rest(on: .stmoritz)
+        case .places, .travel, .location: rest(on: .zurich)
+        }
+    }
+
+    private func rest(on s: TourShot) {
+        shot = s
+        picture = TourStill.name(s, isDark: isDark)
+    }
+
+    private func begin() {
+        isOver = false
+        go(to: span(page).lowerBound, thenPlays: true)
+    }
+
+    /// The button on the film: nothing moves that cannot be stopped.
+    func toggle() {
+        if isPlaying { stop() } else if isOver { begin() } else { play() }
+    }
+
+    // MARK: What moves
+
+    private func go(to t: Double, thenPlays plays: Bool) {
+        clock = t
+        read(t)
+        if isStill { if plays { play() }; return }
+        seeks += 1
+        let mine = seeks
+        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: span(page).upperBound - 1.0 / 60, preferredTimescale: 600)
+        player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.seeks == mine else { return }
+                self.picture = nil
+                if plays { self.play() }
+            }
+        }
+        if plays { isPlaying = true }
+    }
+
+    private func play() {
+        isPlaying = true
+        guard isStill else { return player.play() }
+        stills = Task { [weak self] in
+            while let self, !Task.isCancelled, self.isPlaying {
+                guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
+                self.came(to: self.clock + 0.1)
+            }
+        }
+    }
+
+    private func stop() {
+        stills?.cancel()
+        stills = nil
+        seeks += 1
+        player.pause()
+        if isPlaying { isPlaying = false }
+    }
+
+    /// Behind the app's back it stands, and goes on where it was.
+    func sleeps(_ now: Bool) {
+        guard isPlaying, !isStill else { return }
+        now ? player.pause() : player.play()
+    }
+
+    private func came(to t: Double) {
+        guard isPlaying, t >= span(page).lowerBound - 0.1 else { return }
+        clock = t
+        read(min(t, span(page).upperBound - 0.05))
+        if t >= span(page).upperBound - 0.05 { stop(); isOver = true }
+    }
+
+    private func read(_ t: Double) {
+        let s = TourReel.shot(at: t), c = TourReel.card(at: t)
+        if shot != s { shot = s }
+        if isStill, picture != TourStill.name(s, isDark: isDark) { picture = TourStill.name(s, isDark: isDark) }
+        if card != c {
+            card = c
+            if c == .getOff, page == .guide, isPlaying { Haptics.play(.getOff) }
+        }
+    }
+
+    func strike() {
+        stop()
+        if let beat { player.removeTimeObserver(beat) }
+        beat = nil
+        player.replaceCurrentItem(with: nil)
+    }
+
+    #if DEBUG
+    /// A scene: this second of it, and it stands.
+    func hold(at t: Double) { stop(); go(to: span(page).lowerBound + t, thenPlays: false) }
+    #endif
+}
+
+/// The film, all over the screen, with whose land it shows.
+struct TourFilmView: View {
+    let film: TourFilm
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        ZStack {
+            // (until its first picture is there)
+            TourPicture(TourStill.first(isDark: scheme == .dark))
+            FilmLayer(player: film.player)
+            if let p = film.picture { TourPicture(p).id(p).transition(.opacity) }
+        }
+        .animation(.easeInOut(duration: 0.35), value: film.picture)
+        .onChange(of: phase) { _, now in if now != .inactive { film.sleeps(now == .background) } }
+        .onChange(of: scheme) { _, now in film.wear(isDark: now == .dark) }
+    }
+    @Environment(\.colorScheme) private var scheme
+}
+
+private struct FilmLayer: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class Screen: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var film: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+    func makeUIView(context: Context) -> Screen {
+        let v = Screen()
+        (v.film.player, v.film.videoGravity, v.isUserInteractionEnabled) = (player, .resizeAspectFill, false)
+        return v
+    }
+    func updateUIView(_ v: Screen, context: Context) {}
+    static func dismantleUIView(_ v: Screen, coordinator: ()) { v.film.player = nil }
+}

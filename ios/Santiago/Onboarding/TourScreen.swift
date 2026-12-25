@@ -1,53 +1,38 @@
 import SwiftUI
 
-/// The tour: a short film of the app itself, over its own map (`TourStage`), in which one sets it up on the way (docs/tour.md). A clear full-screen cover; the
-/// pages lie side by side and are swiped or gone through with the button at their foot.
+/// The tour: a journey as a film (`TourFilm`), with the app's own words over it, in which one sets the app up on the way (docs/tour.md). The pages lie side by side
+/// and are swiped or gone through with the button at their foot.
 struct TourScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(LocationService.self) private var location
-    @Environment(LiveVehiclesStore.self) private var live
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var pages: [TourPage] = []
     @State private var page: TourPage?
-    @State private var stage: TourStage?
+    @State private var film: TourFilm?
     @State private var place = TourPlace()
     /// The tab chosen on the page about Explore.
     @State private var tab = AppPage.map
     @State private var isIn = false
     @State private var isLeaving = false
-    @State private var foot = 0.0
-    @State private var height = 0.0
 
     /// Where it opens (scenes for pictures).
     static var firstPage: TourPage?
     #if DEBUG
     /// The moment of what moves, and what has been done on the page.
     static var moment: Double?, isDone = false
-    /// Only what lies under the words (it is seen by nobody but the camera).
-    static var isBare = false
     /// It goes on by itself, for a recording.
     static var plays = false
-    private var isBare: Bool { Self.isBare }
-    #else
-    private let isBare = false
     #endif
 
     private var now: TourPage { page ?? .hello }
 
     var body: some View {
         ZStack {
-            TourGround(place: place, pages: pages, still: stage?.still, isPhoto: tab == .explore, foot: foot, isBare: isBare)
-            sideBySide.opacity(isBare ? 0 : 1)
+            TourGround(place: place, pages: pages, film: film, isPhoto: tab == .explore)
+            sideBySide
         }
-        .overlay(alignment: .top) { if !isBare { head } }
-        .statusBarHidden(isBare)
-        .persistentSystemOverlays(isBare ? .hidden : .automatic)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { height = $0; makeRoom() }
-        .onChange(of: foot) { _, _ in makeRoom() }
-        .onChange(of: place.top) { _, _ in makeRoom() }
-        .onChange(of: place.card) { _, _ in makeRoom() }
-        .onChange(of: place.titles) { _, _ in makeRoom() }
+        .overlay(alignment: .top) { head }
         .opacity(isIn ? 1 : 0)
         .presentationBackground(.clear)
         .interactiveDismissDisabled()
@@ -56,8 +41,8 @@ struct TourScreen: View {
         .onChange(of: page) { was, to in if was != nil, let to { turned(to) } }
         .onChange(of: location.authorization) { _, to in if to != .notDetermined, !isLeaving { answered() } }
         .onDisappear {
-            stage?.strike(showsUser: location.isAuthorized)
-            stage = nil
+            film?.strike()
+            film = nil
             TourStill.forget()
         }
     }
@@ -81,19 +66,18 @@ struct TourScreen: View {
         .scrollPosition(id: $page)
         .scrollIndicators(.hidden)
         .onScrollGeometryChange(for: Double.self) { $0.containerSize.width > 0 ? $0.contentOffset.x / $0.containerSize.width : 0 } action: { place.now = $1 }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer.onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { foot = $0 } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
     }
 
     @ViewBuilder private func content(_ p: TourPage) -> some View {
         switch p {
         case .hello: TourHello(place: place)
         case .search: TourSearch(isOn: p == now)
-        case .guide: TourGuide(stage: stage, place: place)
-        case .explore: TourExplore(tab: tab, place: place)
+        case .guide: TourGuide(film: film)
+        case .explore: TourExplore(tab: tab)
         case .places: TourPlaces()
         case .travel: TourTravel()
-        case .location: TourTitle(title: "Start from where you are.", note: "Your location shows the stops around you and starts journeys there. You can also type a start yourself.",
-                                     over: (place, .location))
+        case .location: TourTitle(title: "Start from where you are.", note: "Your location shows the stops around you and starts journeys there. You can also type a start yourself.")
                 .frame(maxHeight: .infinity, alignment: .top)
         }
     }
@@ -154,16 +138,18 @@ struct TourScreen: View {
         let first = Self.firstPage ?? .hello
         page = first
         place.now = Double(pages.firstIndex(of: first) ?? 0)
-        let s = TourStage(map: app.map, live: live, isCalm: still)
-        stage = s
-        makeRoom()
-        s.show(first)
+        let f = TourFilm(isCalm: still, isDark: scheme == .dark)
+        film = f
+        f.show(first)
         #if DEBUG
-        if let t = Self.moment { s.hold(at: t) }
+        if let t = Self.moment { f.hold(at: t) }
         if Self.plays { Task { await playThrough() } }
         #endif
-        withAnimation(.easeOut(duration: 0.35)) { isIn = true }
-        Task { for t in TourStill.allCases { _ = await TourStill.load(t.rawValue + (scheme == .dark ? "-dark" : "-light")) } }
+        // (its first picture is there when it comes)
+        Task {
+            await TourStill.load(TourStill.first(isDark: scheme == .dark))
+            withAnimation(.easeOut(duration: 0.35)) { isIn = true }
+        }
     }
 
     #if DEBUG
@@ -172,9 +158,9 @@ struct TourScreen: View {
         for p in pages {
             func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
             switch p {
-            case .hello: await wait(9)
+            case .hello: await wait(TourShot.landwasser.seconds + 1.5)
             case .search: await wait(4.5)
-            case .guide: await wait(DemoTimeline.end + 1.5)
+            case .guide: await wait(TourReel.end + 1.5)
             case .explore:
                 await wait(2)
                 for to in [AppPage.map, .explore] { withAnimation(.smooth(duration: 0.5)) { tab = to }; await wait(0.5) }
@@ -185,17 +171,6 @@ struct TourScreen: View {
         }
     }
     #endif
-
-    /// The parts of the map that are covered: its middle lies in what is left, and so does the line that says whose it is.
-    private func makeRoom() {
-        guard height > 0 else { return }
-        let edge = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
-        stage?.room = switch now {
-        case .hello: UIEdgeInsets(top: edge.top, left: 0, bottom: min(max(foot, height - place.top + 30), height * 0.62), right: 0)
-        case .search, .guide: UIEdgeInsets(top: min(place.titles[.guide] ?? 170, height * 0.3), left: 0, bottom: min(place.card + foot + 16, height * 0.6), right: 0)
-        default: UIEdgeInsets(top: min(place.titles[now] ?? 230, height * 0.4), left: 0, bottom: foot, right: 0)
-        }
-    }
 
     private func next() {
         if now == .location { return location.start() } // (the system asks; its answer ends the tour)
@@ -208,8 +183,9 @@ struct TourScreen: View {
     }
 
     private func turned(_ to: TourPage) {
-        makeRoom()
-        stage?.show(to)
+        film?.show(to)
+        // (what the next page rests on)
+        if let soon: TourShot = to == .guide ? .stmoritz : to == .explore ? .zurich : nil { Task { await TourStill.load(TourStill.name(soon, isDark: scheme == .dark)) } }
         AccessibilityNotification.ScreenChanged().post()
     }
 
@@ -219,7 +195,7 @@ struct TourScreen: View {
         if now == .location { leave(toSearch: true) }
     }
 
-    /// Into the app, at once: its words go, and the map under them is the app's again.
+    /// Into the app, at once.
     private func leave(toSearch: Bool = false) {
         guard !isLeaving else { return }
         isLeaving = true
@@ -228,16 +204,13 @@ struct TourScreen: View {
     }
 }
 
-/// How far the pages are swiped, and how much of the map they cover. (Read by the few views that go along with it, not by the pages.)
+/// How far the pages are swiped, and where the first one's words are. (Read by the few views that go along with it, not by the pages.)
 @Observable
 final class TourPlace {
     /// In pages from the first.
     var now = 0.0
-    /// Where the first page's words begin, from the top of the screen, and how high the guide is on its glass.
+    /// Where the first page's words begin, from the top of the screen.
     var top = 540.0
-    /// Where the title of a page over the map ends.
-    var titles: [TourPage: Double] = [:]
-    var card = 200.0
 }
 
 /// How far one is: a dot for each page, the one on show longer. With VoiceOver it is swiped up and down.
@@ -259,22 +232,21 @@ private struct TourDots: View {
     }
 }
 
-/// What lies between the map and the words: nothing where the map is looked at but the soft edges of the screen, the page's colour where one reads, a photo
-/// where the app suggests something. It changes with the finger that swipes.
+/// What lies under the words: the film where one looks, the page's colour where one reads, a photo where the app suggests something. It changes with the finger that
+/// swipes.
 private struct TourGround: View {
     let place: TourPlace
     let pages: [TourPage]
-    let still: TourStill?
+    let film: TourFilm?
     let isPhoto: Bool
-    let foot: Double
-    let isBare: Bool
     @Environment(\.colorScheme) private var scheme
 
-    private enum Kind { case hello, map, paper, explore }
+    private enum Kind { case hello, film, still, paper, explore }
     private func kind(_ p: TourPage) -> Kind {
         switch p {
         case .hello: .hello
-        case .guide, .location: .map
+        case .guide: .film
+        case .location: .still
         case .search, .places, .travel: .paper
         case .explore: .explore
         }
@@ -283,19 +255,11 @@ private struct TourGround: View {
     /// 0…1: how much of the screen's width is a page of this kind.
     private func share(_ k: Kind) -> Double { pages.enumerated().reduce(0) { $0 + (kind($1.element) == k ? max(0, 1 - abs(place.now - Double($1.offset))) : 0) } }
 
-    /// How far down the titles over the map reach, going over from page to page with the finger.
-    private var titled: Double {
-        let on = pages.enumerated().compactMap { i, p in kind(p) == .map || kind(p) == .explore ? (place.titles[p] ?? 200, max(0, 1 - abs(place.now - Double(i)))) : nil }
-        let all = on.reduce(0) { $0 + $1.1 }
-        return all > 0 ? on.reduce(0) { $0 + $1.0 * $1.1 } / all : 200
-    }
-
     var body: some View {
-        let paper = share(.paper), hello = share(.hello), explore = share(.explore), map = share(.map) + (isPhoto ? 0 : explore)
+        let paper = share(.paper), hello = share(.hello), explore = share(.explore), still = share(.still) + (isPhoto ? 0 : explore)
         ZStack {
-            Color.clear.overlay { if let still { TourPicture(still.rawValue + (scheme == .dark ? "-dark" : "-light")).id(still).transition(.opacity) } }
-                .animation(.easeInOut(duration: 0.35), value: still)
-            if hello > 0, !isBare {
+            if let film { TourFilmView(film: film) }
+            if hello > 0 {
                 GeometryReader { g in
                     let words = place.top / max(g.size.height, 1)
                     LinearGradient(stops: [.init(color: .clear, location: max(0, words - 0.09)), .init(color: Palette.sheet.opacity(0.8), location: words - 0.01),
@@ -303,16 +267,11 @@ private struct TourGround: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 .opacity(hello)
-                // (the clock and the dots can be read)
-                VStack { EdgeBlur(edge: .top, span: .init(end: 150, full: 40)); Spacer(minLength: 0) }.opacity(hello)
             }
-            if map > 0, !isBare {
-                VStack(spacing: 0) {
-                    EdgeBlur(edge: .top, span: .init(end: titled + 90, full: titled - 30))
-                    Spacer(minLength: 0)
-                    EdgeBlur(edge: .bottom, span: .init(end: foot + 40, full: foot * 0.6))
-                }
-                .opacity(map)
+            // (a page with words over a picture: its sky goes over into the page's colour)
+            if still > 0 {
+                LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.9), location: 0), .init(color: Palette.sheet.opacity(0.75), location: 0.3), .init(color: .clear, location: 0.5)], startPoint: .top, endPoint: .bottom)
+                    .opacity(still)
             }
             if explore > 0, isPhoto { photo.opacity(explore).transition(.opacity) }
             if paper > 0 { Rectangle().fill(.thinMaterial).overlay(Palette.sheet.opacity(0.88)).opacity(paper) }

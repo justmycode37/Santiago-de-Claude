@@ -1,26 +1,27 @@
 import SwiftUI
 
-/// The tour's pictures: of the app's own map, made by the app itself (scene `tour-stills`), light and dark. `town` is over the map from the first frame until that
-/// is there; all of them are the whole film with Reduce Motion, without a network and in Low Data Mode.
-enum TourStill: String, CaseIterable {
-    case town, station, ride
+/// Pictures out of the tour's film, light and dark: its first one, over the film until that is there, and the strongest of each shot, for the pages where it
+/// rests and for whoever wants nothing to move (`scripts/tour-film.sh` makes them with it). And the photo on the page about Explore.
+enum TourStill {
+    static func name(_ shot: TourShot, isDark: Bool) -> String { shot.rawValue + (isDark ? "-dark" : "-light") }
+    static func first(isDark: Bool) -> String { "first" + (isDark ? "-dark" : "-light") }
 
-    static func file(_ name: String) -> URL? { Bundle.main.url(forResource: "tour-\(name)", withExtension: "heic") }
-
-    private static var kept: [String: UIImage] = [:]
-    static func image(_ name: String) -> UIImage? { kept[name] }
+    /// The last few, each some megabytes.
+    private static var kept: [(name: String, image: UIImage)] = []
+    private static let most = 3
+    static func image(_ name: String) -> UIImage? { kept.first { $0.name == name }?.image }
 
     /// Decoded beside the main thread, for a page that comes soon.
-    static func load(_ name: String) async -> UIImage? {
-        if let image = kept[name] { return image }
-        guard let file = file(name), let image = await Self.decoded(file) else { return nil }
-        kept[name] = image
+    @discardableResult static func load(_ name: String) async -> UIImage? {
+        if let image = image(name) { return image }
+        guard let file = Bundle.main.url(forResource: "tour-\(name)", withExtension: "heic"), let image = await decoded(file) else { return nil }
+        if Self.image(name) == nil { kept = kept.suffix(most - 1) + [(name, image)] }
         return image
     }
     @concurrent private static func decoded(_ file: URL) async -> UIImage? { UIImage(contentsOfFile: file.path(percentEncoded: false))?.preparingForDisplay() }
 
-    /// The tour is over: they are some megabytes each.
-    static func forget() { kept = [:] }
+    /// The tour is over.
+    static func forget() { kept = [] }
 }
 
 /// A picture of the tour, all over the screen.

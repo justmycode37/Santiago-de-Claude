@@ -89,14 +89,11 @@ final class LiveVehiclesStore {
 
     // MARK: What is wanted
 
-    /// Another journey has the map (the tour's): none of them are on it, whatever Settings says.
-    @ObservationIgnored var makesWay = false { didSet { if makesWay != oldValue { update() } } }
-
     /// Whether the map shows them now: Settings has them on and the map is seen and close enough, or a journey's rides are watched.
     private var wanted: Bool {
         // (those of a followed trip, too, are for the map alone. Awake behind another page it is only making its picture: nothing begins for that, and what is
         // under way goes on until it sleeps, for a short look at another page)
-        guard active, !makesWay, !app.map.isAsleep, !app.map.isAway || box != nil else { return false }
+        guard active, !app.map.isAsleep, !app.map.isAway || box != nil else { return false }
         return watched != nil || line != nil || followedKey != nil || app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
     }
 

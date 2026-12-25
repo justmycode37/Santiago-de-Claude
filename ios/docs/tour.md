@@ -1,6 +1,6 @@
 # The tour and the first start
 
-Code: `Santiago/Onboarding`. The tour is a clear full-screen cover over **the app's own map**: no second map, no second 3D world, no request the map does not make anyway.
+Code: `Santiago/Onboarding`. The tour is a full-screen cover: a **film made beforehand with the app's own renderer**, with the app's own words over it. No map, no 3D world and no request while it is up; the map behind it sleeps.
 
 **When it comes** (`TourPlan.comesByItself`): by itself once, on the very first start after the installation, if the app was opened for itself. A link, a widget, a shortcut or
 a share opened it: they get what they asked for, `LocationCard` asks for the location, and the tour stays in Settings › Take a tour. Who has the app already never sees it
@@ -10,32 +10,44 @@ unasked, nor does a scene for a picture.
 
 | | What one sees | What is under it |
 |---|---|---|
-| `hello` | the name, one sentence; the app's language, if the iPhone has another one | the flight from the old town down to the station with the live trains (`TourFlight`, 4 s, then 20 s slowly round it) |
-| `search` | "Zermatt" types itself, three journeys come in | paper; the film's first moment waits behind it |
-| `guide` | the guide's own words (`NowHead`) on glass; pause, play, again | the film: a walk, one stop on tram 9, a walk (`DemoTimeline`, 22 s) |
-| `explore` | the tabs, to be slid to Explore; then a place to go to, as that page has it | the town; a photo |
+| `hello` | the name, one sentence; the app's language, if the iPhone has another one | the film's best shot, once: the Landwasser viaduct |
+| `search` | "St. Moritz" types itself, three journeys come in | paper; the film's first moment waits behind it |
+| `guide` | the guide's own words (`NowHead`) on glass; pause, play, again | all of the film, 24 s (`TourReel`) |
+| `explore` | the tabs, to be slid to Explore; then a place to go to, as that page has it | a picture out of the film; a photo |
 | `places` | home and work, found with `PlacePicker(role:)` | paper |
 | `travel` | travelcard, walking pace, stairs; nothing is filled in that nobody said | paper |
-| `location` | what the location is for; "Continue" asks the system's question (no "Skip" here, App Store rule 5.1.1) | the town |
+| `location` | what the location is for; "Continue" asks the system's question (no "Skip" here, App Store rule 5.1.1) | a picture out of the film |
 
 **Skip** on every page but the last, and VoiceOver's scrub, lead into the app at once. The last button opens "Where to?". Whoever was not asked for the location gets `LocationCard`.
 
-**The stage** (`TourStage`). `MapModel.lend(keeping:)` takes everything off the map but the vehicles and keeps what was there; `takeBack` puts it back. Camera, tram and "you" are pure functions
-of the seconds a display link counts; it runs only while something moves, so nothing is drawn in the background or under a page that stands still. The flight begins once the
-map is whole (`MapModel.isWhole`); until then the picture of the same view lies over it. Live vehicles are seen on the first page only (`LiveVehiclesStore.makesWay`).
+**The film** (`TourFilm`, `Resources/Tour/tour-light.mov` and `tour-dark.mov`). One journey, the one of page 2, in five shots (`TourShot`):
 
-**Pictures instead** (`TourStill`): with Reduce Motion, without a network and in Low Data Mode the pages have a still each. They are of the app's own map, in
-`Resources/Tour`, light and dark. When the map looks different, take them anew:
+| | |
+|---|---|
+| `zurich` | along the platform to the door to get in at, marked by a ring |
+| `walensee` | beside the IC 3, the Churfirsten over the lake |
+| `chur` | "Get off at Chur", then across the platform to the IR 38 |
+| `landwasser` | the train goes over the viaduct, the camera rises |
+| `stmoritz` | there, seen from the lake |
+
+An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
+nothing plays that cannot be stopped. With Reduce Motion and in Low Power Mode each shot is a picture for as long as it would play. "© swisstopo, OpenStreetMap" is on every shot.
+
+**Making it again**, when the world, the vehicles or the look of the map have changed:
 
 ```
-ios/scripts/tour-stills.sh
+ios/scripts/tour-film.sh [shot …]
 ```
 
-**What is in it is true.** The film's walks and stops are the station model's (`DemoRoute`), its tram has line 9's colour. The three journeys to Zermatt (`TourTrips`) are the timetable's: Bern at
-seven past, 07 to 19 h, there at 14 past two hours later; the times are the next ones from now. To Château de Chillon it is Bern at four past, there at two past two hours later. Look at them again when
+`scripts/tour-film.json` says where each camera is, second by second: metres along a track, to its right and above it. `TourFilmTests` (it does nothing without a plan) draws every picture with `WorldRenderer`, all
+of it at its finest and at four times the pixels, and once more from the sun for the shadows; `TourFilmFinish` adds those, the soft shade where things meet, sky, haze, water, and lamps at night. It runs on the
+Mac, without a simulator. `isFilm` in the world's parts, `WorldUniforms.forward` and `sink` are for it alone. The film and its pictures together stay under 20 MB.
+
+**What is in it is true.** The stations, the line and its bridges are the data's, the trains the ones of `fleet.json` (the IC 3 is a Giruno on some days, an IC 2000 on others). The three journeys to St. Moritz (`TourTrips`) are the
+timetable's: Zürich HB at 38 past, 07 to 17 h, from the platform of that hour, Chur at 52 past, on at 58 past, there at 55 past three hours later; the page has the next ones from now. The film is the 8:38's (`TourTrips.filmed`): its clocks and the guide's times say so. To Château de Chillon it is Bern at four past, there at two past two hours later. Look at them again when
 the timetable changes in December. The photo is by Giles Laurent, CC BY-SA 4.0 (Settings › Acknowledgements).
 
-Scenes: `tour`, `tour-page:<page>`, `tour-page:hello/3.5` and `tour-page:guide/12` (that second), `tour-page:explore/done`, `tour-play` (all of it by itself, for a recording:
+Scenes: `tour`, `tour-page:<page>`, `tour-page:hello/3.5` and `tour-page:guide/12` (that second of the film there), `tour-page:explore/done`, `tour-play` (all of it by itself, for a recording:
 `dev.sh shot tour-play tour.mp4 --film 60`).
 
 Tests: `OnboardingTests` (logic), `TourUITests`.

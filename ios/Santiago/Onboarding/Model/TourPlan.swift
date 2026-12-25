@@ -28,14 +28,19 @@ nonisolated enum TourPlan {
     static func comesByItself(isUsed: Bool, asksLocation: Bool, isOpenedFor something: Bool) -> Bool { !isUsed && asksLocation && !something }
 }
 
-/// The journeys the tour finds for "Zermatt": real ones of the timetable, which leave Bern each hour at seven past, always the next three. They are made
-/// here: the page shows them at once, without a network too, and asks nobody.
+/// The journeys the tour finds for "St. Moritz", as its film tells of one: real ones of the timetable, which leave Zürich HB each hour at 38 past,
+/// always the next three. They are made here: the page shows them at once, without a network too, and asks nobody.
 nonisolated enum TourTrips {
-    static let bern = (name: "Bern", latitude: 46.9488, longitude: 7.4391)
-    static let visp = (name: "Visp", latitude: 46.2940, longitude: 7.8815)
-    static let zermatt = (name: "Zermatt", latitude: 46.0240, longitude: 7.7485)
+    static let from = (name: "Zürich HB", latitude: 47.3779, longitude: 8.5402)
+    static let change = (name: "Chur", latitude: 46.8533, longitude: 9.5289)
+    static let there = (name: "St. Moritz", latitude: 46.4983, longitude: 9.8459)
     /// Swiss time. (Before and after them there are others, at other minutes.)
-    static let hours = 7...19, minute = 7
+    static let hours = 7...17, minute = 38
+    /// The platform in Zürich, hour by hour from the first.
+    private static let platforms = [9, 12, 13, 14, 10, 13, 6, 11, 9, 6, 12]
+    static func platform(leaving at: Date) -> String { "\(platforms[min(max(SwissDate.calendar.component(.hour, from: at) - hours.lowerBound, 0), platforms.count - 1)])" }
+    /// Minutes from the start: there in Chur, on from there, there.
+    static let rides = (change: 74, on: 80, there: 197)
 
     /// The next departures there is time for.
     static func departures(after now: Date, minute: Int = minute, count: Int = 3) -> [Date] {
@@ -50,20 +55,22 @@ nonisolated enum TourTrips {
         return out
     }
 
+    /// The one the film is about: 8:38, as the clocks in it say. Where it leaves, and when it is in Chur, and there.
+    static func filmed(on day: Date) -> (platform: String, change: Double, arrives: Double) {
+        let at = SwissDate.calendar.date(bySettingHour: 8, minute: minute, second: 0, of: day) ?? day, s = at.timeIntervalSince1970
+        return (platform(leaving: at), s + Double(rides.change * 60), s + Double(rides.there * 60))
+    }
+
     /// To Château de Chillon it is each hour at four past from Bern, and one is there at two past two hours later.
     static func chillon(after now: Date) -> (leaves: String, arrives: String) {
         let at = departures(after: now, minute: 4, count: 1)[0]
         return (SwissTime.clock(at), SwissTime.clock(at.addingTimeInterval(118 * 60)))
     }
 
-    static func line(hour: Int) -> (name: String, category: String) {
-        hour % 6 == 0 ? ("ICE", "ICE") : hour % 2 == 0 ? ("IC6", "IC") : ("IC8", "IC")
-    }
-
     static func journeys(now: Date) -> [Journey] { departures(after: now).map { Journey(journey(leaving: $0)) } }
 
     private static func journey(leaving at: Date) -> Kante_V1_Journey {
-        let start = at.kanteSeconds, hour = SwissDate.calendar.component(.hour, from: at), train = line(hour: hour)
+        let start = at.kanteSeconds
         func t(_ m: Int) -> UInt32 { start + UInt32(m * 60) }
         typealias Place = (name: String, latitude: Double, longitude: Double)
         func call(_ seq: UInt32, _ p: Place, _ platform: String) -> Kante_V1_StopCall {
@@ -80,14 +87,14 @@ nonisolated enum TourTrips {
             return .with {
                 $0.ride = .with {
                     ($0.line.name, $0.line.category, $0.line.mode, $0.line.operator) = (name, category, .rail, company)
-                    ($0.headsign, $0.tripID, $0.serviceDate, $0.from, $0.to) = (head, "tour-\(name)-\(hour)", SwissTime.date(at), a, b)
+                    ($0.headsign, $0.tripID, $0.serviceDate, $0.from, $0.to) = (head, "tour-\(name)-\(start)", SwissTime.date(at), a, b)
                 }
             }
         }
         return .with {
-            ($0.id, $0.dep, $0.arr, $0.durationS) = ("tour-\(start)", start, t(127), 127 * 60)
-            $0.legs = [ride(train.name, train.category, "SBB", to: "Brig", (bern, "6", start), (visp, "7", t(57))),
-                       ride("R41", "R", "MGB", to: zermatt.name, (visp, "3", t(62)), (zermatt, "5", t(127)))]
+            ($0.id, $0.dep, $0.arr, $0.durationS) = ("tour-\(start)", start, t(rides.there), Int32(rides.there * 60))
+            $0.legs = [ride("IC3", "IC", "SBB", to: change.name, (from, platform(leaving: at), start), (change, "9", t(rides.change))),
+                       ride("IR38", "IR", "RhB", to: there.name, (change, "10", t(rides.on)), (there, "1", t(rides.there)))]
         }
     }
 }

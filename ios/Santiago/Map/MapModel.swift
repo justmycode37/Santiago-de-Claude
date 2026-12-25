@@ -77,7 +77,7 @@ final class MapModel {
     var style: MapStyleChoice {
         didSet {
             guard style != oldValue else { return }
-            if lent == nil { defaults.set(style.rawValue, forKey: Self.styleKey) }
+            defaults.set(style.rawValue, forKey: Self.styleKey)
             host?.styleChanged()
         }
     }
@@ -440,45 +440,6 @@ final class MapModel {
         defaults.removeObject(forKey: Self.placeKey)
         start = Self.bern
     }
-
-    // MARK: Lent (the tour's stage)
-
-    /// How the map was before somebody else had it.
-    private struct Lent { var insets: UIEdgeInsets, style: MapStyleChoice, layers: [MapLayer], isChosen: Bool, center: CLLocationCoordinate2D, zoom: Double, heading: Double }
-    @ObservationIgnored private var lent: Lent?
-
-    /// The whole map for somebody else, for a while: drawn, whatever style is chosen, and with nothing on it but what `keeping` lets stay. Nothing of what
-    /// they do with it is kept.
-    func lend(keeping stays: (MapLayer) -> Bool) {
-        guard lent == nil else { return }
-        lent = Lent(insets: insets, style: style, layers: layers, isChosen: viewChosen, center: center, zoom: zoom, heading: heading)
-        for l in layers where !stays(l) { remove(l) }
-        endFollowing()
-        if follow != .none { follow = .none }
-        showsUser = false
-        style = .standard
-    }
-
-    /// The map as it was. Where nobody had chosen what it shows, it goes to the traveller, as at every start.
-    func takeBack(showsUser: Bool) {
-        guard let was = lent else { return }
-        for l in layers where !was.layers.contains(where: { $0 === l }) { remove(l) }
-        // (in their order)
-        for l in was.layers { remove(l); add(l) }
-        style = was.style
-        lent = nil
-        insets = was.insets
-        self.showsUser = showsUser
-        if was.isChosen { return setCamera(center: was.center, zoom: was.zoom, heading: was.heading, pitch: 0, duration: 0) }
-        if let here, Self.switzerland.contains(here.at) { return run { $0.open(at: here.at) } }
-        setCamera(center: start.center, zoom: start.zoom, heading: 0, pitch: 0, duration: 0)
-        viewChosen = false
-    }
-
-    /// All of what is seen now is drawn, in 3D where it is to be.
-    var isWhole: Bool { host?.isWhole ?? false }
-    /// Somewhere in it there is nothing yet, or something far too coarse.
-    var isBare: Bool { host?.isBare ?? true }
 
     // MARK: Plumbing
 

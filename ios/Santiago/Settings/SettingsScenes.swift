@@ -36,12 +36,11 @@ extension DebugScene {
         "addons": { app, _ in app.openSettings(at: .addons) },
         "addon-detail": { app, id in app.openSettings(at: .addon(Addon(rawValue: id) ?? .events)) },
         "tour": { app, _ in app.wantsOnboarding = true },
-        // tour-page:places; tour-page:hello/3.5, tour-page:guide/12: that second of what moves there; tour-page:explore/done: the tabs are slid;
-        // tour-page:hello/0/bare: without a word on it, for the tour's own pictures (docs/tour.md)
+        // tour-page:places; tour-page:hello/3.5, tour-page:guide/12: that second of the film there; tour-page:explore/done: the tabs are slid;
         "tour-page": { app, text in
             let parts = text.split(separator: "/").map(String.init)
             TourScreen.firstPage = parts.first.flatMap(TourPage.init) ?? .hello
-            (TourScreen.moment, TourScreen.isDone, TourScreen.isBare) = (parts.count > 1 ? Double(parts[1]) : nil, parts.last == "done", parts.last == "bare")
+            (TourScreen.moment, TourScreen.isDone) = (parts.count > 1 ? Double(parts[1]) : nil, parts.last == "done")
             app.wantsOnboarding = true
         },
         // all of it, one page after the other, as a hand would go through it: for a recording
