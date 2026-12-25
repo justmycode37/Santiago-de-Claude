@@ -413,6 +413,32 @@ def bodies(kinds, widths, lines, dams=()):
                 out.append((line, mine))
             left -= set(mine)
     print(f"{apart} pieces beside others are too much higher or lower for one body")
+    # Two carriageways cut at different places: the one goes on beside the other, but on the next body, and there both would be as narrow as themselves, with a slot between them. So where each of two
+    # bodies has what goes on from the other one's, one of them stays as wide as up to the other's edge. (Nothing else is widened: a gap between two bridges is one, and on a turntable dozens of tracks meet in one point.)
+    tips = np.array([l[e, :3] for l in lines for e in (0, -1)])
+    on = collections.defaultdict(set)
+    for u, v in cKDTree(tips).query_pairs(1.0):
+        if u // 2 != v // 2:
+            on[u // 2].add(v // 2)
+            on[v // 2].add(u // 2)
+    wide = collections.defaultdict(dict)
+    for n, (line, mine) in enumerate(out):
+        there, spine = set(mine), mine[0]
+        for q, x in enumerate(range(first[spine], first[spine + 1])):
+            near = beside.get(x, ())
+            for j, o, _ in near:
+                if body[j] in (-1, n) or len(on[j]) > 5 or not on[j] & there or not any(body[k] == body[j] for i in [spine] + [i for i, _, _ in near if i in there] for k in on[i]):
+                    continue
+                side, edge = (3, o - half[j]) if o > 0 else (4, -o - half[j])
+                if 0.15 < edge - line[q, side] <= gap(spine, j):
+                    wide[n, body[j]][q, side] = edge
+    # (one of the two is enough: the one that has more of the slot beside it)
+    wide = {(n, m): at for (n, m), at in wide.items() if (len(at), -n) > (len(wide.get((m, n), ())), -m)}
+    for (n, _), at in wide.items():
+        for (q, side), edge in at.items():
+            # (a little onto the other: `thin` may take away so much)
+            out[n][0][q, side] = max(out[n][0][q, side], edge + 0.3)
+    print(f"{len(wide)} bodies stay wide up to the next one, where their other half goes on")
     return body, out
 
 
