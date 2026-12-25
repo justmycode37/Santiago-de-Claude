@@ -270,7 +270,7 @@ import UniformTypeIdentifiers
         let flat = p.camera(46.948, 7.449, 16, 0, 80)
         #expect(await p.rest(flat, within: Self.long) { r.blend == 0 && told == [true, false] })
         r.isBehind = false
-        #expect(await p.rest(p.camera(46.948, 7.449, 16, 5, 80), within: Self.long) { r.blend == 1 })
+        #expect(await p.rest(p.camera(46.948, 7.449, 16, 5, 80), within: Self.long) { gate.letOne(); return r.blend == 1 })
         #expect(await p.rest(flat, within: Self.long) { r.blend == 0 })
         #expect(told == [true, false])
         r.context.feed.rest()
