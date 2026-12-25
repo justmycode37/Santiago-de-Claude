@@ -284,7 +284,7 @@ final class WorldMap: MapWorld {
         default: .road
         }
         // (seen from so far that it is only a mark: how it hangs is `heights(of:near:)`'s)
-        if mode == .cableway || mode == .lift, let sea = CablewayRopes.shared.index?.floor(at: c, toward: toward) { return (sea, 0) }
+        if mode == .cableway, let sea = CablewayRopes.shared.index?.floor(at: c, toward: toward) { return (sea, 0) }
         guard let way else { return world.height(at: c).map { ($0, world.before(at: c)) } }
         if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return (h, 0) }
         return world.way(at: c, toward: toward, on: way).map { ($0.height, $0.before) }
@@ -303,7 +303,7 @@ final class WorldMap: MapWorld {
     private let hangs = CablewayRides()
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? {
         guard renderer.blend > 0 else { return nil }
-        guard ride.mode == .cableway || ride.mode == .lift else { return rides.heights(of: ride, near: metres, renderer.context) }
+        guard ride.mode == .cableway else { return rides.heights(of: ride, near: metres, renderer.context) }
         return CablewayRopes.shared.index.flatMap { hangs.heights(of: ride, $0, over: renderer.context.ground.map { g in (g.version, { g.height(at: $0) }) }) }
     }
 
@@ -365,20 +365,26 @@ final class WorldMap: MapWorld {
     private func draw(_ t: MapTheme) {
         let ropes = CablewayRopes.shared.index
         hasRopes = host?.shapes.contains { $0.shape.on == .rope } == true
-        lines.lines = (host?.shapes ?? []).compactMap { p in
+        lines.lines = (host?.shapes ?? []).flatMap { p -> [LinePart.Line] in
             let s = p.shape
-            guard let c = s.stroke?.resolvedColor(with: t.traits) else { return nil }
-            // (the way itself, not its drawn part: the dots stay where they are as one goes along it)
-            // (what goes on a rope is drawn on it, wherever the timetable has its way)
-            let way = if case .line(let all) = s.geometry { WorldLine(ways: [s.on == .rope ? ropes.flatMap { hangs.way(EncodedPath(Polyline.encode(all, precision: Polyline.hopPrecision)), $0) } ?? all : all], trim: s.trim, tunnels: s.tunnels, on: s.on) } else {
-                WorldLine(ways: p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings)
-            }
+            guard let c = s.stroke?.resolvedColor(with: t.traits) else { return [] }
             var (r, g, b, a) = (CGFloat(), CGFloat(), CGFloat(), CGFloat())
             c.getRed(&r, green: &g, blue: &b, alpha: &a)
             let ink = SIMD4(Float(r), Float(g), Float(b), Float(a * s.alpha))
-            return LinePart.Line(way: way) { zoom in
-                LinePart.Look(colour: s.zooms.contains(zoom) ? ink : SIMD4(ink.x, ink.y, ink.z, 0), width: s.width.value(at: zoom), dash: s.dash, isRound: s.cap == .round)
+            func line(_ way: WorldLine, _ lift: Lift = .land) -> LinePart.Line {
+                LinePart.Line(way: way) { zoom in
+                    let there = !s.zooms.contains(zoom) ? 0 : lift == .land ? 1 : Float(CablewayPart.line(at: zoom, isSlim: lift == .slim))
+                    return LinePart.Look(colour: SIMD4(ink.x, ink.y, ink.z, ink.w * there), width: s.width.value(at: zoom), dash: s.dash, isRound: s.cap == .round)
+                }
             }
+            // (the way itself, not its drawn part: the dots stay where they are as one goes along it)
+            // (what goes on a rope is drawn on it, wherever the timetable has its way)
+            if case .line(let all) = s.geometry {
+                return [line(WorldLine(ways: [s.on == .rope ? ropes.flatMap { hangs.way(EncodedPath(Polyline.encode(all, precision: Polyline.hopPrecision)), $0) } ?? all : all], trim: s.trim, tunnels: s.tunnels, on: s.on))]
+            }
+            let ways = p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings
+            guard s.on == .rope, let ropes else { return [line(WorldLine(ways: ways))] }
+            return Dictionary(grouping: ways) { lift($0, ropes) }.sorted { $0.key.rawValue < $1.key.rawValue }.map { line(WorldLine(ways: $0.value), $0.key) }
         }
         asksForFrame(always: true)
         guard ropes == nil, !isWaitingForRopes, hasRopes else { return }
@@ -387,6 +393,17 @@ final class WorldMap: MapWorld {
             await CablewayRopes.shared.load()
             if CablewayRopes.shared.index != nil { self?.shapesChanged() }
         }
+    }
+    /// Whether the world has the ropes of a lift, and whether these are thin ones; by its two ends, asked for once.
+    private enum Lift: Int { case land, rope, slim }
+    private var lifts: [SIMD4<Double>: Lift] = [:]
+    private func lift(_ way: [CLLocationCoordinate2D], _ ropes: CablewayIndex) -> Lift {
+        guard let a = way.first, let b = way.last else { return .land }
+        let ends = SIMD4(a.latitude, a.longitude, b.latitude, b.longitude)
+        if let known = lifts[ends] { return known }
+        let new: Lift = ropes.line(along: way).map { CablewayMesh.isSlim(ropes.file.lines[$0].kind) ? .slim : .rope } ?? .land
+        lifts[ends] = new
+        return new
     }
     /// Some line of the map goes on a cableway; and the file with these is being read for it.
     private var hasRopes = false, isWaitingForRopes = false
