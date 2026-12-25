@@ -130,6 +130,18 @@ actor TrackWays {
         return trains.compactMapValues { r in Task.isCancelled ? nil : JourneyGeometry.rideStops(r).flatMap { net.lay(JourneyGeometry.ridePath(r), stops: $0) } }
     }
 
+    /// Reads the survey for trains that are expected, so that the first ones do not wait for it. In the caller's own time: a train that comes meanwhile hurries it. Where none comes it is let go
+    /// as after the last one.
+    func getReady() async {
+        defer { letGo() }
+        _ = await open()
+    }
+    /// The app goes to the background, where no time passes for `letGo`: the survey would stay for as long as it is there.
+    func leave() {
+        idle?.cancel()
+        net = nil
+    }
+
     private func open() async -> TrackNet? {
         idle?.cancel()
         let task = net ?? Task { [read] in await read().map(TrackNet.init) }
