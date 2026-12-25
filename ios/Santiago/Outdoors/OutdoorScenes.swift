@@ -107,7 +107,7 @@ enum OutdoorScenes {
             await until { hikes.profile != nil }
             guard let line = hikes.shown?.coordinates else { return }
             let km = LiveGeo.cumKm(line), now = Date().timeIntervalSince1970 * 1000
-            for i in 0...25 { hikes.position(LiveFix(coordinate: LiveGeo.pointAt(line, km, km: Double(i) / 10), accuracy: 5, time: now - Double(25 - i) * 80_000)) }
+            for i in 0...25 { hikes.position(LiveFix(coordinate: LiveGeo.pointAt(line, km, km: Double(i) / 10), accuracy: 5, time: now + Double(i + 1) * 80_000)) } // (later than the simulator's own fix)
         },
         // skiday: the areas; skiday-plan:first-grindelwald (--loc 46.624,8.041)
         "skiday": { app, name in on(.ski); go(app, "", or: SportPoint(8.041, 46.624), zoom: 11); await skiDay(app); outdoors?.skiDay.query = name },
