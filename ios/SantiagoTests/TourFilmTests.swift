@@ -88,6 +88,7 @@ struct TourFilmTests {
         var (plan, at) = try read()
         let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), data = resources.appending(path: "Data/Map")
         GroundDrawing.folder = data
+        CablewayRopes.shared = CablewayRopes(file: { (try? Data(contentsOf: data.appending(path: "cableways.bin"))).flatMap { CablewayFile($0) } })
         let tracks = try #require(RailTracks(Data(contentsOf: data.appending(path: "rails.bin")))), fleet = try #require(VehicleRoster.shared)
         let stations = try StationFile(Data(contentsOf: resources.appending(path: "Stations/stations.bin"))), stops = try? StationFile(Data(contentsOf: resources.appending(path: "Stations/stops.bin")))
         var feeds: [TileFeed] = []
@@ -110,6 +111,7 @@ struct TourFilmTests {
                 let bridges = BridgePart { (try? Data(contentsOf: data.appending(path: "bridges.bin"))).flatMap { BridgeFile($0) } }
                 bridges.isFilm = true
                 $0.add(bridges)
+                $0.add(CablewayPart())
                 $0.add(large)
                 if let stops { $0.add(StationPart(file: { stops }, apart: { [] }, onLand: true)) }
                 $0.add(BuildingPart(shader: FilmHouses.source))

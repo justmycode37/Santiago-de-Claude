@@ -201,7 +201,8 @@ final class CablewayPart: WorldPart {
 
 /// The app's cableways, read once: for what is drawn of them, and for what hangs on them.
 final class CablewayRopes {
-    static let shared = CablewayRopes()
+    /// (another one only where no app is round this: the tour's film)
+    static var shared = CablewayRopes()
     private(set) var index: CablewayIndex?
     private var reading: Task<CablewayIndex?, Never>?
     private let file: @Sendable () -> CablewayFile?
