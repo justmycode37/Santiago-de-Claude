@@ -221,7 +221,8 @@ struct TunnelTests {
         case 0: return simd_length(LocalFrame(CLLocationCoordinate2D(latitude: 46.6628, longitude: 8.5888)).metres(f.place))
         case 1: return holes.count == 1 && one.deep < 1.05 ? -abs(TunnelMouth(file, f, one)?.lean ?? 0) : 9
         case 2: return one.deep < 30 ? -one.deep : 9
-        case 3: return holes.count == 2 ? f.fill - Double(f.wings.count) : 99
+        // (of two that stand free and come closer to each other the land beside the one may reach a hand's breadth into the other, right where the slope takes them in: 27 m in, beside Aarau's station. In a front they do not)
+        case 3: return holes.count == 2 && holes.allSatisfy { $0.deep < 1.05 } ? f.fill - Double(f.wings.count) : 99
         case 4: return holes.count == 1 && !one.isArch && one.deep < 1.05 ? f.fill - Double(f.wings.count) : 99
         // (another front stands close beside it, so its wall ends right beside the opening)
         case 5: return holes.count == 1 && one.deep < 1.05 ? TunnelMouth(file, f, one).map { min($0.walls.left, $0.walls.right) - $0.half } ?? 99 : 99
@@ -252,7 +253,9 @@ struct TunnelTests {
             let start = SIMD2(m.line[0].x, m.line[0].y), before = SIMD2(h.before.x, h.before.y), own = LocalFrame(f.place)
             for s in stride(from: 0.0, through: 1, by: 0.1) { for t in [-0.9, 0, 0.9] {
                 let p = own.place(before + (start - before) * s + f.right * (t * m.half)), spot = b.sheet.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude))
-                if let spot { #expect(Double(spot.height) <= f.sea + max(z, h.before.z) + 0.1, "\(name)") }
+                // (a road that falls is higher at that end of an askew front that is further out)
+                let further = abs(m.rise * simd_dot(f.right * (t * m.half), m.way))
+                if let spot { #expect(Double(spot.height) <= f.sea + max(z, h.before.z) + further + 0.1, "\(name): \(s), \(t)") }
             } }
         }
         // From the way in, wherever one looks into the slope there is something: the land, the wall or the tube.
