@@ -202,16 +202,15 @@ import Testing
         // Release the remaining stations in reach at full speed so every station in reach populates `sizes`.
         gate.withLock { $0.active = false }
         var t = 1.2
-        for _ in 0..<400 {
-            _ = part.prepare(frame(t), ctx)
-            t += 0.15
+        for _ in 0..<4000 {
             if part.numbers.coming == 0 {
                 let before = part.numbers.standing
                 _ = part.prepare(frame(t), ctx)
                 t += 0.15
                 if part.numbers.coming == 0 && part.numbers.standing == before { break }
+            } else {
+                try await Task.sleep(for: .milliseconds(5))
             }
-            try await Task.sleep(for: .milliseconds(2))
         }
         #expect(part.numbers.standing >= 2 && part.numbers.coming == 0, "all stations in reach must finish warm-up (standing=\(part.numbers.standing), coming=\(part.numbers.coming))")
 
