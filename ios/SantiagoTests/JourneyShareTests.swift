@@ -241,15 +241,18 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(f.text(halfFare: false)?.rate, "Full fare · 2nd class")
         XCTAssertNil(FareQuote(full: 9, halfFare: nil).text(halfFare: true))
         // over the ticket button: live before saved
-        func shown(_ q: FareQuote?, _ saved: Double?, _ half: Bool?) -> [String] { FareQuote.shown(q, saved: saved, halfFare: half).map { [$0.price, $0.rate, "\($0.isSaved)"] } ?? [] }
-        XCTAssertEqual(shown(f, 20, true), ["CHF 25.50", "Half Fare · 2nd class", "false"])
-        XCTAssertEqual(shown(nil, 28, true), ["CHF 28", "Half Fare · Saved price", "true"])
-        XCTAssertEqual(shown(nil, 56, false), ["CHF 56", "Full fare · Saved price", "true"])
-        XCTAssertEqual(shown(nil, nil, true), [])
+        func shown(_ q: FareQuote?, _ saved: Double?, _ card: Travelcard?) -> [String] { FareQuote.shown(q, saved: saved, card: card).map { [$0.price, $0.rate, "\($0.isSaved)"] } ?? [] }
+        XCTAssertEqual(shown(f, 20, .halfFare), ["CHF 25.50", "Half Fare · 2nd class", "false"])
+        XCTAssertEqual(shown(nil, 28, .halfFare), ["CHF 28", "Half Fare · Saved price", "true"])
+        XCTAssertEqual(shown(nil, 56, Travelcard.none), ["CHF 56", "Full fare · Saved price", "true"])
+        XCTAssertEqual(shown(nil, nil, .halfFare), [])
         // whether they have a Half Fare Travelcard nobody has said yet: both
         XCTAssertEqual(shown(f, 20, nil), ["CHF 51", "2nd class · CHF 25.50 with Half Fare", "false"])
         XCTAssertEqual(shown(FareQuote(full: 9, halfFare: nil), nil, nil), ["CHF 9", "Full fare · 2nd class", "false"])
         XCTAssertEqual(shown(nil, 56, nil), ["CHF 56", "Full fare · Saved price", "true"])
+        XCTAssertEqual(shown(f, nil, .ga), ["GA", "", "false"], "in place of the price")
+        XCTAssertEqual(shown(nil, 56, .ga), ["GA", "", "false"])
+        XCTAssertEqual(shown(nil, nil, .ga), [])
         for bad in [#"{"currency":"EUR","fares":{"2nd":{"full":5}}}"#, #"{"currency":"CHF","fares":{"2nd":{"full":-5}}}"#, "x"] { XCTAssertNil(FareQuote(answer: Data(bad.utf8))) }
     }
 }

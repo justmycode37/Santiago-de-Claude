@@ -167,7 +167,7 @@ final class FaresTests: XCTestCase {
         XCTAssertEqual(s.confirm(from: "Bern", to: "Zürich HB", departure: now, fare: 56, halfFare: 28), .unavailable)
         XCTAssertTrue(s.trips.isEmpty)
         XCTAssertFalse(s.setProfile(FareProfile()))
-        s.setHalfFare(true) // the price a journey shows works without it
+        s.setTravelcard(.halfFare) // the price a journey shows works without it
         XCTAssertEqual(s.profile.hasHalfFare, true)
     }
 
@@ -257,6 +257,26 @@ final class FaresTests: XCTestCase {
         FareStore(defaults: d).clear()
         XCTAssertEqual(FareStore(defaults: d).profile, p)
         XCTAssertNil(d.data(forKey: aside), "gone, also after the next start")
+    }
+
+    func testTheTravelcardIsKeptAndTheOldChoiceStillRead() {
+        let name = "santiago.tests.\(UUID().uuidString)", d = UserDefaults(suiteName: name)!
+        XCTAssertNil(FareStore(defaults: d).profile.travelcard, "nobody has said")
+        for (old, card) in [("true", Travelcard.halfFare), ("false", .none)] {
+            d.set(Data("{\"months\":3,\"hasHalfFare\":\(old)}".utf8), forKey: FareStore.profileKey)
+            XCTAssertEqual(FareStore(defaults: d).profile.travelcard, card)
+        }
+        for card in Travelcard.allCases {
+            FareStore(defaults: d).setTravelcard(card)
+            let p = FareStore(defaults: d).profile
+            XCTAssertEqual(p.travelcard, card)
+            XCTAssertEqual(p.hasHalfFare, card == .halfFare, "what an older version reads")
+            XCTAssertEqual(p.months, 3)
+        }
+        d.set(Data(#"{"age":"old","hasHalfFare":false,"hasGA":true}"#.utf8), forKey: FareStore.profileKey)
+        XCTAssertEqual(FareStore(defaults: d).profile.travelcard, .ga, "one value that cannot be read")
+        FareStore(defaults: d).setTravelcard(nil)
+        XCTAssertNil(FareStore(defaults: d).profile.travelcard)
     }
 
     func testRouteFareIsTheLatestTripOnTheRoute() {

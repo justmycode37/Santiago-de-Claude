@@ -26,12 +26,20 @@ nonisolated struct FareTrip: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// The travel profile (Half Fare, age, group …) the suggestions are worked out for.
+/// The travelcard a journey's price is shown for.
+nonisolated enum Travelcard: String, CaseIterable, Identifiable, Sendable {
+    case none, halfFare, ga
+    var id: String { rawValue }
+}
+
 nonisolated struct FareProfile: Codable, Equatable, Sendable {
     struct Saver: Codable, Equatable, Sendable { var full: Double?; var half: Double? }
     var age: Int?
     var months: Int?
     var groupSize: Int?
     var hasHalfFare: Bool?
+    /// (true or not there; with it `hasHalfFare` is false, which is what an older version of the app reads)
+    var hasGA: Bool?
     var covered: Bool?
     var allUnder25: Bool?
     var seniorEligibility: Bool?
@@ -39,13 +47,19 @@ nonisolated struct FareProfile: Codable, Equatable, Sendable {
 
     init() {}
 
+    /// nil: nobody has said which.
+    var travelcard: Travelcard? {
+        get { hasGA == true ? .ga : hasHalfFare.map { $0 ? .halfFare : .none } }
+        set { (hasHalfFare, hasGA) = (newValue.map { $0 == .halfFare }, newValue == .ga ? true : nil) }
+    }
+
     /// Values that are not valid are left out (as the web app's `cleanProfile`).
     func cleaned() -> FareProfile {
         var p = FareProfile()
         if let a = age, (16...130).contains(a) { p.age = a }
         if let m = months, (1...12).contains(m) { p.months = m }
         if let g = groupSize, (1...4).contains(g) { p.groupSize = g }
-        p.hasHalfFare = hasHalfFare; p.covered = covered; p.allUnder25 = allUnder25; p.seniorEligibility = seniorEligibility
+        p.hasHalfFare = hasHalfFare; p.hasGA = hasGA; p.covered = covered; p.allUnder25 = allUnder25; p.seniorEligibility = seniorEligibility
         let full = saver?.full.flatMap { $0 > 0 ? $0 : nil }, half = saver?.half.flatMap { $0 > 0 ? $0 : nil }
         if full != nil || half != nil { p.saver = Saver(full: full, half: half) }
         return p
@@ -60,6 +74,7 @@ nonisolated struct FareProfile: Codable, Equatable, Sendable {
             (profile.age, profile.months, profile.groupSize) = (v(.age), v(.months), v(.groupSize))
             (profile.hasHalfFare, profile.covered, profile.allUnder25) = (v(.hasHalfFare), v(.covered), v(.allUnder25))
             (profile.seniorEligibility, profile.saver) = (v(.seniorEligibility), v(.saver))
+            profile.hasGA = v(.hasGA)
         }
     }
 }
