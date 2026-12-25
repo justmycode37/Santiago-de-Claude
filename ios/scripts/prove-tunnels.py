@@ -11,8 +11,9 @@ from scipy.spatial import cKDTree
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / "ios/Santiago/Resources/Data/Map/tunnels.bin"
 KEPT = pathlib.Path.home() / "Library/Caches/santiago-tunnels"
-NAMES = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "many", "before", "beforeUp", "tracks", "way", "wayUp"]
-SIGNED = {"lon", "lat", "z", "wingAt", "wingUp", "before", "beforeUp", "tracks", "way", "wayUp"}
+NAMES = ["lon", "lat", "z", "turn", "top", "left", "leftUp", "right", "rightUp", "fill", "parts", "wingAt", "wingUp", "kind", "wide", "high", "deep", "many", "before", "beforeUp", "tracks", "way", "wayUp",
+         "rooflon", "rooflat", "roofz", "roofKind", "roofHigh", "roofMany", "roofWays", "cornerAt", "cornerFloor", "cornerWay", "cornerUp"]
+SIGNED = {"rooflon", "rooflat", "roofz", "roofWays", "cornerAt", "cornerFloor", "lon", "lat", "z", "wingAt", "wingUp", "before", "beforeUp", "tracks", "way", "wayUp"}
 WAYS = ["rail", "narrow", "motorway", "road", "lane", "path"]
 # Name, latitude, longitude, metres above the sea of the floor there, what goes in.
 KNOWN = [("Gotthard, Göschenen", 46.6628, 8.5888, 1106, (0,)), ("Gotthard road, Göschenen", 46.6682, 8.5916, 1081, (2, 3)), ("Gotthard, Airolo", 46.5283, 8.6037, 1142, (0,)), ("Simplon, Brig", 46.3246, 8.0070, 682, (0,)),
@@ -23,11 +24,11 @@ way(area.c)["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|
 
 
 def read(data=None):
-    """The columns by their name, and the numbers of fronts, wings, holes, tracks and points."""
+    """The columns by their name, and the numbers of fronts, wings, holes, tracks, points, galleries, their corners and more ways."""
     data = data or FILE.read_bytes()
     raw = zlib.decompress(data[12:], -15)
-    assert data[:4] == b"SNTN" and struct.unpack("<II", data[4:12]) == (1, len(raw))
-    n, at, col = struct.unpack("<5I", raw[:20]), 20, {}
+    assert data[:4] == b"SNTN" and struct.unpack("<II", data[4:12]) == (2, len(raw))
+    n, at, col = struct.unpack("<8I", raw[:32]), 32, {}
     for k in NAMES:
         size, = struct.unpack("<I", raw[at:at + 4])
         b = np.frombuffer(raw[at + 4:at + 4 + size], np.uint8)
@@ -40,7 +41,7 @@ def read(data=None):
             v[on] |= (b[starts[on] + i] & 127).astype(np.int64) << 7 * i
         col[k] = v >> 1 ^ -(v & 1) if k in SIGNED else v
     assert at == len(raw)
-    for k in ("lon", "lat", "z"): col[k] = np.cumsum(col[k])
+    for k in ("lon", "lat", "z", "rooflon", "rooflat", "roofz"): col[k] = np.cumsum(col[k])
     return col, n
 
 
@@ -51,14 +52,15 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("--osm", action="store_true")
     a.add_argument("--list", type=int, default=15)
+    a.add_argument("--file", type=pathlib.Path, default=FILE)
     o = a.parse_args()
-    c, (n, wings, holes, tracks, points) = read()
+    c, (n, wings, holes, tracks, points, roofs, corners, ways) = read(o.file.read_bytes())
     lon, lat, z = c["lon"] / 4e6, c["lat"] / 4e6, c["z"] / 100
     of, many = np.repeat(np.arange(n), c["parts"] >> 2), c["many"] >> 3
     assert [len(c[k]) for k in ("lon", "wingAt", "kind", "tracks", "way")] == [n, wings * 4, holes, tracks, points * 2]
     assert (c["parts"] & 3).sum() == wings and len(of) == holes and (c["many"] & 7).sum() == tracks and many.sum() == points
     way, sort = c["kind"] & 7, collections.Counter(WAYS[k] for k in c["kind"] & 7)
-    print(f"{n} fronts, {wings} wings, {holes} openings ({dict(sort)}), {FILE.stat().st_size / 1e3:.0f} kB; round {(c['kind'] >> 3 & 1).sum()}, a bridge ends at {(c['kind'] >> 5 & 1).sum()}, "
+    print(f"{n} fronts, {wings} wings, {holes} openings ({dict(sort)}), {o.file.stat().st_size / 1e3:.0f} kB; round {(c['kind'] >> 3 & 1).sum()}, a bridge ends at {(c['kind'] >> 5 & 1).sum()}, "
           f"free for more than a metre {(c['deep'] > 10).sum()}, longer than one looks in {(c['deep'] > 360).sum()}, further in than the survey's mouth {(c['kind'] >> 6 & 1).sum()}")
     wrong = []
     # The floor of what goes in: begins at the front, climbs like a railway or a road.

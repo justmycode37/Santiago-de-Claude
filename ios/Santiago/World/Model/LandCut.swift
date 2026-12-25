@@ -3,15 +3,21 @@ import Foundation
 import simd
 
 /// A place where the drawn land is not swisstopo's: inside a polygon it is never higher than `most` and never lower than `least`. For landmarks: the land's mesh has a false
-/// hump under the hollow pavilion of the Sphinx, and some stations were rebuilt after the scan. The polygons come with the landmarks (`landmarks.json`).
+/// hump under the hollow pavilion of the Sphinx, and some stations were rebuilt after the scan. The polygons come with the landmarks (`landmarks.json`). And for the mouths of tunnels
+/// (`TunnelCuts`): the way in lies free up to the front, and right behind that the land steps up; the step itself is left out of the picture where one looks in.
 ///
 /// The tile gets new points along the polygon and along a line `ramp` outside of it; between the two the land goes steeply from one height to the other. So the mesh stays
 /// closed, the cut has a sharp edge, and the land's height, the trees and the houses all see it.
 nonisolated struct LandCut: Sendable {
     let most: Double?, least: Double?
+    /// Both may rise: metres for each metre east and north, from this place of Mercator's square on.
+    let from: SIMD2<Double>, slope: SIMD2<Double>
     /// On Mercator's square, and the same with the ramp round it.
     let inner: [SIMD2<Double>], outer: [SIMD2<Double>]
     let rect: MercatorRect
+    /// What is not drawn of the land, a part of the ramp. (It is there all the same for whoever asks how high the land is.)
+    let mouth: [SIMD2<Double>]
+    private let metre: Double
 
     /// Metres. (Coarser tiles than `first` are only seen from so far that the land may be off by more than a cut.)
     static let ramp = 0.25, first = 13
@@ -20,11 +26,17 @@ nonisolated struct LandCut: Sendable {
     init?(most: Double?, least: Double?, polygon: [[Double]]) {
         guard most != nil || least != nil, polygon.allSatisfy({ $0.count == 2 && $0[0].isFinite && abs($0[1]) < 85 }), let f = polygon.first else { return nil }
         let frame = LocalFrame(CLLocationCoordinate2D(latitude: f[1], longitude: f[0]))
+        self.init(most: most, least: least, frame, polygon.map { frame.metres(CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0])) })
+    }
+
+    /// - Parameters:
+    ///   - polygon: metres round the frame's middle
+    ///   - from, slope: `most` and `least` are those at `from`, and rise so much for each metre
+    ///   - mouth: what is not drawn
+    init?(most: Double?, least: Double?, _ frame: LocalFrame, _ polygon: [SIMD2<Double>], from: SIMD2<Double> = .zero, slope: SIMD2<Double> = .zero, mouth: [SIMD2<Double>] = []) {
+        guard most != nil || least != nil else { return nil }
         var p: [SIMD2<Double>] = []
-        for c in polygon {
-            let m = frame.metres(CLLocationCoordinate2D(latitude: c[1], longitude: c[0]))
-            if p.isEmpty || simd_distance(p[p.count - 1], m) > 0.05 { p.append(m) }
-        }
+        for m in polygon where p.isEmpty || simd_distance(p[p.count - 1], m) > 0.05 { p.append(m) }
         if p.count > 1, simd_distance(p[0], p[p.count - 1]) <= 0.05 { p.removeLast() }
         let n = p.count, area = p.indices.reduce(0) { $0 + simd_cross(p[$1], p[($1 + 1) % n]).z }
         guard n >= 3, abs(area) > 0.5 else { return nil }
@@ -35,17 +47,25 @@ nonisolated struct LandCut: Sendable {
             return p[i] + (a + b) / max(0.3, 1 + simd_dot(a, b)) * Self.ramp
         }
         func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
-        (self.most, self.least, inner, outer) = (most, least, p.map(square), wide.map(square))
+        (self.most, self.least, inner, outer, self.mouth) = (most, least, p.map(square), wide.map(square), mouth.map(square))
+        (self.from, self.slope, metre) = (square(from), slope, frame.metre)
         rect = MercatorRect(west: outer.map(\.x).min()!, north: outer.map(\.y).min()!, east: outer.map(\.x).max()!, south: outer.map(\.y).max()!)
     }
 
-    /// The tile with the cuts that touch it; most tiles come back as they are.
+    /// How high the land may be at a place of Mercator's square, when it is that high now.
+    func height(_ h: Double, _ x: SIMD2<Double>) -> Double {
+        let up = ((x.x - from.x) * slope.x - (x.y - from.y) * slope.y) / metre
+        return max(least.map { $0 + up } ?? -.infinity, min(most.map { $0 + up } ?? .infinity, h))
+    }
+
+    /// The tile with the cuts that touch it, one after the other; most tiles come back as they are.
     static func apply(_ cuts: [LandCut], to blob: TileBlob, _ key: TileKey) -> TileBlob {
         guard key.level >= first else { return blob }
         let rect = LandGrid.rect(key), here = cuts.filter { $0.rect.meets(rect) }
         guard !here.isEmpty, let mesh = LandMesh(blob) else { return blob }
         var c = Cutter(mesh, rect)
         for cut in here { c.cut(cut, rect) }
+        for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         return (try? c.mesh().blob()) ?? blob
     }
 }
@@ -53,6 +73,8 @@ nonisolated struct LandCut: Sendable {
 /// A tile's mesh while it is cut: its points in metres from the north-west, x to the east and y to the south.
 private nonisolated struct Cutter {
     var at: [SIMD2<Double>], height: [Double], lean: [SIMD2<Double>], triangles: [SIMD3<Int>]
+    /// Those that are not drawn.
+    var hidden: [SIMD3<Int>] = []
     let scale: SIMD2<Double>, metre: Double
 
     /// Metres: closer than that is the same point, or on the line.
@@ -66,7 +88,10 @@ private nonisolated struct Cutter {
         at = m.points[..<n].map { SIMD2(Double($0.x), Double($0.y)) * s }
         height = m.points[..<n].map { low + Double($0.h) / 65535 * range }
         lean = m.points[..<n].map { SIMD2(Double($0.lean.x), Double($0.lean.y)) / 127 }
-        triangles = stride(from: 0, to: Int(m.parts[16].first), by: 3).map { SIMD3(Int(m.triangles[$0]), Int(m.triangles[$0 + 1]), Int(m.triangles[$0 + 2])) }
+        func triangle(_ i: Int) -> SIMD3<Int> { SIMD3(Int(m.triangles[i]), Int(m.triangles[i + 1]), Int(m.triangles[i + 2])) }
+        let drawn = m.drawn
+        triangles = stride(from: 0, to: drawn, by: 3).map(triangle)
+        hidden = stride(from: drawn, to: Int(m.parts[16].first), by: 3).map(triangle)
     }
 
     func mesh() -> LandMesh {
@@ -76,18 +101,49 @@ private nonisolated struct Cutter {
             LandMesh.Point(x: UInt16(whole(at[i].x / scale.x, 32767)), y: UInt16(whole(at[i].y / scale.y, 32767)), h: UInt16(whole((height[i] - low) / range * 65535, 65535)),
                            lean: SIMD2(Int8((lean[i].x * 127).rounded()), Int8((lean[i].y * 127).rounded())))
         }
-        return LandMesh(low: Float(low), range: Float(range), points, triangles.flatMap { [UInt32($0.x), UInt32($0.y), UInt32($0.z)] })
+        var corners: [UInt32] = []
+        corners.reserveCapacity((triangles.count + hidden.count) * 3)
+        for some in [triangles, hidden] { for t in some { corners.append(UInt32(t.x)); corners.append(UInt32(t.y)); corners.append(UInt32(t.z)) } }
+        return LandMesh(low: Float(low), range: Float(range), points, corners, hidden: hidden.count)
+    }
+
+    /// The triangles that come near a box, and the others.
+    private func near(_ low: SIMD2<Double>, _ high: SIMD2<Double>) -> (some: [SIMD3<Int>], others: [SIMD3<Int>]) {
+        var some: [SIMD3<Int>] = [], others: [SIMD3<Int>] = []
+        others.reserveCapacity(triangles.count)
+        for t in triangles {
+            let (a, b, c) = (at[t.x], at[t.y], at[t.z]), from = simd_min(simd_min(a, b), c), to = simd_max(simd_max(a, b), c)
+            if from.x <= high.x, to.x >= low.x, from.y <= high.y, to.y >= low.y { some.append(t) } else { others.append(t) }
+        }
+        return (some, others)
+    }
+
+    /// Leaves out what of the ramp is in a mouth.
+    mutating func open(_ c: LandCut, _ rect: MercatorRect) {
+        let ring = c.mouth.map { ($0 - SIMD2(rect.west, rect.north)) / metre }, low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
+        let isHere = triangles.map { t in
+            let m = (at[t.x] + at[t.y] + at[t.z]) / 3
+            return m.x > low.x && m.x < high.x && m.y > low.y && m.y < high.y && Self.holds(ring, m)
+        }
+        guard isHere.contains(true) else { return }
+        hidden += zip(triangles, isHere).filter(\.1).map(\.0)
+        triangles = zip(triangles, isHere).filter { !$0.1 }.map(\.0)
     }
 
     mutating func cut(_ c: LandCut, _ rect: MercatorRect) {
         let corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height) / metre
         let inner = c.inner.map { ($0 - corner) / metre }, outer = c.outer.map { ($0 - corner) / metre }
+        // (only the triangles near by are looked at: a tile has thousands, and a cut some ten corners)
+        let (some, others) = near(outer.reduce(outer[0]) { simd_min($0, $1) } - 0.1, outer.reduce(outer[0]) { simd_max($0, $1) } + 0.1)
+        guard !some.isEmpty else { return }
+        triangles = some
+        defer { triangles += others }
         for ring in [outer, inner] {
             let corners = Self.clip(ring, size).compactMap { insert($0) }
             for i in corners.indices { draw(corners[i], corners[(i + 1) % corners.count]) }
         }
-        for i in at.indices where Self.holds(inner, at[i]) {
-            let h = max(c.least ?? -.infinity, min(c.most ?? .infinity, height[i]))
+        for i in used() where Self.holds(inner, at[i]) {
+            let h = c.height(height[i], corner + at[i] * metre)
             if h != height[i] { (height[i], lean[i]) = (h, .zero) }
         }
     }
@@ -119,6 +175,13 @@ private nonisolated struct Cutter {
         return inside
     }
 
+    /// The points of the triangles.
+    private func used() -> Set<Int> {
+        var out = Set<Int>()
+        for t in triangles { out.insert(t.x); out.insert(t.y); out.insert(t.z) }
+        return out
+    }
+
     private mutating func between(_ i: Int, _ j: Int, _ t: Double) -> Int {
         at.append(at[i] + (at[j] - at[i]) * t)
         height.append(height[i] + (height[j] - height[i]) * t)
@@ -128,7 +191,9 @@ private nonisolated struct Cutter {
 
     /// A new point of the mesh; or the one that is there already.
     private mutating func insert(_ p: SIMD2<Double>) -> Int? {
-        if let i = at.indices.min(by: { simd_distance_squared(at[$0], p) < simd_distance_squared(at[$1], p) }), simd_distance(at[i], p) < Self.same { return i }
+        var next = (i: -1, away: Self.same * Self.same)
+        for t in triangles { for k in 0..<3 { let d = simd_distance_squared(at[t[k]], p); if d < next.away { next = (t[k], d) } } }
+        if next.i >= 0 { return next.i }
         var best = -Double.infinity, home = 0, share = SIMD3<Double>.zero
         for (i, t) in triangles.enumerated() {
             let (a, b, c) = (at[t.x], at[t.y], at[t.z]), area = simd_cross(b - a, c - a).z

@@ -16,7 +16,7 @@ actor GroundDrawing {
         var paintMemo: [PaintKey: [Int: PaintMemoPair]] = [:]
         var hasBridge: Bool?
         struct Parts { var points: [SIMD2<Int32>] = [], lines: [Range<Int>] = [] }
-        /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open.
+        /// What the decks no map calls a bridge leave of roads and rails, by their number in "transportation", and the parts of underpasses below them, which are open; so are those of tunnels before their front.
         private(set) var left: [Int32: Parts] = [:], open: [Int32: Parts] = [:]
         private var isLookedAt = false
         init(_ t: VectorTile) { tile = t }
@@ -28,10 +28,11 @@ actor GroundDrawing {
             return h
         }
 
-        func look(_ decks: BridgeIndex, _ key: TileKey) {
+        func look(_ decks: BridgeIndex, _ tunnels: TunnelIndex?, _ key: TileKey) {
             guard !isLookedAt else { return }
             isLookedAt = true
-            guard let layer = tile.layers["transportation"], case let cuts = decks.cuts(in: key), !cuts.isEmpty else { return }
+            let cuts = decks.cuts(in: key), mouths = tunnels.map { TunnelGround($0, in: GroundPages.rect(key)) }
+            guard let layer = tile.layers["transportation"], !cuts.isEmpty || mouths?.isEmpty == false else { return }
             for (k, f) in layer.features.enumerated() where f.kind == .line {
                 let kind = layer.value(f, "brunnel")
                 if kind == .text("bridge") { continue }
@@ -52,22 +53,19 @@ actor GroundDrawing {
                 if kind == .text("tunnel") {
                     var free = Parts()
                     for r in layer.lines[f.lines] {
-                        var from = 0.0
-                        for p in decks.open(below: cuts, r.count, at(r)) {
-                            if p.lowerBound > from { add(from...p.lowerBound, of: r, to: &rest) }
-                            add(p, of: r, to: &free)
-                            (from, isCut) = (p.upperBound, true)
-                        }
-                        if Double(r.count - 1) > from { add(from...Double(r.count - 1), of: r, to: &rest) }
+                        let isOpen = TunnelGround.joined(decks.open(below: cuts, r.count, at(r)) + (mouths?.parts(.tunnelBefore, r.count, at(r)) ?? [])), behind = mouths?.parts(.tunnelBehind, r.count, at(r)) ?? []
+                        isCut = isCut || !isOpen.isEmpty || !behind.isEmpty
+                        for p in isOpen { add(p, of: r, to: &free) }
+                        for p in TunnelGround.without([0...Double(max(0, r.count - 1))], TunnelGround.joined(isOpen + behind)) { add(p, of: r, to: &rest) }
                     }
                     if isCut { (left[Int32(k)], open[Int32(k)]) = (rest, free) }
                     continue
                 }
                 let ways = GroundDrawing.ways(f, layer)
                 for r in layer.lines[f.lines] {
-                    let parts = decks.left(ways, by: cuts, r.count, at(r))
-                    isCut = isCut || parts != nil
-                    for p in parts ?? [0...Double(r.count - 1)] { add(p, of: r, to: &rest) }
+                    let parts = decks.left(ways, by: cuts, r.count, at(r)), inside = mouths?.parts(.wayBehind, r.count, at(r)) ?? []
+                    isCut = isCut || parts != nil || !inside.isEmpty
+                    for p in TunnelGround.without(parts ?? [0...Double(max(0, r.count - 1))], inside) { add(p, of: r, to: &rest) }
                 }
                 if isCut { left[Int32(k)] = rest }
             }
@@ -100,7 +98,7 @@ actor GroundDrawing {
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, tunnels: TunnelIndex? = TunnelIndex.app, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
         guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
@@ -114,7 +112,7 @@ actor GroundDrawing {
             return read[name]
         }
         let tiles = ["base": open(base, false), "relief": open(relief, true)]
-        if let decks, page.level >= BridgePart.level { tiles["base"]??.look(decks, key) }
+        if let decks, page.level >= BridgePart.level { tiles["base"]??.look(decks, tunnels, key) }
         // 4 parallel workers × 2 tiles = 8 parsed tiles across all workers, matching the original single-worker memory ceiling.
         while read.count > 2, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
         Self.draw(page, up: up, style, dark, decks: page.level >= BridgePart.level ? decks : nil, memory.to) { tiles[$0] ?? nil }
