@@ -19,7 +19,7 @@ final class SheetPullTests: XCTestCase {
 
     @MainActor private func open(_ scene: String) {
         app.launchEnvironment["SANTIAGO_SCENE"] = scene
-        app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
+        app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)", "-santiago.list-pause", "2"]
         app.launch()
     }
     @MainActor private func drag(_ from: CGFloat, _ to: CGFloat) {
@@ -66,7 +66,8 @@ final class SheetPullTests: XCTestCase {
         XCTAssertEqual(edge, screen.height * 0.5, accuracy: 40, "the sheet has stayed")
         keepPicture("end")
 
-        // (not back at the walk, which they are on)
+        // (not back at the walk, which they are on, also long after the last touch)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
         pullUp()
         rest(of: goal)
         XCTAssertTrue((edge..<foot.minY).contains(goal.frame.minY), "pulled up it is where they read, but the last step is at \(goal.frame)")
