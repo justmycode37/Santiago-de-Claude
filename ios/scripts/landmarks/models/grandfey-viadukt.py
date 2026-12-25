@@ -5,7 +5,9 @@ Measured: swissSURFACE3D 2024. It sees the arches' backs (crown - 0.0310 x² - 1
 the edges of the deck. The arches' undersides lie 1.45 m further in, which gives the published 42 m between
 the piers and the few points the scan has of them. The columns' heads (small round arches), the walk's underside: from photos.
 Looked at, Wikimedia Commons: "Fribourg - Pont de Grandfey", "ETH-BIB-Fribourg, Grandfey-Viadukt von Südwesten" (Emil Zimmerli), "ETH-BIB-Fribourg, Grandfey-Viadukt, Saane abwärts" (Leo Wehrli).
-The walk over the arches' crowns lies at 592.9 m in the scan, 1.2 m higher than the survey's line of it (591.5 – 591.8, piece 9FC3B7C5): the model has it where it is.
+The walk over the arches' crowns lies at 592.9 m in the scan, up to the abutments' piers, 1.2 m higher than the survey's line of it (591.5 – 591.8, piece 9FC3B7C5): the model has it where it is.
+The stairs to it (pieces FD6900E1 and 25F7D5AE) begin in the passages, at 589.9 m; no scan sees them. The survey lets them climb 18 m far, 10 of them out on the arch, where the scan has the walk: so
+they go up inside the piers, from door to door (17 steps, the doors' size: usual ones).
 Along the bridge: metres from the southern end of the two tracks' middle line, northwards; across: to the east."""
 import math
 from kit.bridge import Bridge
@@ -14,7 +16,7 @@ AXIS = [0, 1]
 PIERS = (71.0, 120.0, 168.7, 217.6, 266.2, 315.0)
 MIDDLES = (46.6, 95.6, 144.35, 193.1, 241.9, 290.6, 339.4)
 SUPPORTS = (24.5, *PIERS, 360.5)                                  # what stands on the land: the six piers, and an abutment's pier at each end
-OFF_LINE = {'9FC3B7C5': 'the walk lies 1.2 m higher in the scan than in the survey'}
+OFF_LINE = {'9FC3B7C5': 'the walk lies 1.2 m higher in the scan than in the survey', **{i: 'the stairs reach the walk at the pier, not 10 m further out on the arch' for i in ('FD6900E1', '25F7D5AE')}}
 STONE = 'concrete'
 CROWN, WALK = 592.93, 592.95
 SPRING, HEAD = 576.2, 595.3                                       # where the arches' backs meet the piers; where the little arches under the deck begin
@@ -55,25 +57,32 @@ def spandrels(b, m):
     at = [c + x for c in MIDDLES for x in COLUMNS if first + 1.5 < c + x < last - 1.5]; c0 = {s: min(MIDDLES, key=lambda c: abs(c - s)) for s in at}
     with b.part('columns'):
         for s in at:
-            x = abs(s - c0[s]); foot = back(x + 0.45) - 0.15; top = z(s) - 0.9
+            x = abs(s - c0[s]); foot = back(x + 0.45) - b.pick(0.15, 0.7);  # (the coarser arch is a chain of longer straight pieces, up to 0.6 m under the curve)
+            top = z(s) - 0.9
             if b.lod: m.tower(b, s, [(foot, 0.95, 7.4), (top, 0.9, 7.0)], STONE, cap=False); continue
             h = min(WALK - 0.1, top); f = lambda v: 3.52 + (596 - v) * 0.035
             if h - foot > 0.6: m.tower(b, s, [(foot, 1.0, 2 * f(foot)), (h, 0.92, 2 * f(h))], STONE)
-            for e in (-1, 1): m.tower(b, s, [(h - 0.2, 0.92, 1.3), (top, 0.9, 1.25)], STONE, o=e * (f(h) - 0.68), cap=False)
+            for e in (-1, 1): m.tower(b, s, [(h - 0.2 if h - foot > 0.6 else foot, 0.92, 1.3), (top, 0.9, 1.25)], STONE, o=e * (f(h) - 0.68), cap=False)
     with b.part('heads'):
         solid = sorted([(s - 0.45, s + 0.45) for s in at] + [(s - 2.1, s + 2.1) for s in PIERS] + [(first - 1, first), (last, last + 1)]); gaps = [(a[1], c[0]) for a, c in zip(solid, solid[1:]) if c[0] - a[1] > 1]
-        m.arcade(b, [(u, v, HEAD, HEAD + 1.95) for u, v in gaps], first, last, 3.5, 3.5, lambda s: z(s) - 0.95, STONE, n=b.pick(6, 3, 2))
+        m.arcade(b, [(u, v, HEAD, HEAD + 1.95) for u, v in gaps], first, last, 3.5, 3.5, lambda s: z(s) - 0.85, STONE, n=b.pick(6, 3, 2))
     if b.lod: return
     with b.part('walk'): m.run(b, [first - 0.5, *PIERS, last + 0.5], lambda s: [(-2.45, WALK - 0.3), (2.45, WALK - 0.3), (2.45, WALK), (-2.45, WALK)], 'paving')
 
 
 def ends(b, m):
-    """At each end a pier on the slope, a passage for the path and the wall behind it."""
-    z = m.z; top = lambda s: z(s) - 0.9
+    """At each end a pier on the slope with the stairs in it, a passage for the path and the wall behind it."""
+    z = m.z; top = lambda s: z(s) - 0.55; foot, door, half, steps = 589.9, 1.98, 0.85, 17
     with b.part('abutments'):
         for p, q, u, v in ((20.6, 28.9, 0.6, 16.4), (356.8, 364.6, 369.0, 385.6)):
-            c, d = (p + q) / 2, (u + v) / 2; m.tower(b, c, [(None, q - p + 0.2, 10.4), (z(c) - 0.95, q - p, 9.0)], STONE)
-            m.tower(b, d, [(None, v - u, 9.6), (z(d) - 0.95, v - u, 9.0)], STONE)
+            c, d = (p + q) / 2, (u + v) / 2; m.tower(b, d, [(None, v - u, 9.6), (z(d) - 0.6, v - u, 9.0)], STONE); h = z(c) - 0.6
+            if b.lod == 2: m.tower(b, c, [(None, q - p + 0.2, 10.4), (h, q - p, 9.0)], STONE)
+            else:
+                for e in (-1, 1): m.shaft(b, [(None, p - 0.1, q + 0.1, *sorted((e * half, e * 5.2))), (h, p, q, *sorted((e * half, e * 4.5)))], STONE)
+                x, y = (p, q) if v < p else (q, p); k = 1 if y > x else -1; at = lambda i: x + (y - x - 0.5 * k) * i / steps; rise = (WALK - foot) / steps
+                line = [w for i in range(steps) for w in ((at(i) + 0.001 * k, foot + rise * (i + 1)), (at(i + 1), foot + rise * (i + 1)))] + [(at(steps) + 0.001 * k, WALK - 0.05), (y, WALK - 0.05)] if b.lod == 0 else [(x, foot), (at(steps), WALK - 0.05), (y, WALK - 0.05)]
+                low = m.ground(c, 0, q - p, 2) - 2.5; roof = [(x, foot + door), (at(steps), WALK + door), (y, WALK + door)]
+                for up, down in ((line, [(s, low) for s, _ in line]), ([(s, h) for s, _ in roof], roof)): m.rib(b, *((up, down) if k > 0 else (up[::-1], down[::-1])), 0.002 - half, half - 0.002, STONE)  # (beside the walls, not in them: check.py looks for whole bodies)
             a, e = (v, p) if v < p else (q, u); m.arcade(b, [(a, e, 595.0, 595.0 + (e - a) / 2)], a - 0.3, e + 0.3, 4.45, 4.45, top, STONE, n=(8, 4, 2))
 
 

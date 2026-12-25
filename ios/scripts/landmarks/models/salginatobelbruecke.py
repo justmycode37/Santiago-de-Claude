@@ -45,6 +45,6 @@ def build(b):
             m.tower(b, s, [(foot, 0.16, 2.3), (top, 0.16, 2.3)], STONE, o=C, cap=False)
             for k in (-1, 1): m.tower(b, s, [(foot, 0.42, 0.3), (top, 0.42, 0.3)], STONE, o=C + k * 1.17, cap=False)
             for k in (-1, 1):                                      # (the brackets under the girder)
-                o0, o1 = sorted((C + k * 1.02, C + k * 1.32)); v = low(s); x = [(-0.95, 0), (-0.55, 0.12), (-0.21, 0.5), (0.21, 0.5), (0.55, 0.12), (0.95, 0)]; m.rib(b, [(s + p, v + 0.04) for p, _ in x], [(s + p, v - q) for p, q in x], o0, o1, STONE, ends=False)
+                o0, o1 = sorted((C + k * 1.02, C + k * 1.32)); x = [(-0.95, 0), (-0.55, 0.12), (-0.21, 0.5), (0.21, 0.5), (0.55, 0.12), (0.95, 0)]; m.rib(b, [(s + p, low(s + p) + 0.04) for p, _ in x], [(s + p, low(s + p) - q) for p, q in x], o0, o1, STONE, ends=False)
     with b.part('abutments'):
         m.tower(b, 1.6, [(None, 3.2, 4.0), (low(1.6) + 0.3, 3.2, 3.6)], STONE, o=C); m.tower(b, 134.2, [(None, 6.0, 5.2), (low(134.2) + 0.9, 6.0, 5.0)], STONE, o=-0.3)

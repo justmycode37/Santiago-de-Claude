@@ -117,7 +117,7 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
 - Many bridges are best made on GitHub's Linux machines, eight at once: a workflow that runs `fetch.py`, `make.py --parts` and `check.py` for each id and keeps `<id>.slm`
   and `passed/<id>.txt` as its result is enough, since all of the data is public.
 - Piers go 2.5 m into the drawn land. The land counts when faces seen from behind are looked for: nobody sees a pier's open foot through the ground, and from below one looks from 1.7 m over the land,
-  as high as that lies there. A thin thing's hole is lost in the mean of all sides, so the largest single place seen from one side counts, too. `make.py` names each place.
+  as high as that lies there, also in a passage; what shows only from there is not taken out as hidden. A thin thing's hole is lost in the mean of all sides, so the largest single place seen from one side counts, too. `make.py` names each place.
 - The houses under a bridge stay: `make.py` writes `"bridge": true` into the app's list for what stands for bridges, and the app then hides no building by its place, only by its number (`LandmarkIndex.Entry.covers`).
 - Look with `look_bridge.py <id>`: the scan unrolled along the bridge from the side, `--plan` from above, `--cross 165,172` a slice of it, `--piers --at 20` what stands 20 m under the deck, `--arch` the back of an arch
   as a curve, `--model` with the model's edges over it.
@@ -378,17 +378,17 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 
 | Bridge | Scan to model, median / 95 % | Deck to the line everything runs on, at most | Supports, all within 0.75 m | Triangles | Size | Open |
 |---|---|---|---|---|---|---|
-| `langwieser-viadukt` | 0.14 / 0.56 m (scan of 2020) | 2 cm | 11 | 5,202 / 2,468 / 767 | 35 kB | passed; the girders’ width and their cross-beams are from photos |
-| `wiesener-viadukt` | 0.12 / 0.53 m (scan of 2020) | 2 cm | 6 | 3,807 / 1,222 / 653 | 33 kB | passed; the ring’s thickness and the heads of the little arches are from photos; single points of overhead wires left out |
-| `sunnibergbruecke` | 0.16 / 0.43 m (scan of 2020) | 3 cm | 6 | 4,911 / 1,996 / 517 | 58 kB | passed; the road leans into the bend by up to 9 % in reality and is level across here, as is what runs on it; the cables’ places are measured at the two middle pylons and taken for the others |
-| `salginatobelbruecke` | 0.05 / 0.19 m (scan of 2020) | 1 cm | 7 | 1,441 / 451 / 289 | 13 kB | passed; the girder’s depth and the cross-walls’ edges are from photos |
-| `sitterviadukt` | 0.14 / 0.31 m (scan of 2024) | 2 cm | 9 | 5,904 / 2,391 / 958 | 50 kB | passed; the members’ thickness is read from the scan, to 5 cm |
-| `sitterviadukt-sbb` | 0.07 / 0.24 m (scan of 2024) | 2 cm | 6 | 3,447 / 973 / 487 | 20 kB | passed; the walk lies where the scan of 2024 has it, 0.2 – 0.4 m over the survey’s line (1C110C85), which is older |
-| `kreisviadukt-brusio` | 0.15 / 0.32 m (scan of 2020) | 1 cm | 8 | 4,504 / 1,628 / 658 | 42 kB | passed; the consoles under the trough are left out; the masts’ brackets are from photos |
-| `grandfey-viadukt` | 0.15 / 0.33 m (scan of 2024) | 1 cm | 8 | 7,864 / 3,020 / 600 | 37 kB | passed; the walk lies where the scan has it, 1.2 m over the survey’s line (9FC3B7C5); the stairs to it go up inside the end piers, their steps and doors have usual sizes; the columns’ heads and the walk’s underside are from photos |
-| `nydeggbruecke` | 0.13 / 0.40 m (scan of 2023) | 1 cm | 4 | 1,130 / 630 / 388 | 14 kB | passed; the consoles under the cornice and the stairs to the bear park are left out |
-| `untertorbruecke` | 0.09 / 0.27 m (scan of 2023) | 1 cm | 2 | 1,063 / 398 / 252 | 12 kB | passed; the noses’ form and the railing are from photos |
-| `eglisau-viadukt` | 0.20 / 0.41 m (scan of 2024) | 1 cm | 20 | 6,716 / 2,946 / 1,055 | 45 kB | passed; the twelfth arch on the right bank is buried in the dam and left out |
+| `langwieser-viadukt` | 0.14 / 0.56 m (scan of 2020) | 2 cm | 11 | 5,433 / 2,476 / 775 | 35 kB | passed; the girders’ width and their cross-beams are from photos |
+| `wiesener-viadukt` | 0.12 / 0.52 m (scan of 2020) | 2 cm | 6 | 4,250 / 1,251 / 653 | 34 kB | passed; the ring’s thickness and the heads of the little arches are from photos; single points of overhead wires left out |
+| `sunnibergbruecke` | 0.16 / 0.43 m (scan of 2020) | 3 cm | 6 | 5,127 / 2,009 / 708 | 61 kB | passed; the road leans into the bend by up to 9 % in reality and is level across here, as is what runs on it; the cables’ places are measured at the two middle pylons and taken for the others; they are white in reality and grey here, or nobody would see them on the light map |
+| `salginatobelbruecke` | 0.05 / 0.19 m (scan of 2020) | 1 cm | 7 | 1,443 / 466 / 296 | 14 kB | passed; the girder’s depth and the cross-walls’ edges are from photos |
+| `sitterviadukt` | 0.14 / 0.31 m (scan of 2024) | 2 cm | 9 | 6,239 / 2,401 / 968 | 51 kB | passed; the members’ thickness is read from the scan, to 5 cm |
+| `sitterviadukt-sbb` | 0.07 / 0.24 m (scan of 2024) | 2 cm | 6 | 3,767 / 986 / 495 | 21 kB | passed; the walk lies where the scan of 2024 has it, 0.2 – 0.4 m over the survey’s line (1C110C85), which is older |
+| `kreisviadukt-brusio` | 0.15 / 0.32 m (scan of 2020) | 1 cm | 8 | 4,672 / 1,634 / 662 | 42 kB | passed; the consoles under the trough are left out; the masts’ brackets are from photos |
+| `grandfey-viadukt` | 0.15 / 0.33 m (scan of 2024) | 2 cm | 8 | 8,844 / 3,115 / 601 | 39 kB | passed; the walk lies where the scan has it, 1.2 m over the survey’s line (9FC3B7C5); the stairs to it go up inside the end piers, their steps and doors have usual sizes; the columns’ heads and the walk’s underside are from photos |
+| `nydeggbruecke` | 0.13 / 0.37 m (scan of 2023) | 1 cm | 4 | 1,193 / 681 / 438 | 15 kB | passed; the consoles under the cornice and the stairs to the bear park are left out |
+| `untertorbruecke` | 0.09 / 0.27 m (scan of 2023) | 1 cm | 2 | 1,107 / 389 / 259 | 12 kB | passed; the noses’ form and the railing are from photos |
+| `eglisau-viadukt` | 0.20 / 0.41 m (scan of 2024) | 1 cm | 20 | 7,101 / 2,956 / 1,070 | 46 kB | passed; the twelfth arch on the right bank is buried in the dam and left out |
 
 The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `models/`.
 

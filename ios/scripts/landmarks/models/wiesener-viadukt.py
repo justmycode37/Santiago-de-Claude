@@ -32,7 +32,7 @@ def build(b):
     with b.part('main piers'):
         for s, a in MAIN: h = z(s) - 0.35; m.pier(b, s, h, a, 2 * 2.12, STONE, lean=(0.012, LEAN + 0.002))
     with b.part('main arch'):
-        n = b.pick(9, 5, 3); up, low = [], []
+        n = b.pick(14, 8, 4); up, low = [], []
         for x in [27.6 * math.sin(math.pi / 2 * t / n) for t in range(-n, n + 1)]:
             k = 0.04188 * x + 3.052e-5 * x ** 3; l = math.hypot(1, k); t = 2.0 + 0.6 * abs(x) / 27.6; up.append((MID + x, back(x))); low.append((MID + x - t * k / l, back(x) - t / l))
         if b.lod < 2: up = [(MID - 29.5, 1165), (MID - 29.5, 1169)] + up + [(MID + 29.5, 1169), (MID + 29.5, 1165)]; low = [(MID - 27.4, 1165), (MID - 26.3, 1168.4)] + low + [(MID + 26.3, 1168.4), (MID + 27.4, 1165)]
@@ -40,14 +40,14 @@ def build(b):
     with b.part('little arches'):
         for k in (-1, 1):
             row = [(u, v) if k < 0 else (2 * MID - v, 2 * MID - u) for u, v in LITTLE][::-k]; s0, s1 = (52.2, 72.5) if k < 0 else (2 * MID - 72.5, 107.3)
-            m.arcade(b, [(u, v, z((u + v) / 2) - 3.35, z((u + v) / 2) - 1.6) for u, v in row], s0, s1, WIDE, WIDE, top, STONE, lean=LEAN, n=(6, 4, 2))
+            m.arcade(b, [(u, v, z((u + v) / 2) - 3.35, z((u + v) / 2) - 1.6) for u, v in row], s0, s1, WIDE, WIDE, top, STONE, lean=LEAN, n=(6, 4, 2), ends=True)
             for (_, u), (v, _) in zip(row, row[1:]):
-                s = (u + v) / 2; x = abs(s - MID); foot = back(x + (v - u) / 2) - 0.15; h = 3.3; m.tower(b, s, [(foot, v - u + 0.1, 2 * (WIDE + LEAN * (z(s) - TOP - foot))), (z(s) - h, v - u, 2 * (WIDE + LEAN * (h - TOP)))], STONE, cap=False)
+                s = (u + v) / 2; x = abs(s - MID); foot = back(x + (v - u) / 2) - 0.15; h = 3.2; m.tower(b, s, [(foot, v - u + 0.1, 2 * (WIDE + LEAN * (z(s) - TOP - foot))), (z(s) - h, v - u, 2 * (WIDE + LEAN * (h - TOP)))], STONE, cap=False)
     if b.lod == 2: return
     with b.part('footbridge'):
         p = m.ways[1][3]; at = lambda s: p.cross(*m.line.at(s)); m.run(b, m.stations(b, m.s0, m.s1, more=[8]), lambda s: [(at(s)[0] - 0.45, at(s)[1] - 0.12), (at(s)[0] + 0.55, at(s)[1] - 0.12), (at(s)[0] + 0.55, at(s)[1]), (at(s)[0] - 0.45, at(s)[1])], 'paving')
         if b.lod == 0:
-            for i in range(41): s = 2.0 + i * 5.05; o, h = at(s); m.beam(b, (s, 1.85, h - 0.75), (s, o + 0.5, h - 0.2), 0.12, 0.14, 'steel', caps=False)
+            for i in range(41): s = 2.0 + i * 5.05; o, h = at(s); m.beam(b, (s, 1.85, h - 0.75), (s, o + 0.5, h - 0.2), 0.12, 0.14, 'steel')
         m.rail(b, 0.5, 205, lambda s: at(s)[0] + 0.55, 1.15, 2.5, z=lambda s: at(s)[1])
     with b.part('railing'):
         for o in (-2.08, 2.12): m.rail(b, 0.5, 205, o, 1.15, 2.5)

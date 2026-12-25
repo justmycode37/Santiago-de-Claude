@@ -45,10 +45,10 @@ def build(b):
         for c in PYLONS:
             for e in (-1, 1):
                 for r, n, a0, h0, i0 in ((-1, 9, 17.6, 3.85, 0), (1, 8, 19.0, 4.05, 0)):
-                    for i in range(n) if b.lod < 2 else (n - 1,):
+                    for i in range(n) if b.lod < 2 else (2, 5, n - 1):
                         a, h = a0 + 6.0 * i, h0 + 1.18 * i; s = c + e * a
                         if not 14.5 < s < 540.8: continue
-                        l, o, q = leg(h); p0 = (c + e * (l - 0.4), r * (o + q) / 2, z(c) + h * TOPS[c][r > 0] / 15.0 * (1 - l / a)); p1 = (s, r * 5.72, z(s) + 0.02); w = b.pick(0.15, 0.18, 0.5); m.stick(b, p0, p1, w, (0, r, 0.5), w, 'white-metal')
+                        l, o, q = leg(h); p0 = (c + e * (l - 0.4), r * (o + q) / 2, z(c) + h * TOPS[c][r > 0] / 15.0 * (1 - l / a)); p1 = (s, r * 5.72, z(s) + 0.02); w = b.pick(0.15, 0.24, 0.4); m.stick(b, p0, p1, w, (0, r, 0.5), w, 'steel')  # (white in reality; on the light map only a grey line shows)
     with b.part('abutments'):
         for s, k in ((13.4, 1), (541.6, -1)): m.tower(b, s, [(None, 2.6, 12.2), (z(s) - 0.4, 2.6, 12.0)], STONE)
     if b.lod: return

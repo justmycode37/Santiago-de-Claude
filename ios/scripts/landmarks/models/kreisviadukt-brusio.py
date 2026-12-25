@@ -18,7 +18,7 @@ def build(b):
     m = Bridge('kreisviadukt-brusio'); z = m.z; top = lambda s: z(s) - TOP
     with b.part('deck'): m.deck(b, 2.55, 2.6, 0.8, 'concrete', kerb=(0.0, 0.3), between='ballast', step=b.pick(3, 6, None), soffit=(lambda s: [(-2.55, 0.38), (-1.7, 0.5), (-1.7, 0.8), (1.9, 0.8), (1.9, 0.5), (2.6, 0.38)]) if b.lod == 0 else None)
     edges = [ENDS[0], *(s + k * HALF for s in SUPPORTS for k in (-1, 1)), ENDS[1]]; arches = list(zip(edges[::2], edges[1::2]))
-    with b.part('arches'): m.arcade(b, [(u, v, z((u + v) / 2) - CROWN - 0.98 * (v - u) / 2, z((u + v) / 2) - CROWN) for u, v in arches], ENDS[0] - 0.3, ENDS[1] + 0.3, LEFT, RIGHT, top, STONE, lean=LEAN, n=(14, 8, 4))
+    with b.part('arches'): m.arcade(b, [(u, v, z((u + v) / 2) - CROWN - 0.98 * (v - u) / 2, z((u + v) / 2) - CROWN) for u, v in arches], ENDS[0] - 0.3, ENDS[1] + 0.3, LEFT, RIGHT, top, STONE, lean=LEAN, n=(14, 8, 4), ends=True)
     with b.part('piers'):
         for i, s in enumerate(SUPPORTS):
             h = max(z((u + v) / 2) - CROWN - 0.98 * (v - u) / 2 for u, v in arches[i:i + 2]) + 0.02; g = m.ground(s, 0, 2 * HALF, 5) - 2.5; t = top(s); e = 0.022

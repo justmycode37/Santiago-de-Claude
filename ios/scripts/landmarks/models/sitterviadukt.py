@@ -59,7 +59,7 @@ def truss(b, m):
         ss = POSTS if b.lod < 2 else POSTS[::2]
         for e in (-1, 1):
             o0, o1 = e * W - 0.34, e * W + 0.34
-            m.rib(b, [(s, low(s) + 0.3) for s in ss], [(s, low(s) - 0.35) for s in ss], o0, o1, IRON); m.rib(b, [(s, upp(z, s) + 0.75) for s in (A, E)], [(s, upp(z, s) - 0.3) for s in (A, E)], o0, o1, IRON)
+            cs = [ss[0] - 0.35, *ss[1:-1], ss[-1] + 0.35]; m.rib(b, [(s, low(s) + 0.3) for s in cs], [(s, low(s) - 0.35) for s in cs], o0, o1, IRON); m.rib(b, [(s, upp(z, s) + 0.75) for s in (A, E)], [(s, upp(z, s) - 0.3) for s in (A, E)], o0, o1, IRON)
         if b.lod == 2:
             for e in (-1, 1):
                 for i, (p, q) in enumerate(zip(ss, ss[1:])): m.stick(b, (p, e * W, low(p)), (q, e * W, upp(z, q)), 0.6, (0, e, 0), 0.4, IRON); m.stick(b, (p, e * W, upp(z, p)), (q, e * W, low(q)), 0.6, (0, e, 0), 0.4, IRON)

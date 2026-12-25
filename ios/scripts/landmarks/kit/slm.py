@@ -10,8 +10,8 @@ ERRORS = (0.03, 0.35, 1.5)
 
 
 def visible(T, tick=None, foot=None, stand=None):
-    """Which triangles can be seen from anywhere above or level with them; with the foot also by somebody standing in a court."""
-    s = Scene(T); n = len(T); nr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); area = np.linalg.norm(nr, axis=1); nr /= area[:, None]; out = np.zeros(n, bool); rng = np.random.default_rng(3)
+    """Which triangles can be seen from anywhere above or level with them; with the foot also by somebody standing in a court; with `stand`, triangles of the land, by whoever stands on that, also in a passage under it all."""
+    s, eyes = Scene(T), None if stand is None else Eyes(stand).scene; n = len(T); nr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); area = np.linalg.norm(nr, axis=1); nr /= area[:, None]; out = np.zeros(n, bool); rng = np.random.default_rng(3)
     D = sphere(200); D = D[D[:, 2] > -0.8]
     for k, dirs in ((3, 14), (6, 30), (16, 90)):
         left = np.nonzero(~out)[0]
@@ -19,7 +19,11 @@ def visible(T, tick=None, foot=None, stand=None):
         r1, r2 = np.sqrt(rng.random((len(left), k))) * 0.96 + 0.02, rng.random((len(left), k)) * 0.96 + 0.02; A = T[left]
         P = A[:, None, 0] * (1 - r1)[..., None] + A[:, None, 1] * (r1 * (1 - r2))[..., None] + A[:, None, 2] * (r1 * r2)[..., None] + nr[left][:, None] * 0.004
         d = D[rng.integers(0, len(D), (len(left), k, dirs))]; dot = np.einsum('ikjc,ic->ikj', d, nr[left]); ok = dot > 0.05
-        o = np.broadcast_to(P[:, :, None], d.shape)[ok]; free = ~s.blocked(o, d[ok]); own = np.broadcast_to(np.arange(len(left))[:, None, None], ok.shape)[ok]
+        o = np.broadcast_to(P[:, :, None], d.shape)[ok]
+        if eyes is None: free = ~s.blocked(o, d[ok])
+        else:  # (or its ray comes by somebody's eyes before it meets anything; what it meets from behind is the body it goes through)
+            q, far, _, _ = s.hit(o, d[ok]); e, near, _, _ = eyes.hit(o, d[ok]); free = (q < 0) | (e >= 0) & (near < far) & ((nr[q] * d[ok]).sum(1) < 0)
+        own = np.broadcast_to(np.arange(len(left))[:, None, None], ok.shape)[ok]
         out[left[np.unique(own[free])]] = True
     return out | seen(T, s, foot=foot, stand=stand)
 
@@ -100,6 +104,7 @@ def level(b, ground=None, cull=True, foot=None, stand=None):
     """What a Builder made, ready to pack: corners, normals, materials, shade, tones, parts. foot: the height people stand at; stand: the land they stand on, of a bridge."""
     T, N, M, S, Q = b.triangles()
     if cull: k = visible(T, foot=foot, stand=stand); T, N, M, S, Q = T[k], N[k], M[k], S[k], Q[k]
+    if stand is not None and ground is not None: ground = ground - np.array([0, 0, 0.6])  # (at a bridge's ends the land lies as high as its deck, and would shade it as if it were buried)
     return dict(tris=T, normals=N, mat=M, tone=S, part=Q, shade=shade(T, N, ground))
 
 

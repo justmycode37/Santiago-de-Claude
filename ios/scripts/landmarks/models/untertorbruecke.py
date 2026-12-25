@@ -14,10 +14,10 @@ CUTS = (((20.0, 3.5), (21.2, 6.0), (22.7, 6.45), (23.5, 5.7), (25.3, 3.5)), ((20
 
 
 def build(b):
-    m = Bridge('untertorbruecke'); z = m.z; top = lambda s: z(s) - 0.5; line = m.line
+    m = Bridge('untertorbruecke'); z = m.z; top = lambda s: z(s) - 0.3; line = m.line
     with b.part('deck'): m.deck(b, 4.1, 3.9, 0.52, STONE, kerb=(0.08, 0.3), between='paving', soffit=(lambda s: [(-4.1, 0.22), (-3.78, 0.4), (-3.78, 0.52), (3.56, 0.52), (3.56, 0.4), (3.9, 0.22)]) if b.lod < 2 else None)
     with b.part('arches'):
-        m.arcade(b, [(u, v, WATER, c) for u, v, c in ARCHES], ARCHES[0][0] - 0.3, ARCHES[-1][1] + 0.3, LEFT, RIGHT, top, STONE, n=(16, 8, 5)); m.dam(b, m.s0, ARCHES[0][0], LEFT, RIGHT, top, STONE); m.dam(b, ARCHES[-1][1], m.s1, LEFT, RIGHT, top, STONE)
+        m.arcade(b, [(u, v, WATER, c) for u, v, c in ARCHES], ARCHES[0][0] - 0.3, ARCHES[-1][1] + 0.3, LEFT, RIGHT, top, STONE, n=(16, 8, 5), ends=True); m.dam(b, m.s0, ARCHES[0][0], LEFT, RIGHT, top, STONE); m.dam(b, ARCHES[-1][1], m.s1, LEFT, RIGHT, top, STONE)
     with b.part('piers'):
         for (_, u, _), (v, _, _) in zip(ARCHES, ARCHES[1:]): m.shaft(b, [(q, u - 0.1, v + 0.1, -LEFT, RIGHT) for q in (WATER - 3.2, WATER + 0.02)], STONE)
         for cut in CUTS:

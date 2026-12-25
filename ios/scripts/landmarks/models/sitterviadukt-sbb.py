@@ -3,14 +3,14 @@
 Published: five arches of 30 m, a sixth of 17 m inside the abutment, 207.86 m long, faced with Nagelfluh; the public walk of concrete beside it widened in 2022 – 2023 (de.wikipedia.org/wiki/Sitterviadukt_(SBB)).
 Measured: swissSURFACE3D 2024. Pier 3 stands free of trees and is measured from its footing to the deck: a ledge 21 m under the rails, an arch that is a half ellipse from there (29.8 × 18 m), its sides' lean;
 piers 2 and 4 agree with it, and the masts, which stand on the piers, give the other three. The deck's and the walk's edges, their railings.
-The walk lies at the rails' height in the scan; the survey's line of it, from before the rebuilding, 0.9 m lower.
+The walk lies at the rails' height in the scan, 0.2 – 0.4 m over the survey's line of it, which is from before the rebuilding.
 Not seen in any photo or scan: the undersides beside the walls (drawn sloping) and the arch in the abutment, whose place follows from the published length.
 Looked at, Wikimedia Commons: "Belastungsprobe Sitterviadukt", "ETH-BIB-Bruggen, St. Gallen, Sitterbrücke-LBS H1-011805" (Werner Friedli).
 Along the bridge: metres from the survey's eastern end of the southern track; across: to the right of it, where the walk is."""
 from kit.bridge import Bridge
 
 SUPPORTS = (22.6, 56.6, 90.7, 124.6, 158.7, 192.8)
-OFF_LINE = {'1C110C85': 'the walk was rebuilt in 2022 – 2023; the scan of 2024 has it 0.9 m higher than the survey'}
+OFF_LINE = {'1C110C85': 'the walk was rebuilt in 2022 – 2023; the scan of 2024 has it 0.2 – 0.4 m higher than the survey'}
 STONE, BAR = 'rubble', 'concrete'
 LEFT, RIGHT, LEAN = 4.95, 2.25, 0.0305                             # the walls at their upper edge
 SPRING, CROWN, TOP = 628.8, 646.9, 647.9
@@ -35,7 +35,7 @@ def build(b):
             m.shaft(b, [(q, s - 2.4, s + 2.4, *side(q, 0.25)) for q in (h - 0.7, h + 0.05)], STONE, bottom=True)
         m.shaft(b, [(None, 86.6, 94.6, -10.7, 7.8), (590.7, 86.8, 94.4, -10.6, 7.7)], BAR)
     with b.part('ends'):
-        m.dam(b, m.s0, SUPPORTS[0] + 2.05, LEFT, RIGHT, lambda s: TOP, STONE, (LEAN, LEAN)); m.dam(b, LAST[1], m.s1, LEFT, RIGHT, lambda s: TOP, STONE, (LEAN, LEAN))
+        m.dam(b, m.s0 + 0.05, SUPPORTS[0] + 2.05, LEFT, RIGHT, lambda s: TOP, STONE, (LEAN, LEAN)); m.dam(b, LAST[1], m.s1 - 0.05, LEFT, RIGHT, lambda s: TOP, STONE, (LEAN, LEAN))
         s = SUPPORTS[-1]; m.shaft(b, [(None, s - 2.1, s + 2.1, -LEFT - 0.6, RIGHT + 0.6), (CROWN - 8.0, s - 2.1, s + 2.1, -LEFT - 0.3, RIGHT + 0.3)], STONE)
     if b.lod == 2: return
     with b.part('railing'):
