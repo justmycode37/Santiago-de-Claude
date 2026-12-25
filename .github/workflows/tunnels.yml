@@ -25,7 +25,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -q numpy scipy
       - uses: actions/cache@v6
-        with: { path: kept/lines, key: tunnel-lines-2026-02-${{ matrix.of }} }
+        with: { path: kept/lines, key: "tunnel-lines-2026-02-${{ matrix.of }}" }
       - name: Measure
         run: mkdir -p kept/lines kept/land; time python -u ios/scripts/make-tunnels.py --cache kept/lines --kept kept/land --only ${{ matrix.of }}
       - uses: actions/upload-artifact@v4
