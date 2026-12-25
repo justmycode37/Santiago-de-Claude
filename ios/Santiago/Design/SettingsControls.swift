@@ -291,10 +291,10 @@ private struct SwitchKnob: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        Capsule().fill(isOn ? Palette.userBlue : Palette.spOff)
+        Capsule(style: .circular).fill(isOn ? Palette.userBlue : Palette.spOff)
             .frame(width: 51, height: 31)
             .overlay(alignment: .leading) {
-                Capsule().knob().frame(width: isPressed ? 33 : 27, height: 27).offset(x: isOn ? (isPressed ? 16 : 22) : 2)
+                Capsule(style: .circular).knob().frame(width: isPressed ? 33 : 27, height: 27).offset(x: isOn ? (isPressed ? 16 : 22) : 2)
             }
             .animation(still ? nil : WebCurve.spring.animation(0.3), value: isOn)
             .animation(still ? nil : .easeInOut(duration: 0.2), value: isPressed)
@@ -466,8 +466,8 @@ struct SetSlider: View {
         GeometryReader { g in
             let way = g.size.width - height, last = CGFloat(names.count - 1), at = drag ?? CGFloat(stop) / last
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.spRail).frame(height: height)
-                Capsule().fill(Palette.userBlue).frame(width: height + way * at, height: height)
+                Capsule(style: .circular).fill(Palette.spRail).frame(height: height)
+                Capsule(style: .circular).fill(Palette.userBlue).frame(width: height + way * at, height: height)
                 ForEach(names.indices, id: \.self) { i in
                     Circle().fill(.white).frame(width: 8, height: 8)
                         .overlay { if scheme == .light { Circle().inset(by: -0.75).stroke(Color(hex: 0x3C3C43, opacity: 0.35), lineWidth: 1.5) } }

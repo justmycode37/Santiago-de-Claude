@@ -205,7 +205,7 @@ private struct LiftSign: View {
         .font(.title2.bold())
         .padding(.horizontal, 18)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: Capsule())
+        .glassEffect(.regular, in: Capsule(style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Lift")
         .accessibilityValue("now at \(lift.now), to \(lift.to)")

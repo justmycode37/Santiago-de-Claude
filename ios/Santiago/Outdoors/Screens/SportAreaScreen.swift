@@ -214,7 +214,7 @@ private struct SlopesBar: View {
             }
         }
         .frame(height: 10)
-        .clipShape(Capsule())
+        .clipShape(Capsule(style: .circular))
         .padding(.horizontal, 16)
         .accessibilityHidden(true)
     }

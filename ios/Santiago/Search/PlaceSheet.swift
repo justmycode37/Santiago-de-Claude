@@ -98,7 +98,7 @@ private struct PlaceCardPhoto: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14), height = min(max(120, app.screen.size.height * 0.195), 168)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .circular), height = min(max(120, app.screen.size.height * 0.195), 168)
         PlaceImage(url: url, points: 420) { image in
             Color.clear
                 .frame(maxWidth: .infinity).frame(height: height)

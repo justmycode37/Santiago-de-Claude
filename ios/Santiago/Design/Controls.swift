@@ -74,8 +74,8 @@ struct FloatChipStyle: PrimitiveButtonStyle {
     private struct Look: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
             configuration.label.type(14.5, 600).foregroundStyle(Palette.accentInk).padding(.horizontal, 16).frame(minHeight: 36)
-                .surface(configuration.isPressed ? Palette.pressed : Palette.barBg, in: Capsule())
-                .contentShape(Capsule().inset(by: -4))
+                .surface(configuration.isPressed ? Palette.pressed : Palette.barBg, in: Capsule(style: .circular))
+                .contentShape(Capsule(style: .circular).inset(by: -4))
         }
     }
 }

@@ -23,8 +23,8 @@ struct SearchContent: View {
             .scrollIndicators(.hidden)
             .frame(maxHeight: height)
             .id(search.typed.isEmpty) // (what is typed is shown from its top)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .surface(in: RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .circular))
+            .surface(in: RoundedRectangle(cornerRadius: 18, style: .circular))
             .task(id: TypedSearch.announcement(search)) {
                 // what came is said once the typing rests
                 guard let said = TypedSearch.announcement(search), (try? await Task.sleep(for: .milliseconds(900))) != nil else { return }
@@ -57,7 +57,7 @@ struct MapPickHint: View {
             Button { search.leavePicking() } label: {
                 Text("Cancel").type(13.5, 600).foregroundStyle(Palette.barSecondary)
                     .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 26)
-                    .background(Palette.pressed, in: Capsule())
+                    .background(Palette.pressed, in: Capsule(style: .circular))
                     .contentShape(Rectangle().inset(by: -9))
             }
             .buttonStyle(PressFade())
@@ -65,7 +65,7 @@ struct MapPickHint: View {
         .padding(.leading, 16)
         .padding(.trailing, 6)
         .padding(.vertical, 5)
-        .surface(Palette.barBg, in: Capsule())
+        .surface(Palette.barBg, in: Capsule(style: .circular))
         .task { AccessibilityNotification.ScreenChanged().post() }
     }
 }

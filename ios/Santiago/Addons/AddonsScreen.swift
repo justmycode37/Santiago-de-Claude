@@ -118,7 +118,7 @@ private struct GetStyle: PrimitiveButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
             configuration.label.type(15, 600).lineLimit(1).foregroundStyle(Palette.accentInk)
                 .padding(.horizontal, 14).frame(minWidth: 72, minHeight: 32)
-                .background(Palette.spFill, in: Capsule())
+                .background(Palette.spFill, in: Capsule(style: .circular))
                 .contentShape(Rectangle().inset(by: -6))
                 .opacity(configuration.isPressed ? 0.55 : isEnabled ? 1 : 0.5)
         }

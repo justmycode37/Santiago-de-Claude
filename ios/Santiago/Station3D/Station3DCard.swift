@@ -197,7 +197,7 @@ private struct Station3DGuide: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(.fill.tertiary, in: Capsule())
+            .background(.fill.tertiary, in: Capsule(style: .continuous))
             if let n = store.pickNote { Text(n).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }
@@ -228,8 +228,8 @@ private struct BarButton: View {
                 .foregroundStyle(prominent ? Palette.onAccent : Palette.accentInk)
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule())
-                .contentShape(Capsule())
+                .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule(style: .continuous))
+                .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(PressFade())
     }

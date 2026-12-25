@@ -12,7 +12,7 @@ struct FollowCard: View {
     private var hasJourney: Bool { app.showsTrip || tracking.isTracking }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .circular)
         HStack(spacing: 10) {
             HStack(spacing: 10) {
                 LineBadge(ride.line, size: .large)

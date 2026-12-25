@@ -46,8 +46,8 @@ struct MapBar: View {
         tabs
             .frame(maxWidth: 304)
             .frame(height: Self.height)
-            .surface(in: RoundedRectangle(cornerRadius: 32))
-            .overlay { RoundedRectangle(cornerRadius: 32).stroke(Palette.hair, lineWidth: 0.5) }
+            .surface(in: RoundedRectangle(cornerRadius: 32, style: .circular))
+            .overlay { RoundedRectangle(cornerRadius: 32, style: .circular).stroke(Palette.hair, lineWidth: 0.5) }
             .overlay(alignment: .bottom) {
                 MapTopics(aimed: aimed, onRows: { rows = $0 }, choose: choose)
                     .scaleEffect(isOpen || isPulling || still ? 1 : 0.96, anchor: .bottom)
@@ -73,7 +73,7 @@ struct MapBar: View {
     private var tabs: some View {
         HStack(spacing: 0) { ForEach(Tab.allCases, id: \.self) { sign($0).frame(maxWidth: .infinity, maxHeight: .infinity) } }
             .background(alignment: .leading) { cursor }
-            .contentShape(RoundedRectangle(cornerRadius: 32))
+            .contentShape(RoundedRectangle(cornerRadius: 32, style: .circular))
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.area)).onChanged(moved).onEnded(ended))
             .accessibilityRepresentation {
                 HStack { ForEach(Tab.allCases, id: \.self) { tab in Button(tab.name) { tapped(tab) }.accessibilityAddTraits(tab == current ? .isSelected : []) } }
@@ -83,14 +83,14 @@ struct MapBar: View {
     /// The grey ground under the one that is chosen, and over it its name while a finger is on it.
     private var cursor: some View {
         let isTouched = drag.map { $0.axis == .pending && !$0.isHeld } ?? false
-        return RoundedRectangle(cornerRadius: 26).fill(Palette.rowBg)
+        return RoundedRectangle(cornerRadius: 26, style: .circular).fill(Palette.rowBg)
             .padding(.vertical, 7)
             .padding(.horizontal, 10)
             .scaleEffect(x: isAcross && !still ? 1.09 : 1, y: isAcross && !still ? 1.04 : 1)
             .animation(WebCurve.spring.animation(0.2), value: isAcross)
             .overlay(alignment: .top) {
                 Text(selected.name).type(13, 600).foregroundStyle(Palette.barBg).lineLimit(1).fixedSize().padding(.horizontal, 12).padding(.vertical, 8)
-                    .surface(Palette.barText, in: RoundedRectangle(cornerRadius: 20))
+                    .surface(Palette.barText, in: RoundedRectangle(cornerRadius: 20, style: .circular))
                     .alignmentGuide(.top) { $0.height + 6 }
                     .offset(y: isAcross || isTouched ? 0 : 4)
                     .opacity(isAcross || isTouched ? 1 : 0)
@@ -289,12 +289,12 @@ private struct MapTopics: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(height, max(0, most - 56)))
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .circular))
         }
         .foregroundStyle(Palette.barText)
         .padding(EdgeInsets(top: 4, leading: 6, bottom: 8, trailing: 6))
-        .surface(in: RoundedRectangle(cornerRadius: 25))
-        .overlay { RoundedRectangle(cornerRadius: 25).stroke(Palette.hair, lineWidth: 0.5) }
+        .surface(in: RoundedRectangle(cornerRadius: 25, style: .circular))
+        .overlay { RoundedRectangle(cornerRadius: 25, style: .circular).stroke(Palette.hair, lineWidth: 0.5) }
         .onChange(of: frames, initial: true) { _, now in onRows(now) }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { app.menu = .closed }
@@ -312,8 +312,8 @@ private struct MapTopics: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(minHeight: 50)
-        .background(isAimed ? Palette.rowBg : .clear, in: RoundedRectangle(cornerRadius: 17))
-        .overlay { if isAimed { RoundedRectangle(cornerRadius: 17).strokeBorder(Palette.accentInk, lineWidth: 1.5) } }
+        .background(isAimed ? Palette.rowBg : .clear, in: RoundedRectangle(cornerRadius: 17, style: .circular))
+        .overlay { if isAimed { RoundedRectangle(cornerRadius: 17, style: .circular).strokeBorder(Palette.accentInk, lineWidth: 1.5) } }
         .modifier(Framed(topic: topic, frames: $frames))
     }
 

@@ -177,7 +177,7 @@ struct SheetGrip: View {
 
     var body: some View {
         Button(action: action) {
-            Capsule().fill(kind == .home ? Color(hex: 0x9DA5B0) : Palette.handle).frame(width: 40, height: 4)
+            Capsule(style: .circular).fill(kind == .home ? Color(hex: 0x9DA5B0) : Palette.handle).frame(width: 40, height: 4)
                 .frame(maxWidth: .infinity).frame(height: kind.grip)
                 .contentShape(Rectangle())
         }
