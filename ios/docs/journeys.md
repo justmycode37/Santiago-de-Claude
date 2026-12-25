@@ -116,7 +116,7 @@ Such a walk begins and ends where the trains stand (`Station3DPoint.isSpot`: the
 leads along the platform to the stairs or the head of the station and along the next one. Asked for the platforms as a whole, the model gives the way between their nearest ends: in Lucerne
 30 m at the head building, with both trains' lines ending 200 m away, and a minute where it takes two. The metres and minutes of the row are those of the way that is drawn. The 3D view, AR
 and the directions have the same two ends; once the coaches are known, the 3D view leads from door to door instead. Which coach is best is still asked for the platform as a whole.
-On the map `JourneyMapParts` adds the last steps between the platform's edge and the train on its track, up to 6 m; what is further apart stays apart, as a line there would cross other tracks.
+On the map `JourneyMapParts` adds the last steps between the platform's edge and the train on its track, up to 9 m; what is further apart stays apart, as a line there would cross other tracks.
 As soon as the traveller's position is known, the walk that is followed starts there ([live.md](live.md)).
 
 The live times never wait for a walk: where a platform has moved, its way is worked out beside them (`rerouteBeside`), one round after the other. `reroute` waits four seconds for the model,

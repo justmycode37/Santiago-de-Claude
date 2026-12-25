@@ -142,8 +142,8 @@ nonisolated struct JourneyMapParts: Sendable {
         go(to: progress)
     }
 
-    /// Further apart than this a ride and a walk are not linked: a line there would lead over other tracks.
-    static let linkM = 6.0
+    /// Further apart than this a ride and a walk are not linked: a line there would lead over other tracks. (From the middle of a wide platform it is up to 7 m to its own track.)
+    static let linkM = 9.0
 
     /// The step from the train to the platform and onto the next one: the journey is one line. (A walk ends at the platform's edge, a train's line on its track.)
     /// - Parameter fromTraveller: the walks that start where the traveller is, not at a ride
