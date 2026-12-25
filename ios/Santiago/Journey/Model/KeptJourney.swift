@@ -21,8 +21,8 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
     init?(_ t: JourneyTimeline, at: Date = AppClock.now, withLive: Bool = false) {
         guard let record = try? t.journey.api.serializedData() else { return nil }
         (rides, self.at, self.record, via, extraMin) = (t.journey.ridesKey, at, record, t.via, t.extraMin)
-        // (a walk to a platform that has moved since is none to go on with: it is asked for again)
-        let old = Set(!withLive ? [] : t.steps.indices.filter { i in t.steps[i].isFoot && t.hasMovedPlatform(i) && (!t.steps[i].routed || t.steps[i].reroute != nil) }
+        // (a walk that was for another platform than now, or from where they stood, is none to go on with: it is asked for again)
+        let old = Set(!withLive ? [] : t.steps.indices.filter { i in t.steps[i].isFoot && (t.steps[i].parts == nil || (t.hasMovedPlatform(i) && t.steps[i].reroute != nil)) }
             .compactMap { JourneyStations.part(ofStep: $0, in: t) })
         walks = t.journey.engineWalks.keys.reduce(into: [:]) { out, p in if !old.contains(p) { out[p] = try? t.journey.parts[p].walk?.serializedData() } }
         guard withLive else { return }
