@@ -306,6 +306,22 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `landquart` | Bahnhof Landquart | surveyed twice, once with a broken id |
 | `davos-platz` | Bahnhof Davos Platz | surveyed only as a loose roof (`046E3479`) |
 
+**Group 8: bridges** (see “Bridges” above)
+
+| id | What | To look for |
+|---|---|---|
+| `langwieser-viadukt` | Langwieser Viadukt (1914) | the first great railway bridge of reinforced concrete: an arch of 100 m on two ribs, slim piers of two legs with bars |
+| `wiesener-viadukt` | Wiesener Viadukt (1909) | an arch of 55 m of stone, 88 m over the Landwasser; the footbridge hangs on its southern side |
+| `sunnibergbruecke` | Sunnibergbrücke, Klosters (1998) | four pairs of legs that lean outwards, one plane of cables on each side, the bend |
+| `salginatobelbruecke` | Salginatobelbrücke, Schiers (1930) | Maillart’s hollow box with three hinges, thickest in the quarters |
+| `sitterviadukt` | Sitterviadukt of the SOB, St. Gallen (1910) | the fish-belly truss of 120 m between arches of stone, 99 m high |
+| `sitterviadukt-sbb` | Sitterviadukt of the SBB (1925) | five arches of 30 m, the public walk beside the tracks |
+| `kreisviadukt-brusio` | Kreisviadukt Brusio (1908) | the open spiral: nine arches, 7 % |
+| `grandfey-viadukt` | Grandfey-Viadukt, Fribourg (1927) | seven great arches with columns on them, the walk under the tracks |
+| `nydeggbruecke` | Nydeggbrücke, Bern (1844) | a round arch of 46 m; the customs houses are surveyed buildings |
+| `untertorbruecke` | Untertorbrücke, Bern (1489) | three arches of sandstone, cutwaters up to the road |
+| `eglisau-viadukt` | Railway bridge of Eglisau (1897) | a truss of 90 m over the Rhine, twenty arches of 15 m |
+
 ★ great budget. Within each group the first are the most important.
 
 ## State
@@ -355,5 +371,21 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `geneve-cornavin` | 0.05 / 0.45 m (scan of 2025) | 0.20 m | 7,543 / 1,252 / 467 | 38 kB | swisstopo; photo in `views/geneve-cornavin.json` | passed; side towards the tracks and the ground floor there assumed; the long canopy, the yard roofs and the link to the platform roof are not in the survey |
 | `zuerich-stadelhofen` | 0.05 / 0.31 m (scan of 2024) | 0.14 m | 19,425 / 3,032 / 509 | 138 kB | swisstopo; photos named in the model | passed; the undersides beyond the photos assumed; the stretch of the glass roof under building work in 2024 drawn like the rest |
 | `neuchatel` | 0.07 / 0.51 m (scan of 2025) | 0.20 m | 5,972 / 1,140 / 278 | 36 kB | swisstopo; photos named in the model | passed; the walls towards the court and under the platform roof (windows assumed) assumed |
+
+| Bridge | Scan to model, median / 95 % | Deck to the line everything runs on, at most | Supports, all within 0.75 m | Triangles | Size | Open |
+|---|---|---|---|---|---|---|
+| `langwieser-viadukt` | 0.14 / 0.56 m (scan of 2020) | 2 cm | 11 | 5,202 / 2,468 / 767 | 35 kB | passed; the girders’ width and their cross-beams are from photos |
+| `wiesener-viadukt` | 0.12 / 0.53 m (scan of 2020) | 2 cm | 6 | 3,807 / 1,222 / 653 | 33 kB | passed; the ring’s thickness and the heads of the little arches are from photos; single points of overhead wires left out |
+| `sunnibergbruecke` | 0.16 / 0.43 m (scan of 2020) | 3 cm | 6 | 4,911 / 1,996 / 517 | 58 kB | passed; the road leans into the bend by up to 9 % in reality and is level across here, as is what runs on it; the cables’ places are measured at the two middle pylons and taken for the others |
+| `salginatobelbruecke` | 0.05 / 0.19 m (scan of 2020) | 1 cm | 7 | 1,441 / 451 / 289 | 13 kB | passed; the girder’s depth and the cross-walls’ edges are from photos |
+| `sitterviadukt` | 0.14 / 0.31 m (scan of 2024) | 2 cm | 9 | 5,904 / 2,391 / 958 | 50 kB | passed; the members’ thickness is read from the scan, to 5 cm |
+| `sitterviadukt-sbb` | 0.07 / 0.24 m (scan of 2024) | 2 cm | 6 | 3,447 / 973 / 487 | 20 kB | passed; the walk lies where the scan of 2024 has it, 0.9 m over the survey’s line (1C110C85), which is older; the arch inside the abutment is left out |
+| `kreisviadukt-brusio` | 0.15 / 0.32 m (scan of 2020) | 1 cm | 8 | 4,504 / 1,628 / 658 | 42 kB | passed; the consoles under the trough are left out; the masts’ brackets are from photos |
+| `grandfey-viadukt` | 0.15 / 0.33 m (scan of 2024) | 1 cm | 8 | 7,864 / 3,020 / 600 | 37 kB | passed; the walk lies where the scan has it, 1.2 m over the survey’s line (9FC3B7C5); the columns’ heads and the walk’s underside are from photos |
+| `nydeggbruecke` | 0.13 / 0.40 m (scan of 2023) | 1 cm | 4 | 1,130 / 630 / 388 | 14 kB | passed; the consoles under the cornice and the stairs to the bear park are left out |
+| `untertorbruecke` | 0.09 / 0.27 m (scan of 2023) | 1 cm | 2 | 1,063 / 398 / 252 | 12 kB | passed; the noses’ form and the railing are from photos |
+| `eglisau-viadukt` | 0.20 / 0.41 m (scan of 2024) | 1 cm | 20 | 6,716 / 2,946 / 1,055 | 45 kB | passed; the twelfth arch on the right bank is buried in the dam and left out |
+
+The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `models/`.
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.
