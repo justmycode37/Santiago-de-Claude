@@ -1052,25 +1052,25 @@ final class JourneyStoreTests: XCTestCase {
         func end(_ name: String, _ latitude: Double) -> JourneyEnd { JourneyEnd(title: name, latitude: latitude, longitude: 7.5) }
         func now() -> [String] { store.vias.map { "\($0.place.title) \($0.stayS / 60)" } }
         engine.meta?.features = ["via", "via_place"]
-        for (i, name) in ["A", "B", "C", "D"].enumerated() { store.putVia(end(name, 47 + Double(i) / 100), at: store.vias.count) }
+        for (i, name) in ["A", "B", "C", "D"].enumerated() { store.vias.put(end(name, 47 + Double(i) / 100), at: store.vias.count) }
         XCTAssertEqual(now(), ["A 0", "B 0", "C 0"], "three at most")
-        store.setStay(600, at: 1)
-        store.moveVia(at: 1, to: 0)
+        store.vias.setStay(600, at: 1)
+        store.vias.move(at: 1, to: 0)
         XCTAssertEqual(now(), ["B 10", "A 0", "C 0"], "a stop takes its stay with it")
-        store.moveVias([0], to: 3)
+        store.vias.move([0], before: 3)
         XCTAssertEqual(now(), ["A 0", "C 0", "B 10"], "a list counts the places before it is taken out")
-        store.moveVias([2], to: 1)
+        store.vias.move([2], before: 1)
         XCTAssertEqual(now(), ["A 0", "B 10", "C 0"])
-        store.putVia(end("E", 47.2), at: 1)
+        store.vias.put(end("E", 47.2), at: 1)
         XCTAssertEqual(now(), ["A 0", "E 10", "C 0"], "another place has the stay of the one before")
-        store.putVia(end("A", 47), at: 2)
-        XCTAssertEqual(Set(store.viaRows.map(\.id)).count, 3, "a place that is on the way twice has two rows")
-        store.removeVia(at: 0)
-        store.moveVia(at: 0, to: 5)
-        store.removeVia(at: 7)
+        store.vias.put(end("A", 47), at: 2)
+        XCTAssertEqual(Set(store.vias.rows.map(\.id)).count, 3, "a place that is on the way twice has two rows")
+        store.vias.drop(at: 0)
+        store.vias.move(at: 0, to: 5)
+        store.vias.drop(at: 7)
         XCTAssertEqual(now(), ["E 10", "A 0"])
-        store.removeVia(at: 0)
-        store.removeVia(at: 0)
+        store.vias.drop(at: 0)
+        store.vias.drop(at: 0)
         XCTAssertNil(store.via)
     }
 

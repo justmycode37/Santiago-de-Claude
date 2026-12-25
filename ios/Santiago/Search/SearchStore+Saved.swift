@@ -201,7 +201,7 @@ extension SearchStore {
             if let place { guard fill(start: true, with: place) else { return false } } else { app.from = nil }
             app.journeys.startPicked()
         case .to: guard let place, fill(start: false, with: place) else { return false }
-        case .via(let i): if let place { app.journeys.putVia(JourneyEnd(place), at: i) } else { app.journeys.removeVia(at: i) }
+        case .via(let i): if let place { app.journeys.vias.put(JourneyEnd(place), at: i) } else { app.journeys.vias.drop(at: i) }
         }
         return true
     }
