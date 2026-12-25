@@ -100,6 +100,7 @@ In the background the app gets time only through location updates, so whatever h
   Unlike on the web, closing the trip's page or planning another trip does not take it back: it ends when it has come, with its bell, with another one, or
   when its trip starts. Until then **Now** has a line for it below the cards (`LeaveReminders`): where to and when to leave; a tap opens the trip, the ✕ takes it back.
   With the app out of sight it stays at the time last known.
+- **The last way home**: half an hour before it is time to leave, where "Remind me" was tapped on its line on Now ([now.md](now.md), "The last way home"). A tap plans it.
 - **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
   if the app is ended. Once it has come and the arrival is then at least five minutes later than it said (a train that stands on open track), it is booked again, and says the new time.
   The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
