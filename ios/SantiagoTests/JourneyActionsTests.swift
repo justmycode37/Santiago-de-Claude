@@ -39,7 +39,28 @@ final class JourneyActionsTests: XCTestCase {
         let m = Fx.call(2, "M_x~y", id: "st:Parentch:1:sloid:2000", label: "2", arr: Fx.at(20)), m2 = Fx.call(1, "M_x~y", id: "st:Parentch:1:sloid:2000", label: "3", dep: Fx.at(25))
         let z = Fx.call(2, "Z", id: "st:Parentch:1:sloid:3000", label: "4", arr: Fx.at(50))
         let url = try XCTUnwrap(TicketLink.url(for: Journey(Fx.journey("c", [Fx.ride("t1", line: Fx.ic, headsign: "M", from: a, to: m), Fx.ride("t2", line: Fx.ic, headsign: "Z", from: m2, to: z)]))))
-        XCTAssertTrue(url.absoluteString.contains("stops=A_I8501000%7EZ_I8503000"))
+        XCTAssertEqual(url.absoluteString, "https://www.sbb.ch/en?stops=A_I8501000%7EM+x+y_I8502000%7EZ_I8503000&day=2026-12-08&time=12_05&moment=dep&via=true")
+    }
+
+    /// Oberdiessbach–Zug by Bern and Zürich: SBB's first connection leaves in the same minute, by Luzern, for another price.
+    func testATicketWithChangesIsAskedForByTheWayOfTheJourney() throws {
+        func at(_ name: String, _ id: Int, dep: Int) -> Kante_V1_StopCall { Fx.call(1, name, id: "st:Parentch:1:sloid:\(id)", label: "1", dep: Fx.at(dep)) }
+        func to(_ name: String, _ id: Int, arr: Int) -> Kante_V1_StopCall { Fx.call(2, name, id: "st:Parentch:1:sloid:\(id)", label: "1", arr: Fx.at(arr)) }
+        let trains = [Fx.ride("t1", line: Fx.ic, headsign: "", from: at("Oberdiessbach", 8255, dep: 5), to: to("Konolfingen", 8202, arr: 11)),
+                      Fx.ride("t2", line: Fx.ic, headsign: "", from: at("Konolfingen", 8202, dep: 19), to: to("Bern", 7000, arr: 39)),
+                      Fx.ride("t3", line: Fx.ic, headsign: "", from: at("Bern", 7000, dep: 43), to: to("Zürich HB", 3000, arr: 100))]
+        let url = try XCTUnwrap(TicketLink.url(for: Journey(Fx.journey("c", trains))))
+        XCTAssertEqual(url.path(), "/en")
+        XCTAssertTrue(url.absoluteString.contains("stops=Oberdiessbach_I8508255%7EKonolfingen_I8508202%7EBern_I8507000%7EZ%C3%BCrich+HB_I8503000&"), url.absoluteString)
+        XCTAssertTrue(url.absoluteString.hasSuffix("&via=true"))
+    }
+
+    /// From a tram to a train there is a choice too, but no way to name.
+    func testATramBeforeTheTrainIsNoVia() throws {
+        let a = Fx.call(1, "A", id: "st:Parentch:1:sloid:1000", label: "1", dep: Fx.at(5)), b = Fx.call(2, "B", id: "st:Parentch:1:sloid:2000", label: "2", arr: Fx.at(20))
+        let b2 = Fx.call(1, "B", id: "st:Parentch:1:sloid:2000", label: "3", dep: Fx.at(25)), z = Fx.call(2, "Z", id: "st:Parentch:1:sloid:3000", label: "4", arr: Fx.at(50))
+        let url = try XCTUnwrap(TicketLink.url(for: Journey(Fx.journey("c", [Fx.ride("t1", line: Fx.tram9, headsign: "B", from: a, to: b), Fx.ride("t2", line: Fx.ic, headsign: "Z", from: b2, to: z)]))))
+        XCTAssertEqual(url.absoluteString, "https://www.sbb.ch/en?stops=A_I8501000%7EZ_I8503000&day=2026-12-08&time=12_05&moment=dep")
     }
 
     func testStopIDsAreSevenDigits() {

@@ -11,7 +11,7 @@ nonisolated struct FareSubject: Equatable, Sendable {
     }
 }
 
-/// What the journey costs, over the ticket button: "CHF 12.40  Half Fare · 2nd class"; with trip history on and no live fare, quietly, what was paid
+/// What the journey costs, over the ticket button: "CHF 12.40  Half Fare · 2nd class", with and without where nobody has said which; with trip history on and no live fare, quietly, what was paid
 /// the last time. Nothing where no fare is certain. It opens the details (`FareSheet`).
 struct FarePrice: View {
     let journey: Journey
@@ -20,8 +20,8 @@ struct FarePrice: View {
     @Environment(FareStore.self) private var fares
 
     var body: some View {
-        let half = fares.profile.hasHalfFare == true
-        if let shown = FareQuote.shown(quote, saved: saved(half: half), halfFare: half) {
+        let half = fares.profile.hasHalfFare
+        if let shown = FareQuote.shown(quote, saved: saved(half: half == true), halfFare: half) {
             Button { isOpen = true } label: {
                 Text("\(Text(verbatim: shown.price).fontWeight(shown.isSaved ? .regular : .semibold).monospacedDigit())  \(Text(verbatim: shown.rate).foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.secondary)))")
                     // (two lines with large text: what it is reduced by is always read)
