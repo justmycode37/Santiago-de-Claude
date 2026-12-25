@@ -3,6 +3,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// The page a screen is on: on the map it stands in the sheet, on the others it fills the screen.
     @Entry var page = AppPage.map
+    /// What a photo grows in from a page to the card opened from it.
+    @Entry var photoZoom: Namespace.ID?
 }
 
 /// Now or Explore with what is opened from it: a navigation of its own (`app.paths[page]`).
@@ -12,6 +14,7 @@ struct PageStack<Root: View>: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @State private var behind = PageBehind()
+    @Namespace private var zoom
 
     var body: some View {
         NavigationStack(path: Binding { app.paths[page] } set: { app.paths[page] = $0 }) {
@@ -30,6 +33,7 @@ struct PageStack<Root: View>: View {
         }
         .background(Palette.sheet.ignoresSafeArea())
         .environment(\.page, page)
+        .environment(\.photoZoom, zoom)
         .onChange(of: app.isBehind(page), initial: true) { _, now in behind.isBehind = now }
     }
 }

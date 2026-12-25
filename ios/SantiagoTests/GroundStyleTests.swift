@@ -9,11 +9,12 @@ import Testing
 /// The flat map's style and swisstopo's vector tiles, as the ground of the world reads them.
 @MainActor struct GroundStyleTests {
     /// A tile with one layer "transportation" of one line and one area, in the format of vector tiles.
-    static func tile(_ key: String = "class", _ value: String = "motorway") -> Data {
+    /// - Parameter line: where it begins, and each step from there
+    static func tile(_ key: String = "class", _ value: String = "motorway", line way: [(Int, Int)] = [(10, 20), (5, 0), (-3, 7)]) -> Data {
         func number(_ v: UInt64) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7 } while v > 0; return out }
         func field(_ n: UInt64, _ b: [UInt8]) -> [UInt8] { number(n << 3 | 2) + number(UInt64(b.count)) + b }
         func zig(_ v: Int) -> [UInt8] { number(UInt64(bitPattern: Int64(v << 1 ^ v >> 63))) }
-        let line = field(2, [0, 0, 1, 1]) + [0x18, 2] + field(4, number(9) + zig(10) + zig(20) + number(2 << 3 | 2) + zig(5) + zig(0) + zig(-3) + zig(7))
+        let steps = way.dropFirst().flatMap { zig($0.0) + zig($0.1) }, line = field(2, [0, 0, 1, 1]) + [0x18, 2] + field(4, number(9) + zig(way[0].0) + zig(way[0].1) + number(UInt64(way.count - 1) << 3 | 2) + steps)
         let area = field(2, [0, 2]) + [0x18, 3] + field(4, number(9) + zig(0) + zig(0) + number(3 << 3 | 2) + zig(8) + zig(0) + zig(0) + zig(8) + zig(-8) + zig(0) + number(15))
         let point = [0x18, 1] + field(4, number(9) + zig(1) + zig(1))
         let layer = field(1, Array("transportation".utf8)) + field(2, line) + field(2, area) + field(2, point) + field(3, Array(key.utf8)) + field(3, Array("layer".utf8))

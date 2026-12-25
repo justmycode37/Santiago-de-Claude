@@ -529,7 +529,8 @@ struct VehicleLayoutTests {
             layout.tunnels = t
             let v = train("a", VehicleHop(from: from, to: to, dep: 0, arr: 100, nextSeq: 2, frac: f, t: 100 * f, way: way(from, to), mode: .rail))
             layout.step([v], at: 100 * f, clock: 0)
-            return try #require(layout.place([v], clock: 0) { _, _ in .yes }.first).tunnel
+            // (its carriages, and the mark it is from far away)
+            return try #require(layout.place([v], clock: 0) { _, _ in .yes }.first).tunnel + [layout.isUnder(v)]
         }
         for f in [0.35, 0.5, 0.65] {
             #expect(try under(RailTunnels(trains: trains, open: open), at(200, -6), at(800, 6), f: f).allSatisfy { !$0 }, "above, \(f)")

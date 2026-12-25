@@ -302,7 +302,7 @@ import Testing
 
     // MARK: The land in the app
 
-    static func overview() throws -> LandOverview {
+    nonisolated static func overview() throws -> LandOverview {
         if let o = LandOverview.app { return o }
         let file = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { $0 + "/Map/land-overview.bin" } ?? ""
         return try #require(LandOverview(Data(contentsOf: URL(filePath: file))))

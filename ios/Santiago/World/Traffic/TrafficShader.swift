@@ -85,9 +85,12 @@ enum TrafficShader {
 
     struct Seen { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
 
-    /// A model from far away: its pictures on the box; `plain` as long as they are not there. Or the rubber between two cars.
+    /// The rubber between two cars, and the bar a cabin hangs on.
+    inline float3 jointed(constant World& w, float3 n) { return (w.dark > 0 ? float3(0.15, 0.155, 0.16) : float3(0.30, 0.31, 0.32)) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz))); }
+
+    /// A model from far away: its pictures on the box; `plain` as long as they are not there.
     inline float3 pictured(constant World& w, Out in, float3 n, float3 plain, Car m, Pages pages) {
-        if (in.flags & kJoint || in.along > in.len) return (w.dark > 0 ? float3(0.15, 0.155, 0.16) : float3(0.30, 0.31, 0.32)) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz)));
+        if (in.along > in.len) return jointed(w, n);
         float turn = in.flags & kTurned ? -1 : 1;
         // Along it from its own rear, across to its left, and down from the roof: 0…1.
         float3 at = float3(turn * (in.along / in.len - 0.5) + 0.5, 0.5 - turn * in.right / in.width, (1 - in.high) * m.size.z / (m.size.z - m.size.w));
@@ -119,7 +122,7 @@ enum TrafficShader {
         float band = smoothstep(0.44 - up, 0.44 + up, in.high) * (1 - smoothstep(0.76 - up, 0.76 + up, in.high)) * (1 - isRoof);
         if (!(in.flags & kCabRear)) band *= smoothstep(0.7 - on, 0.7 + on, in.along);
         if (!(in.flags & kCabFront)) band *= 1 - smoothstep(in.len - 0.7 - on, in.len - 0.7 + on, in.along);
-        if (in.flags & kDisc) band = 0;
+        if (in.flags & (kDisc | kJoint)) band = 0;
         c = mix(c, float3(0.08), 0.5 * band);
         for (int k = 0; k < 4; k++) if (in.doors[k] >= 0 && !isModel) {
             float d = (1 - smoothstep(0.65 - on, 0.65 + on, abs(in.along - in.doors[k]))) * smoothstep(0.08 - up, 0.08 + up, in.high) * (1 - smoothstep(0.8 - up, 0.8 + up, in.high));
@@ -128,7 +131,8 @@ enum TrafficShader {
         // The joint to the next part.
         if (!(in.flags & (kCabFront | kDisc))) c *= mix(1.0, 0.55, smoothstep(in.len - on, in.len + on, in.along));
         float there = in.there;
-        if (isModel) c = pictured(w, in, n, c, cars[(in.flags >> 16) - 1], pages);
+        if (hidden == 0 && in.flags & kJoint) c = jointed(w, n);
+        else if (isModel) c = pictured(w, in, n, c, cars[(in.flags >> 16) - 1], pages);
         if (hidden > 0) {
             // Much paler: near one of the map's greys, that of no roof and no street, with a fifth of the line's colour. A dark line and a bright one are as easy to find.
             float grey = mix(dot(c, float3(0.3, 0.59, 0.11)), w.dark > 0 ? 0.54 : 0.55, 0.75);
@@ -136,7 +140,7 @@ enum TrafficShader {
             // (one strength for all, also for those that are only half there in the open; those that step back stay as faint as they are)
             if (!(in.flags & kAside)) there = min(1.0, in.flags & kFaded ? 2 * there : there) * hidden;
         }
-        return { softly(hazed(w, c, in.p), isModel ? 0 : 0.35), samplesOf(there, in.at) & partOf(in.mix, in.at) };
+        return { softly(hazed(w, c, in.p), isModel || in.flags & kJoint ? 0 : 0.35), samplesOf(there, in.at) & partOf(in.mix, in.at) };
     }
     """
 }

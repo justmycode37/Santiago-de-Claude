@@ -475,6 +475,84 @@ struct VehicleLayerTests {
         #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 0 })
     }
 
+    /// The one the camera goes along with says how high it stands as it is drawn, body or badge: on its rails, in its tunnel, and not up on the land over that.
+    @Test(arguments: [17, 14.5]) func whoIsFollowedSaysHowHighItStands(zoom: Double) async throws {
+        await start(["a": Self.hb], mode: .rail, zoom: zoom, pitch: 45)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = screen.bounds
+        window.addSubview(screen)
+        window.isHidden = false
+        defer { screen.removeFromSuperview(); window.isHidden = true }
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (1500, 1, 1)
+        host.world = world
+        source.focusedVehicle = "a"
+        let follower = NSObject()
+        model.takeCamera(follower) {}
+        model.goAlong(zoom: zoom, by: follower) { Self.hb }
+        #expect(await until { world.leads.last == .at(1500) })
+        guard zoom > 15 else { // (a badge: on the rails as soon as they are known, and nowhere until then)
+            source.layout.tunnels = RailTunnels(trains: [[Self.at(-1000, 0), Self.at(1000, 0)]])
+            #expect(await until { world.leads.last == .unknown })
+            world.rails = 700
+            #expect(await until { world.leads.last == .at(700) })
+            return
+        }
+        world.ways = WayHeights([Float](repeating: 700, count: 90), under: [Bool](repeating: true, count: 90), version: 1)
+        #expect(await until { world.leads.last == .at(700) })
+        // (and no more once it is let go)
+        model.releaseCamera(follower)
+        #expect(await until { world.leads.last == WorldLead.none })
+    }
+
+    /// A cabin half-way from Stechelberg up to Mürren: the camera goes with it where it is drawn, on its rope, from near and from afar, and not with the land under it.
+    @Test(arguments: [17, 14.5]) func whoHangsOnARopeSaysHowHigh(zoom: Double) async throws {
+        let index = CablewayIndex(try #require(CablewayFile.whole)), line = try #require(index.file.lines.first { $0.stops.0 == 8530988 && $0.stops.1 == 8530989 }), spots = index.file.spots[line.spots]
+        // (as the timetable has its ways, to a metre: this rope climbs one and a half on each)
+        func rounded(_ s: CablewayFile.Spot) -> CLLocationCoordinate2D { let c = BridgeFile.place(s.point); return CLLocationCoordinate2D(latitude: (c.latitude * 1e5).rounded() / 1e5, longitude: (c.longitude * 1e5).rounded() / 1e5) }
+        let a = rounded(spots.first!), b = rounded(spots.last!), middle = CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
+        let hop = VehicleHop(from: a, to: b, dep: -5e8, arr: 5e8, nextSeq: 2, way: HopWayData(path: Polyline.encode([a, b], precision: Polyline.hopPrecision)), mode: .cableway)
+        let make = VehicleMake.of(mode: .cableway, category: "PB", operator: "", name: ""), rides = CablewayRides()
+        source.vehicles = [MapVehicle(id: "a", hop: hop, make: make, line: ShownLine(category: "PB", number: ""), headsign: "")]
+        source.focusedVehicle = "a"
+        model.setCamera(center: middle, zoom: zoom, heading: 0, pitch: 45, duration: 0)
+        model.add(layer)
+        screen.addSubview(host.view)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = screen.bounds
+        window.addSubview(screen)
+        window.isHidden = false
+        defer { screen.removeFromSuperview(); window.isHidden = true }
+        screen.layoutIfNeeded()
+        #expect(await until { layer.debugContent != nil && model.viewport != nil })
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (900, 1, 1)
+        rides.changed = { [host] in host.heightsChanged() }
+        (world.hangs, world.marks) = ({ rides.heights(of: $0, index) }, { index.floor(at: $0, toward: $1) })
+        host.world = world
+        let follower = NSObject()
+        model.takeCamera(follower) {}
+        model.goAlong(zoom: zoom, by: follower) { middle }
+        // (from near by how much of its way is done, from afar where the timetable has it)
+        let ride = try #require(CablewayRide.all([a, b], on: index).first), rope = zoom > 15 ? ride.at(ride.length / 2).sea : try #require(index.rope(at: middle, toward: .zero)), arm = zoom > 15 ? make.arm : CablewayArm.plain
+        func isOnIt(_ l: WorldLead) -> Bool { if case .at(let h) = l { abs(h - (rope - arm)) < 0.5 } else { false } }
+        #expect(await until { world.leads.last.map(isOnIt) ?? false }, "\(world.leads.suffix(3)), rope \(rope)")
+        #expect(rope > 1100)
+        // (in every frame, not only when it changes: this one hardly moves. Hidden and seen again the host knows nothing of a height until it is said anew)
+        for hides in [false, true] {
+            model.isCovered = hides
+            try? await Task.sleep(for: .milliseconds(100))
+            world.leads = []
+            model.isCovered = false
+            #expect(await until { world.leads.last.map(isOnIt) ?? false }, "\(hides): \(world.leads.suffix(3))")
+            #expect(world.leads.allSatisfy { $0 == .unknown || isOnIt($0) }, "\(world.leads)")
+        }
+        // (drawn on the same rope: larger than it is, its floor hangs lower by that much)
+        if zoom > 15, let c = world.driven?.coaches.first { #expect(c.rear.z == c.front.z && Double(c.rear.z) < rope - arm + 0.5 && Double(c.rear.z) > rope - 3 * arm) }
+        model.releaseCamera(follower)
+        #expect(await until { world.leads.last == WorldLead.none })
+    }
+
     /// The same for a tap and the badge, which are the map's.
     @Test func aTapFindsThemAtTheHeightOfTheirWay() async throws {
         let c = Self.at(0, 60)
