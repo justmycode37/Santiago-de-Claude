@@ -300,7 +300,7 @@ nonisolated struct CablewayMesh: Sendable {
             let z = field(k), up = field(k + 1), a = wide(z), b = wide(up)
             for (n, (x, y)) in [((-1.0, 1.0), (-1.0, -1.0)), ((1, 1), (-1, 1)), ((1, -1), (1, 1)), ((-1, -1), (1, -1))].enumerated() {
                 // (a face of the tower: from one leg to the next)
-                let l = SIMD2(x.0, y.0), r = SIMD2(x.1, y.1), way: Maker.Way = n % 2 == 0 ? .across : .along
+                let l = SIMD2(x.0, y.0), r = SIMD2(x.1, y.1), way: Maker.Way = n % 2 == 0 ? .along : .across
                 m.box(SIMD3(l * a, z), SIMD3(r * b, up), SIMD2(bar, bar), way, .steel, k % 2 == 0 ? .always : .near, isTall: true)
                 m.box(SIMD3(r * a, z), SIMD3(l * b, up), SIMD2(bar, bar), way, .steel, k % 2 == 1 ? .always : .near, isTall: true)
                 m.box(SIMD3(l * b, up), SIMD3(r * b, up), SIMD2(bar, bar), way, .steel, .near, isTall: true)
