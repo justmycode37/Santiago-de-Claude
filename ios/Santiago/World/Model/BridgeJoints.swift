@@ -34,6 +34,8 @@ nonisolated struct BridgeJoints {
     /// The decks asked for and their two ends: each is asked for by all of its neighbours, a dozen times. (Used by the one thread that makes the mesh.)
     private final class Known {
         var decks: [Int: (deck: Deck, ends: [(at: SIMD2<Double>, d: SIMD2<Double>)])] = [:]
+        /// … and what goes on at an end, by its piece, its end and how sharp a bend is asked for.
+        var partners: [Int: (piece: Int, end: Int)?] = [:]
     }
     private let index: BridgeIndex, make: (Int) -> Deck, known = Known()
     private var file: BridgeFile { index.file }
@@ -79,8 +81,13 @@ nonisolated struct BridgeJoints {
     }
     /// The same, if that one has none that is straighter.
     private func partner(_ i: Int, _ e: Int, _ limit: Double = -0.35) -> (piece: Int, end: Int)? {
-        guard isOn(i, e), let n = next(i, e, limit), let back = next(n.piece, n.end, limit), back == (i, e) else { return nil }
-        return n
+        guard isOn(i, e) else { return nil }
+        let key = i * 4 + e * 2 + (limit > 0 ? 1 : 0)
+        if let k = known.partners[key] { return k }
+        var out = next(i, e, limit)
+        if let n = out, next(n.piece, n.end, limit).map({ $0 == (i, e) }) != true { out = nil }
+        known.partners[key] = .some(out)
+        return out
     }
     /// The cut at the end of a deck: the place, the direction out of it, and half its width there.
     private func cut(_ i: Int, _ e: Int, _ n: (piece: Int, end: Int)?) -> (at: SIMD3<Double>, out: SIMD2<Double>, half: Double) {
